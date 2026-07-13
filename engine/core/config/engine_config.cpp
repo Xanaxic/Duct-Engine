@@ -25,14 +25,16 @@ auto ParseVsync(std::string_view value) -> Result<std::string> {
     }
 
     return Result<std::string>::Err(ErrorCode::FileCorrupted,
-                                    "Unsupported vsync mode: " + normalized);
+                                    "Unsupported vsync mode: " + normalized,
+                                    duct::ErrorSubsystem::Core);
 }
 
 } // anonymous namespace
 
 auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
     if (filePath == nullptr || std::string_view(filePath).empty()) {
-        return Result<EngineConfig>::Err(ErrorCode::InvalidPath, "Config path must not be empty");
+        return Result<EngineConfig>::Err(ErrorCode::InvalidPath, "Config path must not be empty",
+                                         duct::ErrorSubsystem::Core);
     }
 
     std::ifstream file(filePath);
@@ -58,7 +60,8 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             if (line.back() != ']' || line.size() <= 2) {
                 return Result<EngineConfig>::Err(ErrorCode::FileCorrupted,
                                                  "Invalid section header at line " +
-                                                     std::to_string(lineNumber) + ": " + line);
+                                                     std::to_string(lineNumber) + ": " + line,
+                                                 duct::ErrorSubsystem::Core);
             }
             currentSection = std::string(parse::Trim(line.substr(1, line.size() - 2)));
             continue;
@@ -69,7 +72,8 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
         if (eqPos == std::string::npos) {
             return Result<EngineConfig>::Err(ErrorCode::FileCorrupted,
                                              "Expected key=value at line " +
-                                                 std::to_string(lineNumber) + ": " + line);
+                                                 std::to_string(lineNumber) + ": " + line,
+                                             duct::ErrorSubsystem::Core);
         }
 
         auto key = std::string(parse::Trim(std::string_view(line).substr(0, eqPos)));
@@ -84,35 +88,40 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.window.title = std::move(parsed).Unwrap();
             } else if (key == "width") {
                 auto parsed = parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.window.width = parsed.Unwrap();
             } else if (key == "height") {
                 auto parsed = parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.window.height = parsed.Unwrap();
             } else if (key == "resizable") {
                 auto parsed = parse::ParseBool(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.window.resizable = parsed.Unwrap();
             } else if (key == "high_dpi") {
                 auto parsed = parse::ParseBool(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.window.highDpi = parsed.Unwrap();
             } else {
@@ -123,47 +132,54 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
                 auto parsed = parse::ParseFloat4(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.rendering.clearColor = parsed.Unwrap();
             } else if (key == "validation") {
                 auto parsed = parse::ParseBool(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.rendering.validation = parsed.Unwrap();
             } else if (key == "vsync") {
                 auto parsed = ParseVsync(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.rendering.vsync = std::move(parsed).Unwrap();
             } else if (key == "mode") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 std::string mode = parse::ToLowerAscii(std::move(parsed).Unwrap());
                 // Keep this whitelist aligned with application render-path factory modes.
                 if (mode != "scene") {
                     return Result<EngineConfig>::Err(ErrorCode::FileCorrupted,
                                                      "Invalid rendering mode: " + mode +
-                                                         " (expected 'scene')");
+                                                         " (expected 'scene')",
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.rendering.mode = std::move(mode);
             } else if (key == "shader_dir") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 std::string dir = std::move(parsed).Unwrap();
                 if (dir.empty()) {
                     return Result<EngineConfig>::Err(ErrorCode::FileCorrupted,
-                                                     "shader_dir must not be empty");
+                                                     "shader_dir must not be empty",
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.rendering.shaderDir = std::move(dir);
             } else {
@@ -174,7 +190,8 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
                 auto parsed = parse::ParsePositiveInt(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 const int tickRate = parsed.Unwrap();
                 if (tickRate < kMinSimulationTickRate || tickRate > kMaxSimulationTickRate) {
@@ -182,7 +199,8 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
                                                      "simulation.tick_rate must be between " +
                                                          std::to_string(kMinSimulationTickRate) +
                                                          " and " +
-                                                         std::to_string(kMaxSimulationTickRate));
+                                                         std::to_string(kMaxSimulationTickRate),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 config.simulation.tickRate = tickRate;
             } else {
@@ -193,13 +211,14 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(parsed.GetError().Code(),
-                                                     parse::MakeParseError(lineNumber, key, value));
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
                 }
                 std::string dir = std::move(parsed).Unwrap();
                 if (dir.empty()) {
                     return Result<EngineConfig>::Err(
-                        ErrorCode::FileCorrupted,
-                        "resources.engine_resource_dir must not be empty");
+                        ErrorCode::FileCorrupted, "resources.engine_resource_dir must not be empty",
+                        duct::ErrorSubsystem::Core);
                 }
                 config.resources.engineResourceDir = std::move(dir);
             } else {

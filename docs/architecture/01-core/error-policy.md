@@ -101,7 +101,7 @@ public:
 auto Ok(T value) -> Result<T>;
 auto Err(Error error) -> Result<T>;
 auto Err(ErrorCode code, std::string message,
-         ErrorSubsystem subsystem = ErrorSubsystem::Unspecified) -> Result<T>;
+         ErrorSubsystem subsystem) -> Result<T>;
 
 auto IsOk() const noexcept -> bool;
 auto IsErr() const noexcept -> bool;
@@ -118,6 +118,9 @@ auto TakeError() && -> Error;
 - 始终存在的 `ErrorInfo` 或独立 last-error 缓存。
 
 `Unwrap()` 只允许在成功已经由控制流或硬不变量证明时使用。误用会进入带调用点和完整错误链的 `Fatal()`。
+
+直接构造 `Error` 或使用 code/message `Err` 重载时必须显式传入错误起源的
+`ErrorSubsystem`。`Unspecified` 只保留为稳定数值兼容项，不得用于生产错误构造。
 
 ## 5. 标准传播
 

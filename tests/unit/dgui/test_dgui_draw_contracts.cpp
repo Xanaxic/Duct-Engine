@@ -42,7 +42,8 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
         -> duct::Result<duct::ui_theme::UiFontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
             return duct::Result<duct::ui_theme::UiFontBinding>::Err(
-                duct::ErrorCode::InvalidData, "FontResolver: invalid font spec");
+                duct::ErrorCode::InvalidData, "FontResolver: invalid font spec",
+                duct::ErrorSubsystem::Editor);
         }
         return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
             .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
@@ -93,8 +94,7 @@ class ImGuiContextGuard {
     }
     auto themeResult = theme.Apply(tokens.Unwrap());
     if (themeResult.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
-            themeResult.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(themeResult.GetError());
     }
 
     std::array<duct::ui_runtime::UiIconAtlasDesc,
@@ -110,8 +110,7 @@ class ImGuiContextGuard {
     }
     auto iconResult = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
     if (iconResult.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
-            iconResult.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(iconResult.GetError());
     }
 
     const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
@@ -123,8 +122,7 @@ class ImGuiContextGuard {
     policyDesc.availabilityCount = 1;
     auto policyResult = texturePolicy.Initialize(policyDesc);
     if (policyResult.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
-            policyResult.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(policyResult.GetError());
     }
 
     return duct::Result<duct::ui_runtime::UiDrawContext>::Ok(duct::ui_runtime::UiDrawContext{
@@ -154,8 +152,7 @@ void EndTestWindow() {
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw);
     if (frameResult.IsErr()) {
         EndTestWindow();
-        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-            frameResult.GetError());
+        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(frameResult.GetError());
     }
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
@@ -163,11 +160,9 @@ void EndTestWindow() {
         auto aborted = frame.Abort();
         EndTestWindow();
         if (aborted.IsErr()) {
-            return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-                aborted.GetError());
+            return duct::Result<duct::dgui::DguiViewportImageResult>::Err(aborted.GetError());
         }
-        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-            canvasResult.GetError());
+        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(canvasResult.GetError());
     }
     auto image = canvasResult.Unwrap().ViewportImage(duct::dgui::DguiViewportImageDesc{
         .id = duct::dgui::DguiId{.value = "duct.test.viewport.image"},
@@ -181,8 +176,7 @@ void EndTestWindow() {
         return image;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-            ended.GetError());
+        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(ended.GetError());
     }
     return image;
 }

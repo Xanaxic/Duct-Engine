@@ -10,11 +10,13 @@ Result<std::unique_ptr<AsyncLogSink>> AsyncLogSink::Create(std::unique_ptr<LogSi
                                                            const AsyncLogSinkConfig& config) {
     if (sink == nullptr) {
         return Result<std::unique_ptr<AsyncLogSink>>::Err(ErrorCode::InvalidData,
-                                                          "Async log sink requires a target sink");
+                                                          "Async log sink requires a target sink",
+                                                          duct::ErrorSubsystem::Core);
     }
     if (config.queueCapacity == 0U) {
         return Result<std::unique_ptr<AsyncLogSink>>::Err(ErrorCode::InvalidData,
-                                                          "Async log sink queue capacity is zero");
+                                                          "Async log sink queue capacity is zero",
+                                                          duct::ErrorSubsystem::Core);
     }
 
     return Result<std::unique_ptr<AsyncLogSink>>::Ok(
@@ -33,14 +35,16 @@ Result<void> AsyncLogSink::Write(const LogEntry& entry) {
     if (stopping_ || stopped_) {
         ++lostCount_;
         lastFailureSource_ = LogSinkFailureSource::Write;
-        return Result<void>::Err(ErrorCode::InvalidData, "Async log sink is stopping");
+        return Result<void>::Err(ErrorCode::InvalidData, "Async log sink is stopping",
+                                 duct::ErrorSubsystem::Core);
     }
 
     if (queue_.size() >= config_.queueCapacity) {
         if (config_.fullPolicy == AsyncQueueFullPolicy::DropNewest) {
             ++lostCount_;
             lastFailureSource_ = LogSinkFailureSource::Write;
-            return Result<void>::Err(ErrorCode::InvalidData, "Async log sink queue is full");
+            return Result<void>::Err(ErrorCode::InvalidData, "Async log sink queue is full",
+                                     duct::ErrorSubsystem::Core);
         }
 
         notFull_.wait(lock, [this] {
@@ -50,7 +54,8 @@ Result<void> AsyncLogSink::Write(const LogEntry& entry) {
             ++lostCount_;
             lastFailureSource_ = LogSinkFailureSource::Write;
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Async log sink stopped while waiting for queue space");
+                                     "Async log sink stopped while waiting for queue space",
+                                     duct::ErrorSubsystem::Core);
         }
     }
 

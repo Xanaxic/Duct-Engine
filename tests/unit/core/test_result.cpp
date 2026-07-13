@@ -20,7 +20,8 @@ auto MakeValue(bool fail) -> duct::Result<std::unique_ptr<int>> {
 auto PropagateVoid(bool fail) -> duct::Result<void> {
     const auto operation = [fail]() -> duct::Result<void> {
         if (fail) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidState, "void failed");
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidState, "void failed",
+                                           duct::ErrorSubsystem::Core);
         }
         return duct::Result<void>::Ok();
     };
@@ -49,7 +50,8 @@ TEST(Result, StoresOkValue) {
 }
 
 TEST(Result, StoresErrorCodeAndMessage) {
-    auto errorResult = duct::Result<int>::Err(duct::ErrorCode::OutOfMemory, "out of memory");
+    auto errorResult = duct::Result<int>::Err(duct::ErrorCode::OutOfMemory, "out of memory",
+                                              duct::ErrorSubsystem::Core);
 
     ASSERT_TRUE(errorResult.IsErr());
     EXPECT_FALSE(errorResult.IsOk());
@@ -65,7 +67,8 @@ TEST(ResultVoid, StoresOkState) {
 }
 
 TEST(ResultVoid, StoresErrorCodeAndMessage) {
-    auto errorVoid = duct::Result<void>::Err(duct::ErrorCode::FileNotFound, "missing");
+    auto errorVoid = duct::Result<void>::Err(duct::ErrorCode::FileNotFound, "missing",
+                                             duct::ErrorSubsystem::Core);
 
     ASSERT_TRUE(errorVoid.IsErr());
     EXPECT_EQ(errorVoid.GetError().Code(), duct::ErrorCode::FileNotFound);
@@ -150,4 +153,26 @@ TEST(ErrorCode, ExistingNumericValuesRemainStable) {
     EXPECT_EQ(static_cast<std::uint32_t>(duct::ErrorCode::JobExecutionFailed), 34U);
     EXPECT_EQ(static_cast<std::uint32_t>(duct::ErrorCode::NotInitialized), 35U);
     EXPECT_EQ(static_cast<std::uint32_t>(duct::ErrorCode::SwapchainOutOfDate), 39U);
+}
+
+TEST(ErrorSubsystem, NumericValuesRemainStable) {
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Unspecified), 0U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Core), 1U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::IO), 2U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Memory), 3U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Jobs), 4U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Platform), 5U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::ECS), 6U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Serialization), 7U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Asset), 8U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Resource), 9U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Rendering), 10U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Editor), 11U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Networking), 12U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Tooling), 13U);
+    EXPECT_EQ(static_cast<std::uint8_t>(duct::ErrorSubsystem::Application), 14U);
+}
+
+TEST(ErrorSubsystem, ApplicationHasStableName) {
+    EXPECT_EQ(duct::ErrorSubsystemName(duct::ErrorSubsystem::Application), "Application");
 }

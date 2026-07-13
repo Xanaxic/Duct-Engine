@@ -52,11 +52,13 @@ auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
     -> Result<DuctWindowChromeButtonStripResult> {
     if (desc.logicalWidth == 0) {
         return Result<DuctWindowChromeButtonStripResult>::Err(
-            ErrorCode::InvalidData, "DuctWindowChromeButtonStrip requires non-zero width");
+            ErrorCode::InvalidData, "DuctWindowChromeButtonStrip requires non-zero width",
+            duct::ErrorSubsystem::Editor);
     }
     if (desc.titleBarHeight <= 0 || desc.buttonWidth <= 0) {
         return Result<DuctWindowChromeButtonStripResult>::Err(
-            ErrorCode::InvalidData, "DuctWindowChromeButtonStrip requires positive button metrics");
+            ErrorCode::InvalidData, "DuctWindowChromeButtonStrip requires positive button metrics",
+            duct::ErrorSubsystem::Editor);
     }
     const float width = static_cast<float>(desc.logicalWidth);
     const float height = static_cast<float>(desc.titleBarHeight);
@@ -89,11 +91,13 @@ auto DuctWindowChrome(dgui::DguiFrame& frame, const DuctWindowChromeDesc& desc)
     -> Result<DuctWindowChromeResult> {
     if (!frame.IsActive()) {
         return Result<DuctWindowChromeResult>::Err(ErrorCode::InvalidData,
-                                                   "DuctWindowChrome requires an active DGUI frame");
+                                                   "DuctWindowChrome requires an active DGUI frame",
+                                                   duct::ErrorSubsystem::Editor);
     }
     if (!desc.id.IsValid()) {
         return Result<DuctWindowChromeResult>::Err(ErrorCode::InvalidData,
-                                                   "DuctWindowChrome requires a stable ID");
+                                                   "DuctWindowChrome requires a stable ID",
+                                                   duct::ErrorSubsystem::Editor);
     }
     auto geometry = DuctWindowChromeButtonStrip(desc.strip);
     if (geometry.IsErr()) {
@@ -133,19 +137,18 @@ auto DuctWindowChrome(dgui::DguiFrame& frame, const DuctWindowChromeDesc& desc)
     }};
     DuctWindowChromeAction action = DuctWindowChromeAction::None;
     for (std::size_t index = 0; index < buttons.size(); ++index) {
-        auto interaction = DrawChromeButton(canvas, context, buttons[index].first,
-                                            OffsetRect(buttonRects[index], origin),
-                                            buttons[index].second);
+        auto interaction =
+            DrawChromeButton(canvas, context, buttons[index].first,
+                             OffsetRect(buttonRects[index], origin), buttons[index].second);
         if (interaction.IsErr()) {
-            return Result<DuctWindowChromeResult>::Err(
-                interaction.GetError());
+            return Result<DuctWindowChromeResult>::Err(interaction.GetError());
         }
         if (!interaction.Unwrap().pressed) {
             continue;
         }
-        action = index == 0 ? DuctWindowChromeAction::Minimize
-                             : index == 1 ? DuctWindowChromeAction::MaximizeOrRestore
-                                          : DuctWindowChromeAction::Close;
+        action = index == 0   ? DuctWindowChromeAction::Minimize
+                 : index == 1 ? DuctWindowChromeAction::MaximizeOrRestore
+                              : DuctWindowChromeAction::Close;
     }
     auto scopeEnd = scope.End();
     if (scopeEnd.IsErr()) {

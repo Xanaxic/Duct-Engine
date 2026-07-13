@@ -21,8 +21,8 @@ auto ReadHeader(networking::PacketReader& reader) -> Result<PacketKind> {
         return Result<PacketKind>::Err(versionResult.GetError());
     }
     if (versionResult.Unwrap() != kReplicationWireVersion) {
-        return Result<PacketKind>::Err(ErrorCode::InvalidData,
-                                       "Replication wire version mismatch");
+        return Result<PacketKind>::Err(ErrorCode::InvalidData, "Replication wire version mismatch",
+                                       duct::ErrorSubsystem::Networking);
     }
 
     switch (static_cast<PacketKind>(kindResult.Unwrap())) {
@@ -31,33 +31,31 @@ auto ReadHeader(networking::PacketReader& reader) -> Result<PacketKind> {
     case PacketKind::Snapshot:
         return Result<PacketKind>::Ok(PacketKind::Snapshot);
     default:
-        return Result<PacketKind>::Err(ErrorCode::InvalidData,
-                                       "Unknown replication packet kind");
+        return Result<PacketKind>::Err(ErrorCode::InvalidData, "Unknown replication packet kind",
+                                       duct::ErrorSubsystem::Networking);
     }
 }
 
-auto WriteNetworkEntityId(networking::PacketWriter& writer,
-                          networking::NetworkEntityId id) -> Result<void> {
+auto WriteNetworkEntityId(networking::PacketWriter& writer, networking::NetworkEntityId id)
+    -> Result<void> {
     return writer.WriteU32(id.Value());
 }
 
-auto ReadNetworkEntityId(networking::PacketReader& reader)
-    -> Result<networking::NetworkEntityId> {
+auto ReadNetworkEntityId(networking::PacketReader& reader) -> Result<networking::NetworkEntityId> {
     auto valueResult = reader.ReadU32();
     if (valueResult.IsErr()) {
-        return Result<networking::NetworkEntityId>::Err(
-            valueResult.GetError());
+        return Result<networking::NetworkEntityId>::Err(valueResult.GetError());
     }
     const networking::NetworkEntityId id{valueResult.Unwrap()};
     if (id == networking::kInvalidNetworkEntityId) {
         return Result<networking::NetworkEntityId>::Err(
-            ErrorCode::InvalidData, "NetworkEntityId 0 is reserved as invalid on the wire");
+            ErrorCode::InvalidData, "NetworkEntityId 0 is reserved as invalid on the wire",
+            duct::ErrorSubsystem::Networking);
     }
     return Result<networking::NetworkEntityId>::Ok(id);
 }
 
-auto WriteSceneEntityId(networking::PacketWriter& writer,
-                        core::SceneEntityId id) -> Result<void> {
+auto WriteSceneEntityId(networking::PacketWriter& writer, core::SceneEntityId id) -> Result<void> {
     if (auto result = writer.WriteU64(id.hi); result.IsErr()) {
         return result;
     }
@@ -73,8 +71,8 @@ auto ReadSceneEntityId(networking::PacketReader& reader) -> Result<core::SceneEn
     if (loResult.IsErr()) {
         return Result<core::SceneEntityId>::Err(loResult.GetError());
     }
-    return Result<core::SceneEntityId>::Ok(core::SceneEntityId{hiResult.Unwrap(),
-                                                               loResult.Unwrap()});
+    return Result<core::SceneEntityId>::Ok(
+        core::SceneEntityId{hiResult.Unwrap(), loResult.Unwrap()});
 }
 
 } // namespace duct::replication

@@ -48,12 +48,14 @@ namespace {
     const rhi::ShaderBytecodeFormat expectedFormat = ExpectedShaderFormatForBackend(backend);
     if (expectedFormat == rhi::ShaderBytecodeFormat::Undefined) {
         return Result<rhi::ShaderModuleDesc>::Err(ErrorCode::InvalidData,
-                                                  std::string(label) + ": unsupported RHI backend");
+                                                  std::string(label) + ": unsupported RHI backend",
+                                                  duct::ErrorSubsystem::Rendering);
     }
     if (shader.format != expectedFormat) {
         return Result<rhi::ShaderModuleDesc>::Err(
             ErrorCode::InvalidData,
-            std::string(label) + ": shader bytecode format does not match RHI backend");
+            std::string(label) + ": shader bytecode format does not match RHI backend",
+            duct::ErrorSubsystem::Rendering);
     }
     auto desc = MakeTonemapShaderDesc(shader, expectedStage, label);
     auto validation = rhi::Validate(desc);
@@ -66,46 +68,55 @@ namespace {
 [[nodiscard]] auto ValidateTonemapInput(const TonemapPassDesc& desc) -> Result<void> {
     if (!desc.hdrInput.texture.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AddTonemapPass: hdrInput texture is invalid");
+                                 "AddTonemapPass: hdrInput texture is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.hdrInput.width == 0 || desc.hdrInput.height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AddTonemapPass: hdrInput dimensions are zero");
+                                 "AddTonemapPass: hdrInput dimensions are zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.ldrOutput.width == 0 || desc.ldrOutput.height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AddTonemapPass: ldrOutput dimensions are zero");
+                                 "AddTonemapPass: ldrOutput dimensions are zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.hdrInput.width != desc.ldrOutput.width ||
         desc.hdrInput.height != desc.ldrOutput.height) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AddTonemapPass: input and output dimensions must match");
+                                 "AddTonemapPass: input and output dimensions must match",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsDefinedFormat(desc.hdrInput.format)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AddTonemapPass: hdrInput format is undefined");
+                                 "AddTonemapPass: hdrInput format is undefined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsDefinedFormat(desc.ldrOutput.format)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AddTonemapPass: ldrOutput format is undefined");
+                                 "AddTonemapPass: ldrOutput format is undefined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle &&
         desc.hdrInput.initialState == rhi::ResourceState::Undefined) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AddTonemapPass: imported hdrInput texture requires a concrete initial state");
+            "AddTonemapPass: imported hdrInput texture requires a concrete initial state",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.ldrOutput.resource == frame_graph::kInvalidResourceHandle &&
         desc.ldrOutput.initialState == rhi::ResourceState::Undefined) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AddTonemapPass: imported ldrOutput target requires a concrete initial state");
+            "AddTonemapPass: imported ldrOutput target requires a concrete initial state",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.ldrOutput.resource == frame_graph::kInvalidResourceHandle &&
         !desc.ldrOutput.texture.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AddTonemapPass: swapchain ldrOutput must be imported by the caller");
+            "AddTonemapPass: swapchain ldrOutput must be imported by the caller",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -132,7 +143,8 @@ namespace {
         if (!builder.IsResourceDeclared(image.resource)) {
             return Result<frame_graph::ResourceHandle>::Err(
                 ErrorCode::InvalidData,
-                "AddTonemapPass: hdrInput frame graph resource is not declared");
+                "AddTonemapPass: hdrInput frame graph resource is not declared",
+                duct::ErrorSubsystem::Rendering);
         }
         return Result<frame_graph::ResourceHandle>::Ok(image.resource);
     }
@@ -148,7 +160,8 @@ namespace {
         if (!builder.IsResourceDeclared(image.resource)) {
             return Result<frame_graph::ResourceHandle>::Err(
                 ErrorCode::InvalidData,
-                "AddTonemapPass: ldrOutput frame graph resource is not declared");
+                "AddTonemapPass: ldrOutput frame graph resource is not declared",
+                duct::ErrorSubsystem::Rendering);
         }
         return Result<frame_graph::ResourceHandle>::Ok(image.resource);
     }
@@ -159,7 +172,8 @@ namespace {
     }
     return Result<frame_graph::ResourceHandle>::Err(
         ErrorCode::InvalidData,
-        "AddTonemapPass: swapchain ldrOutput must be imported by the caller");
+        "AddTonemapPass: swapchain ldrOutput must be imported by the caller",
+        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto HasTonemapPassResources(const TonemapPassResources& resources) noexcept -> bool {
@@ -175,7 +189,8 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     -> Result<TonemapPassResources> {
     if (desc.outputFormat == rhi::Format::Undefined) {
         return Result<TonemapPassResources>::Err(
-            ErrorCode::InvalidData, "CreateTonemapPassResources: output format is undefined");
+            ErrorCode::InvalidData, "CreateTonemapPassResources: output format is undefined",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto& device = runtime.GetDevice();
@@ -296,11 +311,13 @@ auto BindTonemapPassInput(gpu_runtime::GpuRuntime& runtime, TonemapPassResources
                           rhi::TextureHandle sceneColor) -> Result<void> {
     if (!sceneColor.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BindTonemapPassInput: sceneColor texture is invalid");
+                                 "BindTonemapPassInput: sceneColor texture is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!resources.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BindTonemapPassInput: tonemap resources are invalid");
+                                 "BindTonemapPassInput: tonemap resources are invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (resources.boundSceneColor == sceneColor) {
         return Result<void>::Ok();
@@ -335,14 +352,16 @@ auto DestroyTonemapPassResources(gpu_runtime::GpuRuntime& runtime, TonemapPassRe
     if (!completedToken.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "DestroyTonemapPassResources: completed retirement token must be valid");
+            "DestroyTonemapPassResources: completed retirement token must be valid",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto& device = runtime.GetDevice();
     if (!device.IsGpuProgressRetired(completedToken.progress)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "DestroyTonemapPassResources: retirement token must already be completed");
+            "DestroyTonemapPassResources: retirement token must already be completed",
+            duct::ErrorSubsystem::Rendering);
     }
 
     if (resources.pipeline.IsValid()) {
@@ -394,16 +413,19 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
     if (!resources.pipeline.IsValid() || !resources.pipelineLayout.IsValid() ||
         !resources.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
         return Result<PostProcessImage>::Err(ErrorCode::InvalidData,
-                                             "AddTonemapPass: tonemap resources are invalid");
+                                             "AddTonemapPass: tonemap resources are invalid",
+                                             duct::ErrorSubsystem::Rendering);
     }
     if (resources.boundSceneColor != desc.hdrInput.texture) {
         return Result<PostProcessImage>::Err(ErrorCode::InvalidData,
-                                             "AddTonemapPass: hdrInput texture is not bound");
+                                             "AddTonemapPass: hdrInput texture is not bound",
+                                             duct::ErrorSubsystem::Rendering);
     }
     if (resources.outputFormat != desc.ldrOutput.format) {
         return Result<PostProcessImage>::Err(
             ErrorCode::InvalidData,
-            "AddTonemapPass: tonemap output format does not match resource pipeline format");
+            "AddTonemapPass: tonemap output format does not match resource pipeline format",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto& builder = graph.GetBuilder();
@@ -420,7 +442,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
     if (hdrResource == ldrResource) {
         return Result<PostProcessImage>::Err(
             ErrorCode::InvalidData,
-            "AddTonemapPass: hdrInput and ldrOutput must not be the same frame graph resource");
+            "AddTonemapPass: hdrInput and ldrOutput must not be the same frame graph resource",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto passResult = builder.BeginPass(

@@ -29,16 +29,19 @@ ValidateBindGroupLayoutSlotCompatibility(std::span<const BindGroupLayoutHandle> 
                                          BindGroupLayoutHandle bindGroupLayout) -> Result<void> {
     if (!bindGroupLayout.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetBindGroup: bind group layout handle is invalid");
+                                 "SetBindGroup: bind group layout handle is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (groupIndex >= pipelineLayoutSlots.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetBindGroup: group index is outside pipeline layout slots");
+                                 "SetBindGroup: group index is outside pipeline layout slots",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (bindGroupLayout != pipelineLayoutSlots[groupIndex]) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "SetBindGroup: bind group layout does not match pipeline layout slot");
+            "SetBindGroup: bind group layout does not match pipeline layout slot",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

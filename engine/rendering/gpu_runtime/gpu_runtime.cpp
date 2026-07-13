@@ -17,27 +17,32 @@ GpuRuntime::GpuRuntime(const GpuRuntimeCreateDesc& desc) : state_(std::make_shar
 auto GpuRuntime::Create(const GpuRuntimeCreateDesc& desc) -> Result<GpuRuntime> {
     if (desc.device == nullptr) {
         return Result<GpuRuntime>::Err(ErrorCode::InvalidData,
-                                       "GpuRuntimeCreateDesc: device must not be null");
+                                       "GpuRuntimeCreateDesc: device must not be null",
+                                       duct::ErrorSubsystem::Rendering);
     }
     if (desc.descriptorPools.global == 0 || desc.descriptorPools.frame == 0 ||
         desc.descriptorPools.transient == 0 || desc.descriptorPools.bindlessTable == 0 ||
         desc.descriptorPools.samplerCache == 0) {
         return Result<GpuRuntime>::Err(
-            ErrorCode::InvalidData, "GpuRuntimeCreateDesc: descriptor pool capacities must be > 0");
+            ErrorCode::InvalidData, "GpuRuntimeCreateDesc: descriptor pool capacities must be > 0",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.bindlessTables.sampledTextures == 0 || desc.bindlessTables.storageTextures == 0 ||
         desc.bindlessTables.buffers == 0 || desc.bindlessTables.samplers == 0) {
         return Result<GpuRuntime>::Err(
-            ErrorCode::InvalidData, "GpuRuntimeCreateDesc: bindless table capacities must be > 0");
+            ErrorCode::InvalidData, "GpuRuntimeCreateDesc: bindless table capacities must be > 0",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.stagingRingCapacityBytes == 0 || !IsPowerOfTwo(desc.stagingRingAlignment)) {
         return Result<GpuRuntime>::Err(
             ErrorCode::InvalidData,
-            "GpuRuntimeCreateDesc: staging ring capacity and alignment must be valid");
+            "GpuRuntimeCreateDesc: staging ring capacity and alignment must be valid",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.readbackQueueCapacityBytes == 0) {
         return Result<GpuRuntime>::Err(ErrorCode::InvalidData,
-                                       "GpuRuntimeCreateDesc: readback queue capacity must be > 0");
+                                       "GpuRuntimeCreateDesc: readback queue capacity must be > 0",
+                                       duct::ErrorSubsystem::Rendering);
     }
     return Result<GpuRuntime>::Ok(GpuRuntime(desc));
 }
@@ -51,6 +56,5 @@ auto GpuRuntime::DebugName() const noexcept -> const char* {
     assert(state_ && state_->device != nullptr);
     return state_->debugName;
 }
-
 
 } // namespace duct::gpu_runtime

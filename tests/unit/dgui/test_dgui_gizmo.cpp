@@ -48,13 +48,13 @@ class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
         -> duct::Result<duct::ui_theme::UiFontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
             return duct::Result<duct::ui_theme::UiFontBinding>::Err(
-                duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
+                duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec",
+                duct::ErrorSubsystem::Editor);
         }
-        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(
-            duct::ui_theme::UiFontBinding{
-                .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
-                .sizePx = spec.sizePx,
-            });
+        return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
+            .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+            .sizePx = spec.sizePx,
+        });
     }
 };
 
@@ -79,8 +79,7 @@ struct DguiFrameFixture {
         for (std::size_t i = 0; i < atlases.size(); ++i) {
             const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
             atlases[i] = duct::ui_runtime::UiIconAtlasDesc{
-                .texture = duct::ui_runtime::UiTextureHandle::Unpack(
-                    0x0000000200000001ULL + i),
+                .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
                 .width = layout.width,
                 .height = layout.height,
             };
@@ -112,10 +111,11 @@ struct DguiFrameFixture {
         .view = duct::math::float4x4::Identity(),
         .projection = duct::math::float4x4::Identity(),
         .objectMatrix = duct::math::float4x4::Identity(),
-        .viewportRect = duct::dgui::DguiRect{
-            .min = {.x = 0.0F, .y = 0.0F},
-            .max = {.x = 320.0F, .y = 240.0F},
-        },
+        .viewportRect =
+            duct::dgui::DguiRect{
+                .min = {.x = 0.0F, .y = 0.0F},
+                .max = {.x = 320.0F, .y = 240.0F},
+            },
     };
 }
 

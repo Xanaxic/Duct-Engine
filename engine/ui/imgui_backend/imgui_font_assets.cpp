@@ -28,7 +28,8 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
     -> Result<std::vector<UiFontAssetDesc>> {
     if (dpiScale <= 0.0F) {
         return Result<std::vector<UiFontAssetDesc>>::Err(
-            ErrorCode::InvalidData, "Duct Graphite font dpiScale must be positive");
+            ErrorCode::InvalidData, "Duct Graphite font dpiScale must be positive",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto interRegular = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Regular.ttf");

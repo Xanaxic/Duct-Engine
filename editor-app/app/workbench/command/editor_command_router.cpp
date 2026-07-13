@@ -44,34 +44,41 @@ auto EditorCommandRouter::Initialize(EditorCommandRouterDesc desc) -> Result<voi
 auto EditorCommandRouter::Validate() const -> Result<void> {
     if (desc_.commands == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRouter: command registry is required");
+                                 "EditorCommandRouter: command registry is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.menus == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRouter: menu registry is required");
+                                 "EditorCommandRouter: menu registry is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.editContext == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRouter: edit context is required");
+                                 "EditorCommandRouter: edit context is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.documents == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRouter: document controller is required");
+                                 "EditorCommandRouter: document controller is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.layout == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRouter: layout manager is required");
+                                 "EditorCommandRouter: layout manager is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.tools == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRouter: tool manager is required");
+                                 "EditorCommandRouter: tool manager is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
 auto EditorCommandRouter::UndoSceneEdit() -> Result<void> {
     if (desc_.editContext == nullptr || desc_.editContext->sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "UndoSceneEdit: scene unavailable");
+        return Result<void>::Err(ErrorCode::InvalidData, "UndoSceneEdit: scene unavailable",
+                                 duct::ErrorSubsystem::Editor);
     }
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
     return desc_.editContext->commandStack.Undo(cmdCtx);
@@ -79,7 +86,8 @@ auto EditorCommandRouter::UndoSceneEdit() -> Result<void> {
 
 auto EditorCommandRouter::RedoSceneEdit() -> Result<void> {
     if (desc_.editContext == nullptr || desc_.editContext->sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "RedoSceneEdit: scene unavailable");
+        return Result<void>::Err(ErrorCode::InvalidData, "RedoSceneEdit: scene unavailable",
+                                 duct::ErrorSubsystem::Editor);
     }
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
     return desc_.editContext->commandStack.Redo(cmdCtx);
@@ -177,17 +185,16 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
     }
 
     const auto registerToolCommand =
-        [&](std::string_view stableName, std::string_view displayName,
-            std::string_view actionName,
+        [&](std::string_view stableName, std::string_view displayName, std::string_view actionName,
             std::string_view toolName) -> Result<editor_framework::EditorCommandId> {
-        return registerCommand(
-            editor_framework::EditorCommandDesc{.stableName = stableName,
-                                                .displayName = displayName,
-                                                .defaultActionName = actionName},
-            std::make_unique<LambdaCommandHandler>(
-                [this, tool = std::string(toolName)](editor_framework::EditorCommandInvokeContext&) {
-                    return desc_.tools->Activate(tool);
-                }));
+        return registerCommand(editor_framework::EditorCommandDesc{.stableName = stableName,
+                                                                   .displayName = displayName,
+                                                                   .defaultActionName = actionName},
+                               std::make_unique<LambdaCommandHandler>(
+                                   [this, tool = std::string(toolName)](
+                                       editor_framework::EditorCommandInvokeContext&) {
+                                       return desc_.tools->Activate(tool);
+                                   }));
     };
 
     auto select = registerToolCommand("duct.command.tool.select", "Select",
@@ -205,8 +212,8 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
     if (rotate.IsErr()) {
         return Result<void>::Err(rotate.GetError());
     }
-    auto scale = registerToolCommand("duct.command.tool.scale", "Scale",
-                                     "duct.action.tool.scale", "scale");
+    auto scale =
+        registerToolCommand("duct.command.tool.scale", "Scale", "duct.action.tool.scale", "scale");
     if (scale.IsErr()) {
         return Result<void>::Err(scale.GetError());
     }

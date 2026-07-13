@@ -7,16 +7,18 @@ namespace duct::render {
 auto ValidateFramesInFlightConfig(const FramesInFlightConfig& config) -> Result<void> {
     if (config.maxFramesInFlight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FramesInFlightConfig: maxFramesInFlight must be > 0");
+                                 "FramesInFlightConfig: maxFramesInFlight must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (config.cpuSubmitLead == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FramesInFlightConfig: cpuSubmitLead must be > 0");
+                                 "FramesInFlightConfig: cpuSubmitLead must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (config.cpuSubmitLead > config.maxFramesInFlight) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "FramesInFlightConfig: cpuSubmitLead must be <= maxFramesInFlight");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FramesInFlightConfig: cpuSubmitLead must be <= maxFramesInFlight",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -38,8 +40,8 @@ auto BuildFrameParticipantOrder(RenderFrameKind kind)
         return Result<std::vector<RenderFrameParticipant>>::Ok(
             {RenderFrameParticipant::ScenePhase, RenderFrameParticipant::CapturePhase});
     }
-    return Result<std::vector<RenderFrameParticipant>>::Err(ErrorCode::InvalidData,
-                                                            "Unknown RenderFrameKind");
+    return Result<std::vector<RenderFrameParticipant>>::Err(
+        ErrorCode::InvalidData, "Unknown RenderFrameKind", duct::ErrorSubsystem::Rendering);
 }
 
 auto CreateRenderFrameSnapshot(RenderFrameKind kind, RenderFrameSerial serial,

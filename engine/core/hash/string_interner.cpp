@@ -53,19 +53,22 @@ auto StringInterner::Intern(std::string_view text) -> Result<StringId> {
 
     if (hashFunction_ == nullptr) {
         return Result<StringId>::Err(ErrorCode::InvalidData,
-                                     "StringInterner requires a hash function");
+                                     "StringInterner requires a hash function",
+                                     duct::ErrorSubsystem::Core);
     }
 
     const std::uint64_t textHash = hashFunction_(text);
     if (textHash == 0) {
         return Result<StringId>::Err(ErrorCode::InvalidData,
-                                     "StringId hash produced reserved null value");
+                                     "StringId hash produced reserved null value",
+                                     duct::ErrorSubsystem::Core);
     }
 
     const StringId id{.value = MixStringIdValue(textHash, generation_)};
     if (id.IsNull()) {
         return Result<StringId>::Err(ErrorCode::InvalidData,
-                                     "StringId epoch mix produced reserved null value");
+                                     "StringId epoch mix produced reserved null value",
+                                     duct::ErrorSubsystem::Core);
     }
 
     auto existing = entries_.find(id);
@@ -79,19 +82,22 @@ auto StringInterner::Intern(std::string_view text) -> Result<StringId> {
     }
 
     return Result<StringId>::Err(ErrorCode::AlreadyExists,
-                                 "StringId collision: hash already belongs to different text");
+                                 "StringId collision: hash already belongs to different text",
+                                 duct::ErrorSubsystem::Core);
 }
 
 auto StringInterner::Find(StringId id) const -> Result<std::string_view> {
     CheckOwnerThread();
 
     if (id.IsNull()) {
-        return Result<std::string_view>::Err(ErrorCode::InvalidData, "StringId is null");
+        return Result<std::string_view>::Err(ErrorCode::InvalidData, "StringId is null",
+                                             duct::ErrorSubsystem::Core);
     }
 
     auto existing = entries_.find(id);
     if (existing == entries_.end()) {
-        return Result<std::string_view>::Err(ErrorCode::InvalidData, "StringId is not interned");
+        return Result<std::string_view>::Err(ErrorCode::InvalidData, "StringId is not interned",
+                                             duct::ErrorSubsystem::Core);
     }
 
     return Result<std::string_view>::Ok(std::string_view(existing->second));

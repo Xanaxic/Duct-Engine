@@ -133,7 +133,8 @@ auto Window::Impl::ApplyDwmCustomFrame() -> Result<void> {
 
 auto Window::Impl::MaximizeOrRestoreWin32CustomChrome() -> Result<void> {
     if (hwnd_ == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND");
+        return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND",
+                                 duct::ErrorSubsystem::Platform);
     }
 
     if (!customChromePseudoMaximized_ && IsZoomed(hwnd_)) {
@@ -149,7 +150,8 @@ auto Window::Impl::MaximizeOrRestoreWin32CustomChrome() -> Result<void> {
                           RectHeight(restoreRect),
                           SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
             return Result<void>::Err(ErrorCode::PlatformFailure,
-                                     win32::Win32ErrorMessage("SetWindowPos restore"));
+                                     win32::Win32ErrorMessage("SetWindowPos restore"),
+                                     duct::ErrorSubsystem::Platform);
         }
         ApplyRoundedWindowRegion(hwnd_);
         return Result<void>::Ok();
@@ -158,10 +160,14 @@ auto Window::Impl::MaximizeOrRestoreWin32CustomChrome() -> Result<void> {
     RECT currentRect{};
     RECT workArea{};
     if (!GetWindowRect(hwnd_, &currentRect)) {
-        return Result<void>::Err(ErrorCode::PlatformFailure, win32::Win32ErrorMessage("GetWindowRect"));
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 win32::Win32ErrorMessage("GetWindowRect"),
+                                 duct::ErrorSubsystem::Platform);
     }
     if (!WorkAreaForWindow(hwnd_, workArea)) {
-        return Result<void>::Err(ErrorCode::PlatformFailure, win32::Win32ErrorMessage("GetMonitorInfoW"));
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 win32::Win32ErrorMessage("GetMonitorInfoW"),
+                                 duct::ErrorSubsystem::Platform);
     }
 
     customChromeRestoreRect_ = currentRect;
@@ -170,7 +176,8 @@ auto Window::Impl::MaximizeOrRestoreWin32CustomChrome() -> Result<void> {
                       RectHeight(workArea), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
         customChromePseudoMaximized_ = false;
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 win32::Win32ErrorMessage("SetWindowPos maximize"));
+                                 win32::Win32ErrorMessage("SetWindowPos maximize"),
+                                 duct::ErrorSubsystem::Platform);
     }
     SetWindowRgn(hwnd_, nullptr, TRUE);
     return Result<void>::Ok();
@@ -539,7 +546,8 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
     if (!win32::RequiredOverlappedStylePresent(hwnd_)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CustomEditorChrome requires standard overlapped window style bits");
+            "CustomEditorChrome requires standard overlapped window style bits",
+            duct::ErrorSubsystem::Platform);
     }
 
     if (!customChromeSubclassed_) {
@@ -548,13 +556,16 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
             hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Window::Impl::ChromeWndProc)));
         if (previousProc == nullptr && GetLastError() != ERROR_SUCCESS) {
             return Result<void>::Err(ErrorCode::PlatformFailure,
-                                     win32::Win32ErrorMessage("SetWindowLongPtrW"));
+                                     win32::Win32ErrorMessage("SetWindowLongPtrW"),
+                                     duct::ErrorSubsystem::Platform);
         }
         originalWndProc_ = previousProc;
         if (!SetPropW(hwnd_, win32::kDuctWindowImplProp, this)) {
             SetWindowLongPtrW(hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(originalWndProc_));
             originalWndProc_ = nullptr;
-            return Result<void>::Err(ErrorCode::PlatformFailure, win32::Win32ErrorMessage("SetPropW"));
+            return Result<void>::Err(ErrorCode::PlatformFailure,
+                                     win32::Win32ErrorMessage("SetPropW"),
+                                     duct::ErrorSubsystem::Platform);
         }
         customChromeSubclassed_ = true;
     }
@@ -567,7 +578,9 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
     const LONG_PTR currentStyle = GetWindowLongPtrW(hwnd_, GWL_STYLE);
     if (currentStyle == 0 && GetLastError() != ERROR_SUCCESS) {
         DisableWin32CustomChrome();
-        return Result<void>::Err(ErrorCode::PlatformFailure, win32::Win32ErrorMessage("GetWindowLongPtrW"));
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 win32::Win32ErrorMessage("GetWindowLongPtrW"),
+                                 duct::ErrorSubsystem::Platform);
     }
     if (!originalWindowStyleCaptured_) {
         originalWindowStyle_ = currentStyle;
@@ -578,14 +591,17 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
         DisableWin32CustomChrome();
         return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_SetWindowBordered(false) failed: ") +
-                                     SDL_GetError());
+                                     SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
 
     SetLastError(ERROR_SUCCESS);
     const LONG_PTR borderlessStyle = GetWindowLongPtrW(hwnd_, GWL_STYLE);
     if (borderlessStyle == 0 && GetLastError() != ERROR_SUCCESS) {
         DisableWin32CustomChrome();
-        return Result<void>::Err(ErrorCode::PlatformFailure, win32::Win32ErrorMessage("GetWindowLongPtrW"));
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 win32::Win32ErrorMessage("GetWindowLongPtrW"),
+                                 duct::ErrorSubsystem::Platform);
     }
 
     constexpr LONG_PTR kCustomWindowStyle =
@@ -598,7 +614,8 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
         if (previousStyle == 0 && GetLastError() != ERROR_SUCCESS) {
             DisableWin32CustomChrome();
             return Result<void>::Err(ErrorCode::PlatformFailure,
-                                     win32::Win32ErrorMessage("SetWindowLongPtrW(GWL_STYLE)"));
+                                     win32::Win32ErrorMessage("SetWindowLongPtrW(GWL_STYLE)"),
+                                     duct::ErrorSubsystem::Platform);
         }
     }
 
@@ -607,7 +624,7 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
         const ErrorCode error = frame.GetError().Code();
         const std::string message{frame.GetError().Message()};
         DisableWin32CustomChrome();
-        return Result<void>::Err(error, message);
+        return Result<void>::Err(error, message, duct::ErrorSubsystem::Platform);
     }
 
     chromeMode_ = WindowChromeMode::CustomEditorChrome;

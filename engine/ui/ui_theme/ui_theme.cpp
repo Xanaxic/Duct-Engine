@@ -47,28 +47,33 @@ auto SourceColor(UiThemeSourceTokens& tokens, UiColorRole role, std::uint8_t r, 
     for (std::size_t i = 0; i < source.colors.size(); ++i) {
         if (!IsValidAlpha(source.colors[i].a)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ResolveThemeTokens: color alpha is outside [0,1]");
+                                     "ResolveThemeTokens: color alpha is outside [0,1]",
+                                     duct::ErrorSubsystem::Editor);
         }
     }
     if (!std::isfinite(source.disabledAlpha) || !IsValidAlpha(source.disabledAlpha)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ResolveThemeTokens: disabled alpha is outside [0,1]");
+                                 "ResolveThemeTokens: disabled alpha is outside [0,1]",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!std::isfinite(source.modalDimOpacity) || !IsValidAlpha(source.modalDimOpacity)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ResolveThemeTokens: modal dim opacity is outside [0,1]");
+                                 "ResolveThemeTokens: modal dim opacity is outside [0,1]",
+                                 duct::ErrorSubsystem::Editor);
     }
     for (std::size_t i = 0; i < source.metrics.size(); ++i) {
         if (!std::isfinite(source.metrics[i]) || source.metrics[i] < 0.0F) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ResolveThemeTokens: metric is negative or non-finite");
+                                     "ResolveThemeTokens: metric is negative or non-finite",
+                                     duct::ErrorSubsystem::Editor);
         }
     }
     for (const UiFontSpec& font : source.fonts) {
         if (font.family.empty() || font.style.empty() || !std::isfinite(font.sizePx) ||
             font.sizePx <= 0.0F) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ResolveThemeTokens: font specification is incomplete");
+                                     "ResolveThemeTokens: font specification is incomplete",
+                                     duct::ErrorSubsystem::Editor);
         }
     }
     return Result<void>::Ok();
@@ -232,15 +237,16 @@ auto MakeThemeSource(UiThemeId id) -> Result<UiThemeSourceTokens> {
     case UiThemeId::PreviewGraphite:
         return Result<UiThemeSourceTokens>::Ok(MakePreviewGraphiteSource());
     }
-    return Result<UiThemeSourceTokens>::Err(ErrorCode::InvalidData,
-                                            "MakeThemeSource: unknown UiThemeId");
+    return Result<UiThemeSourceTokens>::Err(
+        ErrorCode::InvalidData, "MakeThemeSource: unknown UiThemeId", duct::ErrorSubsystem::Editor);
 }
 
 auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts, float dpiScale)
     -> Result<UiThemeRuntimeTokens> {
     if (!std::isfinite(dpiScale) || dpiScale <= 0.0F || dpiScale > 8.0F) {
         return Result<UiThemeRuntimeTokens>::Err(ErrorCode::InvalidData,
-                                                 "ResolveThemeTokens: dpiScale must be in (0,8]");
+                                                 "ResolveThemeTokens: dpiScale must be in (0,8]",
+                                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateSource(source);
     if (valid.IsErr()) {
@@ -270,7 +276,8 @@ auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& font
         if (!binding.handle.IsValid() || !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F) {
             return Result<UiThemeRuntimeTokens>::Err(
                 ErrorCode::InvalidData,
-                "ResolveThemeTokens: font resolver returned an invalid opaque binding");
+                "ResolveThemeTokens: font resolver returned an invalid opaque binding",
+                duct::ErrorSubsystem::Editor);
         }
         runtime.fonts[i] = binding;
     }
@@ -281,13 +288,15 @@ auto UiThemeRuntimeStore::Apply(const UiThemeRuntimeTokens& tokens) -> Result<vo
     for (const UiFontBinding& font : tokens.fonts) {
         if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UiThemeRuntimeStore::Apply: invalid font binding");
+                                     "UiThemeRuntimeStore::Apply: invalid font binding",
+                                     duct::ErrorSubsystem::Editor);
         }
     }
     if (!std::isfinite(tokens.disabledAlpha) || !IsValidAlpha(tokens.disabledAlpha) ||
         !std::isfinite(tokens.modalDimOpacity) || !IsValidAlpha(tokens.modalDimOpacity)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UiThemeRuntimeStore::Apply: invalid opacity");
+                                 "UiThemeRuntimeStore::Apply: invalid opacity",
+                                 duct::ErrorSubsystem::Editor);
     }
     tokens_ = tokens;
     hasValue_ = true;
@@ -305,37 +314,41 @@ auto UiThemeRuntimeStore::Current() const noexcept -> const UiThemeRuntimeTokens
 
 auto TryColor(const UiThemeRuntimeStore& store, UiColorRole role) -> Result<duct::math::float4> {
     if (!IsValidColorRole(role)) {
-        return Result<duct::math::float4>::Err(ErrorCode::InvalidData,
-                                               "TryColor: invalid UiColorRole");
+        return Result<duct::math::float4>::Err(
+            ErrorCode::InvalidData, "TryColor: invalid UiColorRole", duct::ErrorSubsystem::Editor);
     }
     const UiThemeRuntimeTokens* tokens = store.Current();
     if (tokens == nullptr) {
         return Result<duct::math::float4>::Err(ErrorCode::InvalidData,
-                                               "TryColor: theme runtime store is empty");
+                                               "TryColor: theme runtime store is empty",
+                                               duct::ErrorSubsystem::Editor);
     }
     return Result<duct::math::float4>::Ok(tokens->colors[static_cast<std::size_t>(role)]);
 }
 
 auto TryMetric(const UiThemeRuntimeStore& store, UiMetricRole role) -> Result<float> {
     if (!IsValidMetricRole(role)) {
-        return Result<float>::Err(ErrorCode::InvalidData, "TryMetric: invalid UiMetricRole");
+        return Result<float>::Err(ErrorCode::InvalidData, "TryMetric: invalid UiMetricRole",
+                                  duct::ErrorSubsystem::Editor);
     }
     const UiThemeRuntimeTokens* tokens = store.Current();
     if (tokens == nullptr) {
-        return Result<float>::Err(ErrorCode::InvalidData,
-                                  "TryMetric: theme runtime store is empty");
+        return Result<float>::Err(ErrorCode::InvalidData, "TryMetric: theme runtime store is empty",
+                                  duct::ErrorSubsystem::Editor);
     }
     return Result<float>::Ok(tokens->metrics[static_cast<std::size_t>(role)]);
 }
 
 auto TryFont(const UiThemeRuntimeStore& store, UiFontRole role) -> Result<UiFontBinding> {
     if (!IsValidFontRole(role)) {
-        return Result<UiFontBinding>::Err(ErrorCode::InvalidData, "TryFont: invalid UiFontRole");
+        return Result<UiFontBinding>::Err(ErrorCode::InvalidData, "TryFont: invalid UiFontRole",
+                                          duct::ErrorSubsystem::Editor);
     }
     const UiThemeRuntimeTokens* tokens = store.Current();
     if (tokens == nullptr) {
         return Result<UiFontBinding>::Err(ErrorCode::InvalidData,
-                                          "TryFont: theme runtime store is empty");
+                                          "TryFont: theme runtime store is empty",
+                                          duct::ErrorSubsystem::Editor);
     }
     return Result<UiFontBinding>::Ok(tokens->fonts[static_cast<std::size_t>(role)]);
 }

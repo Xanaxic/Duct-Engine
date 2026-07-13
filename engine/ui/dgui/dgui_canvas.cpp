@@ -31,7 +31,8 @@ namespace {
     -> Result<ImFont*> {
     if (!binding.handle.IsValid() || !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F) {
         return Result<ImFont*>::Err(ErrorCode::InvalidData,
-                                    std::string(owner) + ": font binding is invalid");
+                                    std::string(owner) + ": font binding is invalid",
+                                    duct::ErrorSubsystem::Editor);
     }
     return detail::ResolveNativeFont(binding.handle, owner);
 }
@@ -42,13 +43,15 @@ namespace {
 
 [[nodiscard]] auto ValidateHitTarget(const DguiHitTargetDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI hit target requires an ID");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI hit target requires an ID",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.rect.min.x) || !std::isfinite(desc.rect.min.y) ||
         !std::isfinite(desc.rect.max.x) || !std::isfinite(desc.rect.max.y) ||
         desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI hit target requires a finite non-empty rectangle");
+                                 "DGUI hit target requires a finite non-empty rectangle",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -57,7 +60,8 @@ namespace {
     if (!std::isfinite(desc.min.x) || !std::isfinite(desc.min.y) || !std::isfinite(desc.max.x) ||
         !std::isfinite(desc.max.y) || desc.max.x <= desc.min.x || desc.max.y <= desc.min.y) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI canvas clip scope requires a finite non-empty rectangle");
+                                 "DGUI canvas clip scope requires a finite non-empty rectangle",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -86,11 +90,13 @@ auto DguiCanvasClipScope::operator=(DguiCanvasClipScope&& other) noexcept -> Dgu
 auto DguiCanvasClipScope::End() -> Result<void> {
     if (canvas_ == nullptr || scopeId_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiCanvasClipScope::End called without an active scope");
+                                 "DguiCanvasClipScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (canvas_->frame_ == nullptr || !canvas_->frame_->IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiCanvasClipScope::End requires an active DGUI frame");
+                                 "DguiCanvasClipScope::End requires an active DGUI frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto closed =
         canvas_->frame_->Context().CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Clip, true);
@@ -120,11 +126,13 @@ auto DguiCanvas::Create(DguiFrame& frame) -> Result<DguiCanvas> {
     const DguiContext& context = frame.Context();
     if (!frame.IsActive() || !context.IsActive() || context.Ui() == nullptr) {
         return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
-                                       "DguiCanvas requires an active DguiFrame");
+                                       "DguiCanvas requires an active DguiFrame",
+                                       duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr || !detail::HasActiveNativeWindow()) {
         return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
-                                       "DguiCanvas requires an active DGUI window");
+                                       "DguiCanvas requires an active DGUI window",
+                                       duct::ErrorSubsystem::Editor);
     }
     DguiCanvas canvas;
     canvas.frame_ = &frame;
@@ -137,7 +145,8 @@ auto DguiCanvas::ValidateActiveCanvas(std::string_view operation) const -> Resul
         !detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(operation) +
-                                     " requires an active DGUI frame and window");
+                                     " requires an active DGUI frame and window",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -189,7 +198,8 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
     if (frame_ == nullptr || !frame_->IsActive() || ImGui::GetCurrentContext() == nullptr ||
         !detail::HasActiveNativeWindow()) {
         return Result<DguiHitTargetResult>::Err(
-            ErrorCode::InvalidData, "DGUI hit target requires an active frame and window");
+            ErrorCode::InvalidState, "DGUI hit target requires an active frame and window",
+            duct::ErrorSubsystem::Editor);
     }
 
     ImGui::SetCursorScreenPos(ToImVec2(desc.rect.min));
@@ -234,7 +244,8 @@ auto DguiCanvas::ViewportImage(const DguiViewportImageDesc& desc)
     -> Result<DguiViewportImageResult> {
     if (!desc.texture.IsValid()) {
         return Result<DguiViewportImageResult>::Err(ErrorCode::InvalidData,
-                                                     "DGUI viewport image texture is invalid");
+                                                    "DGUI viewport image texture is invalid",
+                                                    duct::ErrorSubsystem::Editor);
     }
     auto hitValidation = ValidateHitTarget(DguiHitTargetDesc{.id = desc.id, .rect = desc.rect});
     if (hitValidation.IsErr()) {
@@ -350,7 +361,8 @@ auto DguiCanvas::AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, Dgu
         return active;
     }
     if (!texture.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas image texture is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas image texture is invalid",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGui::GetWindowDrawList()->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
                                          ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v1}, tint);
@@ -366,7 +378,8 @@ auto DguiCanvas::AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, 
     }
     if (!texture.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI canvas image quad texture is invalid");
+                                 "DGUI canvas image quad texture is invalid",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGui::GetWindowDrawList()->AddImageQuad(NativeTexture(texture), ToImVec2(p0), ToImVec2(p1),
                                              ToImVec2(p2), ToImVec2(p3), ImVec2{uv.u0, uv.v0},
@@ -381,8 +394,9 @@ void DguiCanvas::PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect) 
 
 auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) -> Result<DguiVec2> {
     if (ImGui::GetCurrentContext() == nullptr || !detail::HasActiveNativeWindow()) {
-        return Result<DguiVec2>::Err(ErrorCode::InvalidData,
-                                     "DGUI text measurement requires an active window");
+        return Result<DguiVec2>::Err(ErrorCode::InvalidState,
+                                     "DGUI text measurement requires an active window",
+                                     duct::ErrorSubsystem::Editor);
     }
     auto resolved = ResolveFont(font, "DGUI text measurement");
     if (resolved.IsErr()) {

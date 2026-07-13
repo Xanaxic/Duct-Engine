@@ -61,14 +61,17 @@ struct ResolvedFontBinding {
 
 [[nodiscard]] auto ValidateContext(const DguiContext& ctx) -> Result<void> {
     if (!ctx.IsActive() || ctx.Ui() == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI draw requires a DguiContext");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI draw requires a DguiContext",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI draw requires a live ImGui context");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI draw requires a live ImGui context",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI draw requires an active ImGui window");
+                                 "DGUI draw requires an active ImGui window",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -76,31 +79,37 @@ struct ResolvedFontBinding {
 [[nodiscard]] auto ResolveFontBinding(const DguiContext& ctx, ui_theme::UiFontRole role,
                                       const char* owner) -> Result<ResolvedFontBinding> {
     if (!ctx.IsActive() || ctx.Ui() == nullptr) {
-        return Result<ResolvedFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + ": DguiContext is unavailable");
+        return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
+                                                std::string(owner) + ": DguiContext is unavailable",
+                                                duct::ErrorSubsystem::Editor);
     }
     if (ctx.Ui()->theme == nullptr) {
-        return Result<ResolvedFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + ": theme store is unavailable");
+        return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
+                                                std::string(owner) + ": theme store is unavailable",
+                                                duct::ErrorSubsystem::Editor);
     }
     const ui_theme::UiThemeRuntimeTokens* theme = ctx.Ui()->theme->Current();
     if (theme == nullptr) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
-                                                std::string(owner) + ": theme store is empty");
+                                                std::string(owner) + ": theme store is empty",
+                                                duct::ErrorSubsystem::Editor);
     }
     if (!IsFontRoleValid(role)) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
-                                                std::string(owner) + ": font role out of range");
+                                                std::string(owner) + ": font role out of range",
+                                                duct::ErrorSubsystem::Editor);
     }
 
     const ui_theme::UiFontBinding binding = theme->fonts[static_cast<std::size_t>(role)];
     if (!binding.handle.IsValid()) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
-                                                std::string(owner) + ": font handle is invalid");
+                                                std::string(owner) + ": font handle is invalid",
+                                                duct::ErrorSubsystem::Editor);
     }
     if (!IsFinite(binding.sizePx) || binding.sizePx <= 0.0F) {
-        return Result<ResolvedFontBinding>::Err(
-            ErrorCode::InvalidData, std::string(owner) + ": font size must be positive");
+        return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
+                                                std::string(owner) + ": font size must be positive",
+                                                duct::ErrorSubsystem::Editor);
     }
     auto nativeFont = detail::ResolveNativeFont(binding.handle, owner);
     if (nativeFont.IsErr()) {
@@ -115,11 +124,13 @@ struct ResolvedFontBinding {
 [[nodiscard]] auto ValidateRect(DguiRect rect, const char* owner) -> Result<void> {
     if (!IsFiniteRect(rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + ": rect values must be finite");
+                                 std::string(owner) + ": rect values must be finite",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!IsNonEmptyRect(rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + ": rect must be non-empty");
+                                 std::string(owner) + ": rect must be non-empty",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -127,7 +138,8 @@ struct ResolvedFontBinding {
 [[nodiscard]] auto ValidateRadius(float radius, const char* owner) -> Result<void> {
     if (!IsFinite(radius) || radius < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + ": radius must be finite and non-negative");
+                                 std::string(owner) + ": radius must be finite and non-negative",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -208,10 +220,12 @@ auto DrawSurface(const DguiContext& ctx, const DguiSurfaceDesc& desc) -> Result<
         return validRadius;
     }
     if (!IsSurfaceRoleValid(desc.surface) || !IsSurfaceRoleValid(ResolveSurfaceRole(desc))) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawSurface: surface role out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawSurface: surface role out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!IsStrokeRoleValid(desc.stroke)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawSurface: stroke role out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawSurface: stroke role out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const DguiRect rect = SnapRectToPixelGrid(desc.rect);
@@ -275,11 +289,13 @@ auto DrawBorder(const DguiContext& ctx, const DguiRect& rect, DguiStrokeRole str
         return validRadius;
     }
     if (!IsStrokeRoleValid(stroke)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawBorder: stroke role out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawBorder: stroke role out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!IsFinite(thickness) || thickness <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawBorder: thickness must be finite and positive");
+                                 "DrawBorder: thickness must be finite and positive",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const DguiRect snapped = SnapRectToPixelGrid(rect);
@@ -301,11 +317,13 @@ auto DrawVerticalAccent(const DguiContext& ctx, const DguiRect& rect, DguiStroke
     }
     if (!IsStrokeRoleValid(stroke)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawVerticalAccent: stroke role out of range");
+                                 "DrawVerticalAccent: stroke role out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!IsFinite(width) || width <= 0.0F || width > rect.Width()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawVerticalAccent: width must fit inside rect");
+                                 "DrawVerticalAccent: width must fit inside rect",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const DguiRect accent = SnapRectToPixelGrid(DguiRect{
@@ -324,7 +342,8 @@ auto MeasureText(const DguiContext& ctx, const char* text, ui_theme::UiFontRole 
         return Result<DguiVec2>::Err(validContext.GetError());
     }
     if (text == nullptr) {
-        return Result<DguiVec2>::Err(ErrorCode::InvalidData, "MeasureText: text is null");
+        return Result<DguiVec2>::Err(ErrorCode::InvalidData, "MeasureText: text is null",
+                                     duct::ErrorSubsystem::Editor);
     }
     auto binding = ResolveFontBinding(ctx, fontRole, "MeasureText");
     if (binding.IsErr()) {
@@ -348,13 +367,16 @@ auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole 
         return validRect;
     }
     if (!IsTextRoleValid(role)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawTextClipped: text role out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawTextClipped: text role out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (text == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawTextClipped: text is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawTextClipped: text is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!IsTextAlignValid(align)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawTextClipped: align out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawTextClipped: align out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto binding = ResolveFontBinding(ctx, fontRole, "DrawTextClipped");
     if (binding.IsErr()) {
@@ -387,7 +409,8 @@ auto DrawThemeTextClipped(const DguiContext& ctx, const DguiRect& rect,
     }
     if (text == nullptr || !IsTextAlignValid(align)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawThemeTextClipped: invalid text or alignment");
+                                 "DrawThemeTextClipped: invalid text or alignment",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto color = ui_theme::TryColor(*ctx.Ui()->theme, colorRole);
     if (color.IsErr()) {
@@ -421,10 +444,12 @@ auto DrawIcon(const DguiContext& ctx, ui_theme::EditorIconRole role, const DguiR
         return validRect;
     }
     if (ctx.Ui()->icons == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawIcon: icon registry is unavailable");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawIcon: icon registry is unavailable",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!IsTextRoleValid(tint)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawIcon: tint role out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawIcon: tint role out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto icon = ctx.Ui()->icons->Icon(role);

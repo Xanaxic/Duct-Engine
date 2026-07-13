@@ -27,7 +27,8 @@ auto ResolveProjectManagerVisualPreviewColors(const ui_theme::UiThemeRuntimeStor
     -> Result<ProjectManagerVisualPreviewColors> {
     if (theme.Current() == nullptr) {
         return Result<ProjectManagerVisualPreviewColors>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual preview requires theme tokens");
+            ErrorCode::InvalidData, "ProjectManager visual preview requires theme tokens",
+            duct::ErrorSubsystem::Editor);
     }
 
     ProjectManagerVisualPreviewColors colors{};
@@ -103,8 +104,7 @@ auto ResolveProjectManagerVisualPreviewColors(const ui_theme::UiThemeRuntimeStor
     };
     for (const auto& result : colorResults) {
         if (result.IsErr()) {
-            return Result<ProjectManagerVisualPreviewColors>::Err(
-                result.GetError());
+            return Result<ProjectManagerVisualPreviewColors>::Err(result.GetError());
         }
     }
 

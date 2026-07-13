@@ -66,8 +66,8 @@ class CVarRegistry {
 
         auto* typed = dynamic_cast<CVar<T>*>(&cvar.Unwrap().get());
         if (typed == nullptr) {
-            return Result<std::reference_wrapper<CVar<T>>>::Err(ErrorCode::InvalidData,
-                                                                "CVar type mismatch");
+            return Result<std::reference_wrapper<CVar<T>>>::Err(
+                ErrorCode::InvalidData, "CVar type mismatch", duct::ErrorSubsystem::Core);
         }
         return Result<std::reference_wrapper<CVar<T>>>::Ok(std::ref(*typed));
     }
@@ -164,7 +164,8 @@ template <typename T> class CVar : public CVarBase {
         CVarRegistry::Instance().CheckOwnerThread();
         if (HasFlag(flags_, CVarFlags::ReadOnly)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     std::string("CVar is read-only: ") + name_);
+                                     std::string("CVar is read-only: ") + name_,
+                                     duct::ErrorSubsystem::Core);
         }
         *value_ = std::move(newValue);
         if (updateSnapshotValue) {

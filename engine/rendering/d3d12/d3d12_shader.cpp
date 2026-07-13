@@ -86,14 +86,16 @@ class DxcLibrary {
         library.module_ = LoadLibraryA("dxcompiler.dll");
         if (library.module_ == nullptr) {
             return Result<DxcLibrary>::Err(ErrorCode::ShaderCompilationFailed,
-                                           "D3D12 DXIL reflection requires dxcompiler.dll on PATH");
+                                           "D3D12 DXIL reflection requires dxcompiler.dll on PATH",
+                                           duct::ErrorSubsystem::Rendering);
         }
 
         static_assert(sizeof(DxcCreateInstanceProc) == sizeof(FARPROC));
         const FARPROC rawCreateInstance = GetProcAddress(library.module_, "DxcCreateInstance");
         if (rawCreateInstance == nullptr) {
             return Result<DxcLibrary>::Err(ErrorCode::ShaderCompilationFailed,
-                                           "dxcompiler.dll does not export DxcCreateInstance");
+                                           "dxcompiler.dll does not export DxcCreateInstance",
+                                           duct::ErrorSubsystem::Rendering);
         }
         library.createInstance_ = std::bit_cast<DxcCreateInstanceProc>(rawCreateInstance);
 
@@ -112,7 +114,8 @@ class DxcLibrary {
         if (FAILED(result)) {
             return Result<ComPtr<IDxcContainerReflection>>::Err(
                 ErrorCode::ShaderCompilationFailed,
-                HResultMessage("DxcCreateInstance(CLSID_DxcContainerReflection)", result));
+                HResultMessage("DxcCreateInstance(CLSID_DxcContainerReflection)", result),
+                duct::ErrorSubsystem::Rendering);
         }
         return Result<ComPtr<IDxcContainerReflection>>::Ok(std::move(reflection));
     }
@@ -127,14 +130,16 @@ class DxcLibrary {
 [[nodiscard]] auto ValidateDxilContainer(std::span<const std::byte> bytecode) -> Result<void> {
     if (bytecode.size() < sizeof(std::uint32_t)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12ShaderModule: DXIL bytecode too small for DXBC magic");
+                                 "D3D12ShaderModule: DXIL bytecode too small for DXBC magic",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     std::uint32_t magic = 0;
     std::memcpy(&magic, bytecode.data(), sizeof(magic));
     if (magic != kDxbcMagic) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12ShaderModule: DXIL bytecode missing DXBC container magic");
+                                 "D3D12ShaderModule: DXIL bytecode missing DXBC container magic",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -162,7 +167,8 @@ class DxcLibrary {
     default:
         return Result<D3D12ShaderResourceKind>::Err(
             ErrorCode::ShaderCompilationFailed,
-            "D3D12ShaderModule: DXIL reflection contains an unsupported resource type");
+            "D3D12ShaderModule: DXIL reflection contains an unsupported resource type",
+            duct::ErrorSubsystem::Rendering);
     }
 }
 
@@ -189,7 +195,8 @@ class DxcLibrary {
     if (FAILED(result)) {
         return Result<D3D12ShaderReflection>::Err(
             ErrorCode::ShaderCompilationFailed,
-            HResultMessage("IDxcContainerReflection::Load", result));
+            HResultMessage("IDxcContainerReflection::Load", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     UINT32 dxilPartIndex = 0;
@@ -197,7 +204,8 @@ class DxcLibrary {
     if (FAILED(result)) {
         return Result<D3D12ShaderReflection>::Err(
             ErrorCode::ShaderCompilationFailed,
-            HResultMessage("IDxcContainerReflection::FindFirstPartKind(DXIL)", result));
+            HResultMessage("IDxcContainerReflection::FindFirstPartKind(DXIL)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     ComPtr<ID3D12ShaderReflection> shaderReflection;
@@ -207,7 +215,8 @@ class DxcLibrary {
     if (FAILED(result)) {
         return Result<D3D12ShaderReflection>::Err(
             ErrorCode::ShaderCompilationFailed,
-            HResultMessage("IDxcContainerReflection::GetPartReflection", result));
+            HResultMessage("IDxcContainerReflection::GetPartReflection", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     D3D12_SHADER_DESC shaderDesc{};
@@ -215,7 +224,8 @@ class DxcLibrary {
     if (FAILED(result)) {
         return Result<D3D12ShaderReflection>::Err(
             ErrorCode::ShaderCompilationFailed,
-            HResultMessage("ID3D12ShaderReflection::GetDesc", result));
+            HResultMessage("ID3D12ShaderReflection::GetDesc", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     D3D12ShaderReflection reflection;
@@ -231,7 +241,8 @@ class DxcLibrary {
         if (FAILED(result)) {
             return Result<D3D12ShaderReflection>::Err(
                 ErrorCode::ShaderCompilationFailed,
-                HResultMessage("ID3D12ShaderReflection::GetResourceBindingDesc", result));
+                HResultMessage("ID3D12ShaderReflection::GetResourceBindingDesc", result),
+                duct::ErrorSubsystem::Rendering);
         }
 
         auto kindResult = ResourceKind(bindingDesc.Type);
@@ -255,7 +266,8 @@ class DxcLibrary {
         if (FAILED(result)) {
             return Result<D3D12ShaderReflection>::Err(
                 ErrorCode::ShaderCompilationFailed,
-                HResultMessage("ID3D12ShaderReflection::GetInputParameterDesc", result));
+                HResultMessage("ID3D12ShaderReflection::GetInputParameterDesc", result),
+                duct::ErrorSubsystem::Rendering);
         }
 
         D3D12ShaderReflection::InputParameter input;
@@ -282,8 +294,9 @@ auto D3D12ShaderModule::Create(const ShaderModuleDesc& desc) -> Result<D3D12Shad
         return Result<D3D12ShaderModule>::Err(validateResult.GetError());
     }
     if (desc.format != ShaderBytecodeFormat::Dxil) {
-        return Result<D3D12ShaderModule>::Err(
-            ErrorCode::InvalidData, "D3D12ShaderModule only accepts DXIL shader bytecode");
+        return Result<D3D12ShaderModule>::Err(ErrorCode::InvalidData,
+                                              "D3D12ShaderModule only accepts DXIL shader bytecode",
+                                              duct::ErrorSubsystem::Rendering);
     }
 
     auto dxilResult = ValidateDxilContainer(desc.bytecode);

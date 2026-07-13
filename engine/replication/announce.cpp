@@ -17,18 +17,19 @@ struct ResolvedAnnounceEntry {
     ecs::EntityHandle entity;
 };
 
-[[nodiscard]] auto ValidateEntryCount(networking::PacketReader& reader,
-                                       std::uint32_t count) -> Result<void> {
+[[nodiscard]] auto ValidateEntryCount(networking::PacketReader& reader, std::uint32_t count)
+    -> Result<void> {
     if (count > reader.Remaining() / kAnnounceEntryWireBytes) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Announce entry count exceeds packet payload");
+                                 "Announce entry count exceeds packet payload",
+                                 duct::ErrorSubsystem::Networking);
     }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto ContainsStagedMapping(std::span<const ResolvedAnnounceEntry> entries,
-                                          networking::NetworkEntityId networkId,
-                                          ecs::EntityHandle entity) -> bool {
+                                         networking::NetworkEntityId networkId,
+                                         ecs::EntityHandle entity) -> bool {
     for (const auto& entry : entries) {
         if (entry.networkId == networkId || entry.entity == entity) {
             return true;
@@ -39,19 +40,18 @@ struct ResolvedAnnounceEntry {
 
 } // namespace
 
-auto EncodeAnnounce(std::span<const AnnounceEntry> entries)
-    -> Result<std::vector<std::byte>> {
+auto EncodeAnnounce(std::span<const AnnounceEntry> entries) -> Result<std::vector<std::byte>> {
     if (entries.size() > std::numeric_limits<std::uint32_t>::max()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Announce entry count exceeds u32");
+                                                   "Announce entry count exceeds u32",
+                                                   duct::ErrorSubsystem::Networking);
     }
 
     networking::PacketWriter writer;
     if (auto result = WriteHeader(writer, PacketKind::Announce); result.IsErr()) {
         return Result<std::vector<std::byte>>::Err(result.GetError());
     }
-    if (auto result = writer.WriteU32(static_cast<std::uint32_t>(entries.size()));
-        result.IsErr()) {
+    if (auto result = writer.WriteU32(static_cast<std::uint32_t>(entries.size())); result.IsErr()) {
         return Result<std::vector<std::byte>>::Err(result.GetError());
     }
     for (const auto& entry : entries) {
@@ -70,7 +70,8 @@ auto EncodeAnnounce(std::span<const AnnounceEntry> entries)
 auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<AnnounceEntry>> {
     if (bytes.size() > networking::kMaxPacketBytes) {
         return Result<std::vector<AnnounceEntry>>::Err(ErrorCode::InvalidData,
-                                                       "Announce packet exceeds maximum size");
+                                                       "Announce packet exceeds maximum size",
+                                                       duct::ErrorSubsystem::Networking);
     }
 
     networking::PacketReader reader(bytes);
@@ -79,8 +80,8 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
         return Result<std::vector<AnnounceEntry>>::Err(kindResult.GetError());
     }
     if (kindResult.Unwrap() != PacketKind::Announce) {
-        return Result<std::vector<AnnounceEntry>>::Err(ErrorCode::InvalidData,
-                                                       "Expected announce packet");
+        return Result<std::vector<AnnounceEntry>>::Err(
+            ErrorCode::InvalidData, "Expected announce packet", duct::ErrorSubsystem::Networking);
     }
 
     auto countResult = reader.ReadU32();
@@ -91,8 +92,7 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
     auto count = countResult.Unwrap();
     auto countValidation = ValidateEntryCount(reader, count);
     if (countValidation.IsErr()) {
-        return Result<std::vector<AnnounceEntry>>::Err(
-            countValidation.GetError());
+        return Result<std::vector<AnnounceEntry>>::Err(countValidation.GetError());
     }
 
     std::vector<AnnounceEntry> entries;
@@ -100,27 +100,25 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
     for (std::uint32_t i = 0; i < count; ++i) {
         auto networkId = ReadNetworkEntityId(reader);
         if (networkId.IsErr()) {
-            return Result<std::vector<AnnounceEntry>>::Err(
-                networkId.GetError());
+            return Result<std::vector<AnnounceEntry>>::Err(networkId.GetError());
         }
         auto sceneId = ReadSceneEntityId(reader);
         if (sceneId.IsErr()) {
-            return Result<std::vector<AnnounceEntry>>::Err(
-                sceneId.GetError());
+            return Result<std::vector<AnnounceEntry>>::Err(sceneId.GetError());
         }
-        entries.push_back(AnnounceEntry{.networkId = networkId.Unwrap(),
-                                        .sceneId = sceneId.Unwrap()});
+        entries.push_back(
+            AnnounceEntry{.networkId = networkId.Unwrap(), .sceneId = sceneId.Unwrap()});
     }
 
     if (!reader.AtEnd()) {
         return Result<std::vector<AnnounceEntry>>::Err(ErrorCode::InvalidData,
-                                                       "Announce packet has trailing bytes");
+                                                       "Announce packet has trailing bytes",
+                                                       duct::ErrorSubsystem::Networking);
     }
     return Result<std::vector<AnnounceEntry>>::Ok(std::move(entries));
 }
 
-auto ApplyAnnounce(std::span<const std::byte> bytes,
-                   scene::SceneWorld& clientSceneWorld,
+auto ApplyAnnounce(std::span<const std::byte> bytes, scene::SceneWorld& clientSceneWorld,
                    ReplicationIdMap& idMap) -> Result<void> {
     auto entriesResult = DecodeAnnounce(bytes);
     if (entriesResult.IsErr()) {
@@ -134,16 +132,17 @@ auto ApplyAnnounce(std::span<const std::byte> bytes,
         auto entity = clientSceneWorld.FindBySceneId(entry.sceneId);
         if (!entity.has_value()) {
             return Result<void>::Err(ErrorCode::EntityNotFound,
-                                     "Announce SceneEntityId not found in client scene");
+                                     "Announce SceneEntityId not found in client scene",
+                                     duct::ErrorSubsystem::Networking);
         }
 
         if (idMap.Contains(entry.networkId) || idMap.Resolve(*entity).IsOk() ||
             ContainsStagedMapping(resolvedEntries, entry.networkId, *entity)) {
-            return Result<void>::Err(ErrorCode::AlreadyExists,
-                                     "Announce mapping already exists");
+            return Result<void>::Err(ErrorCode::AlreadyExists, "Announce mapping already exists",
+                                     duct::ErrorSubsystem::Networking);
         }
-        resolvedEntries.push_back(ResolvedAnnounceEntry{.networkId = entry.networkId,
-                                                        .entity = *entity});
+        resolvedEntries.push_back(
+            ResolvedAnnounceEntry{.networkId = entry.networkId, .entity = *entity});
     }
 
     for (const auto& entry : resolvedEntries) {

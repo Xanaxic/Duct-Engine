@@ -31,7 +31,8 @@ namespace {
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::EmissiveTexture);
     case ManifestDependencyUsage::Unknown:
     default:
-        return Result<ManifestAssetKind>::Err(ErrorCode::InvalidData, "unsupported usage");
+        return Result<ManifestAssetKind>::Err(ErrorCode::InvalidData, "unsupported usage",
+                                              duct::ErrorSubsystem::Asset);
     }
 }
 
@@ -41,12 +42,13 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
     if (manifest.manifestVersion != 3) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Unsupported manifest version: " +
-                                     std::to_string(manifest.manifestVersion));
+                                     std::to_string(manifest.manifestVersion),
+                                 duct::ErrorSubsystem::Asset);
     }
 
     if (manifest.assets.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Manifest must contain at least one asset");
+        return Result<void>::Err(ErrorCode::InvalidData, "Manifest must contain at least one asset",
+                                 duct::ErrorSubsystem::Asset);
     }
 
     struct KindSlotPair {
@@ -77,49 +79,58 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
 
         if (entry.assetId.IsNull()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     entryPrefix + "assetId must not be null");
+                                     entryPrefix + "assetId must not be null",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (entry.artifactId.IsNull()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     entryPrefix + "artifactId must not be null");
+                                     entryPrefix + "artifactId must not be null",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (entry.typeName.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     entryPrefix + "typeName must be non-empty");
+                                     entryPrefix + "typeName must be non-empty",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (entry.path.empty()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     entryPrefix + "path must be non-empty");
+            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "path must be non-empty",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (entry.path.starts_with('/')) {
-            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "path must be relative");
+            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "path must be relative",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (HasDriveQualifiedPath(entry.path)) {
-            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "path must be relative");
+            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "path must be relative",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (entry.path.find('\\') != std::string::npos) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     entryPrefix + "path must use forward slashes");
+                                     entryPrefix + "path must use forward slashes",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (detail::ContainsParentTraversal(entry.path)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     entryPrefix + "path traversal not allowed");
+                                     entryPrefix + "path traversal not allowed",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (detail::HasEmptyPathComponents(entry.path)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     entryPrefix + "path must not contain empty components");
+                                     entryPrefix + "path must not contain empty components",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (entry.kind == ManifestAssetKind::Unknown) {
-            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "unknown kind");
+            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "unknown kind",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
@@ -128,16 +139,19 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
         }
 
         if (!entriesByAssetId.emplace(entry.assetId, &entry).second) {
-            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "duplicate assetId");
+            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "duplicate assetId",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (!seenPaths.insert(entry.path).second) {
-            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "duplicate path");
+            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "duplicate path",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         KindSlotPair ksp{entry.kind, entry.slot};
         if (!seenKindSlots.insert(ksp).second) {
-            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "duplicate kind/slot");
+            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "duplicate kind/slot",
+                                     duct::ErrorSubsystem::Asset);
         }
     }
 
@@ -145,17 +159,20 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
         const auto rootIt = entriesByAssetId.find(manifest.rootMeshAssetId);
         if (rootIt == entriesByAssetId.end()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "rootMeshAssetId references unknown asset");
+                                     "rootMeshAssetId references unknown asset",
+                                     duct::ErrorSubsystem::Asset);
         }
         const auto& rootEntry = *rootIt->second;
         if (rootEntry.kind != ManifestAssetKind::Mesh) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "rootMeshAssetId must reference a mesh asset");
+                                     "rootMeshAssetId must reference a mesh asset",
+                                     duct::ErrorSubsystem::Asset);
         }
         if (rootEntry.typeName != ResourceTraits<MeshResource>::GetTypeName()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "rootMeshAssetId typeName does not match MeshResource: " +
-                                         rootEntry.typeName);
+                                         rootEntry.typeName,
+                                     duct::ErrorSubsystem::Asset);
         }
     }
 
@@ -166,17 +183,20 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
         const auto fromIt = entriesByAssetId.find(dep.fromAssetId);
         if (fromIt == entriesByAssetId.end()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     depPrefix + "fromAssetId not in assets");
+                                     depPrefix + "fromAssetId not in assets",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         const auto toIt = entriesByAssetId.find(dep.toAssetId);
         if (toIt == entriesByAssetId.end()) {
-            return Result<void>::Err(ErrorCode::InvalidData, depPrefix + "toAssetId not in assets");
+            return Result<void>::Err(ErrorCode::InvalidData, depPrefix + "toAssetId not in assets",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         if (dep.fromAssetId == dep.toAssetId) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     depPrefix + "self-referencing dependency");
+                                     depPrefix + "self-referencing dependency",
+                                     duct::ErrorSubsystem::Asset);
         }
 
         const auto& fromEntry = *fromIt->second;
@@ -188,8 +208,8 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
         const auto expectedTextureKind = std::move(expectedTextureKindResult).Unwrap();
 
         if (fromEntry.kind != ManifestAssetKind::Material || toEntry.kind != expectedTextureKind) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     depPrefix + "invalid dependency shape");
+            return Result<void>::Err(ErrorCode::InvalidData, depPrefix + "invalid dependency shape",
+                                     duct::ErrorSubsystem::Asset);
         }
     }
 

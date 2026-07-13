@@ -49,7 +49,8 @@ enum class SamplerCacheRecordState : std::uint8_t {
 };
 
 [[nodiscard]] inline auto MakeInvalidData(std::string message) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+    return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
+                             duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] inline auto MakeInvalidDataHandle(const char* label) -> Result<void> {
@@ -65,7 +66,8 @@ enum class SamplerCacheRecordState : std::uint8_t {
     return alignment <= 1 ? value : value - (value % alignment);
 }
 
-[[nodiscard]] inline auto AlignUp(std::uint64_t value, std::uint64_t alignment) noexcept -> std::uint64_t {
+[[nodiscard]] inline auto AlignUp(std::uint64_t value, std::uint64_t alignment) noexcept
+    -> std::uint64_t {
     if (alignment <= 1) {
         return value;
     }
@@ -77,7 +79,7 @@ enum class SamplerCacheRecordState : std::uint8_t {
 }
 
 [[nodiscard]] inline auto ComputeVisibilityRange(std::uint64_t offset, std::uint64_t size,
-                                          std::uint64_t atomSize) noexcept
+                                                 std::uint64_t atomSize) noexcept
     -> std::pair<std::uint64_t, std::uint64_t> {
     const std::uint64_t alignment = atomSize == 0 ? 1 : atomSize;
     const std::uint64_t alignedOffset = AlignDown(offset, alignment);
@@ -98,12 +100,14 @@ enum class SamplerCacheRecordState : std::uint8_t {
     case rhi::Format::D32_SFloat:
     case rhi::Format::D16_UNorm:
         return Result<std::uint32_t>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: depth/stencil upload is unsupported");
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: depth/stencil upload is unsupported",
+            duct::ErrorSubsystem::Rendering);
     case rhi::Format::Undefined:
         break;
     }
     return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                      "GpuTextureUploadLayout: format is unsupported");
+                                      "GpuTextureUploadLayout: format is unsupported",
+                                      duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] inline auto TextureDescEstimatedBytes(const rhi::TextureDesc& desc) noexcept
@@ -223,7 +227,8 @@ enum class SamplerCacheRecordState : std::uint8_t {
     return "Unknown";
 }
 
-[[nodiscard]] inline auto IsTransientSuballocation(GpuAllocationResourceKind kind) noexcept -> bool {
+[[nodiscard]] inline auto IsTransientSuballocation(GpuAllocationResourceKind kind) noexcept
+    -> bool {
     return kind == GpuAllocationResourceKind::PlacedTransientBuffer ||
            kind == GpuAllocationResourceKind::PlacedTransientTexture;
 }
@@ -238,7 +243,7 @@ enum class SamplerCacheRecordState : std::uint8_t {
 }
 
 [[nodiscard]] inline auto DescriptorCapacityFor(const DescriptorPoolCapacities& capacities,
-                                         DescriptorScope scope) noexcept -> std::uint32_t {
+                                                DescriptorScope scope) noexcept -> std::uint32_t {
     switch (scope) {
     case DescriptorScope::Global:
         return capacities.global;
@@ -255,12 +260,12 @@ enum class SamplerCacheRecordState : std::uint8_t {
 }
 
 [[nodiscard]] inline auto DescriptorHighWaterFor(const DescriptorPoolCapacities& highWater,
-                                          DescriptorScope scope) noexcept -> std::uint32_t {
+                                                 DescriptorScope scope) noexcept -> std::uint32_t {
     return DescriptorCapacityFor(highWater, scope);
 }
 
 inline void SetDescriptorHighWater(DescriptorPoolCapacities& highWater, DescriptorScope scope,
-                            std::uint32_t value) noexcept {
+                                   std::uint32_t value) noexcept {
     switch (scope) {
     case DescriptorScope::Global:
         highWater.global = (std::max)(highWater.global, value);
@@ -281,7 +286,7 @@ inline void SetDescriptorHighWater(DescriptorPoolCapacities& highWater, Descript
 }
 
 [[nodiscard]] inline auto BindlessCapacityFor(const BindlessTableCapacities& capacities,
-                                       BindlessResourceKind kind) noexcept -> std::uint32_t {
+                                              BindlessResourceKind kind) noexcept -> std::uint32_t {
     switch (kind) {
     case BindlessResourceKind::SampledTexture:
         return capacities.sampledTextures;
@@ -296,7 +301,7 @@ inline void SetDescriptorHighWater(DescriptorPoolCapacities& highWater, Descript
 }
 
 inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessResourceKind kind,
-                          std::uint32_t value) noexcept {
+                                 std::uint32_t value) noexcept {
     switch (kind) {
     case BindlessResourceKind::SampledTexture:
         highWater.sampledTextures = (std::max)(highWater.sampledTextures, value);
@@ -314,30 +319,31 @@ inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessRes
 }
 
 [[nodiscard]] inline auto DescriptorExhaustedMessage(DescriptorScope scope, DescriptorKind kind,
-                                              std::uint32_t capacity, std::uint32_t highWater)
-    -> std::string {
+                                                     std::uint32_t capacity,
+                                                     std::uint32_t highWater) -> std::string {
     return std::string("GpuRuntime descriptor pool exhausted: scope=") +
            DescriptorScopeName(scope) + ", type=" + DescriptorKindName(kind) +
            ", capacity=" + std::to_string(capacity) + ", highWater=" + std::to_string(highWater);
 }
 
-[[nodiscard]] inline auto BindlessExhaustedMessage(BindlessResourceKind kind, std::uint32_t capacity,
-                                            std::uint32_t highWater) -> std::string {
+[[nodiscard]] inline auto BindlessExhaustedMessage(BindlessResourceKind kind,
+                                                   std::uint32_t capacity, std::uint32_t highWater)
+    -> std::string {
     return std::string("GpuRuntime bindless table exhausted: table=") + BindlessTableName(kind) +
            ", type=" + BindlessKindName(kind) + ", capacity=" + std::to_string(capacity) +
            ", highWater=" + std::to_string(highWater);
 }
 
 [[nodiscard]] inline auto StagingRingFullMessage(std::uint64_t capacity, std::uint64_t inFlight,
-                                          std::uint64_t requested, rhi::GpuProgressValue retryAfter)
-    -> std::string {
+                                                 std::uint64_t requested,
+                                                 rhi::GpuProgressValue retryAfter) -> std::string {
     return "GpuRuntime staging ring full: capacity=" + std::to_string(capacity) +
            ", inFlight=" + std::to_string(inFlight) + ", requested=" + std::to_string(requested) +
            ", retryAfterProgress=" + std::to_string(retryAfter.value);
 }
 
 [[nodiscard]] inline auto SamplerDescEqual(const rhi::SamplerDesc& lhs,
-                                    const rhi::SamplerDesc& rhs) noexcept -> bool {
+                                           const rhi::SamplerDesc& rhs) noexcept -> bool {
     return lhs.minFilter == rhs.minFilter && lhs.magFilter == rhs.magFilter &&
            lhs.mipFilter == rhs.mipFilter && lhs.addressU == rhs.addressU &&
            lhs.addressV == rhs.addressV && lhs.addressW == rhs.addressW &&
@@ -347,7 +353,7 @@ inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessRes
 }
 
 [[nodiscard]] inline auto MakeSetupDiagnostic(GpuRuntimeSetupFeature feature, bool supported,
-                                       std::string owner, std::string message)
+                                              std::string owner, std::string message)
     -> GpuRuntimeSetupDiagnostic {
     return GpuRuntimeSetupDiagnostic{
         .feature = feature,
@@ -359,8 +365,8 @@ inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessRes
     };
 }
 
-[[nodiscard]] inline auto RequiresAccelerationStructureFeature(const GpuAllocationDesc& desc) noexcept
-    -> bool {
+[[nodiscard]] inline auto
+RequiresAccelerationStructureFeature(const GpuAllocationDesc& desc) noexcept -> bool {
     return desc.resourceKind == GpuAllocationResourceKind::AccelerationStructure ||
            desc.resourceKind == GpuAllocationResourceKind::AccelerationStructureScratch ||
            HasAnyFlag(desc.usage, GpuAllocationUsage::AccelerationStructureInput) ||
@@ -525,10 +531,12 @@ inline void QueueReusableReadback(auto& state, auto& record) {
     }
 }
 
-[[nodiscard]] inline auto ValidateRuntimeState(const auto& state, const char* operation) -> Result<void> {
+[[nodiscard]] inline auto ValidateRuntimeState(const auto& state, const char* operation)
+    -> Result<void> {
     if (!state || state->device == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + ": GpuRuntime is not valid");
+                                 std::string(operation) + ": GpuRuntime is not valid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -539,7 +547,7 @@ template <typename T>
 }
 
 [[nodiscard]] inline auto ActiveDescriptorCountForScope(const auto& state,
-                                                 DescriptorScope scope) noexcept
+                                                        DescriptorScope scope) noexcept
     -> std::uint32_t {
     std::uint32_t active = 0;
     for (const auto& record : state.descriptors) {
@@ -550,7 +558,8 @@ template <typename T>
     return active;
 }
 
-[[nodiscard]] inline auto AllocateDescriptorRecordLocked(auto& state, const DescriptorSlotDesc& desc)
+[[nodiscard]] inline auto AllocateDescriptorRecordLocked(auto& state,
+                                                         const DescriptorSlotDesc& desc)
     -> Result<DescriptorAllocation> {
     const std::uint32_t activeInScope = ActiveDescriptorCountForScope(state, desc.scope);
     const std::uint32_t capacity = DescriptorCapacityFor(state.descriptorCapacities, desc.scope);
@@ -559,7 +568,8 @@ template <typename T>
             ErrorCode::DescriptorPoolExhausted,
             DescriptorExhaustedMessage(
                 desc.scope, desc.kind, capacity,
-                DescriptorHighWaterFor(state.descriptorHighWaterMarks, desc.scope)));
+                DescriptorHighWaterFor(state.descriptorHighWaterMarks, desc.scope)),
+            duct::ErrorSubsystem::Rendering);
     }
 
     for (auto& record : state.descriptors) {
@@ -618,19 +628,21 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
     return earliest;
 }
 
-[[nodiscard]] inline auto RangesOverlap(std::uint64_t aOffset, std::uint64_t aSize, std::uint64_t bOffset,
-                                 std::uint64_t bSize) noexcept -> bool {
+[[nodiscard]] inline auto RangesOverlap(std::uint64_t aOffset, std::uint64_t aSize,
+                                        std::uint64_t bOffset, std::uint64_t bSize) noexcept
+    -> bool {
     return aOffset < bOffset + bSize && bOffset < aOffset + aSize;
 }
 
 [[nodiscard]] inline auto TryAllocateStagingRingRange(const auto& state, std::uint64_t alignedSize,
-                                               std::uint64_t requiredAlignment)
+                                                      std::uint64_t requiredAlignment)
     -> Result<std::uint64_t> {
     if (alignedSize > state.stagingRingCapacityBytes) {
         return Result<std::uint64_t>::Err(
             ErrorCode::OutOfMemory,
             StagingRingFullMessage(state.stagingRingCapacityBytes, StagingRingInFlightBytes(state),
-                                   alignedSize, EarliestActiveStagingProgress(state)));
+                                   alignedSize, EarliestActiveStagingProgress(state)),
+            duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint64_t inFlight = StagingRingInFlightBytes(state);
@@ -638,7 +650,8 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
         return Result<std::uint64_t>::Err(
             ErrorCode::OutOfMemory,
             StagingRingFullMessage(state.stagingRingCapacityBytes, inFlight, alignedSize,
-                                   EarliestActiveStagingProgress(state)));
+                                   EarliestActiveStagingProgress(state)),
+            duct::ErrorSubsystem::Rendering);
     }
 
     for (std::uint64_t candidate = 0; candidate + alignedSize <= state.stagingRingCapacityBytes;
@@ -659,7 +672,8 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
     return Result<std::uint64_t>::Err(ErrorCode::OutOfMemory,
                                       StagingRingFullMessage(state.stagingRingCapacityBytes,
                                                              inFlight, alignedSize,
-                                                             EarliestActiveStagingProgress(state)));
+                                                             EarliestActiveStagingProgress(state)),
+                                      duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] inline auto ValidateUploadTarget(const GpuUploadDesc& desc) -> Result<void> {
@@ -689,6 +703,5 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
     }
     return Result<void>::Ok();
 }
-
 
 } // namespace duct::gpu_runtime

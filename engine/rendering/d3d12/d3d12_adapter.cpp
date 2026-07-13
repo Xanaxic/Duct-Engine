@@ -50,8 +50,8 @@ using Microsoft::WRL::ComPtr;
     }
 
     std::string output(static_cast<std::size_t>(requiredBytes), '\0');
-    const int writtenBytes = WideCharToMultiByte(CP_UTF8, 0, text, -1, output.data(),
-                                                 requiredBytes, nullptr, nullptr);
+    const int writtenBytes =
+        WideCharToMultiByte(CP_UTF8, 0, text, -1, output.data(), requiredBytes, nullptr, nullptr);
     if (writtenBytes <= 1) {
         return "Unnamed D3D12 adapter";
     }
@@ -66,7 +66,8 @@ using Microsoft::WRL::ComPtr;
     const HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(factory.GetAddressOf()));
     if (FAILED(result)) {
         return Result<ComPtr<IDXGIFactory6>>::Err(ErrorCode::InvalidData,
-                                                  HResultMessage("CreateDXGIFactory2", result));
+                                                  HResultMessage("CreateDXGIFactory2", result),
+                                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<ComPtr<IDXGIFactory6>>::Ok(std::move(factory));
 }
@@ -95,7 +96,8 @@ using Microsoft::WRL::ComPtr;
     const HRESULT descResult = adapter.GetDesc1(&desc);
     if (FAILED(descResult)) {
         return Result<AdapterInfo>::Err(ErrorCode::InvalidData,
-                                        HResultMessage("IDXGIAdapter1::GetDesc1", descResult));
+                                        HResultMessage("IDXGIAdapter1::GetDesc1", descResult),
+                                        duct::ErrorSubsystem::Rendering);
     }
 
     const bool softwareAdapter = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
@@ -184,8 +186,8 @@ auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>> {
         }
         if (FAILED(enumResult)) {
             return Result<std::vector<AdapterInfo>>::Err(
-                ErrorCode::InvalidData,
-                HResultMessage("IDXGIFactory::EnumAdapters1", enumResult));
+                ErrorCode::InvalidData, HResultMessage("IDXGIFactory::EnumAdapters1", enumResult),
+                duct::ErrorSubsystem::Rendering);
         }
 
         auto addResult =
@@ -198,8 +200,8 @@ auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>> {
     ComPtr<IDXGIAdapter1> warpAdapter;
     const HRESULT warpResult = factory->EnumWarpAdapter(IID_PPV_ARGS(warpAdapter.GetAddressOf()));
     if (SUCCEEDED(warpResult)) {
-        auto addResult = AddAdapter(*warpAdapter.Get(), static_cast<std::uint32_t>(adapters.size()),
-                                    adapters);
+        auto addResult =
+            AddAdapter(*warpAdapter.Get(), static_cast<std::uint32_t>(adapters.size()), adapters);
         if (addResult.IsErr()) {
             return Result<std::vector<AdapterInfo>>::Err(addResult.GetError());
         }
@@ -208,7 +210,8 @@ auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>> {
     if (adapters.empty()) {
         return Result<std::vector<AdapterInfo>>::Err(
             ErrorCode::InvalidData,
-            "D3D12 adapter enumeration found no DXGI adapters or WARP adapter");
+            "D3D12 adapter enumeration found no DXGI adapters or WARP adapter",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::vector<AdapterInfo>>::Ok(std::move(adapters));
 }
@@ -216,7 +219,8 @@ auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>> {
 auto AdapterSupportsPresentation(const AdapterInfo& adapter) -> Result<bool> {
     if (adapter.backend != Backend::D3D12) {
         return Result<bool>::Err(ErrorCode::InvalidData,
-                                 "D3D12 presentation query received a non-D3D12 adapter");
+                                 "D3D12 presentation query received a non-D3D12 adapter",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto resolvedResult = FindAdapterWithInfo(adapter);
@@ -237,7 +241,8 @@ auto ValidateSelectedAdapter(const AdapterInfo& adapter) -> Result<void> {
 auto FindAdapter(const AdapterInfo& adapter) -> Result<ComPtr<IDXGIAdapter1>> {
     if (adapter.backend != Backend::D3D12) {
         return Result<ComPtr<IDXGIAdapter1>>::Err(
-            ErrorCode::InvalidData, "D3D12 device creation received a non-D3D12 adapter");
+            ErrorCode::InvalidData, "D3D12 device creation received a non-D3D12 adapter",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto resolvedResult = FindAdapterWithInfo(adapter);
@@ -249,7 +254,8 @@ auto FindAdapter(const AdapterInfo& adapter) -> Result<ComPtr<IDXGIAdapter1>> {
     if (!resolved.info.supportsRequiredFeatures) {
         return Result<ComPtr<IDXGIAdapter1>>::Err(
             ErrorCode::InvalidData,
-            "Selected D3D12 adapter does not support required D3D12 features");
+            "Selected D3D12 adapter does not support required D3D12 features",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<ComPtr<IDXGIAdapter1>>::Ok(std::move(resolved.adapter));
 }
@@ -257,7 +263,8 @@ auto FindAdapter(const AdapterInfo& adapter) -> Result<ComPtr<IDXGIAdapter1>> {
 auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adapter> {
     if (adapter.backend != Backend::D3D12) {
         return Result<ResolvedD3D12Adapter>::Err(
-            ErrorCode::InvalidData, "D3D12 adapter resolve received a non-D3D12 adapter");
+            ErrorCode::InvalidData, "D3D12 adapter resolve received a non-D3D12 adapter",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto factoryResult = CreateFactory();
@@ -276,15 +283,14 @@ auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adap
         }
         if (FAILED(enumResult)) {
             return Result<ResolvedD3D12Adapter>::Err(
-                ErrorCode::InvalidData,
-                HResultMessage("IDXGIFactory::EnumAdapters1", enumResult));
+                ErrorCode::InvalidData, HResultMessage("IDXGIFactory::EnumAdapters1", enumResult),
+                duct::ErrorSubsystem::Rendering);
         }
 
-        auto candidateResult = BuildAdapterInfo(
-            *candidateAdapter.Get(), static_cast<std::uint32_t>(seenAdapters.size()));
+        auto candidateResult = BuildAdapterInfo(*candidateAdapter.Get(),
+                                                static_cast<std::uint32_t>(seenAdapters.size()));
         if (candidateResult.IsErr()) {
-            return Result<ResolvedD3D12Adapter>::Err(
-                candidateResult.GetError());
+            return Result<ResolvedD3D12Adapter>::Err(candidateResult.GetError());
         }
         AdapterInfo candidate = std::move(candidateResult).Unwrap();
         if (ContainsAdapterLuid(seenAdapters, candidate)) {
@@ -306,8 +312,7 @@ auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adap
         auto candidateResult =
             BuildAdapterInfo(*warpAdapter.Get(), static_cast<std::uint32_t>(seenAdapters.size()));
         if (candidateResult.IsErr()) {
-            return Result<ResolvedD3D12Adapter>::Err(
-                candidateResult.GetError());
+            return Result<ResolvedD3D12Adapter>::Err(candidateResult.GetError());
         }
         AdapterInfo candidate = std::move(candidateResult).Unwrap();
         if (!ContainsAdapterLuid(seenAdapters, candidate) &&
@@ -320,7 +325,8 @@ auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adap
     }
 
     return Result<ResolvedD3D12Adapter>::Err(
-        ErrorCode::InvalidData, "Selected D3D12 adapter was not found during adapter resolve");
+        ErrorCode::InvalidData, "Selected D3D12 adapter was not found during adapter resolve",
+        duct::ErrorSubsystem::Rendering);
 }
 
 } // namespace duct::rhi::d3d12

@@ -17,7 +17,8 @@ namespace {
     if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr ||
         !detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiIdScope requires an active DGUI window");
+                                 "DguiIdScope requires an active DGUI window",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -73,7 +74,8 @@ auto DguiIdScope::operator=(DguiIdScope&& other) noexcept -> DguiIdScope& {
 auto DguiIdScope::Begin(const DguiContext& context, DguiId id) -> Result<DguiIdScope> {
     if (!id.IsValid()) {
         return Result<DguiIdScope>::Err(ErrorCode::InvalidData,
-                                        "DguiIdScope requires a non-empty DguiId");
+                                        "DguiIdScope requires a non-empty DguiId",
+                                        duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(context);
     if (valid.IsErr()) {
@@ -95,7 +97,8 @@ auto DguiIdScope::Begin(const DguiContext& context, DguiId id) -> Result<DguiIdS
 auto DguiIdScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiIdScope::End called without an active scope");
+                                 "DguiIdScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_);
     if (valid.IsErr()) {

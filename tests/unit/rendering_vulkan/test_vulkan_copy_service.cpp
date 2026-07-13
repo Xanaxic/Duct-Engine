@@ -56,7 +56,8 @@ struct CopyServiceProbe {
         },
         .getBufferInfo = [&probe](BufferHandle) -> Result<BufferInfo> {
             probe.resourceLookupCalled = true;
-            return Result<BufferInfo>::Err(ErrorCode::InvalidData, "unexpected buffer lookup");
+            return Result<BufferInfo>::Err(ErrorCode::InvalidData, "unexpected buffer lookup",
+                                           duct::ErrorSubsystem::Rendering);
         },
         .getTexture = [&probe](TextureHandle) -> Result<std::reference_wrapper<VulkanTexture>> {
             probe.resourceLookupCalled = true;
@@ -65,11 +66,13 @@ struct CopyServiceProbe {
         },
         .getTextureInfo = [&probe](TextureHandle) -> Result<TextureInfo> {
             probe.resourceLookupCalled = true;
-            return Result<TextureInfo>::Err(ErrorCode::InvalidData, "unexpected texture lookup");
+            return Result<TextureInfo>::Err(ErrorCode::InvalidData, "unexpected texture lookup",
+                                            duct::ErrorSubsystem::Rendering);
         },
         .getTextureLayout = [&probe](TextureHandle) -> Result<VkImageLayout> {
             probe.resourceLookupCalled = true;
-            return Result<VkImageLayout>::Err(ErrorCode::InvalidData, "unexpected layout lookup");
+            return Result<VkImageLayout>::Err(ErrorCode::InvalidData, "unexpected layout lookup",
+                                              duct::ErrorSubsystem::Rendering);
         },
         .setTextureLayout = [&probe](TextureHandle,
                                      VkImageLayout) { probe.resourceLookupCalled = true; },

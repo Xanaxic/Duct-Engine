@@ -67,18 +67,21 @@ auto VulkanResourceManager::Init(VulkanResourceManagerInitInfo info) -> Result<v
     if (device_ == VK_NULL_HANDLE) {
         Shutdown();
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanResourceManager::Init: device is null");
+                                 "VulkanResourceManager::Init: device is null",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (physicalDevice_ == VK_NULL_HANDLE) {
         Shutdown();
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanResourceManager::Init: physical device is null");
+                                 "VulkanResourceManager::Init: physical device is null",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(info.backingBlockAlignment)) {
         Shutdown();
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "VulkanResourceManager::Init: backing block alignment must be a power of two");
+            "VulkanResourceManager::Init: backing block alignment must be a power of two",
+            duct::ErrorSubsystem::Rendering);
     }
     backingBlockAlignment_ = info.backingBlockAlignment;
 
@@ -330,10 +333,12 @@ auto VulkanResourceManager::CaptureResourceLeakReport() const -> RhiResourceLeak
 
 auto VulkanResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<BufferHandle>::Err(ErrorCode::DeviceLost, DeviceLostMessage("CreateBuffer"));
+        return Result<BufferHandle>::Err(ErrorCode::DeviceLost, DeviceLostMessage("CreateBuffer"),
+                                         duct::ErrorSubsystem::Rendering);
     }
 
     auto bufferResult = VulkanBuffer::Create(gpuAllocator_, device_, desc);
@@ -389,19 +394,21 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
                                                         GpuMemoryDomain domain) const
     -> Result<RhiPlacedResourceRequirements> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::NotInitialized,
-                                                          "Device not initialized");
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<RhiPlacedResourceRequirements>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage("GetPlacedBufferRequirements"));
+            ErrorCode::DeviceLost, DeviceLostMessage("GetPlacedBufferRequirements"),
+            duct::ErrorSubsystem::Rendering);
     }
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !gpuAllocator_.SupportsBufferDeviceAddress()) {
         return Result<RhiPlacedResourceRequirements>::Err(
             ErrorCode::InvalidData,
             "Vulkan GetPlacedBufferRequirements: DeviceAddressable usage requires "
-            "bufferDeviceAddress support");
+            "bufferDeviceAddress support",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto createInfo = MakeVulkanBufferCreateInfo(desc);
@@ -434,8 +441,9 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
         .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
-        .backingBlockAlignment = (std::max)(
-            static_cast<std::uint64_t>(nativeRequirements.alignment), backingBlockAlignment_),
+        .backingBlockAlignment =
+            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
+                       backingBlockAlignment_),
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
@@ -452,12 +460,13 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
                                                          GpuMemoryDomain domain) const
     -> Result<RhiPlacedResourceRequirements> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<RhiPlacedResourceRequirements>::Err(ErrorCode::NotInitialized,
-                                                          "Device not initialized");
+        return Result<RhiPlacedResourceRequirements>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<RhiPlacedResourceRequirements>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage("GetPlacedTextureRequirements"));
+            ErrorCode::DeviceLost, DeviceLostMessage("GetPlacedTextureRequirements"),
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto createInfo = MakeVulkanImageCreateInfo(desc);
@@ -490,8 +499,9 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
         .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
-        .backingBlockAlignment = (std::max)(
-            static_cast<std::uint64_t>(nativeRequirements.alignment), backingBlockAlignment_),
+        .backingBlockAlignment =
+            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
+                       backingBlockAlignment_),
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
@@ -508,16 +518,18 @@ auto VulkanResourceManager::MergePlacedRequirements(
     std::span<const RhiPlacedResourceRequirements> requirements) const
     -> Result<RhiMergedBackingRequirement> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<RhiMergedBackingRequirement>::Err(ErrorCode::NotInitialized,
-                                                        "Device not initialized");
+        return Result<RhiMergedBackingRequirement>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<RhiMergedBackingRequirement>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage("MergePlacedRequirements"));
+            ErrorCode::DeviceLost, DeviceLostMessage("MergePlacedRequirements"),
+            duct::ErrorSubsystem::Rendering);
     }
     if (requirements.empty()) {
         return Result<RhiMergedBackingRequirement>::Err(
-            ErrorCode::InvalidData, "MergePlacedRequirements: requirements must not be empty");
+            ErrorCode::InvalidData, "MergePlacedRequirements: requirements must not be empty",
+            duct::ErrorSubsystem::Rendering);
     }
 
     // Common-field compatibility: every member must share resource kind, domain, coherency and
@@ -601,12 +613,13 @@ auto VulkanResourceManager::MergePlacedRequirements(
 auto VulkanResourceManager::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     -> Result<RhiBackingBlockHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<RhiBackingBlockHandle>::Err(ErrorCode::NotInitialized,
-                                                  "Device not initialized");
+        return Result<RhiBackingBlockHandle>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<RhiBackingBlockHandle>::Err(ErrorCode::DeviceLost,
-                                                  DeviceLostMessage("AllocateBackingBlock"));
+                                                  DeviceLostMessage("AllocateBackingBlock"),
+                                                  duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
@@ -666,20 +679,24 @@ void VulkanResourceManager::ReleaseBackingBlock(RhiBackingBlockHandle handle) no
 auto VulkanResourceManager::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
     -> Result<BufferHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
-                                         DeviceLostMessage("CreatePlacedBuffer"));
+                                         DeviceLostMessage("CreatePlacedBuffer"),
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size()) {
         return Result<BufferHandle>::Err(ErrorCode::InvalidData,
-                                         "CreatePlacedBuffer: backing block handle is invalid");
+                                         "CreatePlacedBuffer: backing block handle is invalid",
+                                         duct::ErrorSubsystem::Rendering);
     }
     auto& backing = backingBlocks_[desc.backingBlock.index];
     if (!backing.inUse || backing.generation != desc.backingBlock.generation) {
         return Result<BufferHandle>::Err(ErrorCode::InvalidData,
-                                         "CreatePlacedBuffer: backing block handle is stale");
+                                         "CreatePlacedBuffer: backing block handle is stale",
+                                         duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
@@ -728,20 +745,24 @@ auto VulkanResourceManager::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
 auto VulkanResourceManager::CreatePlacedTexture(const RhiPlacedTextureDesc& desc)
     -> Result<TextureHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
-                                          DeviceLostMessage("CreatePlacedTexture"));
+                                          DeviceLostMessage("CreatePlacedTexture"),
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size()) {
         return Result<TextureHandle>::Err(ErrorCode::InvalidData,
-                                          "CreatePlacedTexture: backing block handle is invalid");
+                                          "CreatePlacedTexture: backing block handle is invalid",
+                                          duct::ErrorSubsystem::Rendering);
     }
     auto& backing = backingBlocks_[desc.backingBlock.index];
     if (!backing.inUse || backing.generation != desc.backingBlock.generation) {
         return Result<TextureHandle>::Err(ErrorCode::InvalidData,
-                                          "CreatePlacedTexture: backing block handle is stale");
+                                          "CreatePlacedTexture: backing block handle is stale",
+                                          duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
@@ -801,47 +822,54 @@ auto VulkanResourceManager::CreatePlacedTexture(const RhiPlacedTextureDesc& desc
 auto VulkanResourceManager::GetBuffer(BufferHandle handle)
     -> Result<std::reference_wrapper<VulkanBuffer>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::NotInitialized,
-                                                                 "Device not initialized");
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::InvalidData,
-                                                                 "Invalid buffer handle");
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+            ErrorCode::InvalidData, "Invalid buffer handle", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::DeviceLost,
-                                                                 DeviceLostMessage("GetBuffer"));
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+            ErrorCode::DeviceLost, DeviceLostMessage("GetBuffer"), duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= buffers_.size()) {
         return Result<std::reference_wrapper<VulkanBuffer>>::Err(
-            ErrorCode::InvalidData, "Buffer handle index is out of range");
+            ErrorCode::InvalidData, "Buffer handle index is out of range",
+            duct::ErrorSubsystem::Rendering);
     }
     auto& entry = buffers_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse || entry.retiring ||
         !entry.buffer.IsValid()) {
         return Result<std::reference_wrapper<VulkanBuffer>>::Err(
-            ErrorCode::InvalidData, "Buffer handle is stale or destroyed");
+            ErrorCode::InvalidData, "Buffer handle is stale or destroyed",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<VulkanBuffer>>::Ok(std::ref(entry.buffer));
 }
 
 auto VulkanResourceManager::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BufferInfo>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<BufferInfo>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                       duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: invalid handle");
+        return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: invalid handle",
+                                       duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<BufferInfo>::Err(ErrorCode::DeviceLost, DeviceLostMessage("GetBufferInfo"));
+        return Result<BufferInfo>::Err(ErrorCode::DeviceLost, DeviceLostMessage("GetBufferInfo"),
+                                       duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= buffers_.size()) {
         return Result<BufferInfo>::Err(ErrorCode::InvalidData,
-                                       "GetBufferInfo: handle index out of range");
+                                       "GetBufferInfo: handle index out of range",
+                                       duct::ErrorSubsystem::Rendering);
     }
     const auto& entry = buffers_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
-        return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: stale handle");
+        return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: stale handle",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     return Result<BufferInfo>::Ok(BufferInfo{
@@ -854,33 +882,42 @@ auto VulkanResourceManager::GetBufferInfo(BufferHandle handle) const -> Result<B
 auto VulkanResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                         std::span<const std::byte> data) -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: invalid handle");
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: invalid handle",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("WriteBuffer"));
+        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("WriteBuffer"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= buffers_.size()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: handle index out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: handle index out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto& entry = buffers_[handle.index];
     if (entry.generation != handle.generation) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: stale handle");
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: stale handle",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (data.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: empty data span");
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: empty data span",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset + data.size() < offset) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: offset + size overflow");
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: offset + size overflow",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset + data.size() > entry.desc.size) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: write exceeds buffer size");
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: write exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!entry.buffer.IsMappable()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WriteBuffer: buffer is GPU-only, use CopyBuffer instead");
+                                 "WriteBuffer: buffer is GPU-only, use CopyBuffer instead",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto mapResult = entry.buffer.Map();
@@ -897,11 +934,12 @@ auto VulkanResourceManager::WriteBuffer(BufferHandle handle, std::uint64_t offse
 
 auto VulkanResourceManager::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
-                                          DeviceLostMessage("CreateTexture"));
+        return Result<TextureHandle>::Err(ErrorCode::DeviceLost, DeviceLostMessage("CreateTexture"),
+                                          duct::ErrorSubsystem::Rendering);
     }
 
     auto textureResult = VulkanTexture::Create(gpuAllocator_, device_, desc);
@@ -966,49 +1004,57 @@ void VulkanResourceManager::DestroyTexture(TextureHandle handle) noexcept {
 auto VulkanResourceManager::GetTexture(TextureHandle handle)
     -> Result<std::reference_wrapper<VulkanTexture>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::NotInitialized,
-                                                                  "Device not initialized");
+        return Result<std::reference_wrapper<VulkanTexture>>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::InvalidData,
-                                                                  "Invalid texture handle");
+        return Result<std::reference_wrapper<VulkanTexture>>::Err(
+            ErrorCode::InvalidData, "Invalid texture handle", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::DeviceLost,
-                                                                  DeviceLostMessage("GetTexture"));
+                                                                  DeviceLostMessage("GetTexture"),
+                                                                  duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= textures_.size()) {
         return Result<std::reference_wrapper<VulkanTexture>>::Err(
-            ErrorCode::InvalidData, "Texture handle index is out of range");
+            ErrorCode::InvalidData, "Texture handle index is out of range",
+            duct::ErrorSubsystem::Rendering);
     }
     auto& entry = textures_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse || entry.retiring ||
         !entry.texture.IsValid()) {
         return Result<std::reference_wrapper<VulkanTexture>>::Err(
-            ErrorCode::InvalidData, "Texture handle is stale or destroyed");
+            ErrorCode::InvalidData, "Texture handle is stale or destroyed",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<VulkanTexture>>::Ok(std::ref(entry.texture));
 }
 
 auto VulkanResourceManager::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<TextureInfo>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<TextureInfo>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                        duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<TextureInfo>::Err(ErrorCode::InvalidData, "GetTextureInfo: invalid handle");
+        return Result<TextureInfo>::Err(ErrorCode::InvalidData, "GetTextureInfo: invalid handle",
+                                        duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<TextureInfo>::Err(ErrorCode::DeviceLost, DeviceLostMessage("GetTextureInfo"));
+        return Result<TextureInfo>::Err(ErrorCode::DeviceLost, DeviceLostMessage("GetTextureInfo"),
+                                        duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= textures_.size()) {
         return Result<TextureInfo>::Err(ErrorCode::InvalidData,
-                                        "GetTextureInfo: handle index out of range");
+                                        "GetTextureInfo: handle index out of range",
+                                        duct::ErrorSubsystem::Rendering);
     }
 
     const auto& entry = textures_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
         return Result<TextureInfo>::Err(ErrorCode::InvalidData,
-                                        "GetTextureInfo: stale or destroyed handle");
+                                        "GetTextureInfo: stale or destroyed handle",
+                                        duct::ErrorSubsystem::Rendering);
     }
     return Result<TextureInfo>::Ok(TextureInfo{
         .width = entry.desc.width,
@@ -1025,25 +1071,30 @@ auto VulkanResourceManager::GetTextureInfo(TextureHandle handle) const -> Result
 
 auto VulkanResourceManager::GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<VkImageLayout>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<VkImageLayout>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
         return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
-                                          "GetTextureLayout: invalid handle");
+                                          "GetTextureLayout: invalid handle",
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<VkImageLayout>::Err(ErrorCode::DeviceLost,
-                                          DeviceLostMessage("GetTextureLayout"));
+                                          DeviceLostMessage("GetTextureLayout"),
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= textures_.size()) {
         return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
-                                          "GetTextureLayout: handle index out of range");
+                                          "GetTextureLayout: handle index out of range",
+                                          duct::ErrorSubsystem::Rendering);
     }
 
     const auto& entry = textures_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
         return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
-                                          "GetTextureLayout: stale or destroyed handle");
+                                          "GetTextureLayout: stale or destroyed handle",
+                                          duct::ErrorSubsystem::Rendering);
     }
     return Result<VkImageLayout>::Ok(entry.layout);
 }
@@ -1075,11 +1126,12 @@ void VulkanResourceManager::SetTextureLayout(TextureHandle handle, VkImageLayout
 
 auto VulkanResourceManager::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<SamplerHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<SamplerHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<SamplerHandle>::Err(ErrorCode::DeviceLost,
-                                          DeviceLostMessage("CreateSampler"));
+        return Result<SamplerHandle>::Err(ErrorCode::DeviceLost, DeviceLostMessage("CreateSampler"),
+                                          duct::ErrorSubsystem::Rendering);
     }
 
     auto samplerResult = VulkanSampler::Create(physicalDevice_, device_, desc);
@@ -1129,25 +1181,28 @@ void VulkanResourceManager::DestroySampler(SamplerHandle handle) noexcept {
 auto VulkanResourceManager::GetSampler(SamplerHandle handle)
     -> Result<std::reference_wrapper<VulkanSampler>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::NotInitialized,
-                                                                  "Device not initialized");
+        return Result<std::reference_wrapper<VulkanSampler>>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::InvalidData,
-                                                                  "Invalid sampler handle");
+        return Result<std::reference_wrapper<VulkanSampler>>::Err(
+            ErrorCode::InvalidData, "Invalid sampler handle", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::DeviceLost,
-                                                                  DeviceLostMessage("GetSampler"));
+                                                                  DeviceLostMessage("GetSampler"),
+                                                                  duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= samplers_.size()) {
         return Result<std::reference_wrapper<VulkanSampler>>::Err(
-            ErrorCode::InvalidData, "Sampler handle index is out of range");
+            ErrorCode::InvalidData, "Sampler handle index is out of range",
+            duct::ErrorSubsystem::Rendering);
     }
     auto& entry = samplers_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
         return Result<std::reference_wrapper<VulkanSampler>>::Err(
-            ErrorCode::InvalidData, "Sampler handle is stale or destroyed");
+            ErrorCode::InvalidData, "Sampler handle is stale or destroyed",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<VulkanSampler>>::Ok(std::ref(entry.sampler));
 }
@@ -1156,7 +1211,8 @@ auto VulkanResourceManager::ValidateCallbacks() const -> Result<void> {
     if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage ||
         !callbacks_.canDestroyImmediately || !callbacks_.getRetirementSlot) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanResourceManager::Init: missing required callback");
+                                 "VulkanResourceManager::Init: missing required callback",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

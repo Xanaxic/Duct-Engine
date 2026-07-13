@@ -78,15 +78,18 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         return duct::Result<void>::Ok();
     }
     auto SetIndexBuffer(duct::rhi::BufferHandle, std::uint64_t) -> duct::Result<void> override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not implemented");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not implemented",
+                                       duct::ErrorSubsystem::Rendering);
     }
     auto DrawIndexed(std::uint32_t, std::uint32_t, std::uint32_t, std::int32_t, std::uint32_t)
         -> duct::Result<void> override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not implemented");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not implemented",
+                                       duct::ErrorSubsystem::Rendering);
     }
     auto PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask, std::uint32_t,
                        std::span<const std::byte>) -> duct::Result<void> override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not implemented");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not implemented",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     std::vector<Event> events;
@@ -332,7 +335,8 @@ TEST(FrameGraph, ExecuteStopsAtFirstFailureAndReportsPassName) {
                     .BeginPass("fail_pass", duct::frame_graph::PassType::Graphics,
                                [](ExecuteContext&) {
                                    return duct::Result<void>::Err(duct::ErrorCode::DeviceLost,
-                                                                  "device lost");
+                                                                  "device lost",
+                                                                  duct::ErrorSubsystem::Rendering);
                                })
                     .IsOk());
     ASSERT_TRUE(graph.GetBuilder()

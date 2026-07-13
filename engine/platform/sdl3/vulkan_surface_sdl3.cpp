@@ -21,8 +21,10 @@ auto CreateVulkanSurface(VkInstance instance, const Window& window) -> Result<Vk
 
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     if (!SDL_Vulkan_CreateSurface(sdlWindow, instance, nullptr, &surface)) {
-        return Result<VkSurfaceKHR>::Err(
-            ErrorCode::PlatformFailure, std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
+        return Result<VkSurfaceKHR>::Err(ErrorCode::PlatformFailure,
+                                         std::string("SDL_Vulkan_CreateSurface failed: ") +
+                                             SDL_GetError(),
+                                         duct::ErrorSubsystem::Platform);
     }
 
     return Result<VkSurfaceKHR>::Ok(surface);

@@ -46,7 +46,8 @@ namespace detail {
 [[nodiscard]] inline Result<float> TryRadicalInverse(std::uint32_t index, std::uint32_t base) {
     if (base <= 1U) {
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "RadicalInverse base must be greater than 1");
+                                  "RadicalInverse base must be greater than 1",
+                                  duct::ErrorSubsystem::Core);
     }
 
     const double inverseBase = 1.0 / static_cast<double>(base);
@@ -88,7 +89,8 @@ namespace detail {
 [[nodiscard]] inline Result<float2> TryHammersley2D(std::uint32_t index, std::uint32_t count) {
     if (count == 0U || index >= count) {
         return Result<float2>::Err(ErrorCode::InvalidData,
-                                   "Hammersley index must be inside a non-empty sequence");
+                                   "Hammersley index must be inside a non-empty sequence",
+                                   duct::ErrorSubsystem::Core);
     }
 
     return Result<float2>::Ok(float2{

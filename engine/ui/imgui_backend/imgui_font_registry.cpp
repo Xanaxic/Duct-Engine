@@ -38,22 +38,26 @@ constexpr float kFontSizeEpsilon = 0.01F;
     std::error_code ec;
     if (!std::filesystem::exists(path, ec)) {
         return Result<void>::Err(ErrorCode::FileNotFound,
-                                 "ImGuiFontRegistry: font file does not exist: " + path.string());
+                                 "ImGuiFontRegistry: font file does not exist: " + path.string(),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (ec) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ImGuiFontRegistry: failed to query font file: " + path.string() +
-                                     ": " + ec.message());
+                                     ": " + ec.message(),
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!std::filesystem::is_regular_file(path, ec)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ImGuiFontRegistry: font path is not a regular file: " +
-                                     path.string());
+                                     path.string(),
+                                 duct::ErrorSubsystem::Editor);
     }
     if (ec) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ImGuiFontRegistry: failed to inspect font file: " +
-                                     path.string() + ": " + ec.message());
+                                     path.string() + ": " + ec.message(),
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -63,22 +67,26 @@ constexpr float kFontSizeEpsilon = 0.01F;
 auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontAssetDesc> fonts)
     -> Result<void> {
     if (ctx == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontRegistry: null ImGui context");
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontRegistry: null ImGui context",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     for (std::size_t i = 0; i < fonts.size(); ++i) {
         const auto& desc = fonts[i];
         if (desc.family.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ImGuiFontRegistry: font family is empty");
+                                     "ImGuiFontRegistry: font family is empty",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (desc.style.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ImGuiFontRegistry: font style is empty");
+                                     "ImGuiFontRegistry: font style is empty",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (desc.sizePx <= 0.0F) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ImGuiFontRegistry: font size must be positive");
+                                     "ImGuiFontRegistry: font size must be positive",
+                                     duct::ErrorSubsystem::Editor);
         }
         auto fileResult = ValidateFontFile(desc.path);
         if (fileResult.IsErr()) {
@@ -88,14 +96,16 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
             if (SameFontKey(entry, desc)) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "ImGuiFontRegistry: duplicate font registration: " +
-                                             desc.family + "/" + desc.style);
+                                             desc.family + "/" + desc.style,
+                                         duct::ErrorSubsystem::Editor);
             }
         }
         for (std::size_t j = i + 1; j < fonts.size(); ++j) {
             if (SameFontKey(desc, fonts[j])) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "ImGuiFontRegistry: duplicate font registration: " +
-                                             desc.family + "/" + desc.style);
+                                             desc.family + "/" + desc.style,
+                                         duct::ErrorSubsystem::Editor);
             }
         }
     }
@@ -103,7 +113,8 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
     ImGui::SetCurrentContext(ctx);
     ImGuiIO& io = ImGui::GetIO();
     if (io.Fonts == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontRegistry: missing font atlas");
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontRegistry: missing font atlas",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     std::vector<ui_theme::UiFontHandle> handles;
@@ -134,7 +145,8 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
             }
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ImGuiFontRegistry: logical font key does not fit native config");
+                "ImGuiFontRegistry: logical font key does not fit native config",
+                duct::ErrorSubsystem::Editor);
         }
         // FreeType hinting remains enabled. A small coverage lift keeps Inter's 12-17 px
         // strokes crisp on dark editor surfaces without changing metrics or layout.
@@ -145,7 +157,8 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
                 ReleaseSlot(allocated);
             }
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ImGuiFontRegistry: AddFontFromFileTTF failed for " + path);
+                                     "ImGuiFontRegistry: AddFontFromFileTTF failed for " + path,
+                                     duct::ErrorSubsystem::Editor);
         }
         newEntries.push_back(ImGuiFontRegistryEntry{
             .family = desc.family,
@@ -168,7 +181,8 @@ auto ImGuiFontRegistry::ResolveFont(const ui_theme::UiFontSpec& spec)
             SizesMatch(entry.sizePx, spec.sizePx)) {
             if (entry.font == nullptr) {
                 return Result<ui_theme::UiFontBinding>::Err(
-                    ErrorCode::InvalidData, "ImGuiFontRegistry: matched font has null font");
+                    ErrorCode::InvalidData, "ImGuiFontRegistry: matched font has null font",
+                    duct::ErrorSubsystem::Editor);
             }
             return Result<ui_theme::UiFontBinding>::Ok(ui_theme::UiFontBinding{
                 .handle = entry.handle,
@@ -176,9 +190,11 @@ auto ImGuiFontRegistry::ResolveFont(const ui_theme::UiFontSpec& spec)
             });
         }
     }
-    return Result<ui_theme::UiFontBinding>::Err(
-        ErrorCode::InvalidData, "ImGuiFontRegistry: unknown font " + spec.family + "/" +
-                                    spec.style + " size " + std::to_string(spec.sizePx));
+    return Result<ui_theme::UiFontBinding>::Err(ErrorCode::InvalidData,
+                                                "ImGuiFontRegistry: unknown font " + spec.family +
+                                                    "/" + spec.style + " size " +
+                                                    std::to_string(spec.sizePx),
+                                                duct::ErrorSubsystem::Editor);
 }
 
 void ImGuiFontRegistry::Clear() noexcept {
@@ -201,7 +217,8 @@ auto ImGuiFontRegistry::AcquireSlot() -> Result<ui_theme::UiFontHandle> {
     }
     if (slots_.size() >= std::numeric_limits<std::uint32_t>::max()) {
         return Result<ui_theme::UiFontHandle>::Err(
-            ErrorCode::InvalidData, "ImGuiFontRegistry: logical font slot space exhausted");
+            ErrorCode::InvalidData, "ImGuiFontRegistry: logical font slot space exhausted",
+            duct::ErrorSubsystem::Editor);
     }
     slots_.push_back(SlotState{});
     const auto slot = static_cast<std::uint32_t>(slots_.size());

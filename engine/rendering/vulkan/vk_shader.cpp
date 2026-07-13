@@ -18,15 +18,18 @@ static constexpr std::uint32_t kSpirvMagicNumber = 0x07230203;
 
 [[nodiscard]] static auto ValidateSpirv(std::span<const std::byte> spirvBytes) -> Result<void> {
     if (spirvBytes.size() < 4) {
-        return Result<void>::Err(ErrorCode::InvalidData, "SPIR-V data too small (< 4 bytes)");
+        return Result<void>::Err(ErrorCode::InvalidData, "SPIR-V data too small (< 4 bytes)",
+                                 duct::ErrorSubsystem::Rendering);
     }
     std::uint32_t magic = 0;
     std::memcpy(&magic, spirvBytes.data(), sizeof(std::uint32_t));
     if (magic != kSpirvMagicNumber) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Invalid SPIR-V magic number");
+        return Result<void>::Err(ErrorCode::InvalidData, "Invalid SPIR-V magic number",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (spirvBytes.size() % 4 != 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "SPIR-V data not 4-byte aligned");
+        return Result<void>::Err(ErrorCode::InvalidData, "SPIR-V data not 4-byte aligned",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -35,19 +38,14 @@ static constexpr std::uint32_t kSpirvMagicNumber = 0x07230203;
 
 VulkanShaderModule::VulkanShaderModule(VkDevice device, VkShaderModule module,
                                        VkShaderStageFlagBits stage, std::string entryPoint)
-    : device_(device),
-      module_(module),
-      stage_(stage),
-      entryPoint_(std::move(entryPoint)) {}
+    : device_(device), module_(module), stage_(stage), entryPoint_(std::move(entryPoint)) {}
 
 VulkanShaderModule::~VulkanShaderModule() {
     Destroy();
 }
 
 VulkanShaderModule::VulkanShaderModule(VulkanShaderModule&& other) noexcept
-    : device_(other.device_),
-      module_(other.module_),
-      stage_(other.stage_),
+    : device_(other.device_), module_(other.module_), stage_(other.stage_),
       entryPoint_(std::move(other.entryPoint_)) {
     other.device_ = VK_NULL_HANDLE;
     other.module_ = VK_NULL_HANDLE;
@@ -74,11 +72,11 @@ auto VulkanShaderModule::operator=(VulkanShaderModule&& other) noexcept -> Vulka
 
 auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
                                 std::span<const std::byte> spirvBytes, const char* entryPoint,
-                                const char* debugName)
-    -> Result<VulkanShaderModule> {
+                                const char* debugName) -> Result<VulkanShaderModule> {
     if (entryPoint == nullptr || entryPoint[0] == '\0') {
         return Result<VulkanShaderModule>::Err(
-            ErrorCode::InvalidData, "VulkanShaderModule::Create: entryPoint must not be empty");
+            ErrorCode::InvalidData, "VulkanShaderModule::Create: entryPoint must not be empty",
+            duct::ErrorSubsystem::Rendering);
     }
     // 1. Validate SPIR-V
     auto validateResult = ValidateSpirv(spirvBytes);
@@ -105,10 +103,10 @@ auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
     }
 
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Shader module created: stage=%u, entry=%s, name=%s",
-                   static_cast<std::uint32_t>(stage), entryPoint, debugName ? debugName : "(unnamed)");
+                   static_cast<std::uint32_t>(stage), entryPoint,
+                   debugName ? debugName : "(unnamed)");
 
-    return Result<VulkanShaderModule>::Ok(
-        VulkanShaderModule(device, module, stage, entryPoint));
+    return Result<VulkanShaderModule>::Ok(VulkanShaderModule(device, module, stage, entryPoint));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────

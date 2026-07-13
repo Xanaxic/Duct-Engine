@@ -38,7 +38,8 @@ auto EventQueue::operator=(EventQueue&& other) noexcept -> EventQueue& {
 
 auto EventQueue::Push(const Event& event) -> Result<void> {
     if (capacity_ == 0 || count_ >= capacity_) {
-        return Result<void>::Err(ErrorCode::PoolExhausted, "EventQueue is full");
+        return Result<void>::Err(ErrorCode::PoolExhausted, "EventQueue is full",
+                                 duct::ErrorSubsystem::Platform);
     }
     buffer_[tail_] = event;
     tail_ = (tail_ + 1) % capacity_;
@@ -48,7 +49,8 @@ auto EventQueue::Push(const Event& event) -> Result<void> {
 
 auto EventQueue::Push(Event&& event) -> Result<void> {
     if (capacity_ == 0 || count_ >= capacity_) {
-        return Result<void>::Err(ErrorCode::PoolExhausted, "EventQueue is full");
+        return Result<void>::Err(ErrorCode::PoolExhausted, "EventQueue is full",
+                                 duct::ErrorSubsystem::Platform);
     }
     buffer_[tail_] = std::move(event);
     tail_ = (tail_ + 1) % capacity_;

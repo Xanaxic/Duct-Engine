@@ -29,7 +29,8 @@ auto ProjectManagerVisualPreviewRoute::EnsureGeneration(EditorProductUiHost& hos
     if (!host.IsInitialized()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview requires an initialized Product UI Host");
+            "ProjectManager visual preview requires an initialized Product UI Host",
+            duct::ErrorSubsystem::Editor);
     }
     if (fontsGeneration_ == host.Generation()) {
         return Result<void>::Ok();
@@ -61,7 +62,8 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
         const auto [width, height] = logicalSize.Unwrap();
         if (width == 0 || height == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager visual chrome requires a non-zero window");
+                                     "ProjectManager visual chrome requires a non-zero window",
+                                     duct::ErrorSubsystem::Editor);
         }
         auto maximized = engine.window->IsMaximized();
         if (maximized.IsErr()) {

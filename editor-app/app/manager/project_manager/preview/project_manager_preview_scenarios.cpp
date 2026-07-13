@@ -26,7 +26,8 @@ auto ParseProjectManagerVisualPreviewScenario(std::string_view id)
     }
     return Result<ProjectManagerVisualPreviewScenario>::Err(
         ErrorCode::InvalidData,
-        "Unknown Project Manager visual preview scenario: " + std::string(id));
+        "Unknown Project Manager visual preview scenario: " + std::string(id),
+        duct::ErrorSubsystem::Editor);
 }
 
 auto ProjectManagerVisualPreviewScenarioId(ProjectManagerVisualPreviewScenario scenario) noexcept

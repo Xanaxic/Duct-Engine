@@ -269,18 +269,21 @@ auto EnumeratePhysicalDevices(VkInstance instance) -> Result<std::vector<VkPhysi
     std::uint32_t deviceCount = 0;
     const VkResult enumResult = vkEnumeratePhysicalDevices(instance, &deviceCount, nullptr);
     if (enumResult != VK_SUCCESS) {
-        return Result<std::vector<VkPhysicalDevice>>::Err(MakeVkError("vkEnumeratePhysicalDevices", enumResult));
+        return Result<std::vector<VkPhysicalDevice>>::Err(
+            MakeVkError("vkEnumeratePhysicalDevices", enumResult));
     }
 
     if (deviceCount == 0) {
         return Result<std::vector<VkPhysicalDevice>>::Err(
-            ErrorCode::BackendFailure, "No Vulkan-capable physical devices found");
+            ErrorCode::BackendFailure, "No Vulkan-capable physical devices found",
+            duct::ErrorSubsystem::Rendering);
     }
 
     std::vector<VkPhysicalDevice> devices(deviceCount);
     const VkResult fillResult = vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
     if (fillResult != VK_SUCCESS) {
-        return Result<std::vector<VkPhysicalDevice>>::Err(MakeVkError("vkEnumeratePhysicalDevices", fillResult));
+        return Result<std::vector<VkPhysicalDevice>>::Err(
+            MakeVkError("vkEnumeratePhysicalDevices", fillResult));
     }
     return Result<std::vector<VkPhysicalDevice>>::Ok(std::move(devices));
 }
@@ -367,7 +370,8 @@ auto PhysicalDeviceSupportsPresentation(VkInstance instance, VkSurfaceKHR surfac
                                         const AdapterInfo& adapter) -> Result<bool> {
     if (adapter.backend != Backend::Vulkan) {
         return Result<bool>::Err(ErrorCode::InvalidData,
-                                 "Vulkan presentation query received a non-Vulkan adapter");
+                                 "Vulkan presentation query received a non-Vulkan adapter",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto devicesResult = EnumeratePhysicalDevices(instance);
@@ -388,14 +392,16 @@ auto PhysicalDeviceSupportsPresentation(VkInstance instance, VkSurfaceKHR surfac
     }
 
     return Result<bool>::Err(ErrorCode::InvalidData,
-                             "Vulkan presentation query could not find the selected adapter");
+                             "Vulkan presentation query could not find the selected adapter",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const AdapterInfo& adapter)
     -> Result<PhysicalDeviceInfo> {
     if (adapter.backend != Backend::Vulkan) {
         return Result<PhysicalDeviceInfo>::Err(
-            ErrorCode::InvalidData, "Vulkan device creation received a non-Vulkan adapter");
+            ErrorCode::InvalidData, "Vulkan device creation received a non-Vulkan adapter",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto devicesResult = EnumeratePhysicalDevices(instance);
@@ -414,7 +420,8 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const Adapt
         if (!physicalInfo.has_value()) {
             return Result<PhysicalDeviceInfo>::Err(
                 ErrorCode::InvalidData,
-                "Selected Vulkan adapter does not support required features or presentation");
+                "Selected Vulkan adapter does not support required features or presentation",
+                duct::ErrorSubsystem::Rendering);
         }
 
         const int score = ScorePhysicalDevice(physicalInfo->properties);
@@ -424,7 +431,8 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const Adapt
     }
 
     return Result<PhysicalDeviceInfo>::Err(
-        ErrorCode::InvalidData, "Selected Vulkan adapter was not found during device creation");
+        ErrorCode::InvalidData, "Selected Vulkan adapter was not found during device creation",
+        duct::ErrorSubsystem::Rendering);
 }
 
 auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<PhysicalDeviceInfo> {
@@ -454,7 +462,8 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<P
     if (selectedAdapter.IsErr()) {
         return Result<PhysicalDeviceInfo>::Err(
             ErrorCode::BackendFailure,
-            "No suitable Vulkan physical device found (Vulkan 1.3 + swapchain required)");
+            "No suitable Vulkan physical device found (Vulkan 1.3 + swapchain required)",
+            duct::ErrorSubsystem::Rendering);
     }
 
     return SelectPhysicalDevice(instance, surface, selectedAdapter.Unwrap());

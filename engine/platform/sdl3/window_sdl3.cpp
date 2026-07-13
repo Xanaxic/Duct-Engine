@@ -36,16 +36,19 @@ namespace {
 [[nodiscard]] auto ValidateHitTestProvider(const WindowHitTestProvider& provider) -> Result<void> {
     if (provider.fallbackTitleBarHeight < 0 || provider.fallbackResizeBorder < 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Window hit-test fallback metrics must be non-negative");
+                                 "Window hit-test fallback metrics must be non-negative",
+                                 duct::ErrorSubsystem::Platform);
     }
     for (const auto& region : provider.regions) {
         if (!IsValidHitTestRegion(region.region)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Window hit-test provider has an invalid region");
+                                     "Window hit-test provider has an invalid region",
+                                     duct::ErrorSubsystem::Platform);
         }
         if (region.rect.width < 0 || region.rect.height < 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Window hit-test rect dimensions must be non-negative");
+                                     "Window hit-test rect dimensions must be non-negative",
+                                     duct::ErrorSubsystem::Platform);
         }
     }
     return Result<void>::Ok();
@@ -55,13 +58,15 @@ namespace {
     -> Result<void> {
     if (constraints.minimumWidth == 0 || constraints.minimumHeight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Window minimum dimensions must be greater than zero");
+                                 "Window minimum dimensions must be greater than zero",
+                                 duct::ErrorSubsystem::Platform);
     }
     if (constraints.workAreaPolicy == WindowWorkAreaPolicy::KeepAccessible &&
         (constraints.accessibleTitleBarHeight == 0 || constraints.accessibleHorizontalSpan == 0)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Accessible window constraints require non-zero title-bar and horizontal spans");
+            "Accessible window constraints require non-zero title-bar and horizontal spans",
+            duct::ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
@@ -102,8 +107,8 @@ Window::~Window() = default;
 
 auto Window::GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>> {
     if (!impl_ || !impl_->window_) {
-        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(ErrorCode::InvalidData,
-                                                                    "Window is not initialized");
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
+            ErrorCode::NotInitialized, "Window is not initialized", duct::ErrorSubsystem::Platform);
     }
     int w = 0;
     int h = 0;
@@ -114,8 +119,8 @@ auto Window::GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint
 
 auto Window::GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>> {
     if (!impl_ || !impl_->window_) {
-        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(ErrorCode::InvalidData,
-                                                                    "Window is not initialized");
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
+            ErrorCode::NotInitialized, "Window is not initialized", duct::ErrorSubsystem::Platform);
     }
     int w = 0;
     int h = 0;
@@ -133,14 +138,16 @@ bool Window::IsMinimized() const noexcept {
 
 auto Window::GetNativeHandle() const -> Result<void*> {
     if (!impl_ || !impl_->window_) {
-        return Result<void*>::Err(ErrorCode::InvalidData, "Window has no native handle");
+        return Result<void*>::Err(ErrorCode::InvalidData, "Window has no native handle",
+                                  duct::ErrorSubsystem::Platform);
     }
     return Result<void*>::Ok(static_cast<void*>(impl_->window_));
 }
 
 auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
     if (mode == impl_->chromeMode_) {
         return Result<void>::Ok();
@@ -159,20 +166,23 @@ auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
         return Result<void>::Ok();
     }
     if (mode != WindowChromeMode::CustomEditorChrome) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Unsupported window chrome mode");
+        return Result<void>::Err(ErrorCode::InvalidData, "Unsupported window chrome mode",
+                                 duct::ErrorSubsystem::Platform);
     }
 #if defined(_WIN32)
     return impl_->EnableWin32CustomChrome();
 #else
     return Result<void>::Err(
         ErrorCode::InvalidData,
-        "CustomEditorChrome is unsupported by this platform backend without native chrome support");
+        "CustomEditorChrome is unsupported by this platform backend without native chrome support",
+        duct::ErrorSubsystem::Platform);
 #endif
 }
 
 auto Window::SetHitTestProvider(WindowHitTestProvider provider) -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
     auto validation = ValidateHitTestProvider(provider);
     if (validation.IsErr()) {
@@ -180,7 +190,8 @@ auto Window::SetHitTestProvider(WindowHitTestProvider provider) -> Result<void> 
     }
     if (impl_->chromeMode_ != WindowChromeMode::CustomEditorChrome) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetHitTestProvider requires CustomEditorChrome mode");
+                                 "SetHitTestProvider requires CustomEditorChrome mode",
+                                 duct::ErrorSubsystem::Platform);
     }
     impl_->hitTestProvider_ = std::move(provider);
 #if defined(_WIN32)
@@ -194,7 +205,8 @@ auto Window::SetHitTestProvider(WindowHitTestProvider provider) -> Result<void> 
 
 auto Window::ClearHitTestProvider() -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
     impl_->hitTestProvider_.reset();
 #if defined(_WIN32)
@@ -210,18 +222,21 @@ auto Window::ClearHitTestProvider() -> Result<void> {
 
 auto Window::Minimize() -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
     if (!SDL_MinimizeWindow(impl_->window_)) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string("SDL_MinimizeWindow failed: ") + SDL_GetError());
+                                 std::string("SDL_MinimizeWindow failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
 
 auto Window::MaximizeOrRestore() -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
 #if defined(_WIN32)
     if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
@@ -235,14 +250,16 @@ auto Window::MaximizeOrRestore() -> Result<void> {
         return Result<void>::Err(
             ErrorCode::PlatformFailure,
             std::string(maximized ? "SDL_RestoreWindow failed: " : "SDL_MaximizeWindow failed: ") +
-                SDL_GetError());
+                SDL_GetError(),
+            duct::ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
 
 auto Window::RequestClose() -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
 #if defined(_WIN32)
     if (impl_->hwnd_ != nullptr || impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
@@ -254,7 +271,9 @@ auto Window::RequestClose() -> Result<void> {
             impl_->hwnd_ = hwndResult.Unwrap();
         }
         if (!PostMessageW(impl_->hwnd_, WM_CLOSE, 0, 0)) {
-            return Result<void>::Err(ErrorCode::PlatformFailure, win32::Win32ErrorMessage("PostMessageW"));
+            return Result<void>::Err(ErrorCode::PlatformFailure,
+                                     win32::Win32ErrorMessage("PostMessageW"),
+                                     duct::ErrorSubsystem::Platform);
         }
         return Result<void>::Ok();
     }
@@ -262,7 +281,8 @@ auto Window::RequestClose() -> Result<void> {
     const SDL_WindowID windowId = SDL_GetWindowID(impl_->window_);
     if (windowId == 0) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string("SDL_GetWindowID failed: ") + SDL_GetError());
+                                 std::string("SDL_GetWindowID failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
 
     SDL_Event event{};
@@ -271,14 +291,16 @@ auto Window::RequestClose() -> Result<void> {
     if (!SDL_PushEvent(&event)) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_PushEvent close request failed: ") +
-                                     SDL_GetError());
+                                     SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
 
 auto Window::IsMaximized() const -> Result<bool> {
     if (!impl_ || !impl_->window_) {
-        return Result<bool>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
 #if defined(_WIN32)
     if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
@@ -290,19 +312,23 @@ auto Window::IsMaximized() const -> Result<bool> {
 
 auto Window::GetPlacement() const -> Result<WindowPlacement> {
     if (!impl_ || !impl_->window_) {
-        return Result<WindowPlacement>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<WindowPlacement>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                            duct::ErrorSubsystem::Platform);
     }
     int x = 0;
     int y = 0;
     if (!SDL_GetWindowPosition(impl_->window_, &x, &y)) {
-        return Result<WindowPlacement>::Err(
-            ErrorCode::PlatformFailure, std::string("SDL_GetWindowPosition failed: ") + SDL_GetError());
+        return Result<WindowPlacement>::Err(ErrorCode::PlatformFailure,
+                                            std::string("SDL_GetWindowPosition failed: ") +
+                                                SDL_GetError(),
+                                            duct::ErrorSubsystem::Platform);
     }
     int width = 0;
     int height = 0;
     if (!SDL_GetWindowSize(impl_->window_, &width, &height)) {
         return Result<WindowPlacement>::Err(
-            ErrorCode::PlatformFailure, std::string("SDL_GetWindowSize failed: ") + SDL_GetError());
+            ErrorCode::PlatformFailure, std::string("SDL_GetWindowSize failed: ") + SDL_GetError(),
+            duct::ErrorSubsystem::Platform);
     }
     bool maximized = (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0;
 #if defined(_WIN32)
@@ -321,27 +347,32 @@ auto Window::GetPlacement() const -> Result<WindowPlacement> {
 
 auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
     if (placement.width == 0 || placement.height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Window placement width and height must be non-zero");
+                                 "Window placement width and height must be non-zero",
+                                 duct::ErrorSubsystem::Platform);
     }
 
     if ((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0) {
         if (!SDL_RestoreWindow(impl_->window_)) {
             return Result<void>::Err(ErrorCode::PlatformFailure,
-                                     std::string("SDL_RestoreWindow failed: ") + SDL_GetError());
+                                     std::string("SDL_RestoreWindow failed: ") + SDL_GetError(),
+                                     duct::ErrorSubsystem::Platform);
         }
     }
     if (!SDL_SetWindowPosition(impl_->window_, placement.x, placement.y)) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string("SDL_SetWindowPosition failed: ") + SDL_GetError());
+                                 std::string("SDL_SetWindowPosition failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
     if (!SDL_SetWindowSize(impl_->window_, static_cast<int>(placement.width),
                            static_cast<int>(placement.height))) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string("SDL_SetWindowSize failed: ") + SDL_GetError());
+                                 std::string("SDL_SetWindowSize failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
 #if defined(_WIN32)
     if (placement.maximized && impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
@@ -350,7 +381,8 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
 #endif
     if (placement.maximized && !SDL_MaximizeWindow(impl_->window_)) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string("SDL_MaximizeWindow failed: ") + SDL_GetError());
+                                 std::string("SDL_MaximizeWindow failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
 #if defined(_WIN32)
     if (!placement.maximized && impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
@@ -362,7 +394,8 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
 
 auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
     auto validation = ValidateSizeConstraints(constraints);
     if (validation.IsErr()) {
@@ -371,7 +404,8 @@ auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Res
     if (!SDL_SetWindowMinimumSize(impl_->window_, static_cast<int>(constraints.minimumWidth),
                                   static_cast<int>(constraints.minimumHeight))) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string("SDL_SetWindowMinimumSize failed: ") + SDL_GetError());
+                                 std::string("SDL_SetWindowMinimumSize failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
     impl_->sizeConstraints_ = constraints;
 #if defined(_WIN32)
@@ -385,8 +419,8 @@ auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Res
 
 auto Window::GetChromeCapabilities() const -> Result<WindowChromeCapabilities> {
     if (!impl_ || !impl_->window_) {
-        return Result<WindowChromeCapabilities>::Err(ErrorCode::InvalidData,
-                                                     "Window is not initialized");
+        return Result<WindowChromeCapabilities>::Err(
+            ErrorCode::NotInitialized, "Window is not initialized", duct::ErrorSubsystem::Platform);
     }
     WindowChromeCapabilities capabilities = impl_->chromeCapabilities_;
     capabilities.nativeHandleAvailable = true;
@@ -405,18 +439,21 @@ auto Window::GetChromeCapabilities() const -> Result<WindowChromeCapabilities> {
 
 auto Window::SetTextInputEnabled(bool enabled) -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
 
     if (enabled) {
         if (!SDL_StartTextInput(impl_->window_)) {
             return Result<void>::Err(ErrorCode::PlatformFailure,
-                                     std::string("SDL_StartTextInput failed: ") + SDL_GetError());
+                                     std::string("SDL_StartTextInput failed: ") + SDL_GetError(),
+                                     duct::ErrorSubsystem::Platform);
         }
     } else {
         if (!SDL_StopTextInput(impl_->window_)) {
             return Result<void>::Err(ErrorCode::PlatformFailure,
-                                     std::string("SDL_StopTextInput failed: ") + SDL_GetError());
+                                     std::string("SDL_StopTextInput failed: ") + SDL_GetError(),
+                                     duct::ErrorSubsystem::Platform);
         }
     }
     return Result<void>::Ok();
@@ -431,26 +468,31 @@ bool Window::IsTextInputEnabled() const noexcept {
 
 auto Window::SetTextInputArea(const TextInputRect& rect, std::int32_t cursorPos) -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
 
     SDL_Rect sdlRect{rect.x, rect.y, rect.width, rect.height};
     if (!SDL_SetTextInputArea(impl_->window_, &sdlRect, cursorPos)) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string("SDL_SetTextInputArea failed: ") + SDL_GetError());
+                                 std::string("SDL_SetTextInputArea failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
 
 auto Window::GetDisplayScale() const -> Result<float> {
     if (!impl_ || !impl_->window_) {
-        return Result<float>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<float>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                  duct::ErrorSubsystem::Platform);
     }
 
     const float scale = SDL_GetWindowDisplayScale(impl_->window_);
     if (scale == 0.0f) {
-        return Result<float>::Err(
-            ErrorCode::PlatformFailure, std::string("SDL_GetWindowDisplayScale failed: ") + SDL_GetError());
+        return Result<float>::Err(ErrorCode::PlatformFailure,
+                                  std::string("SDL_GetWindowDisplayScale failed: ") +
+                                      SDL_GetError(),
+                                  duct::ErrorSubsystem::Platform);
     }
     return Result<float>::Ok(scale);
 }

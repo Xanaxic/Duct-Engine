@@ -20,7 +20,8 @@ auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint3
         if (result != VK_SUCCESS) {
             // Clean up all frames allocated so far (including partial i).
             DestroyFrameData(device, frames);
-            return Result<std::vector<VulkanFrameData>>::Err(MakeVkError("vkCreateCommandPool", result));
+            return Result<std::vector<VulkanFrameData>>::Err(
+                MakeVkError("vkCreateCommandPool", result));
         }
 
         // ── Command buffer ──────────────────────────────────────
@@ -33,7 +34,8 @@ auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint3
         result = vkAllocateCommandBuffers(device, &allocInfo, &frames[i].commandBuffer);
         if (result != VK_SUCCESS) {
             DestroyFrameData(device, frames);
-            return Result<std::vector<VulkanFrameData>>::Err(MakeVkError("vkAllocateCommandBuffers", result));
+            return Result<std::vector<VulkanFrameData>>::Err(
+                MakeVkError("vkAllocateCommandBuffers", result));
         }
 
         // ── Sync primitives ─────────────────────────────────────
@@ -44,7 +46,8 @@ auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint3
             vkCreateSemaphore(device, &semaphoreInfo, nullptr, &frames[i].imageAvailableSemaphore);
         if (result != VK_SUCCESS) {
             DestroyFrameData(device, frames);
-            return Result<std::vector<VulkanFrameData>>::Err(MakeVkError("vkCreateSemaphore(imageAvailable)", result));
+            return Result<std::vector<VulkanFrameData>>::Err(
+                MakeVkError("vkCreateSemaphore(imageAvailable)", result));
         }
 
         VkFenceCreateInfo fenceInfo{};
@@ -64,7 +67,8 @@ auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint3
 auto RecreateFrameFenceSignaled(VkDevice device, VulkanFrameData& frame) -> Result<void> {
     if (device == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RecreateFrameFenceSignaled: device is null");
+                                 "RecreateFrameFenceSignaled: device is null",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     VkFenceCreateInfo fenceInfo{};

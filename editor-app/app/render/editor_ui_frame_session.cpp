@@ -110,7 +110,8 @@ auto EditorUiFrameSession::BelongsTo(const EditorProductUiHost& owner) const noe
 auto EditorUiFrameSession::ActiveDguiFrame() -> Result<std::reference_wrapper<dgui::DguiFrame>> {
     if (!active_ || !dguiFrame_.has_value()) {
         return Result<std::reference_wrapper<dgui::DguiFrame>>::Err(
-            ErrorCode::InvalidData, "EditorUiFrameSession requires an active DGUI frame");
+            ErrorCode::InvalidData, "EditorUiFrameSession requires an active DGUI frame",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<std::reference_wrapper<dgui::DguiFrame>>::Ok(*dguiFrame_);
 }
@@ -119,7 +120,8 @@ auto EditorUiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFram
     if (!active_ || backend_ == nullptr || window_ == nullptr || !hostToken_.IsValid() ||
         !dguiFrame_.has_value()) {
         return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
-            ErrorCode::InvalidData, "EditorUiFrameSession::End requires an active session");
+            ErrorCode::InvalidData, "EditorUiFrameSession::End requires an active session",
+            duct::ErrorSubsystem::Editor);
     }
     auto semanticTokenResult = dguiFrame_->End();
     if (semanticTokenResult.IsErr()) {
@@ -140,7 +142,8 @@ auto EditorUiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFram
         }
         return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
             ErrorCode::InvalidData,
-            "EditorUiFrameSession semantic token does not match the host frame");
+            "EditorUiFrameSession semantic token does not match the host frame",
+            duct::ErrorSubsystem::Editor);
     }
     auto ended = backend_->EndFrame(*window_, hostToken_);
     if (ended.IsErr()) {
@@ -166,7 +169,8 @@ auto EditorUiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFram
 auto EditorUiFrameSession::Abort() -> Result<void> {
     if (!active_ || backend_ == nullptr || !hostToken_.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorUiFrameSession::Abort requires an active session");
+                                 "EditorUiFrameSession::Abort requires an active session",
+                                 duct::ErrorSubsystem::Editor);
     }
     Result<void> result = Result<void>::Ok();
     if (dguiFrame_.has_value()) {

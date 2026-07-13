@@ -36,11 +36,13 @@ namespace {
 
 [[nodiscard]] auto ValidateRolePolicyDesc(const UiTextureRolePolicyDesc& role) -> Result<void> {
     if (!IsRoleInRange(role.role)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "UiTexturePolicy role is out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "UiTexturePolicy role is out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (role.required && role.reservedSlots == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UiTexturePolicy required role must reserve at least one slot");
+                                 "UiTexturePolicy required role must reserve at least one slot",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -50,15 +52,18 @@ namespace {
 auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void> {
     if (desc.maxTextures == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UiTexturePolicy maxTextures must be greater than zero");
+                                 "UiTexturePolicy maxTextures must be greater than zero",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.roles == nullptr && desc.roleCount != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UiTexturePolicy roleCount requires role descriptors");
+                                 "UiTexturePolicy roleCount requires role descriptors",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.availability == nullptr && desc.availabilityCount != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UiTexturePolicy availabilityCount requires descriptors");
+                                 "UiTexturePolicy availabilityCount requires descriptors",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const auto defaultRoles = DefaultRolePolicies();
@@ -83,11 +88,13 @@ auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void
         const std::size_t index = RoleIndex(role.role);
         if (configuredRoles[index]) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UiTexturePolicy contains duplicate role");
+                                     "UiTexturePolicy contains duplicate role",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (role.reservedSlots > desc.maxTextures - reservedSlots) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UiTexturePolicy reserved slots exceed maxTextures");
+                                     "UiTexturePolicy reserved slots exceed maxTextures",
+                                     duct::ErrorSubsystem::Editor);
         }
         reservedSlots += role.reservedSlots;
         nextRoles[index] = UiTextureRolePolicyView{.role = role.role,
@@ -104,16 +111,19 @@ auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void
         const UiTextureRoleAvailabilityDesc& availability = desc.availability[i];
         if (!IsRoleInRange(availability.role)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UiTexturePolicy availability role is out of range");
+                                     "UiTexturePolicy availability role is out of range",
+                                     duct::ErrorSubsystem::Editor);
         }
         const std::size_t index = RoleIndex(availability.role);
         if (availabilityRoles[index]) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UiTexturePolicy contains duplicate availability");
+                                     "UiTexturePolicy contains duplicate availability",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (!configuredRoles[index]) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UiTexturePolicy availability role is not configured");
+                                     "UiTexturePolicy availability role is not configured",
+                                     duct::ErrorSubsystem::Editor);
         }
         nextRoles[index].availableSlots = availability.availableSlots;
         availabilityRoles[index] = true;
@@ -123,7 +133,8 @@ auto UiTexturePolicy::Initialize(const UiTexturePolicyDesc& desc) -> Result<void
         if (role.configured && role.required && role.availableSlots < role.reservedSlots) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "UiTexturePolicy required role availability is below reserved slots");
+                "UiTexturePolicy required role availability is below reserved slots",
+                duct::ErrorSubsystem::Editor);
         }
     }
 
@@ -149,12 +160,14 @@ auto UiTexturePolicy::RoleCount() const noexcept -> std::size_t {
 auto UiTexturePolicy::Role(UiTextureRole role) const -> Result<UiTextureRolePolicyView> {
     if (!IsRoleInRange(role)) {
         return Result<UiTextureRolePolicyView>::Err(ErrorCode::InvalidData,
-                                                    "UiTexturePolicy role is out of range");
+                                                    "UiTexturePolicy role is out of range",
+                                                    duct::ErrorSubsystem::Editor);
     }
     const UiTextureRolePolicyView view = roles_[RoleIndex(role)];
     if (!view.configured) {
         return Result<UiTextureRolePolicyView>::Err(ErrorCode::InvalidData,
-                                                    "UiTexturePolicy role is not configured");
+                                                    "UiTexturePolicy role is not configured",
+                                                    duct::ErrorSubsystem::Editor);
     }
     return Result<UiTextureRolePolicyView>::Ok(view);
 }

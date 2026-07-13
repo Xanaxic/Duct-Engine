@@ -178,7 +178,8 @@ auto ResolveEngineResourceRootForRealModelTest() -> duct::Result<std::filesystem
     if (root.empty()) {
         return duct::Result<std::filesystem::path>::Err(
             ErrorCode::InvalidPath,
-            "DUCT_ENGINE_RESOURCE_DIR is not defined for real-model IBL validation");
+            "DUCT_ENGINE_RESOURCE_DIR is not defined for real-model IBL validation",
+            duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<std::filesystem::path>::Ok(root);
 }
@@ -276,20 +277,23 @@ auto ReadBinaryFileBytes(const std::filesystem::path& path)
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return duct::Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                                         "Failed to open: " + path.string());
+                                                         "Failed to open: " + path.string(),
+                                                         duct::ErrorSubsystem::Rendering);
     }
 
     const auto size = file.tellg();
     if (size <= 0) {
         return duct::Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                         "Empty binary file: " + path.string());
+                                                         "Empty binary file: " + path.string(),
+                                                         duct::ErrorSubsystem::Rendering);
     }
 
     file.seekg(0, std::ios::beg);
     std::vector<std::byte> buffer(static_cast<std::size_t>(size));
     if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
         return duct::Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                         "Failed to read: " + path.string());
+                                                         "Failed to read: " + path.string(),
+                                                         duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
@@ -300,7 +304,8 @@ auto LoadSceneShader(duct::rhi::RHIDevice& device, const char* filename,
     const std::filesystem::path shaderDir{DUCT_SHADER_DIR};
     if (shaderDir.empty()) {
         return duct::Result<duct::rhi::ShaderHandle>::Err(
-            ErrorCode::InvalidPath, "DUCT_SHADER_DIR is not defined for real-model visual render");
+            ErrorCode::InvalidPath, "DUCT_SHADER_DIR is not defined for real-model visual render",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto spirvResult = ReadBinaryFileBytes(shaderDir / "scene_renderer" / filename);
@@ -431,9 +436,13 @@ struct ForwardGoldenRuntimeFrame {
 [[nodiscard]] auto
 SubmitForwardGoldenRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
                                 ForwardGoldenRuntimeFrame& frame) -> duct::Result<void> {
-    auto submit = frame.lifecycle->Submit(frame.token);
-    if (submit.IsErr()) {
-        return duct::Result<void>::Err(submit.GetError());
+    auto prepare = frame.lifecycle->PrepareSubmission(frame.token);
+    if (prepare.IsErr()) {
+        return duct::Result<void>::Err(prepare.GetError());
+    }
+    auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
+    if (confirm.IsErr()) {
+        return duct::Result<void>::Err(confirm.GetError());
     }
     auto runtimeEnd = runtime.EndFrame(frame.serial, true);
     if (runtimeEnd.IsErr()) {
@@ -492,19 +501,22 @@ ValidateForwardGoldenCompilePlan(const duct::frame_graph::FrameGraphCompilePlan&
     const auto* sceneColor = FindForwardPass(plan, "scene_color");
     if (sceneColor == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "forward golden compile plan missing scene_color pass");
+                                       "forward golden compile plan missing scene_color pass",
+                                       duct::ErrorSubsystem::Rendering);
     }
     const auto* tonemap = FindForwardPass(plan, "tonemap");
     if (tonemap == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "forward golden compile plan missing tonemap pass");
+                                       "forward golden compile plan missing tonemap pass",
+                                       duct::ErrorSubsystem::Rendering);
     }
     const auto sceneColorAttachments = duct::frame_graph::GetColorAttachments(*sceneColor);
     const auto sceneDepthAttachments = duct::frame_graph::GetDepthAttachments(*sceneColor);
     if (sceneColorAttachments.empty() || sceneDepthAttachments.empty()) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "forward golden scene_color pass must declare color and depth attachments");
+            "forward golden scene_color pass must declare color and depth attachments",
+            duct::ErrorSubsystem::Rendering);
     }
     const auto sceneColorResource = sceneColorAttachments[0].resource;
     bool tonemapReadsSceneColor = false;
@@ -516,7 +528,8 @@ ValidateForwardGoldenCompilePlan(const duct::frame_graph::FrameGraphCompilePlan&
     if (!tonemapReadsSceneColor) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "forward golden tonemap pass must read SceneColor as ShaderRead");
+            "forward golden tonemap pass must read SceneColor as ShaderRead",
+            duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<void>::Ok();
 }
@@ -793,15 +806,18 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
     for (const auto& item : renderItems) {
         if (item.kind != duct::scene_renderer::RenderItemKind::StaticMesh) {
             return duct::Result<std::vector<RealModelDrawPayload>>::Err(
-                ErrorCode::InvalidData, "Real-model render item is not a static mesh");
+                ErrorCode::InvalidData, "Real-model render item is not a static mesh",
+                duct::ErrorSubsystem::Rendering);
         }
         if (item.resolvedMesh.IsNull() || item.resolvedMaterial.IsNull()) {
             return duct::Result<std::vector<RealModelDrawPayload>>::Err(
-                ErrorCode::InvalidData, "Real-model render item has unresolved resources");
+                ErrorCode::InvalidData, "Real-model render item has unresolved resources",
+                duct::ErrorSubsystem::Rendering);
         }
         if (item.resolvedMaterial != materialHandle) {
             return duct::Result<std::vector<RealModelDrawPayload>>::Err(
-                ErrorCode::InvalidData, "Real-model render item resolved an unexpected material");
+                ErrorCode::InvalidData, "Real-model render item resolved an unexpected material",
+                duct::ErrorSubsystem::Rendering);
         }
 
         auto meshResult = registry.Get<duct::resource::MeshResource>(item.resolvedMesh);
@@ -950,13 +966,15 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
         environmentImage.height != kRealModelCaptureHeight ||
         environmentImage.pixels.size() != kRealModelCaptureByteCount) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Real-model golden capture has an unexpected extent");
+                                       "Real-model golden capture has an unexpected extent",
+                                       duct::ErrorSubsystem::Rendering);
     }
     if (directOnlyImage.pixels.size() != environmentImage.pixels.size() ||
         lowRoughnessImage.pixels.size() != environmentImage.pixels.size() ||
         highRoughnessImage.pixels.size() != environmentImage.pixels.size()) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Real-model golden capture sizes do not match");
+                                       "Real-model golden capture sizes do not match",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     const std::array<Rgba8Pixel, 8> borderSamples{{
@@ -974,7 +992,8 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
     for (std::size_t i = 0; i < borderSamples.size(); ++i) {
         if (borderSamples[i].a < 250U) {
             return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                           "Real-model skybox readback alpha is not opaque");
+                                           "Real-model skybox readback alpha is not opaque",
+                                           duct::ErrorSubsystem::Rendering);
         }
         for (std::size_t j = i + 1; j < borderSamples.size(); ++j) {
             maxBorderRange =
@@ -984,7 +1003,8 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
     if (maxBorderRange < kMinimumSkyboxBorderRange) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model skybox readback is too flat; expected varied cubemap output");
+            "Real-model skybox readback is too flat; expected varied cubemap output",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto centerRegionX = environmentImage.width / 4U;
@@ -1001,7 +1021,8 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
     if (centerVsSkybox < kMinimumHelmetCenterDelta || centerLuma <= 8.0) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model DamagedHelmet capture does not separate the model from the skybox");
+            "Real-model DamagedHelmet capture does not separate the model from the skybox",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const double materialEnvironmentAverageDelta =
@@ -1014,7 +1035,8 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
         materialEnvironmentMaxDelta < kMinimumMaterialEnvironmentMaxDelta) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model material output did not respond to the BRDF/environment lighting branch");
+            "Real-model material output did not respond to the BRDF/environment lighting branch",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const double roughnessAverageDelta =
@@ -1027,7 +1049,8 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
         roughnessMaxDelta < kMinimumRoughnessMaxDelta) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model prefilter roughness sweep did not change rendered material output");
+            "Real-model prefilter roughness sweep did not change rendered material output",
+            duct::ErrorSubsystem::Rendering);
     }
 
     std::printf("[INFO] Environment golden: skyboxRange=%d centerVsSkybox=%.2f "
@@ -1147,20 +1170,24 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     if (data.status == RenderEnvironmentStatus::NoEnvironment) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model IBL validation requires an active EnvironmentComponent");
+            "Real-model IBL validation requires an active EnvironmentComponent",
+            duct::ErrorSubsystem::Rendering);
     }
     if (data.status == RenderEnvironmentStatus::MultipleActiveEnvironments) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model IBL validation found multiple active EnvironmentComponent instances");
+            "Real-model IBL validation found multiple active EnvironmentComponent instances",
+            duct::ErrorSubsystem::Rendering);
     }
     if (data.status == RenderEnvironmentStatus::NullEnvironmentRef) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model IBL validation found an active null environment reference");
+            "Real-model IBL validation found an active null environment reference",
+            duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                   "Real-model IBL validation environment status is inconsistent");
+                                   "Real-model IBL validation environment status is inconsistent",
+                                   duct::ErrorSubsystem::Rendering);
 }
 
 [[maybe_unused]] auto ResolveRealModelEnvironmentBinding(
@@ -1189,12 +1216,14 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     if (environment.GetPrefilterMipLevels() <= 1U) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model environment resource must contain a prefilter mip chain");
+            "Real-model environment resource must contain a prefilter mip chain",
+            duct::ErrorSubsystem::Rendering);
     }
     if (environment.GetMaxPrefilterLod() <= 0.0F) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model environment resource must expose maxPrefilterLod > 0");
+            "Real-model environment resource must expose maxPrefilterLod > 0",
+            duct::ErrorSubsystem::Rendering);
     }
 
     duct::resource::ResourceRef<duct::resource::TextureResource> brdfLutRef;
@@ -1234,16 +1263,19 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     const auto& entry = environmentGpuResult.Unwrap().get();
     if (!entry.bindGroup.IsValid()) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Real-model environment bind group is invalid");
+                                       "Real-model environment bind group is invalid",
+                                       duct::ErrorSubsystem::Rendering);
     }
     if (entry.maxPrefilterLod <= 0.0F) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Real-model environment bind group is inert");
+                                       "Real-model environment bind group is inert",
+                                       duct::ErrorSubsystem::Rendering);
     }
     if (entry.maxPrefilterLod < environment.GetMaxPrefilterLod()) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model environment prefilter sampler LOD does not cover the resource mip chain");
+            "Real-model environment prefilter sampler LOD does not cover the resource mip chain",
+            duct::ErrorSubsystem::Rendering);
     }
 
     resources.environmentBindGroup = entry.bindGroup;
@@ -1269,7 +1301,8 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
     if (resources.depthFormat == duct::rhi::Format::Undefined ||
         !device.IsDepthFormatSupported(resources.depthFormat)) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "No supported depth format for real-model visual render");
+                                       "No supported depth format for real-model visual render",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     auto vertResult = LoadSceneShader(device, "scene.vert.spv", duct::rhi::ShaderStage::Vertex,
@@ -1487,12 +1520,14 @@ auto SyncRealModelSwapchainResources(duct::rhi::RHIDevice& device,
     const auto height = swapchain.GetHeight();
     if (width == 0U || height == 0U) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Real-model swapchain extent is zero");
+                                       "Real-model swapchain extent is zero",
+                                       duct::ErrorSubsystem::Rendering);
     }
     if (swapchain.GetFormat() != resources.swapchainFormat) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model swapchain format changed; full pipeline recreation is required");
+            "Real-model swapchain format changed; full pipeline recreation is required",
+            duct::ErrorSubsystem::Rendering);
     }
     if (resources.depthTexture.IsValid() && resources.renderWidth == width &&
         resources.renderHeight == height) {
@@ -1649,7 +1684,8 @@ auto UpdateRealModelFrameState(
     std::uint32_t renderHeight) -> duct::Result<void> {
     if (renderWidth == 0U || renderHeight == 0U) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Real-model render resources have zero extent");
+                                       "Real-model render resources have zero extent",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     const float aspect = static_cast<float>(renderWidth) / static_cast<float>(renderHeight);
@@ -1733,7 +1769,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
     if (!resources.hasEnvironmentLighting) {
         device.AbortFrame();
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Real-model frame has no resolved IBL environment binding");
+                                       "Real-model frame has no resolved IBL environment binding",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     const bool frameEnvironmentLighting =
@@ -1749,7 +1786,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         device.AbortFrame();
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model frame uniforms did not encode the requested environment lighting state");
+            "Real-model frame uniforms did not encode the requested environment lighting state",
+            duct::ErrorSubsystem::Rendering);
     }
     auto frameBytes = std::as_bytes(std::span{&frameUniforms, 1});
     auto writeResult = device.WriteBuffer(resources.frameUBO, 0, frameBytes);
@@ -1819,7 +1857,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
 
     if (!resources.environmentBindGroup.IsValid()) {
         auto invalidEnvironment = duct::Result<void>::Err(
-            ErrorCode::InvalidData, "Real-model scene environment bind group was not created");
+            ErrorCode::InvalidData, "Real-model scene environment bind group was not created",
+            duct::ErrorSubsystem::Rendering);
         return failInPass("SetBindGroup(environment)", invalidEnvironment);
     }
     auto environmentBind =
@@ -1830,7 +1869,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
 
     if (!target.skyboxPipeline.IsValid()) {
         auto invalidSkybox = duct::Result<void>::Err(ErrorCode::InvalidData,
-                                                     "Real-model skybox pipeline was not created");
+                                                     "Real-model skybox pipeline was not created",
+                                                     duct::ErrorSubsystem::Rendering);
         return failInPass("SetPipeline(skybox)", invalidSkybox);
     }
     auto skyboxPipelineSet = commandList->SetPipeline(target.skyboxPipeline);
@@ -1845,7 +1885,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
 
     if (!target.scenePipeline.IsValid()) {
         auto invalidPipeline = duct::Result<void>::Err(ErrorCode::InvalidData,
-                                                       "Real-model scene pipeline was not created");
+                                                       "Real-model scene pipeline was not created",
+                                                       duct::ErrorSubsystem::Rendering);
         return failInPass("SetPipeline(scene)", invalidPipeline);
     }
     auto pipelineSet = commandList->SetPipeline(target.scenePipeline);
@@ -2016,7 +2057,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
         }
         if (closeRequested) {
             return duct::Result<void>::Err(
-                ErrorCode::Unknown, "Window closed before real-model visual frames completed");
+                ErrorCode::Unknown, "Window closed before real-model visual frames completed",
+                duct::ErrorSubsystem::Rendering);
         }
 
         auto frameResult = RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem,
@@ -2187,7 +2229,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             return duct::Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Forward golden expected " + std::to_string(expectedVisibleEntities) +
-                    " visible renderable(s), got " + std::to_string(visibleRenderableCount));
+                    " visible renderable(s), got " + std::to_string(visibleRenderableCount),
+                duct::ErrorSubsystem::Rendering);
         }
 
         auto beginRhiFrame = device.BeginFrame();
@@ -2729,7 +2772,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
             return duct::Result<
                 std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
                 Err(textureLoad.GetError().Code(),
-                    std::string(label) + ": " + std::string(textureLoad.GetError().Message()));
+                    std::string(label) + ": " + std::string(textureLoad.GetError().Message()),
+                    duct::ErrorSubsystem::Rendering);
         }
         const auto textureHandle = textureLoad.Unwrap();
         auto textureGet = registry.Get<duct::resource::TextureResource>(textureHandle);
@@ -2737,7 +2781,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
             return duct::Result<
                 std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
                 Err(textureGet.GetError().Code(),
-                    std::string(label) + ": " + std::string(textureGet.GetError().Message()));
+                    std::string(label) + ": " + std::string(textureGet.GetError().Message()),
+                    duct::ErrorSubsystem::Rendering);
         }
         auto textureGpuResult =
             residency.GetOrUploadTexture(textureHandle, textureGet.Unwrap(), policy);
@@ -2745,7 +2790,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
             return duct::Result<
                 std::reference_wrapper<const duct::render_residency::TextureResidencyRecord>>::
                 Err(textureGpuResult.GetError().Code(),
-                    std::string(label) + ": " + std::string(textureGpuResult.GetError().Message()));
+                    std::string(label) + ": " + std::string(textureGpuResult.GetError().Message()),
+                    duct::ErrorSubsystem::Rendering);
         }
         return textureGpuResult;
     };

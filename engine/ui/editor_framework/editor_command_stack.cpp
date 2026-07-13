@@ -18,7 +18,8 @@ auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
     -> Result<void> {
     if (!command) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandStack::Execute received null command");
+                                 "EditorCommandStack::Execute received null command",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (auto result = command->Apply(ctx); result.IsErr()) {
@@ -50,7 +51,8 @@ auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
 
 auto EditorCommandStack::Undo(IEditorCommandContext& ctx) -> Result<void> {
     if (!CanUndo()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Undo has no command");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Undo has no command",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (auto result = commands_[cursor_ - 1].command->Revert(ctx); result.IsErr()) {
@@ -62,7 +64,8 @@ auto EditorCommandStack::Undo(IEditorCommandContext& ctx) -> Result<void> {
 
 auto EditorCommandStack::Redo(IEditorCommandContext& ctx) -> Result<void> {
     if (!CanRedo()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Redo has no command");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Redo has no command",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (auto result = commands_[cursor_].command->Apply(ctx); result.IsErr()) {

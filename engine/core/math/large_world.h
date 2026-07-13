@@ -34,7 +34,8 @@ struct WorldOrigin {
                                                        const WorldOrigin& origin) {
     if (!detail::IsFiniteDouble3(worldPosition) || !detail::IsFiniteDouble3(origin.origin)) {
         return Result<float3>::Err(ErrorCode::InvalidData,
-                                   "ToRelativeFloat requires finite coordinates");
+                                   "ToRelativeFloat requires finite coordinates",
+                                   duct::ErrorSubsystem::Core);
     }
 
     double3 offset = worldPosition - origin.origin;
@@ -43,7 +44,8 @@ struct WorldOrigin {
         std::abs(offset.z) > kMaxRelativeFloatMagnitude) {
         return Result<float3>::Err(
             ErrorCode::InvalidData,
-            "ToRelativeFloat offset is too large; rebase the WorldOrigin first");
+            "ToRelativeFloat offset is too large; rebase the WorldOrigin first",
+            duct::ErrorSubsystem::Core);
     }
 
     return Result<float3>::Ok(float3{static_cast<float>(offset.x), static_cast<float>(offset.y),
@@ -60,7 +62,8 @@ struct WorldOrigin {
                                                       const WorldOrigin& origin) {
     if (!detail::IsFiniteFloat3(relativePosition) || !detail::IsFiniteDouble3(origin.origin)) {
         return Result<double3>::Err(ErrorCode::InvalidData,
-                                    "ToWorldDouble requires finite coordinates");
+                                    "ToWorldDouble requires finite coordinates",
+                                    duct::ErrorSubsystem::Core);
     }
 
     return Result<double3>::Ok(double3{origin.origin.x + static_cast<double>(relativePosition.x),
@@ -77,7 +80,8 @@ struct WorldOrigin {
 [[nodiscard]] inline Result<WorldOrigin> TryRebaseOrigin(double3 newWorldPosition) {
     if (!detail::IsFiniteDouble3(newWorldPosition)) {
         return Result<WorldOrigin>::Err(ErrorCode::InvalidData,
-                                        "RebaseOrigin requires finite coordinates");
+                                        "RebaseOrigin requires finite coordinates",
+                                        duct::ErrorSubsystem::Core);
     }
     return Result<WorldOrigin>::Ok(WorldOrigin{newWorldPosition});
 }

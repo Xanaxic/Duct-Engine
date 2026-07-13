@@ -21,7 +21,8 @@ namespace {
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     }
     return Result<VkDescriptorType>::Err(ErrorCode::InvalidData,
-                                         "UpdateBindGroup: unsupported binding type");
+                                         "UpdateBindGroup: unsupported binding type",
+                                         duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto FindBindingEntry(const std::vector<BindGroupLayoutEntry>& bindings,
@@ -49,7 +50,8 @@ auto VulkanDescriptorBinder::Init(VulkanDescriptorBinderInitInfo info) -> Result
     if (device_ == VK_NULL_HANDLE) {
         Shutdown();
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanDescriptorBinder::Init: device is null");
+                                 "VulkanDescriptorBinder::Init: device is null",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto callbackResult = ValidateCallbacks();
     if (callbackResult.IsErr()) {
@@ -79,12 +81,13 @@ void VulkanDescriptorBinder::Shutdown() noexcept {
 auto VulkanDescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BindGroupLayoutHandle>::Err(ErrorCode::NotInitialized,
-                                                  "Device not initialized");
+        return Result<BindGroupLayoutHandle>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<BindGroupLayoutHandle>::Err(ErrorCode::DeviceLost,
-                                                  DeviceLostMessage("CreateBindGroupLayout"));
+                                                  DeviceLostMessage("CreateBindGroupLayout"),
+                                                  duct::ErrorSubsystem::Rendering);
     }
 
     auto layoutResult = VulkanDescriptorLayout::Create(device_, desc);
@@ -142,11 +145,13 @@ auto VulkanDescriptorBinder::GetDescriptorLayout(BindGroupLayoutHandle handle)
 auto VulkanDescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout)
     -> Result<BindGroupHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BindGroupHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<BindGroupHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                            duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<BindGroupHandle>::Err(ErrorCode::DeviceLost,
-                                            DeviceLostMessage("AllocateBindGroup"));
+                                            DeviceLostMessage("AllocateBindGroup"),
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     auto layoutResult = GetDescriptorLayout(layout);
@@ -249,15 +254,18 @@ auto VulkanDescriptorBinder::ValidateBindGroupBinding(
 auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes)
     -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("UpdateBindGroup"));
+        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("UpdateBindGroup"),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     if (writes.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UpdateBindGroup: writes must not be empty");
+                                 "UpdateBindGroup: writes must not be empty",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     std::vector<VkWriteDescriptorSet> vkWrites;
@@ -283,16 +291,19 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
         const auto* bindingEntry = FindBindingEntry(layoutEntry.bindings, write.binding);
         if (!bindingEntry) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UpdateBindGroup: binding is not declared by layout");
+                                     "UpdateBindGroup: binding is not declared by layout",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (bindingEntry->type != write.type) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UpdateBindGroup: write type does not match layout binding");
+                                     "UpdateBindGroup: write type does not match layout binding",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (bindingEntry->count != 1) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "UpdateBindGroup: descriptor array writes are not supported in v0");
+                "UpdateBindGroup: descriptor array writes are not supported in v0",
+                duct::ErrorSubsystem::Rendering);
         }
 
         auto descriptorTypeResult = ToVkWriteDescriptorType(bindingEntry->type);
@@ -323,17 +334,20 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
             if (!HasAnyFlag(rhiBufferInfo.usage, BufferUsage::Uniform)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "UpdateBindGroup: uniform buffer write requires Uniform usage");
+                    "UpdateBindGroup: uniform buffer write requires Uniform usage",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (write.buffer.range == 0) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "UpdateBindGroup: uniform buffer range must be > 0");
+                                         "UpdateBindGroup: uniform buffer range must be > 0",
+                                         duct::ErrorSubsystem::Rendering);
             }
             if (write.buffer.offset > rhiBufferInfo.size ||
                 write.buffer.range > rhiBufferInfo.size - write.buffer.offset) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "UpdateBindGroup: uniform buffer range exceeds buffer size");
+                    "UpdateBindGroup: uniform buffer range exceeds buffer size",
+                    duct::ErrorSubsystem::Rendering);
             }
 
             VkDescriptorBufferInfo bufferInfo{};
@@ -359,7 +373,8 @@ auto VulkanDescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> wri
             if (!HasAnyFlag(textureInfo.usage, TextureUsage::Sampled)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "UpdateBindGroup: sampled image write requires Sampled texture usage");
+                    "UpdateBindGroup: sampled image write requires Sampled texture usage",
+                    duct::ErrorSubsystem::Rendering);
             }
 
             auto samplerResult = callbacks_.getSampler(write.image.sampler);
@@ -392,7 +407,8 @@ auto VulkanDescriptorBinder::ValidateCallbacks() const -> Result<void> {
         !callbacks_.getBufferInfo || !callbacks_.getTexture || !callbacks_.getTextureInfo ||
         !callbacks_.getSampler) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanDescriptorBinder::Init: missing required callback");
+                                 "VulkanDescriptorBinder::Init: missing required callback",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -409,31 +425,31 @@ auto VulkanDescriptorBinder::GetDescriptorLayoutEntry(BindGroupLayoutHandle hand
                                                       const char* operation)
     -> Result<std::reference_wrapper<DescriptorLayoutEntry>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(ErrorCode::NotInitialized,
-                                                                          "Device not initialized");
+        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
         std::string message = operation;
         message += ": invalid bind group layout handle";
-        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(ErrorCode::InvalidData,
-                                                                          std::move(message));
+        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(
+            ErrorCode::InvalidData, std::move(message), duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage(operation));
+            ErrorCode::DeviceLost, DeviceLostMessage(operation), duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= bindGroupLayouts_.size()) {
         std::string message = operation;
         message += ": bind group layout handle index is out of range";
-        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(ErrorCode::InvalidData,
-                                                                          std::move(message));
+        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(
+            ErrorCode::InvalidData, std::move(message), duct::ErrorSubsystem::Rendering);
     }
     auto& entry = bindGroupLayouts_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse) {
         std::string message = operation;
         message += ": bind group layout handle is stale or destroyed";
-        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(ErrorCode::InvalidData,
-                                                                          std::move(message));
+        return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Err(
+            ErrorCode::InvalidData, std::move(message), duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<DescriptorLayoutEntry>>::Ok(std::ref(entry));
 }
@@ -441,31 +457,31 @@ auto VulkanDescriptorBinder::GetDescriptorLayoutEntry(BindGroupLayoutHandle hand
 auto VulkanDescriptorBinder::GetDescriptorSetEntry(BindGroupHandle handle, const char* operation)
     -> Result<std::reference_wrapper<DescriptorSetEntry>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(ErrorCode::NotInitialized,
-                                                                       "Device not initialized");
+        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
         std::string message = operation;
         message += ": invalid bind group handle";
-        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(ErrorCode::InvalidData,
-                                                                       std::move(message));
+        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(
+            ErrorCode::InvalidData, std::move(message), duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage(operation));
+            ErrorCode::DeviceLost, DeviceLostMessage(operation), duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= descriptorSets_.size()) {
         std::string message = operation;
         message += ": bind group handle index is out of range";
-        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(ErrorCode::InvalidData,
-                                                                       std::move(message));
+        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(
+            ErrorCode::InvalidData, std::move(message), duct::ErrorSubsystem::Rendering);
     }
     auto& entry = descriptorSets_[handle.index];
     if (entry.generation != handle.generation || !entry.inUse) {
         std::string message = operation;
         message += ": bind group handle is stale or destroyed";
-        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(ErrorCode::InvalidData,
-                                                                       std::move(message));
+        return Result<std::reference_wrapper<DescriptorSetEntry>>::Err(
+            ErrorCode::InvalidData, std::move(message), duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<DescriptorSetEntry>>::Ok(std::ref(entry));
 }

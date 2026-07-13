@@ -77,7 +77,8 @@ auto NegotiateCapabilities(const RenderCapabilityRequest& request,
     if (!report.missingRequired.empty()) {
         return Result<RenderCapabilityReport>::Err(
             ErrorCode::InvalidData,
-            "Render capability negotiation failed: required capabilities are unavailable");
+            "Render capability negotiation failed: required capabilities are unavailable",
+            duct::ErrorSubsystem::Rendering);
     }
 
     return Result<RenderCapabilityReport>::Ok(std::move(report));

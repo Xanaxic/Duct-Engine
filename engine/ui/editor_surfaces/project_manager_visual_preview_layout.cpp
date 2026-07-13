@@ -67,7 +67,8 @@ auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
         height < kMinimumHeight) {
         return Result<ProjectManagerVisualPreviewLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview canvas cannot preserve the reference layout");
+            "ProjectManager visual preview canvas cannot preserve the reference layout",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto responsive = ui::ResolveProjectManagerResponsiveLayout(width);
@@ -93,7 +94,8 @@ auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
     if (bodyHeight <= 0.0F || listWidth <= 0.0F) {
         return Result<ProjectManagerVisualPreviewLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview canvas resolved an invalid body region");
+            "ProjectManager visual preview canvas resolved an invalid body region",
+            duct::ErrorSubsystem::Editor);
     }
 
     return Result<ProjectManagerVisualPreviewLayout>::Ok(ProjectManagerVisualPreviewLayout{
@@ -149,7 +151,8 @@ auto ResolveProjectManagerTemplateToolbarLayout(float width,
     if (!std::isfinite(width) || width < kMinimumWidth) {
         return Result<ProjectManagerTemplateToolbarLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager template toolbar cannot preserve the minimum canvas width");
+            "ProjectManager template toolbar cannot preserve the minimum canvas width",
+            duct::ErrorSubsystem::Editor);
     }
 
     const bool wide = responsiveClass == ui::ProjectManagerResponsiveClass::Wide;
@@ -199,8 +202,8 @@ auto ResolveProjectManagerSettingsModalLayout(float canvasWidth, float canvasHei
     if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
         return Result<ProjectManagerSettingsModalLayout>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager settings modal requires a valid preview canvas");
+            ErrorCode::InvalidData, "ProjectManager settings modal requires a valid preview canvas",
+            duct::ErrorSubsystem::Editor);
     }
 
     const float modalWidth =
@@ -214,7 +217,8 @@ auto ResolveProjectManagerSettingsModalLayout(float canvasWidth, float canvasHei
         kSettingsControlWidth + kSettingsContentPadding * 2.0F >= modalWidth) {
         return Result<ProjectManagerSettingsModalLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager settings modal cannot preserve its content columns");
+            "ProjectManager settings modal cannot preserve its content columns",
+            duct::ErrorSubsystem::Editor);
     }
 
     return Result<ProjectManagerSettingsModalLayout>::Ok(ProjectManagerSettingsModalLayout{
@@ -258,7 +262,8 @@ auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasH
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
         return Result<ProjectManagerNewProjectModalLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager new project modal requires a valid preview canvas");
+            "ProjectManager new project modal requires a valid preview canvas",
+            duct::ErrorSubsystem::Editor);
     }
 
     const float modalWidth =
@@ -274,7 +279,8 @@ auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasH
     if (modalWidth <= 0.0F || contentHeight <= 0.0F || leftColumnWidth <= 0.0F) {
         return Result<ProjectManagerNewProjectModalLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager new project modal cannot preserve its content columns");
+            "ProjectManager new project modal cannot preserve its content columns",
+            duct::ErrorSubsystem::Editor);
     }
 
     const float leftX = modalX + kNewProjectContentPadding;
@@ -330,7 +336,8 @@ auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasH
 auto ResolveProjectManagerTemplatePreviewHeight(float width) -> Result<float> {
     if (!std::isfinite(width) || width <= 0.0F) {
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "ProjectManager template preview width must be positive");
+                                  "ProjectManager template preview width must be positive",
+                                  duct::ErrorSubsystem::Editor);
     }
     return Result<float>::Ok(width / kProjectManagerTemplatePreviewAspectRatio);
 }
@@ -340,7 +347,8 @@ auto ResolveProjectManagerVisualActionContentLayout(float buttonWidth)
     if (!std::isfinite(buttonWidth) || buttonWidth < kMinimumActionButtonWidth) {
         return Result<ProjectManagerVisualActionContentLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview action button cannot preserve aligned content columns");
+            "ProjectManager visual preview action button cannot preserve aligned content columns",
+            duct::ErrorSubsystem::Editor);
     }
 
     const float iconX = buttonWidth * kActionIconColumnRatio;
@@ -357,7 +365,8 @@ auto ResolveProjectManagerSaveTemplateModalLayout(float canvasWidth, float canva
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
         return Result<ProjectManagerSaveTemplateModalLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager save template modal requires a valid preview canvas");
+            "ProjectManager save template modal requires a valid preview canvas",
+            duct::ErrorSubsystem::Editor);
     }
 
     const float modalWidth =
@@ -374,7 +383,8 @@ auto ResolveProjectManagerSaveTemplateModalLayout(float canvasWidth, float canva
     if (modalWidth <= 0.0F || contentHeight <= 0.0F || leftColumnWidth <= 0.0F) {
         return Result<ProjectManagerSaveTemplateModalLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager save template modal cannot preserve its content columns");
+            "ProjectManager save template modal cannot preserve its content columns",
+            duct::ErrorSubsystem::Editor);
     }
 
     const float leftX = modalX + kSaveTemplateContentPadding;
@@ -401,7 +411,8 @@ auto ResolveProjectManagerConfirmationModalLayout(float canvasWidth, float canva
         canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
         return Result<ProjectManagerConfirmationModalLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager confirmation modal requires a valid preview canvas");
+            "ProjectManager confirmation modal requires a valid preview canvas",
+            duct::ErrorSubsystem::Editor);
     }
 
     const float width =
@@ -414,7 +425,8 @@ auto ResolveProjectManagerConfirmationModalLayout(float canvasWidth, float canva
     if (width <= 0.0F || contentHeight <= 0.0F) {
         return Result<ProjectManagerConfirmationModalLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager confirmation modal cannot preserve its content regions");
+            "ProjectManager confirmation modal cannot preserve its content regions",
+            duct::ErrorSubsystem::Editor);
     }
 
     return Result<ProjectManagerConfirmationModalLayout>::Ok(ProjectManagerConfirmationModalLayout{
@@ -432,7 +444,8 @@ auto ResolveProjectManagerTemplateDetailActionsLayout(float panelWidth, float pa
         panelHeight < 260.0F) {
         return Result<ProjectManagerTemplateDetailActionsLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager template detail panel cannot preserve its action layout");
+            "ProjectManager template detail panel cannot preserve its action layout",
+            duct::ErrorSubsystem::Editor);
     }
 
     const bool compact = panelHeight < 520.0F;
@@ -445,7 +458,8 @@ auto ResolveProjectManagerTemplateDetailActionsLayout(float panelWidth, float pa
     if (startY <= 0.0F || width <= 0.0F) {
         return Result<ProjectManagerTemplateDetailActionsLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager template detail actions resolved outside the panel");
+            "ProjectManager template detail actions resolved outside the panel",
+            duct::ErrorSubsystem::Editor);
     }
 
     return Result<ProjectManagerTemplateDetailActionsLayout>::Ok(
@@ -470,7 +484,8 @@ auto ResolveProjectManagerVisualCenteredContentLayout(float containerWidth, floa
         textWidth < 0.0F || contentWidth > containerWidth) {
         return Result<ProjectManagerVisualActionContentLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview cannot center icon and text content");
+            "ProjectManager visual preview cannot center icon and text content",
+            duct::ErrorSubsystem::Editor);
     }
 
     const float iconX = (containerWidth - contentWidth) * 0.5F;
@@ -489,7 +504,8 @@ auto ResolveProjectManagerVisualButtonVerticalLayout(float buttonHeight, float i
         iconHeight > buttonHeight || textHeight > buttonHeight) {
         return Result<ProjectManagerVisualButtonVerticalLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview button content cannot be vertically centered");
+            "ProjectManager visual preview button content cannot be vertically centered",
+            duct::ErrorSubsystem::Editor);
     }
 
     return Result<ProjectManagerVisualButtonVerticalLayout>::Ok(

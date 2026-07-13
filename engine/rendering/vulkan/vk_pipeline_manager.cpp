@@ -21,7 +21,8 @@ auto VulkanPipelineManager::Init(VulkanPipelineManagerInitInfo info) -> Result<v
     if (device_ == VK_NULL_HANDLE) {
         Shutdown();
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanPipelineManager::Init: device is null");
+                                 "VulkanPipelineManager::Init: device is null",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto callbackResult = ValidateCallbacks();
     if (callbackResult.IsErr()) {
@@ -60,11 +61,13 @@ void VulkanPipelineManager::Shutdown() noexcept {
 auto VulkanPipelineManager::CreateShaderModule(const ShaderModuleDesc& desc)
     -> Result<ShaderHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<ShaderHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<ShaderHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<ShaderHandle>::Err(ErrorCode::DeviceLost,
-                                         DeviceLostMessage("CreateShaderModule"));
+                                         DeviceLostMessage("CreateShaderModule"),
+                                         duct::ErrorSubsystem::Rendering);
     }
 
     auto validationResult = rhi::Validate(desc);
@@ -74,7 +77,8 @@ auto VulkanPipelineManager::CreateShaderModule(const ShaderModuleDesc& desc)
     if (desc.format != ShaderBytecodeFormat::Spirv) {
         return Result<ShaderHandle>::Err(
             ErrorCode::InvalidData,
-            "VulkanPipelineManager::CreateShaderModule: only SPIR-V bytecode is supported");
+            "VulkanPipelineManager::CreateShaderModule: only SPIR-V bytecode is supported",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto shaderResult = VulkanShaderModule::Create(device_, ToVkShaderStage(desc.stage),
@@ -118,25 +122,28 @@ void VulkanPipelineManager::DestroyShaderModule(ShaderHandle handle) noexcept {
 auto VulkanPipelineManager::GetShaderModule(ShaderHandle handle)
     -> Result<std::reference_wrapper<VulkanShaderModule>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(ErrorCode::NotInitialized,
-                                                                       "Device not initialized");
+        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
-        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(ErrorCode::InvalidData,
-                                                                       "Invalid shader handle");
+        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
+            ErrorCode::InvalidData, "Invalid shader handle", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage("GetShaderModule"));
+            ErrorCode::DeviceLost, DeviceLostMessage("GetShaderModule"),
+            duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= shaders_.size()) {
         return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
-            ErrorCode::InvalidData, "Shader handle index is out of range");
+            ErrorCode::InvalidData, "Shader handle index is out of range",
+            duct::ErrorSubsystem::Rendering);
     }
     auto& entry = shaders_[handle.index];
     if (entry.generation != handle.generation || !entry.shader.IsValid()) {
         return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
-            ErrorCode::InvalidData, "Shader handle is stale or destroyed");
+            ErrorCode::InvalidData, "Shader handle is stale or destroyed",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<VulkanShaderModule>>::Ok(std::ref(entry.shader));
 }
@@ -144,11 +151,13 @@ auto VulkanPipelineManager::GetShaderModule(ShaderHandle handle)
 auto VulkanPipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
     -> Result<PipelineHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                           duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
-                                           DeviceLostMessage("CreatePipelineLayout"));
+                                           DeviceLostMessage("CreatePipelineLayout"),
+                                           duct::ErrorSubsystem::Rendering);
     }
 
     auto pcValidation = rhi::Validate(desc);
@@ -158,7 +167,8 @@ auto VulkanPipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
     if (desc.bindGroupLayouts.size() > maxBindGroups_) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData,
-            "PipelineLayoutDesc: bind group layout count exceeds Vulkan device limit");
+            "PipelineLayoutDesc: bind group layout count exceeds Vulkan device limit",
+            duct::ErrorSubsystem::Rendering);
     }
     for (const auto& pcRange : desc.pushConstantRanges) {
         const auto end =
@@ -166,7 +176,8 @@ auto VulkanPipelineManager::CreatePipelineLayout(const PipelineLayoutDesc& desc)
         if (end > maxPushConstantBytes_) {
             return Result<PipelineHandle>::Err(
                 ErrorCode::InvalidData,
-                "PipelineLayoutDesc: push constant range exceeds Vulkan device limit");
+                "PipelineLayoutDesc: push constant range exceeds Vulkan device limit",
+                duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -236,25 +247,29 @@ void VulkanPipelineManager::DestroyPipelineLayout(PipelineHandle handle) noexcep
 auto VulkanPipelineManager::GetPipelineLayout(PipelineHandle handle)
     -> Result<std::reference_wrapper<VulkanPipelineLayout>> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(ErrorCode::NotInitialized,
-                                                                         "Device not initialized");
+        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
         return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
-            ErrorCode::InvalidData, "Invalid pipeline layout handle");
+            ErrorCode::InvalidData, "Invalid pipeline layout handle",
+            duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage("GetPipelineLayout"));
+            ErrorCode::DeviceLost, DeviceLostMessage("GetPipelineLayout"),
+            duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= pipelineLayouts_.size()) {
         return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
-            ErrorCode::InvalidData, "Pipeline layout handle index is out of range");
+            ErrorCode::InvalidData, "Pipeline layout handle index is out of range",
+            duct::ErrorSubsystem::Rendering);
     }
     auto& entry = pipelineLayouts_[handle.index];
     if (entry.generation != handle.generation || !entry.layout.IsValid()) {
         return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
-            ErrorCode::InvalidData, "Pipeline layout handle is stale or destroyed");
+            ErrorCode::InvalidData, "Pipeline layout handle is stale or destroyed",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<VulkanPipelineLayout>>::Ok(std::ref(entry.layout));
 }
@@ -263,24 +278,28 @@ auto VulkanPipelineManager::GetPipelineLayoutBindGroupLayouts(PipelineHandle han
     -> Result<std::reference_wrapper<const std::vector<BindGroupLayoutHandle>>> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<std::reference_wrapper<const std::vector<BindGroupLayoutHandle>>>::Err(
-            ErrorCode::NotInitialized, "Device not initialized");
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
         return Result<std::reference_wrapper<const std::vector<BindGroupLayoutHandle>>>::Err(
-            ErrorCode::InvalidData, "Invalid pipeline layout handle");
+            ErrorCode::InvalidData, "Invalid pipeline layout handle",
+            duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<std::reference_wrapper<const std::vector<BindGroupLayoutHandle>>>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage("GetPipelineLayoutBindGroupLayouts"));
+            ErrorCode::DeviceLost, DeviceLostMessage("GetPipelineLayoutBindGroupLayouts"),
+            duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= pipelineLayouts_.size()) {
         return Result<std::reference_wrapper<const std::vector<BindGroupLayoutHandle>>>::Err(
-            ErrorCode::InvalidData, "Pipeline layout handle index is out of range");
+            ErrorCode::InvalidData, "Pipeline layout handle index is out of range",
+            duct::ErrorSubsystem::Rendering);
     }
     const auto& entry = pipelineLayouts_[handle.index];
     if (entry.generation != handle.generation || !entry.layout.IsValid()) {
         return Result<std::reference_wrapper<const std::vector<BindGroupLayoutHandle>>>::Err(
-            ErrorCode::InvalidData, "Pipeline layout handle is stale or destroyed");
+            ErrorCode::InvalidData, "Pipeline layout handle is stale or destroyed",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<const std::vector<BindGroupLayoutHandle>>>::Ok(
         std::cref(entry.bindGroupLayouts));
@@ -289,11 +308,13 @@ auto VulkanPipelineManager::GetPipelineLayoutBindGroupLayouts(PipelineHandle han
 auto VulkanPipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                           duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
-                                           DeviceLostMessage("CreateGraphicsPipeline"));
+                                           DeviceLostMessage("CreateGraphicsPipeline"),
+                                           duct::ErrorSubsystem::Rendering);
     }
 
     auto validationResult = rhi::Validate(desc);
@@ -317,7 +338,8 @@ auto VulkanPipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& d
     const VkFormat vkFormat = ToVkFormat(desc.colorAttachmentFormat);
     if (vkFormat == VK_FORMAT_UNDEFINED) {
         return Result<PipelineHandle>::Err(
-            ErrorCode::InvalidData, "GraphicsPipelineDesc: unsupported color attachment format");
+            ErrorCode::InvalidData, "GraphicsPipelineDesc: unsupported color attachment format",
+            duct::ErrorSubsystem::Rendering);
     }
 
     std::vector<VkVertexInputBindingDescription> vkBindings;
@@ -403,24 +425,28 @@ auto VulkanPipelineManager::GetGraphicsPipeline(PipelineHandle handle)
     -> Result<std::reference_wrapper<VulkanGraphicsPipeline>> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::NotInitialized, "Device not initialized");
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (!handle.IsValid()) {
         return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::InvalidData, "Invalid graphics pipeline handle");
+            ErrorCode::InvalidData, "Invalid graphics pipeline handle",
+            duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage("GetGraphicsPipeline"));
+            ErrorCode::DeviceLost, DeviceLostMessage("GetGraphicsPipeline"),
+            duct::ErrorSubsystem::Rendering);
     }
     if (handle.index >= pipelines_.size()) {
         return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::InvalidData, "Graphics pipeline handle index is out of range");
+            ErrorCode::InvalidData, "Graphics pipeline handle index is out of range",
+            duct::ErrorSubsystem::Rendering);
     }
     auto& entry = pipelines_[handle.index];
     if (entry.generation != handle.generation || !entry.pipeline.IsValid()) {
         return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
-            ErrorCode::InvalidData, "Graphics pipeline handle is stale or destroyed");
+            ErrorCode::InvalidData, "Graphics pipeline handle is stale or destroyed",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Ok(std::ref(entry.pipeline));
 }
@@ -429,7 +455,8 @@ auto VulkanPipelineManager::ValidateCallbacks() const -> Result<void> {
     if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage ||
         !callbacks_.getDescriptorLayout) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanPipelineManager::Init: missing required callback");
+                                 "VulkanPipelineManager::Init: missing required callback",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

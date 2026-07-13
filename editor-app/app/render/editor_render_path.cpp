@@ -51,7 +51,8 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
 
 [[nodiscard]] auto ValidateEditorRenderContext(const app::EngineContext& context) -> Result<void> {
     if (!context.window) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing Window");
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing Window",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto renderDeviceResult = app::ValidateRenderDeviceContext(context);
     if (renderDeviceResult.IsErr()) {
@@ -59,13 +60,16 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     }
     if (!context.vfs || !context.assetRegistry || !context.resourceRegistry) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EngineContext is missing resource services");
+                                 "EngineContext is missing resource services",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!context.world || !context.sceneWorld || !context.computeWorldTransforms) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing scene services");
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing scene services",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!context.jobSystem) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing JobSystem");
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing JobSystem",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -99,7 +103,8 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     -> Result<render::RenderExtent2D> {
     if (engine.rhiDevice == nullptr) {
         return Result<render::RenderExtent2D>::Err(ErrorCode::InvalidData,
-                                                   "Editor composite setup requires an RHI device");
+                                                   "Editor composite setup requires an RHI device",
+                                                   duct::ErrorSubsystem::Editor);
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
@@ -117,11 +122,13 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     -> Result<render::RenderOutputSetDesc> {
     if (engine.rhiDevice == nullptr) {
         return Result<render::RenderOutputSetDesc>::Err(
-            ErrorCode::InvalidData, "Editor composite setup requires an RHI device");
+            ErrorCode::InvalidData, "Editor composite setup requires an RHI device",
+            duct::ErrorSubsystem::Editor);
     }
     if (viewportExtent.width == 0 || viewportExtent.height == 0) {
         return Result<render::RenderOutputSetDesc>::Err(
-            ErrorCode::InvalidData, "Editor composite viewport output extent must be non-zero");
+            ErrorCode::InvalidData, "Editor composite viewport output extent must be non-zero",
+            duct::ErrorSubsystem::Editor);
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
@@ -196,7 +203,8 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
         order[2] != render::RenderFrameParticipant::UiDrawPhase) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Editor composite frame must use UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase");
+            "Editor composite frame must use UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -266,7 +274,8 @@ struct EditorRenderPath::Impl {
     [[nodiscard]] auto EnsureProductUiHostInitialized(app::EngineContext& engine) -> Result<void> {
         if (uiHost == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorRenderPath has no Product UI Host");
+                                     "EditorRenderPath has no Product UI Host",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (uiHost->IsInitialized()) {
             auto sampler = EnsureViewportSampler(engine);
@@ -311,8 +320,9 @@ struct EditorRenderPath::Impl {
     [[nodiscard]] auto EnsureUiHostRetirementSubscription() -> Result<void> {
         if (uiHost == nullptr || !uiHost->IsInitialized() || !lifecycle.has_value()) {
             return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "EditorRenderPath requires an initialized Product UI Host and render lifecycle");
+                ErrorCode::NotInitialized,
+                "EditorRenderPath requires an initialized Product UI Host and render lifecycle",
+                duct::ErrorSubsystem::Editor);
         }
         if (uiHostRetirementSubscriberRegistered) {
             return Result<void>::Ok();
@@ -331,16 +341,19 @@ struct EditorRenderPath::Impl {
             lifecycle->State() != render::RenderFrameLifecycleState::Idle) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "EditorRenderPath UI transition requires an idle render lifecycle");
+                "EditorRenderPath UI transition requires an idle render lifecycle",
+                duct::ErrorSubsystem::Editor);
         }
         if (uiHost == nullptr || uiHost->HasFinalizedFrame()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "EditorRenderPath UI transition requires no finalized UI frame");
+                "EditorRenderPath UI transition requires no finalized UI frame",
+                duct::ErrorSubsystem::Editor);
         }
         if (engine.rhiDevice == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorRenderPath UI transition requires an RHI device");
+                                     "EditorRenderPath UI transition requires an RHI device",
+                                     duct::ErrorSubsystem::Editor);
         }
         retirementWaiter.SetDevice(engine.rhiDevice);
         return lifecycle->DrainInFlightFrames();
@@ -362,7 +375,8 @@ struct EditorRenderPath::Impl {
             if (!rebuildPending) {
                 if (workbench == nullptr) {
                     return Result<void>::Err(ErrorCode::InvalidData,
-                                             "EditorRenderPath has no workbench for DPI snapshot");
+                                             "EditorRenderPath has no workbench for DPI snapshot",
+                                             duct::ErrorSubsystem::Editor);
                 }
                 auto snapshot = workbench->CaptureLayoutSnapshot();
                 if (snapshot.IsErr()) {
@@ -380,7 +394,8 @@ struct EditorRenderPath::Impl {
             if (!pendingDpiLayoutSnapshot.has_value() || !pendingDpiScale.has_value()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "EditorRenderPath lost the layout snapshot for a pending DPI rebuild");
+                    "EditorRenderPath lost the layout snapshot for a pending DPI rebuild",
+                    duct::ErrorSubsystem::Editor);
             }
             auto drained = DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
@@ -402,7 +417,8 @@ struct EditorRenderPath::Impl {
             }
             if (workbench == nullptr) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "EditorRenderPath has no workbench for DPI restore");
+                                         "EditorRenderPath has no workbench for DPI restore",
+                                         duct::ErrorSubsystem::Editor);
             }
             auto restored = workbench->RestoreLayoutSnapshot(*pendingDpiLayoutSnapshot);
             if (restored.IsErr()) {
@@ -592,7 +608,8 @@ auto EditorRenderPath::Name() const noexcept -> std::string_view {
 
 auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     if (engine.sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorRenderPath Tick: scene missing");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorRenderPath Tick: scene missing",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     // 1. Lazily initialize the Product UI Host.
@@ -672,7 +689,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
         if (!impl_->activeSnapshot.has_value()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorRenderPath Tick requires an active render snapshot");
+                                     "EditorRenderPath Tick requires an active render snapshot",
+                                     duct::ErrorSubsystem::Editor);
         }
         auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
         if (sceneResult.IsErr()) {
@@ -731,7 +749,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
     if (impl_->uiHost == nullptr || !impl_->uiHost->HasFinalizedFrame()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorRenderPath requires a finalized UI frame token");
+                                 "EditorRenderPath requires a finalized UI frame token",
+                                 duct::ErrorSubsystem::Editor);
     }
     const auto discardFinalizedUiFrameError = [this](Error error) -> Result<void> {
         auto discarded = impl_->uiHost->DiscardFinalizedFrame();
@@ -1002,19 +1021,22 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
 auto EditorRenderPath::OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision> {
     if (!impl_ || !impl_->workbench) {
         return Result<app::CloseDecision>::Err(ErrorCode::InvalidData,
-                                               "EditorRenderPath close requested before workbench");
+                                               "EditorRenderPath close requested before workbench",
+                                               duct::ErrorSubsystem::Editor);
     }
     return impl_->workbench->OnCloseRequested(engine);
 }
 
 auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
     if (!impl_->lifecycle.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorRenderPath lifecycle is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "EditorRenderPath lifecycle is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorRenderPath already has an active lifecycle frame");
+                                 "EditorRenderPath already has an active lifecycle frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto transitions = impl_->PrepareUiTransitionsBeforeRenderFrame(engine);
     if (transitions.IsErr()) {
@@ -1102,16 +1124,18 @@ auto EditorRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext 
 
 auto EditorRenderPath::AcquireFrameOutputs(app::EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorRenderPath AcquireOutputs without active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorRenderPath AcquireOutputs without active frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     return impl_->lifecycle->AcquireOutputs(*impl_->activeToken);
 }
 
 auto EditorRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorRenderPath BeginGraphBuild without active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorRenderPath BeginGraphBuild without active frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
@@ -1198,8 +1222,9 @@ auto EditorRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view mes
 
 auto EditorRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorRenderPath PrepareSubmission without active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorRenderPath PrepareSubmission without active frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
 }
@@ -1224,7 +1249,8 @@ auto EditorRenderPath::RetireRenderFrame() -> Result<void> {
     if (!impl_->activeFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorRenderPath RetireRenderFrame requires a bound RHI frame resource context");
+            "EditorRenderPath RetireRenderFrame requires a bound RHI frame resource context",
+            duct::ErrorSubsystem::Editor);
     }
     const auto frameResource = *impl_->activeFrameResource;
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
@@ -1240,13 +1266,15 @@ auto EditorRenderPath::RetireRenderFrame() -> Result<void> {
 
 auto EditorRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
     if (!impl_->activeToken.has_value()) {
-        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                          "EditorRenderPath frame slot without active frame");
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidState,
+                                          "EditorRenderPath frame slot without active frame",
+                                          duct::ErrorSubsystem::Editor);
     }
     if (!impl_->activeFrameResource.has_value()) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData,
-            "EditorRenderPath frame slot requested before RHI frame resource binding");
+            "EditorRenderPath frame slot requested before RHI frame resource binding",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }

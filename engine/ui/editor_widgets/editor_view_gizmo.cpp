@@ -8,17 +8,19 @@ namespace duct::editor_widgets {
 auto EditorViewGizmo::Draw(const EditorViewGizmoDrawDesc& desc) -> Result<void> {
     if (desc.dguiContext == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorViewGizmo::Draw: DGUI context is required");
+                                 "EditorViewGizmo::Draw: DGUI context is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     return dgui::DrawViewGizmo(
         *desc.dguiContext,
         dgui::DguiViewGizmoDesc{
             .view = desc.view,
-            .viewportRect = dgui::DguiRect{
-                .min = dgui::DguiVec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
-                .max = dgui::DguiVec2{.x = desc.viewportRect.x + desc.viewportRect.width,
-                                      .y = desc.viewportRect.y + desc.viewportRect.height},
-            },
+            .viewportRect =
+                dgui::DguiRect{
+                    .min = dgui::DguiVec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
+                    .max = dgui::DguiVec2{.x = desc.viewportRect.x + desc.viewportRect.width,
+                                          .y = desc.viewportRect.y + desc.viewportRect.height},
+                },
             .widgetSize = desc.widgetSize,
             .backgroundColor = desc.backgroundColor,
         });

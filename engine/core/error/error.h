@@ -14,19 +14,20 @@ namespace duct {
 
 enum class ErrorSubsystem : std::uint8_t {
     Unspecified = 0,
-    Core,
-    IO,
-    Memory,
-    Jobs,
-    Platform,
-    ECS,
-    Serialization,
-    Asset,
-    Resource,
-    Rendering,
-    Editor,
-    Networking,
-    Tooling,
+    Core = 1,
+    IO = 2,
+    Memory = 3,
+    Jobs = 4,
+    Platform = 5,
+    ECS = 6,
+    Serialization = 7,
+    Asset = 8,
+    Resource = 9,
+    Rendering = 10,
+    Editor = 11,
+    Networking = 12,
+    Tooling = 13,
+    Application = 14,
 };
 
 enum class NativeErrorDomain : std::uint8_t {
@@ -48,8 +49,7 @@ struct ErrorContext {
 
 class Error {
   public:
-    Error(ErrorCode code, std::string message,
-          ErrorSubsystem subsystem = ErrorSubsystem::Unspecified,
+    Error(ErrorCode code, std::string message, ErrorSubsystem subsystem,
           std::optional<NativeErrorCode> nativeCode = std::nullopt,
           std::source_location origin = std::source_location::current());
 

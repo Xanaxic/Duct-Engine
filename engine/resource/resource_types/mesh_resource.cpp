@@ -486,55 +486,67 @@ auto MeshResource::HasIndices() const noexcept -> bool {
 
 auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
     if (mesh.GetSchemaVersion() != MeshSchemaVersion::Current) {
-        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: unsupported schema version");
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: unsupported schema version",
+                                 duct::ErrorSubsystem::Resource);
     }
     const auto& asset = mesh.GetAsset();
     if (!IsKnown(asset.cookProfile)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: unknown cook profile");
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: unknown cook profile",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (!IsKnown(asset.compatibility)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: unknown backend compatibility");
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: unknown backend compatibility",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (mesh.GetVertexCount() == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: zero vertices");
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: zero vertices",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (mesh.GetIndexCount() == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: zero indices");
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: zero indices",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (mesh.GetIndexDesc().format != MeshIndexFormat::UInt32 ||
         mesh.GetIndexDesc().topology != MeshPrimitiveTopology::TriangleList) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: only UInt32 triangle-list indices are supported");
+                                 "MeshAsset: only UInt32 triangle-list indices are supported",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (mesh.GetIndexDesc().indexCount != mesh.GetIndexCount()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: index desc count mismatch");
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: index desc count mismatch",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (mesh.GetVertexStreams().empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: missing vertex stream");
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: missing vertex stream",
+                                 duct::ErrorSubsystem::Resource);
     }
     for (std::size_t i = 0; i < mesh.GetVertexStreams().size(); ++i) {
         const auto& checkedStream = mesh.GetVertexStreams()[i];
         if (checkedStream.streamIndex != i) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: vertex stream index is not dense");
+                                     "MeshAsset: vertex stream index is not dense",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (checkedStream.byteSize == 0 || checkedStream.stride == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: vertex stream has empty layout");
+                                     "MeshAsset: vertex stream has empty layout",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (checkedStream.byteOffset >= checkedStream.byteSize) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: vertex stream offset exceeds byte size");
+                                     "MeshAsset: vertex stream offset exceeds byte size",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (checkedStream.byteSize % checkedStream.stride != 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: vertex stream byte size is not stride-aligned");
+                                     "MeshAsset: vertex stream byte size is not stride-aligned",
+                                     duct::ErrorSubsystem::Resource);
         }
         const auto payload = mesh.GetVertexStreamBytes(checkedStream.streamIndex);
         if (payload.size() != checkedStream.byteSize) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: vertex stream payload size mismatch");
+                                     "MeshAsset: vertex stream payload size mismatch",
+                                     duct::ErrorSubsystem::Resource);
         }
     }
     const auto stream = mesh.GetVertexStreams().front();
@@ -542,12 +554,14 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
         stream.stride != sizeof(StaticMeshVertex) ||
         stream.byteSize != mesh.GetStaticVertexBytes().size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: invalid StaticPBR vertex stream layout");
+                                 "MeshAsset: invalid StaticPBR vertex stream layout",
+                                 duct::ErrorSubsystem::Resource);
     }
     const auto staticVertexBytes = std::as_bytes(mesh.GetVertices());
     if (!BytesEqual(mesh.GetStaticVertexBytes(), staticVertexBytes)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: StaticPBR stream payload does not match vertex view");
+                                 "MeshAsset: StaticPBR stream payload does not match vertex view",
+                                 duct::ErrorSubsystem::Resource);
     }
     const auto attributes = mesh.GetVertexAttributes();
     if (!HasAttribute(attributes, MeshVertexAttributeSemantic::Position,
@@ -559,16 +573,19 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
         !HasAttribute(attributes, MeshVertexAttributeSemantic::Tangent,
                       MeshVertexAttributeFormat::Float32x4, 0, 32)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: missing required StaticPBR attributes");
+                                 "MeshAsset: missing required StaticPBR attributes",
+                                 duct::ErrorSubsystem::Resource);
     }
     for (const auto& attribute : attributes) {
         if (!IsKnown(attribute.semantic) || !IsKnown(attribute.format)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: vertex attribute has unknown enum value");
+                                     "MeshAsset: vertex attribute has unknown enum value",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (attribute.streamIndex >= mesh.GetVertexStreams().size()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: attribute references missing vertex stream");
+                                     "MeshAsset: attribute references missing vertex stream",
+                                     duct::ErrorSubsystem::Resource);
         }
         const auto& attributeStream = mesh.GetVertexStreams()[attribute.streamIndex];
         const auto attributeSize = AttributeFormatByteSize(attribute.format);
@@ -576,54 +593,64 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
             static_cast<std::uint64_t>(attribute.byteOffset) + attributeSize;
         if (attributeSize == 0 || attributeEnd > attributeStream.stride) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: vertex attribute exceeds stream stride");
+                                     "MeshAsset: vertex attribute exceeds stream stride",
+                                     duct::ErrorSubsystem::Resource);
         }
     }
     if (mesh.GetIndexCount() % 3U != 0U) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: index count is not divisible by 3");
+                                 "MeshAsset: index count is not divisible by 3",
+                                 duct::ErrorSubsystem::Resource);
     }
     const auto vertexCount = static_cast<std::uint64_t>(mesh.GetVertexCount());
     for (const auto index : mesh.GetIndices()) {
         if (static_cast<std::uint64_t>(index) >= vertexCount) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: index exceeds vertex buffer bounds");
+                                     "MeshAsset: index exceeds vertex buffer bounds",
+                                     duct::ErrorSubsystem::Resource);
         }
     }
     for (std::size_t i = 0; i < mesh.GetVertices().size(); ++i) {
         if (!VertexFieldsFinite(mesh.GetVertices()[i])) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: vertex contains non-finite values");
+                                     "MeshAsset: vertex contains non-finite values",
+                                     duct::ErrorSubsystem::Resource);
         }
     }
     if (!AABBValid(mesh.GetBoundingBox())) {
-        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: invalid bounds");
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: invalid bounds",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (!AABBContainsAllPositions(mesh.GetBoundingBox(), mesh.GetVertices())) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: bounds do not contain all positions");
+                                 "MeshAsset: bounds do not contain all positions",
+                                 duct::ErrorSubsystem::Resource);
     }
     const auto subErr = ValidateSubMeshesRuntime(mesh.GetSubMeshes(), mesh.GetIndexCount());
     if (!subErr.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, subErr);
+        return Result<void>::Err(ErrorCode::InvalidData, subErr, duct::ErrorSubsystem::Resource);
     }
     if (mesh.GetLodGroups().empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: missing LOD group");
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: missing LOD group",
+                                 duct::ErrorSubsystem::Resource);
     }
     for (const auto& lod : mesh.GetLodGroups()) {
         if (lod.submeshCount == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: LOD group has zero submeshes");
+                                     "MeshAsset: LOD group has zero submeshes",
+                                     duct::ErrorSubsystem::Resource);
         }
         const std::uint64_t end = static_cast<std::uint64_t>(lod.firstSubmesh) + lod.submeshCount;
         if (end > mesh.GetAsset().submeshes.size()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: LOD group range exceeds submesh array");
+                                     "MeshAsset: LOD group range exceeds submesh array",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (!std::isfinite(lod.screenCoverage) || lod.screenCoverage < 0.0f ||
             lod.screenCoverage > 1.0f) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: invalid LOD screen coverage");
+                                     "MeshAsset: invalid LOD screen coverage",
+                                     duct::ErrorSubsystem::Resource);
         }
     }
     if (!IsKnown(mesh.GetClusterData().presence) || !IsKnown(mesh.GetMeshletData().presence) ||
@@ -631,27 +658,32 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
         !IsKnown(asset.bindPose.presence) || !IsKnown(asset.morphTargets.presence) ||
         !IsKnown(asset.deformerMetadata.presence)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: optional block has unknown presence value");
+                                 "MeshAsset: optional block has unknown presence value",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (!IsKnown(asset.poseBinding.previousPose) || !IsKnown(asset.poseBinding.currentPose)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: pose binding has unknown ownership value");
+                                 "MeshAsset: pose binding has unknown ownership value",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (mesh.GetClusterData().presence == MeshOptionalBlockPresence::Present &&
         mesh.GetClusterData().clusterCount == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: present cluster block has zero clusters");
+                                 "MeshAsset: present cluster block has zero clusters",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (mesh.GetMeshletData().presence == MeshOptionalBlockPresence::Present &&
         mesh.GetMeshletData().meshletCount == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: present meshlet block has zero meshlets");
+                                 "MeshAsset: present meshlet block has zero meshlets",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (mesh.GetMeshletData().presence == MeshOptionalBlockPresence::Present &&
         (mesh.GetMeshletData().maxVerticesPerMeshlet == 0 ||
          mesh.GetMeshletData().maxPrimitivesPerMeshlet == 0)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: present meshlet block has empty execution limits");
+                                 "MeshAsset: present meshlet block has empty execution limits",
+                                 duct::ErrorSubsystem::Resource);
     }
     const bool hasSkinning = mesh.HasSkinningData();
     const bool hasMorphTargets = mesh.HasMorphTargetData();
@@ -659,58 +691,69 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
     if (asset.cookProfile == GeometryCookProfile::StaticPbrUncompressed &&
         (hasSkinning || hasMorphTargets)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: static cook profile cannot contain deformer data");
+                                 "MeshAsset: static cook profile cannot contain deformer data",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (asset.cookProfile == GeometryCookProfile::SkinnedPbrUncompressed && !hasSkinning) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: skinned cook profile requires skinning data");
+                                 "MeshAsset: skinned cook profile requires skinning data",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (asset.cookProfile == GeometryCookProfile::DeformerReadyUncompressed && !hasMorphTargets) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: deformer cook profile requires morph/deformer data");
+                                 "MeshAsset: deformer cook profile requires morph/deformer data",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (asset.compatibility == GeometryBackendCompatibility::ForwardTraditionalStaticPbr &&
         (hasSkinning || hasMorphTargets || hasMeshlets)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "MeshAsset: backend compatibility understates geometry requirements");
+            "MeshAsset: backend compatibility understates geometry requirements",
+            duct::ErrorSubsystem::Resource);
     }
     if (asset.compatibility == GeometryBackendCompatibility::RequiresSkinning && !hasSkinning) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: skinning compatibility requires skinning data");
+                                 "MeshAsset: skinning compatibility requires skinning data",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (asset.compatibility == GeometryBackendCompatibility::RequiresMorphTargets &&
         !hasMorphTargets) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: morph compatibility requires morph data");
+                                 "MeshAsset: morph compatibility requires morph data",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (asset.compatibility == GeometryBackendCompatibility::MeshletReady && !hasMeshlets) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: meshlet compatibility requires meshlet data");
+                                 "MeshAsset: meshlet compatibility requires meshlet data",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (hasSkinning) {
         if (asset.skeletonAssetId.IsNull()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: skinned mesh is missing skeleton asset id");
+                                     "MeshAsset: skinned mesh is missing skeleton asset id",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (asset.jointStream.presence != MeshOptionalBlockPresence::Present ||
             asset.weightStream.presence != MeshOptionalBlockPresence::Present ||
             asset.bindPose.presence != MeshOptionalBlockPresence::Present) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "MeshAsset: skinned mesh requires joint, weight, and bind pose blocks");
+                "MeshAsset: skinned mesh requires joint, weight, and bind pose blocks",
+                duct::ErrorSubsystem::Resource);
         }
         if (asset.jointStream.streamIndex >= mesh.GetVertexStreams().size() ||
             asset.weightStream.streamIndex >= mesh.GetVertexStreams().size()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: skinning streams reference missing vertex stream");
+                                     "MeshAsset: skinning streams reference missing vertex stream",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (asset.jointStream.byteOffset >=
                 mesh.GetVertexStreams()[asset.jointStream.streamIndex].stride ||
             asset.weightStream.byteOffset >=
                 mesh.GetVertexStreams()[asset.weightStream.streamIndex].stride) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: skinning stream offset exceeds stride");
+                                     "MeshAsset: skinning stream offset exceeds stride",
+                                     duct::ErrorSubsystem::Resource);
         }
         const auto& jointStream = mesh.GetVertexStreams()[asset.jointStream.streamIndex];
         const auto& weightStream = mesh.GetVertexStreams()[asset.weightStream.streamIndex];
@@ -720,12 +763,14 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
                 static_cast<std::uint64_t>(mesh.GetVertexCount()) * weightStream.stride) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "MeshAsset: skinning stream payload is shorter than vertex count");
+                "MeshAsset: skinning stream payload is shorter than vertex count",
+                duct::ErrorSubsystem::Resource);
         }
         if (asset.jointStream.influenceCount == 0 ||
             asset.jointStream.influenceCount != asset.weightStream.influenceCount) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: skinning influence counts are invalid");
+                                     "MeshAsset: skinning influence counts are invalid",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (!HasAttribute(attributes, MeshVertexAttributeSemantic::JointIndices,
                           MeshVertexAttributeFormat::UInt16x4, asset.jointStream.streamIndex,
@@ -734,16 +779,18 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
                           MeshVertexAttributeFormat::UNorm16x4, asset.weightStream.streamIndex,
                           asset.weightStream.byteOffset)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: skinned mesh is missing joint/weight attributes");
+                                     "MeshAsset: skinned mesh is missing joint/weight attributes",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (!std::isfinite(asset.weightStream.normalizationTolerance) ||
             asset.weightStream.normalizationTolerance <= 0.0f) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: weight normalization tolerance is invalid");
+                                     "MeshAsset: weight normalization tolerance is invalid",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (asset.bindPose.jointCount == 0) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: bind pose has zero joints");
+            return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: bind pose has zero joints",
+                                     duct::ErrorSubsystem::Resource);
         }
     }
     const bool hasDeformingGeometry = hasSkinning || hasMorphTargets;
@@ -751,59 +798,69 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
                                  asset.poseBinding.currentPose == PoseStreamOwnership::None)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "MeshAsset: deforming geometry requires previous/current pose ownership");
+            "MeshAsset: deforming geometry requires previous/current pose ownership",
+            duct::ErrorSubsystem::Resource);
     }
     if (!hasDeformingGeometry && (asset.poseBinding.previousPose != PoseStreamOwnership::None ||
                                   asset.poseBinding.currentPose != PoseStreamOwnership::None)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: pose binding requires deforming geometry data");
+                                 "MeshAsset: pose binding requires deforming geometry data",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (hasMorphTargets) {
         if (asset.morphTargets.presence != MeshOptionalBlockPresence::Present ||
             asset.deformerMetadata.presence != MeshOptionalBlockPresence::Present) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: morph mesh requires target and deformer metadata");
+                                     "MeshAsset: morph mesh requires target and deformer metadata",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (asset.morphTargets.targetCount == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: morph target count is zero");
+                                     "MeshAsset: morph target count is zero",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (asset.morphTargets.streamIndex >= mesh.GetVertexStreams().size()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "MeshAsset: morph target stream references missing vertex stream");
+                "MeshAsset: morph target stream references missing vertex stream",
+                duct::ErrorSubsystem::Resource);
         }
         const auto& morphStream = mesh.GetVertexStreams()[asset.morphTargets.streamIndex];
         if (morphStream.byteSize < static_cast<std::uint64_t>(mesh.GetVertexCount()) *
                                        asset.morphTargets.targetCount * morphStream.stride) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: morph target stream payload is too small");
+                                     "MeshAsset: morph target stream payload is too small",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (asset.deformerMetadata.hasPositionDeltas &&
             !HasAttributeInStream(attributes, MeshVertexAttributeSemantic::MorphDeltaPosition,
                                   MeshVertexAttributeFormat::Float32x3,
                                   asset.morphTargets.streamIndex)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: morph mesh is missing delta position attribute");
+                                     "MeshAsset: morph mesh is missing delta position attribute",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (asset.deformerMetadata.hasNormalDeltas &&
             !HasAttributeInStream(attributes, MeshVertexAttributeSemantic::MorphDeltaNormal,
                                   MeshVertexAttributeFormat::Float32x3,
                                   asset.morphTargets.streamIndex)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: morph mesh is missing delta normal attribute");
+                                     "MeshAsset: morph mesh is missing delta normal attribute",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (asset.deformerMetadata.hasTangentDeltas &&
             !HasAttributeInStream(attributes, MeshVertexAttributeSemantic::MorphDeltaTangent,
                                   MeshVertexAttributeFormat::Float32x4,
                                   asset.morphTargets.streamIndex)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: morph mesh is missing delta tangent attribute");
+                                     "MeshAsset: morph mesh is missing delta tangent attribute",
+                                     duct::ErrorSubsystem::Resource);
         }
         if (!asset.deformerMetadata.hasPositionDeltas && !asset.deformerMetadata.hasNormalDeltas &&
             !asset.deformerMetadata.hasTangentDeltas) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: deformer metadata has no delta streams");
+                                     "MeshAsset: deformer metadata has no delta streams",
+                                     duct::ErrorSubsystem::Resource);
         }
     }
     return Result<void>::Ok();
@@ -933,15 +990,16 @@ auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>
 
 static auto LoadLegacyStaticPbrMeshBytes(std::span<const std::byte> data) -> Result<MeshResource> {
     if (data.size() < kLegacyHeaderSize) {
-        return Result<MeshResource>::Err(ErrorCode::InvalidData,
-                                         "Legacy ductmesh header too small");
+        return Result<MeshResource>::Err(ErrorCode::InvalidData, "Legacy ductmesh header too small",
+                                         duct::ErrorSubsystem::Resource);
     }
     const std::byte* ptr = data.data() + 8;
     const std::uint32_t flags = ReadU32LE(ptr);
     ptr += 4;
     if (flags != 0) {
         return Result<MeshResource>::Err(ErrorCode::InvalidData,
-                                         "Legacy ductmesh has non-zero flags");
+                                         "Legacy ductmesh has non-zero flags",
+                                         duct::ErrorSubsystem::Resource);
     }
     const std::uint32_t vertexCount = ReadU32LE(ptr);
     ptr += 4;
@@ -951,7 +1009,8 @@ static auto LoadLegacyStaticPbrMeshBytes(std::span<const std::byte> data) -> Res
     ptr += 4;
     if (ReadU32LE(ptr) != 0 || ReadU32LE(ptr + 4) != 0) {
         return Result<MeshResource>::Err(ErrorCode::InvalidData,
-                                         "Legacy ductmesh has non-zero reserved bytes");
+                                         "Legacy ductmesh has non-zero reserved bytes",
+                                         duct::ErrorSubsystem::Resource);
     }
     ptr += 8;
     const std::size_t expectedSize =
@@ -959,7 +1018,8 @@ static auto LoadLegacyStaticPbrMeshBytes(std::span<const std::byte> data) -> Res
         static_cast<std::size_t>(indexCount) * sizeof(std::uint32_t) +
         static_cast<std::size_t>(subMeshCount) * 12U + kAABBSize;
     if (data.size() != expectedSize) {
-        return Result<MeshResource>::Err(ErrorCode::InvalidData, "Legacy ductmesh size mismatch");
+        return Result<MeshResource>::Err(ErrorCode::InvalidData, "Legacy ductmesh size mismatch",
+                                         duct::ErrorSubsystem::Resource);
     }
 
     std::vector<StaticMeshVertex> vertices;
@@ -1010,12 +1070,14 @@ auto MigrateLegacyStaticPbrMeshBytesForCook(std::span<const std::byte> data)
     -> Result<std::vector<std::byte>> {
     if (data.size() < 8) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Legacy ductmesh data too small");
+                                                   "Legacy ductmesh data too small",
+                                                   duct::ErrorSubsystem::Resource);
     }
     if (ReadU32LE(data.data()) != kMagicDMSH ||
         ReadU32LE(data.data() + 4) != kVersionLegacyStaticPbr) {
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Cook migration accepts only legacy DMSH v1 StaticPBR input");
+            ErrorCode::InvalidData, "Cook migration accepts only legacy DMSH v1 StaticPBR input",
+            duct::ErrorSubsystem::Resource);
     }
     auto legacy = LoadLegacyStaticPbrMeshBytes(data);
     if (legacy.IsErr()) {
@@ -1032,11 +1094,13 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
 
     if (data.size() < kHeaderSize) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "Data too small for DMSH v2 header");
+                                               "Data too small for DMSH v2 header",
+                                               duct::ErrorSubsystem::Resource);
     }
     const std::byte* ptr = data.data();
     if (ReadU32LE(ptr) != kMagicDMSH) {
-        return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData, "Bad DMSH magic");
+        return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData, "Bad DMSH magic",
+                                               duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
     const std::uint32_t version = ReadU32LE(ptr);
@@ -1044,12 +1108,13 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
         return duct::Result<MeshResource>::Err(
             duct::ErrorCode::InvalidData,
             "Unsupported DMSH runtime version: " + std::to_string(version) +
-                "; run the mesh cook/migration path before runtime load");
+                "; run the mesh cook/migration path before runtime load",
+            duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
     if (ReadU32LE(ptr) != 0) {
-        return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 non-zero flags");
+        return duct::Result<MeshResource>::Err(
+            duct::ErrorCode::InvalidData, "DMSH v2 non-zero flags", duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
     const std::uint32_t vertexCount = ReadU32LE(ptr);
@@ -1074,7 +1139,8 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
     ptr += 4;
     if (ReadU32LE(ptr) != 0 || ReadU32LE(ptr + 4) != 0 || ReadU32LE(ptr + 8) != 0) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 non-zero reserved header fields");
+                                               "DMSH v2 non-zero reserved header fields",
+                                               duct::ErrorSubsystem::Resource);
     }
     ptr += 12;
 
@@ -1086,7 +1152,8 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
     const std::size_t descriptorEnd = kHeaderSize + descriptorBytes;
     if (data.size() < descriptorEnd) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 descriptor section truncated");
+                                               "DMSH v2 descriptor section truncated",
+                                               duct::ErrorSubsystem::Resource);
     }
 
     std::vector<MeshVertexStreamDesc> streams;
@@ -1122,7 +1189,8 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
     if (indexDesc.format != indexFormat || indexDesc.topology != topology ||
         indexDesc.indexCount != indexCount) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 index descriptor mismatch");
+                                               "DMSH v2 index descriptor mismatch",
+                                               duct::ErrorSubsystem::Resource);
     }
 
     std::vector<MeshSubmeshDesc> assetSubmeshes;
@@ -1190,7 +1258,8 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
     if (ReadU32LE(ptr + 112) != 0 || ReadU32LE(ptr + 116) != 0 || ReadU32LE(ptr + 120) != 0 ||
         ReadU32LE(ptr + 124) != 0) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 non-zero optional reserved fields");
+                                               "DMSH v2 non-zero optional reserved fields",
+                                               duct::ErrorSubsystem::Resource);
     }
     ptr += kOptionalBlockSize;
 
@@ -1202,8 +1271,8 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
         vertexStreamPayloadBytes + static_cast<std::size_t>(indexCount) * sizeof(std::uint32_t);
     const std::size_t expectedSize = descriptorEnd + payloadBytes;
     if (data.size() != expectedSize) {
-        return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 size mismatch");
+        return duct::Result<MeshResource>::Err(
+            duct::ErrorCode::InvalidData, "DMSH v2 size mismatch", duct::ErrorSubsystem::Resource);
     }
 
     std::vector<std::vector<std::byte>> vertexStreamPayloads;
@@ -1217,12 +1286,14 @@ auto duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes
     }
     if (vertexStreamPayloads.empty()) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 has no vertex stream payload");
+                                               "DMSH v2 has no vertex stream payload",
+                                               duct::ErrorSubsystem::Resource);
     }
     if (vertexStreamPayloads.front().size() !=
         static_cast<std::size_t>(vertexCount) * sizeof(StaticMeshVertex)) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 StaticPBR payload size mismatch");
+                                               "DMSH v2 StaticPBR payload size mismatch",
+                                               duct::ErrorSubsystem::Resource);
     }
 
     std::vector<StaticMeshVertex> vertices;

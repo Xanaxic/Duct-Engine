@@ -33,11 +33,13 @@ auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* obje
     -> duct::Result<T> {
     if (object == nullptr) {
         return duct::Result<T>::Err(duct::ErrorCode::InvalidData,
-                                    "WritePropertyValue: object must not be null");
+                                    "WritePropertyValue: object must not be null",
+                                    duct::ErrorSubsystem::Serialization);
     }
     if (prop.size < sizeof(T)) {
         return duct::Result<T>::Err(duct::ErrorCode::InvalidData,
-                                    "WritePropertyValue: property size is too small");
+                                    "WritePropertyValue: property size is too small",
+                                    duct::ErrorSubsystem::Serialization);
     }
 
     switch (prop.access.kind) {
@@ -50,7 +52,8 @@ auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* obje
     case duct::core::PropertyAccessKind::Callback: {
         if (prop.access.getter == nullptr) {
             return duct::Result<T>::Err(duct::ErrorCode::InvalidData,
-                                        "WritePropertyValue: property getter is not registered");
+                                        "WritePropertyValue: property getter is not registered",
+                                        duct::ErrorSubsystem::Serialization);
         }
         T value{};
         auto getterResult = prop.access.getter(object, &value);
@@ -64,7 +67,8 @@ auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* obje
     }
 
     return duct::Result<T>::Err(duct::ErrorCode::InvalidData,
-                                "WritePropertyValue: unknown property access kind");
+                                "WritePropertyValue: unknown property access kind",
+                                duct::ErrorSubsystem::Serialization);
 }
 
 template <typename T, typename WriteFn>
@@ -159,24 +163,28 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
     if (impl_->state != DocumentState::Building) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidState,
-            "WriteObject requires an active document; call BeginDocument first");
+            "WriteObject requires an active document; call BeginDocument first",
+            duct::ErrorSubsystem::Serialization);
     }
 
     if (object == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "WriteObject: object must not be null");
+                                       "WriteObject: object must not be null",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     if (impl_->objectCount == std::numeric_limits<std::uint32_t>::max() ||
         impl_->objectCount >= impl_->limits.maxObjectCount) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "WriteObject: object count exceeds u32 format limit");
+                                       "WriteObject: object count exceeds u32 format limit",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     auto typeResult = impl_->registry.GetComponentType(typeHash);
     if (typeResult.IsErr()) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentTypeNotFound,
-                                       "WriteObject: typeHash not registered");
+                                       "WriteObject: typeHash not registered",
+                                       duct::ErrorSubsystem::Serialization);
     }
     const auto& typeDesc = typeResult.Unwrap().get();
 
@@ -192,7 +200,8 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
 
     if (typeDesc.schemaVersion > std::numeric_limits<std::uint16_t>::max()) {
         return duct::Result<void>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                       "WriteObject: schemaVersion exceeds u16 max");
+                                       "WriteObject: schemaVersion exceeds u16 max",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     auto payloadStart = impl_->buffer.size();
@@ -221,7 +230,8 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
         payloadBytes > impl_->limits.maxObjectPayloadBytes) {
         impl_->buffer.resize(payloadStart);
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "WriteObject: object payload exceeds u32 format limit");
+                                       "WriteObject: object payload exceeds u32 format limit",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     auto dataSize = static_cast<std::uint32_t>(payloadBytes);
@@ -239,7 +249,8 @@ auto BinaryWriter::EndDocument() -> duct::Result<std::vector<std::byte>> {
     if (impl_->state != DocumentState::Building) {
         return duct::Result<std::vector<std::byte>>::Err(
             duct::ErrorCode::InvalidState,
-            "EndDocument requires an active document; call BeginDocument first");
+            "EndDocument requires an active document; call BeginDocument first",
+            duct::ErrorSubsystem::Serialization);
     }
 
     // Avoid potential alignment UB: impl_->buffer is std::vector<std::byte> (byte-aligned).
@@ -261,7 +272,8 @@ auto BinaryWriter::EndDocument() -> duct::Result<std::vector<std::byte>> {
         WriteU64(hash);
         if (name.length() > std::numeric_limits<std::uint16_t>::max()) {
             return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
-                                                             "Type name too long for u16");
+                                                             "Type name too long for u16",
+                                                             duct::ErrorSubsystem::Serialization);
         }
         WriteU16(static_cast<std::uint16_t>(name.length()));
         WriteBytes(name.data(), name.length());
@@ -358,7 +370,8 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         const auto& str = stringResult.Unwrap();
         if (str.length() > std::numeric_limits<std::uint32_t>::max()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "String too long for u32 length");
+                                           "String too long for u32 length",
+                                           duct::ErrorSubsystem::Serialization);
         }
         WriteU32(static_cast<std::uint32_t>(str.length()));
         WriteBytes(str.data(), str.length());
@@ -477,12 +490,14 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
         }
         default:
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Unsupported enum storage width in WritePropertyValue");
+                                           "Unsupported enum storage width in WritePropertyValue",
+                                           duct::ErrorSubsystem::Serialization);
         }
     }
     default:
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Unsupported PropertyType in WritePropertyValue");
+                                       "Unsupported PropertyType in WritePropertyValue",
+                                       duct::ErrorSubsystem::Serialization);
     }
 }
 
@@ -495,18 +510,21 @@ auto BinaryWriter::EnsureTypeRegistered(std::uint64_t typeHash) -> duct::Result<
     auto typeResult = impl_->registry.GetComponentType(typeHash);
     if (typeResult.IsErr()) {
         return duct::Result<std::uint16_t>::Err(duct::ErrorCode::ComponentTypeNotFound,
-                                                "EnsureTypeRegistered: typeHash not found");
+                                                "EnsureTypeRegistered: typeHash not found",
+                                                duct::ErrorSubsystem::Serialization);
     }
 
     const auto& typeDesc = typeResult.Unwrap().get();
     if (typeDesc.typeName.length() > std::numeric_limits<std::uint16_t>::max()) {
         return duct::Result<std::uint16_t>::Err(duct::ErrorCode::InvalidData,
-                                                "Type name too long for u16 length prefix");
+                                                "Type name too long for u16 length prefix",
+                                                duct::ErrorSubsystem::Serialization);
     }
 
     if (impl_->typeIndexMap.size() > std::numeric_limits<std::uint16_t>::max()) {
         return duct::Result<std::uint16_t>::Err(duct::ErrorCode::InvalidData,
-                                                "Too many component types for u16 type index");
+                                                "Too many component types for u16 type index",
+                                                duct::ErrorSubsystem::Serialization);
     }
 
     auto index = static_cast<std::uint16_t>(impl_->typeIndexMap.size());

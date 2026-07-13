@@ -141,11 +141,13 @@ struct EditorDocumentId {
 
         if (populatedCount == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorDocumentId: identity must not be empty");
+                                     "EditorDocumentId: identity must not be empty",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (populatedCount > 1) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorDocumentId: exactly one identity field must be set");
+                                     "EditorDocumentId: exactly one identity field must be set",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (hasPath) {
             if (auto err = ValidateRelativePath(projectRelativeSourcePath); err.IsErr()) {
@@ -165,19 +167,22 @@ struct EditorDocumentId {
     [[nodiscard]] static auto ValidateRelativePath(const std::string& path) -> Result<void> {
         if (path.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorDocumentId: projectRelativeSourcePath is empty");
+                                     "EditorDocumentId: projectRelativeSourcePath is empty",
+                                     duct::ErrorSubsystem::Editor);
         }
         // Reject absolute paths (starts with '/' or '\' on Windows with drive letter)
         if (path.front() == '/' || path.front() == '\\') {
             return Result<void>::Err(
                 ErrorCode::InvalidPath,
-                "EditorDocumentId: projectRelativeSourcePath must not be absolute: " + path);
+                "EditorDocumentId: projectRelativeSourcePath must not be absolute: " + path,
+                duct::ErrorSubsystem::Editor);
         }
         // Reject Windows drive-letter absolute paths (e.g. "C:")
         if (path.size() >= 2 && path[1] == ':') {
             return Result<void>::Err(
                 ErrorCode::InvalidPath,
-                "EditorDocumentId: projectRelativeSourcePath must not be absolute: " + path);
+                "EditorDocumentId: projectRelativeSourcePath must not be absolute: " + path,
+                duct::ErrorSubsystem::Editor);
         }
         // Reject ".." segments anywhere in the path
         // Check for ".." as a component: preceded/followed by separator or at start/end
@@ -193,7 +198,8 @@ struct EditorDocumentId {
             if ((atStart || prevSep) && (atEnd || nextSep)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidPath,
-                    "EditorDocumentId: projectRelativeSourcePath contains '..': " + path);
+                    "EditorDocumentId: projectRelativeSourcePath contains '..': " + path,
+                    duct::ErrorSubsystem::Editor);
             }
             ++pos;
         }
@@ -205,19 +211,22 @@ struct EditorDocumentId {
     [[nodiscard]] static auto ValidateExternalPath(const std::string& path) -> Result<void> {
         if (path.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorDocumentId: externalSourcePath is empty");
+                                     "EditorDocumentId: externalSourcePath is empty",
+                                     duct::ErrorSubsystem::Editor);
         }
         const std::filesystem::path fsPath{path};
         if (!fsPath.is_absolute()) {
             return Result<void>::Err(ErrorCode::InvalidPath,
                                      "EditorDocumentId: externalSourcePath must be absolute: " +
-                                         path);
+                                         path,
+                                     duct::ErrorSubsystem::Editor);
         }
         for (const auto& part : fsPath) {
             if (part == "..") {
                 return Result<void>::Err(ErrorCode::InvalidPath,
                                          "EditorDocumentId: externalSourcePath contains '..': " +
-                                             path);
+                                             path,
+                                         duct::ErrorSubsystem::Editor);
             }
         }
         return Result<void>::Ok();

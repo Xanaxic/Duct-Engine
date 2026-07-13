@@ -20,7 +20,8 @@ auto VulkanDebugMessenger::Create(VkInstance instance,
 
     if (!vkCreateDebugUtilsMessengerEXT) {
         return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(
-            ErrorCode::InvalidData, "vkCreateDebugUtilsMessengerEXT not available");
+            ErrorCode::BackendFailure, "vkCreateDebugUtilsMessengerEXT not available",
+            duct::ErrorSubsystem::Rendering);
     }
 
     VkDebugUtilsMessengerCreateInfoEXT createInfo{};
@@ -35,7 +36,8 @@ auto VulkanDebugMessenger::Create(VkInstance instance,
         vkCreateDebugUtilsMessengerEXT(instance, &createInfo, nullptr, &messenger);
 
     if (result != VK_SUCCESS) {
-        return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(MakeVkError("vkCreateDebugUtilsMessengerEXT", result));
+        return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(
+            MakeVkError("vkCreateDebugUtilsMessengerEXT", result));
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Debug messenger registered");

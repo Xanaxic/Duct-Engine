@@ -7,13 +7,15 @@ namespace duct::editor_framework {
 auto EditorActionRegistry::Register(EditorActionDesc desc) -> Result<EditorActionId> {
     if (desc.stableName.empty()) {
         return Result<EditorActionId>::Err(ErrorCode::InvalidData,
-                                           "EditorActionRegistry::Register: stableName is empty");
+                                           "EditorActionRegistry::Register: stableName is empty",
+                                           duct::ErrorSubsystem::Editor);
     }
     if (nameToIndex_.count(std::string(desc.stableName)) != 0) {
         return Result<EditorActionId>::Err(
             ErrorCode::InvalidData,
             "EditorActionRegistry::Register: duplicate stableName '" +
-                std::string(desc.stableName) + "'");
+                std::string(desc.stableName) + "'",
+            duct::ErrorSubsystem::Editor);
     }
 
     const std::size_t index = entries_.size();
@@ -33,9 +35,10 @@ auto EditorActionRegistry::Register(EditorActionDesc desc) -> Result<EditorActio
 auto EditorActionRegistry::Find(std::string_view stableName) const -> Result<EditorActionId> {
     auto it = nameToIndex_.find(std::string(stableName));
     if (it == nameToIndex_.end()) {
-        return Result<EditorActionId>::Err(
-            ErrorCode::EntityNotFound,
-            "EditorActionRegistry::Find: unknown action '" + std::string(stableName) + "'");
+        return Result<EditorActionId>::Err(ErrorCode::EntityNotFound,
+                                           "EditorActionRegistry::Find: unknown action '" +
+                                               std::string(stableName) + "'",
+                                           duct::ErrorSubsystem::Editor);
     }
     return Result<EditorActionId>::Ok(entries_[it->second].id);
 }
@@ -47,7 +50,8 @@ auto EditorActionRegistry::GetKind(EditorActionId id) const -> Result<EditorActi
         }
     }
     return Result<EditorActionKind>::Err(ErrorCode::EntityNotFound,
-                                         "EditorActionRegistry::GetKind: unknown action id");
+                                         "EditorActionRegistry::GetKind: unknown action id",
+                                         duct::ErrorSubsystem::Editor);
 }
 
 } // namespace duct::editor_framework

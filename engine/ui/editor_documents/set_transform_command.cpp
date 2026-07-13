@@ -20,7 +20,8 @@ auto SetTransformCommand::WriteTransform(editor_framework::IEditorCommandContext
         return Result<void>::Err(ErrorCode::ComponentTypeMismatch,
                                  "SetTransformCommand: expected SceneCommandContext but received a "
                                  "different command context (DocumentType=" +
-                                     std::to_string(static_cast<int>(ctx.DocumentType())) + ")");
+                                     std::to_string(static_cast<int>(ctx.DocumentType())) + ")",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     scene::SceneWorld& world = sceneCtx->World();
@@ -31,7 +32,8 @@ auto SetTransformCommand::WriteTransform(editor_framework::IEditorCommandContext
         return Result<void>::Err(
             ErrorCode::EntityNotFound,
             "SetTransformCommand: entity with SceneEntityId not found in SceneWorld — "
-            "the entity may have been destroyed after this command was created");
+            "the entity may have been destroyed after this command was created",
+            duct::ErrorSubsystem::Editor);
     }
 
     // SetTransform marks the entity dirty so ComputeWorldTransforms runs next frame.

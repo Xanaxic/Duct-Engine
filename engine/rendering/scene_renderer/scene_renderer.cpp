@@ -38,7 +38,8 @@ static constexpr duct::log::Category kLogCategory{"SceneRenderer"};
         return duct::Result<RenderQueue>::Ok(RenderQueue::Transparent);
     }
     return duct::Result<RenderQueue>::Err(duct::ErrorCode::InvalidData,
-                                          "SceneRenderer material alphaMode is unsupported");
+                                          "SceneRenderer material alphaMode is unsupported",
+                                          duct::ErrorSubsystem::Rendering);
 }
 
 SceneRenderer::SceneRenderer(duct::ecs::World& world,
@@ -318,7 +319,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 ++metrics_.hardResourceErrorCount;
                 gpuError = duct::Result<void>::Err(
                     duct::ErrorCode::InvalidData,
-                    "MeshRenderer materialRef is null; renderer requires an explicit material");
+                    "MeshRenderer materialRef is null; renderer requires an explicit material",
+                    duct::ErrorSubsystem::Rendering);
                 addVisibility(VisibilityClassification::SkippedInvalidResource,
                               VisibilityReason::InvalidResource);
                 return;
@@ -399,7 +401,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                     ++metrics_.hardResourceErrorCount;
                     gpuError = duct::Result<void>::Err(
                         duct::ErrorCode::InvalidData,
-                        "Mesh submesh indexCount must be non-zero for rendering");
+                        "Mesh submesh indexCount must be non-zero for rendering",
+                        duct::ErrorSubsystem::Rendering);
                     addVisibility(VisibilityClassification::SkippedInvalidResource,
                                   VisibilityReason::InvalidResource);
                     return;

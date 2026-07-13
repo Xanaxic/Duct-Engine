@@ -86,7 +86,8 @@ namespace duct::tests::rendering {
     if (frameContext.Unwrap().framesInFlight == 0u) {
         device.AbortFrame();
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "swapchain clear frame reported zero frame slots");
+                                       "swapchain clear frame reported zero frame slots",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     return SubmitActiveSwapchainClearFrame(device, color);

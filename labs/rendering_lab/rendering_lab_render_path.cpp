@@ -54,7 +54,8 @@ auto FindRenderingLabScreen(RenderingLabScreen screen)
         }
     }
     return Result<std::reference_wrapper<const RenderingLabScreenDesc>>::Err(
-        ErrorCode::InvalidData, "RenderingLab screen is not registered");
+        ErrorCode::InvalidData, "RenderingLab screen is not registered",
+        duct::ErrorSubsystem::Rendering);
 }
 
 RenderingLabRenderPath::RenderingLabRenderPath() noexcept = default;
@@ -96,11 +97,13 @@ auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& contex
     const auto& active = activeResult.Unwrap().get();
     auto& builder = context.frameGraph.GetBuilder();
     if (context.engine.rhiDevice == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "RenderingLab requires an RHI device");
+        return Result<void>::Err(ErrorCode::InvalidData, "RenderingLab requires an RHI device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!context.renderFrameResource.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderingLab requires a render frame resource context");
+                                 "RenderingLab requires a render frame resource context",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {

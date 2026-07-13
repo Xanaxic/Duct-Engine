@@ -91,7 +91,8 @@ static_assert(alignof(EnvironmentUniforms) == 16);
         break;
     }
     return Result<rhi::Format>::Err(ErrorCode::InvalidData,
-                                    "RenderResidency: unsupported texture format");
+                                    "RenderResidency: unsupported texture format",
+                                    duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto ReadyVector(std::uint32_t count) -> std::vector<TextureSubresourceReadiness> {
@@ -423,7 +424,8 @@ auto RenderResidencyManager::GetOrUploadMesh(
     -> Result<std::reference_wrapper<const MeshResidencyRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MeshResidencyRecord>>::Err(
-            ErrorCode::DeviceLost, "RenderResidency: device is not available for mesh residency");
+            ErrorCode::DeviceLost, "RenderResidency: device is not available for mesh residency",
+            duct::ErrorSubsystem::Rendering);
     }
     auto it = meshes_.find(handle);
     if (it != meshes_.end()) {
@@ -542,8 +544,8 @@ auto RenderResidencyManager::GetOrUploadTexture(
     -> Result<std::reference_wrapper<const TextureResidencyRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(
-            ErrorCode::DeviceLost,
-            "RenderResidency: device is not available for texture residency");
+            ErrorCode::DeviceLost, "RenderResidency: device is not available for texture residency",
+            duct::ErrorSubsystem::Rendering);
     }
     const TextureKey key{.resource = handle, .policy = policy};
     auto it = textures_.find(key);
@@ -571,12 +573,14 @@ auto RenderResidencyManager::CreateExplicitTextureEntry(const resource::TextureR
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(
             ErrorCode::DeviceLost,
-            "RenderResidency: device is not available for explicit texture residency");
+            "RenderResidency: device is not available for explicit texture residency",
+            duct::ErrorSubsystem::Rendering);
     }
     if (policyKey.empty()) {
         return Result<std::reference_wrapper<const TextureResidencyRecord>>::Err(
             ErrorCode::InvalidData,
-            "RenderResidency: explicit texture policy key must not be empty");
+            "RenderResidency: explicit texture policy key must not be empty",
+            duct::ErrorSubsystem::Rendering);
     }
     const std::string key{policyKey};
     auto existing = explicitTextures_.find(key);
@@ -752,7 +756,8 @@ auto RenderResidencyManager::GetOrUploadMaterial(
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
             ErrorCode::DeviceLost,
-            "RenderResidency: device is not available for material residency");
+            "RenderResidency: device is not available for material residency",
+            duct::ErrorSubsystem::Rendering);
     }
 
     MaterialKey key{.material = handle,
@@ -797,12 +802,14 @@ auto RenderResidencyManager::CreateExplicitMaterialEntry(
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
             ErrorCode::DeviceLost,
-            "RenderResidency: device is not available for explicit material residency");
+            "RenderResidency: device is not available for explicit material residency",
+            duct::ErrorSubsystem::Rendering);
     }
     if (policyKey.empty()) {
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
             ErrorCode::InvalidData,
-            "RenderResidency: explicit material policy key must not be empty");
+            "RenderResidency: explicit material policy key must not be empty",
+            duct::ErrorSubsystem::Rendering);
     }
     const std::string key{policyKey};
     auto existing = explicitMaterials_.find(key);
@@ -921,7 +928,8 @@ auto RenderResidencyManager::GetOrUploadEnvironment(
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const EnvironmentResidencyRecord>>::Err(
             ErrorCode::DeviceLost,
-            "RenderResidency: device is not available for environment residency");
+            "RenderResidency: device is not available for environment residency",
+            duct::ErrorSubsystem::Rendering);
     }
     auto it = environments_.find(handle);
     if (it != environments_.end()) {
@@ -1054,12 +1062,14 @@ auto RenderResidencyManager::GetInertEnvironment(EnvironmentResidencyPolicy poli
     if (policy != EnvironmentResidencyPolicy::AllowNoEnvironment) {
         return Result<std::reference_wrapper<const EnvironmentResidencyRecord>>::Err(
             ErrorCode::InvalidData,
-            "RenderResidency: inert environment requires explicit AllowNoEnvironment policy");
+            "RenderResidency: inert environment requires explicit AllowNoEnvironment policy",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const EnvironmentResidencyRecord>>::Err(
             ErrorCode::DeviceLost,
-            "RenderResidency: device is not available for inert environment residency");
+            "RenderResidency: device is not available for inert environment residency",
+            duct::ErrorSubsystem::Rendering);
     }
     if (inertEnvironmentCreated_) {
         return Result<std::reference_wrapper<const EnvironmentResidencyRecord>>::Ok(

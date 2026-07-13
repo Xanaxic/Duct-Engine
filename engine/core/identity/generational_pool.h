@@ -75,7 +75,8 @@ template <typename T> class GenerationalPool {
         if (slots_.size() >= static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max())) {
             return Result<GenerationalIndex>::Err(
                 ErrorCode::PoolExhausted,
-                "GenerationalPool cannot allocate more public handle indices");
+                "GenerationalPool cannot allocate more public handle indices",
+                duct::ErrorSubsystem::Core);
         }
 
         const auto slotIndex = static_cast<std::uint32_t>(slots_.size());
@@ -105,8 +106,7 @@ template <typename T> class GenerationalPool {
         -> Result<std::reference_wrapper<const T>> {
         auto slotResult = ResolveSlot(handle);
         if (slotResult.IsErr()) {
-            return Result<std::reference_wrapper<const T>>::Err(
-                slotResult.GetError());
+            return Result<std::reference_wrapper<const T>>::Err(slotResult.GetError());
         }
 
         const Slot& slot = slotResult.Unwrap().get();
@@ -124,7 +124,8 @@ template <typename T> class GenerationalPool {
         if (nextGeneration == 0) {
             return Result<void>::Err(
                 ErrorCode::PoolExhausted,
-                "GenerationalPool slot generation is exhausted; release would alias stale handles");
+                "GenerationalPool slot generation is exhausted; release would alias stale handles",
+                duct::ErrorSubsystem::Core);
         }
 
         const std::uint32_t slotIndex = ToSlotIndex(handle.index);
@@ -192,31 +193,37 @@ template <typename T> class GenerationalPool {
         -> Result<std::reference_wrapper<Slot>> {
         if (handle.IsNull()) {
             return Result<std::reference_wrapper<Slot>>::Err(ErrorCode::InvalidData,
-                                                             "GenerationalPool handle is null");
+                                                             "GenerationalPool handle is null",
+                                                             duct::ErrorSubsystem::Core);
         }
         if (handle.index == 0) {
             return Result<std::reference_wrapper<Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle index is zero");
+                ErrorCode::InvalidData, "GenerationalPool handle index is zero",
+                duct::ErrorSubsystem::Core);
         }
         if (handle.generation == 0) {
             return Result<std::reference_wrapper<Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle generation is zero");
+                ErrorCode::InvalidData, "GenerationalPool handle generation is zero",
+                duct::ErrorSubsystem::Core);
         }
 
         const std::uint32_t slotIndex = ToSlotIndex(handle.index);
         if (slotIndex >= slots_.size()) {
             return Result<std::reference_wrapper<Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle index is out of range");
+                ErrorCode::InvalidData, "GenerationalPool handle index is out of range",
+                duct::ErrorSubsystem::Core);
         }
 
         Slot& slot = slots_[slotIndex];
         if (!slot.value.has_value()) {
             return Result<std::reference_wrapper<Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle refers to a released slot");
+                ErrorCode::InvalidData, "GenerationalPool handle refers to a released slot",
+                duct::ErrorSubsystem::Core);
         }
         if (slot.generation != handle.generation) {
             return Result<std::reference_wrapper<Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle generation mismatch");
+                ErrorCode::InvalidData, "GenerationalPool handle generation mismatch",
+                duct::ErrorSubsystem::Core);
         }
 
         return Result<std::reference_wrapper<Slot>>::Ok(std::ref(slot));
@@ -226,31 +233,37 @@ template <typename T> class GenerationalPool {
         -> Result<std::reference_wrapper<const Slot>> {
         if (handle.IsNull()) {
             return Result<std::reference_wrapper<const Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle is null");
+                ErrorCode::InvalidData, "GenerationalPool handle is null",
+                duct::ErrorSubsystem::Core);
         }
         if (handle.index == 0) {
             return Result<std::reference_wrapper<const Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle index is zero");
+                ErrorCode::InvalidData, "GenerationalPool handle index is zero",
+                duct::ErrorSubsystem::Core);
         }
         if (handle.generation == 0) {
             return Result<std::reference_wrapper<const Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle generation is zero");
+                ErrorCode::InvalidData, "GenerationalPool handle generation is zero",
+                duct::ErrorSubsystem::Core);
         }
 
         const std::uint32_t slotIndex = ToSlotIndex(handle.index);
         if (slotIndex >= slots_.size()) {
             return Result<std::reference_wrapper<const Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle index is out of range");
+                ErrorCode::InvalidData, "GenerationalPool handle index is out of range",
+                duct::ErrorSubsystem::Core);
         }
 
         const Slot& slot = slots_[slotIndex];
         if (!slot.value.has_value()) {
             return Result<std::reference_wrapper<const Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle refers to a released slot");
+                ErrorCode::InvalidData, "GenerationalPool handle refers to a released slot",
+                duct::ErrorSubsystem::Core);
         }
         if (slot.generation != handle.generation) {
             return Result<std::reference_wrapper<const Slot>>::Err(
-                ErrorCode::InvalidData, "GenerationalPool handle generation mismatch");
+                ErrorCode::InvalidData, "GenerationalPool handle generation mismatch",
+                duct::ErrorSubsystem::Core);
         }
 
         return Result<std::reference_wrapper<const Slot>>::Ok(std::cref(slot));
@@ -266,7 +279,8 @@ template <typename T> class GenerationalPool {
         }
         if (generation == 0) {
             return Result<GenerationalIndex>::Err(
-                ErrorCode::InvalidData, "GenerationalPool test generation must be non-zero");
+                ErrorCode::InvalidData, "GenerationalPool test generation must be non-zero",
+                duct::ErrorSubsystem::Core);
         }
 
         Slot& slot = slotResult.Unwrap().get();

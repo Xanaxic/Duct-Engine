@@ -15,19 +15,22 @@ namespace {
 [[nodiscard]] auto ValidateTextureDesc(const FrameGraphTextureDesc& desc, ResourceHandle handle)
     -> Result<void> {
     if (desc.width == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: texture resource " +
-                                                             std::to_string(handle) +
-                                                             " has zero width");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: texture resource " + std::to_string(handle) +
+                                     " has zero width",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.height == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: texture resource " +
-                                                             std::to_string(handle) +
-                                                             " has zero height");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: texture resource " + std::to_string(handle) +
+                                     " has zero height",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.format == rhi::Format::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: texture resource " +
-                                                             std::to_string(handle) +
-                                                             " has undefined format");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: texture resource " + std::to_string(handle) +
+                                     " has undefined format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -128,86 +131,98 @@ namespace {
         return Result<void>::Ok();
     }
     if (desc.importedOwnership == ImportedResourceOwnership::Unknown) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: imported resource " +
-                                                             std::to_string(handle) +
-                                                             " is missing ownership");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: imported resource " +
+                                     std::to_string(handle) + " is missing ownership",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsTextureInitialState(desc.initialState) &&
         !(desc.initialState == rhi::ResourceState::Undefined &&
           desc.discardContentsBeforeFirstWrite &&
           kind == FrameGraphResourceKind::ImportedTexture)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: imported texture " +
-                                                             std::to_string(handle) +
-                                                             " must declare a concrete texture "
-                                                             "initial state");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: imported texture " + std::to_string(handle) +
+                                     " must declare a concrete texture "
+                                     "initial state",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
         desc.importedOwnership != ImportedResourceOwnership::Swapchain) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported swapchain resource " +
-                                     std::to_string(handle) + " must declare swapchain ownership");
+                                     std::to_string(handle) + " must declare swapchain ownership",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
         desc.lifetime != FrameResourceLifetime::ImportedCurrentFrame) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported backbuffer resource " +
                                      std::to_string(handle) +
-                                     " must declare current-frame lifetime");
+                                     " must declare current-frame lifetime",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
         desc.initialState != rhi::ResourceState::Present) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported backbuffer resource " +
-                                     std::to_string(handle) + " must start from Present state");
+                                     std::to_string(handle) + " must start from Present state",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (kind == FrameGraphResourceKind::ImportedTexture &&
         desc.importedOwnership == ImportedResourceOwnership::Swapchain) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported texture resource " +
                                      std::to_string(handle) +
-                                     " must not declare swapchain ownership");
+                                     " must not declare swapchain ownership",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.outputKind == FrameOutputKind::None) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: imported resource " +
-                                                             std::to_string(handle) +
-                                                             " is missing output kind");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: imported resource " +
+                                     std::to_string(handle) + " is missing output kind",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.outputPolicy == FrameOutputPolicy::None) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: imported resource " +
-                                                             std::to_string(handle) +
-                                                             " is missing output policy");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: imported resource " +
+                                     std::to_string(handle) + " is missing output policy",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
         desc.outputKind != FrameOutputKind::Swapchain) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported backbuffer resource " +
-                                     std::to_string(handle) +
-                                     " must declare swapchain output kind");
+                                     std::to_string(handle) + " must declare swapchain output kind",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.outputPolicy == FrameOutputPolicy::OneFrameLatencyViewport) {
         if (desc.outputKind != FrameOutputKind::Viewport) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "FrameGraph::Compile: one-frame-latency policy is valid only for viewport output");
+                "FrameGraph::Compile: one-frame-latency policy is valid only for viewport output",
+                duct::ErrorSubsystem::Rendering);
         }
         if (desc.frameSerial == 0 || desc.lastProducedFrameSerial == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "FrameGraph::Compile: one-frame-latency viewport resource " +
                                          std::to_string(handle) +
-                                         " must carry current and previous frame serial");
+                                         " must carry current and previous frame serial",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (desc.frameSerial != desc.lastProducedFrameSerial + 1) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "FrameGraph::Compile: stale viewport frame serial for resource " +
-                    std::to_string(handle));
+                    std::to_string(handle),
+                duct::ErrorSubsystem::Rendering);
         }
         if (desc.extentSerial != 0 && desc.lastProducedExtentSerial != 0 &&
             desc.extentSerial != desc.lastProducedExtentSerial) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "FrameGraph::Compile: stale viewport output extent for resource " +
-                    std::to_string(handle));
+                    std::to_string(handle),
+                duct::ErrorSubsystem::Rendering);
         }
     }
     if (desc.lifetime == FrameResourceLifetime::ImportedCurrentFrame &&
@@ -215,7 +230,8 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported current-frame resource " +
                                      std::to_string(handle) +
-                                     " must carry frame serial and frame slot");
+                                     " must carry frame serial and frame slot",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -223,14 +239,16 @@ namespace {
 [[nodiscard]] auto ValidateBufferDesc(const FrameGraphBufferDesc& desc, ResourceHandle handle)
     -> Result<void> {
     if (desc.sizeBytes == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: buffer resource " +
-                                                             std::to_string(handle) +
-                                                             " has zero size");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: buffer resource " + std::to_string(handle) +
+                                     " has zero size",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.usage == rhi::BufferUsage::None) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: buffer resource " +
-                                                             std::to_string(handle) +
-                                                             " has no usage");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: buffer resource " + std::to_string(handle) +
+                                     " has no usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -240,26 +258,30 @@ namespace {
     if (desc.importedOwnership == ImportedResourceOwnership::Unknown) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported buffer resource " +
-                                     std::to_string(handle) + " is missing ownership");
+                                     std::to_string(handle) + " is missing ownership",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.importedOwnership == ImportedResourceOwnership::Swapchain) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported buffer resource " +
                                      std::to_string(handle) +
-                                     " must not declare swapchain ownership");
+                                     " must not declare swapchain ownership",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsBufferInitialState(desc.initialState)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported buffer resource " +
                                      std::to_string(handle) +
-                                     " must declare a concrete buffer initial state");
+                                     " must declare a concrete buffer initial state",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.lifetime == FrameResourceLifetime::ImportedCurrentFrame &&
         (desc.frameSerial == 0 || desc.frameSlot == kInvalidFrameSlot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported current-frame buffer resource " +
                                      std::to_string(handle) +
-                                     " must carry frame serial and frame slot");
+                                     " must carry frame serial and frame slot",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -268,26 +290,29 @@ namespace {
                                                const HistoryResourceDesc& history,
                                                ResourceHandle handle) -> Result<void> {
     if (ownership == ImportedResourceOwnership::Unknown) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: history resource " +
-                                                             std::to_string(handle) +
-                                                             " is missing ownership");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: history resource " + std::to_string(handle) +
+                                     " is missing ownership",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (ownership != ImportedResourceOwnership::ExternalOwner) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: history resource " + std::to_string(handle) +
-                                     " must declare external-owner ownership");
+                                     " must declare external-owner ownership",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (history.initialized && history.initialState == FrameResourceState::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: initialized history resource " +
                                      std::to_string(handle) +
-                                     " must declare a concrete initial state");
+                                     " must declare a concrete initial state",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (history.initialized && history.lastProducedFrameSerial == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: initialized history resource " +
-                                     std::to_string(handle) +
-                                     " must carry a producer frame serial");
+                                     std::to_string(handle) + " must carry a producer frame serial",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -303,7 +328,8 @@ namespace {
         desc.extentSerial != history.lastProducedExtentSerial) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: stale history texture extent for resource " +
-                                     std::to_string(handle));
+                                     std::to_string(handle),
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -318,9 +344,10 @@ namespace {
                                           const std::string& passName, const char* usage)
     -> Result<void> {
     if (resource == kInvalidResourceHandle) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: pass '" + passName +
-                                                             "' " + usage +
-                                                             " references invalid resource handle");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: pass '" + passName + "' " + usage +
+                                     " references invalid resource handle",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (resource == 0) {
         if (builder.HasImportedBackbuffer()) {
@@ -328,14 +355,16 @@ namespace {
         }
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: pass '" + passName + "' " + usage +
-                                     " references backbuffer handle 0 before ImportBackbuffer");
+                                     " references backbuffer handle 0 before ImportBackbuffer",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     if (!builder.IsResourceDeclared(resource)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: pass '" + passName + "' " + usage +
                                      " references unknown resource handle " +
-                                     std::to_string(resource));
+                                     std::to_string(resource),
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -472,20 +501,23 @@ void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
 [[nodiscard]] auto ValidateUseIntent(const FrameGraphResourceUse& use, const std::string& passName)
     -> Result<void> {
     if (use.state == FrameResourceState::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: pass '" + passName +
-                                                             "' resource " +
-                                                             std::to_string(use.resource) +
-                                                             " uses undefined resource state");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: pass '" + passName + "' resource " +
+                                     std::to_string(use.resource) +
+                                     " uses undefined resource state",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (use.stage == FrameAccessStage::Unknown) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: pass '" + passName + "' resource " +
-                                     std::to_string(use.resource) + " is missing access stage");
+                                     std::to_string(use.resource) + " is missing access stage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (use.queue == FrameQueueIntent::Unknown) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: pass '" + passName + "' resource " +
-                                     std::to_string(use.resource) + " is missing queue intent");
+                                     std::to_string(use.resource) + " is missing queue intent",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -665,14 +697,16 @@ void RecomputeLifetimeIntervalsPostCull(FrameGraphCompilePlan& plan) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "FrameGraph::Compile: pass '" + pass.name +
                                              "' read before write resource " +
-                                             std::to_string(use.resource));
+                                             std::to_string(use.resource),
+                                         duct::ErrorSubsystem::Rendering);
             }
             if (IsReadUse(use.kind) && !written.contains(use.resource) &&
                 IsHistoryResource(*resource) && !resource->historyInitialized) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "FrameGraph::Compile: pass '" + pass.name +
                                              "' read before initialized history resource " +
-                                             std::to_string(use.resource));
+                                             std::to_string(use.resource),
+                                         duct::ErrorSubsystem::Rendering);
             }
             if (IsWriteUse(use.kind)) {
                 written.insert(use.resource);
@@ -811,12 +845,14 @@ void AnalyzeAliasPlan(FrameGraphCompilePlan& plan) {
             resource.sizeBytes == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "FrameGraph::Compile: acceleration structure resource " +
-                                         std::to_string(resource.handle) + " has zero size");
+                                         std::to_string(resource.handle) + " has zero size",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (IsScratchResource(resource) && resource.sizeBytes == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "FrameGraph::Compile: scratch resource " +
-                                         std::to_string(resource.handle) + " has zero size");
+                                         std::to_string(resource.handle) + " has zero size",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -828,17 +864,19 @@ void AnalyzeAliasPlan(FrameGraphCompilePlan& plan) {
                 const auto* accelerationStructure = FindResourceRecord(plan, use.resource);
                 if (accelerationStructure == nullptr ||
                     accelerationStructure->kind != FrameGraphResourceKind::AccelerationStructure) {
-                    return Result<void>::Err(
-                        ErrorCode::InvalidData,
-                        "FrameGraph::Compile: acceleration structure pass '" + pass.name +
-                            "' must target an acceleration-structure resource");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "FrameGraph::Compile: acceleration structure pass '" +
+                                                 pass.name +
+                                                 "' must target an acceleration-structure resource",
+                                             duct::ErrorSubsystem::Rendering);
                 }
                 auto* scratch = FindResourceRecord(plan, use.scratch);
                 if (scratch == nullptr || !IsScratchResource(*scratch)) {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "FrameGraph::Compile: acceleration structure pass '" +
                                                  pass.name +
-                                                 "' must declare a valid scratch lifetime");
+                                                 "' must declare a valid scratch lifetime",
+                                             duct::ErrorSubsystem::Rendering);
                 }
                 scratch->scratchFor = use.resource;
                 pendingBuilds[use.resource] = AccelerationStructureBarrier{
@@ -854,7 +892,8 @@ void AnalyzeAliasPlan(FrameGraphCompilePlan& plan) {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "FrameGraph::Compile: acceleration structure pass '" +
                                                  pass.name +
-                                                 "' must read an acceleration-structure resource");
+                                                 "' must read an acceleration-structure resource",
+                                             duct::ErrorSubsystem::Rendering);
                 }
                 auto it = pendingBuilds.find(use.resource);
                 if (it != pendingBuilds.end()) {
@@ -1055,28 +1094,28 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             const auto importedValidation =
                 ValidateImportedTextureDesc(resource.desc, resource.kind, resource.handle);
             if (importedValidation.IsErr()) {
-                return Result<FrameGraphCompilePlan>::Err(
-                    importedValidation.GetError());
+                return Result<FrameGraphCompilePlan>::Err(importedValidation.GetError());
             }
             if (resource.kind == FrameGraphResourceKind::ImportedTexture &&
                 !resource.texture.IsValid()) {
                 return Result<FrameGraphCompilePlan>::Err(
-                    ErrorCode::InvalidData, "FrameGraph::Compile: imported texture resource " +
-                                                std::to_string(resource.handle) +
-                                                " has invalid RHI texture handle");
+                    ErrorCode::InvalidData,
+                    "FrameGraph::Compile: imported texture resource " +
+                        std::to_string(resource.handle) + " has invalid RHI texture handle",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (resource.kind == FrameGraphResourceKind::HistoryTexture) {
                 const auto historyValidation = ValidateHistoryTextureDesc(
                     resource.desc, resource.historyDesc, resource.handle);
                 if (historyValidation.IsErr()) {
-                    return Result<FrameGraphCompilePlan>::Err(
-                        historyValidation.GetError());
+                    return Result<FrameGraphCompilePlan>::Err(historyValidation.GetError());
                 }
                 if (!resource.texture.IsValid()) {
                     return Result<FrameGraphCompilePlan>::Err(
-                        ErrorCode::InvalidData, "FrameGraph::Compile: history texture resource " +
-                                                    std::to_string(resource.handle) +
-                                                    " has invalid RHI texture handle");
+                        ErrorCode::InvalidData,
+                        "FrameGraph::Compile: history texture resource " +
+                            std::to_string(resource.handle) + " has invalid RHI texture handle",
+                        duct::ErrorSubsystem::Rendering);
                 }
             }
         }
@@ -1089,28 +1128,28 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
                 const auto importedValidation =
                     ValidateImportedBufferDesc(resource.bufferDesc, resource.handle);
                 if (importedValidation.IsErr()) {
-                    return Result<FrameGraphCompilePlan>::Err(
-                        importedValidation.GetError());
+                    return Result<FrameGraphCompilePlan>::Err(importedValidation.GetError());
                 }
                 if (!resource.buffer.IsValid()) {
                     return Result<FrameGraphCompilePlan>::Err(
-                        ErrorCode::InvalidData, "FrameGraph::Compile: imported buffer resource " +
-                                                    std::to_string(resource.handle) +
-                                                    " has invalid RHI buffer handle");
+                        ErrorCode::InvalidData,
+                        "FrameGraph::Compile: imported buffer resource " +
+                            std::to_string(resource.handle) + " has invalid RHI buffer handle",
+                        duct::ErrorSubsystem::Rendering);
                 }
             }
             if (resource.kind == FrameGraphResourceKind::HistoryBuffer) {
                 const auto historyValidation = ValidateHistoryBufferDesc(
                     resource.bufferDesc, resource.historyDesc, resource.handle);
                 if (historyValidation.IsErr()) {
-                    return Result<FrameGraphCompilePlan>::Err(
-                        historyValidation.GetError());
+                    return Result<FrameGraphCompilePlan>::Err(historyValidation.GetError());
                 }
                 if (!resource.buffer.IsValid()) {
                     return Result<FrameGraphCompilePlan>::Err(
-                        ErrorCode::InvalidData, "FrameGraph::Compile: history buffer resource " +
-                                                    std::to_string(resource.handle) +
-                                                    " has invalid RHI buffer handle");
+                        ErrorCode::InvalidData,
+                        "FrameGraph::Compile: history buffer resource " +
+                            std::to_string(resource.handle) + " has invalid RHI buffer handle",
+                        duct::ErrorSubsystem::Rendering);
                 }
             }
         }
@@ -1198,19 +1237,23 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
         const auto& declaration = declarations[declarationIndex];
 
         if (declaration.name.empty()) {
-            return Result<FrameGraphCompilePlan>::Err(
-                ErrorCode::InvalidData, "FrameGraph::Compile: pass[" +
-                                            std::to_string(declarationIndex) + "] has empty name");
+            return Result<FrameGraphCompilePlan>::Err(ErrorCode::InvalidData,
+                                                      "FrameGraph::Compile: pass[" +
+                                                          std::to_string(declarationIndex) +
+                                                          "] has empty name",
+                                                      duct::ErrorSubsystem::Rendering);
         }
         if (!passNames.insert(declaration.name).second) {
             return Result<FrameGraphCompilePlan>::Err(ErrorCode::InvalidData,
                                                       "FrameGraph::Compile: duplicate pass name '" +
-                                                          declaration.name + "'");
+                                                          declaration.name + "'",
+                                                      duct::ErrorSubsystem::Rendering);
         }
         if (!declaration.execute) {
             return Result<FrameGraphCompilePlan>::Err(ErrorCode::InvalidData,
                                                       "FrameGraph::Compile: pass '" +
-                                                          declaration.name + "' has null callback");
+                                                          declaration.name + "' has null callback",
+                                                      duct::ErrorSubsystem::Rendering);
         }
 
         const auto passIndex = static_cast<std::uint32_t>(plan.passes.size());
@@ -1230,8 +1273,7 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             }
             const auto intentValidation = ValidateUseIntent(use, declaration.name);
             if (intentValidation.IsErr()) {
-                return Result<FrameGraphCompilePlan>::Err(
-                    intentValidation.GetError());
+                return Result<FrameGraphCompilePlan>::Err(intentValidation.GetError());
             }
             pass.uses.push_back(use);
             NoteUse(plan, use, passIndex);
@@ -1259,9 +1301,11 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
         if (firstUse == nullptr || !IsWriteUse(firstUse->kind) ||
             firstUse->state != FrameResourceState::CopyDst) {
             return Result<FrameGraphCompilePlan>::Err(
-                ErrorCode::InvalidData, "FrameGraph::Compile: discard-before-first-write texture " +
-                                            std::to_string(declaration.handle) +
-                                            " must first be fully initialized by a CopyDst write");
+                ErrorCode::InvalidData,
+                "FrameGraph::Compile: discard-before-first-write texture " +
+                    std::to_string(declaration.handle) +
+                    " must first be fully initialized by a CopyDst write",
+                duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -1273,10 +1317,9 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
     }
     auto readBeforeWriteValidation = ValidateReadBeforeWrite(plan);
     if (readBeforeWriteValidation.IsErr()) {
-        plan.debugDump =
-            BuildFrameGraphDebugDump(plan, std::string(readBeforeWriteValidation.GetError().Message()));
-        return Result<FrameGraphCompilePlan>::Err(
-            readBeforeWriteValidation.GetError());
+        plan.debugDump = BuildFrameGraphDebugDump(
+            plan, std::string(readBeforeWriteValidation.GetError().Message()));
+        return Result<FrameGraphCompilePlan>::Err(readBeforeWriteValidation.GetError());
     }
     auto finalStateValidation = ValidateOutputFinalStates(plan);
     if (finalStateValidation.IsErr()) {

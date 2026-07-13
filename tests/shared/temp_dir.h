@@ -24,7 +24,8 @@ class TempDir {
         static std::atomic_uint32_t counter{0};
 
         if (label.empty()) {
-            return Result<TempDir>::Err(ErrorCode::InvalidData, "TempDir label must not be empty");
+            return Result<TempDir>::Err(ErrorCode::InvalidData, "TempDir label must not be empty",
+                                        duct::ErrorSubsystem::Core);
         }
 
 #ifdef _WIN32
@@ -50,22 +51,18 @@ class TempDir {
         ec.clear();
         if (!std::filesystem::create_directories(dir, ec)) {
             return Result<TempDir>::Err(ErrorCode::InvalidPath,
-                                        "Failed to create temp directory: " + dir.string());
+                                        "Failed to create temp directory: " + dir.string(),
+                                        duct::ErrorSubsystem::Core);
         }
         return Result<TempDir>::Ok(TempDir(std::move(dir)));
     }
 
-    ~TempDir() {
-        Cleanup();
-    }
+    ~TempDir() { Cleanup(); }
 
     TempDir(const TempDir&) = delete;
     auto operator=(const TempDir&) -> TempDir& = delete;
 
-    TempDir(TempDir&& other) noexcept
-        : path_(std::move(other.path_)) {
-        other.path_.clear();
-    }
+    TempDir(TempDir&& other) noexcept : path_(std::move(other.path_)) { other.path_.clear(); }
 
     auto operator=(TempDir&& other) noexcept -> TempDir& {
         if (this == &other) {
@@ -84,8 +81,7 @@ class TempDir {
     }
 
   private:
-    explicit TempDir(std::filesystem::path path) noexcept
-        : path_(std::move(path)) {}
+    explicit TempDir(std::filesystem::path path) noexcept : path_(std::move(path)) {}
 
     void Cleanup() noexcept {
         if (path_.empty()) {

@@ -79,8 +79,9 @@ ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& capabili
 [[nodiscard]] auto MakeD3D12DeviceCreateRequiredCapabilities() noexcept
     -> D3D12RequiredCapabilitySet;
 
-[[nodiscard]] auto ValidateD3D12DeviceCreateRequiredCapabilities(
-    const D3D12BackendCapabilitySnapshot& capabilities) -> Result<void>;
+[[nodiscard]] auto
+ValidateD3D12DeviceCreateRequiredCapabilities(const D3D12BackendCapabilitySnapshot& capabilities)
+    -> Result<void>;
 
 [[nodiscard]] auto
 MakeD3D12FeatureProfile(const D3D12BackendCapabilitySnapshot& capabilities = {}) noexcept
@@ -151,8 +152,9 @@ struct D3D12BackingBlockRecord {
     std::uint32_t livePlacedResourceCount = 0;
 };
 
-[[nodiscard]] auto ReleaseD3D12PlacedResourceBackingReference(
-    D3D12BackingBlockRecord& backingRecord, const char* operation) -> Result<void>;
+[[nodiscard]] auto
+ReleaseD3D12PlacedResourceBackingReference(D3D12BackingBlockRecord& backingRecord,
+                                           const char* operation) -> Result<void>;
 
 struct D3D12BindGroupLayoutRecord {
     std::uint32_t generation = 1;
@@ -271,7 +273,8 @@ template <typename Handle, typename Record> class D3D12HandleRegistry {
         }
         if (retireProgress.value == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     std::string(context) + ": retire progress must be non-zero");
+                                     std::string(context) + ": retire progress must be non-zero",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         Record& record = records_[handle.index];
@@ -298,8 +301,7 @@ template <typename Handle, typename Record> class D3D12HandleRegistry {
         -> Result<std::reference_wrapper<Record>> {
         auto validation = ValidateLookup(handle, operation);
         if (validation.IsErr()) {
-            return Result<std::reference_wrapper<Record>>::Err(
-                validation.GetError());
+            return Result<std::reference_wrapper<Record>>::Err(validation.GetError());
         }
         return Result<std::reference_wrapper<Record>>::Ok(std::ref(records_[handle.index]));
     }
@@ -308,8 +310,7 @@ template <typename Handle, typename Record> class D3D12HandleRegistry {
         -> Result<std::reference_wrapper<const Record>> {
         auto validation = ValidateLookup(handle, operation);
         if (validation.IsErr()) {
-            return Result<std::reference_wrapper<const Record>>::Err(
-                validation.GetError());
+            return Result<std::reference_wrapper<const Record>>::Err(validation.GetError());
         }
         return Result<std::reference_wrapper<const Record>>::Ok(std::cref(records_[handle.index]));
     }
@@ -350,11 +351,13 @@ template <typename Handle, typename Record> class D3D12HandleRegistry {
         const std::string context = operation != nullptr ? operation : "D3D12 registry lookup";
         if (!handle.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     context + ": invalid " + handleKind_ + " handle");
+                                     context + ": invalid " + handleKind_ + " handle",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (handle.index >= records_.size()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     context + ": stale or destroyed " + handleKind_ + " handle");
+                                     context + ": stale or destroyed " + handleKind_ + " handle",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         const Record& record = records_[handle.index];
@@ -362,13 +365,15 @@ template <typename Handle, typename Record> class D3D12HandleRegistry {
             record.state == D3D12RegistryRecordState::Destroyed ||
             record.state == D3D12RegistryRecordState::Free) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     context + ": stale or destroyed " + handleKind_ + " handle");
+                                     context + ": stale or destroyed " + handleKind_ + " handle",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (record.state == D3D12RegistryRecordState::Retired) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      context + ": retired " + handleKind_ +
                                          " handle is waiting for GPU progress=" +
-                                         std::to_string(record.retireProgress.value));
+                                         std::to_string(record.retireProgress.value),
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         return Result<void>::Ok();

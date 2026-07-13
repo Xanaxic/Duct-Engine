@@ -1,7 +1,7 @@
 #include "engine/ui/editor_widgets/duct_viewport_chrome.h"
 
-#include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
 #include <cstddef>
@@ -13,7 +13,8 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
     -> Result<DuctViewportOverlayResult> {
     if (!desc.id.IsValid()) {
         return Result<DuctViewportOverlayResult>::Err(
-            ErrorCode::InvalidData, "DuctViewportOverlay requires a stable DGUI id");
+            ErrorCode::InvalidData, "DuctViewportOverlay requires a stable DGUI id",
+            duct::ErrorSubsystem::Editor);
     }
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctViewportOverlay");
     if (size.IsErr()) {
@@ -28,7 +29,8 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
     for (const DuctViewportOverlayStatDesc& stat : desc.stats) {
         if (!stat.id.IsValid()) {
             return Result<DuctViewportOverlayResult>::Err(
-                ErrorCode::InvalidData, "DuctViewportOverlay stat requires a stable DGUI id");
+                ErrorCode::InvalidData, "DuctViewportOverlay stat requires a stable DGUI id",
+                duct::ErrorSubsystem::Editor);
         }
         auto label = detail::ValidateStableLabel(stat.label, "DuctViewportOverlay stat");
         if (label.IsErr()) {
@@ -64,9 +66,9 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
     for (std::size_t i = 0; i < desc.badges.size(); ++i) {
         const DuctViewportOverlayBadgeDesc& badge = desc.badges[i];
         auto drawn = dgui::StatusBadge(context, dgui::DguiStatusBadgeDesc{
-                                                             .label = badge.label,
-                                                             .kind = dgui::DguiStatusKind::Neutral,
-                                                         });
+                                                    .label = badge.label,
+                                                    .kind = dgui::DguiStatusKind::Neutral,
+                                                });
         if (drawn.IsErr()) {
             return Result<DuctViewportOverlayResult>::Err(drawn.GetError());
         }
@@ -79,11 +81,11 @@ auto DuctViewportOverlay(const dgui::DguiContext& context, const DuctViewportOve
     }
     for (const DuctViewportOverlayStatDesc& stat : desc.stats) {
         auto drawn = dgui::DenseRow(context, dgui::DguiDenseRowDesc{
-                                                          .id = stat.id,
-                                                          .label = stat.label,
-                                                          .status = stat.value,
-                                                          .width = desc.width,
-                                                      });
+                                                 .id = stat.id,
+                                                 .label = stat.label,
+                                                 .status = stat.value,
+                                                 .width = desc.width,
+                                             });
         if (drawn.IsErr()) {
             return Result<DuctViewportOverlayResult>::Err(drawn.GetError());
         }

@@ -109,7 +109,8 @@ static auto AppendTextInputEvents(const char* sdlText, std::uint32_t windowId,
                     // A single code point larger than kBuf — can never fit.
                     return Result<void>::Err(
                         ErrorCode::InvalidData,
-                        "TextInput: a single UTF-8 code point exceeds TextInputData buffer");
+                        "TextInput: a single UTF-8 code point exceeds TextInputData buffer",
+                        duct::ErrorSubsystem::Platform);
                 }
                 break; // flush current event, continue outer loop
             }
@@ -272,7 +273,8 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
         if (scale == 0.0f) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "WindowDisplayScaleChanged: SDL_GetWindowDisplayScale returned 0.0");
+                "WindowDisplayScaleChanged: SDL_GetWindowDisplayScale returned 0.0",
+                duct::ErrorSubsystem::Platform);
         }
 
         Event ev{};

@@ -21,7 +21,8 @@ auto GpuRuntime::AllocateDescriptor(const DescriptorSlotDesc& desc)
             ErrorCode::DescriptorPoolExhausted,
             DescriptorExhaustedMessage(
                 desc.scope, desc.kind, capacity,
-                DescriptorHighWaterFor(state_->descriptorHighWaterMarks, desc.scope)));
+                DescriptorHighWaterFor(state_->descriptorHighWaterMarks, desc.scope)),
+            duct::ErrorSubsystem::Rendering);
     }
 
     for (auto& record : state_->descriptors) {
@@ -60,18 +61,21 @@ auto GpuRuntime::BeginDescriptorWrite(DescriptorAllocation allocation)
     std::lock_guard lock(state_->mutex);
     if (!allocation.IsValid() || allocation.index >= state_->descriptors.size()) {
         return Result<DescriptorWriteToken>::Err(ErrorCode::InvalidData,
-                                                 "DescriptorAllocation: stale or invalid handle");
+                                                 "DescriptorAllocation: stale or invalid handle",
+                                                 duct::ErrorSubsystem::Rendering);
     }
     auto& record = state_->descriptors[allocation.index];
     if (!(record.allocation == allocation) || record.state == DescriptorRecordState::Free ||
         record.state == DescriptorRecordState::Retired) {
         return Result<DescriptorWriteToken>::Err(ErrorCode::InvalidData,
-                                                 "DescriptorAllocation: stale or retired handle");
+                                                 "DescriptorAllocation: stale or retired handle",
+                                                 duct::ErrorSubsystem::Rendering);
     }
     if (record.state == DescriptorRecordState::Writing) {
         return Result<DescriptorWriteToken>::Err(
             ErrorCode::InvalidData,
-            "DescriptorAllocation: same slot write already has an active token");
+            "DescriptorAllocation: same slot write already has an active token",
+            duct::ErrorSubsystem::Rendering);
     }
 
     record.state = DescriptorRecordState::Writing;
@@ -136,18 +140,19 @@ auto GpuRuntime::AllocateBindGroup(const RuntimeBindGroupDesc& desc)
     }
     if (!desc.layout.IsValid()) {
         return Result<rhi::BindGroupHandle>::Err(ErrorCode::InvalidData,
-                                                 "RuntimeBindGroupDesc: layout must be valid");
+                                                 "RuntimeBindGroupDesc: layout must be valid",
+                                                 duct::ErrorSubsystem::Rendering);
     }
 
     DescriptorAllocation descriptor{};
     {
         std::lock_guard lock(state_->mutex);
-        auto descriptorResult = AllocateDescriptorRecordLocked(
-            *state_, DescriptorSlotDesc{
-                         .scope = desc.scope,
-                         .kind = desc.kind,
-                         .debugName = desc.debugName,
-                     });
+        auto descriptorResult =
+            AllocateDescriptorRecordLocked(*state_, DescriptorSlotDesc{
+                                                        .scope = desc.scope,
+                                                        .kind = desc.kind,
+                                                        .debugName = desc.debugName,
+                                                    });
         if (descriptorResult.IsErr()) {
             return Result<rhi::BindGroupHandle>::Err(descriptorResult.GetError());
         }
@@ -169,7 +174,8 @@ auto GpuRuntime::AllocateBindGroup(const RuntimeBindGroupDesc& desc)
             state_->device->FreeBindGroup(handle);
             return Result<rhi::BindGroupHandle>::Err(
                 ErrorCode::InvalidData,
-                "RuntimeBindGroupDesc: descriptor allocation was invalidated during allocation");
+                "RuntimeBindGroupDesc: descriptor allocation was invalidated during allocation",
+                duct::ErrorSubsystem::Rendering);
         }
         state_->descriptors[descriptor.index].state = DescriptorRecordState::Resident;
         state_->bindGroups.push_back(State::BindGroupRecord{
@@ -196,25 +202,27 @@ auto GpuRuntime::UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes) ->
     {
         std::lock_guard lock(state_->mutex);
         for (const auto& write : writes) {
-            const auto recordIt = std::find_if(
-                state_->bindGroups.begin(), state_->bindGroups.end(),
-                [handle = write.bindGroup](const State::BindGroupRecord& record) {
-                    return record.handle == handle;
-                });
+            const auto recordIt =
+                std::find_if(state_->bindGroups.begin(), state_->bindGroups.end(),
+                             [handle = write.bindGroup](const State::BindGroupRecord& record) {
+                                 return record.handle == handle;
+                             });
             if (recordIt == state_->bindGroups.end() ||
                 (recordIt->state != RuntimeRhiRecordState::Live &&
                  recordIt->state != RuntimeRhiRecordState::Writing)) {
-                return MakeInvalidData("BindGroupWrite: bind group is not owned by this GpuRuntime");
+                return MakeInvalidData(
+                    "BindGroupWrite: bind group is not owned by this GpuRuntime");
             }
-            const auto existingToken = std::find_if(
-                tokens.begin(), tokens.end(), [handle = write.bindGroup](const auto& token) {
-                    return token.bindGroup == handle;
-                });
+            const auto existingToken = std::find_if(tokens.begin(), tokens.end(),
+                                                    [handle = write.bindGroup](const auto& token) {
+                                                        return token.bindGroup == handle;
+                                                    });
             if (existingToken != tokens.end()) {
                 continue;
             }
             if (recordIt->state != RuntimeRhiRecordState::Live) {
-                return MakeInvalidData("BindGroupWrite: bind group is not owned by this GpuRuntime");
+                return MakeInvalidData(
+                    "BindGroupWrite: bind group is not owned by this GpuRuntime");
             }
             recordIt->state = RuntimeRhiRecordState::Writing;
             ++recordIt->writeGeneration;
@@ -239,26 +247,25 @@ auto GpuRuntime::UpdateBindGroup(std::span<const rhi::BindGroupWrite> writes) ->
     return commitResult;
 }
 
-auto GpuRuntime::BeginBindGroupWrite(rhi::BindGroupHandle handle)
-    -> Result<BindGroupWriteToken> {
+auto GpuRuntime::BeginBindGroupWrite(rhi::BindGroupHandle handle) -> Result<BindGroupWriteToken> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::BeginBindGroupWrite");
     if (stateValidation.IsErr()) {
         return Result<BindGroupWriteToken>::Err(stateValidation.GetError());
     }
     if (!handle.IsValid()) {
         return Result<BindGroupWriteToken>::Err(ErrorCode::InvalidData,
-                                                "BindGroupHandle: stale or invalid handle");
+                                                "BindGroupHandle: stale or invalid handle",
+                                                duct::ErrorSubsystem::Rendering);
     }
 
     std::lock_guard lock(state_->mutex);
-    auto recordIt = std::find_if(state_->bindGroups.begin(), state_->bindGroups.end(),
-                                 [handle](const State::BindGroupRecord& record) {
-                                     return record.handle == handle;
-                                 });
-    if (recordIt == state_->bindGroups.end() ||
-        recordIt->state != RuntimeRhiRecordState::Live) {
+    auto recordIt = std::find_if(
+        state_->bindGroups.begin(), state_->bindGroups.end(),
+        [handle](const State::BindGroupRecord& record) { return record.handle == handle; });
+    if (recordIt == state_->bindGroups.end() || recordIt->state != RuntimeRhiRecordState::Live) {
         return Result<BindGroupWriteToken>::Err(
-            ErrorCode::InvalidData, "BindGroupHandle: handle is not owned by this GpuRuntime");
+            ErrorCode::InvalidData, "BindGroupHandle: handle is not owned by this GpuRuntime",
+            duct::ErrorSubsystem::Rendering);
     }
 
     recordIt->state = RuntimeRhiRecordState::Writing;
@@ -280,12 +287,10 @@ auto GpuRuntime::CommitBindGroupWrite(BindGroupWriteToken token) -> Result<void>
     }
 
     std::lock_guard lock(state_->mutex);
-    auto recordIt = std::find_if(state_->bindGroups.begin(), state_->bindGroups.end(),
-                                 [handle](const State::BindGroupRecord& record) {
-                                     return record.handle == handle;
-                                 });
-    if (recordIt == state_->bindGroups.end() ||
-        recordIt->state != RuntimeRhiRecordState::Writing ||
+    auto recordIt = std::find_if(
+        state_->bindGroups.begin(), state_->bindGroups.end(),
+        [handle](const State::BindGroupRecord& record) { return record.handle == handle; });
+    if (recordIt == state_->bindGroups.end() || recordIt->state != RuntimeRhiRecordState::Writing ||
         recordIt->writeGeneration != token.writeGeneration) {
         return MakeInvalidData("BindGroupHandle: invalid bind group write token");
     }
@@ -308,12 +313,10 @@ auto GpuRuntime::RetireBindGroup(rhi::BindGroupHandle handle, rhi::GpuRetirement
     }
 
     std::lock_guard lock(state_->mutex);
-    auto recordIt = std::find_if(state_->bindGroups.begin(), state_->bindGroups.end(),
-                                 [handle](const State::BindGroupRecord& record) {
-                                     return record.handle == handle;
-                                 });
-    if (recordIt == state_->bindGroups.end() ||
-        recordIt->state != RuntimeRhiRecordState::Live) {
+    auto recordIt = std::find_if(
+        state_->bindGroups.begin(), state_->bindGroups.end(),
+        [handle](const State::BindGroupRecord& record) { return record.handle == handle; });
+    if (recordIt == state_->bindGroups.end() || recordIt->state != RuntimeRhiRecordState::Live) {
         return MakeInvalidData("BindGroupHandle: handle is not owned by this GpuRuntime");
     }
     recordIt->state = RuntimeRhiRecordState::Retiring;
@@ -339,7 +342,8 @@ auto GpuRuntime::AllocateBindlessSlot(const BindlessSlotDesc& desc) -> Result<Bi
             ErrorCode::DescriptorPoolExhausted,
             BindlessExhaustedMessage(
                 desc.kind, capacity,
-                BindlessCapacityFor(state_->bindlessHighWaterMarks, desc.kind)));
+                BindlessCapacityFor(state_->bindlessHighWaterMarks, desc.kind)),
+            duct::ErrorSubsystem::Rendering);
     }
 
     for (auto& record : state_->bindlessSlots) {
@@ -408,6 +412,5 @@ auto GpuRuntime::FreeBindlessSlot(BindlessSlotHandle handle, rhi::GpuRetirementT
     record.retireToken = token;
     return Result<void>::Ok();
 }
-
 
 } // namespace duct::gpu_runtime

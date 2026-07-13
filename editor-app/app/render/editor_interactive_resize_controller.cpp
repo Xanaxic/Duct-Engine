@@ -273,7 +273,8 @@ auto EditorInteractiveResizeController::CommitPendingAfterDrain(imgui_backend::I
         !pending_.has_value() || device_ == nullptr || window_ == nullptr) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorInteractiveResizeController has no pending quiescent resize commit");
+            "EditorInteractiveResizeController has no pending quiescent resize commit",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto replaced = imgui.ReplaceTextureAfterDrain(textureId_, pending_->texture, sampler_);
@@ -295,8 +296,8 @@ auto EditorInteractiveResizeController::CommitPendingAfterDrain(imgui_backend::I
     }
     const DeferredResize deferred = *deferredResize_;
     deferredResize_.reset();
-    auto replacement = CreateSnapshot(*device_, *window_, deferred.width, deferred.height,
-                                      deferred.format);
+    auto replacement =
+        CreateSnapshot(*device_, *window_, deferred.width, deferred.height, deferred.format);
     if (replacement.IsErr()) {
         return Result<void>::Err(replacement.GetError());
     }
@@ -306,8 +307,7 @@ auto EditorInteractiveResizeController::CommitPendingAfterDrain(imgui_backend::I
 }
 
 void EditorInteractiveResizeController::Cancel() noexcept {
-    if (state_ == EditorInteractiveResizeState::QuiescentCommitPending ||
-        capturePendingSnapshot_) {
+    if (state_ == EditorInteractiveResizeState::QuiescentCommitPending || capturePendingSnapshot_) {
         return;
     }
     state_ = EditorInteractiveResizeState::Idle;

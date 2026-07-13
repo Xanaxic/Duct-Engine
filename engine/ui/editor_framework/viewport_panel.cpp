@@ -47,13 +47,15 @@ auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
     if (ctx.services == nullptr || ctx.services->dguiFrame == nullptr ||
         ctx.services->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ViewportPanel::Draw: DGUI/editor services are required");
+                                 "ViewportPanel::Draw: DGUI/editor services are required",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, imageInteraction_);
     if (ctx.viewportTextureAvailable && !ctx.viewportTexture.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ViewportPanel::Draw: viewport texture handle is invalid");
+                                 "ViewportPanel::Draw: viewport texture handle is invalid",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto windowResult = dgui::DguiWindowScope::Begin(
         *ctx.services->dguiFrame,

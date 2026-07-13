@@ -83,12 +83,14 @@ class FakeLedgerSink final : public duct::render_transient_runtime::ITransientLe
                                duct::rhi::GpuRetirementToken token) -> duct::Result<void> override {
         if (!token.IsValid()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "FakeLedgerSink: Release requires a valid token");
+                                           "FakeLedgerSink: Release requires a valid token",
+                                           duct::ErrorSubsystem::Rendering);
         }
         auto it = tracked_.find(handle.index);
         if (it == tracked_.end()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "FakeLedgerSink: Release for unknown handle");
+                                           "FakeLedgerSink: Release for unknown handle",
+                                           duct::ErrorSubsystem::Rendering);
         }
         it->second.released = true;
         ++releaseCount_;

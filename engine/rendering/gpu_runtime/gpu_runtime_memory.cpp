@@ -38,12 +38,10 @@ auto GpuRuntime::RetireBuffer(rhi::BufferHandle handle, rhi::GpuRetirementToken 
     }
 
     std::lock_guard lock(state_->mutex);
-    auto recordIt = std::find_if(state_->buffers.begin(), state_->buffers.end(),
-                                 [handle](const State::BufferRecord& record) {
-                                     return record.handle == handle;
-                                 });
-    if (recordIt == state_->buffers.end() ||
-        recordIt->state != RuntimeRhiRecordState::Live) {
+    auto recordIt = std::find_if(
+        state_->buffers.begin(), state_->buffers.end(),
+        [handle](const State::BufferRecord& record) { return record.handle == handle; });
+    if (recordIt == state_->buffers.end() || recordIt->state != RuntimeRhiRecordState::Live) {
         return MakeInvalidData("BufferHandle: handle is not owned by this GpuRuntime");
     }
     recordIt->state = RuntimeRhiRecordState::Retiring;
@@ -87,12 +85,10 @@ auto GpuRuntime::RetireTexture(rhi::TextureHandle handle, rhi::GpuRetirementToke
     }
 
     std::lock_guard lock(state_->mutex);
-    auto recordIt = std::find_if(state_->textures.begin(), state_->textures.end(),
-                                 [handle](const State::TextureRecord& record) {
-                                     return record.handle == handle;
-                                 });
-    if (recordIt == state_->textures.end() ||
-        recordIt->state != RuntimeRhiRecordState::Live) {
+    auto recordIt = std::find_if(
+        state_->textures.begin(), state_->textures.end(),
+        [handle](const State::TextureRecord& record) { return record.handle == handle; });
+    if (recordIt == state_->textures.end() || recordIt->state != RuntimeRhiRecordState::Live) {
         return MakeInvalidData("TextureHandle: handle is not owned by this GpuRuntime");
     }
     recordIt->state = RuntimeRhiRecordState::Retiring;
@@ -107,19 +103,23 @@ auto GpuRuntime::TrackAllocation(const GpuAllocationDesc& desc) -> Result<GpuAll
     }
     if (desc.size == 0) {
         return Result<GpuAllocationHandle>::Err(ErrorCode::InvalidData,
-                                                "GpuAllocationDesc: size must be > 0");
+                                                "GpuAllocationDesc: size must be > 0",
+                                                duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(desc.alignment)) {
-        return Result<GpuAllocationHandle>::Err(
-            ErrorCode::InvalidData, "GpuAllocationDesc: alignment must be power of two");
+        return Result<GpuAllocationHandle>::Err(ErrorCode::InvalidData,
+                                                "GpuAllocationDesc: alignment must be power of two",
+                                                duct::ErrorSubsystem::Rendering);
     }
     if (desc.usage == GpuAllocationUsage::None) {
         return Result<GpuAllocationHandle>::Err(ErrorCode::InvalidData,
-                                                "GpuAllocationDesc: usage must not be None");
+                                                "GpuAllocationDesc: usage must not be None",
+                                                duct::ErrorSubsystem::Rendering);
     }
     if (desc.resourceKind == GpuAllocationResourceKind::Unknown) {
         return Result<GpuAllocationHandle>::Err(ErrorCode::InvalidData,
-                                                "GpuAllocationDesc: resource kind must be known");
+                                                "GpuAllocationDesc: resource kind must be known",
+                                                duct::ErrorSubsystem::Rendering);
     }
     const auto& profile = state_->device->GetFeatureProfile();
     if (HasAnyFlag(desc.usage, GpuAllocationUsage::DeviceAddressable) &&
@@ -127,12 +127,14 @@ auto GpuRuntime::TrackAllocation(const GpuAllocationDesc& desc) -> Result<GpuAll
         return Result<GpuAllocationHandle>::Err(
             ErrorCode::InvalidData,
             "GpuAllocationDesc: DeviceAddressable usage requires named buffer-device-address / GPU "
-            "virtual address capability");
+            "virtual address capability",
+            duct::ErrorSubsystem::Rendering);
     }
     if (RequiresAccelerationStructureFeature(desc) && !profile.supportsAccelerationStructures) {
         return Result<GpuAllocationHandle>::Err(
             ErrorCode::InvalidData,
-            "GpuAllocationDesc: acceleration-structure memory requires setup-time AS support");
+            "GpuAllocationDesc: acceleration-structure memory requires setup-time AS support",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.allocationStrategy == GpuAllocationStrategy::SparseTiledBinding) {
         if (desc.resourceKind != GpuAllocationResourceKind::TiledTexture &&
@@ -140,12 +142,14 @@ auto GpuRuntime::TrackAllocation(const GpuAllocationDesc& desc) -> Result<GpuAll
             return Result<GpuAllocationHandle>::Err(
                 ErrorCode::InvalidData,
                 "GpuAllocationDesc: sparse/tiled allocation strategy is only valid for tiled or "
-                "virtual textures");
+                "virtual textures",
+                duct::ErrorSubsystem::Rendering);
         }
         return Result<GpuAllocationHandle>::Err(
             ErrorCode::InvalidData,
             "GpuAllocationDesc: sparse/tiled binding is an independent future allocation strategy "
-            "and is unsupported by current backend setup");
+            "and is unsupported by current backend setup",
+            duct::ErrorSubsystem::Rendering);
     }
 
     std::lock_guard lock(state_->mutex);
@@ -194,6 +198,5 @@ auto GpuRuntime::ReleaseAllocation(GpuAllocationHandle handle, rhi::GpuRetiremen
     record.retireToken = token;
     return Result<void>::Ok();
 }
-
 
 } // namespace duct::gpu_runtime

@@ -68,13 +68,16 @@ constexpr log::Category kLogCategory{"EditorWorkbench"};
 [[nodiscard]] auto ValidateRequiredServices(const editor_framework::EditorServices& services)
     -> Result<void> {
     if (services.theme == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.theme is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.theme is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (services.reflection == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.reflection is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.reflection is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (services.editContext == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.editContext is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.editContext is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -276,7 +279,8 @@ struct EditorWorkbench::Impl {
     [[nodiscard]] auto TickViewportTools(float deltaSeconds) -> Result<void> {
         if (dguiFrame == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorWorkbench viewport tools require an active DGUI frame");
+                                     "EditorWorkbench viewport tools require an active DGUI frame",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (!viewportController.LastValidCameraSize().has_value()) {
             return Result<void>::Ok();
@@ -312,7 +316,8 @@ struct EditorWorkbench::Impl {
         -> Result<editor_framework::EditorServices> {
         if (theme == nullptr) {
             return Result<editor_framework::EditorServices>::Err(
-                ErrorCode::InvalidData, "EditorWorkbench services require an active UI theme");
+                ErrorCode::InvalidData, "EditorWorkbench services require an active UI theme",
+                duct::ErrorSubsystem::Editor);
         }
         return Result<editor_framework::EditorServices>::Ok(editor_framework::EditorServices{
             .dguiFrame = dguiFrame,
@@ -387,7 +392,8 @@ struct EditorWorkbench::Impl {
         }
         if (dguiFrame == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Editor custom chrome requires an active DGUI frame");
+                                     "Editor custom chrome requires an active DGUI frame",
+                                     duct::ErrorSubsystem::Editor);
         }
         return chromeController.SubmitCustomChromeFrame(*dguiFrame, *engine.window);
     }
@@ -490,11 +496,13 @@ auto EditorWorkbench::operator=(EditorWorkbench&&) noexcept -> EditorWorkbench& 
 auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc)
     -> Result<void> {
     if (impl_ && impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench already initialized");
+        return Result<void>::Err(ErrorCode::InvalidState, "EditorWorkbench already initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench Initialize: SceneWorld is required");
+                                 "EditorWorkbench Initialize: SceneWorld is required",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto next = std::make_unique<Impl>();
@@ -554,7 +562,8 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
     if (engine.project != nullptr) {
         if (next->binding.scenePath.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorWorkbench scene document: project scene path is empty");
+                                     "EditorWorkbench scene document: project scene path is empty",
+                                     duct::ErrorSubsystem::Editor);
         }
         sceneSource = EditorSceneDocumentSource::ProjectSceneFile(next->binding.scenePath,
                                                                   engine.project->defaultScene);
@@ -687,7 +696,8 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
 
 auto EditorWorkbench::LoadLayoutIfNeeded() -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     return impl_->LoadLayoutIfNeeded();
 }
@@ -696,7 +706,8 @@ auto EditorWorkbench::CaptureLayoutSnapshot() const
     -> Result<editor_framework::EditorLayoutSnapshot> {
     if (!impl_ || !impl_->initialized) {
         return Result<editor_framework::EditorLayoutSnapshot>::Err(
-            ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+            ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+            duct::ErrorSubsystem::Editor);
     }
     return impl_->layoutManager.CaptureSnapshot(impl_->dockLayoutService, impl_->panelRegistry);
 }
@@ -704,7 +715,8 @@ auto EditorWorkbench::CaptureLayoutSnapshot() const
 auto EditorWorkbench::RestoreLayoutSnapshot(const editor_framework::EditorLayoutSnapshot& snapshot)
     -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto restored = impl_->layoutManager.RestoreSnapshot(snapshot, impl_->dockLayoutService,
                                                          impl_->panelRegistry);
@@ -721,8 +733,9 @@ auto EditorWorkbench::PrepareScenePreviewFrame(render_runtime::RenderRuntimeInst
                                                std::uint32_t fallbackViewportHeight)
     -> Result<EditorViewportSize> {
     if (!impl_ || !impl_->initialized) {
-        return Result<EditorViewportSize>::Err(ErrorCode::InvalidData,
-                                               "EditorWorkbench is not initialized");
+        return Result<EditorViewportSize>::Err(ErrorCode::NotInitialized,
+                                               "EditorWorkbench is not initialized",
+                                               duct::ErrorSubsystem::Editor);
     }
     return impl_->viewportController.ApplyViewportRenderSize(scenePreview, fallbackViewportWidth,
                                                              fallbackViewportHeight);
@@ -731,28 +744,34 @@ auto EditorWorkbench::PrepareScenePreviewFrame(render_runtime::RenderRuntimeInst
 auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
     -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench BeginEditorFrame: SceneWorld is required");
+                                 "EditorWorkbench BeginEditorFrame: SceneWorld is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (frame.scenePreview == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench BeginEditorFrame: scene preview is required");
+                                 "EditorWorkbench BeginEditorFrame: scene preview is required",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (frame.dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench requires an active DGUI frame");
+                                 "EditorWorkbench requires an active DGUI frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (impl_->dguiFrame != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench already has an active DGUI frame");
+                                 "EditorWorkbench already has an active DGUI frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (frame.theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench requires an active UI theme");
+                                 "EditorWorkbench requires an active UI theme",
+                                 duct::ErrorSubsystem::Editor);
     }
     impl_->dguiFrame = frame.dguiFrame;
     impl_->theme = frame.theme;
@@ -814,20 +833,24 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
 auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawContext)
     -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench Draw: SceneWorld is required");
+                                 "EditorWorkbench Draw: SceneWorld is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (drawContext.scenePreview == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench Draw: scene preview is required");
+                                 "EditorWorkbench Draw: scene preview is required",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (!impl_->frameServices.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench Draw requires active frame services");
+                                 "EditorWorkbench Draw requires active frame services",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto& servicesValue = *impl_->frameServices;
 
@@ -853,7 +876,8 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         (pendingClose.has_value() || pendingDocumentAction.has_value())) {
         if (servicesValue.dguiFrame == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorWorkbench pending-close modal requires a DGUI frame");
+                                     "EditorWorkbench pending-close modal requires a DGUI frame",
+                                     duct::ErrorSubsystem::Editor);
         }
         auto anchorResult = dgui::DguiWindowScope::Begin(
             *servicesValue.dguiFrame,
@@ -923,12 +947,13 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
 
 auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     impl_->editContext.sceneWorld = nullptr;
     if (impl_->dguiFrame == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench has no active DGUI frame");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench has no active DGUI frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     impl_->frameServices.reset();
     impl_->dguiFrame = nullptr;
@@ -938,12 +963,13 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<v
 
 auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     impl_->editContext.sceneWorld = nullptr;
     if (impl_->dguiFrame == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench has no active DGUI frame");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench has no active DGUI frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     impl_->frameServices.reset();
     impl_->dguiFrame = nullptr;
@@ -1029,8 +1055,9 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
 auto EditorWorkbench::OnCloseRequested(app::EngineContext& /*engine*/)
     -> Result<app::CloseDecision> {
     if (!impl_ || !impl_->initialized) {
-        return Result<app::CloseDecision>::Err(ErrorCode::InvalidData,
-                                               "EditorWorkbench is not initialized");
+        return Result<app::CloseDecision>::Err(ErrorCode::NotInitialized,
+                                               "EditorWorkbench is not initialized",
+                                               duct::ErrorSubsystem::Editor);
     }
     return impl_->documentController.RequestClose(EditorCloseRequestSource::PlatformClose);
 }
@@ -1038,7 +1065,8 @@ auto EditorWorkbench::OnCloseRequested(app::EngineContext& /*engine*/)
 auto EditorWorkbench::CompletePendingClose(app::EngineContext& engine,
                                            EditorPendingCloseAction action) -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     return impl_->documentController.CompletePendingClose(engine, action);
 }
@@ -1099,8 +1127,9 @@ void EditorWorkbench::SetInputCaptureState(EditorInputCaptureState state) noexce
 
 auto EditorWorkbench::Services() -> Result<editor_framework::EditorServices> {
     if (!impl_) {
-        return Result<editor_framework::EditorServices>::Err(ErrorCode::InvalidData,
-                                                             "EditorWorkbench is not initialized");
+        return Result<editor_framework::EditorServices>::Err(ErrorCode::NotInitialized,
+                                                             "EditorWorkbench is not initialized",
+                                                             duct::ErrorSubsystem::Editor);
     }
     if (impl_->frameServices.has_value()) {
         return Result<editor_framework::EditorServices>::Ok(*impl_->frameServices);
@@ -1112,12 +1141,14 @@ auto EditorWorkbench::BuildAnalyticGridOverlayConfig() const
     -> Result<render_overlays::AnalyticGridOverlayConfig> {
     if (!impl_ || !impl_->initialized) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
-            ErrorCode::InvalidData, "EditorWorkbench is not initialized");
+            ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+            duct::ErrorSubsystem::Editor);
     }
 
     if (impl_->theme == nullptr) {
         return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
-            ErrorCode::InvalidData, "EditorWorkbench grid config requires an active UI theme");
+            ErrorCode::InvalidData, "EditorWorkbench grid config requires an active UI theme",
+            duct::ErrorSubsystem::Editor);
     }
     return impl_->viewportController.BuildAnalyticGridOverlayConfig(*impl_->theme);
 }

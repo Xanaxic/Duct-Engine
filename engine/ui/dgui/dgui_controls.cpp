@@ -26,10 +26,12 @@ struct ResolvedControlFont {
 [[nodiscard]] auto ValidateContext(const DguiContext& context, bool requireWindow) -> Result<void> {
     if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI control requires an active frame context");
+                                 "DGUI control requires an active frame context",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (requireWindow && !detail::HasActiveNativeWindow()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI control requires an active window");
+        return Result<void>::Err(ErrorCode::InvalidState, "DGUI control requires an active window",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -37,17 +39,20 @@ struct ResolvedControlFont {
 [[nodiscard]] auto ValidateMenuLabel(std::string_view label, std::string_view owner)
     -> Result<void> {
     if (label.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires a label");
+        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires a label",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto ValidateTreeNodeDesc(const DguiTreeNodeDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires an ID");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires an ID",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.label.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires a label");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI tree node requires a label",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -56,14 +61,16 @@ struct ResolvedControlFont {
     -> Result<void> {
     if (stableId.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a stable ID");
+                                 std::string(owner) + " requires a stable ID",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto ValidateDguiId(DguiId id, std::string_view owner) -> Result<void> {
     if (!id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires an ID");
+        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires an ID",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -75,20 +82,24 @@ struct ResolvedControlFont {
     }
     if (desc.buffer == nullptr || desc.bufferSize == 0U) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI text input requires a writable buffer");
+                                 "DGUI text input requires a writable buffer",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.width) || desc.width < 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI text input width is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI text input width is invalid",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.multiline &&
         (!std::isfinite(desc.multilineSize.x) || !std::isfinite(desc.multilineSize.y) ||
          desc.multilineSize.x <= 0.0F || desc.multilineSize.y <= 0.0F)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI multiline text input size is invalid");
+                                 "DGUI multiline text input size is invalid",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI text input font role is out of range");
+                                 "DGUI text input font role is out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -97,7 +108,8 @@ struct ResolvedControlFont {
                                       std::string_view owner) -> Result<ResolvedControlFont> {
     if (context.Ui() == nullptr || context.Ui()->theme == nullptr) {
         return Result<ResolvedControlFont>::Err(ErrorCode::InvalidData,
-                                                std::string(owner) + " requires a theme store");
+                                                std::string(owner) + " requires a theme store",
+                                                duct::ErrorSubsystem::Editor);
     }
     auto font = ui_theme::TryFont(*context.Ui()->theme, role);
     if (font.IsErr()) {
@@ -106,7 +118,8 @@ struct ResolvedControlFont {
     const ui_theme::UiFontBinding binding = font.Unwrap();
     if (!binding.handle.IsValid() || binding.sizePx <= 0.0F || !std::isfinite(binding.sizePx)) {
         return Result<ResolvedControlFont>::Err(
-            ErrorCode::InvalidData, std::string(owner) + " resolved an invalid font binding");
+            ErrorCode::InvalidData, std::string(owner) + " resolved an invalid font binding",
+            duct::ErrorSubsystem::Editor);
     }
     auto nativeFont = detail::ResolveNativeFont(binding.handle, owner);
     if (nativeFont.IsErr()) {
@@ -137,7 +150,8 @@ class ScopedControlFont final {
     if (!std::isfinite(desc.size.x) || !std::isfinite(desc.size.y) || desc.size.x <= 0.0F ||
         desc.size.y <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI child scope requires a finite non-empty size");
+                                 "DGUI child scope requires a finite non-empty size",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -149,7 +163,8 @@ class ScopedControlFont final {
         return validId;
     }
     if (label.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires a label");
+        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires a label",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -179,7 +194,8 @@ class ScopedControlFont final {
     -> Result<void> {
     if (!std::isfinite(value.x) || !std::isfinite(value.y) || value.x < 0.0F || value.y < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " must be finite and non-negative");
+                                 std::string(owner) + " must be finite and non-negative",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -229,12 +245,14 @@ void PushStylePresetNative(const DguiStyleScopeDesc& desc) {
     if (!std::isfinite(desc.initialSize.x) || !std::isfinite(desc.initialSize.y) ||
         desc.initialSize.x < 0.0F || desc.initialSize.y < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI modal popup initial size must be finite and non-negative");
+                                 "DGUI modal popup initial size must be finite and non-negative",
+                                 duct::ErrorSubsystem::Editor);
     }
     if ((desc.initialSize.x == 0.0F) != (desc.initialSize.y == 0.0F)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "DGUI modal popup initial size must provide both dimensions or neither dimension");
+            "DGUI modal popup initial size must provide both dimensions or neither dimension",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -250,7 +268,8 @@ void PushStylePresetNative(const DguiStyleScopeDesc& desc) {
     const ui_runtime::UiDrawContext* ui = context.Ui();
     if (ui == nullptr || ui->theme == nullptr || ui->theme->Current() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI modal popup requires resolved theme tokens");
+                                 "DGUI modal popup requires resolved theme tokens",
+                                 duct::ErrorSubsystem::Editor);
     }
     const auto& style = context.Style();
     const auto& theme = *ui->theme->Current();
@@ -314,7 +333,8 @@ auto CurrentFramebufferScale(const DguiContext& context) -> Result<float> {
     const float scale = ImGui::GetIO().DisplayFramebufferScale.x;
     if (!std::isfinite(scale) || scale <= 0.0F) {
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "DGUI framebuffer scale must be positive and finite");
+                                  "DGUI framebuffer scale must be positive and finite",
+                                  duct::ErrorSubsystem::Editor);
     }
     return Result<float>::Ok(scale);
 }
@@ -365,7 +385,8 @@ auto SetNextItemWidth(const DguiContext& context, float width) -> Result<void> {
         return valid;
     if (!std::isfinite(width) || width < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI next item width must be finite and non-negative");
+                                 "DGUI next item width must be finite and non-negative",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGui::SetNextItemWidth(width);
     return Result<void>::Ok();
@@ -375,8 +396,8 @@ auto SetNextWindowPosition(const DguiContext& context, DguiVec2 position) -> Res
     if (valid.IsErr())
         return valid;
     if (!std::isfinite(position.x) || !std::isfinite(position.y)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI next window position must be finite");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI next window position must be finite",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGui::SetNextWindowPos(ToImVec2(position), ImGuiCond_Always);
     return Result<void>::Ok();
@@ -403,7 +424,8 @@ auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position) -> R
     if (valid.IsErr())
         return valid;
     if (!std::isfinite(position.x) || !std::isfinite(position.y)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI cursor position must be finite");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI cursor position must be finite",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCursorScreenPos(ImVec2{position.x, position.y});
     return Result<void>::Ok();
@@ -508,7 +530,8 @@ auto DguiGroupScope::Begin(const DguiContext& context) -> Result<DguiGroupScope>
 auto DguiGroupScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiGroupScope::End called without an active scope");
+                                 "DguiGroupScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
@@ -576,7 +599,8 @@ auto DguiDisabledScope::Begin(const DguiContext& context) -> Result<DguiDisabled
 auto DguiDisabledScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiDisabledScope::End called without an active scope");
+                                 "DguiDisabledScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
@@ -649,7 +673,8 @@ auto DguiStyleScope::Begin(const DguiContext& context, const DguiStyleScopeDesc&
 auto DguiStyleScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiStyleScope::End called without an active scope");
+                                 "DguiStyleScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
@@ -817,7 +842,8 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
 auto DguiPopupScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiPopupScope::End called without an active scope");
+                                 "DguiPopupScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
@@ -901,7 +927,8 @@ auto DguiChildScope::Begin(const DguiContext& context, const DguiChildDesc& desc
 auto DguiChildScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiChildScope::End called without an active scope");
+                                 "DguiChildScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
@@ -983,7 +1010,8 @@ auto DguiMenuBarScope::Begin(const DguiContext& context) -> Result<DguiMenuBarSc
 auto DguiMenuBarScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiMenuBarScope::End called without an active scope");
+                                 "DguiMenuBarScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
@@ -1070,7 +1098,8 @@ auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label)
 auto DguiMenuScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiMenuScope::End called without an active scope");
+                                 "DguiMenuScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
@@ -1157,11 +1186,13 @@ auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     }
     if (desc.label.empty()) {
         return Result<DguiSelectOptionResult>::Err(ErrorCode::InvalidData,
-                                                   "DGUI select option requires a display label");
+                                                   "DGUI select option requires a display label",
+                                                   duct::ErrorSubsystem::Editor);
     }
     if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
-        return Result<DguiSelectOptionResult>::Err(
-            ErrorCode::InvalidData, "DGUI select option font role is out of range");
+        return Result<DguiSelectOptionResult>::Err(ErrorCode::InvalidData,
+                                                   "DGUI select option font role is out of range",
+                                                   duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
@@ -1465,7 +1496,8 @@ auto DguiTreeNodeScope::Begin(const DguiContext& context, const DguiTreeNodeDesc
 auto DguiTreeNodeScope::End() -> Result<void> {
     if (!active_ || context_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiTreeNodeScope::End called without an active scope");
+                                 "DguiTreeNodeScope::End called without an active scope",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())

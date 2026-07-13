@@ -43,21 +43,25 @@ namespace {
 [[nodiscard]] auto ValidateCommonOutput(const RenderOutputDesc& desc) -> Result<void> {
     if (!IsValid(desc.outputId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderOutputDesc: outputId must be non-empty");
+                                 "RenderOutputDesc: outputId must be non-empty",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.kind == RenderOutputKind::Swapchain && !IsValid(desc.surfaceId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderOutputDesc: swapchain output requires surfaceId");
+                                 "RenderOutputDesc: swapchain output requires surfaceId",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.format == rhi::Format::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData, "RenderOutputDesc '" +
-                                                             desc.outputId.value +
-                                                             "': format must not be Undefined");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderOutputDesc '" + desc.outputId.value +
+                                     "': format must not be Undefined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.extent.width == 0 || desc.extent.height == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "RenderOutputDesc '" +
-                                                             desc.outputId.value +
-                                                             "': extent width/height must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderOutputDesc '" + desc.outputId.value +
+                                     "': extent width/height must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -68,13 +72,15 @@ namespace {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "RenderOutputDesc '" + desc.outputId.value +
-                "': OneFrameLatencyViewport is only valid for ViewportTexture outputs");
+                "': OneFrameLatencyViewport is only valid for ViewportTexture outputs",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.kind == RenderOutputKind::Swapchain &&
         desc.extentPolicy == RenderViewportExtentPolicy::OneFrameLatencyViewport) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderOutputDesc '" + desc.outputId.value +
-                                     "': swapchain output cannot use stale viewport extent");
+                                     "': swapchain output cannot use stale viewport extent",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -85,7 +91,8 @@ namespace {
         if (desc.viewArray.views.size() > 1) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "RenderOutputDesc '" + desc.outputId.value +
-                                         "': non-XR output cannot declare multiple views");
+                                         "': non-XR output cannot declare multiple views",
+                                     duct::ErrorSubsystem::Rendering);
         }
         return Result<void>::Ok();
     }
@@ -93,24 +100,28 @@ namespace {
     if (desc.viewArray.views.size() < 2) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderOutputDesc '" + desc.outputId.value +
-                                     "': XRViewArray requires at least two views");
+                                     "': XRViewArray requires at least two views",
+                                 duct::ErrorSubsystem::Rendering);
     }
     for (const RenderViewDesc& view : desc.viewArray.views) {
         if (!IsValid(view.viewportId)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "RenderOutputDesc '" + desc.outputId.value +
-                                         "': XR view requires non-empty viewportId");
+                                         "': XR view requires non-empty viewportId",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
     if (desc.viewArray.requiresMultiview != true) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderOutputDesc '" + desc.outputId.value +
-                                     "': XRViewArray must declare multiview requirement");
+                                     "': XRViewArray must declare multiview requirement",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (capabilities != nullptr && !capabilities->Supports(RenderCapability::Multiview)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderOutputDesc '" + desc.outputId.value +
-                                     "': XRViewArray requires negotiated Multiview capability");
+                                     "': XRViewArray requires negotiated Multiview capability",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -126,7 +137,8 @@ auto ValidateRenderOutput(const RenderOutputDesc& desc, const RenderCapabilityRe
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderOutputDesc '" + desc.outputId.value +
                                      "': negotiated capabilities do not support output kind " +
-                                     OutputKindName(desc.kind));
+                                     OutputKindName(desc.kind),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (auto result = ValidateViewportPolicy(desc); result.IsErr()) {
         return result;
@@ -138,7 +150,8 @@ auto ValidateRenderOutputSet(const RenderOutputSetDesc& desc,
                              const RenderCapabilityReport* capabilities) -> Result<void> {
     if (desc.outputs.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderOutputSetDesc: at least one output is required");
+                                 "RenderOutputSetDesc: at least one output is required",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     for (std::size_t i = 0; i < desc.outputs.size(); ++i) {
@@ -150,7 +163,8 @@ auto ValidateRenderOutputSet(const RenderOutputSetDesc& desc,
             if (output.outputId == desc.outputs[j].outputId) {
                 return Result<void>::Err(ErrorCode::AlreadyExists,
                                          "RenderOutputSetDesc: duplicate outputId '" +
-                                             output.outputId.value + "'");
+                                             output.outputId.value + "'",
+                                         duct::ErrorSubsystem::Rendering);
             }
         }
     }

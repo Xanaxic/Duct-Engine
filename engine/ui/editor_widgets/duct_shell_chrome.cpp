@@ -1,8 +1,8 @@
 #include "engine/ui/editor_widgets/duct_shell_chrome.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
 #include <algorithm>
@@ -21,13 +21,15 @@ namespace {
     case DuctShellBarKind::Status:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DuctShellBar kind is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "DuctShellBar kind is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ValidateHeight(float height) -> Result<void> {
     if (!std::isfinite(height) || height < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctShellBar height must be finite and non-negative");
+                                 "DuctShellBar height must be finite and non-negative",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -122,16 +124,17 @@ auto DuctShellBar(const dgui::DguiContext& context, const DuctShellBarDesc& desc
     };
 
     auto surface = dgui::DrawSurface(context, dgui::DguiSurfaceDesc{
-                                                     .rect = rect,
-                                                     .surface = SurfaceFor(desc.kind),
-                                                     .stroke = StrokeFor(desc.kind),
-                                                     .radius = context.Style().metrics.radiusXs,
-                                                 });
+                                                  .rect = rect,
+                                                  .surface = SurfaceFor(desc.kind),
+                                                  .stroke = StrokeFor(desc.kind),
+                                                  .radius = context.Style().metrics.radiusXs,
+                                              });
     if (surface.IsErr()) {
         std::ostringstream message;
         message << "DuctShellBar '" << desc.stableLabel << "' draw failed (" << resolvedWidth << "x"
                 << resolvedHeight << "): " << surface.GetError().Message();
-        return Result<DuctShellBarResult>::Err(surface.GetError().Code(), message.str());
+        return Result<DuctShellBarResult>::Err(surface.GetError().Code(), message.str(),
+                                               duct::ErrorSubsystem::Editor);
     }
     auto dummy = dgui::Dummy(context, dgui::DguiVec2{.x = resolvedWidth, .y = resolvedHeight});
     if (dummy.IsErr()) {
@@ -153,8 +156,8 @@ auto DuctShellBar(const dgui::DguiContext& context, const DuctShellBarDesc& desc
     });
 }
 
-auto DuctShellBarMetricsFor(const dgui::DguiContext& context,
-                            const DuctShellBarMetricsDesc& desc) -> Result<DuctShellBarMetrics> {
+auto DuctShellBarMetricsFor(const dgui::DguiContext& context, const DuctShellBarMetricsDesc& desc)
+    -> Result<DuctShellBarMetrics> {
     auto kind = ValidateShellBarKind(desc.kind);
     if (kind.IsErr()) {
         return Result<DuctShellBarMetrics>::Err(kind.GetError());

@@ -220,7 +220,8 @@ namespace {
     fullMessage += propertyName;
     fullMessage += "': ";
     fullMessage += message;
-    return duct::Result<void>::Err(code, std::move(fullMessage));
+    return duct::Result<void>::Err(code, std::move(fullMessage),
+                                   duct::ErrorSubsystem::Serialization);
 }
 
 [[nodiscard]] auto ValidateEnumProperty(const duct::core::ComponentTypeDesc& desc,
@@ -267,7 +268,8 @@ namespace {
     -> duct::Result<void> {
     if (!IsKnownSchemaKind(schemaKind)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Unknown serialization schema kind");
+                                       "Unknown serialization schema kind",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     if (property.name.empty()) {
@@ -341,13 +343,15 @@ namespace {
     -> duct::Result<void> {
     if (!IsKnownSchemaKind(schemaKind)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Unknown serialization schema kind");
+                                       "Unknown serialization schema kind",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     if (IsPersistentSchema(schemaKind) && !desc.hasStableTypeName) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "Persistent serialization schema requires a stable type name");
+            "Persistent serialization schema requires a stable type name",
+            duct::ErrorSubsystem::Serialization);
     }
 
     for (const auto& property : desc.properties) {

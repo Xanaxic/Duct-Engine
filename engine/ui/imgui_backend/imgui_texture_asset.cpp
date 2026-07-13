@@ -36,13 +36,15 @@ struct DecodedRgba8 {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                                   debugName + " file not found: " + path.string());
+                                                   debugName + " file not found: " + path.string(),
+                                                   duct::ErrorSubsystem::Rendering);
     }
 
     const std::streamoff end = file.tellg();
     if (end <= 0) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   debugName + " file is empty: " + path.string());
+                                                   debugName + " file is empty: " + path.string(),
+                                                   duct::ErrorSubsystem::Editor);
     }
     file.seekg(0, std::ios::beg);
 
@@ -50,7 +52,8 @@ struct DecodedRgba8 {
     file.read(reinterpret_cast<char*>(bytes.data()), end);
     if (!file) {
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Failed to read " + debugName + " file: " + path.string());
+            ErrorCode::InvalidData, "Failed to read " + debugName + " file: " + path.string(),
+            duct::ErrorSubsystem::Editor);
     }
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
@@ -64,7 +67,8 @@ struct DecodedRgba8 {
     const auto bytes = std::move(bytesResult).Unwrap();
     if (bytes.size() > static_cast<std::size_t>(INT_MAX)) {
         return Result<DecodedRgba8>::Err(
-            ErrorCode::InvalidData, debugName + " exceeds stb input size limit: " + path.string());
+            ErrorCode::InvalidData, debugName + " exceeds stb input size limit: " + path.string(),
+            duct::ErrorSubsystem::Editor);
     }
 
     int width = 0;
@@ -78,12 +82,14 @@ struct DecodedRgba8 {
         const char* reason = stbi_failure_reason();
         return Result<DecodedRgba8>::Err(ErrorCode::InvalidData,
                                          debugName + " PNG decode failed: " +
-                                             std::string(reason != nullptr ? reason : "unknown"));
+                                             std::string(reason != nullptr ? reason : "unknown"),
+                                         duct::ErrorSubsystem::Editor);
     }
     if (width <= 0 || height <= 0) {
         stbi_image_free(decoded);
         return Result<DecodedRgba8>::Err(ErrorCode::InvalidData,
-                                         debugName + " decode returned invalid dimensions");
+                                         debugName + " decode returned invalid dimensions",
+                                         duct::ErrorSubsystem::Editor);
     }
 
     const auto uWidth = static_cast<std::uint32_t>(width);
@@ -94,7 +100,8 @@ struct DecodedRgba8 {
     if (widthPixels > std::numeric_limits<std::size_t>::max() / heightPixels / kBytesPerPixel) {
         stbi_image_free(decoded);
         return Result<DecodedRgba8>::Err(ErrorCode::InvalidData,
-                                         debugName + " decoded pixel buffer is too large");
+                                         debugName + " decoded pixel buffer is too large",
+                                         duct::ErrorSubsystem::Editor);
     }
     const std::size_t size = widthPixels * heightPixels * kBytesPerPixel;
     std::vector<std::byte> pixels(size);
@@ -117,13 +124,16 @@ ImGuiTextureAsset::~ImGuiTextureAsset() {
 auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesystem::path& path,
                                      std::string debugName, rhi::Format format) -> Result<void> {
     if (device_ != nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiTextureAsset already loaded");
+        return Result<void>::Err(ErrorCode::InvalidState, "ImGuiTextureAsset already loaded",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (path.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiTextureAsset path is empty");
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiTextureAsset path is empty",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (debugName.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiTextureAsset debugName is empty");
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiTextureAsset debugName is empty",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto decodedResult = DecodePngRgba8(path, debugName);

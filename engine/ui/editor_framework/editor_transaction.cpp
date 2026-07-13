@@ -12,7 +12,8 @@ auto EditorTransaction::Begin(IEditorDocument& document, EditorTransactionDesc /
     if (active_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorTransaction::Begin: a transaction is already active — Cancel() first");
+            "EditorTransaction::Begin: a transaction is already active — Cancel() first",
+            duct::ErrorSubsystem::Editor);
     }
     document_ = &document;
     preview_ = nullptr;
@@ -23,11 +24,13 @@ auto EditorTransaction::Begin(IEditorDocument& document, EditorTransactionDesc /
 auto EditorTransaction::Preview(std::unique_ptr<IEditorPreviewMutation> mutation) -> Result<void> {
     if (!active_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorTransaction::Preview: no active transaction");
+                                 "EditorTransaction::Preview: no active transaction",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (mutation == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorTransaction::Preview: mutation must not be null");
+                                 "EditorTransaction::Preview: mutation must not be null",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     // Revert and release the previous preview mutation before applying the new one.
@@ -54,11 +57,13 @@ auto EditorTransaction::Preview(std::unique_ptr<IEditorPreviewMutation> mutation
 auto EditorTransaction::Commit(std::unique_ptr<IEditorCommand> command) -> Result<void> {
     if (!active_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorTransaction::Commit: no active transaction");
+                                 "EditorTransaction::Commit: no active transaction",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (command == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorTransaction::Commit: command must not be null");
+                                 "EditorTransaction::Commit: command must not be null",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     // Revert the preview (restores before-state) before executing the command.
@@ -91,7 +96,8 @@ auto EditorTransaction::Commit(std::unique_ptr<IEditorCommand> command) -> Resul
 auto EditorTransaction::Cancel() -> Result<void> {
     if (!active_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorTransaction::Cancel: no active transaction");
+                                 "EditorTransaction::Cancel: no active transaction",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (preview_ != nullptr) {

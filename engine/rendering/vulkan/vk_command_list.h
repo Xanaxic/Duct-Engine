@@ -40,26 +40,31 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
 [[nodiscard]] inline auto ValidateRenderingInfo(const RenderingInfo& info) -> Result<void> {
     if (info.colorAttachment.format == Format::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: color attachment format is undefined");
+                                 "BeginRendering: color attachment format is undefined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (IsDepthFormat(info.colorAttachment.format)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: color attachment format must be a color format");
+                                 "BeginRendering: color attachment format must be a color format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.renderWidth == 0 || info.renderHeight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: render extent must be non-zero");
+                                 "BeginRendering: render extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture &&
         info.colorAttachment.finalState == ResourceState::Present) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: texture target finalState must not be Present");
+                                 "BeginRendering: texture target finalState must not be Present",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.colorAttachment.finalState == ResourceState::DepthWrite ||
         info.colorAttachment.finalState == ResourceState::DepthRead) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: color attachment finalState must not be "
-                                 "DepthWrite or DepthRead");
+                                 "DepthWrite or DepthRead",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -73,54 +78,64 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
     if (info.depthAttachment.target.kind != RenderingAttachmentTargetKind::Texture) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: depth attachment target must be Texture, "
-                                 "not Swapchain");
+                                 "not Swapchain",
+                                 duct::ErrorSubsystem::Rendering);
     }
     // depthAttachment.format must be a depth format.
     if (!IsDepthFormat(info.depthAttachment.format)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: depth attachment format must be a depth format");
+                                 "BeginRendering: depth attachment format must be a depth format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     // depthTextureInfo.usage must be exactly DepthStencilAttachment in B26.
     if (depthTextureInfo.usage != TextureUsage::DepthStencilAttachment) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth texture usage must be exactly DepthStencilAttachment");
+            "BeginRendering: depth texture usage must be exactly DepthStencilAttachment",
+            duct::ErrorSubsystem::Rendering);
     }
     // depthTextureInfo.format must equal depthAttachment.format.
     if (depthTextureInfo.format != info.depthAttachment.format) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth texture format does not match depth attachment format");
+            "BeginRendering: depth texture format does not match depth attachment format",
+            duct::ErrorSubsystem::Rendering);
     }
     // renderWidth <= depthTextureInfo.width AND renderHeight <= depthTextureInfo.height.
     if (info.renderWidth > depthTextureInfo.width || info.renderHeight > depthTextureInfo.height) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: render extent exceeds depth texture extent");
+                                 "BeginRendering: render extent exceeds depth texture extent",
+                                 duct::ErrorSubsystem::Rendering);
     }
     // clearDepth must be finite and in [0.0, 1.0].
     if (!std::isfinite(info.depthAttachment.clearDepth)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: clearDepth must be finite");
+                                 "BeginRendering: clearDepth must be finite",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.clearDepth < 0.0f || info.depthAttachment.clearDepth > 1.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: clearDepth must be in [0.0, 1.0]");
+                                 "BeginRendering: clearDepth must be in [0.0, 1.0]",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState != ResourceState::DepthWrite &&
         info.depthAttachment.finalState != ResourceState::DepthRead) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth attachment finalState must be DepthWrite or DepthRead");
+            "BeginRendering: depth attachment finalState must be DepthWrite or DepthRead",
+            duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState == ResourceState::DepthRead &&
         info.depthAttachment.loadOp == LoadOp::Clear) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: read-only depth attachment cannot clear depth");
+                                 "BeginRendering: read-only depth attachment cannot clear depth",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState == ResourceState::DepthRead &&
         info.depthAttachment.storeOp == StoreOp::Store) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: read-only depth attachment cannot store depth");
+                                 "BeginRendering: read-only depth attachment cannot store depth",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -132,23 +147,27 @@ ValidateRenderingPipelineCompatibility(VkFormat renderingColorFormat, bool rende
     if (renderingColorFormat != pipelineColorFormat) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "SetPipeline: pipeline color attachment format does not match active rendering");
+            "SetPipeline: pipeline color attachment format does not match active rendering",
+            duct::ErrorSubsystem::Rendering);
     }
     if (renderingHasDepth) {
         if (pipelineDepthFormat == VK_FORMAT_UNDEFINED) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "SetPipeline: active rendering has depth but pipeline has no depth format");
+                "SetPipeline: active rendering has depth but pipeline has no depth format",
+                duct::ErrorSubsystem::Rendering);
         }
         if (renderingDepthFormat != pipelineDepthFormat) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "SetPipeline: pipeline depth attachment format does not match active rendering");
+                "SetPipeline: pipeline depth attachment format does not match active rendering",
+                duct::ErrorSubsystem::Rendering);
         }
     } else if (pipelineDepthFormat != VK_FORMAT_UNDEFINED) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "SetPipeline: pipeline declares depth but active rendering has no depth attachment");
+            "SetPipeline: pipeline declares depth but active rendering has no depth attachment",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

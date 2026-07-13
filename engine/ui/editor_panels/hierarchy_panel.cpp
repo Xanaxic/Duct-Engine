@@ -32,7 +32,8 @@ auto DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entit
     const auto sceneId = sceneWorld.GetSceneId(entity);
     if (!sceneId.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "HierarchyPanel: entity missing SceneEntityId");
+                                 "HierarchyPanel: entity missing SceneEntityId",
+                                 duct::ErrorSubsystem::Editor);
     }
     std::string name = sceneWorld.GetName(entity);
     if (name.empty()) {
@@ -74,12 +75,14 @@ auto HierarchyPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<v
     if (ctx.services == nullptr || ctx.services->editContext == nullptr ||
         ctx.services->dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "HierarchyPanel::Draw: DGUI/editor services are required");
+                                 "HierarchyPanel::Draw: DGUI/editor services are required",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto& context = *ctx.services->editContext;
     if (context.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "HierarchyPanel::Draw: EditContext has no SceneWorld");
+                                 "HierarchyPanel::Draw: EditContext has no SceneWorld",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto windowResult = dgui::DguiWindowScope::Begin(
         *ctx.services->dguiFrame,

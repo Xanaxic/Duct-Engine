@@ -45,16 +45,19 @@ auto EditorPanelRegistry::operator=(EditorPanelRegistry&&) noexcept
 auto EditorPanelRegistry::Register(std::unique_ptr<IEditorPanel> panel) -> Result<EditorPanelId> {
     if (!panel) {
         return Result<EditorPanelId>::Err(ErrorCode::InvalidData,
-                                          "EditorPanelRegistry::Register: null panel");
+                                          "EditorPanelRegistry::Register: null panel",
+                                          duct::ErrorSubsystem::Editor);
     }
     const EditorPanelDesc& desc = panel->Desc();
     if (desc.stableName.empty()) {
         return Result<EditorPanelId>::Err(ErrorCode::InvalidData,
-                                          "EditorPanelRegistry::Register: empty stableName");
+                                          "EditorPanelRegistry::Register: empty stableName",
+                                          duct::ErrorSubsystem::Editor);
     }
     if (desc.displayTitle.empty()) {
         return Result<EditorPanelId>::Err(ErrorCode::InvalidData,
-                                          "EditorPanelRegistry::Register: empty displayTitle");
+                                          "EditorPanelRegistry::Register: empty displayTitle",
+                                          duct::ErrorSubsystem::Editor);
     }
 
     if (!impl_) {
@@ -65,18 +68,21 @@ auto EditorPanelRegistry::Register(std::unique_ptr<IEditorPanel> panel) -> Resul
     if (impl_->nameToIndex.find(name) != impl_->nameToIndex.end()) {
         return Result<EditorPanelId>::Err(ErrorCode::AlreadyExists,
                                           "EditorPanelRegistry::Register: duplicate stableName '" +
-                                              name + "'");
+                                              name + "'",
+                                          duct::ErrorSubsystem::Editor);
     }
 
     const auto handle = EditorPanelId{core::StableTypeHash(desc.stableName)};
     if (handle.value == 0) {
         return Result<EditorPanelId>::Err(ErrorCode::InvalidData,
-                                          "EditorPanelRegistry::Register: stableName hashed to 0");
+                                          "EditorPanelRegistry::Register: stableName hashed to 0",
+                                          duct::ErrorSubsystem::Editor);
     }
     if (impl_->handleToIndex.find(handle.value) != impl_->handleToIndex.end()) {
         return Result<EditorPanelId>::Err(
             ErrorCode::AlreadyExists,
-            "EditorPanelRegistry::Register: stableName hash collision for '" + name + "'");
+            "EditorPanelRegistry::Register: stableName hash collision for '" + name + "'",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto record = std::make_unique<PanelRecord>();
@@ -103,13 +109,15 @@ auto EditorPanelRegistry::Register(std::unique_ptr<IEditorPanel> panel) -> Resul
 auto EditorPanelRegistry::Find(std::string_view stableName) const -> Result<EditorPanelId> {
     if (!impl_) {
         return Result<EditorPanelId>::Err(ErrorCode::InvalidData,
-                                          "EditorPanelRegistry::Find: unknown stableName");
+                                          "EditorPanelRegistry::Find: unknown stableName",
+                                          duct::ErrorSubsystem::Editor);
     }
     const auto it = impl_->nameToIndex.find(std::string(stableName));
     if (it == impl_->nameToIndex.end()) {
         return Result<EditorPanelId>::Err(ErrorCode::InvalidData,
                                           "EditorPanelRegistry::Find: unknown stableName '" +
-                                              std::string(stableName) + "'");
+                                              std::string(stableName) + "'",
+                                          duct::ErrorSubsystem::Editor);
     }
     return Result<EditorPanelId>::Ok(impl_->records[it->second]->id);
 }
@@ -126,13 +134,15 @@ auto EditorPanelRegistry::FindDesc(std::string_view stableName) const
     -> Result<const EditorPanelDesc*> {
     if (!impl_) {
         return Result<const EditorPanelDesc*>::Err(
-            ErrorCode::InvalidData, "EditorPanelRegistry::FindDesc: unknown stableName");
+            ErrorCode::InvalidData, "EditorPanelRegistry::FindDesc: unknown stableName",
+            duct::ErrorSubsystem::Editor);
     }
     const auto it = impl_->nameToIndex.find(std::string(stableName));
     if (it == impl_->nameToIndex.end()) {
         return Result<const EditorPanelDesc*>::Err(
             ErrorCode::InvalidData,
-            "EditorPanelRegistry::FindDesc: unknown stableName '" + std::string(stableName) + "'");
+            "EditorPanelRegistry::FindDesc: unknown stableName '" + std::string(stableName) + "'",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<const EditorPanelDesc*>::Ok(&impl_->records[it->second]->desc);
 }
@@ -140,12 +150,14 @@ auto EditorPanelRegistry::FindDesc(std::string_view stableName) const
 auto EditorPanelRegistry::IsOpen(EditorPanelId id) const -> Result<bool> {
     if (!impl_) {
         return Result<bool>::Err(ErrorCode::InvalidData,
-                                 "EditorPanelRegistry::IsOpen: unknown panel ID");
+                                 "EditorPanelRegistry::IsOpen: unknown panel ID",
+                                 duct::ErrorSubsystem::Editor);
     }
     const auto* record = impl_->FindByHandle(id);
     if (record == nullptr) {
         return Result<bool>::Err(ErrorCode::InvalidData,
-                                 "EditorPanelRegistry::IsOpen: unknown panel ID");
+                                 "EditorPanelRegistry::IsOpen: unknown panel ID",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<bool>::Ok(record->open);
 }
@@ -153,12 +165,14 @@ auto EditorPanelRegistry::IsOpen(EditorPanelId id) const -> Result<bool> {
 auto EditorPanelRegistry::SetOpen(EditorPanelId id, bool open) -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorPanelRegistry::SetOpen: unknown panel ID");
+                                 "EditorPanelRegistry::SetOpen: unknown panel ID",
+                                 duct::ErrorSubsystem::Editor);
     }
     const auto handle = impl_->handleToIndex.find(id.value);
     if (handle == impl_->handleToIndex.end()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorPanelRegistry::SetOpen: unknown panel ID");
+                                 "EditorPanelRegistry::SetOpen: unknown panel ID",
+                                 duct::ErrorSubsystem::Editor);
     }
     impl_->records[handle->second]->open = open;
     return Result<void>::Ok();

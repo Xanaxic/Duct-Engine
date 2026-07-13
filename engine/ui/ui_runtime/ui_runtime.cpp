@@ -27,15 +27,17 @@ void UpsertAvailability(std::vector<UiTextureRoleAvailabilityDesc>& availability
 
 auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void> {
     if (initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorUiRuntime already initialized");
+        return Result<void>::Err(ErrorCode::InvalidState, "EditorUiRuntime already initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.fontResolver == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorUiRuntime requires a font resolver");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorUiRuntime requires a font resolver",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.dpiScale <= 0.0F || desc.dpiScale > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorUiRuntime dpiScale out of range (0,8]");
+                                 "EditorUiRuntime dpiScale out of range (0,8]",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     fontResolver_ = desc.fontResolver;
@@ -65,7 +67,8 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
     if (desc.texturePolicy.availability == nullptr && desc.texturePolicy.availabilityCount != 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorUiRuntime texture policy availabilityCount requires descriptors");
+            "EditorUiRuntime texture policy availabilityCount requires descriptors",
+            duct::ErrorSubsystem::Editor);
     }
     std::vector<UiTextureRoleAvailabilityDesc> availability;
     availability.reserve(desc.texturePolicy.availabilityCount + 1);
@@ -120,7 +123,9 @@ auto EditorUiRuntime::TexturePolicy() const noexcept -> const UiTexturePolicy& {
 auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
     if (!initialized_) {
         return Result<UiDrawContext>::Err(
-            ErrorCode::InvalidData, "EditorUiRuntime draw context requested before initialization");
+            ErrorCode::NotInitialized,
+            "EditorUiRuntime draw context requested before initialization",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<UiDrawContext>::Ok(UiDrawContext{
         .theme = &themeStore_,
@@ -132,11 +137,13 @@ auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
 auto EditorUiRuntime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> Result<void> {
     if (!initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorUiRuntime::ReapplyTheme requires prior Initialize");
+                                 "EditorUiRuntime::ReapplyTheme requires prior Initialize",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (fontResolver_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorUiRuntime::ReapplyTheme requires a font resolver");
+                                 "EditorUiRuntime::ReapplyTheme requires a font resolver",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto runtime = ui_theme::ResolveThemeTokens(src, *fontResolver_, dpiScale_);

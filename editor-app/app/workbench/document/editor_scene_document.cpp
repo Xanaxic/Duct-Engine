@@ -60,7 +60,8 @@ auto EditorSceneDocument::BuildDocumentIdForSource(const EditorSceneDocumentSour
     }
 
     return Result<EditorDocumentId>::Err(ErrorCode::InvalidData,
-                                         "EditorSceneDocument: unknown source kind");
+                                         "EditorSceneDocument: unknown source kind",
+                                         duct::ErrorSubsystem::Editor);
 }
 
 auto EditorSceneDocument::Create(EditorSceneDocumentSource source, scene::SceneWorld& world,
@@ -124,11 +125,13 @@ auto EditorSceneDocument::Save() -> Result<void> {
     const auto status = saved.Unwrap().status;
     if (status == SaveSceneDocumentStatus::SaveAsRequired) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocument::Save: SaveAs required");
+                                 "EditorSceneDocument::Save: SaveAs required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (status != SaveSceneDocumentStatus::Saved) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocument::Save: unexpected save status");
+                                 "EditorSceneDocument::Save: unexpected save status",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     MarkSaved();
@@ -148,7 +151,8 @@ auto EditorSceneDocument::SaveAs(const std::optional<std::filesystem::path>& sel
     }
     if (result.status != SaveSceneDocumentStatus::Saved) {
         return Result<SaveSceneDocumentResult>::Err(
-            ErrorCode::InvalidData, "EditorSceneDocument::SaveAs: unexpected save status");
+            ErrorCode::InvalidData, "EditorSceneDocument::SaveAs: unexpected save status",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto id = BuildDocumentIdForSource(result.source, 0);

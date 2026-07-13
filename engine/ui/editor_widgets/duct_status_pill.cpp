@@ -1,8 +1,8 @@
 #include "engine/ui/editor_widgets/duct_status_pill.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -13,11 +13,13 @@ namespace duct::editor_widgets {
 auto DuctStatusPill(const dgui::DguiContext& context, const DuctStatusPillDesc& desc)
     -> Result<void> {
     if (desc.label == nullptr || desc.label[0] == '\0') {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctStatusPill requires a label");
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctStatusPill requires a label",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (!context.IsActive()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctStatusPill requires active DGUI");
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctStatusPill requires active DGUI",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const float padding = context.Style().metrics.padSm;
@@ -50,8 +52,7 @@ auto DuctStatusPill(const dgui::DguiContext& context, const DuctStatusPillDesc& 
             .min = dgui::DguiVec2{.x = rect.min.x + padding, .y = rect.min.y},
             .max = dgui::DguiVec2{.x = rect.max.x - padding, .y = rect.max.y},
         },
-        desc.textRole, desc.label, dgui::DguiTextAlign::Center,
-        ui_theme::UiFontRole::Small);
+        desc.textRole, desc.label, dgui::DguiTextAlign::Center, ui_theme::UiFontRole::Small);
 }
 
 } // namespace duct::editor_widgets

@@ -131,22 +131,26 @@ struct GraphicsPipelineDesc {
 [[nodiscard]] inline auto Validate(const VertexBufferLayoutDesc& desc) -> Result<void> {
     if (desc.stride == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VertexBufferLayoutDesc: stride must be > 0");
+                                 "VertexBufferLayoutDesc: stride must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     for (const auto& attr : desc.attributes) {
         if (attr.format == VertexFormat::Undefined) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "VertexBufferLayoutDesc: attribute format must not be Undefined");
+                "VertexBufferLayoutDesc: attribute format must not be Undefined",
+                duct::ErrorSubsystem::Rendering);
         }
         if (attr.offset >= desc.stride) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "VertexBufferLayoutDesc: attribute offset >= stride");
+                                     "VertexBufferLayoutDesc: attribute offset >= stride",
+                                     duct::ErrorSubsystem::Rendering);
         }
         const auto byteSize = VertexFormatByteSize(attr.format);
         if (byteSize > desc.stride - attr.offset) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "VertexBufferLayoutDesc: attribute extends past stride");
+                                     "VertexBufferLayoutDesc: attribute extends past stride",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
     // Check for duplicate locations
@@ -154,7 +158,8 @@ struct GraphicsPipelineDesc {
         for (std::size_t j = i + 1; j < desc.attributes.size(); ++j) {
             if (desc.attributes[i].location == desc.attributes[j].location) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "VertexBufferLayoutDesc: duplicate attribute location");
+                                         "VertexBufferLayoutDesc: duplicate attribute location",
+                                         duct::ErrorSubsystem::Rendering);
             }
         }
     }
@@ -165,25 +170,30 @@ struct GraphicsPipelineDesc {
 [[nodiscard]] inline auto Validate(const GraphicsPipelineDesc& desc) -> Result<void> {
     if (!desc.vertexShader.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "GraphicsPipelineDesc: vertexShader handle is invalid");
+                                 "GraphicsPipelineDesc: vertexShader handle is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!desc.fragmentShader.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "GraphicsPipelineDesc: fragmentShader handle is invalid");
+                                 "GraphicsPipelineDesc: fragmentShader handle is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!desc.pipelineLayout.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "GraphicsPipelineDesc: pipelineLayout handle is invalid");
+                                 "GraphicsPipelineDesc: pipelineLayout handle is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.colorAttachmentFormat == Format::Undefined) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "GraphicsPipelineDesc: colorAttachmentFormat must not be Undefined");
+            "GraphicsPipelineDesc: colorAttachmentFormat must not be Undefined",
+            duct::ErrorSubsystem::Rendering);
     }
     if (IsDepthFormat(desc.colorAttachmentFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "GraphicsPipelineDesc: colorAttachmentFormat must be a color "
-                                 "format");
+                                 "format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     for (const auto& vb : desc.vertexBuffers) {
         auto vbResult = Validate(vb);
@@ -196,14 +206,16 @@ struct GraphicsPipelineDesc {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "GraphicsPipelineDesc: depthTestEnable/depthWriteEnable requires a depth "
-                "depthAttachmentFormat");
+                "depthAttachmentFormat",
+                duct::ErrorSubsystem::Rendering);
         }
     }
     if (desc.depthStencil.depthAttachmentFormat != Format::Undefined) {
         if (!IsDepthFormat(desc.depthStencil.depthAttachmentFormat)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "GraphicsPipelineDesc: depthAttachmentFormat must be a depth format or Undefined");
+                "GraphicsPipelineDesc: depthAttachmentFormat must be a depth format or Undefined",
+                duct::ErrorSubsystem::Rendering);
         }
     }
     return Result<void>::Ok();
@@ -214,27 +226,33 @@ struct GraphicsPipelineDesc {
     // Validate each push constant range.
     for (const auto& range : desc.pushConstantRanges) {
         if (range.stages == ShaderStageMask::None) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "PipelineLayoutDesc: push constant range stages must not be None");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "PipelineLayoutDesc: push constant range stages must not be None",
+                duct::ErrorSubsystem::Rendering);
         }
         if (range.size == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "PipelineLayoutDesc: push constant range size must be > 0");
+                                     "PipelineLayoutDesc: push constant range size must be > 0",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (range.offset % 4 != 0) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "PipelineLayoutDesc: push constant range offset must be a multiple of 4");
+                "PipelineLayoutDesc: push constant range offset must be a multiple of 4",
+                duct::ErrorSubsystem::Rendering);
         }
         if (range.size % 4 != 0) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "PipelineLayoutDesc: push constant range size must be a multiple of 4");
+                "PipelineLayoutDesc: push constant range size must be a multiple of 4",
+                duct::ErrorSubsystem::Rendering);
         }
         if (static_cast<std::uint64_t>(range.offset) + range.size >
             static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "PipelineLayoutDesc: push constant range overflows");
+                                     "PipelineLayoutDesc: push constant range overflows",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
     // Check for overlapping ranges.
@@ -245,8 +263,10 @@ struct GraphicsPipelineDesc {
             const auto& b = desc.pushConstantRanges[j];
             const std::uint32_t bEnd = b.offset + b.size;
             if (a.offset < bEnd && b.offset < aEnd) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "PipelineLayoutDesc: push constant ranges must not overlap");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "PipelineLayoutDesc: push constant ranges must not overlap",
+                    duct::ErrorSubsystem::Rendering);
             }
         }
     }

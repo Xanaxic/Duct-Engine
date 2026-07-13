@@ -21,7 +21,8 @@ namespace {
         static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)())) {
         return Result<std::vector<std::byte>>::Err(
             ErrorCode::InvalidData,
-            "GpuRuntime::UploadTexture2D: staging repack size exceeds addressable memory");
+            "GpuRuntime::UploadTexture2D: staging repack size exceeds addressable memory",
+            duct::ErrorSubsystem::Rendering);
     }
 
     std::vector<std::byte> staging(static_cast<std::size_t>(layout.copyRequiredBytes),
@@ -60,13 +61,15 @@ auto GpuRuntime::StageUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicke
             return Result<GpuUploadTicket>::Err(
                 ErrorCode::InvalidData,
                 "GpuUploadTicket: direct-write update requires explicit last-use progress; use "
-                "StagingCopy or a per-frame/ring-buffered update path");
+                "StagingCopy or a per-frame/ring-buffered update path",
+                duct::ErrorSubsystem::Rendering);
         }
         if (!state_->device->IsGpuProgressRetired(desc.target.lastUseProgress)) {
             return Result<GpuUploadTicket>::Err(
                 ErrorCode::InvalidData,
                 "GpuUploadTicket: direct-write update requires retired last-use progress; use "
-                "StagingCopy or a per-frame/ring-buffered update path");
+                "StagingCopy or a per-frame/ring-buffered update path",
+                duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -152,15 +155,18 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
     }
     if (!request.dst.IsValid()) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadBuffer: invalid buffer handle");
+                                            "GpuRuntime::UploadBuffer: invalid buffer handle",
+                                            duct::ErrorSubsystem::Rendering);
     }
     if (request.data.empty()) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadBuffer: data must not be empty");
+                                            "GpuRuntime::UploadBuffer: data must not be empty",
+                                            duct::ErrorSubsystem::Rendering);
     }
     if (request.dstOffset + request.data.size() < request.dstOffset) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadBuffer: offset + size overflow");
+                                            "GpuRuntime::UploadBuffer: offset + size overflow",
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     auto infoResult = state_->device->GetBufferInfo(request.dst);
@@ -171,7 +177,8 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
     const auto info = infoResult.Unwrap();
     if (request.dstOffset + request.data.size() > info.size) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadBuffer: upload exceeds buffer size");
+                                            "GpuRuntime::UploadBuffer: upload exceeds buffer size",
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     const auto uploadSize = static_cast<std::uint64_t>(request.data.size());
@@ -212,7 +219,8 @@ auto GpuRuntime::UploadBuffer(const GpuBufferUploadRequest& request) -> Result<G
     if (info.memoryUsage != rhi::MemoryUsage::GpuOnly) {
         return Result<GpuUploadTicket>::Err(
             ErrorCode::InvalidData,
-            "GpuRuntime::UploadBuffer: destination memory usage is not uploadable");
+            "GpuRuntime::UploadBuffer: destination memory usage is not uploadable",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto ticketResult = StageUpload(GpuUploadDesc{
@@ -273,11 +281,13 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     }
     if (!request.dst.IsValid()) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadTexture2D: invalid texture handle");
+                                            "GpuRuntime::UploadTexture2D: invalid texture handle",
+                                            duct::ErrorSubsystem::Rendering);
     }
     if (request.data.empty()) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadTexture2D: data must not be empty");
+                                            "GpuRuntime::UploadTexture2D: data must not be empty",
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     auto textureInfoResult = state_->device->GetTextureInfo(request.dst);
@@ -288,15 +298,17 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     const auto textureInfo = textureInfoResult.Unwrap();
     if (request.format != textureInfo.format) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadTexture2D: source format mismatch");
+                                            "GpuRuntime::UploadTexture2D: source format mismatch",
+                                            duct::ErrorSubsystem::Rendering);
     }
     if (request.width == 0 || request.height == 0 ||
         request.offsetX + request.width > textureInfo.width ||
         request.offsetY + request.height > textureInfo.height ||
         request.mipLevel >= textureInfo.mipLevels ||
         request.arrayLayer >= textureInfo.arrayLayers) {
-        return Result<GpuUploadTicket>::Err(
-            ErrorCode::InvalidData, "GpuRuntime::UploadTexture2D: upload region is invalid");
+        return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
+                                            "GpuRuntime::UploadTexture2D: upload region is invalid",
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     auto layoutResult = ValidateTextureUploadLayout(GpuTextureUploadLayoutDesc{
@@ -312,7 +324,8 @@ auto GpuRuntime::UploadTexture2D(const GpuTextureUploadRequest& request)
     const auto layout = layoutResult.Unwrap();
     if (request.data.size() < layout.requiredBytes) {
         return Result<GpuUploadTicket>::Err(ErrorCode::InvalidData,
-                                            "GpuRuntime::UploadTexture2D: data span is too small");
+                                            "GpuRuntime::UploadTexture2D: data span is too small",
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     const GpuResourceSubrange target{
@@ -432,7 +445,8 @@ auto GpuRuntime::AdvanceUploadSubmittedFromWorker(GpuUploadTicket /*ticket*/,
         return stateValidation;
     }
     return Result<void>::Err(ErrorCode::InvalidData,
-                             "GpuUploadTicket: Submitted advancement is render-owner-only");
+                             "GpuUploadTicket: Submitted advancement is render-owner-only",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 auto GpuRuntime::AdvanceUploadSubmittedByRenderOwner(GpuUploadTicket ticket,
@@ -550,12 +564,14 @@ auto GpuRuntime::GetUploadState(GpuUploadTicket ticket) const -> Result<GpuTicke
     std::lock_guard lock(state_->mutex);
     if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
         return Result<GpuTicketState>::Err(ErrorCode::InvalidData,
-                                           "GpuUploadTicket: stale or invalid handle");
+                                           "GpuUploadTicket: stale or invalid handle",
+                                           duct::ErrorSubsystem::Rendering);
     }
     const auto& record = state_->uploads[ticket.index];
     if (!(record.ticket == ticket)) {
         return Result<GpuTicketState>::Err(ErrorCode::InvalidData,
-                                           "GpuUploadTicket: stale or invalid handle");
+                                           "GpuUploadTicket: stale or invalid handle",
+                                           duct::ErrorSubsystem::Rendering);
     }
     return Result<GpuTicketState>::Ok(record.state);
 }
@@ -568,12 +584,14 @@ auto GpuRuntime::GetUploadInfo(GpuUploadTicket ticket) const -> Result<GpuUpload
     std::lock_guard lock(state_->mutex);
     if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
         return Result<GpuUploadTicketInfo>::Err(ErrorCode::InvalidData,
-                                                "GpuUploadTicket: stale or invalid handle");
+                                                "GpuUploadTicket: stale or invalid handle",
+                                                duct::ErrorSubsystem::Rendering);
     }
     const auto& record = state_->uploads[ticket.index];
     if (!(record.ticket == ticket)) {
         return Result<GpuUploadTicketInfo>::Err(ErrorCode::InvalidData,
-                                                "GpuUploadTicket: stale or invalid handle");
+                                                "GpuUploadTicket: stale or invalid handle",
+                                                duct::ErrorSubsystem::Rendering);
     }
     return Result<GpuUploadTicketInfo>::Ok(GpuUploadTicketInfo{
         .ticket = record.ticket,
@@ -650,17 +668,20 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
     }
     if (desc.width == 0 || desc.height == 0 || desc.depth == 0) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: width/height/depth must be > 0");
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: width/height/depth must be > 0",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.blockCompressed) {
         if (desc.blockWidth == 0 || desc.blockHeight == 0 || desc.bytesPerBlock == 0) {
             return Result<GpuTextureUploadLayoutInfo>::Err(
                 ErrorCode::InvalidData,
-                "GpuTextureUploadLayout: block-compressed metadata is incomplete");
+                "GpuTextureUploadLayout: block-compressed metadata is incomplete",
+                duct::ErrorSubsystem::Rendering);
         }
         return Result<GpuTextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData,
-            "GpuTextureUploadLayout: block-compressed uploads are unsupported");
+            "GpuTextureUploadLayout: block-compressed uploads are unsupported",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto bppResult = UploadBytesPerPixel(desc.format);
@@ -669,8 +690,9 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
     }
     const std::uint64_t bytesPerPixel = bppResult.Unwrap();
     if (desc.width > (std::numeric_limits<std::uint64_t>::max)() / bytesPerPixel) {
-        return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: row pitch overflow");
+        return Result<GpuTextureUploadLayoutInfo>::Err(ErrorCode::InvalidData,
+                                                       "GpuTextureUploadLayout: row pitch overflow",
+                                                       duct::ErrorSubsystem::Rendering);
     }
 
     const auto& limits = state_->device->GetFeatureProfile().limits;
@@ -678,38 +700,45 @@ auto GpuRuntime::ValidateTextureUploadLayout(const GpuTextureUploadLayoutDesc& d
     const std::uint64_t rowPitch = desc.rowPitch == 0 ? tightRowPitch : desc.rowPitch;
     if (rowPitch < tightRowPitch) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: rowPitch is smaller than tight row");
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: rowPitch is smaller than tight row",
+            duct::ErrorSubsystem::Rendering);
     }
     if (rowPitch > (std::numeric_limits<std::uint64_t>::max)() / desc.height) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: slice pitch overflow");
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: slice pitch overflow",
+            duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t minSlicePitch = rowPitch * desc.height;
     const std::uint64_t slicePitch = desc.slicePitch == 0 ? minSlicePitch : desc.slicePitch;
     if (slicePitch < minSlicePitch) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: slicePitch is smaller than rows");
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: slicePitch is smaller than rows",
+            duct::ErrorSubsystem::Rendering);
     }
     if (slicePitch > (std::numeric_limits<std::uint64_t>::max)() / desc.depth) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: required size overflow");
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: required size overflow",
+            duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t rowAlignment =
         limits.bufferCopyRowPitchAlignment == 0 ? 1 : limits.bufferCopyRowPitchAlignment;
     if (rowAlignment > 1 &&
         tightRowPitch > (std::numeric_limits<std::uint64_t>::max)() - (rowAlignment - 1U)) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: copy row pitch overflow");
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: copy row pitch overflow",
+            duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t copyRowPitch = AlignUp(tightRowPitch, rowAlignment);
     if (copyRowPitch > (std::numeric_limits<std::uint64_t>::max)() / desc.height) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: copy slice pitch overflow");
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: copy slice pitch overflow",
+            duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t copySlicePitch = copyRowPitch * desc.height;
     if (copySlicePitch > (std::numeric_limits<std::uint64_t>::max)() / desc.depth) {
         return Result<GpuTextureUploadLayoutInfo>::Err(
-            ErrorCode::InvalidData, "GpuTextureUploadLayout: copy required size overflow");
+            ErrorCode::InvalidData, "GpuTextureUploadLayout: copy required size overflow",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<GpuTextureUploadLayoutInfo>::Ok(GpuTextureUploadLayoutInfo{
         .rowPitch = rowPitch,

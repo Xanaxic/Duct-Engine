@@ -88,21 +88,24 @@ auto ClassifyD3D12Failure(D3D12DeviceLostTracker& tracker, const char* operation
 auto HandleD3D12CommandListCloseFailure(
     D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
     const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void> {
-    ErrorCode error = ClassifyD3D12Failure(tracker, "ID3D12GraphicsCommandList::Close",
-                                           closeResult, device);
+    ErrorCode error =
+        ClassifyD3D12Failure(tracker, "ID3D12GraphicsCommandList::Close", closeResult, device);
     std::string message = D3D12HResultMessage("ID3D12GraphicsCommandList::Close", closeResult);
     if (error == ErrorCode::DeviceLost) {
-        return Result<void>::Err(ErrorCode::DeviceLost, std::move(message));
+        return Result<void>::Err(ErrorCode::DeviceLost, std::move(message),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto recreateResult = recreateClosedCommandList();
     if (recreateResult.IsErr()) {
         message += "; command list recreation failed: ";
         message += recreateResult.GetError().Message();
-        return Result<void>::Err(recreateResult.GetError().Code(), std::move(message));
+        return Result<void>::Err(recreateResult.GetError().Code(), std::move(message),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
-    return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+    return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
+                             duct::ErrorSubsystem::Rendering);
 }
 
 auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,
@@ -115,7 +118,8 @@ auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,
     }
 
     tracker.RecordDeviceLost(message);
-    return Result<void>::Err(ErrorCode::DeviceLost, std::move(message));
+    return Result<void>::Err(ErrorCode::DeviceLost, std::move(message),
+                             duct::ErrorSubsystem::Rendering);
 }
 
 } // namespace duct::rhi::d3d12

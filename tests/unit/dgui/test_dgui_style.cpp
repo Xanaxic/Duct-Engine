@@ -23,7 +23,8 @@ class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
         -> duct::Result<duct::ui_theme::UiFontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
             return duct::Result<duct::ui_theme::UiFontBinding>::Err(
-                ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
+                ErrorCode::InvalidData, "StubFontResolver: invalid font spec",
+                duct::ErrorSubsystem::Editor);
         }
         return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
             .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
@@ -65,15 +66,20 @@ class ImGuiContextGuard {
     StubFontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError().Code(), "MakeThemeStore: source failed");
+        return duct::Result<void>::Err(source.GetError().Code(), "MakeThemeStore: source failed",
+                                       duct::ErrorSubsystem::Editor);
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, dpiScale);
     if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError().Code(), "MakeThemeStore: token resolve failed");
+        return duct::Result<void>::Err(tokens.GetError().Code(),
+                                       "MakeThemeStore: token resolve failed",
+                                       duct::ErrorSubsystem::Editor);
     }
     auto applied = store.Apply(tokens.Unwrap());
     if (applied.IsErr()) {
-        return duct::Result<void>::Err(applied.GetError().Code(), "MakeThemeStore: store apply failed");
+        return duct::Result<void>::Err(applied.GetError().Code(),
+                                       "MakeThemeStore: store apply failed",
+                                       duct::ErrorSubsystem::Editor);
     }
     return duct::Result<void>::Ok();
 }

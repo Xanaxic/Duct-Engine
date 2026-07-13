@@ -77,12 +77,14 @@ auto ResolveWindowHwnd(SDL_Window* window) -> Result<HWND> {
     SDL_PropertiesID properties = SDL_GetWindowProperties(window);
     if (properties == 0) {
         return Result<HWND>::Err(ErrorCode::PlatformFailure,
-                                 std::string("SDL_GetWindowProperties failed: ") + SDL_GetError());
+                                 std::string("SDL_GetWindowProperties failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
     auto* hwnd = static_cast<HWND>(
         SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
     if (hwnd == nullptr) {
-        return Result<HWND>::Err(ErrorCode::InvalidData, "SDL window has no Win32 HWND property");
+        return Result<HWND>::Err(ErrorCode::InvalidData, "SDL window has no Win32 HWND property",
+                                 duct::ErrorSubsystem::Platform);
     }
     return Result<HWND>::Ok(hwnd);
 }
@@ -110,7 +112,8 @@ void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noe
 auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& /*provider*/,
                          WindowChromeCapabilities& capabilities) -> Result<void> {
     if (hwnd == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND");
+        return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND",
+                                 duct::ErrorSubsystem::Platform);
     }
 
     RefreshChromeMetrics(hwnd, capabilities);
@@ -141,7 +144,8 @@ auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& 
     const HRESULT extendResult = DwmExtendFrameIntoClientArea(hwnd, &margins);
     if (FAILED(extendResult)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DwmExtendFrameIntoClientArea failed for custom chrome");
+                                 "DwmExtendFrameIntoClientArea failed for custom chrome",
+                                 duct::ErrorSubsystem::Platform);
     }
 
     capabilities.dwmFrameExtension = true;

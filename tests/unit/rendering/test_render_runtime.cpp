@@ -204,7 +204,8 @@ class MismatchedProvider final : public duct::render_runtime::RenderRuntimePipel
     [[nodiscard]] auto Create(const duct::render_runtime::RenderRuntimePipelineCreateRequest&) const
         -> duct::Result<duct::render_runtime::RenderRuntimePipelineCreation> override {
         return duct::Result<duct::render_runtime::RenderRuntimePipelineCreation>::Err(
-            duct::ErrorCode::InvalidData, "mismatched provider should not create");
+            duct::ErrorCode::InvalidData, "mismatched provider should not create",
+            duct::ErrorSubsystem::Rendering);
     }
 
   private:
@@ -237,7 +238,8 @@ class CountingProvider final : public duct::render_runtime::RenderRuntimePipelin
     [[nodiscard]] auto Create(const duct::render_runtime::RenderRuntimePipelineCreateRequest&) const
         -> duct::Result<duct::render_runtime::RenderRuntimePipelineCreation> override {
         return duct::Result<duct::render_runtime::RenderRuntimePipelineCreation>::Err(
-            duct::ErrorCode::InvalidData, "counting provider should not create");
+            duct::ErrorCode::InvalidData, "counting provider should not create",
+            duct::ErrorSubsystem::Rendering);
     }
 
   private:

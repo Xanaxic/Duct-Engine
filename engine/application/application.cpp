@@ -167,7 +167,8 @@ auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& asset
         if (ec) {
             return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
                                                       "Failed to resolve engine config path '" +
-                                                          configPath + "': " + ec.message());
+                                                          configPath + "': " + ec.message(),
+                                                      duct::ErrorSubsystem::Application);
         }
         return Result<std::filesystem::path>::Ok(configAbsolute.parent_path() / path);
     }
@@ -181,19 +182,22 @@ auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& asset
     if (ec) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
                                                   "Failed to resolve engine resource root '" +
-                                                      path.string() + "': " + ec.message());
+                                                      path.string() + "': " + ec.message(),
+                                                  duct::ErrorSubsystem::Application);
     }
 
     auto status = std::filesystem::status(canonical, ec);
     if (ec) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
                                                   "Failed to query engine resource root '" +
-                                                      canonical.string() + "': " + ec.message());
+                                                      canonical.string() + "': " + ec.message(),
+                                                  duct::ErrorSubsystem::Application);
     }
     if (!std::filesystem::is_directory(status)) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
                                                   "Engine resource root is not a directory: " +
-                                                      canonical.string());
+                                                      canonical.string(),
+                                                  duct::ErrorSubsystem::Application);
     }
     return Result<std::filesystem::path>::Ok(std::move(canonical));
 }
@@ -203,7 +207,8 @@ auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::Engine
     -> Result<std::filesystem::path> {
     if (desc.engineResourceRoot != nullptr && std::string_view(desc.engineResourceRoot).empty()) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
-                                                  "ApplicationDesc::engineResourceRoot is empty");
+                                                  "ApplicationDesc::engineResourceRoot is empty",
+                                                  duct::ErrorSubsystem::Application);
     }
     if (desc.engineResourceRoot != nullptr) {
         return ValidateEngineResourceRoot(std::filesystem::path{desc.engineResourceRoot});
@@ -213,7 +218,8 @@ auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::Engine
         return Result<std::filesystem::path>::Err(
             ErrorCode::InvalidPath,
             "Engine resource root is not configured. Set [resources] engine_resource_dir in "
-            "engine.toml or ApplicationDesc::engineResourceRoot.");
+            "engine.toml or ApplicationDesc::engineResourceRoot.",
+            duct::ErrorSubsystem::Application);
     }
 
     auto resolvedPathResult = ResolvePathAgainstConfig(
@@ -231,7 +237,8 @@ auto BuiltInRenderPathRequiresEngineResources(std::string_view mode) -> Result<b
     }
     return Result<bool>::Err(ErrorCode::InvalidData,
                              "Unknown render path mode '" + std::string(mode) +
-                                 "'. Cannot determine engine resource requirement.");
+                                 "'. Cannot determine engine resource requirement.",
+                             duct::ErrorSubsystem::Application);
 }
 
 [[nodiscard]] auto ApplicationRequiresEngineResources(const ApplicationDesc& desc,
@@ -258,7 +265,8 @@ auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::
     // Unknown mode is an explicit error — no silent clear-only fallback.
     return Result<std::unique_ptr<IRenderPath>>::Err(
         ErrorCode::InvalidData,
-        "Unknown render path mode '" + std::string(mode) + "'. Valid built-in modes: scene.");
+        "Unknown render path mode '" + std::string(mode) + "'. Valid built-in modes: scene.",
+        duct::ErrorSubsystem::Application);
 }
 
 auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builtinMode,
@@ -276,7 +284,8 @@ auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builti
             return Result<std::unique_ptr<IRenderPath>>::Err(
                 ErrorCode::InvalidData,
                 "Render path factory returned Ok(nullptr). "
-                "External factories must return a valid render path or Err.");
+                "External factories must return a valid render path or Err.",
+                duct::ErrorSubsystem::Application);
         }
         return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(path));
     }
@@ -341,7 +350,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         platform::PlatformInitDesc{.appName = config.window.title.c_str()});
     if (platformResult.IsErr()) {
         return Result<Application>::Err(platformResult.GetError().Code(),
-                                        "Failed to create platform");
+                                        "Failed to create platform",
+                                        duct::ErrorSubsystem::Application);
     }
     auto plat = std::move(platformResult).Unwrap();
 
@@ -357,7 +367,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         .sizeConstraints = desc.windowSizeConstraints,
     });
     if (windowResult.IsErr()) {
-        return Result<Application>::Err(windowResult.GetError().Code(), "Failed to create window");
+        return Result<Application>::Err(windowResult.GetError().Code(), "Failed to create window",
+                                        duct::ErrorSubsystem::Application);
     }
     auto window = std::move(windowResult).Unwrap();
 
@@ -539,7 +550,8 @@ Application::~Application() {
 
 auto Application::Run() -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Application not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Application not initialized",
+                                 duct::ErrorSubsystem::Application);
     }
     return game_loop::Run(*this);
 }

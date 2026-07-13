@@ -12,8 +12,9 @@ FrameToken::FrameToken(RenderFrameLifecycle* lifecycle, RenderFrameSerial serial
 
 auto FrameToken::GetFrameSlot() const -> Result<RenderFrameSlot> {
     if (lifecycle_ == nullptr) {
-        return Result<RenderFrameSlot>::Err(ErrorCode::InvalidData,
-                                            "FrameToken: token is not associated with a lifecycle");
+        return Result<RenderFrameSlot>::Err(ErrorCode::InvalidState,
+                                            "FrameToken: token is not associated with a lifecycle",
+                                            duct::ErrorSubsystem::Rendering);
     }
     if (auto validation = lifecycle_->ValidateToken(*this); validation.IsErr()) {
         return Result<RenderFrameSlot>::Err(validation.GetError());
@@ -24,7 +25,8 @@ auto FrameToken::GetFrameSlot() const -> Result<RenderFrameSlot> {
 auto FrameToken::GetFrameSerial() const -> Result<RenderFrameSerial> {
     if (lifecycle_ == nullptr) {
         return Result<RenderFrameSerial>::Err(
-            ErrorCode::InvalidData, "FrameToken: token is not associated with a lifecycle");
+            ErrorCode::InvalidState, "FrameToken: token is not associated with a lifecycle",
+            duct::ErrorSubsystem::Rendering);
     }
     if (auto validation = lifecycle_->ValidateToken(*this); validation.IsErr()) {
         return Result<RenderFrameSerial>::Err(validation.GetError());
@@ -36,11 +38,13 @@ auto FrameToken::GetResourceIdentity(const RenderOutputId& outputId) const
     -> Result<RenderFrameResourceIdentity> {
     if (lifecycle_ == nullptr) {
         return Result<RenderFrameResourceIdentity>::Err(
-            ErrorCode::InvalidData, "FrameToken: token is not associated with a lifecycle");
+            ErrorCode::InvalidState, "FrameToken: token is not associated with a lifecycle",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!IsValid(outputId)) {
         return Result<RenderFrameResourceIdentity>::Err(ErrorCode::InvalidData,
-                                                        "FrameToken: outputId must be non-empty");
+                                                        "FrameToken: outputId must be non-empty",
+                                                        duct::ErrorSubsystem::Rendering);
     }
     if (auto validation = lifecycle_->ValidateToken(*this); validation.IsErr()) {
         return Result<RenderFrameResourceIdentity>::Err(validation.GetError());
@@ -87,13 +91,15 @@ auto RenderFrameLifecycle::Create(const RenderFrameLifecycleDesc& desc)
         desc.ownerToken.ownerId == 0) {
         return Result<RenderFrameLifecycle>::Err(
             ErrorCode::InvalidData,
-            "RenderFrameLifecycleDesc: SingleOwnerThread requires a nonzero owner token");
+            "RenderFrameLifecycleDesc: SingleOwnerThread requires a nonzero owner token",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.backPressurePolicy == FrameBackPressurePolicy::WaitForRetirement &&
         desc.retirementWaiter == nullptr) {
         return Result<RenderFrameLifecycle>::Err(
             ErrorCode::InvalidData,
-            "RenderFrameLifecycleDesc: WaitForRetirement requires retirementWaiter");
+            "RenderFrameLifecycleDesc: WaitForRetirement requires retirementWaiter",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<RenderFrameLifecycle>::Ok(RenderFrameLifecycle(desc));
 }
@@ -109,7 +115,8 @@ auto RenderFrameLifecycle::ValidateOwner(OwnerThreadToken token) const -> Result
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: owner-thread violation, expected owner " +
                                      std::to_string(desc_.ownerToken.ownerId) + " got " +
-                                     std::to_string(token.ownerId));
+                                     std::to_string(token.ownerId),
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -122,7 +129,8 @@ auto RenderFrameLifecycle::BeginFrame(const RenderFrameBeginDesc& desc) -> Resul
     }
     if (state_ == RenderFrameLifecycleState::DeviceLost) {
         return Result<FrameToken>::Err(ErrorCode::DeviceLost,
-                                       "RenderFrameLifecycle: BeginFrame rejected in DeviceLost");
+                                       "RenderFrameLifecycle: BeginFrame rejected in DeviceLost",
+                                       duct::ErrorSubsystem::Rendering);
     }
     if (state_ != RenderFrameLifecycleState::Idle) {
         auto err = FailTransition("BeginFrame");
@@ -144,7 +152,8 @@ auto RenderFrameLifecycle::BeginFrame(const RenderFrameBeginDesc& desc) -> Resul
         return Result<FrameToken>::Err(ErrorCode::FrameAllocatorExhausted,
                                        "RenderFrameLifecycle: frame slot " +
                                            std::to_string(slotIndex) +
-                                           " still waits for GPU fence retirement");
+                                           " still waits for GPU fence retirement",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     activeSerial_ = nextSerial_;
@@ -198,14 +207,16 @@ auto RenderFrameLifecycle::ConfirmGpuSubmission(RenderFrameSerial submittedSeria
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: submitted serial mismatch, active " +
                                      std::to_string(activeSerial_.value) + " submitted " +
-                                     std::to_string(submittedSerial.value));
+                                     std::to_string(submittedSerial.value),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (activeSlot_.value >= slotStates_.size() ||
         slotStates_[activeSlot_.value] != FrameSlotState::ActiveUnsubmitted ||
         slotSerials_[activeSlot_.value].value != submittedSerial.value) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RenderFrameLifecycle: active frame slot is not awaiting GPU submission confirmation");
+            "RenderFrameLifecycle: active frame slot is not awaiting GPU submission confirmation",
+            duct::ErrorSubsystem::Rendering);
     }
     slotStates_[activeSlot_.value] = FrameSlotState::SubmittedPending;
     state_ = RenderFrameLifecycleState::Submitted;
@@ -248,7 +259,8 @@ auto RenderFrameLifecycle::RetireFrame(RenderFrameSerial completedSerial) -> Res
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: retire serial mismatch, active " +
                                      std::to_string(activeSerial_.value) + " completed " +
-                                     std::to_string(completedSerial.value));
+                                     std::to_string(completedSerial.value),
+                                 duct::ErrorSubsystem::Rendering);
     }
     state_ = RenderFrameLifecycleState::Idle;
     return Result<void>::Ok();
@@ -259,13 +271,15 @@ auto RenderFrameLifecycle::MarkGpuFenceRetired(RenderFrameSerial completedSerial
     if (oldest.value == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: no in-flight frame for retired serial " +
-                                     std::to_string(completedSerial.value));
+                                     std::to_string(completedSerial.value),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (completedSerial.value != oldest.value) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "RenderFrameLifecycle: GPU retirement must advance the oldest in-flight serial " +
-                std::to_string(oldest.value) + ", got " + std::to_string(completedSerial.value));
+                std::to_string(oldest.value) + ", got " + std::to_string(completedSerial.value),
+            duct::ErrorSubsystem::Rendering);
     }
 
     RenderFrameSlot retiredSlot{};
@@ -286,7 +300,8 @@ auto RenderFrameLifecycle::MarkGpuFenceRetired(RenderFrameSerial completedSerial
     if (retiredSerial.value == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: no in-flight frame for retired serial " +
-                                     std::to_string(completedSerial.value));
+                                     std::to_string(completedSerial.value),
+                                 duct::ErrorSubsystem::Rendering);
     }
     lastRetiredSerial_ = retiredSerial;
     // Dispatch after lifecycle state is fully updated so subscribers observe the retired slot.
@@ -302,11 +317,13 @@ auto RenderFrameLifecycle::CancelUnsubmittedFrame(RenderFrameSerial canceledSeri
     if (state_ != RenderFrameLifecycleState::Idle) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RenderFrameLifecycle: cancellation requires Idle state after frame retirement");
+            "RenderFrameLifecycle: cancellation requires Idle state after frame retirement",
+            duct::ErrorSubsystem::Rendering);
     }
     if (canceledSerial.value == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderFrameLifecycle: canceled serial must be non-zero");
+                                 "RenderFrameLifecycle: canceled serial must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     RenderFrameSlot canceledSlot{};
     bool found = false;
@@ -325,7 +342,8 @@ auto RenderFrameLifecycle::CancelUnsubmittedFrame(RenderFrameSerial canceledSeri
     if (!found) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: no unsubmitted frame for canceled serial " +
-                                     std::to_string(canceledSerial.value));
+                                     std::to_string(canceledSerial.value),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     for (auto* subscriber : retirementSubscribers_) {
@@ -337,14 +355,16 @@ auto RenderFrameLifecycle::CancelUnsubmittedFrame(RenderFrameSerial canceledSeri
 auto RenderFrameLifecycle::DrainInFlightFrames() -> Result<void> {
     if (state_ != RenderFrameLifecycleState::Idle) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderFrameLifecycle drain requires Idle state");
+                                 "RenderFrameLifecycle drain requires Idle state",
+                                 duct::ErrorSubsystem::Rendering);
     }
     while (inFlightCount_ > 0) {
         const RenderFrameSerial serial = OldestInFlightSerial();
         if (serial.value == 0) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "RenderFrameLifecycle drain found no serial for non-zero in-flight count");
+                "RenderFrameLifecycle drain found no serial for non-zero in-flight count",
+                duct::ErrorSubsystem::Rendering);
         }
         auto retired =
             WaitAndRetire(serial, "render.explicit_drain_failed", "explicit lifecycle drain");
@@ -359,13 +379,15 @@ auto RenderFrameLifecycle::RegisterRetirementSubscriber(IFrameRetirementSubscrib
     -> Result<void> {
     if (subscriber == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderFrameLifecycle: retirement subscriber must not be null");
+                                 "RenderFrameLifecycle: retirement subscriber must not be null",
+                                 duct::ErrorSubsystem::Rendering);
     }
     for (auto* existing : retirementSubscribers_) {
         if (existing == subscriber) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "RenderFrameLifecycle: retirement subscriber already registered");
+                "RenderFrameLifecycle: retirement subscriber already registered",
+                duct::ErrorSubsystem::Rendering);
         }
     }
     retirementSubscribers_.push_back(subscriber);
@@ -376,7 +398,8 @@ auto RenderFrameLifecycle::UnregisterRetirementSubscriber(IFrameRetirementSubscr
     -> Result<void> {
     if (subscriber == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderFrameLifecycle: retirement subscriber must not be null");
+                                 "RenderFrameLifecycle: retirement subscriber must not be null",
+                                 duct::ErrorSubsystem::Rendering);
     }
     for (auto it = retirementSubscribers_.begin(); it != retirementSubscribers_.end(); ++it) {
         if (*it == subscriber) {
@@ -385,7 +408,8 @@ auto RenderFrameLifecycle::UnregisterRetirementSubscriber(IFrameRetirementSubscr
         }
     }
     return Result<void>::Err(ErrorCode::InvalidData,
-                             "RenderFrameLifecycle: retirement subscriber was not registered");
+                             "RenderFrameLifecycle: retirement subscriber was not registered",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 auto RenderFrameLifecycle::NotifyDeviceLost(std::string message) -> Result<void> {
@@ -398,23 +422,27 @@ auto RenderFrameLifecycle::NotifyDeviceLost(std::string message) -> Result<void>
 auto RenderFrameLifecycle::ValidateToken(const FrameToken& token) const -> Result<void> {
     if (token.lifecycle_ != this) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderFrameLifecycle: FrameToken belongs to another lifecycle");
+                                 "RenderFrameLifecycle: FrameToken belongs to another lifecycle",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (token.generation_ != tokenGeneration_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: FrameToken expired for serial " +
-                                     std::to_string(token.serial_.value));
+                                     std::to_string(token.serial_.value),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (token.serial_.value != activeSerial_.value || token.slot_.value != activeSlot_.value) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderFrameLifecycle: FrameToken does not match active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "RenderFrameLifecycle: FrameToken does not match active frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (state_ != RenderFrameLifecycleState::FrameBeginning &&
         state_ != RenderFrameLifecycleState::OutputsAcquired &&
         state_ != RenderFrameLifecycleState::GraphBuilding) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderFrameLifecycle: FrameToken cannot be used in state " +
-                                     std::string(LifecycleStateName(state_)));
+                                     std::string(LifecycleStateName(state_)),
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -424,7 +452,8 @@ auto RenderFrameLifecycle::FailTransition(const char* transition) const -> Resul
         ErrorCode::InvalidData,
         "RenderFrameLifecycle: invalid transition '" + std::string(transition) + "' from state " +
             LifecycleStateName(state_) + " serial " + std::to_string(activeSerial_.value) +
-            " slot " + std::to_string(activeSlot_.value));
+            " slot " + std::to_string(activeSlot_.value),
+        duct::ErrorSubsystem::Rendering);
 }
 
 auto RenderFrameLifecycle::ResolveBackPressureBeforeFrame(RenderFrameSlot nextSlot)
@@ -441,7 +470,8 @@ auto RenderFrameLifecycle::ResolveBackPressureBeforeFrame(RenderFrameSlot nextSl
         if (serial.value == 0) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "RenderFrameLifecycle: in-flight counter has no matching frame serial");
+                "RenderFrameLifecycle: in-flight counter has no matching frame serial",
+                duct::ErrorSubsystem::Rendering);
         }
         if (auto waitResult = WaitAndRetire(serial, "render.back_pressure_wait_failed",
                                             "frames-in-flight policy");
@@ -472,25 +502,29 @@ auto RenderFrameLifecycle::ResolveBackPressureBeforeFrame(RenderFrameSlot nextSl
                : Result<void>::Err(ErrorCode::FrameAllocatorExhausted,
                                    "RenderFrameLifecycle: frame slot " +
                                        std::to_string(nextSlot.value) +
-                                       " is still unavailable after retirement wait");
+                                       " is still unavailable after retirement wait",
+                                   duct::ErrorSubsystem::Rendering);
 }
 
 auto RenderFrameLifecycle::RejectBackPressure(const char* diagnosticCode, std::string message)
     -> Result<void> {
     diagnostics_.Add(RenderDiagnosticSeverity::Warning, diagnosticCode, message);
-    return Result<void>::Err(ErrorCode::FrameAllocatorExhausted, std::move(message));
+    return Result<void>::Err(ErrorCode::FrameAllocatorExhausted, std::move(message),
+                             duct::ErrorSubsystem::Rendering);
 }
 
 auto RenderFrameLifecycle::WaitAndRetire(RenderFrameSerial serial, const char* diagnosticCode,
                                          std::string failureContext) -> Result<void> {
     if (serial.value == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderFrameLifecycle: cannot wait on invalid frame serial");
+                                 "RenderFrameLifecycle: cannot wait on invalid frame serial",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc_.retirementWaiter == nullptr) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RenderFrameLifecycle: WaitForRetirement requires retirementWaiter");
+            "RenderFrameLifecycle: WaitForRetirement requires retirementWaiter",
+            duct::ErrorSubsystem::Rendering);
     }
 
     if (auto waitResult = desc_.retirementWaiter->WaitForFrameRetirement(serial);

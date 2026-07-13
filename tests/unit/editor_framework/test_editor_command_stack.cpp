@@ -27,7 +27,8 @@ class AddValueCommand final : public duct::editor_framework::IEditorCommand {
 
     auto Apply(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
         if (shouldFail_) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "apply failed");
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "apply failed",
+                                           duct::ErrorSubsystem::Editor);
         }
         value_ += delta_;
         applied_ = true;
@@ -36,7 +37,8 @@ class AddValueCommand final : public duct::editor_framework::IEditorCommand {
 
     auto Revert(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
         if (!applied_) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not applied");
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not applied",
+                                           duct::ErrorSubsystem::Editor);
         }
         value_ -= delta_;
         applied_ = false;
@@ -149,12 +151,10 @@ TEST(EditorCommandStack, MergedCommandKeepsSingleUndoStep) {
     const duct::editor_framework::EditorCommandMergeKey dragGesture{.gestureId = 42};
     int value = 0;
 
-    ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), ctx, dragGesture)
-            .IsOk());
-    ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), ctx, dragGesture)
-            .IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), ctx, dragGesture)
+                    .IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), ctx, dragGesture)
+                    .IsOk());
     EXPECT_EQ(value, 2);
 
     ASSERT_TRUE(stack.Undo(ctx).IsOk());
@@ -188,10 +188,8 @@ TEST(EditorCommandStack, DiscreteCheckboxStyleEditsDoNotMergeWithoutGestureKey) 
     duct::editor_framework::EditorCommandStack stack;
     int checked = 0;
 
-    ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 1), ctx).IsOk());
-    ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 0), ctx).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 1), ctx).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 0), ctx).IsOk());
     EXPECT_EQ(checked, 0);
 
     ASSERT_TRUE(stack.Undo(ctx).IsOk());
@@ -206,17 +204,14 @@ TEST(EditorCommandStack, UndoBackToSavePointAfterGestureMergeClearsDirty) {
     const duct::editor_framework::EditorCommandMergeKey dragGesture{.gestureId = 9001};
     int value = 0;
 
-    ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 1), ctx).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 1), ctx).IsOk());
     stack.MarkSavePoint();
     ASSERT_FALSE(stack.IsDirty());
 
-    ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 2), ctx, dragGesture)
-            .IsOk());
-    ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 3), ctx, dragGesture)
-            .IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 2), ctx, dragGesture)
+                    .IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 3), ctx, dragGesture)
+                    .IsOk());
     EXPECT_TRUE(stack.IsDirty());
 
     ASSERT_TRUE(stack.Undo(ctx).IsOk());

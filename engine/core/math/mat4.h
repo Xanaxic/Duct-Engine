@@ -149,18 +149,22 @@ struct alignas(16) float4x4 {
         return transform;
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: eye/center/up are named camera-space roles; swapping any pair produces a visually wrong but type-valid result — the names are the guard
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: eye/center/up are named
+    // camera-space roles; swapping any pair produces a visually wrong but type-valid result — the
+    // names are the guard
     [[nodiscard]] static inline Result<float4x4> TryLookAt(float3 eye, float3 center, float3 up) {
         if (LengthSquared(center - eye) <= kEpsilon) {
             return Result<float4x4>::Err(ErrorCode::InvalidData,
-                                         "LookAt eye and center must differ");
+                                         "LookAt eye and center must differ",
+                                         duct::ErrorSubsystem::Core);
         }
 
         const float3 forward = Normalize(center - eye);
         const float3 rightBasis = Cross(forward, up);
         if (LengthSquared(rightBasis) <= kEpsilon) {
             return Result<float4x4>::Err(ErrorCode::InvalidData,
-                                         "LookAt up vector must not be parallel to view direction");
+                                         "LookAt up vector must not be parallel to view direction",
+                                         duct::ErrorSubsystem::Core);
         }
 
         const float3 right = Normalize(rightBasis);
@@ -185,27 +189,32 @@ struct alignas(16) float4x4 {
         return Result<float4x4>::Ok(view);
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: same as TryLookAt; thin wrapper
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: same as TryLookAt; thin
+    // wrapper
     [[nodiscard]] static inline float4x4 LookAt(float3 eye, float3 center, float3 up) {
         return TryLookAt(eye, center, up).Unwrap();
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: fovY/aspect/zNear/zFar are distinct projection parameters; validated at runtime (fovY in (0,pi), aspect>0, 0<zNear<zFar)
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: fovY/aspect/zNear/zFar are
+    // distinct projection parameters; validated at runtime (fovY in (0,pi), aspect>0, 0<zNear<zFar)
     [[nodiscard]] static inline Result<float4x4>
     TryPerspective(float fovY, float aspect, float zNear,
                    float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
         if (fovY <= kEpsilon || fovY >= kPi) {
             return Result<float4x4>::Err(ErrorCode::InvalidData,
-                                         "Perspective fovY must be in (0, pi) radians");
+                                         "Perspective fovY must be in (0, pi) radians",
+                                         duct::ErrorSubsystem::Core);
         }
         if (aspect <= kEpsilon) {
             return Result<float4x4>::Err(ErrorCode::InvalidData,
-                                         "Perspective aspect ratio must be positive");
+                                         "Perspective aspect ratio must be positive",
+                                         duct::ErrorSubsystem::Core);
         }
         if (zNear <= kEpsilon || zFar <= zNear) {
             return Result<float4x4>::Err(
                 ErrorCode::InvalidData,
-                "Perspective requires 0 < zNear < zFar for Vulkan depth [0, 1]");
+                "Perspective requires 0 < zNear < zFar for Vulkan depth [0, 1]",
+                duct::ErrorSubsystem::Core);
         }
 
         const float tanHalfFovY = Tan(fovY * 0.5F);
@@ -219,14 +228,17 @@ struct alignas(16) float4x4 {
         return Result<float4x4>::Ok(projection);
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for TryPerspective; same rationale
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for
+    // TryPerspective; same rationale
     [[nodiscard]] static inline float4x4
     Perspective(float fovY, float aspect, float zNear,
                 float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
         return TryPerspective(fovY, aspect, zNear, zFar).Unwrap();
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: left/right/bottom/top/zNear/zFar are named orthographic frustum planes; swapping any pair inverts the projection axis
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason:
+    // left/right/bottom/top/zNear/zFar are named orthographic frustum planes; swapping any pair
+    // inverts the projection axis
     [[nodiscard]] static inline float4x4
     Ortho(float left, float right, float bottom, float top, float zNear,
           float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
@@ -287,7 +299,8 @@ struct alignas(16) float4x4 {
 
             if (maxValue <= kEpsilon) {
                 return Result<float4x4>::Err(ErrorCode::InvalidData,
-                                             "float4x4 is singular and cannot be inverted");
+                                             "float4x4 is singular and cannot be inverted",
+                                             duct::ErrorSubsystem::Core);
             }
 
             if (pivotRow != pivotColumn) {
@@ -336,7 +349,8 @@ struct alignas(16) float4x4 {
             std::abs(m[2][3]) > kEpsilon || std::abs(m[3][3] - 1.0F) > kEpsilon) {
             return Result<TRSDecomposition>::Err(
                 ErrorCode::InvalidData,
-                "float4x4 contains perspective terms and cannot be decomposed as TRS");
+                "float4x4 contains perspective terms and cannot be decomposed as TRS",
+                duct::ErrorSubsystem::Core);
         }
 
         TRSDecomposition result;
@@ -350,7 +364,8 @@ struct alignas(16) float4x4 {
         if (result.scale.x <= kEpsilon) {
             return Result<TRSDecomposition>::Err(
                 ErrorCode::InvalidData,
-                "float4x4 has zero X scale and cannot be decomposed uniquely");
+                "float4x4 has zero X scale and cannot be decomposed uniquely",
+                duct::ErrorSubsystem::Core);
         }
         basisX /= result.scale.x;
 
@@ -360,7 +375,8 @@ struct alignas(16) float4x4 {
         if (result.scale.y <= kEpsilon) {
             return Result<TRSDecomposition>::Err(
                 ErrorCode::InvalidData,
-                "float4x4 has zero Y scale and cannot be decomposed uniquely");
+                "float4x4 has zero Y scale and cannot be decomposed uniquely",
+                duct::ErrorSubsystem::Core);
         }
         basisY /= result.scale.y;
         result.shear.x = shearXY / result.scale.y;
@@ -373,7 +389,8 @@ struct alignas(16) float4x4 {
         if (result.scale.z <= kEpsilon) {
             return Result<TRSDecomposition>::Err(
                 ErrorCode::InvalidData,
-                "float4x4 has zero Z scale and cannot be decomposed uniquely");
+                "float4x4 has zero Z scale and cannot be decomposed uniquely",
+                duct::ErrorSubsystem::Core);
         }
         basisZ /= result.scale.z;
         result.shear.y = shearXZ / result.scale.z;

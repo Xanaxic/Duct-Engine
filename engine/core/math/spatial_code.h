@@ -61,7 +61,8 @@ namespace detail {
 [[nodiscard]] inline Result<uint32_t> TryMorton2DEncode(uint32_t x, uint32_t y) {
     if (x > kMorton2DMaxCoordinate || y > kMorton2DMaxCoordinate) {
         return Result<uint32_t>::Err(ErrorCode::InvalidData,
-                                     "Morton2D coordinates must fit in 16 bits per axis");
+                                     "Morton2D coordinates must fit in 16 bits per axis",
+                                     duct::ErrorSubsystem::Core);
     }
     return Result<uint32_t>::Ok(detail::Morton2DSpread(x) | (detail::Morton2DSpread(y) << 1U));
 }
@@ -81,7 +82,8 @@ inline void Morton2DDecode(uint32_t code, uint32_t& x, uint32_t& y) {
 [[nodiscard]] inline Result<uint64_t> TryMorton3DEncode(uint64_t x, uint64_t y, uint64_t z) {
     if (x > kMorton3DMaxCoordinate || y > kMorton3DMaxCoordinate || z > kMorton3DMaxCoordinate) {
         return Result<uint64_t>::Err(ErrorCode::InvalidData,
-                                     "Morton3D coordinates must fit in 21 bits per axis");
+                                     "Morton3D coordinates must fit in 21 bits per axis",
+                                     duct::ErrorSubsystem::Core);
     }
     return Result<uint64_t>::Ok(detail::Morton3DSpread(x) | (detail::Morton3DSpread(y) << 1U) |
                                 (detail::Morton3DSpread(z) << 2U));
@@ -104,7 +106,8 @@ inline void Morton3DDecode(uint64_t code, uint64_t& x, uint64_t& y, uint64_t& z)
     if (!std::isfinite(cellSize) || cellSize <= 0.0F || !std::isfinite(worldPos.x) ||
         !std::isfinite(worldPos.y) || !std::isfinite(worldPos.z)) {
         return Result<int3>::Err(ErrorCode::InvalidData,
-                                 "GridCoordFromWorld requires finite coordinates and cellSize > 0");
+                                 "GridCoordFromWorld requires finite coordinates and cellSize > 0",
+                                 duct::ErrorSubsystem::Core);
     }
 
     const double gridX = Floor(static_cast<double>(worldPos.x) / cellSize);
@@ -116,7 +119,8 @@ inline void Morton3DDecode(uint64_t code, uint64_t& x, uint64_t& y, uint64_t& z)
     if (gridX < kMinInt || gridX > kMaxInt || gridY < kMinInt || gridY > kMaxInt ||
         gridZ < kMinInt || gridZ > kMaxInt) {
         return Result<int3>::Err(ErrorCode::InvalidData,
-                                 "GridCoordFromWorld result is outside int3 range");
+                                 "GridCoordFromWorld result is outside int3 range",
+                                 duct::ErrorSubsystem::Core);
     }
 
     return Result<int3>::Ok(

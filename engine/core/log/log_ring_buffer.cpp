@@ -14,7 +14,8 @@ Result<void> LogRingBuffer::Push(const LogEntry& entry) {
     std::scoped_lock lock(mutex_);
     if (capacity_ == 0U) {
         ++lostCount_;
-        return Result<void>::Err(ErrorCode::InvalidData, "Log ring buffer capacity is zero");
+        return Result<void>::Err(ErrorCode::InvalidData, "Log ring buffer capacity is zero",
+                                 duct::ErrorSubsystem::Core);
     }
 
     if (entries_.size() < capacity_) {

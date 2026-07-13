@@ -21,36 +21,43 @@ auto ValidateGeometryBackendCompatibility(const resource::MeshResource& mesh,
     }
     if (!support.staticPbr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Geometry backend does not support StaticPBR streams");
+                                 "Geometry backend does not support StaticPBR streams",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (mesh.HasSkinningData() && !support.skinning) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Geometry backend does not support skinned mesh execution");
+                                 "Geometry backend does not support skinned mesh execution",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (mesh.HasMorphTargetData() && !support.morphTargets) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Geometry backend does not support morph/deformer execution");
+                                 "Geometry backend does not support morph/deformer execution",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (mesh.GetMeshletData().presence == resource::MeshOptionalBlockPresence::Present &&
         !support.meshlets) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Geometry backend does not support meshlet execution");
+                                 "Geometry backend does not support meshlet execution",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (mesh.GetAsset().compatibility == resource::GeometryBackendCompatibility::RequiresSkinning &&
         !support.skinning) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Geometry backend compatibility requires skinning support");
+                                 "Geometry backend compatibility requires skinning support",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (mesh.GetAsset().compatibility ==
             resource::GeometryBackendCompatibility::RequiresMorphTargets &&
         !support.morphTargets) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Geometry backend compatibility requires morph target support");
+                                 "Geometry backend compatibility requires morph target support",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (mesh.GetAsset().compatibility == resource::GeometryBackendCompatibility::MeshletReady &&
         !support.meshlets) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Geometry backend compatibility requires meshlet support");
+                                 "Geometry backend compatibility requires meshlet support",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

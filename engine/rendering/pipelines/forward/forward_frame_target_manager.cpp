@@ -31,7 +31,8 @@ namespace {
     if (gpuRuntime == nullptr) {
         return Result<rhi::GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
-            "Forward frame target manager: missing GpuRuntime for resource retirement");
+            "Forward frame target manager: missing GpuRuntime for resource retirement",
+            duct::ErrorSubsystem::Rendering);
     }
     return gpuRuntime->GetDevice().IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         rhi::GpuQueueClass::Graphics, debugName);
@@ -77,37 +78,45 @@ auto ForwardFrameTargetManager::Configure(const ForwardFrameTargetManagerConfig&
     -> Result<void> {
     if (config.device == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager::Configure requires RHIDevice");
+                                 "ForwardFrameTargetManager::Configure requires RHIDevice",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (config.gpuRuntime == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager::Configure requires GpuRuntime");
+                                 "ForwardFrameTargetManager::Configure requires GpuRuntime",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsDefinedFormat(config.sceneColorFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager requires a SceneColor format");
+                                 "ForwardFrameTargetManager requires a SceneColor format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsDefinedFormat(config.sceneDepthFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager requires a SceneDepth format");
+                                 "ForwardFrameTargetManager requires a SceneDepth format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsDefinedFormat(config.viewportColorFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager requires a ViewportColor format");
+                                 "ForwardFrameTargetManager requires a ViewportColor format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (config.tonemapVertexShaderBytecode.empty() ||
         config.tonemapFragmentShaderBytecode.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager requires tonemap shader bytecode");
+                                 "ForwardFrameTargetManager requires tonemap shader bytecode",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (config.tonemapVertexShaderFormat == rhi::ShaderBytecodeFormat::Undefined ||
         config.tonemapFragmentShaderFormat == rhi::ShaderBytecodeFormat::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager requires tonemap shader formats");
+                                 "ForwardFrameTargetManager requires tonemap shader formats",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (config.tonemapVertexEntryPoint.empty() || config.tonemapFragmentEntryPoint.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager requires tonemap entry points");
+                                 "ForwardFrameTargetManager requires tonemap entry points",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     device_ = config.device;
@@ -134,21 +143,25 @@ auto ForwardFrameTargetManager::UpdateRenderTargets(std::uint32_t offscreenWidth
                                                     rhi::Format swapchainFormat) -> Result<void> {
     if (offscreenWidth == 0 || offscreenHeight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager offscreen extent must be non-zero");
+                                 "ForwardFrameTargetManager offscreen extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (swapchainWidth == 0 || swapchainHeight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager swapchain extent must be non-zero");
+                                 "ForwardFrameTargetManager swapchain extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsDefinedFormat(swapchainFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager swapchain format is undefined");
+                                 "ForwardFrameTargetManager swapchain format is undefined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (output_ == ForwardViewportOutput::Swapchain &&
         (offscreenWidth != swapchainWidth || offscreenHeight != swapchainHeight)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardFrameTargetManager swapchain output requires offscreen "
-                                 "and swapchain extents to match");
+                                 "and swapchain extents to match",
+                                 duct::ErrorSubsystem::Rendering);
     }
     offscreenWidth_ = offscreenWidth;
     offscreenHeight_ = offscreenHeight;
@@ -171,7 +184,8 @@ void ForwardFrameTargetManager::SetExtentsForResize(std::uint32_t offscreenWidth
 auto ForwardFrameTargetManager::EnsureSceneColor() -> Result<void> {
     if (offscreenWidth_ == 0 || offscreenHeight_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneColor: offscreen extent must be non-zero");
+                                 "SceneColor: offscreen extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (sceneColor_.IsValid() && sceneColorWidth_ == offscreenWidth_ &&
         sceneColorHeight_ == offscreenHeight_) {
@@ -207,7 +221,8 @@ auto ForwardFrameTargetManager::EnsureSceneColor() -> Result<void> {
 auto ForwardFrameTargetManager::EnsureSceneDepth() -> Result<void> {
     if (offscreenWidth_ == 0 || offscreenHeight_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneDepth: offscreen extent must be non-zero");
+                                 "SceneDepth: offscreen extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (sceneDepth_.IsValid() && sceneDepthWidth_ == offscreenWidth_ &&
         sceneDepthHeight_ == offscreenHeight_) {
@@ -242,7 +257,8 @@ auto ForwardFrameTargetManager::EnsureSceneDepth() -> Result<void> {
 auto ForwardFrameTargetManager::EnsureViewportColor() -> Result<void> {
     if (offscreenWidth_ == 0 || offscreenHeight_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ViewportColor: offscreen extent must be non-zero");
+                                 "ViewportColor: offscreen extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (viewportColor_.IsValid() && viewportColorWidth_ == offscreenWidth_ &&
         viewportColorHeight_ == offscreenHeight_) {
@@ -279,7 +295,8 @@ auto ForwardFrameTargetManager::RecreateTonemapResources() -> Result<void> {
         output_ == ForwardViewportOutput::ViewportTexture ? viewportColorFormat_ : swapchainFormat_;
     if (!IsDefinedFormat(targetFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Tonemap resources: output format is undefined");
+                                 "Tonemap resources: output format is undefined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (tonemapResources_.outputFormat == targetFormat && tonemapResources_.pipeline.IsValid()) {
         return Result<void>::Ok();
@@ -350,7 +367,8 @@ auto ForwardFrameTargetManager::ImportSceneTargets(frame_graph::FrameGraphBuilde
     if (!sceneColor_.IsValid() || !sceneDepth_.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ForwardFrameTargetManager requires SceneColor and SceneDepth before import");
+            "ForwardFrameTargetManager requires SceneColor and SceneDepth before import",
+            duct::ErrorSubsystem::Rendering);
     }
     sceneColorResource_ = builder.ImportTexture(
         "SceneColor", sceneColor_,
@@ -403,7 +421,8 @@ auto ForwardFrameTargetManager::AddTonemapPass(frame_graph::FrameGraph& frameGra
         if (!viewportColor_.IsValid()) {
             return Result<postprocess::PostProcessImage>::Err(
                 ErrorCode::InvalidData,
-                "ForwardFrameTargetManager requires ViewportColor before tonemap import");
+                "ForwardFrameTargetManager requires ViewportColor before tonemap import",
+                duct::ErrorSubsystem::Rendering);
         }
         viewportColorResource_ = builder.ImportTexture(
             "ViewportColor", viewportColor_,
@@ -432,7 +451,8 @@ auto ForwardFrameTargetManager::AddTonemapPass(frame_graph::FrameGraph& frameGra
             return Result<postprocess::PostProcessImage>::Err(
                 ErrorCode::InvalidData,
                 "ForwardFrameTargetManager swapchain tonemap requires matching HDR and "
-                "backbuffer extents");
+                "backbuffer extents",
+                duct::ErrorSubsystem::Rendering);
         }
         tonemapDesc.ldrOutput = postprocess::PostProcessImage{
             .resource = builder.ImportBackbuffer(

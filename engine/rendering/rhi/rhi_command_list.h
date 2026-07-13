@@ -19,10 +19,12 @@ namespace duct::rhi {
 [[nodiscard]] inline auto ValidateDrawIndexedArgs(std::uint32_t indexCount,
                                                   std::uint32_t instanceCount) -> Result<void> {
     if (indexCount == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawIndexed: indexCount must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawIndexed: indexCount must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (instanceCount == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawIndexed: instanceCount must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawIndexed: instanceCount must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -33,21 +35,26 @@ namespace duct::rhi {
                                                     std::uint32_t maxBytes) -> Result<void> {
     if (!pipelineLayout.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PushConstants: pipelineLayout must be valid");
+                                 "PushConstants: pipelineLayout must be valid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (stages == ShaderStageMask::None) {
-        return Result<void>::Err(ErrorCode::InvalidData, "PushConstants: stages must not be None");
+        return Result<void>::Err(ErrorCode::InvalidData, "PushConstants: stages must not be None",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (data.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "PushConstants: data must not be empty");
+        return Result<void>::Err(ErrorCode::InvalidData, "PushConstants: data must not be empty",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset % 4 != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PushConstants: offset must be 4-byte aligned");
+                                 "PushConstants: offset must be 4-byte aligned",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (data.size() % 4 != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PushConstants: data size must be a multiple of 4");
+                                 "PushConstants: data size must be a multiple of 4",
+                                 duct::ErrorSubsystem::Rendering);
     }
     // Check offset + size does not exceed maxBytes and does not overflow.
     const auto off = static_cast<std::uint64_t>(offset);
@@ -55,7 +62,8 @@ namespace duct::rhi {
     const auto max = static_cast<std::uint64_t>(maxBytes);
     if (off > max || sz > max - off) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PushConstants: offset + size exceeds maxBytes or overflows");
+                                 "PushConstants: offset + size exceeds maxBytes or overflows",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -63,12 +71,14 @@ namespace duct::rhi {
 [[nodiscard]] inline auto ValidateIndexBufferBinding(BufferHandle buffer, std::uint64_t offset)
     -> Result<void> {
     if (!buffer.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "SetIndexBuffer: buffer must be valid");
+        return Result<void>::Err(ErrorCode::InvalidData, "SetIndexBuffer: buffer must be valid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset % 4 != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SetIndexBuffer: offset must be 4-byte aligned "
-                                 "(uint32-index only for v0)");
+                                 "(uint32-index only for v0)",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -177,12 +187,14 @@ namespace duct::rhi {
     if (!stateAllowed(before, true)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string("ResourceBarrierDesc: before state is invalid for ") +
-                                     resourceKindName);
+                                     resourceKindName,
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!stateAllowed(after, false)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string("ResourceBarrierDesc: after state is invalid for ") +
-                                     resourceKindName);
+                                     resourceKindName,
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -195,18 +207,21 @@ namespace duct::rhi {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceBarrierDesc: texture barrier must not carry buffer or acceleration "
-                "structure handles");
+                "structure handles",
+                duct::ErrorSubsystem::Rendering);
         }
         if (desc.texture.kind == RenderingAttachmentTargetKind::Swapchain &&
             desc.texture.texture.IsValid()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ResourceBarrierDesc: swapchain texture barrier must not carry a texture handle");
+                "ResourceBarrierDesc: swapchain texture barrier must not carry a texture handle",
+                duct::ErrorSubsystem::Rendering);
         }
         if (desc.texture.kind == RenderingAttachmentTargetKind::Texture &&
             !desc.texture.texture.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ResourceBarrierDesc: texture handle is invalid");
+                                     "ResourceBarrierDesc: texture handle is invalid",
+                                     duct::ErrorSubsystem::Rendering);
         }
         return ValidateBarrierStates(desc.kind, desc.before, desc.after, "texture");
     }
@@ -216,11 +231,13 @@ namespace duct::rhi {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceBarrierDesc: buffer barrier must not carry texture or acceleration "
-                "structure handles");
+                "structure handles",
+                duct::ErrorSubsystem::Rendering);
         }
         if (!desc.buffer.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ResourceBarrierDesc: buffer handle is invalid");
+                                     "ResourceBarrierDesc: buffer handle is invalid",
+                                     duct::ErrorSubsystem::Rendering);
         }
         return ValidateBarrierStates(desc.kind, desc.before, desc.after, "buffer");
     case ResourceBarrierKind::AccelerationStructure:
@@ -229,12 +246,14 @@ namespace duct::rhi {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceBarrierDesc: acceleration structure barrier must not carry texture or "
-                "buffer handles");
+                "buffer handles",
+                duct::ErrorSubsystem::Rendering);
         }
         if (!desc.accelerationStructure.IsValid()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ResourceBarrierDesc: acceleration structure handle is invalid");
+                "ResourceBarrierDesc: acceleration structure handle is invalid",
+                duct::ErrorSubsystem::Rendering);
         }
         return ValidateBarrierStates(desc.kind, desc.before, desc.after, "acceleration structure");
     case ResourceBarrierKind::Aliasing: {
@@ -247,78 +266,90 @@ namespace duct::rhi {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceBarrierDesc: aliasing barrier must not carry texture/buffer/acceleration "
-                "structure handle fields");
+                "structure handle fields",
+                duct::ErrorSubsystem::Rendering);
         }
         if (desc.before != ResourceState::Undefined || desc.after != ResourceState::Undefined) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceBarrierDesc: aliasing barrier must leave before/after state Undefined "
-                "(aliasing is a memory hazard, not a state transition)");
+                "(aliasing is a memory hazard, not a state transition)",
+                duct::ErrorSubsystem::Rendering);
         }
         const auto& a = desc.aliasing;
         if (!a.backingBlock.IsValid()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "ResourceAliasingBarrierDesc: backing block handle is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResourceAliasingBarrierDesc: backing block handle is invalid",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (a.size == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ResourceAliasingBarrierDesc: size must be > 0");
+                                     "ResourceAliasingBarrierDesc: size must be > 0",
+                                     duct::ErrorSubsystem::Rendering);
         }
         // "before" is invalid-allowed (fresh slot). "after" must identify exactly one placed
         // resource.
         if (a.after.kind == RhiAliasedResourceKind::None) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ResourceAliasingBarrierDesc: after resource kind must not be None");
+                "ResourceAliasingBarrierDesc: after resource kind must not be None",
+                duct::ErrorSubsystem::Rendering);
         }
         if (a.after.kind == RhiAliasedResourceKind::Buffer && !a.after.buffer.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ResourceAliasingBarrierDesc: after buffer handle is invalid");
+                                     "ResourceAliasingBarrierDesc: after buffer handle is invalid",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (a.after.kind == RhiAliasedResourceKind::Texture && !a.after.texture.IsValid()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "ResourceAliasingBarrierDesc: after texture handle is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ResourceAliasingBarrierDesc: after texture handle is invalid",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (a.after.kind == RhiAliasedResourceKind::Buffer && a.after.texture.IsValid()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ResourceAliasingBarrierDesc: after buffer ref must not carry a texture handle");
+                "ResourceAliasingBarrierDesc: after buffer ref must not carry a texture handle",
+                duct::ErrorSubsystem::Rendering);
         }
         if (a.after.kind == RhiAliasedResourceKind::Texture && a.after.buffer.IsValid()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ResourceAliasingBarrierDesc: after texture ref must not carry a buffer handle");
+                "ResourceAliasingBarrierDesc: after texture ref must not carry a buffer handle",
+                duct::ErrorSubsystem::Rendering);
         }
         if (a.before.IsValid()) {
             if (a.before.kind == RhiAliasedResourceKind::Buffer && !a.before.buffer.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "ResourceAliasingBarrierDesc: before buffer handle is invalid");
+                    "ResourceAliasingBarrierDesc: before buffer handle is invalid",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (a.before.kind == RhiAliasedResourceKind::Texture && !a.before.texture.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "ResourceAliasingBarrierDesc: before texture handle is invalid");
+                    "ResourceAliasingBarrierDesc: before texture handle is invalid",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (a.before.kind == RhiAliasedResourceKind::Buffer && a.before.texture.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "ResourceAliasingBarrierDesc: before buffer ref must not carry a texture "
-                    "handle");
+                    "handle",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (a.before.kind == RhiAliasedResourceKind::Texture && a.before.buffer.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "ResourceAliasingBarrierDesc: before texture ref must not carry a buffer "
-                    "handle");
+                    "handle",
+                    duct::ErrorSubsystem::Rendering);
             }
         }
         return Result<void>::Ok();
     }
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "ResourceBarrierDesc: unknown barrier kind");
+    return Result<void>::Err(ErrorCode::InvalidData, "ResourceBarrierDesc: unknown barrier kind",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] inline auto
@@ -340,31 +371,37 @@ ValidateResourceBarrierBatch(std::span<const ResourceBarrierDesc> barriers) -> R
     -> Result<void> {
     if (source.kind == RenderingAttachmentTargetKind::Texture && !source.texture.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureRegion: source texture handle is invalid");
+                                 "CopyTextureRegion: source texture handle is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (source.kind == RenderingAttachmentTargetKind::Swapchain && source.texture.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: swapchain source must not carry a texture handle");
+            "CopyTextureRegion: swapchain source must not carry a texture handle",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!destination.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureRegion: destination texture handle is invalid");
+                                 "CopyTextureRegion: destination texture handle is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (source.kind == RenderingAttachmentTargetKind::Texture && source.texture == destination) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureRegion: source and destination must differ");
+                                 "CopyTextureRegion: source and destination must differ",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.width == 0 || region.height == 0 || region.depth == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureRegion: copy extent must be non-zero");
+                                 "CopyTextureRegion: copy extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (source.kind == RenderingAttachmentTargetKind::Swapchain &&
         (region.sourceSubresource.mipLevel != 0 || region.sourceSubresource.arrayLayer != 0 ||
          region.sourceOffsetZ != 0 || region.depth != 1)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: swapchain source supports only its single 2D subresource");
+            "CopyTextureRegion: swapchain source supports only its single 2D subresource",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

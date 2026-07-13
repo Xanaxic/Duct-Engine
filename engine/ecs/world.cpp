@@ -21,11 +21,13 @@ auto World::CreateEntity() -> EntityHandle {
 
 auto World::DestroyEntity(EntityHandle entity) -> Result<void> {
     if (entity.index == 0) {
-        return Result<void>::Err(ErrorCode::EntityNotFound, "Entity is null");
+        return Result<void>::Err(ErrorCode::EntityNotFound, "Entity is null",
+                                 duct::ErrorSubsystem::ECS);
     }
     auto e = detail::ToEnttEntity(entity);
     if (!registry_.valid(e)) {
-        return Result<void>::Err(ErrorCode::EntityNotFound, "Entity not found");
+        return Result<void>::Err(ErrorCode::EntityNotFound, "Entity not found",
+                                 duct::ErrorSubsystem::ECS);
     }
     registry_.destroy(e);
     --entityCount_;

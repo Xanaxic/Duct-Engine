@@ -6,10 +6,8 @@
 
 namespace duct::replication {
 
-auto CaptureSnapshot(const ecs::World& world,
-                     const ReplicationSchema& schema,
-                     const ReplicationComponentSet& componentSet,
-                     const ReplicationIdMap& idMap,
+auto CaptureSnapshot(const ecs::World& world, const ReplicationSchema& schema,
+                     const ReplicationComponentSet& componentSet, const ReplicationIdMap& idMap,
                      networking::NetworkTick tick) -> Result<SnapshotPayload> {
     SnapshotPayload snapshot;
     snapshot.tick = tick;
@@ -19,8 +17,8 @@ auto CaptureSnapshot(const ecs::World& world,
         entityPayload.networkId = mapped.networkId;
 
         for (const auto& componentSchema : schema.Components()) {
-            auto instanceResult = componentSet.GetReadOnlyInstance(
-                world, mapped.entity, componentSchema.typeHash);
+            auto instanceResult =
+                componentSet.GetReadOnlyInstance(world, mapped.entity, componentSchema.typeHash);
             if (instanceResult.IsErr()) {
                 return Result<SnapshotPayload>::Err(instanceResult.GetError());
             }
@@ -34,21 +32,19 @@ auto CaptureSnapshot(const ecs::World& world,
             for (const auto& propertySchema : componentSchema.properties) {
                 if (propertySchema.property == nullptr) {
                     return Result<SnapshotPayload>::Err(
-                        ErrorCode::InvalidData,
-                        "Replication schema property pointer is null");
+                        ErrorCode::InvalidData, "Replication schema property pointer is null",
+                        duct::ErrorSubsystem::Networking);
                 }
                 std::vector<std::byte> storage(propertySchema.storageSize);
-                auto copyResult = propertySchema.property->CopyValue(instance.instance,
-                                                                     storage.data());
+                auto copyResult =
+                    propertySchema.property->CopyValue(instance.instance, storage.data());
                 if (copyResult.IsErr()) {
                     return Result<SnapshotPayload>::Err(copyResult.GetError());
                 }
-                auto encodeResult = EncodeReplicatedValue(payloadWriter,
-                                                          propertySchema.type,
-                                                          storage);
+                auto encodeResult =
+                    EncodeReplicatedValue(payloadWriter, propertySchema.type, storage);
                 if (encodeResult.IsErr()) {
-                    return Result<SnapshotPayload>::Err(
-                        encodeResult.GetError());
+                    return Result<SnapshotPayload>::Err(encodeResult.GetError());
                 }
             }
 

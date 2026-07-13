@@ -105,7 +105,8 @@ auto EditorDocumentRegistry::Register(std::unique_ptr<IEditorDocument> doc)
     -> Result<EditorDocumentInstanceId> {
     if (!doc) {
         return Result<EditorDocumentInstanceId>::Err(
-            ErrorCode::InvalidData, "EditorDocumentRegistry::Register: null document");
+            ErrorCode::InvalidData, "EditorDocumentRegistry::Register: null document",
+            duct::ErrorSubsystem::Editor);
     }
 
     const auto& id = doc->Id();
@@ -119,7 +120,8 @@ auto EditorDocumentRegistry::Register(std::unique_ptr<IEditorDocument> doc)
         return Result<EditorDocumentInstanceId>::Err(
             ErrorCode::InvalidData,
             "EditorDocumentRegistry::Register: duplicate EditorDocumentId (same identity "
-            "already registered)");
+            "already registered)",
+            duct::ErrorSubsystem::Editor);
     }
 
     EditorDocumentInstanceId handle{NextInstanceHandle()};
@@ -135,13 +137,15 @@ auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id
     -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentRegistry::RefreshDocumentIdentity: invalid handle");
+                                 "EditorDocumentRegistry::RefreshDocumentIdentity: invalid handle",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto handleIt = impl_->indexByHandle.find(id.value);
     if (handleIt == impl_->indexByHandle.end()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorDocumentRegistry::RefreshDocumentIdentity: handle not found");
+            "EditorDocumentRegistry::RefreshDocumentIdentity: handle not found",
+            duct::ErrorSubsystem::Editor);
     }
     if (auto valid = previousId.Validate(); valid.IsErr()) {
         return duct::PropagateError(
@@ -155,7 +159,8 @@ auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id
     if (oldIt == impl_->indexByKey.end() || oldIt->second != idx) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorDocumentRegistry::RefreshDocumentIdentity: previous id does not match handle");
+            "EditorDocumentRegistry::RefreshDocumentIdentity: previous id does not match handle",
+            duct::ErrorSubsystem::Editor);
     }
 
     const auto& newId = impl_->entries[idx].document->Id();
@@ -168,7 +173,8 @@ auto EditorDocumentRegistry::RefreshDocumentIdentity(EditorDocumentInstanceId id
     if (duplicate != impl_->indexByKey.end() && duplicate->second != idx) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorDocumentRegistry::RefreshDocumentIdentity: duplicate new EditorDocumentId");
+            "EditorDocumentRegistry::RefreshDocumentIdentity: duplicate new EditorDocumentId",
+            duct::ErrorSubsystem::Editor);
     }
 
     if (!(oldKey == newKey)) {
@@ -182,12 +188,14 @@ auto EditorDocumentRegistry::CanReplaceDocument(EditorDocumentInstanceId id,
                                                 const IEditorDocument& doc) const -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentRegistry::CanReplaceDocument: invalid handle");
+                                 "EditorDocumentRegistry::CanReplaceDocument: invalid handle",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto handleIt = impl_->indexByHandle.find(id.value);
     if (handleIt == impl_->indexByHandle.end()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentRegistry::CanReplaceDocument: handle not found");
+                                 "EditorDocumentRegistry::CanReplaceDocument: handle not found",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const auto& newId = doc.Id();
@@ -202,7 +210,8 @@ auto EditorDocumentRegistry::CanReplaceDocument(EditorDocumentInstanceId id,
     if (duplicate != impl_->indexByKey.end() && duplicate->second != idx) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorDocumentRegistry::CanReplaceDocument: duplicate EditorDocumentId");
+            "EditorDocumentRegistry::CanReplaceDocument: duplicate EditorDocumentId",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -211,7 +220,8 @@ auto EditorDocumentRegistry::ReplaceDocument(EditorDocumentInstanceId id,
                                              std::unique_ptr<IEditorDocument> doc) -> Result<void> {
     if (!doc) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentRegistry::ReplaceDocument: null document");
+                                 "EditorDocumentRegistry::ReplaceDocument: null document",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto canReplace = CanReplaceDocument(id, *doc);
     if (canReplace.IsErr()) {
@@ -233,12 +243,14 @@ auto EditorDocumentRegistry::ReplaceDocument(EditorDocumentInstanceId id,
 auto EditorDocumentRegistry::Unregister(EditorDocumentInstanceId id) -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentRegistry::Unregister: invalid handle");
+                                 "EditorDocumentRegistry::Unregister: invalid handle",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto handleIt = impl_->indexByHandle.find(id.value);
     if (handleIt == impl_->indexByHandle.end()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentRegistry::Unregister: handle not found");
+                                 "EditorDocumentRegistry::Unregister: handle not found",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const std::size_t idx = handleIt->second;
@@ -265,7 +277,8 @@ auto EditorDocumentRegistry::Find(const EditorDocumentId& id) const
     auto it = impl_->indexByKey.find(key);
     if (it == impl_->indexByKey.end()) {
         return Result<EditorDocumentInstanceId>::Err(
-            ErrorCode::InvalidData, "EditorDocumentRegistry::Find: document not found");
+            ErrorCode::InvalidData, "EditorDocumentRegistry::Find: document not found",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<EditorDocumentInstanceId>::Ok(impl_->entries[it->second].handle);
 }
@@ -273,12 +286,14 @@ auto EditorDocumentRegistry::Find(const EditorDocumentId& id) const
 auto EditorDocumentRegistry::Get(EditorDocumentInstanceId id) const -> Result<IEditorDocument*> {
     if (!id.IsValid()) {
         return Result<IEditorDocument*>::Err(ErrorCode::InvalidData,
-                                             "EditorDocumentRegistry::Get: invalid handle");
+                                             "EditorDocumentRegistry::Get: invalid handle",
+                                             duct::ErrorSubsystem::Editor);
     }
     auto it = impl_->indexByHandle.find(id.value);
     if (it == impl_->indexByHandle.end()) {
         return Result<IEditorDocument*>::Err(ErrorCode::InvalidData,
-                                             "EditorDocumentRegistry::Get: handle not found");
+                                             "EditorDocumentRegistry::Get: handle not found",
+                                             duct::ErrorSubsystem::Editor);
     }
     return Result<IEditorDocument*>::Ok(impl_->entries[it->second].document.get());
 }

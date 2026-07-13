@@ -225,9 +225,13 @@ struct TestRuntimeFrame {
 
 [[nodiscard]] auto SubmitTestRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& runtime,
                                           TestRuntimeFrame& frame) -> duct::Result<void> {
-    auto submit = frame.lifecycle->Submit(frame.token);
-    if (submit.IsErr()) {
-        return duct::Result<void>::Err(submit.GetError());
+    auto prepare = frame.lifecycle->PrepareSubmission(frame.token);
+    if (prepare.IsErr()) {
+        return duct::Result<void>::Err(prepare.GetError());
+    }
+    auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
+    if (confirm.IsErr()) {
+        return duct::Result<void>::Err(confirm.GetError());
     }
     auto runtimeEnd = runtime.EndFrame(frame.serial, true);
     if (runtimeEnd.IsErr()) {
@@ -284,18 +288,21 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
     const auto* sceneColor = FindPass(plan, "scene_color");
     if (sceneColor == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "compile plan missing scene_color pass");
+                                       "compile plan missing scene_color pass",
+                                       duct::ErrorSubsystem::Rendering);
     }
     const auto* tonemap = FindPass(plan, "tonemap");
     if (tonemap == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "compile plan missing tonemap pass");
+                                       "compile plan missing tonemap pass",
+                                       duct::ErrorSubsystem::Rendering);
     }
     const auto sceneColorAttachments = duct::frame_graph::GetColorAttachments(*sceneColor);
     const auto sceneDepthAttachments = duct::frame_graph::GetDepthAttachments(*sceneColor);
     if (sceneColorAttachments.empty() || sceneDepthAttachments.empty()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "scene_color pass must declare color and depth attachments");
+                                       "scene_color pass must declare color and depth attachments",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     const auto sceneColorResource = sceneColorAttachments[0].resource;
@@ -307,13 +314,15 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
     }
     if (!tonemapReadsSceneColor) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "tonemap pass must declare ShaderRead access to SceneColor");
+                                       "tonemap pass must declare ShaderRead access to SceneColor",
+                                       duct::ErrorSubsystem::Rendering);
     }
     const auto tonemapColorAttachments = duct::frame_graph::GetColorAttachments(*tonemap);
     if (tonemapColorAttachments.empty() || tonemapColorAttachments[0].resource != 0) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "tonemap pass must declare swapchain backbuffer color attachment");
+            "tonemap pass must declare swapchain backbuffer color attachment",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto* sceneColorRecord = FindResource(plan, sceneColorResource);
@@ -322,7 +331,8 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
         sceneColorRecord->lastReaderPassIndex != tonemap->passIndex) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "SceneColor resource must record scene_color producer and tonemap consumer");
+            "SceneColor resource must record scene_color producer and tonemap consumer",
+            duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<void>::Ok();
 }
@@ -353,12 +363,14 @@ auto ValidateScenePreviewHasNoDefaultEnvironment(duct::ecs::World& world) -> duc
     if (environmentComponentCount != 0) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "scene preview bootstrap must not create EnvironmentComponent instances");
+            "scene preview bootstrap must not create EnvironmentComponent instances",
+            duct::ErrorSubsystem::Rendering);
     }
     if (activeEnvironmentComponentCount != 0) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "scene preview bootstrap must not create active EnvironmentComponent instances");
+            "scene preview bootstrap must not create active EnvironmentComponent instances",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto environmentDataResult = world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
@@ -373,7 +385,8 @@ auto ValidateScenePreviewHasNoDefaultEnvironment(duct::ecs::World& world) -> duc
         environmentData.activeEnvironmentCount != 0 || !environmentData.environment.IsNull()) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "scene preview default sample must keep RenderEnvironmentData in no-environment state");
+            "scene preview default sample must keep RenderEnvironmentData in no-environment state",
+            duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<void>::Ok();
 }

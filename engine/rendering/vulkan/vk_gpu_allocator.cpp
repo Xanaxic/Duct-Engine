@@ -221,7 +221,8 @@ auto SelectVulkanMemoryType(const VkPhysicalDeviceMemoryProperties& properties,
     }
 
     return Result<std::uint32_t>::Err(ErrorCode::OutOfGPUMemory,
-                                      "VulkanGpuAllocator: no compatible memory type");
+                                      "VulkanGpuAllocator: no compatible memory type",
+                                      duct::ErrorSubsystem::Rendering);
 }
 
 void VulkanGpuAllocatorStats::RecordAllocation(VulkanGpuAllocationDomain domain,
@@ -334,7 +335,8 @@ auto VulkanGpuAllocator::Init(const VulkanGpuAllocatorInitInfo& initInfo) noexce
                        stats_.liveAllocationCount);
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "VulkanGpuAllocator::Init requires all allocations to be released first");
+            "VulkanGpuAllocator::Init requires all allocations to be released first",
+            duct::ErrorSubsystem::Rendering);
     }
     if (allocator_ != nullptr) {
         vmaDestroyAllocator(allocator_);
@@ -356,7 +358,8 @@ auto VulkanGpuAllocator::Init(const VulkanGpuAllocatorInitInfo& initInfo) noexce
                        "VulkanGpuAllocator::Init requires instance, physical device and device");
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "VulkanGpuAllocator::Init requires instance, physical device and device");
+            "VulkanGpuAllocator::Init requires instance, physical device and device",
+            duct::ErrorSubsystem::Rendering);
     }
 
     vkGetPhysicalDeviceMemoryProperties(physicalDevice_, &memoryProperties_);
@@ -381,7 +384,8 @@ auto VulkanGpuAllocator::Init(const VulkanGpuAllocatorInitInfo& initInfo) noexce
                        BuildVkErrorMessage("vmaCreateAllocator", createResult).c_str());
         allocator_ = nullptr;
         return Result<void>::Err(ErrorCode::OutOfMemory,
-                                 BuildVkErrorMessage("vmaCreateAllocator", createResult));
+                                 BuildVkErrorMessage("vmaCreateAllocator", createResult),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     if (!supportsMemoryBudget_) {
@@ -406,7 +410,8 @@ auto VulkanGpuAllocator::Reset() -> Result<void> {
                        static_cast<unsigned long long>(stats_.liveBytes));
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "VulkanGpuAllocator::Reset requires all allocations to be released first");
+            "VulkanGpuAllocator::Reset requires all allocations to be released first",
+            duct::ErrorSubsystem::Rendering);
     }
     if (allocator_ != nullptr) {
         vmaDestroyAllocator(allocator_);
@@ -427,20 +432,23 @@ auto VulkanGpuAllocator::Allocate(const VkMemoryRequirements& requirements,
                                   const VulkanGpuAllocationCreateInfo& createInfo)
     -> Result<VulkanGpuAllocation> {
     if (allocator_ == nullptr) {
-        return Result<VulkanGpuAllocation>::Err(ErrorCode::InvalidData,
-                                                "VulkanGpuAllocator: allocator not initialized");
+        return Result<VulkanGpuAllocation>::Err(ErrorCode::NotInitialized,
+                                                "VulkanGpuAllocator: allocator not initialized",
+                                                duct::ErrorSubsystem::Rendering);
     }
     if (requirements.size == 0) {
         return Result<VulkanGpuAllocation>::Err(ErrorCode::InvalidData,
                                                 "VulkanGpuAllocator: cannot allocate zero-sized " +
-                                                    BuildAllocationContext(createInfo));
+                                                    BuildAllocationContext(createInfo),
+                                                duct::ErrorSubsystem::Rendering);
     }
     if (createInfo.domain == VulkanGpuAllocationDomain::DeviceLocalHostVisible &&
         !supportsDeviceLocalHostVisible_) {
         return Result<VulkanGpuAllocation>::Err(
             ErrorCode::InvalidData,
             "VulkanGpuAllocator: DeviceLocalHostVisible requested but no UMA/ReBAR compatible "
-            "device-local host-visible heap is available");
+            "device-local host-visible heap is available",
+            duct::ErrorSubsystem::Rendering);
     }
 
     VulkanGpuAllocationCreateInfo resolvedInfo = createInfo;
@@ -455,7 +463,8 @@ auto VulkanGpuAllocator::Allocate(const VkMemoryRequirements& requirements,
     if (result != VK_SUCCESS) {
         return Result<VulkanGpuAllocation>::Err(
             VkResultToErrorCode(result),
-            BuildAllocationFailureMessage("vmaAllocateMemory", result, resolvedInfo));
+            BuildAllocationFailureMessage("vmaAllocateMemory", result, resolvedInfo),
+            duct::ErrorSubsystem::Rendering);
     }
 
     if (resolvedInfo.debugName != nullptr) {
@@ -494,7 +503,8 @@ auto VulkanGpuAllocator::GetMappingCoherencyForRequirements(std::uint32_t memory
     if (allocator_ == nullptr) {
         return Result<GpuMappingCoherency>::Err(
             ErrorCode::InvalidData,
-            "VulkanGpuAllocator: mapping coherency query requires initialized allocator");
+            "VulkanGpuAllocator: mapping coherency query requires initialized allocator",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto allocationDomain = DomainForGpuMemoryDomain(domain);
@@ -505,14 +515,16 @@ auto VulkanGpuAllocator::GetMappingCoherencyForRequirements(std::uint32_t memory
     if (memoryTypeBits == 0) {
         return Result<GpuMappingCoherency>::Err(
             ErrorCode::InvalidData,
-            "VulkanGpuAllocator: mapping coherency query requires non-zero memory type bits");
+            "VulkanGpuAllocator: mapping coherency query requires non-zero memory type bits",
+            duct::ErrorSubsystem::Rendering);
     }
     if (allocationDomain == VulkanGpuAllocationDomain::DeviceLocalHostVisible &&
         !supportsDeviceLocalHostVisible_) {
         return Result<GpuMappingCoherency>::Err(
             ErrorCode::InvalidData,
             "VulkanGpuAllocator: DeviceLocalHostVisible requested but no compatible memory type is "
-            "available");
+            "available",
+            duct::ErrorSubsystem::Rendering);
     }
 
     bool foundCompatibleType = false;
@@ -533,7 +545,8 @@ auto VulkanGpuAllocator::GetMappingCoherencyForRequirements(std::uint32_t memory
     if (!foundCompatibleType) {
         return Result<GpuMappingCoherency>::Err(
             ErrorCode::OutOfGPUMemory,
-            "VulkanGpuAllocator: no compatible memory type for mapping coherency query");
+            "VulkanGpuAllocator: no compatible memory type for mapping coherency query",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const VkMemoryPropertyFlags representativeProperties =
@@ -605,9 +618,9 @@ void VulkanGpuAllocator::Release(VulkanGpuAllocation& allocation) noexcept {
 auto VulkanGpuAllocator::BindBufferMemory(VulkanGpuAllocation& allocation, VkBuffer buffer)
     -> Result<void> {
     if (allocator_ == nullptr || !allocation.IsValid()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "VulkanGpuAllocator::BindBufferMemory requires a valid allocation");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "VulkanGpuAllocator::BindBufferMemory requires a valid allocation",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const VkResult result = vmaBindBufferMemory(allocator_, allocation.GetVmaAllocation(), buffer);
     if (result != VK_SUCCESS) {
@@ -620,7 +633,8 @@ auto VulkanGpuAllocator::BindImageMemory(VulkanGpuAllocation& allocation, VkImag
     -> Result<void> {
     if (allocator_ == nullptr || !allocation.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanGpuAllocator::BindImageMemory requires a valid allocation");
+                                 "VulkanGpuAllocator::BindImageMemory requires a valid allocation",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const VkResult result = vmaBindImageMemory(allocator_, allocation.GetVmaAllocation(), image);
     if (result != VK_SUCCESS) {
@@ -632,10 +646,12 @@ auto VulkanGpuAllocator::BindImageMemory(VulkanGpuAllocation& allocation, VkImag
 auto VulkanGpuAllocator::Map(VulkanGpuAllocation& allocation) -> Result<void*> {
     if (allocator_ == nullptr || !allocation.IsValid()) {
         return Result<void*>::Err(ErrorCode::InvalidData,
-                                  "VulkanGpuAllocator::Map requires a valid allocation");
+                                  "VulkanGpuAllocator::Map requires a valid allocation",
+                                  duct::ErrorSubsystem::Rendering);
     }
     if (!allocation.IsMappable()) {
-        return Result<void*>::Err(ErrorCode::InvalidData, "Cannot map non-host-visible allocation");
+        return Result<void*>::Err(ErrorCode::InvalidData, "Cannot map non-host-visible allocation",
+                                  duct::ErrorSubsystem::Rendering);
     }
     void* data = nullptr;
     const VkResult result = vmaMapMemory(allocator_, allocation.GetVmaAllocation(), &data);
@@ -656,7 +672,8 @@ auto VulkanGpuAllocator::CreateAliasingBuffer(VulkanGpuAllocation& allocation, V
     -> Result<VkBuffer> {
     if (allocator_ == nullptr || !allocation.IsValid()) {
         return Result<VkBuffer>::Err(ErrorCode::InvalidData,
-                                     "CreateAliasingBuffer requires a valid backing allocation");
+                                     "CreateAliasingBuffer requires a valid backing allocation",
+                                     duct::ErrorSubsystem::Rendering);
     }
     VkBuffer buffer = VK_NULL_HANDLE;
     const VkResult result = vmaCreateAliasingBuffer2(allocator_, allocation.GetVmaAllocation(),
@@ -672,7 +689,8 @@ auto VulkanGpuAllocator::CreateAliasingImage(VulkanGpuAllocation& allocation, Vk
     -> Result<VkImage> {
     if (allocator_ == nullptr || !allocation.IsValid()) {
         return Result<VkImage>::Err(ErrorCode::InvalidData,
-                                    "CreateAliasingImage requires a valid backing allocation");
+                                    "CreateAliasingImage requires a valid backing allocation",
+                                    duct::ErrorSubsystem::Rendering);
     }
     VkImage image = VK_NULL_HANDLE;
     const VkResult result = vmaCreateAliasingImage2(allocator_, allocation.GetVmaAllocation(),

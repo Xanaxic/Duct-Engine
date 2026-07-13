@@ -23,9 +23,10 @@ namespace {
     auto canonical = std::filesystem::weakly_canonical(path, ec);
     if (ec) {
         return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidPath, std::string("Scene document source cannot canonicalize ") +
-                                        std::string(label) + " '" + path.string() +
-                                        "': " + ec.message());
+            ErrorCode::InvalidPath,
+            std::string("Scene document source cannot canonicalize ") + std::string(label) + " '" +
+                path.string() + "': " + ec.message(),
+            duct::ErrorSubsystem::Editor);
     }
     return Result<std::filesystem::path>::Ok(std::move(canonical));
 }
@@ -47,11 +48,13 @@ namespace {
     -> Result<void> {
     if (context.sceneWorld == nullptr || context.serializer == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene document save requires sceneWorld and serializer");
+                                 "Scene document save requires sceneWorld and serializer",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (path.empty()) {
         return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "Scene document save requires a non-empty path");
+                                 "Scene document save requires a non-empty path",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto bytes = context.serializer->Save(*context.sceneWorld);
@@ -100,7 +103,8 @@ auto ClassifySceneDocumentPath(const std::filesystem::path& absolutePath,
     -> Result<EditorSceneDocumentSource> {
     if (absolutePath.empty()) {
         return Result<EditorSceneDocumentSource>::Err(ErrorCode::InvalidPath,
-                                                      "Scene document path must not be empty");
+                                                      "Scene document path must not be empty",
+                                                      duct::ErrorSubsystem::Editor);
     }
 
     auto canonicalPath = WeaklyCanonical(absolutePath, "scene path");

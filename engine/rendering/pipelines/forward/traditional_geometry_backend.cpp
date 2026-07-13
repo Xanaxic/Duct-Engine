@@ -93,33 +93,39 @@ static constexpr log::Category kLogCategory{"TraditionalGeometryBackend"};
         const auto& overlay = overlaySet.passes[overlayIndex];
         if (overlay.id.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ConfigureOverlayPasses overlay pass id must not be empty");
+                                     "ConfigureOverlayPasses overlay pass id must not be empty",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (!ids.insert(overlay.id).second) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ConfigureOverlayPasses duplicate overlay pass id: " +
-                                         overlay.id);
+                                         overlay.id,
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (!ValidateOverlayPhase(overlay.phase)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ConfigureOverlayPasses overlay pass '" + overlay.id +
-                                         "' uses an unsupported phase");
+                                         "' uses an unsupported phase",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (!overlay.writesSceneColor) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ConfigureOverlayPasses overlay pass '" + overlay.id +
-                                         "' must write scene color in Forward");
+                                         "' must write scene color in Forward",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (overlay.readsSceneDepth && !preserveSceneDepth) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ConfigureOverlayPasses overlay pass '" + overlay.id +
-                    "' requires preserveSceneDepth=true in ForwardPipelineCreateOptions");
+                    "' requires preserveSceneDepth=true in ForwardPipelineCreateOptions",
+                duct::ErrorSubsystem::Rendering);
         }
         if (!overlay.pass) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ConfigureOverlayPasses overlay pass '" + overlay.id +
-                                         "' is null");
+                                         "' is null",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
     return Result<void>::Ok();
@@ -166,7 +172,8 @@ auto MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::F
 
     return Result<ForwardDrawQueuePipelineState>::Err(
         ErrorCode::InvalidData,
-        "Forward traditional geometry backend unsupported render queue for scene color");
+        "Forward traditional geometry backend unsupported render queue for scene color",
+        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto ComputeTransparentCameraDepth(const scene_renderer::RenderItem& item,
@@ -177,7 +184,8 @@ auto MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::F
         viewMatrix * math::float4{worldPosition.x, worldPosition.y, worldPosition.z, 1.0F};
     if (!std::isfinite(viewPosition.z)) {
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "Forward transparent sort requires finite camera-space depth");
+                                  "Forward transparent sort requires finite camera-space depth",
+                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<float>::Ok(viewPosition.z);
 }
@@ -228,7 +236,8 @@ auto SortForwardTransparentRenderItems(std::span<const scene_renderer::RenderIte
         if (item.queue != scene_renderer::RenderQueue::Transparent) {
             return Result<std::vector<std::size_t>>::Err(
                 ErrorCode::InvalidData,
-                "Forward transparent sort received a non-transparent RenderItem");
+                "Forward transparent sort received a non-transparent RenderItem",
+                duct::ErrorSubsystem::Rendering);
         }
         auto depth = ComputeTransparentCameraDepth(item, viewMatrix);
         if (depth.IsErr()) {
@@ -354,7 +363,8 @@ static auto FindLayoutGroup(const shader::PipelineLayoutDescriptor& layout, std:
     if (it == layout.groups.end()) {
         return Result<const shader::PipelineLayoutGroup*>::Err(
             ErrorCode::InvalidData,
-            "shader reflection is missing required pipeline layout group: " + std::string(name));
+            "shader reflection is missing required pipeline layout group: " + std::string(name),
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<const shader::PipelineLayoutGroup*>::Ok(&*it);
 }
@@ -495,7 +505,8 @@ auto LoadRegisteredResource(auto& impl, core::AssetId assetId, std::string_view 
     if (typeResult.Unwrap() != resource::ResourceTraits<ResourceT>::GetTypeHash()) {
         return Result<resource::ResourceHandle<ResourceT>>::Err(
             ErrorCode::ResourceTypeMismatch,
-            std::string(label) + " asset is registered with the wrong type");
+            std::string(label) + " asset is registered with the wrong type",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto pathResult = impl.assetRegistry->GetPath(assetId);
@@ -563,7 +574,8 @@ auto EnsureBrdfLutLoaded(auto& impl)
     }
     if (typeResult.Unwrap() != resource::ResourceTraits<resource::TextureResource>::GetTypeHash()) {
         return Result<resource::ResourceHandle<resource::TextureResource>>::Err(
-            ErrorCode::ResourceTypeMismatch, "BRDF LUT asset is registered with the wrong type");
+            ErrorCode::ResourceTypeMismatch, "BRDF LUT asset is registered with the wrong type",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto pathResult = impl.assetRegistry->GetPath(scene_renderer::kBrdfLutAssetId);
@@ -585,14 +597,16 @@ auto EnsureEnvironmentOverrideLoaded(auto& impl)
     if (!impl.environmentOverride.has_value()) {
         return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
             ErrorCode::InvalidData,
-            "Forward traditional geometry backend preview environment override is not set");
+            "Forward traditional geometry backend preview environment override is not set",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto assetId = impl.environmentOverride->environmentAssetId;
     if (assetId.IsNull()) {
         return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
             ErrorCode::InvalidData,
-            "Forward traditional geometry backend preview environment override asset id is null");
+            "Forward traditional geometry backend preview environment override asset id is null",
+            duct::ErrorSubsystem::Rendering);
     }
 
     if (impl.loadedEnvironmentOverrideAssetId == assetId &&
@@ -660,7 +674,8 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
     if (environmentDataResult.IsErr()) {
         return Result<void>::Err(
             environmentDataResult.GetError().Code(),
-            "Forward traditional geometry backend missing RenderEnvironmentData");
+            "Forward traditional geometry backend missing RenderEnvironmentData",
+            duct::ErrorSubsystem::Rendering);
     }
     const auto& environmentData = environmentDataResult.Unwrap().get();
     impl.currentEnvironmentBindGroup = {};
@@ -673,18 +688,21 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
             scene_renderer::RenderEnvironmentStatus::MultipleActiveEnvironments) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward traditional geometry backend has multiple active "
-                                     "EnvironmentComponent instances");
+                                     "EnvironmentComponent instances",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (environmentData.status == scene_renderer::RenderEnvironmentStatus::NullEnvironmentRef) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward traditional geometry backend has an active "
                                      "EnvironmentComponent with a null "
-                                     "environment reference");
+                                     "environment reference",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (environmentData.status != scene_renderer::RenderEnvironmentStatus::NoEnvironment) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward traditional geometry backend environment state is "
-                                     "inconsistent with the environment status");
+                                     "inconsistent with the environment status",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         if (impl.environmentOverride.has_value()) {
@@ -710,7 +728,8 @@ auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
         if (impl.environmentPolicy == ForwardEnvironmentPolicy::RequireActiveEnvironment) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Forward traditional geometry backend requires an active EnvironmentComponent");
+                "Forward traditional geometry backend requires an active EnvironmentComponent",
+                duct::ErrorSubsystem::Rendering);
         }
 
         ++impl.frameDiagnostics.allowedNoEnvironmentUseCount;
@@ -802,7 +821,8 @@ auto ResolveForwardMaterial(
     if (item.resolvedMaterial.IsNull()) {
         return Result<const render_residency::MaterialResidencyRecord*>::Err(
             ErrorCode::InvalidData,
-            "Forward traditional geometry backend RenderItem is missing resolvedMaterial");
+            "Forward traditional geometry backend RenderItem is missing resolvedMaterial",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto materialResult =
@@ -865,22 +885,26 @@ auto AppendForwardDrawCommand(
     if (item.kind != scene_renderer::RenderItemKind::StaticMesh) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Forward traditional geometry backend only supports static mesh RenderItems");
+            "Forward traditional geometry backend only supports static mesh RenderItems",
+            duct::ErrorSubsystem::Rendering);
     }
     if (item.visibility != scene_renderer::VisibilityClassification::Visible) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Forward traditional geometry backend received a non-visible RenderItem");
+            "Forward traditional geometry backend received a non-visible RenderItem",
+            duct::ErrorSubsystem::Rendering);
     }
     if (item.resolvedMesh.IsNull()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Forward traditional geometry backend RenderItem is missing resolvedMesh");
+            "Forward traditional geometry backend RenderItem is missing resolvedMesh",
+            duct::ErrorSubsystem::Rendering);
     }
     if (item.indexCount == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Forward traditional geometry backend RenderItem has zero "
-                                 "indexCount");
+                                 "indexCount",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto meshResult =
@@ -1023,7 +1047,8 @@ auto BuildForwardDrawCommandsFromRenderItems(auto& impl, const math::float4x4& v
         case scene_renderer::RenderQueue::ShadowCaster:
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward traditional geometry backend received "
-                                     "ShadowCaster item in scene color path");
+                                     "ShadowCaster item in scene color path",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -1140,31 +1165,38 @@ auto ValidateTraditionalGeometryContext(const ForwardSceneRuntimeContext& contex
                                         ForwardCameraSource cameraSource) -> Result<void> {
     if (!context.window) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardSceneRuntimeContext is missing Window");
+                                 "ForwardSceneRuntimeContext is missing Window",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (context.rhiDevice == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardSceneRuntimeContext is missing RHIDevice");
+                                 "ForwardSceneRuntimeContext is missing RHIDevice",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (context.gpuRuntime == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardSceneRuntimeContext is missing GpuRuntime");
+                                 "ForwardSceneRuntimeContext is missing GpuRuntime",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!context.vfs || !context.assetRegistry || !context.resourceRegistry) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardSceneRuntimeContext is missing resource services");
+                                 "ForwardSceneRuntimeContext is missing resource services",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!context.world || !context.sceneWorld || !context.computeWorldTransforms) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardSceneRuntimeContext is missing scene services");
+                                 "ForwardSceneRuntimeContext is missing scene services",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (cameraSource == ForwardCameraSource::EcsWorldCamera && !context.cameraSystem) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardSceneRuntimeContext is missing CameraSystem");
+                                 "ForwardSceneRuntimeContext is missing CameraSystem",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!context.jobSystem) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardSceneRuntimeContext is missing JobSystem");
+                                 "ForwardSceneRuntimeContext is missing JobSystem",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -1725,7 +1757,8 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
         } else {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ExternalSceneCameraView mode requires SetExternalCameraView before Extract");
+                "ExternalSceneCameraView mode requires SetExternalCameraView before Extract",
+                duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -1752,7 +1785,8 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     auto viewDataResult = impl_->world->GetSingleton<scene_renderer::RenderViewData>();
     if (viewDataResult.IsErr()) {
         return Result<void>::Err(viewDataResult.GetError().Code(),
-                                 "Forward traditional geometry backend missing RenderViewData");
+                                 "Forward traditional geometry backend missing RenderViewData",
+                                 duct::ErrorSubsystem::Rendering);
     }
     impl_->currentViewData = viewDataResult.Unwrap().get();
 
@@ -1772,7 +1806,8 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     auto lightingDataResult = impl_->world->GetSingleton<scene_renderer::RenderLightingData>();
     if (lightingDataResult.IsErr()) {
         return Result<void>::Err(lightingDataResult.GetError().Code(),
-                                 "Forward traditional geometry backend missing RenderLightingData");
+                                 "Forward traditional geometry backend missing RenderLightingData",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto frameUniformsResult = scene_renderer::BuildSceneFrameUniforms(
@@ -1892,9 +1927,11 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                 return failInPass(scSet);
 
             if (!impl_->currentEnvironmentBindGroup.IsValid()) {
-                return failInPass(Result<void>::Err(
-                    ErrorCode::InvalidData, "Forward traditional geometry backend environment bind "
-                                            "group was not resolved before rendering"));
+                return failInPass(
+                    Result<void>::Err(ErrorCode::InvalidData,
+                                      "Forward traditional geometry backend environment bind "
+                                      "group was not resolved before rendering",
+                                      duct::ErrorSubsystem::Rendering));
             }
 
             auto frameBind =
@@ -2026,7 +2063,8 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                     return failInPass(Result<void>::Err(
                         ErrorCode::InvalidData,
                         "Forward traditional geometry backend environment bind group was not "
-                        "resolved before transparent rendering"));
+                        "resolved before transparent rendering",
+                        duct::ErrorSubsystem::Rendering));
                 }
 
                 auto frameBind =
@@ -2072,7 +2110,8 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         if (overlayReadsSceneDepth && !impl_->preserveSceneDepth) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Forward traditional geometry backend overlay passes require preserveSceneDepth");
+                "Forward traditional geometry backend overlay passes require preserveSceneDepth",
+                duct::ErrorSubsystem::Rendering);
         }
         render::RenderOverlayFrameContext overlayContext{
             .frameGraph = context.frameGraph,
@@ -2094,7 +2133,8 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Forward traditional geometry backend overlay pass '" +
                                              overlayDesc.id +
-                                             "' is not supported in the pre-tonemap phase");
+                                             "' is not supported in the pre-tonemap phase",
+                                         duct::ErrorSubsystem::Rendering);
             }
             auto overlayResult = overlayDesc.pass->Build(overlayContext);
             if (overlayResult.IsErr()) {
@@ -2172,12 +2212,14 @@ auto TraditionalGeometryBackend::GetFrameDiagnostics() const noexcept
 auto TraditionalGeometryBackend::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetViewportRenderSize: render path is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "SetViewportRenderSize: render path is not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (width == 0 || height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetViewportRenderSize: width and height must be non-zero");
+                                 "SetViewportRenderSize: width and height must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto targetDesc = impl_->frameTargets.UpdateRenderTargets(
         width, height, impl_->frameTargets.SwapchainWidth(), impl_->frameTargets.SwapchainHeight(),
@@ -2198,13 +2240,15 @@ auto TraditionalGeometryBackend::SetViewportRenderSize(std::uint32_t width, std:
 auto TraditionalGeometryBackend::SetExternalCameraView(const scene::SceneCameraView& view)
     -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetExternalCameraView: render path is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "SetExternalCameraView: render path is not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->cameraSource != ForwardCameraSource::ExternalSceneCameraView) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "SetExternalCameraView is only valid in ExternalSceneCameraView mode");
+            "SetExternalCameraView is only valid in ExternalSceneCameraView mode",
+            duct::ErrorSubsystem::Rendering);
     }
     impl_->pendingExternalCameraView = view;
     return Result<void>::Ok();
@@ -2213,12 +2257,14 @@ auto TraditionalGeometryBackend::SetExternalCameraView(const scene::SceneCameraV
 auto TraditionalGeometryBackend::SetEnvironmentOverride(
     std::optional<ForwardEnvironmentOverride> environmentOverride) -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetEnvironmentOverride: render path is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "SetEnvironmentOverride: render path is not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (environmentOverride.has_value() && environmentOverride->environmentAssetId.IsNull()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetEnvironmentOverride requires a non-null environment asset id");
+                                 "SetEnvironmentOverride requires a non-null environment asset id",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     impl_->environmentOverride = environmentOverride;
@@ -2233,8 +2279,9 @@ auto TraditionalGeometryBackend::SetEnvironmentOverride(
 
 auto TraditionalGeometryBackend::SetClearColor(rhi::ClearColor clearColor) -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetClearColor: render path is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "SetClearColor: render path is not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     impl_->clearColor = clearColor;
     return Result<void>::Ok();
@@ -2243,8 +2290,9 @@ auto TraditionalGeometryBackend::SetClearColor(rhi::ClearColor clearColor) -> Re
 auto TraditionalGeometryBackend::ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
     -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ConfigureOverlayPasses: render path is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "ConfigureOverlayPasses: render path is not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto valid = ValidateOverlaySet(overlaySet, impl_->preserveSceneDepth);
     if (valid.IsErr()) {

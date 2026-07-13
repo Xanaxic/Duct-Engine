@@ -30,8 +30,7 @@ struct Quat {
         const float3 unitAxis = Normalize(axis);
         const float halfAngle = angle * 0.5F;
         const float sinHalf = Sin(halfAngle);
-        return {unitAxis.x * sinHalf, unitAxis.y * sinHalf, unitAxis.z * sinHalf,
-                Cos(halfAngle)};
+        return {unitAxis.x * sinHalf, unitAxis.y * sinHalf, unitAxis.z * sinHalf, Cos(halfAngle)};
     }
 
     [[nodiscard]] static inline Quat FromEuler(float pitch, float yaw, float roll) {
@@ -240,18 +239,21 @@ struct Quat {
 // Build a rotation that points the +Z axis toward `forward`, with `up` as the
 // approximate upward direction. Degenerate inputs are rejected because the basis
 // is otherwise not unique.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: forward/up are named camera-space direction roles; swapping them produces a wrong but type-valid rotation
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: forward/up are named camera-space
+// direction roles; swapping them produces a wrong but type-valid rotation
 [[nodiscard]] inline Result<Quat> TryLookRotation(float3 forward, float3 up = {0.0F, 1.0F, 0.0F}) {
     if (LengthSquared(forward) <= kEpsilon) {
         return Result<Quat>::Err(ErrorCode::InvalidData,
-                                 "LookRotation forward vector must be non-zero");
+                                 "LookRotation forward vector must be non-zero",
+                                 duct::ErrorSubsystem::Core);
     }
 
     float3 f = Normalize(forward);
     float3 right = Cross(up, f);
     if (LengthSquared(right) <= kEpsilon) {
         return Result<Quat>::Err(ErrorCode::InvalidData,
-                                 "LookRotation up vector must not be parallel to forward");
+                                 "LookRotation up vector must not be parallel to forward",
+                                 duct::ErrorSubsystem::Core);
     }
 
     float3 r = Normalize(right);
@@ -265,17 +267,20 @@ struct Quat {
     return Result<Quat>::Ok(Quat::FromMat3(m).Normalized());
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for TryLookRotation; same rationale
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for TryLookRotation;
+// same rationale
 [[nodiscard]] inline Quat LookRotation(float3 forward, float3 up = {0.0F, 1.0F, 0.0F}) {
     return TryLookRotation(forward, up).Unwrap();
 }
 
 // Shortest-arc rotation from direction `from` to direction `to`.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: from/to are named source/target direction roles; swapping them reverses the rotation, which is a semantic error
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: from/to are named source/target
+// direction roles; swapping them reverses the rotation, which is a semantic error
 [[nodiscard]] inline Result<Quat> TryFromToRotation(float3 from, float3 to) {
     if (LengthSquared(from) <= kEpsilon || LengthSquared(to) <= kEpsilon) {
         return Result<Quat>::Err(ErrorCode::InvalidData,
-                                 "FromToRotation directions must be non-zero");
+                                 "FromToRotation directions must be non-zero",
+                                 duct::ErrorSubsystem::Core);
     }
 
     float3 f = Normalize(from);
@@ -301,14 +306,16 @@ struct Quat {
     return Result<Quat>::Ok(Quat::FromAxisAngle(axis, angle).Normalized());
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for TryFromToRotation; same rationale
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for
+// TryFromToRotation; same rationale
 [[nodiscard]] inline Quat FromToRotation(float3 from, float3 to) {
     return TryFromToRotation(from, to).Unwrap();
 }
 
 // Extract Euler angles (pitch=X, yaw=Y, roll=Z) in radians.
 // Rotation order: intrinsic ZYX (Z*Y*X), same as FromEuler.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: pitch/yaw/roll are named Euler angle output roles; swapping them would produce wrong rotation decomposition
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: pitch/yaw/roll are named Euler
+// angle output roles; swapping them would produce wrong rotation decomposition
 inline void ToEuler(Quat q, float& pitch, float& yaw, float& roll) {
     q = q.Normalized();
     float sinRPitch = 2.0F * (q.w * q.x + q.y * q.z);
@@ -329,7 +336,8 @@ inline void ToEuler(Quat q, float& pitch, float& yaw, float& roll) {
 [[nodiscard]] inline Result<void> TrySwingTwistDecompose(Quat q, float3 twistAxis, Quat& swing,
                                                          Quat& twist) {
     if (LengthSquared(twistAxis) <= kEpsilon) {
-        return Result<void>::Err(ErrorCode::InvalidData, "twist axis must be non-zero");
+        return Result<void>::Err(ErrorCode::InvalidData, "twist axis must be non-zero",
+                                 duct::ErrorSubsystem::Core);
     }
 
     q = q.Normalized();

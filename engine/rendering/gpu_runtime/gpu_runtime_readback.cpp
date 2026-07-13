@@ -9,17 +9,19 @@ auto GpuRuntime::EnqueueReadback(const GpuReadbackDesc& desc) -> Result<GpuReadb
     }
     if (desc.size == 0) {
         return Result<GpuReadbackTicket>::Err(ErrorCode::InvalidData,
-                                              "GpuReadbackTicket: size must be > 0");
+                                              "GpuReadbackTicket: size must be > 0",
+                                              duct::ErrorSubsystem::Rendering);
     }
 
     std::lock_guard lock(state_->mutex);
     const std::uint64_t inFlight = ReadbackQueueInFlightBytes(*state_);
     if (desc.size > state_->readbackQueueCapacityBytes - inFlight) {
         return Result<GpuReadbackTicket>::Err(
-            ErrorCode::OutOfMemory, "GpuRuntime readback queue full: capacity=" +
-                                        std::to_string(state_->readbackQueueCapacityBytes) +
-                                        ", inFlight=" + std::to_string(inFlight) +
-                                        ", requested=" + std::to_string(desc.size));
+            ErrorCode::OutOfMemory,
+            "GpuRuntime readback queue full: capacity=" +
+                std::to_string(state_->readbackQueueCapacityBytes) + ", inFlight=" +
+                std::to_string(inFlight) + ", requested=" + std::to_string(desc.size),
+            duct::ErrorSubsystem::Rendering);
     }
 
     std::uint32_t index = 0;
@@ -120,16 +122,19 @@ auto GpuRuntime::BeginReadbackAccess(GpuReadbackTicket ticket) -> Result<GpuRead
     std::lock_guard lock(state_->mutex);
     if (!ticket.IsValid() || ticket.index >= state_->readbacks.size()) {
         return Result<GpuReadbackLease>::Err(ErrorCode::InvalidData,
-                                             "GpuReadbackTicket: stale or invalid handle");
+                                             "GpuReadbackTicket: stale or invalid handle",
+                                             duct::ErrorSubsystem::Rendering);
     }
     auto& record = state_->readbacks[ticket.index];
     if (!(record.ticket == ticket)) {
         return Result<GpuReadbackLease>::Err(ErrorCode::InvalidData,
-                                             "GpuReadbackTicket: stale or invalid handle");
+                                             "GpuReadbackTicket: stale or invalid handle",
+                                             duct::ErrorSubsystem::Rendering);
     }
     if (record.state != GpuTicketState::Ready) {
         return Result<GpuReadbackLease>::Err(
-            ErrorCode::InvalidData, "GpuReadbackTicket: readback must be Ready before mapping");
+            ErrorCode::InvalidState, "GpuReadbackTicket: readback must be Ready before mapping",
+            duct::ErrorSubsystem::Rendering);
     }
     record.state = GpuTicketState::Mapped;
     ++record.mappingGeneration;
@@ -183,6 +188,5 @@ auto GpuRuntime::ConsumeReadback(GpuReadbackTicket ticket) -> Result<void> {
     QueueReusableReadback(*state_, record);
     return Result<void>::Ok();
 }
-
 
 } // namespace duct::gpu_runtime

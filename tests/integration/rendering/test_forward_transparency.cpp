@@ -328,17 +328,20 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     const auto* sceneColor = FindPass(plan, "scene_color");
     if (sceneColor == nullptr) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Forward transparency plan missing scene_color pass");
+                                       "Forward transparency plan missing scene_color pass",
+                                       duct::ErrorSubsystem::Rendering);
     }
     const auto* transparent = FindPass(plan, "scene_transparent");
     if (transparent == nullptr) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Forward transparency plan missing scene_transparent pass");
+                                       "Forward transparency plan missing scene_transparent pass",
+                                       duct::ErrorSubsystem::Rendering);
     }
     const auto* tonemap = FindPass(plan, "tonemap");
     if (tonemap == nullptr) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
-                                       "Forward transparency plan missing tonemap pass");
+                                       "Forward transparency plan missing tonemap pass",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     const auto sceneColorDepth = duct::frame_graph::GetDepthAttachments(*sceneColor);
@@ -347,7 +350,8 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         sceneColorDepth[0].state != duct::frame_graph::FrameResourceState::DepthWrite) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "scene_color must own the depth-writing opaque/alpha-test attachment");
+            "scene_color must own the depth-writing opaque/alpha-test attachment",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto transparentDepth = duct::frame_graph::GetDepthAttachments(*transparent);
@@ -357,7 +361,8 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         transparentDepth[0].intent != duct::frame_graph::FrameAccessIntent::Read) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "scene_transparent must bind scene depth as read-only DepthReadAttachment");
+            "scene_transparent must bind scene depth as read-only DepthReadAttachment",
+            duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<void>::Ok();
 }
@@ -370,11 +375,13 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     const auto height = runtime.GetViewportColorHeight();
     if (!viewport.IsValid() || width == 0 || height == 0) {
         return duct::Result<ViewportReadback>::Err(ErrorCode::InvalidData,
-                                                   "ViewportColor output is invalid");
+                                                   "ViewportColor output is invalid",
+                                                   duct::ErrorSubsystem::Rendering);
     }
     if (runtime.GetViewportColorFormat() != duct::rhi::Format::R8G8B8A8_UNorm) {
         return duct::Result<ViewportReadback>::Err(ErrorCode::InvalidData,
-                                                   "ViewportColor format is not RGBA8");
+                                                   "ViewportColor format is not RGBA8",
+                                                   duct::ErrorSubsystem::Rendering);
     }
 
     duct::rhi::BufferDesc readbackDesc;
@@ -390,7 +397,8 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
     auto fail = [&](ErrorCode code, std::string message) -> duct::Result<ViewportReadback> {
         device.DestroyBuffer(readbackBuffer);
-        return duct::Result<ViewportReadback>::Err(code, std::move(message));
+        return duct::Result<ViewportReadback>::Err(code, std::move(message),
+                                                   duct::ErrorSubsystem::Rendering);
     };
 
     duct::rhi::BufferTextureCopyRegion region;
@@ -440,7 +448,8 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                      duct::render::RenderFrameAbortReason::ValidationFailed);
         (void)frame.lifecycle->RetireFrame(frame.serial);
         (void)frame.lifecycle->MarkGpuFenceRetired(frame.serial);
-        return duct::Result<ViewportReadback>::Err(code, std::move(message));
+        return duct::Result<ViewportReadback>::Err(code, std::move(message),
+                                                   duct::ErrorSubsystem::Rendering);
     };
 
     auto cameraSet = runtime.SetExternalCameraView(cameraView);

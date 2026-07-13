@@ -40,7 +40,8 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     const auto* current = theme.Current();
     if (current == nullptr) {
         return Result<DguiStyle>::Err(ErrorCode::InvalidData,
-                                      "ResolveDguiStyle: theme runtime store is empty");
+                                      "ResolveDguiStyle: theme runtime store is empty",
+                                      duct::ErrorSubsystem::Editor);
     }
 
     auto panelPadding = FetchMetric(theme, UiMetricRole::PanelPadding);

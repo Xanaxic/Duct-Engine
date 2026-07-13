@@ -270,12 +270,12 @@ namespace {
     for (const VertexBufferLayoutDesc& vertexBuffer : vertexBuffers) {
         auto validation = Validate(vertexBuffer);
         if (validation.IsErr()) {
-            return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
-                validation.GetError());
+            return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(validation.GetError());
         }
         if (vertexBuffer.binding > std::numeric_limits<UINT>::max()) {
             return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
-                ErrorCode::InvalidData, "D3D12 vertex buffer binding exceeds UINT range");
+                ErrorCode::InvalidData, "D3D12 vertex buffer binding exceeds UINT range",
+                duct::ErrorSubsystem::Rendering);
         }
 
         for (const VertexAttributeDesc& attribute : vertexBuffer.attributes) {
@@ -283,7 +283,8 @@ namespace {
                 usedLocations.end()) {
                 return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 vertex attribute location appears in more than one buffer");
+                    "D3D12 vertex attribute location appears in more than one buffer",
+                    duct::ErrorSubsystem::Rendering);
             }
             usedLocations.push_back(attribute.location);
 
@@ -292,13 +293,15 @@ namespace {
             if (input == nullptr || input->semanticName.empty()) {
                 return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 vertex attribute has no matching shader input register");
+                    "D3D12 vertex attribute has no matching shader input register",
+                    duct::ErrorSubsystem::Rendering);
             }
 
             const DXGI_FORMAT format = ToDxgiVertexFormat(attribute.format);
             if (format == DXGI_FORMAT_UNKNOWN) {
                 return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
-                    ErrorCode::InvalidData, "D3D12 vertex attribute format is unsupported");
+                    ErrorCode::InvalidData, "D3D12 vertex attribute format is unsupported",
+                    duct::ErrorSubsystem::Rendering);
             }
 
             D3D12_INPUT_ELEMENT_DESC element{};
@@ -327,8 +330,8 @@ namespace {
             message += ": ";
             message += input.semanticName;
         }
-        return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(ErrorCode::InvalidData,
-                                                                  std::move(message));
+        return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(
+            ErrorCode::InvalidData, std::move(message), duct::ErrorSubsystem::Rendering);
     }
 
     return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Ok(std::move(elements));
@@ -337,59 +340,70 @@ namespace {
 [[nodiscard]] auto ValidatePipelineDesc(const D3D12GraphicsPipelineDesc& desc) -> Result<void> {
     if (desc.vertexShader == nullptr || !desc.vertexShader->IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline requires a vertex shader");
+                                 "D3D12 graphics pipeline requires a vertex shader",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.fragmentShader == nullptr || !desc.fragmentShader->IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline requires a fragment shader");
+                                 "D3D12 graphics pipeline requires a fragment shader",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.vertexShader->Stage() != ShaderStage::Vertex) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline vertex shader stage mismatch");
+                                 "D3D12 graphics pipeline vertex shader stage mismatch",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.fragmentShader->Stage() != ShaderStage::Fragment) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline fragment shader stage mismatch");
+                                 "D3D12 graphics pipeline fragment shader stage mismatch",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.rootSignature == nullptr || !desc.rootSignature->IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline requires a root signature");
+                                 "D3D12 graphics pipeline requires a root signature",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (ToDxgiFormat(desc.colorAttachmentFormat) == DXGI_FORMAT_UNKNOWN ||
         IsDepthFormat(desc.colorAttachmentFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline color format is unsupported");
+                                 "D3D12 graphics pipeline color format is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.depthStencil.depthAttachmentFormat != Format::Undefined &&
         !IsDepthFormat(desc.depthStencil.depthAttachmentFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline depth format is unsupported");
+                                 "D3D12 graphics pipeline depth format is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if ((desc.depthStencil.depthTestEnable || desc.depthStencil.depthWriteEnable) &&
         desc.depthStencil.depthAttachmentFormat == Format::Undefined) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 graphics pipeline depth test/write requires a depth format");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 graphics pipeline depth test/write requires a depth format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsValidPrimitiveTopology(desc.topology)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline topology is unsupported");
+                                 "D3D12 graphics pipeline topology is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsValidCompareOp(desc.depthStencil.depthCompareOp)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline depth compare operation is unsupported");
+                                 "D3D12 graphics pipeline depth compare operation is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsValidBlendFactor(desc.colorBlend.srcColorBlendFactor) ||
         !IsValidBlendFactor(desc.colorBlend.dstColorBlendFactor) ||
         !IsValidBlendFactor(desc.colorBlend.srcAlphaBlendFactor) ||
         !IsValidBlendFactor(desc.colorBlend.dstAlphaBlendFactor)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline blend factor is unsupported");
+                                 "D3D12 graphics pipeline blend factor is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsValidBlendOp(desc.colorBlend.colorBlendOp) ||
         !IsValidBlendOp(desc.colorBlend.alphaBlendOp)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 graphics pipeline blend operation is unsupported");
+                                 "D3D12 graphics pipeline blend operation is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto vertexCompatibility = ValidateD3D12RootSignatureCompatibility(
@@ -446,8 +460,8 @@ auto D3D12GraphicsPipeline::Create(ID3D12Device& device, const D3D12GraphicsPipe
             desc.debugName == nullptr ? std::string{"<unnamed>"} : std::string{desc.debugName};
         std::string message = "D3D12 graphics pipeline '" + debugName + "': " +
                               HResultMessage("ID3D12Device::CreateGraphicsPipelineState", result);
-        return Result<D3D12GraphicsPipeline>::Err(ErrorCode::PipelineCreationFailed,
-                                                  std::move(message));
+        return Result<D3D12GraphicsPipeline>::Err(
+            ErrorCode::PipelineCreationFailed, std::move(message), duct::ErrorSubsystem::Rendering);
     }
     SetD3D12ObjectName(*pipelineState.Get(), desc.debugName, desc.enableDebugLabels);
 

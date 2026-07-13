@@ -858,11 +858,13 @@ inline constexpr uint8_t kPerm[512] = {
                                             float lacunarity = 2.0F, float gain = 0.5F,
                                             uint32_t seed = 0) {
     if (octaves <= 0) {
-        return Result<float>::Err(ErrorCode::InvalidData, "FBM2D octaves must be positive");
+        return Result<float>::Err(ErrorCode::InvalidData, "FBM2D octaves must be positive",
+                                  duct::ErrorSubsystem::Core);
     }
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(lacunarity) ||
         !std::isfinite(gain)) {
-        return Result<float>::Err(ErrorCode::InvalidData, "FBM2D inputs must be finite");
+        return Result<float>::Err(ErrorCode::InvalidData, "FBM2D inputs must be finite",
+                                  duct::ErrorSubsystem::Core);
     }
 
     float value = 0.0F;
@@ -878,7 +880,8 @@ inline constexpr uint8_t kPerm[512] = {
     }
 
     if (std::abs(maxValue) <= kEpsilon) {
-        return Result<float>::Err(ErrorCode::InvalidData, "FBM2D amplitude sum must be non-zero");
+        return Result<float>::Err(ErrorCode::InvalidData, "FBM2D amplitude sum must be non-zero",
+                                  duct::ErrorSubsystem::Core);
     }
     return Result<float>::Ok(value / maxValue);
 }
@@ -893,11 +896,13 @@ inline constexpr uint8_t kPerm[512] = {
                                             float lacunarity = 2.0F, float gain = 0.5F,
                                             uint32_t seed = 0) {
     if (octaves <= 0) {
-        return Result<float>::Err(ErrorCode::InvalidData, "FBM3D octaves must be positive");
+        return Result<float>::Err(ErrorCode::InvalidData, "FBM3D octaves must be positive",
+                                  duct::ErrorSubsystem::Core);
     }
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(lacunarity) ||
         !std::isfinite(gain)) {
-        return Result<float>::Err(ErrorCode::InvalidData, "FBM3D inputs must be finite");
+        return Result<float>::Err(ErrorCode::InvalidData, "FBM3D inputs must be finite",
+                                  duct::ErrorSubsystem::Core);
     }
 
     float value = 0.0F;
@@ -913,7 +918,8 @@ inline constexpr uint8_t kPerm[512] = {
     }
 
     if (std::abs(maxValue) <= kEpsilon) {
-        return Result<float>::Err(ErrorCode::InvalidData, "FBM3D amplitude sum must be non-zero");
+        return Result<float>::Err(ErrorCode::InvalidData, "FBM3D amplitude sum must be non-zero",
+                                  duct::ErrorSubsystem::Core);
     }
     return Result<float>::Ok(value / maxValue);
 }
@@ -938,7 +944,8 @@ struct NoiseSettings {
     if (!std::isfinite(settings.frequency) || settings.frequency <= 0.0F ||
         !std::isfinite(settings.amplitude)) {
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "NoiseSettings frequency/amplitude must be finite");
+                                  "NoiseSettings frequency/amplitude must be finite",
+                                  duct::ErrorSubsystem::Core);
     }
     auto result = TryFBM2D(x * settings.frequency, y * settings.frequency, settings.octaves,
                            settings.lacunarity, settings.gain, settings.seed);
@@ -957,7 +964,8 @@ struct NoiseSettings {
     if (!std::isfinite(settings.frequency) || settings.frequency <= 0.0F ||
         !std::isfinite(settings.amplitude)) {
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "NoiseSettings frequency/amplitude must be finite");
+                                  "NoiseSettings frequency/amplitude must be finite",
+                                  duct::ErrorSubsystem::Core);
     }
     auto result = TryFBM3D(x * settings.frequency, y * settings.frequency, z * settings.frequency,
                            settings.octaves, settings.lacunarity, settings.gain, settings.seed);
@@ -977,11 +985,13 @@ struct NoiseSettings {
                                                     float lacunarity = 2.0F, float gain = 0.5F,
                                                     float offset = 1.0F, uint32_t seed = 0) {
     if (octaves <= 0) {
-        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise2D octaves must be positive");
+        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise2D octaves must be positive",
+                                  duct::ErrorSubsystem::Core);
     }
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(lacunarity) ||
         !std::isfinite(gain) || !std::isfinite(offset)) {
-        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise2D inputs must be finite");
+        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise2D inputs must be finite",
+                                  duct::ErrorSubsystem::Core);
     }
 
     float value = 0.0F;
@@ -1004,7 +1014,8 @@ struct NoiseSettings {
 
     if (std::abs(amplitudeSum) <= kEpsilon) {
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "RidgedNoise2D amplitude sum must be non-zero");
+                                  "RidgedNoise2D amplitude sum must be non-zero",
+                                  duct::ErrorSubsystem::Core);
     }
     return Result<float>::Ok(value / amplitudeSum);
 }
@@ -1019,11 +1030,13 @@ struct NoiseSettings {
                                                     float lacunarity = 2.0F, float gain = 0.5F,
                                                     float offset = 1.0F, uint32_t seed = 0) {
     if (octaves <= 0) {
-        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise3D octaves must be positive");
+        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise3D octaves must be positive",
+                                  duct::ErrorSubsystem::Core);
     }
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(lacunarity) ||
         !std::isfinite(gain) || !std::isfinite(offset)) {
-        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise3D inputs must be finite");
+        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise3D inputs must be finite",
+                                  duct::ErrorSubsystem::Core);
     }
 
     float value = 0.0F;
@@ -1046,7 +1059,8 @@ struct NoiseSettings {
 
     if (std::abs(amplitudeSum) <= kEpsilon) {
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "RidgedNoise3D amplitude sum must be non-zero");
+                                  "RidgedNoise3D amplitude sum must be non-zero",
+                                  duct::ErrorSubsystem::Core);
     }
     return Result<float>::Ok(value / amplitudeSum);
 }
@@ -1062,7 +1076,8 @@ struct NoiseSettings {
 [[nodiscard]] inline Result<float> TryDomainWarp2D(float x, float y, float warpStrength = 1.0F,
                                                    uint32_t seed = 0) {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(warpStrength)) {
-        return Result<float>::Err(ErrorCode::InvalidData, "DomainWarp2D inputs must be finite");
+        return Result<float>::Err(ErrorCode::InvalidData, "DomainWarp2D inputs must be finite",
+                                  duct::ErrorSubsystem::Core);
     }
 
     float warpX = SimplexNoise2D(x, y, seed) * warpStrength;
@@ -1079,7 +1094,8 @@ struct NoiseSettings {
                                                    float warpStrength = 1.0F, uint32_t seed = 0) {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
         !std::isfinite(warpStrength)) {
-        return Result<float>::Err(ErrorCode::InvalidData, "DomainWarp3D inputs must be finite");
+        return Result<float>::Err(ErrorCode::InvalidData, "DomainWarp3D inputs must be finite",
+                                  duct::ErrorSubsystem::Core);
     }
 
     float warpX = SimplexNoise3D(x, y, z, seed) * warpStrength;

@@ -50,7 +50,8 @@ void AbortLifecycle(IRenderFrameLifecyclePath* lifecyclePath,
     if (!progress.IsValid() || progress <= progressBeforeSubmit) {
         return Result<rhi::GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
-            "RHI did not report new submitted GPU progress for the physicalized frame");
+            "RHI did not report new submitted GPU progress for the physicalized frame",
+            duct::ErrorSubsystem::Application);
     }
     return Result<rhi::GpuRetirementToken>::Ok(rhi::GpuRetirementToken{
         .queue = rhi::GpuQueueClass::Graphics,
@@ -234,7 +235,8 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& rhiDevice, IRenderPath& rende
             AbortLifecycle(lifecyclePath, render::RenderFrameAbortReason::ValidationFailed);
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Physicalized frame rollback token was not created before RHI BeginFrame");
+                "Physicalized frame rollback token was not created before RHI BeginFrame",
+                duct::ErrorSubsystem::Application);
         }
         auto physicalizeResult = physicalizationPath->PhysicalizeFrameGraph(
             graph, *renderFrameResource, *physicalizeRollbackToken);
@@ -478,7 +480,8 @@ auto RenderOneFrame(Application& app) -> Result<void> {
     }
     if (!impl.renderPath_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Product render frame requires an explicit render path");
+                                 "Product render frame requires an explicit render path",
+                                 duct::ErrorSubsystem::Application);
     }
     auto context = impl.BuildEngineContext();
     return detail::RunProductRenderFrame(*impl.rhiDevice_, *impl.renderPath_, context);

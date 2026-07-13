@@ -108,11 +108,13 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
     -> Result<void> {
     if (!package.reflection.resources.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid shader must not declare resource bindings");
+                                 "Analytic grid shader must not declare resource bindings",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!package.reflection.vertexInput.attributes.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid shader must use procedural vertex input");
+                                 "Analytic grid shader must use procedural vertex input",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const auto expectedStages = rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment;
     const auto it = std::find_if(package.reflection.pushConstants.begin(),
@@ -123,12 +125,14 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
                                  });
     if (it == package.reflection.pushConstants.end()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid shader must declare the Grid push constant range");
+                                 "Analytic grid shader must declare the Grid push constant range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (it->stages != expectedStages) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Analytic grid shader Grid push constant range must be vertex+fragment visible");
+            "Analytic grid shader Grid push constant range must be vertex+fragment visible",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -156,29 +160,35 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
     -> Result<void> {
     if (context.sceneColorResource == frame_graph::kInvalidResourceHandle) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass: scene color resource is invalid");
+                                 "AnalyticGridOverlayPass: scene color resource is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (context.sceneDepthResource == frame_graph::kInvalidResourceHandle) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass: scene depth resource is invalid");
+                                 "AnalyticGridOverlayPass: scene depth resource is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsDefinedColorFormat(context.sceneColorFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass: scene color format is invalid");
+                                 "AnalyticGridOverlayPass: scene color format is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!rhi::IsDepthFormat(context.sceneDepthFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "AnalyticGridOverlayPass: scene depth format is not a depth "
-                                 "format");
+                                 "format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (context.viewportWidth == 0 || context.viewportHeight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass: viewport extent is zero");
+                                 "AnalyticGridOverlayPass: viewport extent is zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsFinite(context.cameraPosition) || !IsFinite(context.viewProjectionMatrix)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AnalyticGridOverlayPass: camera position or view-projection matrix is not finite");
+            "AnalyticGridOverlayPass: camera position or view-projection matrix is not finite",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto& builder = context.frameGraph.GetBuilder();
@@ -186,13 +196,15 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
     if (sceneColor == nullptr || sceneColor->desc.format != context.sceneColorFormat) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AnalyticGridOverlayPass: scene color resource format does not match context");
+            "AnalyticGridOverlayPass: scene color resource format does not match context",
+            duct::ErrorSubsystem::Rendering);
     }
     const auto* sceneDepth = builder.FindResourceDeclarationFor(context.sceneDepthResource);
     if (sceneDepth == nullptr || sceneDepth->desc.format != context.sceneDepthFormat) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AnalyticGridOverlayPass: scene depth resource format does not match context");
+            "AnalyticGridOverlayPass: scene depth resource format does not match context",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -219,34 +231,41 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
 auto ValidateAnalyticGridOverlayConfig(const AnalyticGridOverlayConfig& config) -> Result<void> {
     if (!IsFinite(config.minorSpacing) || config.minorSpacing <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid minor spacing must be finite and positive");
+                                 "Analytic grid minor spacing must be finite and positive",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (config.majorLineEvery == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid major line interval must be positive");
+                                 "Analytic grid major line interval must be positive",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsFinite(config.lineWidthPixels) || config.lineWidthPixels <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid line width must be finite and positive");
+                                 "Analytic grid line width must be finite and positive",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsFinite(config.planeY)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid plane height must be finite");
+                                 "Analytic grid plane height must be finite",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsFinite(config.halfExtent) || config.halfExtent <= config.minorSpacing) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid half extent must exceed minor spacing");
+                                 "Analytic grid half extent must exceed minor spacing",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsFinite(config.fadeStart) || config.fadeStart < 0.0F ||
         config.fadeStart >= config.halfExtent) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Analytic grid fade start must be finite and smaller than half extent");
+            "Analytic grid fade start must be finite and smaller than half extent",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!IsFiniteColor(config.minorColor) || !IsFiniteColor(config.majorColor) ||
         !IsFiniteColor(config.axisXColor) || !IsFiniteColor(config.axisZColor)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid colors must be finite normalized RGBA values");
+                                 "Analytic grid colors must be finite normalized RGBA values",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -283,25 +302,29 @@ auto AnalyticGridOverlayPass::Initialize(const AnalyticGridOverlayPassCreateDesc
     -> Result<void> {
     if (desc.device == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass requires an RHI device");
+                                 "AnalyticGridOverlayPass requires an RHI device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.shaderLibrary == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass requires a shader library");
+                                 "AnalyticGridOverlayPass requires a shader library",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const std::uint32_t maxPushBytes = desc.device->GetFeatureProfile().maxPushConstantBytes;
     if (maxPushBytes < sizeof(AnalyticGridPushConstants)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "AnalyticGridOverlayPass requires at least " +
                                      std::to_string(sizeof(AnalyticGridPushConstants)) +
-                                     " push constant bytes");
+                                     " push constant bytes",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const rhi::Backend backend = desc.device->GetBackend();
     const rhi::ShaderBytecodeFormat expectedFormat = ExpectedShaderFormatForBackend(backend);
     if (expectedFormat == rhi::ShaderBytecodeFormat::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass unsupported RHI backend");
+                                 "AnalyticGridOverlayPass unsupported RHI backend",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto vertexPackage =
@@ -318,7 +341,8 @@ auto AnalyticGridOverlayPass::Initialize(const AnalyticGridOverlayPassCreateDesc
         fragmentPackage.Unwrap().bytecode.format != expectedFormat) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AnalyticGridOverlayPass shader bytecode format does not match RHI backend");
+            "AnalyticGridOverlayPass shader bytecode format does not match RHI backend",
+            duct::ErrorSubsystem::Rendering);
     }
     auto vertexReflection = ValidateAnalyticGridReflection(vertexPackage.Unwrap());
     if (vertexReflection.IsErr()) {
@@ -375,16 +399,19 @@ auto AnalyticGridOverlayPass::EnsurePipeline(rhi::Format sceneColorFormat,
                                              rhi::Format sceneDepthFormat) -> Result<void> {
     if (!device_ || !vertexShader_.IsValid() || !fragmentShader_.IsValid() ||
         !pipelineLayout_.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass resources are not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "AnalyticGridOverlayPass resources are not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsDefinedColorFormat(sceneColorFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass scene color format is invalid");
+                                 "AnalyticGridOverlayPass scene color format is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!rhi::IsDepthFormat(sceneDepthFormat)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass scene depth format is invalid");
+                                 "AnalyticGridOverlayPass scene depth format is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (pipeline_.IsValid() && pipelineSceneColorFormat_ == sceneColorFormat &&
         pipelineSceneDepthFormat_ == sceneDepthFormat) {

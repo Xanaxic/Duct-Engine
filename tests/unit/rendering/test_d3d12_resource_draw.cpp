@@ -59,14 +59,16 @@ using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
     HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(factory.GetAddressOf()));
     if (FAILED(result)) {
         return Result<std::pair<ComPtr<IDXGIAdapter>, ComPtr<ID3D12Device>>>::Err(
-            ErrorCode::InvalidData, HResultMessage("CreateDXGIFactory2", result));
+            ErrorCode::InvalidData, HResultMessage("CreateDXGIFactory2", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     ComPtr<IDXGIAdapter> adapter;
     result = factory->EnumWarpAdapter(IID_PPV_ARGS(adapter.GetAddressOf()));
     if (FAILED(result)) {
         return Result<std::pair<ComPtr<IDXGIAdapter>, ComPtr<ID3D12Device>>>::Err(
-            ErrorCode::InvalidData, HResultMessage("IDXGIFactory::EnumWarpAdapter", result));
+            ErrorCode::InvalidData, HResultMessage("IDXGIFactory::EnumWarpAdapter", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     ComPtr<ID3D12Device> device;
@@ -74,7 +76,8 @@ using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
                                IID_PPV_ARGS(device.GetAddressOf()));
     if (FAILED(result)) {
         return Result<std::pair<ComPtr<IDXGIAdapter>, ComPtr<ID3D12Device>>>::Err(
-            ErrorCode::InvalidData, HResultMessage("D3D12CreateDevice(WARP)", result));
+            ErrorCode::InvalidData, HResultMessage("D3D12CreateDevice(WARP)", result),
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::pair<ComPtr<IDXGIAdapter>, ComPtr<ID3D12Device>>>::Ok(
         {std::move(adapter), std::move(device)});
@@ -208,7 +211,8 @@ TEST(D3D12ResourceDraw, TextureDescriptionsFailExplicitlyBeforeNativeCreate) {
     invalidUsage.usage = TextureUsage::Storage;
     auto storageResourceDesc = MakeD3D12TextureResourceDesc(invalidUsage);
     ASSERT_TRUE(storageResourceDesc.IsErr());
-    EXPECT_NE(std::string(storageResourceDesc.GetError().Message()).find("Storage"), std::string::npos);
+    EXPECT_NE(std::string(storageResourceDesc.GetError().Message()).find("Storage"),
+              std::string::npos);
 
     TextureDesc invalidSamples = MakeTexture2DDesc();
     invalidSamples.samples = 2;

@@ -144,19 +144,22 @@ TEST(D3D12DeviceLost, CloseFailureAttemptsRecoveryAndReturnsInvalidDataWhenDevic
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_TRUE(recreateCalled);
     EXPECT_FALSE(tracker.IsDeviceLost());
-    EXPECT_NE(result.GetError().Message().find("ID3D12GraphicsCommandList::Close"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("ID3D12GraphicsCommandList::Close"),
+              std::string_view::npos);
 }
 
 TEST(D3D12DeviceLost, CloseFailurePropagatesRecreateFailureMessage) {
     D3D12DeviceLostTracker tracker;
 
     auto result = HandleD3D12CommandListCloseFailure(tracker, E_INVALIDARG, nullptr, []() {
-        return duct::Result<void>::Err(ErrorCode::InvalidData, "recreate failed");
+        return duct::Result<void>::Err(ErrorCode::InvalidData, "recreate failed",
+                                       duct::ErrorSubsystem::Rendering);
     });
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("command list recreation failed"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("command list recreation failed"),
+              std::string_view::npos);
     EXPECT_NE(result.GetError().Message().find("recreate failed"), std::string_view::npos);
     EXPECT_FALSE(tracker.IsDeviceLost());
 }
@@ -212,10 +215,11 @@ TEST(D3D12Debug, ValidationEnabledReportsMissingDebugComponentsExplicitly) {
     auto result = EnableD3D12DebugLayer(config);
     if (result.IsErr()) {
         EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
-        EXPECT_TRUE(result.GetError().Message().find("D3D12GetDebugInterface") != std::string_view::npos ||
-                    result.GetError().Message().find("dxgidebug.dll") != std::string_view::npos ||
-                    result.GetError().Message().find("DXGIGetDebugInterface1") != std::string_view::npos ||
-                    result.GetError().Message().find("InfoQueue") != std::string_view::npos);
+        EXPECT_TRUE(
+            result.GetError().Message().find("D3D12GetDebugInterface") != std::string_view::npos ||
+            result.GetError().Message().find("dxgidebug.dll") != std::string_view::npos ||
+            result.GetError().Message().find("DXGIGetDebugInterface1") != std::string_view::npos ||
+            result.GetError().Message().find("InfoQueue") != std::string_view::npos);
     }
 }
 

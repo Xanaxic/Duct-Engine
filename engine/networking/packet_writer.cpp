@@ -11,7 +11,8 @@ auto PacketWriter::CheckCapacity(std::size_t additional) const -> Result<void> {
     // `additional` cannot wrap buffer_.size() + additional back under the limit.
     if (additional > kMaxPacketBytes || buffer_.size() > kMaxPacketBytes - additional) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PacketWriter: write would exceed kMaxPacketBytes");
+                                 "PacketWriter: write would exceed kMaxPacketBytes",
+                                 duct::ErrorSubsystem::Networking);
     }
     return Result<void>::Ok();
 }
@@ -80,7 +81,8 @@ auto PacketWriter::WriteBytes(std::span<const std::byte> bytes) -> Result<void> 
 auto PacketWriter::WriteBlob(std::span<const std::byte> bytes) -> Result<void> {
     if (bytes.size() > 0xFFFFFFFFULL) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PacketWriter: blob exceeds u32 length prefix range");
+                                 "PacketWriter: blob exceeds u32 length prefix range",
+                                 duct::ErrorSubsystem::Networking);
     }
     // Reserve both prefix and payload before mutating, so an oversized blob fails
     // atomically (no dangling length prefix in the buffer).
@@ -99,8 +101,12 @@ auto PacketWriter::Bytes() const noexcept -> std::span<const std::byte> {
     return std::span<const std::byte>(buffer_.data(), buffer_.size());
 }
 
-auto PacketWriter::Size() const noexcept -> std::size_t { return buffer_.size(); }
+auto PacketWriter::Size() const noexcept -> std::size_t {
+    return buffer_.size();
+}
 
-void PacketWriter::Clear() noexcept { buffer_.clear(); }
+void PacketWriter::Clear() noexcept {
+    buffer_.clear();
+}
 
 } // namespace duct::networking

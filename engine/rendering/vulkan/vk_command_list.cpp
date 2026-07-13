@@ -54,7 +54,8 @@ namespace {
 
     return Result<void>::Err(
         ErrorCode::InvalidData,
-        "PushConstants: stages/offset/size are not covered by pipeline layout ranges");
+        "PushConstants: stages/offset/size are not covered by pipeline layout ranges",
+        duct::ErrorSubsystem::Rendering);
 }
 
 static void RecordImageTransition(VkCommandBuffer commandBuffer, VkImage image,
@@ -87,7 +88,8 @@ constexpr VkAccessFlags2 kAliasingDstAccess =
 
 auto VulkanCommandList::Begin() -> Result<void> {
     if (isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list already recording");
+        return Result<void>::Err(ErrorCode::InvalidData, "Command list already recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     pendingTextureLayouts_.clear();
@@ -121,10 +123,12 @@ auto VulkanCommandList::Begin() -> Result<void> {
 
 auto VulkanCommandList::End() -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (isInRendering_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Must call EndRendering before End");
+        return Result<void>::Err(ErrorCode::InvalidState, "Must call EndRendering before End",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     VkResult result = vkEndCommandBuffer(commandBuffer_);
@@ -140,10 +144,12 @@ auto VulkanCommandList::End() -> Result<void> {
 
 auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (isInRendering_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Already in rendering pass");
+        return Result<void>::Err(ErrorCode::InvalidData, "Already in rendering pass",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto validation = detail::ValidateRenderingInfo(info);
     if (validation.IsErr()) {
@@ -168,16 +174,19 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         if (!HasAnyFlag(infoValue.usage, TextureUsage::ColorAttachment)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "BeginRendering: texture target must have ColorAttachment usage");
+                "BeginRendering: texture target must have ColorAttachment usage",
+                duct::ErrorSubsystem::Rendering);
         }
         if (infoValue.format != info.colorAttachment.format) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "BeginRendering: texture target format does not match attachment format");
+                "BeginRendering: texture target format does not match attachment format",
+                duct::ErrorSubsystem::Rendering);
         }
         if (info.renderWidth > infoValue.width || info.renderHeight > infoValue.height) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: render extent exceeds texture extent");
+                                     "BeginRendering: render extent exceeds texture extent",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         auto textureResult = device_.GetTexture(textureHandle);
@@ -201,7 +210,8 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         finalLayout = ToVkImageLayout(info.colorAttachment.finalState);
         if (finalLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: unsupported texture finalState");
+                                     "BeginRendering: unsupported texture finalState",
+                                     duct::ErrorSubsystem::Rendering);
         }
         targetKind = ActiveTargetKind::Texture;
         targetTexture = textureHandle;
@@ -209,12 +219,14 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         oldLayout = currentImageLayout_;
         if (info.colorAttachment.finalState != ResourceState::Present) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: swapchain target must end in Present");
+                                     "BeginRendering: swapchain target must end in Present",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (info.renderWidth > swapchainExtent_.width ||
             info.renderHeight > swapchainExtent_.height) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: render extent exceeds swapchain extent");
+                                     "BeginRendering: render extent exceeds swapchain extent",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -228,7 +240,8 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     if (info.hasDepth) {
         if (info.depthAttachment.target.kind != RenderingAttachmentTargetKind::Texture) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: depth attachment target must be Texture");
+                                     "BeginRendering: depth attachment target must be Texture",
+                                     duct::ErrorSubsystem::Rendering);
         }
         const TextureHandle depthHandle = info.depthAttachment.target.texture;
 
@@ -263,7 +276,8 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         depthFinalLayout = ToVkImageLayout(info.depthAttachment.finalState);
         if (depthFinalLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: unsupported depth finalState");
+                                     "BeginRendering: unsupported depth finalState",
+                                     duct::ErrorSubsystem::Rendering);
         }
         hasDepth = true;
         depthImage = depthTextureRef.GetVkImage();
@@ -339,7 +353,8 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
 
 auto VulkanCommandList::EndRendering() -> Result<void> {
     if (!isInRendering_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Not in rendering pass");
+        return Result<void>::Err(ErrorCode::InvalidState, "Not in rendering pass",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     vkCmdEndRendering(commandBuffer_);
@@ -382,12 +397,14 @@ auto VulkanCommandList::EndRendering() -> Result<void> {
 auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc> barriers)
     -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransitionResources: command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "TransitionResources: command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (isInRendering_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransitionResources: cannot transition inside rendering pass");
+                                 "TransitionResources: cannot transition inside rendering pass",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto validation = ValidateResourceBarrierBatch(barriers);
     if (validation.IsErr()) {
@@ -409,7 +426,8 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "TransitionResources: Vulkan backend supports only texture and aliasing barriers "
-                "(buffer/acceleration-structure state barriers are not yet implemented)");
+                "(buffer/acceleration-structure state barriers are not yet implemented)",
+                duct::ErrorSubsystem::Rendering);
         }
 
         const VkImageLayout requestedOldLayout = ToVkImageLayout(barrier.before);
@@ -417,17 +435,20 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
         if (requestedOldLayout == VK_IMAGE_LAYOUT_UNDEFINED &&
             barrier.before != ResourceState::Undefined) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "TransitionResources: unsupported source state");
+                                     "TransitionResources: unsupported source state",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (newLayout == VK_IMAGE_LAYOUT_UNDEFINED && barrier.after != ResourceState::Undefined) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "TransitionResources: unsupported destination state");
+                                     "TransitionResources: unsupported destination state",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         if (barrier.texture.kind == RenderingAttachmentTargetKind::Swapchain) {
             if (currentImage_ == VK_NULL_HANDLE) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "TransitionResources: swapchain image is not available");
+                                         "TransitionResources: swapchain image is not available",
+                                         duct::ErrorSubsystem::Rendering);
             }
             RecordImageTransition(commandBuffer_, currentImage_, currentImageLayout_, newLayout,
                                   VK_IMAGE_ASPECT_COLOR_BIT);
@@ -472,7 +493,8 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
     if (!isRecording_ || isInRendering_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: command list must record outside a rendering pass");
+            "CopyTextureRegion: command list must record outside a rendering pass",
+            duct::ErrorSubsystem::Rendering);
     }
     auto validation = ValidateTextureCopyRegion(source, destination, region);
     if (validation.IsErr()) {
@@ -493,7 +515,8 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
     if (!HasAnyFlag(destinationInfo.usage, TextureUsage::TransferDst)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: destination texture requires TransferDst usage");
+            "CopyTextureRegion: destination texture requires TransferDst usage",
+            duct::ErrorSubsystem::Rendering);
     }
 
     VkImage sourceImage = currentImage_;
@@ -503,7 +526,8 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
         auto swapchainResult = device_.GetSwapchain();
         if (swapchainResult.IsErr() || sourceImage == VK_NULL_HANDLE) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "CopyTextureRegion: swapchain image is unavailable");
+                                     "CopyTextureRegion: swapchain image is unavailable",
+                                     duct::ErrorSubsystem::Rendering);
         }
         const auto& swapchain = swapchainResult.Unwrap().get();
         sourceInfo = TextureInfo{
@@ -522,13 +546,14 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
         auto sourceTextureResult = device_.GetTexture(source.texture);
         if (sourceInfoResult.IsErr() || sourceTextureResult.IsErr()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "CopyTextureRegion: source texture is unavailable");
+                                     "CopyTextureRegion: source texture is unavailable",
+                                     duct::ErrorSubsystem::Rendering);
         }
         sourceInfo = sourceInfoResult.Unwrap();
         if (!HasAnyFlag(sourceInfo.usage, TextureUsage::TransferSrc)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "CopyTextureRegion: source texture requires TransferSrc usage");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "CopyTextureRegion: source texture requires TransferSrc usage",
+                                     duct::ErrorSubsystem::Rendering);
         }
         sourceImage = sourceTextureResult.Unwrap().get().GetVkImage();
         if (auto pending =
@@ -559,14 +584,16 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
         destinationLayout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: source/destination must be in CopySrc/CopyDst states");
+            "CopyTextureRegion: source/destination must be in CopySrc/CopyDst states",
+            duct::ErrorSubsystem::Rendering);
     }
     if (sourceInfo.format != destinationInfo.format || sourceInfo.samples != 1 ||
         destinationInfo.samples != 1 || sourceInfo.dimension != TextureDimension::Texture2D ||
         destinationInfo.dimension != TextureDimension::Texture2D) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: textures must be matching single-sample 2D formats");
+            "CopyTextureRegion: textures must be matching single-sample 2D formats",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const bool invalidSubresource =
@@ -576,7 +603,8 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
         region.destinationSubresource.arrayLayer >= destinationInfo.arrayLayers;
     if (invalidSubresource) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureRegion: subresource is out of range");
+                                 "CopyTextureRegion: subresource is out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const auto sourceWidth = MipExtent(sourceInfo.width, region.sourceSubresource.mipLevel);
     const auto sourceHeight = MipExtent(sourceInfo.height, region.sourceSubresource.mipLevel);
@@ -595,7 +623,8 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
     if (outOfBounds || region.depth != 1 || region.sourceOffsetZ != 0 ||
         region.destinationOffsetZ != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureRegion: region exceeds a 2D texture subresource");
+                                 "CopyTextureRegion: region exceeds a 2D texture subresource",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     VkImageCopy2 copy{};
@@ -702,14 +731,16 @@ auto VulkanCommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc&
 
     return Result<void>::Err(ErrorCode::InvalidData,
                              "TransitionResources aliasing: after resource kind must be Buffer or "
-                             "Texture");
+                             "Texture",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 // ── Pipeline ─────────────────────────────────────────────────────
 
 auto VulkanCommandList::ValidateBoundGraphicsPipelineForActiveRendering() const -> Result<void> {
     if (!hasBoundGraphicsPipeline_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Draw requires a graphics pipeline bound");
+        return Result<void>::Err(ErrorCode::InvalidData, "Draw requires a graphics pipeline bound",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return detail::ValidateRenderingPipelineCompatibility(
         activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
@@ -718,7 +749,8 @@ auto VulkanCommandList::ValidateBoundGraphicsPipelineForActiveRendering() const 
 
 auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto vulkanPipeline = device_.GetGraphicsPipeline(pipeline);
@@ -747,7 +779,8 @@ auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
 
 auto VulkanCommandList::SetViewport(const Viewport& viewport) -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     VkViewport vp{};
@@ -764,7 +797,8 @@ auto VulkanCommandList::SetViewport(const Viewport& viewport) -> Result<void> {
 
 auto VulkanCommandList::SetScissor(const ScissorRect& rect) -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     VkRect2D scissor{};
@@ -779,7 +813,8 @@ auto VulkanCommandList::SetScissor(const ScissorRect& rect) -> Result<void> {
 
 auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offset) -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto vulkanBuffer = device_.GetBuffer(buffer);
@@ -798,7 +833,8 @@ auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offse
 auto VulkanCommandList::SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
                                      BindGroupHandle bindGroup) -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto vkSet = device_.ValidateBindGroupBinding(groupIndex, pipelineLayout, bindGroup);
@@ -822,7 +858,8 @@ auto VulkanCommandList::SetBindGroup(std::uint32_t groupIndex, PipelineHandle pi
 
 auto VulkanCommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_t offset) -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto validation = ValidateIndexBufferBinding(buffer, offset);
@@ -848,10 +885,12 @@ auto VulkanCommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCo
                              std::uint32_t firstVertex, std::uint32_t firstInstance)
     -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!isInRendering_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Draw requires an active rendering pass");
+        return Result<void>::Err(ErrorCode::InvalidData, "Draw requires an active rendering pass",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto compatibility = ValidateBoundGraphicsPipelineForActiveRendering();
     if (compatibility.IsErr()) {
@@ -868,11 +907,13 @@ auto VulkanCommandList::DrawIndexed(std::uint32_t indexCount, std::uint32_t inst
                                     std::uint32_t firstIndex, std::int32_t vertexOffset,
                                     std::uint32_t firstInstance) -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!isInRendering_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawIndexed requires an active rendering pass");
+                                 "DrawIndexed requires an active rendering pass",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto compatibility = ValidateBoundGraphicsPipelineForActiveRendering();
     if (compatibility.IsErr()) {
@@ -895,7 +936,8 @@ auto VulkanCommandList::PushConstants(PipelineHandle pipelineLayout, ShaderStage
                                       std::uint32_t offset, std::span<const std::byte> data)
     -> Result<void> {
     if (!isRecording_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto validation = ValidatePushConstantsArgs(pipelineLayout, stages, offset, data,

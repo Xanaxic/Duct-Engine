@@ -198,7 +198,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
 
     if (extent.width == 0 || extent.height == 0) {
         return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
-                                            "Swapchain extent is 0 (window minimized?)");
+                                            "Swapchain extent is 0 (window minimized?)",
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     VkSurfaceCapabilitiesKHR capabilities{};
@@ -209,7 +210,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
         return Result<VulkanSwapchain>::Err(
             ErrorCode::SwapchainCreationFailed,
             "Custom editor chrome requires swapchain TRANSFER_SRC, but the Vulkan surface does "
-            "not support it");
+            "not support it",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint32_t imageCount =
@@ -257,7 +259,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     const VkResult result = vkCreateSwapchainKHR(device, &createInfo, nullptr, &swapchain);
     if (result != VK_SUCCESS) {
         return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
-                                            BuildVkErrorMessage("vkCreateSwapchainKHR", result));
+                                            BuildVkErrorMessage("vkCreateSwapchainKHR", result),
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     // ── Get swapchain images ────────────────────────────────────
@@ -266,7 +269,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     if (actualImageCount == 0) {
         vkDestroySwapchainKHR(device, swapchain, nullptr);
         return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
-                                            "Swapchain exposed zero images");
+                                            "Swapchain exposed zero images",
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     std::vector<VkImage> images(actualImageCount);
@@ -278,7 +282,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
         vkDestroySwapchainKHR(device, swapchain, nullptr);
         return Result<VulkanSwapchain>::Err(
             ErrorCode::SwapchainCreationFailed,
-            "Swapchain frame slot count resolved to zero after image-count validation");
+            "Swapchain frame slot count resolved to zero after image-count validation",
+            duct::ErrorSubsystem::Rendering);
     }
     if (frameSlotCount < maxFramesInFlight) {
         DUCT_LOG_WARN(log::Category{"Vulkan"},
@@ -309,7 +314,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
             vkDestroySwapchainKHR(device, swapchain, nullptr);
             return Result<VulkanSwapchain>::Err(
                 ErrorCode::SwapchainCreationFailed,
-                BuildVkErrorMessage("vkCreateImageView", viewResult));
+                BuildVkErrorMessage("vkCreateImageView", viewResult),
+                duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -330,7 +336,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
             vkDestroySwapchainKHR(device, swapchain, nullptr);
             return Result<VulkanSwapchain>::Err(
                 ErrorCode::SwapchainCreationFailed,
-                BuildVkErrorMessage("vkCreateSemaphore(renderFinished per-image)", semResult));
+                BuildVkErrorMessage("vkCreateSemaphore(renderFinished per-image)", semResult),
+                duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -347,7 +354,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
         }
         vkDestroySwapchainKHR(device, swapchain, nullptr);
         return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
-                                            std::string(framesResult.GetError().Message()));
+                                            std::string(framesResult.GetError().Message()),
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},
@@ -370,7 +378,8 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
         pendingWidth_ = width;
         pendingHeight_ = height;
         return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                 "Cannot recreate swapchain with zero-sized framebuffer");
+                                 "Cannot recreate swapchain with zero-sized framebuffer",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto recreated = Create(physicalDevice_, device_, surface_, graphicsQueueFamily_,
@@ -402,7 +411,9 @@ auto VulkanSwapchain::AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFe
     }
     if (!detail::CanContinueSwapchainFrame(action)) {
         if (action == detail::SwapchainResultAction::StopFrameAndRequestRecreation) {
-            return Result<std::uint32_t>::Err(ErrorCode::SwapchainOutOfDate, "Swapchain out of date");
+            return Result<std::uint32_t>::Err(ErrorCode::SwapchainOutOfDate,
+                                              "Swapchain out of date",
+                                              duct::ErrorSubsystem::Rendering);
         }
         return Result<std::uint32_t>::Err(MakeVkError("vkAcquireNextImageKHR", result));
     }
@@ -440,7 +451,9 @@ auto VulkanSwapchain::Present(VkQueue presentQueue, VkSemaphore renderFinishedSe
         return Result<void>::Ok();
     }
     if (action == detail::SwapchainResultAction::StopFrameAndRequestRecreation) {
-        return Result<void>::Err(ErrorCode::SwapchainOutOfDate, "Swapchain out of date during present");
+        return Result<void>::Err(ErrorCode::SwapchainOutOfDate,
+                                 "Swapchain out of date during present",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (result != VK_SUCCESS) {
         return Result<void>::Err(MakeVkError("vkQueuePresentKHR", result));

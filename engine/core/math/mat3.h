@@ -59,7 +59,8 @@ struct float3x3 {
         const float det = Determinant();
         if (std::abs(det) <= kEpsilon) {
             return Result<float3x3>::Err(ErrorCode::InvalidData,
-                                         "float3x3 is singular and cannot be inverted");
+                                         "float3x3 is singular and cannot be inverted",
+                                         duct::ErrorSubsystem::Core);
         }
 
         const float invDet = 1.0F / det;

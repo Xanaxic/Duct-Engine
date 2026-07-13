@@ -15,7 +15,8 @@ namespace duct::editor_widgets::detail {
 auto ValidateStableLabel(const char* label, const char* owner) -> Result<void> {
     if (label == nullptr || label[0] == '\0') {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a stable label");
+                                 std::string(owner) + " requires a stable label",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -23,7 +24,8 @@ auto ValidateStableLabel(const char* label, const char* owner) -> Result<void> {
 auto ValidateNonNegativeSize(float width, const char* owner) -> Result<void> {
     if (!std::isfinite(width) || width < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " width must be finite and non-negative");
+                                 std::string(owner) + " width must be finite and non-negative",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -31,7 +33,8 @@ auto ValidateNonNegativeSize(float width, const char* owner) -> Result<void> {
 auto ValidateContext(const dgui::DguiContext& context, const char* owner) -> Result<void> {
     if (!context.IsActive() || context.Ui() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires an active DGUI context");
+                                 std::string(owner) + " requires an active DGUI context",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -43,7 +46,8 @@ auto ValidateIconRole(const dgui::DguiContext& context, ui_theme::EditorIconRole
         return valid;
     if (context.Ui()->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " icon registry is unavailable");
+                                 std::string(owner) + " icon registry is unavailable",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto icon = context.Ui()->icons->Icon(role);
     if (icon.IsErr()) {
@@ -57,7 +61,8 @@ auto ValidateAction(const dgui::DguiContext& context, const DuctWidgetActionDesc
                     const char* owner) -> Result<void> {
     if (!IsValid(action.actionId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " action requires a non-zero action id");
+                                 std::string(owner) + " action requires a non-zero action id",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto label = ValidateStableLabel(action.label, owner);
     if (label.IsErr()) {

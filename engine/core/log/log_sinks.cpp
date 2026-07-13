@@ -96,13 +96,15 @@ Result<void> ConsoleSink::Write(const LogEntry& entry) {
         std::cerr << line << '\n';
         if (!std::cerr.good()) {
             return Result<void>::Err(ErrorCode::FileCorrupted,
-                                     "Console log sink failed to write stderr");
+                                     "Console log sink failed to write stderr",
+                                     duct::ErrorSubsystem::Core);
         }
     } else {
         std::cout << line << '\n';
         if (!std::cout.good()) {
             return Result<void>::Err(ErrorCode::FileCorrupted,
-                                     "Console log sink failed to write stdout");
+                                     "Console log sink failed to write stdout",
+                                     duct::ErrorSubsystem::Core);
         }
     }
     return Result<void>::Ok();
@@ -112,15 +114,16 @@ Result<void> ConsoleSink::Flush() {
     std::cout.flush();
     std::cerr.flush();
     if (!std::cout.good() || !std::cerr.good()) {
-        return Result<void>::Err(ErrorCode::FileCorrupted, "Console log sink flush failed");
+        return Result<void>::Err(ErrorCode::FileCorrupted, "Console log sink flush failed",
+                                 duct::ErrorSubsystem::Core);
     }
     return Result<void>::Ok();
 }
 
 Result<std::unique_ptr<FileSink>> FileSink::Create(std::string_view path, bool truncate) {
     if (path.empty()) {
-        return Result<std::unique_ptr<FileSink>>::Err(ErrorCode::InvalidPath,
-                                                      "File log sink path is empty");
+        return Result<std::unique_ptr<FileSink>>::Err(
+            ErrorCode::InvalidPath, "File log sink path is empty", duct::ErrorSubsystem::Core);
     }
 
     const auto mode =
@@ -128,7 +131,8 @@ Result<std::unique_ptr<FileSink>> FileSink::Create(std::string_view path, bool t
     std::ofstream stream{std::string{path}, mode};
     if (!stream.is_open()) {
         return Result<std::unique_ptr<FileSink>>::Err(ErrorCode::PermissionDenied,
-                                                      "Failed to open log file sink");
+                                                      "Failed to open log file sink",
+                                                      duct::ErrorSubsystem::Core);
     }
     return Result<std::unique_ptr<FileSink>>::Ok(
         std::unique_ptr<FileSink>(new FileSink(std::move(stream))));
@@ -139,7 +143,8 @@ FileSink::FileSink(std::ofstream stream) : stream_(std::move(stream)) {}
 Result<void> FileSink::Write(const LogEntry& entry) {
     stream_ << FormatEntry(entry) << '\n';
     if (!stream_.good()) {
-        return Result<void>::Err(ErrorCode::FileCorrupted, "File log sink write failed");
+        return Result<void>::Err(ErrorCode::FileCorrupted, "File log sink write failed",
+                                 duct::ErrorSubsystem::Core);
     }
     return Result<void>::Ok();
 }
@@ -147,7 +152,8 @@ Result<void> FileSink::Write(const LogEntry& entry) {
 Result<void> FileSink::Flush() {
     stream_.flush();
     if (!stream_.good()) {
-        return Result<void>::Err(ErrorCode::FileCorrupted, "File log sink flush failed");
+        return Result<void>::Err(ErrorCode::FileCorrupted, "File log sink flush failed",
+                                 duct::ErrorSubsystem::Core);
     }
     return Result<void>::Ok();
 }

@@ -70,7 +70,8 @@ constexpr std::size_t kRgba16fBytesPerTexel = 8;
 [[nodiscard]] auto ToU32Size(std::size_t size, const char* label) -> duct::Result<std::uint32_t> {
     if (size > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::uint32_t>::Err(duct::ErrorCode::InvalidData,
-                                                std::string(label) + " exceeds u32 range");
+                                                std::string(label) + " exceeds u32 range",
+                                                duct::ErrorSubsystem::Resource);
     }
     return duct::Result<std::uint32_t>::Ok(static_cast<std::uint32_t>(size));
 }
@@ -79,26 +80,31 @@ constexpr std::size_t kRgba16fBytesPerTexel = 8;
                                     std::size_t byteSize) -> duct::Result<void> {
     if (size == 0U) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       std::string(label) + " size must be non-zero");
+                                       std::string(label) + " size must be non-zero",
+                                       duct::ErrorSubsystem::Resource);
     }
     if (mipLevels == 0U) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       std::string(label) + " mipLevels must be non-zero");
+                                       std::string(label) + " mipLevels must be non-zero",
+                                       duct::ErrorSubsystem::Resource);
     }
     if (mipLevels > MaxMipLevels(size)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       std::string(label) + " mipLevels exceed texture size");
+                                       std::string(label) + " mipLevels exceed texture size",
+                                       duct::ErrorSubsystem::Resource);
     }
     const auto expectedBytes = ExpectedCubeByteSize(size, mipLevels);
     if (!expectedBytes.has_value()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       std::string(label) + " byte size overflow");
+                                       std::string(label) + " byte size overflow",
+                                       duct::ErrorSubsystem::Resource);
     }
     if (byteSize != *expectedBytes) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        std::string(label) + " pixel byte size mismatch: have " +
                                            std::to_string(byteSize) + ", expected " +
-                                           std::to_string(*expectedBytes));
+                                           std::to_string(*expectedBytes),
+                                       duct::ErrorSubsystem::Resource);
     }
     return duct::Result<void>::Ok();
 }
@@ -177,7 +183,8 @@ auto ValidateEnvironmentResourceDesc(const EnvironmentResourceDesc& desc) -> Res
     if (!std::isfinite(desc.maxPrefilterLod) || desc.maxPrefilterLod < 0.0F ||
         desc.maxPrefilterLod > static_cast<float>(desc.prefilterMipLevels - 1U)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "maxPrefilterLod must be finite and within prefilter mip range");
+                                 "maxPrefilterLod must be finite and within prefilter mip range",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     return Result<void>::Ok();
@@ -260,28 +267,31 @@ auto duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFr
         return duct::Result<EnvironmentResource>::Err(
             duct::ErrorCode::InvalidData,
             "Data too small for .ductenv header (got " + std::to_string(data.size()) +
-                " bytes, need >= " + std::to_string(kHeaderSize) + ")");
+                " bytes, need >= " + std::to_string(kHeaderSize) + ")",
+            duct::ErrorSubsystem::Resource);
     }
 
     const std::byte* ptr = data.data();
     const std::uint32_t magic = ReadU32LE(ptr);
     if (magic != kMagicDENV) {
-        return duct::Result<EnvironmentResource>::Err(duct::ErrorCode::InvalidData,
-                                                      "Bad .ductenv magic");
+        return duct::Result<EnvironmentResource>::Err(
+            duct::ErrorCode::InvalidData, "Bad .ductenv magic", duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     const std::uint32_t version = ReadU32LE(ptr);
     if (version != kVersionV1) {
         return duct::Result<EnvironmentResource>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                                      "Unsupported .ductenv version");
+                                                      "Unsupported .ductenv version",
+                                                      duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     const std::uint32_t flags = ReadU32LE(ptr);
     if (flags != 0U) {
         return duct::Result<EnvironmentResource>::Err(duct::ErrorCode::InvalidData,
-                                                      "Non-zero .ductenv flags");
+                                                      "Non-zero .ductenv flags",
+                                                      duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
@@ -308,7 +318,8 @@ auto duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFr
     const std::uint32_t reserved = ReadU32LE(ptr);
     if (reserved != 0U) {
         return duct::Result<EnvironmentResource>::Err(duct::ErrorCode::InvalidData,
-                                                      "Non-zero .ductenv reserved field");
+                                                      "Non-zero .ductenv reserved field",
+                                                      duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
@@ -317,9 +328,10 @@ auto duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::LoadFr
                                      static_cast<std::size_t>(prefilterBytes);
     if (data.size() != kHeaderSize + payloadBytes) {
         return duct::Result<EnvironmentResource>::Err(
-            duct::ErrorCode::InvalidData, ".ductenv size mismatch: have " +
-                                              std::to_string(data.size()) + ", expected " +
-                                              std::to_string(kHeaderSize + payloadBytes));
+            duct::ErrorCode::InvalidData,
+            ".ductenv size mismatch: have " + std::to_string(data.size()) + ", expected " +
+                std::to_string(kHeaderSize + payloadBytes),
+            duct::ErrorSubsystem::Resource);
     }
 
     desc.envCubemapPixels.assign(ptr, ptr + envBytes);

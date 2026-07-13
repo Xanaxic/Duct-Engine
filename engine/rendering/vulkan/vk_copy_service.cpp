@@ -30,7 +30,8 @@ namespace {
         break;
     }
     return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                      "CopyBufferToTexture: unsupported destination format");
+                                      "CopyBufferToTexture: unsupported destination format",
+                                      duct::ErrorSubsystem::Rendering);
 }
 
 // Bytes-per-pixel for the formats supported by texture readback:
@@ -53,8 +54,9 @@ namespace {
     case Format::D16_UNorm:
         break;
     }
-    return Result<std::uint32_t>::Err(
-        ErrorCode::InvalidData, "CopyTextureToBuffer: unsupported source format for readback");
+    return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                      "CopyTextureToBuffer: unsupported source format for readback",
+                                      duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
@@ -87,12 +89,14 @@ auto VulkanCopyService::Init(VulkanCopyServiceInitInfo info) -> Result<void> {
 
     if (device_ == VK_NULL_HANDLE) {
         Shutdown();
-        return Result<void>::Err(ErrorCode::InvalidData, "VulkanCopyService::Init: device is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "VulkanCopyService::Init: device is null",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (graphicsQueue_ == VK_NULL_HANDLE) {
         Shutdown();
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanCopyService::Init: graphics queue is null");
+                                 "VulkanCopyService::Init: graphics queue is null",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto callbackResult = ValidateCallbacks();
     if (callbackResult.IsErr()) {
@@ -118,7 +122,8 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
     }
 
     if (size == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: size must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: size must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto srcResult = callbacks_.getBuffer(src);
@@ -133,7 +138,8 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
     const auto srcInfo = srcInfoResult.Unwrap();
     if (!HasAnyFlag(srcInfo.usage, BufferUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: src must have TransferSrc usage");
+                                 "CopyBuffer: src must have TransferSrc usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto dstResult = callbacks_.getBuffer(dst);
@@ -148,16 +154,19 @@ auto VulkanCopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint
     const auto dstInfo = dstInfoResult.Unwrap();
     if (!HasAnyFlag(dstInfo.usage, BufferUsage::TransferDst)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: dst must have TransferDst usage");
+                                 "CopyBuffer: dst must have TransferDst usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     if (srcOffset > srcInfo.size || size > srcInfo.size - srcOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: src range exceeds buffer size");
+                                 "CopyBuffer: src range exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (dstOffset > dstInfo.size || size > dstInfo.size - dstOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: dst range exceeds buffer size");
+                                 "CopyBuffer: dst range exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto cmdResult = AllocateTransientCommandBuffer("CopyBuffer");
@@ -221,7 +230,8 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     const auto srcBufferInfo = srcInfo.Unwrap();
     if (!HasAnyFlag(srcBufferInfo.usage, BufferUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: src buffer must have TransferSrc usage");
+                                 "CopyBufferToTexture: src buffer must have TransferSrc usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto dstResult = callbacks_.getTexture(dst);
@@ -236,7 +246,8 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     const auto dstInfo = dstInfoResult.Unwrap();
     if (!HasAnyFlag(dstInfo.usage, TextureUsage::TransferDst)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: dst texture must have TransferDst usage");
+                                 "CopyBufferToTexture: dst texture must have TransferDst usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto bppResult = TextureCopyBytesPerPixel(dstInfo.format);
     if (bppResult.IsErr()) {
@@ -246,22 +257,26 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     if (region.subresource.mipLevel >= dstInfo.mipLevels) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: mipLevel exceeds texture mipLevels");
+                                 "CopyBufferToTexture: mipLevel exceeds texture mipLevels",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.subresource.arrayLayer >= dstInfo.arrayLayers) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: arrayLayer exceeds texture arrayLayers");
+                                 "CopyBufferToTexture: arrayLayer exceeds texture arrayLayers",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint32_t mipWidth = MipExtent(dstInfo.width, region.subresource.mipLevel);
     const std::uint32_t mipHeight = MipExtent(dstInfo.height, region.subresource.mipLevel);
     if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: region width exceeds texture bounds");
+                                 "CopyBufferToTexture: region width exceeds texture bounds",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: region height exceeds texture bounds");
+                                 "CopyBufferToTexture: region height exceeds texture bounds",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint64_t rowLength =
@@ -271,12 +286,14 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     const std::uint64_t requiredSize = requiredTexels * bytesPerPixel;
     if (region.bufferOffset + requiredSize < region.bufferOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: bufferOffset + size overflow");
+                                 "CopyBufferToTexture: bufferOffset + size overflow",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.bufferOffset > srcBufferInfo.size ||
         requiredSize > srcBufferInfo.size - region.bufferOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: source range exceeds buffer size");
+                                 "CopyBufferToTexture: source range exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto oldLayoutResult = callbacks_.getTextureLayout(dst);
@@ -374,7 +391,8 @@ auto VulkanCopyService::ReadBuffer(BufferHandle handle, std::uint64_t offset,
     }
 
     if (dst.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: empty destination span");
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: empty destination span",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto bufferResult = callbacks_.getBuffer(handle);
@@ -390,14 +408,17 @@ auto VulkanCopyService::ReadBuffer(BufferHandle handle, std::uint64_t offset,
 
     if (bufferInfo.memoryUsage != MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ReadBuffer: buffer must be MemoryUsage::GpuToCpu");
+                                 "ReadBuffer: buffer must be MemoryUsage::GpuToCpu",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     if (offset + dst.size() < offset) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: offset + size overflow");
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: offset + size overflow",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset + dst.size() > bufferInfo.size) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: read exceeds buffer size");
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: read exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const VkResult waitResult = vkDeviceWaitIdle(device_);
@@ -434,13 +455,15 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     if (region.bufferRowLength != 0 && region.bufferRowLength != region.width) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureToBuffer: v0 tightly-packed only — bufferRowLength must be 0 or == width");
+            "CopyTextureToBuffer: v0 tightly-packed only — bufferRowLength must be 0 or == width",
+            duct::ErrorSubsystem::Rendering);
     }
     if (region.bufferImageHeight != 0 && region.bufferImageHeight != region.height) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "CopyTextureToBuffer: v0 tightly-packed only — bufferImageHeight must be 0 or == "
-            "height");
+            "height",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto srcResult = callbacks_.getTexture(src);
@@ -455,7 +478,8 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     const auto srcInfo = srcInfoResult.Unwrap();
     if (!HasAnyFlag(srcInfo.usage, TextureUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: src texture must have TransferSrc usage");
+                                 "CopyTextureToBuffer: src texture must have TransferSrc usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const auto bytesPerPixelResult = ReadbackBytesPerPixel(srcInfo.format);
@@ -476,26 +500,31 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     const auto dstBufferInfo = dstInfo.Unwrap();
     if (!HasAnyFlag(dstBufferInfo.usage, BufferUsage::TransferDst)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: dst buffer must have TransferDst usage");
+                                 "CopyTextureToBuffer: dst buffer must have TransferDst usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     if (region.subresource.mipLevel >= srcInfo.mipLevels) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: mipLevel exceeds texture mipLevels");
+                                 "CopyTextureToBuffer: mipLevel exceeds texture mipLevels",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.subresource.arrayLayer >= srcInfo.arrayLayers) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: arrayLayer exceeds texture arrayLayers");
+                                 "CopyTextureToBuffer: arrayLayer exceeds texture arrayLayers",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const std::uint32_t mipWidth = MipExtent(srcInfo.width, region.subresource.mipLevel);
     const std::uint32_t mipHeight = MipExtent(srcInfo.height, region.subresource.mipLevel);
     if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: region width exceeds texture bounds");
+                                 "CopyTextureToBuffer: region width exceeds texture bounds",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: region height exceeds texture bounds");
+                                 "CopyTextureToBuffer: region height exceeds texture bounds",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint64_t rowStride =
@@ -503,12 +532,14 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     const std::uint64_t requiredSize = rowStride * static_cast<std::uint64_t>(region.height);
     if (region.bufferOffset + requiredSize < region.bufferOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: bufferOffset + size overflow");
+                                 "CopyTextureToBuffer: bufferOffset + size overflow",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.bufferOffset > dstBufferInfo.size ||
         requiredSize > dstBufferInfo.size - region.bufferOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: destination range exceeds buffer size");
+                                 "CopyTextureToBuffer: destination range exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto oldLayoutResult = callbacks_.getTextureLayout(src);
@@ -519,7 +550,8 @@ auto VulkanCopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     if (oldLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureToBuffer: source texture layout is UNDEFINED — nothing to read back");
+            "CopyTextureToBuffer: source texture layout is UNDEFINED — nothing to read back",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto cmdResult = AllocateTransientCommandBuffer("CopyTextureToBuffer");
@@ -600,22 +632,26 @@ auto VulkanCopyService::ValidateCallbacks() const -> Result<void> {
         !callbacks_.getTextureInfo || !callbacks_.getTextureLayout ||
         !callbacks_.setTextureLayout) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanCopyService::Init: missing required callback");
+                                 "VulkanCopyService::Init: missing required callback",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
 
 auto VulkanCopyService::ValidateReady(const char* operation) const -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage(operation));
+        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage(operation),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (IsFrameInProgress()) {
         std::string message = operation;
         message += ": blocking copy/readback is not allowed while a frame is in progress";
-        return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+        return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

@@ -72,7 +72,8 @@ constexpr duct::log::Category kLogCategory{"CVar"};
 [[nodiscard]] Result<std::string> ParseTomlString(const std::string& value) {
     const std::string trimmed = Trim(value);
     if (trimmed.size() < 2U || trimmed.front() != '"' || trimmed.back() != '"') {
-        return Result<std::string>::Err(ErrorCode::InvalidData, "expected quoted TOML string");
+        return Result<std::string>::Err(ErrorCode::InvalidData, "expected quoted TOML string",
+                                        duct::ErrorSubsystem::Core);
     }
 
     std::string result;
@@ -99,8 +100,8 @@ constexpr duct::log::Category kLogCategory{"CVar"};
                 result.push_back('\t');
                 break;
             default:
-                return Result<std::string>::Err(ErrorCode::InvalidData,
-                                                "unsupported string escape");
+                return Result<std::string>::Err(ErrorCode::InvalidData, "unsupported string escape",
+                                                duct::ErrorSubsystem::Core);
             }
             escaped = false;
             continue;
@@ -109,7 +110,8 @@ constexpr duct::log::Category kLogCategory{"CVar"};
     }
 
     if (escaped) {
-        return Result<std::string>::Err(ErrorCode::InvalidData, "unterminated string escape");
+        return Result<std::string>::Err(ErrorCode::InvalidData, "unterminated string escape",
+                                        duct::ErrorSubsystem::Core);
     }
 
     return Result<std::string>::Ok(std::move(result));
@@ -150,7 +152,8 @@ constexpr duct::log::Category kLogCategory{"CVar"};
         DUCT_LOG_WARN(kLogCategory, "Failed to parse '%s' as int for CVar '%s'", value.c_str(),
                       name);
         return Result<int>::Err(ErrorCode::InvalidData,
-                                "invalid integer value for CVar: " + std::string(name));
+                                "invalid integer value for CVar: " + std::string(name),
+                                duct::ErrorSubsystem::Core);
     }
 
     return Result<int>::Ok(parsed);
@@ -166,7 +169,8 @@ constexpr duct::log::Category kLogCategory{"CVar"};
         DUCT_LOG_WARN(kLogCategory, "Failed to parse '%s' as float for CVar '%s'", value.c_str(),
                       name);
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "invalid float value for CVar: " + std::string(name));
+                                  "invalid float value for CVar: " + std::string(name),
+                                  duct::ErrorSubsystem::Core);
     }
 
     return Result<float>::Ok(parsed);
@@ -186,7 +190,8 @@ constexpr duct::log::Category kLogCategory{"CVar"};
 
     DUCT_LOG_WARN(kLogCategory, "Failed to parse '%s' as bool for CVar '%s'", value.c_str(), name);
     return Result<bool>::Err(ErrorCode::InvalidData,
-                             "invalid bool value for CVar: " + std::string(name));
+                             "invalid bool value for CVar: " + std::string(name),
+                             duct::ErrorSubsystem::Core);
 }
 
 [[nodiscard]] Result<std::string> ParseStringCVarValue(const std::string& value) {
@@ -217,7 +222,8 @@ constexpr duct::log::Category kLogCategory{"CVar"};
         DUCT_LOG_WARN(kLogCategory, "Failed to parse '%s' as float4 for CVar '%s'", value.c_str(),
                       name);
         return Result<duct::math::float4>::Err(
-            ErrorCode::InvalidData, "invalid float4 value for CVar: " + std::string(name));
+            ErrorCode::InvalidData, "invalid float4 value for CVar: " + std::string(name),
+            duct::ErrorSubsystem::Core);
     }
 
     std::string trailing;
@@ -225,7 +231,8 @@ constexpr duct::log::Category kLogCategory{"CVar"};
         DUCT_LOG_WARN(kLogCategory, "Trailing data while parsing '%s' for CVar '%s'", value.c_str(),
                       name);
         return Result<duct::math::float4>::Err(
-            ErrorCode::InvalidData, "trailing data after float4 CVar: " + std::string(name));
+            ErrorCode::InvalidData, "trailing data after float4 CVar: " + std::string(name),
+            duct::ErrorSubsystem::Core);
     }
 
     return Result<duct::math::float4>::Ok(duct::math::float4{x, y, z, w});
@@ -249,12 +256,14 @@ Result<void> CVarRegistry::Register(CVarBase* cvar) {
     CheckOwnerThread();
 
     if (cvar == nullptr || cvar->GetName() == nullptr || cvar->GetName()[0] == '\0') {
-        return Result<void>::Err(ErrorCode::InvalidData, "CVar registration requires a name");
+        return Result<void>::Err(ErrorCode::InvalidData, "CVar registration requires a name",
+                                 duct::ErrorSubsystem::Core);
     }
 
     const std::string name = cvar->GetName();
     if (cvars_.find(name) != cvars_.end()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Duplicate CVar registration: " + name);
+        return Result<void>::Err(ErrorCode::InvalidData, "Duplicate CVar registration: " + name,
+                                 duct::ErrorSubsystem::Core);
     }
 
     cvars_.emplace(name, cvar);
@@ -284,14 +293,15 @@ auto CVarRegistry::Get(std::string_view name) -> Result<std::reference_wrapper<C
     CheckOwnerThread();
 
     if (name.empty()) {
-        return Result<std::reference_wrapper<CVarBase>>::Err(ErrorCode::InvalidData,
-                                                             "CVar lookup requires a name");
+        return Result<std::reference_wrapper<CVarBase>>::Err(
+            ErrorCode::InvalidData, "CVar lookup requires a name", duct::ErrorSubsystem::Core);
     }
 
     const auto found = cvars_.find(std::string(name));
     if (found == cvars_.end()) {
-        return Result<std::reference_wrapper<CVarBase>>::Err(
-            ErrorCode::InvalidData, "CVar not found: " + std::string(name));
+        return Result<std::reference_wrapper<CVarBase>>::Err(ErrorCode::InvalidData,
+                                                             "CVar not found: " + std::string(name),
+                                                             duct::ErrorSubsystem::Core);
     }
     return Result<std::reference_wrapper<CVarBase>>::Ok(std::ref(*found->second));
 }
@@ -301,14 +311,15 @@ auto CVarRegistry::Get(std::string_view name) const
     CheckOwnerThread();
 
     if (name.empty()) {
-        return Result<std::reference_wrapper<const CVarBase>>::Err(ErrorCode::InvalidData,
-                                                                   "CVar lookup requires a name");
+        return Result<std::reference_wrapper<const CVarBase>>::Err(
+            ErrorCode::InvalidData, "CVar lookup requires a name", duct::ErrorSubsystem::Core);
     }
 
     const auto found = cvars_.find(std::string(name));
     if (found == cvars_.end()) {
         return Result<std::reference_wrapper<const CVarBase>>::Err(
-            ErrorCode::InvalidData, "CVar not found: " + std::string(name));
+            ErrorCode::InvalidData, "CVar not found: " + std::string(name),
+            duct::ErrorSubsystem::Core);
     }
     return Result<std::reference_wrapper<const CVarBase>>::Ok(std::cref(*found->second));
 }
@@ -323,7 +334,8 @@ auto CVarRegistry::BuildSnapshot() const -> Result<CVarSnapshot> {
         const auto found = cvars_.find(name);
         if (found == cvars_.end() || found->second == nullptr) {
             return Result<CVarSnapshot>::Err(ErrorCode::InvalidData,
-                                             "CVar registry contains a stale entry: " + name);
+                                             "CVar registry contains a stale entry: " + name,
+                                             duct::ErrorSubsystem::Core);
         }
 
         const CVarBase& cvar = *found->second;
@@ -484,7 +496,8 @@ Result<void> LoadConfigFromTOML(const char* filePath) {
     if (!file.is_open()) {
         DUCT_LOG_WARN(kLogCategory, "Failed to open config file: %s", filePath);
         return Result<void>::Err(ErrorCode::FileNotFound,
-                                 std::string("Failed to open config file: ") + filePath);
+                                 std::string("Failed to open config file: ") + filePath,
+                                 duct::ErrorSubsystem::Core);
     }
 
     std::string line;
@@ -503,7 +516,8 @@ Result<void> LoadConfigFromTOML(const char* filePath) {
             if (line.back() != ']' || line.size() <= 2U) {
                 return Result<void>::Err(
                     ErrorCode::FileCorrupted,
-                    BuildConfigError(filePath, lineNumber, "invalid TOML section"));
+                    BuildConfigError(filePath, lineNumber, "invalid TOML section"),
+                    duct::ErrorSubsystem::Core);
             }
             currentSection = line.substr(1, line.length() - 2);
             continue;
@@ -512,14 +526,16 @@ Result<void> LoadConfigFromTOML(const char* filePath) {
         const auto eqPos = line.find('=');
         if (eqPos == std::string::npos) {
             return Result<void>::Err(ErrorCode::FileCorrupted,
-                                     BuildConfigError(filePath, lineNumber, "expected key=value"));
+                                     BuildConfigError(filePath, lineNumber, "expected key=value"),
+                                     duct::ErrorSubsystem::Core);
         }
 
         const std::string key = Trim(std::string_view(line).substr(0, eqPos));
         const std::string value = Trim(std::string_view(line).substr(eqPos + 1U));
         if (key.empty() || value.empty()) {
             return Result<void>::Err(ErrorCode::FileCorrupted,
-                                     BuildConfigError(filePath, lineNumber, "empty key or value"));
+                                     BuildConfigError(filePath, lineNumber, "empty key or value"),
+                                     duct::ErrorSubsystem::Core);
         }
 
         std::string fullKey;
@@ -546,7 +562,8 @@ Result<void> LoadConfigFromTOML(const char* filePath) {
 
     if (file.bad()) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string("Failed while reading config file: ") + filePath);
+                                 std::string("Failed while reading config file: ") + filePath,
+                                 duct::ErrorSubsystem::Core);
     }
 
     return Result<void>::Ok();
@@ -559,8 +576,8 @@ Result<void> SaveConfigToTOML(const char* filePath) {
     if (!file.is_open()) {
         DUCT_LOG_WARN(kLogCategory, "Failed to open config file for writing: %s", filePath);
         return Result<void>::Err(ErrorCode::PermissionDenied,
-                                 std::string("Failed to open config file for writing: ") +
-                                     filePath);
+                                 std::string("Failed to open config file for writing: ") + filePath,
+                                 duct::ErrorSubsystem::Core);
     }
 
     std::string currentSection;
@@ -591,7 +608,8 @@ Result<void> SaveConfigToTOML(const char* filePath) {
 
     if (!file.good()) {
         return Result<void>::Err(ErrorCode::DiskFull,
-                                 std::string("Failed while writing config file: ") + filePath);
+                                 std::string("Failed while writing config file: ") + filePath,
+                                 duct::ErrorSubsystem::Core);
     }
 
     return Result<void>::Ok();

@@ -9,7 +9,8 @@ namespace duct::editor::ui {
 auto ResolveProjectManagerResponsiveLayout(float width) -> Result<ProjectManagerResponsiveLayout> {
     if (!std::isfinite(width) || width < 760.0F) {
         return Result<ProjectManagerResponsiveLayout>::Err(
-            ErrorCode::InvalidData, "Project Manager width must be at least 760 logical pixels");
+            ErrorCode::InvalidData, "Project Manager width must be at least 760 logical pixels",
+            duct::ErrorSubsystem::Editor);
     }
     if (width >= 1160.0F) {
         return Result<ProjectManagerResponsiveLayout>::Ok(ProjectManagerResponsiveLayout{});

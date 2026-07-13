@@ -32,7 +32,7 @@
 
 // For argv[0] capture fallback (when DUCT_BENCH_TARGET is not set via CTest ENVIRONMENT).
 #if defined(_MSC_VER)
-#include <stdlib.h>  // __argv
+#include <stdlib.h> // __argv
 #elif defined(__linux__)
 #include <unistd.h>
 #endif
@@ -44,14 +44,14 @@ namespace duct::bench {
 // ---------------------------------------------------------------------------
 
 struct BenchmarkSummary {
-    double bestNsPerOp    = 0.0;
-    double medianNsPerOp  = 0.0;
-    double worstNsPerOp   = 0.0;
-    double checksum       = 0.0;
+    double bestNsPerOp = 0.0;
+    double medianNsPerOp = 0.0;
+    double worstNsPerOp = 0.0;
+    double checksum = 0.0;
     // Added per §4.1b option (a): single source of truth for batchCount/warmupIterations.
     // Filled by Measure<BatchCount>; callers read from here — no formula duplication.
-    int batchCount        = 0;
-    int warmupIterations  = 0;
+    int batchCount = 0;
+    int warmupIterations = 0;
 };
 
 inline void Consume(double value) {
@@ -96,9 +96,10 @@ template <size_t BatchCount, typename Fn>
 
 inline void PrintResult(const char* label, const BenchmarkSummary& summary) {
     const double opsPerSecond = summary.medianNsPerOp > 0.0 ? 1.0e9 / summary.medianNsPerOp : 0.0;
-    std::printf("%-16s median %8.2f ns/op  %10.0f ops/sec  best %8.2f  worst %8.2f  checksum=%0.6f\n",
-                label, summary.medianNsPerOp, opsPerSecond, summary.bestNsPerOp,
-                summary.worstNsPerOp, summary.checksum);
+    std::printf(
+        "%-16s median %8.2f ns/op  %10.0f ops/sec  best %8.2f  worst %8.2f  checksum=%0.6f\n",
+        label, summary.medianNsPerOp, opsPerSecond, summary.bestNsPerOp, summary.worstNsPerOp,
+        summary.checksum);
 }
 
 // ---------------------------------------------------------------------------
@@ -108,14 +109,14 @@ inline void PrintResult(const char* label, const BenchmarkSummary& summary) {
 struct BenchmarkCase {
     std::string name;
     std::string group;
-    double bestNsPerOp       = 0.0;
-    double medianNsPerOp     = 0.0;
-    double worstNsPerOp      = 0.0;
-    double opsPerSec         = 0.0;   // median > 0 ? 1e9/median : 0 (same as PrintResult)
-    long long iterations     = 0;
-    int batchCount           = 0;
-    int warmupIterations     = 0;
-    double checksum          = 0.0;
+    double bestNsPerOp = 0.0;
+    double medianNsPerOp = 0.0;
+    double worstNsPerOp = 0.0;
+    double opsPerSec = 0.0; // median > 0 ? 1e9/median : 0 (same as PrintResult)
+    long long iterations = 0;
+    int batchCount = 0;
+    int warmupIterations = 0;
+    double checksum = 0.0;
 };
 
 // ---------------------------------------------------------------------------
@@ -129,9 +130,11 @@ inline std::string JsonEscape(std::string_view s) {
     std::string out;
     out.reserve(s.size() + 4);
     for (unsigned char c : s) {
-        if (c == '"')  { out += "\\\""; }
-        else if (c == '\\') { out += "\\\\"; }
-        else if (c < 0x20) {
+        if (c == '"') {
+            out += "\\\"";
+        } else if (c == '\\') {
+            out += "\\\\";
+        } else if (c < 0x20) {
             char buf[8];
             std::snprintf(buf, sizeof(buf), "\\u%04x", c);
             out += buf;
@@ -155,23 +158,31 @@ inline std::string GetCpuBrand() {
     brand[48] = '\0';
     // Trim leading and trailing spaces
     const char* start = brand;
-    while (*start == ' ') { ++start; }
+    while (*start == ' ') {
+        ++start;
+    }
     std::string result(start);
-    while (!result.empty() && result.back() == ' ') { result.pop_back(); }
+    while (!result.empty() && result.back() == ' ') {
+        result.pop_back();
+    }
     return result;
 #elif defined(DUCT_BENCH_CPUID_GNU)
     char brand[49] = {};
     unsigned int regs[4] = {};
     for (int leaf = 0; leaf < 3; ++leaf) {
-        __get_cpuid(static_cast<unsigned int>(0x80000002 + leaf),
-                    &regs[0], &regs[1], &regs[2], &regs[3]);
+        __get_cpuid(static_cast<unsigned int>(0x80000002 + leaf), &regs[0], &regs[1], &regs[2],
+                    &regs[3]);
         std::memcpy(brand + leaf * 16, regs, 16);
     }
     brand[48] = '\0';
     const char* start = brand;
-    while (*start == ' ') { ++start; }
+    while (*start == ' ') {
+        ++start;
+    }
     std::string result(start);
-    while (!result.empty() && result.back() == ' ') { result.pop_back(); }
+    while (!result.empty() && result.back() == ' ') {
+        result.pop_back();
+    }
     return result;
 #else
     return "";
@@ -196,17 +207,21 @@ inline std::string GetCpuFamily(const std::string& brand) {
     unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
     __get_cpuid(1, &eax, &ebx, &ecx, &edx);
 #endif
-    unsigned int baseFamily  = (eax >> 8) & 0xF;
-    unsigned int extFamily   = (eax >> 20) & 0xFF;
-    unsigned int baseModel   = (eax >> 4) & 0xF;
-    unsigned int extModel    = (eax >> 16) & 0xF;
+    unsigned int baseFamily = (eax >> 8) & 0xF;
+    unsigned int extFamily = (eax >> 20) & 0xFF;
+    unsigned int baseModel = (eax >> 4) & 0xF;
+    unsigned int extModel = (eax >> 16) & 0xF;
     unsigned int family = (baseFamily == 0xF) ? (baseFamily + extFamily) : baseFamily;
-    unsigned int model  = (baseFamily == 0xF || baseFamily == 0x6) ? ((extModel << 4) | baseModel) : baseModel;
+    unsigned int model =
+        (baseFamily == 0xF || baseFamily == 0x6) ? ((extModel << 4) | baseModel) : baseModel;
 
     // AMD families: 0x17 = Zen/Zen+/Zen2, 0x19 = Zen3/Zen4, 0x1A = Zen5
     if (brand.find("AMD") != std::string::npos || brand.find("Ryzen") != std::string::npos ||
-        brand.find("EPYC") != std::string::npos || brand.find("Threadripper") != std::string::npos) {
-        if (family == 0x1A) { return "amd-zen5"; }
+        brand.find("EPYC") != std::string::npos ||
+        brand.find("Threadripper") != std::string::npos) {
+        if (family == 0x1A) {
+            return "amd-zen5";
+        }
         if (family == 0x19) {
             // Zen4: models 0x10-0x1F and 0x60-0x7F; Zen3: models 0x00-0x0F and 0x20-0x5F
             if ((model >= 0x10 && model <= 0x1F) || (model >= 0x60 && model <= 0x7F)) {
@@ -215,8 +230,12 @@ inline std::string GetCpuFamily(const std::string& brand) {
             return "amd-zen3";
         }
         if (family == 0x17) {
-            if (model >= 0x30) { return "amd-zen2"; }
-            if (model >= 0x10) { return "amd-zen+"; }
+            if (model >= 0x30) {
+                return "amd-zen2";
+            }
+            if (model >= 0x10) {
+                return "amd-zen+";
+            }
             return "amd-zen1";
         }
         return "amd-x86-64-generic";
@@ -228,15 +247,32 @@ inline std::string GetCpuFamily(const std::string& brand) {
         brand.find("Pentium") != std::string::npos) {
         if (family == 0x06) {
             // Raptor Lake: 0xB7, 0xBA, 0xBF; Alder Lake: 0x97, 0x9A; Rocket Lake: 0xA7
-            // Comet Lake: 0xA5; Ice Lake: 0x7E; Tiger Lake: 0x8C, 0x8D; Skylake+: 0x55, 0x5E, 0x8E, 0x9E
-            if (model == 0xB7 || model == 0xBA || model == 0xBF || model == 0xB6) { return "intel-raptorlake"; }
-            if (model == 0x97 || model == 0x9A) { return "intel-alderlake"; }
-            if (model == 0xA7) { return "intel-rocketlake"; }
-            if (model == 0xA5 || model == 0xA6) { return "intel-cometlake"; }
-            if (model == 0x8C || model == 0x8D) { return "intel-tigerlake"; }
-            if (model == 0x7E) { return "intel-icelake"; }
-            if (model == 0x55) { return "intel-skylake-server"; }
-            if (model == 0x5E || model == 0x9E || model == 0x8E) { return "intel-skylake"; }
+            // Comet Lake: 0xA5; Ice Lake: 0x7E; Tiger Lake: 0x8C, 0x8D; Skylake+: 0x55, 0x5E, 0x8E,
+            // 0x9E
+            if (model == 0xB7 || model == 0xBA || model == 0xBF || model == 0xB6) {
+                return "intel-raptorlake";
+            }
+            if (model == 0x97 || model == 0x9A) {
+                return "intel-alderlake";
+            }
+            if (model == 0xA7) {
+                return "intel-rocketlake";
+            }
+            if (model == 0xA5 || model == 0xA6) {
+                return "intel-cometlake";
+            }
+            if (model == 0x8C || model == 0x8D) {
+                return "intel-tigerlake";
+            }
+            if (model == 0x7E) {
+                return "intel-icelake";
+            }
+            if (model == 0x55) {
+                return "intel-skylake-server";
+            }
+            if (model == 0x5E || model == 0x9E || model == 0x8E) {
+                return "intel-skylake";
+            }
             return "intel-x86-64-generic";
         }
         return "intel-x86-64-generic";
@@ -314,12 +350,16 @@ inline std::string GetBuildConfig() {
 inline std::string GetUtcTimestamp() {
     try {
         const auto now = std::chrono::system_clock::now();
-        const auto t   = std::chrono::system_clock::to_time_t(now);
-        struct tm tmBuf {};
+        const auto t = std::chrono::system_clock::to_time_t(now);
+        struct tm tmBuf{};
 #if defined(_MSC_VER)
-        if (gmtime_s(&tmBuf, &t) != 0) { return ""; }
+        if (gmtime_s(&tmBuf, &t) != 0) {
+            return "";
+        }
 #else
-        if (!gmtime_r(&t, &tmBuf)) { return ""; }
+        if (!gmtime_r(&t, &tmBuf)) {
+            return "";
+        }
 #endif
         char buf[32];
         std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tmBuf);
@@ -390,7 +430,9 @@ class BenchmarkRecorder {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidPath,
                 "DUCT_BENCH_OUTPUT_DIR is not set; cannot write benchmark JSON "
-                "(benchmark will be marked FAILED as intended — set the env var via CMake PROPERTIES ENVIRONMENT)");
+                "(benchmark will be marked FAILED as intended — set the env var via CMake "
+                "PROPERTIES ENVIRONMENT)",
+                duct::ErrorSubsystem::Core);
         }
 
         // --- Determine target name ---
@@ -408,7 +450,8 @@ class BenchmarkRecorder {
                     duct::ErrorCode::InvalidPath,
                     "DUCT_BENCH_TARGET is not set and process basename could not be determined; "
                     "cannot reliably name the output file (multiple processes writing the same "
-                    "filename would collide and silently lose data)");
+                    "filename would collide and silently lose data)",
+                    duct::ErrorSubsystem::Core);
             }
         }
 
@@ -418,7 +461,8 @@ class BenchmarkRecorder {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
                 "BenchmarkRecorder has no cases; did you forget to call Record()?  "
-                "Writing an empty cases[] JSON would silently mislead downstream aggregators.");
+                "Writing an empty cases[] JSON would silently mislead downstream aggregators.",
+                duct::ErrorSubsystem::Core);
         }
 
         // --- Prepare output path ---
@@ -426,22 +470,24 @@ class BenchmarkRecorder {
         std::error_code ec;
         std::filesystem::create_directories(outDir, ec);
         if (ec) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidPath,
-                "Failed to create benchmark output directory '" + outDir.string() + "': " + ec.message());
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidPath,
+                                           "Failed to create benchmark output directory '" +
+                                               outDir.string() + "': " + ec.message(),
+                                           duct::ErrorSubsystem::Core);
         }
 
         std::filesystem::path outPath = outDir / (targetName + ".json");
 
         // --- Collect environment ---
-        const std::string cpuBrand  = detail::GetCpuBrand();
+        const std::string cpuBrand = detail::GetCpuBrand();
         const std::string cpuFamily = detail::GetCpuFamily(cpuBrand);
-        const std::string simdName  = duct::math::simd::BackendName(duct::math::simd::DetectBackend());
+        const std::string simdName =
+            duct::math::simd::BackendName(duct::math::simd::DetectBackend());
         const std::string timestamp = detail::GetUtcTimestamp();
 
         // --- Build JSON via ostringstream ---
         std::ostringstream json;
-        json << std::setprecision(9);  // sufficient for double round-trip (17 max, 9 typical)
+        json << std::setprecision(9); // sufficient for double round-trip (17 max, 9 typical)
         json << "{\n";
         json << "  \"schemaVersion\": 1,\n";
         json << "  \"target\": \"" << detail::JsonEscape(targetName) << "\",\n";
@@ -449,31 +495,36 @@ class BenchmarkRecorder {
             json << "  \"generatedAtUtc\": \"" << detail::JsonEscape(timestamp) << "\",\n";
         }
         json << "  \"environment\": {\n";
-        json << "    \"os\": \""                 << detail::JsonEscape(detail::GetOsString())              << "\",\n";
-        json << "    \"arch\": \""               << detail::JsonEscape(detail::GetArchString())            << "\",\n";
-        json << "    \"compiler\": \""           << detail::JsonEscape(detail::GetCompilerString())        << "\",\n";
-        json << "    \"compilerVersionMacro\": \"" << detail::JsonEscape(detail::GetCompilerVersionMacro()) << "\",\n";
-        json << "    \"buildConfig\": \""        << detail::JsonEscape(detail::GetBuildConfig())           << "\",\n";
-        json << "    \"simd\": \""               << detail::JsonEscape(simdName)                           << "\",\n";
-        json << "    \"cpuFamily\": \""          << detail::JsonEscape(cpuFamily)                          << "\",\n";
-        json << "    \"cpuBrand\": \""           << detail::JsonEscape(cpuBrand)                           << "\"\n";
+        json << "    \"os\": \"" << detail::JsonEscape(detail::GetOsString()) << "\",\n";
+        json << "    \"arch\": \"" << detail::JsonEscape(detail::GetArchString()) << "\",\n";
+        json << "    \"compiler\": \"" << detail::JsonEscape(detail::GetCompilerString())
+             << "\",\n";
+        json << "    \"compilerVersionMacro\": \""
+             << detail::JsonEscape(detail::GetCompilerVersionMacro()) << "\",\n";
+        json << "    \"buildConfig\": \"" << detail::JsonEscape(detail::GetBuildConfig())
+             << "\",\n";
+        json << "    \"simd\": \"" << detail::JsonEscape(simdName) << "\",\n";
+        json << "    \"cpuFamily\": \"" << detail::JsonEscape(cpuFamily) << "\",\n";
+        json << "    \"cpuBrand\": \"" << detail::JsonEscape(cpuBrand) << "\"\n";
         json << "  },\n";
         json << "  \"cases\": [\n";
         for (std::size_t i = 0; i < cases_.size(); ++i) {
             const auto& c = cases_[i];
             json << "    {\n";
-            json << "      \"name\": \""              << detail::JsonEscape(c.name)    << "\",\n";
-            json << "      \"group\": \""             << detail::JsonEscape(c.group)   << "\",\n";
-            json << "      \"bestNsPerOp\": "         << c.bestNsPerOp                 << ",\n";
-            json << "      \"medianNsPerOp\": "       << c.medianNsPerOp               << ",\n";
-            json << "      \"worstNsPerOp\": "        << c.worstNsPerOp                << ",\n";
-            json << "      \"opsPerSec\": "           << c.opsPerSec                   << ",\n";
-            json << "      \"iterations\": "          << c.iterations                  << ",\n";
-            json << "      \"batchCount\": "          << c.batchCount                  << ",\n";
-            json << "      \"warmupIterations\": "    << c.warmupIterations            << ",\n";
-            json << "      \"checksum\": "            << c.checksum                    << "\n";
+            json << "      \"name\": \"" << detail::JsonEscape(c.name) << "\",\n";
+            json << "      \"group\": \"" << detail::JsonEscape(c.group) << "\",\n";
+            json << "      \"bestNsPerOp\": " << c.bestNsPerOp << ",\n";
+            json << "      \"medianNsPerOp\": " << c.medianNsPerOp << ",\n";
+            json << "      \"worstNsPerOp\": " << c.worstNsPerOp << ",\n";
+            json << "      \"opsPerSec\": " << c.opsPerSec << ",\n";
+            json << "      \"iterations\": " << c.iterations << ",\n";
+            json << "      \"batchCount\": " << c.batchCount << ",\n";
+            json << "      \"warmupIterations\": " << c.warmupIterations << ",\n";
+            json << "      \"checksum\": " << c.checksum << "\n";
             json << "    }";
-            if (i + 1 < cases_.size()) { json << ","; }
+            if (i + 1 < cases_.size()) {
+                json << ",";
+            }
             json << "\n";
         }
         json << "  ]\n";
@@ -482,15 +533,17 @@ class BenchmarkRecorder {
         // --- Write ---
         std::ofstream ofs(outPath);
         if (!ofs) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidPath,
-                "Failed to open benchmark output file for writing: " + outPath.string());
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidPath,
+                                           "Failed to open benchmark output file for writing: " +
+                                               outPath.string(),
+                                           duct::ErrorSubsystem::Core);
         }
         ofs << json.str();
         if (!ofs) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::DiskFull,
-                "Write failed for benchmark output file: " + outPath.string());
+            return duct::Result<void>::Err(duct::ErrorCode::DiskFull,
+                                           "Write failed for benchmark output file: " +
+                                               outPath.string(),
+                                           duct::ErrorSubsystem::Core);
         }
         return duct::Result<void>::Ok();
     }
@@ -507,8 +560,8 @@ class BenchmarkRecorder {
 
 // Record a measured case into the process singleton.
 // opsPerSec is computed same as PrintResult (single source: median > 0 ? 1e9/median : 0).
-inline void Record(std::string_view name, std::string_view group,
-                   const BenchmarkSummary& summary, long long iterations) {
+inline void Record(std::string_view name, std::string_view group, const BenchmarkSummary& summary,
+                   long long iterations) {
     const double ops = summary.medianNsPerOp > 0.0 ? 1.0e9 / summary.medianNsPerOp : 0.0;
     BenchmarkRecorder::Instance().Add(BenchmarkCase{
         std::string(name),

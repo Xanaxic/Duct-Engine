@@ -1,8 +1,8 @@
 #include "engine/ui/editor_widgets/duct_badge.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
@@ -21,7 +21,8 @@ namespace {
     case DuctBadgeKind::Neutral:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DuctBadge kind is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "DuctBadge kind is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto StrokeForKind(DuctBadgeKind kind) noexcept -> dgui::DguiStrokeRole {
@@ -92,11 +93,11 @@ auto DuctBadge(const dgui::DguiContext& context, const DuctBadgeDesc& desc) -> R
     }
 
     auto surface = dgui::DrawSurface(context, dgui::DguiSurfaceDesc{
-                                              .rect = rect,
-                                              .surface = dgui::DguiSurfaceRole::Inset,
-                                              .stroke = StrokeForKind(desc.kind),
-                                              .radius = context.Style().metrics.radiusXs,
-                                          });
+                                                  .rect = rect,
+                                                  .surface = dgui::DguiSurfaceRole::Inset,
+                                                  .stroke = StrokeForKind(desc.kind),
+                                                  .radius = context.Style().metrics.radiusXs,
+                                              });
     if (surface.IsErr()) {
         return surface;
     }

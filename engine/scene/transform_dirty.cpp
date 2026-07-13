@@ -9,16 +9,19 @@ auto ValidateTransformDirtyTarget(ecs::World& world, ecs::EntityHandle entity)
     -> duct::Result<void> {
     if (!world.IsEntityValid(entity)) {
         return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
-                                       "Entity not found or invalid");
+                                       "Entity not found or invalid",
+                                       duct::ErrorSubsystem::Application);
     }
     if (world.TryGetComponent<TransformDirty>(entity) == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
-                                       "TransformDirty component required");
+                                       "TransformDirty component required",
+                                       duct::ErrorSubsystem::Application);
     }
     auto queueResult = world.GetSingleton<TransformDirtyQueue>();
     if (queueResult.IsErr()) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
-                                       "TransformDirtyQueue singleton required");
+                                       "TransformDirtyQueue singleton required",
+                                       duct::ErrorSubsystem::Application);
     }
     return duct::Result<void>::Ok();
 }

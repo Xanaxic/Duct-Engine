@@ -24,14 +24,17 @@ ImGuiTextureRegistry::~ImGuiTextureRegistry() {
 auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t framesInFlight,
                                       std::uint32_t maxTextures) -> Result<void> {
     if (device_ != nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiTextureRegistry already initialized");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ImGuiTextureRegistry already initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (framesInFlight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "framesInFlight must be >= 1");
+        return Result<void>::Err(ErrorCode::InvalidData, "framesInFlight must be >= 1",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (maxTextures == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "maxTextures must be >= 1");
+        return Result<void>::Err(ErrorCode::InvalidData, "maxTextures must be >= 1",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     rhi::BindGroupLayoutEntry binding{};
@@ -122,12 +125,14 @@ void ImGuiTextureRegistry::CollectRetiredEntries() noexcept {
 auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
     -> Result<UiTextureHandle> {
     if (device_ == nullptr) {
-        return Result<UiTextureHandle>::Err(ErrorCode::InvalidData,
-                                            "ImGuiTextureRegistry not initialized");
+        return Result<UiTextureHandle>::Err(ErrorCode::NotInitialized,
+                                            "ImGuiTextureRegistry not initialized",
+                                            duct::ErrorSubsystem::Editor);
     }
     if (!texture.IsValid() || !sampler.IsValid()) {
         return Result<UiTextureHandle>::Err(ErrorCode::InvalidData,
-                                            "Register: invalid texture or sampler handle");
+                                            "Register: invalid texture or sampler handle",
+                                            duct::ErrorSubsystem::Editor);
     }
 
     // A logically unregistered texture still owns descriptors until the
@@ -138,7 +143,8 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
         return Result<UiTextureHandle>::Err(ErrorCode::DescriptorPoolExhausted,
                                             "ImGuiTextureRegistry budget exceeded (max " +
                                                 std::to_string(maxTextures_) +
-                                                " textures: E7 = font + viewport + icon atlas)");
+                                                " textures: E7 = font + viewport + icon atlas)",
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     Entry entry{};
@@ -187,20 +193,23 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
 
 auto ImGuiTextureRegistry::Validate(UiTextureHandle id) const -> Result<std::size_t> {
     if (device_ == nullptr) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "ImGuiTextureRegistry not initialized");
+        return Result<std::size_t>::Err(ErrorCode::NotInitialized,
+                                        "ImGuiTextureRegistry not initialized",
+                                        duct::ErrorSubsystem::Editor);
     }
     if (!id.IsValid() || id.index >= entries_.size()) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData, "UI texture id out of range");
+        return Result<std::size_t>::Err(ErrorCode::InvalidData, "UI texture id out of range",
+                                        duct::ErrorSubsystem::Editor);
     }
     const auto& entry = entries_[id.index];
     if (!entry.live) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "UI texture id refers to dead slot");
+        return Result<std::size_t>::Err(ErrorCode::InvalidData, "UI texture id refers to dead slot",
+                                        duct::ErrorSubsystem::Editor);
     }
     if (entry.generation != id.generation) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "UI texture id generation mismatch (stale id)");
+                                        "UI texture id generation mismatch (stale id)",
+                                        duct::ErrorSubsystem::Editor);
     }
     return Result<std::size_t>::Ok(id.index);
 }
@@ -214,10 +223,12 @@ auto ImGuiTextureRegistry::Update(UiTextureHandle id, rhi::TextureHandle texture
     }
     if (!texture.IsValid() || !sampler.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Update: invalid texture or sampler handle");
+                                 "Update: invalid texture or sampler handle",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (currentFrameSlot >= framesInFlight_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Update: currentFrameSlot out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "Update: currentFrameSlot out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto& entry = entries_[indexResult.Unwrap()];
@@ -242,7 +253,8 @@ auto ImGuiTextureRegistry::ReplaceAllSlotsAfterDrain(UiTextureHandle id, rhi::Te
     }
     if (!texture.IsValid() || !sampler.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ReplaceAllSlotsAfterDrain: invalid texture or sampler handle");
+                                 "ReplaceAllSlotsAfterDrain: invalid texture or sampler handle",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     Entry& entry = entries_[indexResult.Unwrap()];
@@ -263,7 +275,8 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t cur
     -> Result<rhi::BindGroupHandle> {
     if (renderFrameSerial == 0) {
         return Result<rhi::BindGroupHandle>::Err(
-            ErrorCode::InvalidData, "ResolveForFrame requires a non-zero render frame serial");
+            ErrorCode::InvalidData, "ResolveForFrame requires a non-zero render frame serial",
+            duct::ErrorSubsystem::Editor);
     }
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {
@@ -271,7 +284,8 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t cur
     }
     if (currentFrameSlot >= framesInFlight_) {
         return Result<rhi::BindGroupHandle>::Err(ErrorCode::InvalidData,
-                                                 "ResolveForFrame: currentFrameSlot out of range");
+                                                 "ResolveForFrame: currentFrameSlot out of range",
+                                                 duct::ErrorSubsystem::Editor);
     }
 
     auto& entry = entries_[indexResult.Unwrap()];
@@ -290,8 +304,8 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureHandle id, std::uint32_t cur
     if (insertAt == entry.inFlightRenderSerials.end() || *insertAt != renderFrameSerial) {
         if (entry.inFlightRenderSerials.size() >= framesInFlight_) {
             return Result<rhi::BindGroupHandle>::Err(
-                ErrorCode::InvalidData,
-                "ResolveForFrame exceeded the bounded in-flight serial set");
+                ErrorCode::InvalidData, "ResolveForFrame exceeded the bounded in-flight serial set",
+                duct::ErrorSubsystem::Editor);
         }
         entry.inFlightRenderSerials.insert(insertAt, renderFrameSerial);
     }

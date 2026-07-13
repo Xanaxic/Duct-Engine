@@ -9,7 +9,8 @@ auto ValidateRenderSetupDesc(const RenderSetupDesc& desc,
     -> Result<RenderSetupValidationReport> {
     if (!IsValid(desc.pipelineId)) {
         return Result<RenderSetupValidationReport>::Err(
-            ErrorCode::InvalidData, "RenderSetupDesc: pipelineId must be non-empty");
+            ErrorCode::InvalidData, "RenderSetupDesc: pipelineId must be non-empty",
+            duct::ErrorSubsystem::Rendering);
     }
     if (auto configResult = ValidateFramesInFlightConfig(desc.framesInFlight);
         configResult.IsErr()) {

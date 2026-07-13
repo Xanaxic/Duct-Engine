@@ -17,13 +17,15 @@ ImGuiContextOwner::~ImGuiContextOwner() {
 
 auto ImGuiContextOwner::Create() -> Result<void> {
     if (context_ != nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGui context already created");
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGui context already created",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     IMGUI_CHECKVERSION();
     context_ = ImGui::CreateContext();
     if (context_ == nullptr) {
-        return Result<void>::Err(ErrorCode::OutOfMemory, "ImGui::CreateContext returned null");
+        return Result<void>::Err(ErrorCode::OutOfMemory, "ImGui::CreateContext returned null",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     ImGui::SetCurrentContext(context_);

@@ -21,7 +21,8 @@ namespace {
     case DuctBadgeKind::Neutral:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DuctProjectCard badge kind is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "DuctProjectCard badge kind is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 } // namespace
@@ -47,7 +48,8 @@ auto DuctProjectCard(const dgui::DguiContext& context, const DuctProjectCardDesc
             !std::isfinite(desc.style->accentWidthScale) || desc.style->accentWidthScale < 0.0F ||
             !std::isfinite(desc.style->starInnerRatio) || desc.style->starInnerRatio < 0.0F) {
             return Result<DuctProjectCardResult>::Err(
-                ErrorCode::InvalidData, "DuctProjectCard style contains an invalid metric");
+                ErrorCode::InvalidData, "DuctProjectCard style contains an invalid metric",
+                duct::ErrorSubsystem::Editor);
         }
     }
     for (const auto& tag : desc.tags) {
@@ -79,17 +81,18 @@ auto DuctProjectCard(const dgui::DguiContext& context, const DuctProjectCardDesc
     }
     if (!desc.id.IsValid()) {
         return Result<DuctProjectCardResult>::Err(ErrorCode::InvalidData,
-                                                  "DuctProjectCard requires a stable DGUI id");
+                                                  "DuctProjectCard requires a stable DGUI id",
+                                                  duct::ErrorSubsystem::Editor);
     }
 
     auto card = dgui::Card(context, dgui::DguiCardDesc{
-                                               .id = desc.id,
-                                               .label = desc.displayName,
-                                               .detail = desc.path,
-                                               .selected = desc.selected,
-                                               .width = desc.width,
-                                               .height = context.Style().metrics.rowHeight * 2.6F,
-                                           });
+                                        .id = desc.id,
+                                        .label = desc.displayName,
+                                        .detail = desc.path,
+                                        .selected = desc.selected,
+                                        .width = desc.width,
+                                        .height = context.Style().metrics.rowHeight * 2.6F,
+                                    });
     if (card.IsErr()) {
         return Result<DuctProjectCardResult>::Err(card.GetError());
     }

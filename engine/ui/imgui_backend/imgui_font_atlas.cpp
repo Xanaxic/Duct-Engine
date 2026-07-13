@@ -26,10 +26,12 @@ ImGuiFontAtlas::~ImGuiFontAtlas() {
 
 auto ImGuiFontAtlas::Build(rhi::RHIDevice& device, ImGuiContext* context) -> Result<void> {
     if (device_ != nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontAtlas already built");
+        return Result<void>::Err(ErrorCode::InvalidState, "ImGuiFontAtlas already built",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (context == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontAtlas: null ImGui context");
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontAtlas: null ImGui context",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     // Make the target context current ourselves rather than relying on the
@@ -47,7 +49,8 @@ auto ImGuiFontAtlas::Build(rhi::RHIDevice& device, ImGuiContext* context) -> Res
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height, &bytesPerPixel);
     if (pixels == nullptr || width <= 0 || height <= 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiFontAtlas: GetTexDataAsRGBA32 returned empty data");
+                                 "ImGuiFontAtlas: GetTexDataAsRGBA32 returned empty data",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const auto uWidth = static_cast<std::uint32_t>(width);

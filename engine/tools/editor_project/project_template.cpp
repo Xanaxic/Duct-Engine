@@ -57,25 +57,30 @@ shader_dir = "shaders"
 
 [[nodiscard]] auto ValidateProjectName(std::string_view projectName) -> Result<void> {
     if (projectName.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "projectName must not be empty");
+        return Result<void>::Err(ErrorCode::InvalidData, "projectName must not be empty",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (projectName == "." || projectName == "..") {
-        return Result<void>::Err(ErrorCode::InvalidPath, "projectName must not be '.' or '..'");
+        return Result<void>::Err(ErrorCode::InvalidPath, "projectName must not be '.' or '..'",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (projectName.front() == ' ' || projectName.back() == ' ' || projectName.back() == '.') {
         return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "projectName must not start or end with whitespace or dot");
+                                 "projectName must not start or end with whitespace or dot",
+                                 duct::ErrorSubsystem::Editor);
     }
     constexpr std::string_view kInvalidChars{"<>:\"/\\|?*"};
     for (unsigned char ch : projectName) {
         if (ch < 0x20 || kInvalidChars.find(static_cast<char>(ch)) != std::string_view::npos) {
             return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "projectName contains characters that are invalid in paths");
+                                     "projectName contains characters that are invalid in paths",
+                                     duct::ErrorSubsystem::Editor);
         }
     }
     if (IsReservedWindowsName(projectName)) {
         return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "projectName is reserved by Windows device names");
+                                 "projectName is reserved by Windows device names",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -109,9 +114,10 @@ void RemoveDirBestEffort(const std::filesystem::path& path) {
     auto canonical = std::filesystem::weakly_canonical(path, ec);
     if (ec) {
         return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidPath, "CreateProjectFromTemplate: cannot canonicalize " +
-                                        std::string(label) + " " + path.string() + ": " +
-                                        ec.message());
+            ErrorCode::InvalidPath,
+            "CreateProjectFromTemplate: cannot canonicalize " + std::string(label) + " " +
+                path.string() + ": " + ec.message(),
+            duct::ErrorSubsystem::Editor);
     }
     return Result<std::filesystem::path>::Ok(std::move(canonical));
 }
@@ -124,7 +130,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
     }
     if (desc.targetParentDir.empty()) {
         return Result<config::Project>::Err(
-            ErrorCode::InvalidPath, "CreateProjectFromTemplate: targetParentDir must not be empty");
+            ErrorCode::InvalidPath, "CreateProjectFromTemplate: targetParentDir must not be empty",
+            duct::ErrorSubsystem::Editor);
     }
 
     const auto projectDir = desc.targetParentDir / desc.projectName;
@@ -137,7 +144,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             return Result<config::Project>::Err(
                 ErrorCode::AlreadyExists,
                 "CreateProjectFromTemplate: target directory exists and is non-empty: " +
-                    projectDir.string());
+                    projectDir.string(),
+                duct::ErrorSubsystem::Editor);
         }
     }
 
@@ -152,7 +160,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
         }
         return Result<config::Project>::Err(
             ErrorCode::BackendFailure,
-            "CreateProjectFromTemplate: GenerateProjectIdV4 returned Null");
+            "CreateProjectFromTemplate: GenerateProjectIdV4 returned Null",
+            duct::ErrorSubsystem::Editor);
     }
 
     // 2. Construct config::Project with relative paths (manifest format).
@@ -182,21 +191,24 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
         cleanupOnFailure();
         return Result<config::Project>::Err(
             ErrorCode::InvalidPath,
-            "CreateProjectFromTemplate: cannot create directory tree: " + ec.message());
+            "CreateProjectFromTemplate: cannot create directory tree: " + ec.message(),
+            duct::ErrorSubsystem::Editor);
     }
     std::filesystem::create_directories(configDir, ec);
     if (ec) {
         cleanupOnFailure();
         return Result<config::Project>::Err(
             ErrorCode::InvalidPath,
-            "CreateProjectFromTemplate: cannot create Config dir: " + ec.message());
+            "CreateProjectFromTemplate: cannot create Config dir: " + ec.message(),
+            duct::ErrorSubsystem::Editor);
     }
     std::filesystem::create_directories(ductEditorDir, ec);
     if (ec) {
         cleanupOnFailure();
         return Result<config::Project>::Err(
             ErrorCode::InvalidPath,
-            "CreateProjectFromTemplate: cannot create .duct/editor dir: " + ec.message());
+            "CreateProjectFromTemplate: cannot create .duct/editor dir: " + ec.message(),
+            duct::ErrorSubsystem::Editor);
     }
 
     // 4. Write default scene.

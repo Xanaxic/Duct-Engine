@@ -71,7 +71,8 @@ namespace {
     if (model.filteredRowIndices.size() >
         static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManagerSurface filtered project count exceeds DGUI limit");
+                                 "ProjectManagerSurface filtered project count exceeds DGUI limit",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const auto drawRow = [&](const ProjectManagerRowView& row) -> Result<void> {
@@ -333,7 +334,8 @@ struct DialogContentDesc {
         break;
     }
     return Result<DialogContentDesc>::Err(ErrorCode::InvalidData,
-                                          "ProjectManagerSurface dialog kind is invalid");
+                                          "ProjectManagerSurface dialog kind is invalid",
+                                          duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto DrawDialogButton(const dgui::DguiContext& context, const char* id,

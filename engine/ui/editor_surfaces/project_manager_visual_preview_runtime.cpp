@@ -10,7 +10,8 @@ auto ResolveProjectManagerVisualPreviewFonts(ui_theme::IUiFontResolver& resolver
     -> Result<ProjectManagerVisualPreviewFonts> {
     if (dpiScale <= 0.0F) {
         return Result<ProjectManagerVisualPreviewFonts>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual preview dpi scale must be positive");
+            ErrorCode::InvalidData, "ProjectManager visual preview dpi scale must be positive",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto heading = resolver.ResolveFont(

@@ -16,8 +16,7 @@ struct EdgeKey {
     std::size_t from = 0;
     std::size_t to = 0;
 
-    [[nodiscard]] friend auto operator==(const EdgeKey& lhs, const EdgeKey& rhs) noexcept
-        -> bool {
+    [[nodiscard]] friend auto operator==(const EdgeKey& lhs, const EdgeKey& rhs) noexcept -> bool {
         return lhs.from == rhs.from && lhs.to == rhs.to;
     }
 };
@@ -41,9 +40,9 @@ auto BuildLoadPlan(const ManifestMountResult& mountResult) -> Result<LoadPlan> {
     const auto n = mountResult.assets.size();
     if (n == 0) {
         if (!mountResult.dependencies.empty()) {
-            return Result<LoadPlan>::Err(
-                ErrorCode::InvalidData,
-                "Dependencies present but no assets in mount result");
+            return Result<LoadPlan>::Err(ErrorCode::InvalidData,
+                                         "Dependencies present but no assets in mount result",
+                                         duct::ErrorSubsystem::Resource);
         }
         return Result<LoadPlan>::Ok(std::move(plan));
     }
@@ -53,10 +52,10 @@ auto BuildLoadPlan(const ManifestMountResult& mountResult) -> Result<LoadPlan> {
     for (std::size_t i = 0; i < n; ++i) {
         auto [it, inserted] = idToIndex.emplace(mountResult.assets[i].assetId, i);
         if (!inserted) {
-            return Result<LoadPlan>::Err(
-                ErrorCode::InvalidData,
-                "Duplicate mounted AssetId in manifest result: " +
-                    AssetIdToHexString(mountResult.assets[i].assetId));
+            return Result<LoadPlan>::Err(ErrorCode::InvalidData,
+                                         "Duplicate mounted AssetId in manifest result: " +
+                                             AssetIdToHexString(mountResult.assets[i].assetId),
+                                         duct::ErrorSubsystem::Resource);
         }
     }
 
@@ -77,23 +76,24 @@ auto BuildLoadPlan(const ManifestMountResult& mountResult) -> Result<LoadPlan> {
         if (dep.fromAssetId == dep.toAssetId) {
             return Result<LoadPlan>::Err(ErrorCode::InvalidData,
                                          "Self-loop dependency detected: " +
-                                             AssetIdToHexString(dep.fromAssetId));
+                                             AssetIdToHexString(dep.fromAssetId),
+                                         duct::ErrorSubsystem::Resource);
         }
 
         auto fromIt = idToIndex.find(dep.fromAssetId);
         if (fromIt == idToIndex.end()) {
-            return Result<LoadPlan>::Err(
-                ErrorCode::InvalidData,
-                "Dependency fromAssetId not found in mounted assets: " +
-                    AssetIdToHexString(dep.fromAssetId));
+            return Result<LoadPlan>::Err(ErrorCode::InvalidData,
+                                         "Dependency fromAssetId not found in mounted assets: " +
+                                             AssetIdToHexString(dep.fromAssetId),
+                                         duct::ErrorSubsystem::Resource);
         }
 
         auto toIt = idToIndex.find(dep.toAssetId);
         if (toIt == idToIndex.end()) {
-            return Result<LoadPlan>::Err(
-                ErrorCode::InvalidData,
-                "Dependency toAssetId not found in mounted assets: " +
-                    AssetIdToHexString(dep.toAssetId));
+            return Result<LoadPlan>::Err(ErrorCode::InvalidData,
+                                         "Dependency toAssetId not found in mounted assets: " +
+                                             AssetIdToHexString(dep.toAssetId),
+                                         duct::ErrorSubsystem::Resource);
         }
 
         const auto fromIdx = fromIt->second;
@@ -102,7 +102,8 @@ auto BuildLoadPlan(const ManifestMountResult& mountResult) -> Result<LoadPlan> {
         const EdgeKey edgeKey{fromIdx, toIdx};
         if (!seenEdges.insert(edgeKey).second) {
             return Result<LoadPlan>::Err(ErrorCode::InvalidData,
-                                         "Duplicate dependency edge in manifest result");
+                                         "Duplicate dependency edge in manifest result",
+                                         duct::ErrorSubsystem::Resource);
         }
 
         plan.nodes[fromIdx].dependsOn.push_back(toIdx);
@@ -142,8 +143,8 @@ auto BuildLoadPlan(const ManifestMountResult& mountResult) -> Result<LoadPlan> {
     }
 
     if (processed != n) {
-        return Result<LoadPlan>::Err(ErrorCode::InvalidData,
-                                     "Cycle detected in dependency graph");
+        return Result<LoadPlan>::Err(ErrorCode::InvalidData, "Cycle detected in dependency graph",
+                                     duct::ErrorSubsystem::Resource);
     }
 
     return Result<LoadPlan>::Ok(std::move(plan));

@@ -256,8 +256,8 @@ void ImeCallback(ImGuiContext* /*ctx*/, ImGuiViewport* /*viewport*/, ImGuiPlatfo
     case ImGuiMouseCursor_NotAllowed:
         return Result<platform::CursorShape>::Ok(platform::CursorShape::NotAllowed);
     default:
-        return Result<platform::CursorShape>::Err(ErrorCode::InvalidData,
-                                                  "Unknown ImGui mouse cursor");
+        return Result<platform::CursorShape>::Err(
+            ErrorCode::InvalidData, "Unknown ImGui mouse cursor", duct::ErrorSubsystem::Editor);
     }
 }
 
@@ -285,10 +285,12 @@ void ImeCallback(ImGuiContext* /*ctx*/, ImGuiViewport* /*viewport*/, ImGuiPlatfo
 
 auto ImGuiPlatformInput::Initialize(ImGuiContext* context) -> Result<void> {
     if (initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput already initialized");
+        return Result<void>::Err(ErrorCode::InvalidState, "ImGuiPlatformInput already initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (context == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput: null ImGui context");
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput: null ImGui context",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     ImGui::SetCurrentContext(context);
@@ -324,7 +326,8 @@ void ImGuiPlatformInput::Shutdown() noexcept {
 
 auto ImGuiPlatformInput::ProcessEvent(const platform::Event& event) -> Result<void> {
     if (!initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiPlatformInput not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGuiIO& io = ImGui::GetIO();
 
@@ -368,10 +371,12 @@ auto ImGuiPlatformInput::ProcessEvent(const platform::Event& event) -> Result<vo
 
 auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) -> Result<void> {
     if (!initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiPlatformInput not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!(deltaSeconds > 0.0f)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "NewFrame: deltaSeconds must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "NewFrame: deltaSeconds must be > 0",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto logicalResult = window.GetLogicalSize();
@@ -428,7 +433,8 @@ auto ImGuiPlatformInput::FramebufferRectToLogical(float fbX, float fbY, float fb
 
 auto ImGuiPlatformInput::UpdateImeState(platform::Window& window) -> Result<void> {
     if (!initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiPlatformInput not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGuiIO& io = ImGui::GetIO();
 
@@ -489,7 +495,8 @@ auto detail::BuildCursorRequest(int imguiMouseCursor, bool mouseDrawCursor,
 
 auto ImGuiPlatformInput::UpdateMouseCursor(platform::Window& window) -> Result<void> {
     if (!initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiPlatformInput not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     ImGuiIO& io = ImGui::GetIO();

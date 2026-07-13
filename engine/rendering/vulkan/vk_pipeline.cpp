@@ -24,8 +24,7 @@ VulkanPipelineLayout::~VulkanPipelineLayout() {
 }
 
 VulkanPipelineLayout::VulkanPipelineLayout(VulkanPipelineLayout&& other) noexcept
-    : device_(other.device_),
-      layout_(other.layout_),
+    : device_(other.device_), layout_(other.layout_),
       pushConstantRanges_(std::move(other.pushConstantRanges_)) {
     other.device_ = VK_NULL_HANDLE;
     other.layout_ = VK_NULL_HANDLE;
@@ -57,8 +56,7 @@ auto VulkanPipelineLayout::Create(VkDevice device,
     createInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     createInfo.setLayoutCount = static_cast<std::uint32_t>(descriptorSetLayouts.size());
     createInfo.pSetLayouts = descriptorSetLayouts.empty() ? nullptr : descriptorSetLayouts.data();
-    createInfo.pushConstantRangeCount =
-        static_cast<std::uint32_t>(pushConstantRanges.size());
+    createInfo.pushConstantRangeCount = static_cast<std::uint32_t>(pushConstantRanges.size());
     createInfo.pPushConstantRanges =
         pushConstantRanges.empty() ? nullptr : pushConstantRanges.data();
 
@@ -101,9 +99,7 @@ void VulkanPipelineLayout::Destroy() noexcept {
 VulkanGraphicsPipeline::VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline,
                                                VkFormat colorAttachmentFormat,
                                                VkFormat depthAttachmentFormat)
-    : device_(device),
-      pipeline_(pipeline),
-      colorAttachmentFormat_(colorAttachmentFormat),
+    : device_(device), pipeline_(pipeline), colorAttachmentFormat_(colorAttachmentFormat),
       depthAttachmentFormat_(depthAttachmentFormat) {}
 
 VulkanGraphicsPipeline::~VulkanGraphicsPipeline() {
@@ -111,8 +107,7 @@ VulkanGraphicsPipeline::~VulkanGraphicsPipeline() {
 }
 
 VulkanGraphicsPipeline::VulkanGraphicsPipeline(VulkanGraphicsPipeline&& other) noexcept
-    : device_(other.device_),
-      pipeline_(other.pipeline_),
+    : device_(other.device_), pipeline_(other.pipeline_),
       colorAttachmentFormat_(other.colorAttachmentFormat_),
       depthAttachmentFormat_(other.depthAttachmentFormat_) {
     other.device_ = VK_NULL_HANDLE;
@@ -142,39 +137,45 @@ auto VulkanGraphicsPipeline::operator=(VulkanGraphicsPipeline&& other) noexcept
 auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGraphicsPipeline> {
     // Validate inputs
     if (info.device == VK_NULL_HANDLE) {
-        return Result<VulkanGraphicsPipeline>::Err(
-            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: device is null");
+        return Result<VulkanGraphicsPipeline>::Err(ErrorCode::InvalidData,
+                                                   "VulkanGraphicsPipeline::Create: device is null",
+                                                   duct::ErrorSubsystem::Rendering);
     }
     if (info.vertexShader == VK_NULL_HANDLE) {
         return Result<VulkanGraphicsPipeline>::Err(
-            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: vertex shader is null");
+            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: vertex shader is null",
+            duct::ErrorSubsystem::Rendering);
     }
     if (info.fragmentShader == VK_NULL_HANDLE) {
         return Result<VulkanGraphicsPipeline>::Err(
-            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: fragment shader is null");
+            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: fragment shader is null",
+            duct::ErrorSubsystem::Rendering);
     }
     if (info.vertexEntryPoint == nullptr || info.vertexEntryPoint[0] == '\0') {
         return Result<VulkanGraphicsPipeline>::Err(
-            ErrorCode::InvalidData,
-            "VulkanGraphicsPipeline::Create: vertex entry point is empty");
+            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: vertex entry point is empty",
+            duct::ErrorSubsystem::Rendering);
     }
     if (info.fragmentEntryPoint == nullptr || info.fragmentEntryPoint[0] == '\0') {
         return Result<VulkanGraphicsPipeline>::Err(
-            ErrorCode::InvalidData,
-            "VulkanGraphicsPipeline::Create: fragment entry point is empty");
+            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: fragment entry point is empty",
+            duct::ErrorSubsystem::Rendering);
     }
     if (info.pipelineLayout == VK_NULL_HANDLE) {
         return Result<VulkanGraphicsPipeline>::Err(
-            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: pipeline layout is null");
+            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: pipeline layout is null",
+            duct::ErrorSubsystem::Rendering);
     }
     if (info.colorAttachmentFormat == VK_FORMAT_UNDEFINED) {
         return Result<VulkanGraphicsPipeline>::Err(
             ErrorCode::InvalidData,
-            "VulkanGraphicsPipeline::Create: color attachment format is undefined");
+            "VulkanGraphicsPipeline::Create: color attachment format is undefined",
+            duct::ErrorSubsystem::Rendering);
     }
     if (info.width == 0 || info.height == 0) {
         return Result<VulkanGraphicsPipeline>::Err(
-            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: width/height must be > 0");
+            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: width/height must be > 0",
+            duct::ErrorSubsystem::Rendering);
     }
 
     // Shader stages
@@ -296,7 +297,8 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     VkResult result = vkCreateGraphicsPipelines(info.device, VK_NULL_HANDLE, 1, &pipelineInfo,
                                                 nullptr, &pipeline);
     if (result != VK_SUCCESS) {
-        return Result<VulkanGraphicsPipeline>::Err(MakeVkError("vkCreateGraphicsPipelines", result));
+        return Result<VulkanGraphicsPipeline>::Err(
+            MakeVkError("vkCreateGraphicsPipelines", result));
     }
 
     // Debug naming (best-effort)

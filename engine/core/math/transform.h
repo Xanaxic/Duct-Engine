@@ -31,7 +31,8 @@ struct Transform {
         if (dec.hasShear || dec.hasReflection) {
             return Result<Transform>::Err(
                 ErrorCode::InvalidData,
-                "float4x4 contains shear/reflection and cannot be represented as Transform");
+                "float4x4 contains shear/reflection and cannot be represented as Transform",
+                duct::ErrorSubsystem::Core);
         }
         Transform t;
         t.position = dec.translation;

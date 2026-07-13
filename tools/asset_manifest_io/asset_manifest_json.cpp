@@ -33,7 +33,8 @@ namespace {
     // assetId
     if (!jEntry.contains("assetId") || !jEntry["assetId"].is_string()) {
         return duct::Result<duct::resource::ManifestEntry>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid assetId");
+            duct::ErrorCode::InvalidData, prefix + "missing or invalid assetId",
+            duct::ErrorSubsystem::Tooling);
     }
     auto assetIdResult = duct::core::ParseAssetId(jEntry["assetId"].get<std::string>());
     if (assetIdResult.IsErr()) {
@@ -43,7 +44,8 @@ namespace {
 
     if (!jEntry.contains("artifactId") || !jEntry["artifactId"].is_string()) {
         return duct::Result<duct::resource::ManifestEntry>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid artifactId");
+            duct::ErrorCode::InvalidData, prefix + "missing or invalid artifactId",
+            duct::ErrorSubsystem::Tooling);
     }
     auto artifactIdResult = duct::core::ParseArtifactId(jEntry["artifactId"].get<std::string>());
     if (artifactIdResult.IsErr()) {
@@ -54,21 +56,24 @@ namespace {
     // typeName
     if (!jEntry.contains("typeName") || !jEntry["typeName"].is_string()) {
         return duct::Result<duct::resource::ManifestEntry>::Err(
-            duct::ErrorCode::InvalidData, prefix + "typeName must be non-empty");
+            duct::ErrorCode::InvalidData, prefix + "typeName must be non-empty",
+            duct::ErrorSubsystem::Tooling);
     }
     entry.typeName = jEntry["typeName"].get<std::string>();
 
     // path
     if (!jEntry.contains("path") || !jEntry["path"].is_string()) {
         return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
-                                                                prefix + "path must be non-empty");
+                                                                prefix + "path must be non-empty",
+                                                                duct::ErrorSubsystem::Tooling);
     }
     entry.path = jEntry["path"].get<std::string>();
 
     // kind
     if (!jEntry.contains("kind") || !jEntry["kind"].is_string()) {
         return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
-                                                                prefix + "missing or invalid kind");
+                                                                prefix + "missing or invalid kind",
+                                                                duct::ErrorSubsystem::Tooling);
     }
     auto kindResult = duct::resource::ParseManifestAssetKind(jEntry["kind"].get<std::string>());
     if (kindResult.IsErr()) {
@@ -79,17 +84,20 @@ namespace {
     // slot
     if (!jEntry.contains("slot")) {
         return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
-                                                                prefix + "missing or invalid slot");
+                                                                prefix + "missing or invalid slot",
+                                                                duct::ErrorSubsystem::Tooling);
     }
     const auto& jSlot = jEntry["slot"];
     if (!jSlot.is_number_unsigned()) {
         return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
-                                                                prefix + "missing or invalid slot");
+                                                                prefix + "missing or invalid slot",
+                                                                duct::ErrorSubsystem::Tooling);
     }
     std::uint64_t slotVal = jSlot.get<std::uint64_t>();
     if (slotVal > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) {
         return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
-                                                                prefix + "missing or invalid slot");
+                                                                prefix + "missing or invalid slot",
+                                                                duct::ErrorSubsystem::Tooling);
     }
     entry.slot = static_cast<std::uint32_t>(slotVal);
 
@@ -104,7 +112,8 @@ namespace {
     // fromAssetId
     if (!jDep.contains("fromAssetId") || !jDep["fromAssetId"].is_string()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid fromAssetId");
+            duct::ErrorCode::InvalidData, prefix + "missing or invalid fromAssetId",
+            duct::ErrorSubsystem::Tooling);
     }
     auto fromResult = duct::core::ParseAssetId(jDep["fromAssetId"].get<std::string>());
     if (fromResult.IsErr()) {
@@ -115,7 +124,8 @@ namespace {
     // toAssetId
     if (!jDep.contains("toAssetId") || !jDep["toAssetId"].is_string()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid toAssetId");
+            duct::ErrorCode::InvalidData, prefix + "missing or invalid toAssetId",
+            duct::ErrorSubsystem::Tooling);
     }
     auto toResult = duct::core::ParseAssetId(jDep["toAssetId"].get<std::string>());
     if (toResult.IsErr()) {
@@ -126,7 +136,8 @@ namespace {
     // usage
     if (!jDep.contains("usage") || !jDep["usage"].is_string()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid usage");
+            duct::ErrorCode::InvalidData, prefix + "missing or invalid usage",
+            duct::ErrorSubsystem::Tooling);
     }
     auto usageResult =
         duct::resource::ParseManifestDependencyUsage(jDep["usage"].get<std::string>());
@@ -144,7 +155,8 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     -> duct::Result<duct::resource::AssetManifest> {
     if (jsonData.empty()) {
         return duct::Result<duct::resource::AssetManifest>::Err(duct::ErrorCode::InvalidData,
-                                                                "Manifest JSON must not be empty");
+                                                                "Manifest JSON must not be empty",
+                                                                duct::ErrorSubsystem::Tooling);
     }
 
     nlohmann::json j;
@@ -156,7 +168,8 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
                                   /*ignore_comments=*/false);
     } catch (const nlohmann::json::parse_error& e) {
         return duct::Result<duct::resource::AssetManifest>::Err(
-            duct::ErrorCode::InvalidData, "Manifest is not valid JSON: " + std::string(e.what()));
+            duct::ErrorCode::InvalidData, "Manifest is not valid JSON: " + std::string(e.what()),
+            duct::ErrorSubsystem::Tooling);
     }
 
     duct::resource::AssetManifest manifest;
@@ -164,24 +177,28 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     // manifestVersion
     if (!j.contains("manifestVersion") || !j["manifestVersion"].is_number_unsigned()) {
         return duct::Result<duct::resource::AssetManifest>::Err(
-            duct::ErrorCode::InvalidData, "Missing or invalid manifest version");
+            duct::ErrorCode::InvalidData, "Missing or invalid manifest version",
+            duct::ErrorSubsystem::Tooling);
     }
     std::uint64_t versionVal = j["manifestVersion"].get<std::uint64_t>();
     if (versionVal > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) {
         return duct::Result<duct::resource::AssetManifest>::Err(
-            duct::ErrorCode::InvalidData, "Missing or invalid manifest version");
+            duct::ErrorCode::InvalidData, "Missing or invalid manifest version",
+            duct::ErrorSubsystem::Tooling);
     }
     manifest.manifestVersion = static_cast<std::uint32_t>(versionVal);
     if (manifest.manifestVersion != 3U) {
         return duct::Result<duct::resource::AssetManifest>::Err(
             duct::ErrorCode::InvalidData,
-            "Unsupported manifest version: " + std::to_string(manifest.manifestVersion));
+            "Unsupported manifest version: " + std::to_string(manifest.manifestVersion),
+            duct::ErrorSubsystem::Tooling);
     }
 
     // rootMeshAssetId
     if (!j.contains("rootMeshAssetId") || !j["rootMeshAssetId"].is_string()) {
         return duct::Result<duct::resource::AssetManifest>::Err(
-            duct::ErrorCode::InvalidData, "Missing or invalid rootMeshAssetId");
+            duct::ErrorCode::InvalidData, "Missing or invalid rootMeshAssetId",
+            duct::ErrorSubsystem::Tooling);
     }
     auto rootIdResult = duct::core::ParseAssetId(j["rootMeshAssetId"].get<std::string>());
     if (rootIdResult.IsErr()) {
@@ -192,7 +209,8 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     // assets
     if (!j.contains("assets") || !j["assets"].is_array()) {
         return duct::Result<duct::resource::AssetManifest>::Err(duct::ErrorCode::InvalidData,
-                                                                "Missing or invalid assets array");
+                                                                "Missing or invalid assets array",
+                                                                duct::ErrorSubsystem::Tooling);
     }
     const auto& jAssets = j["assets"];
     for (std::size_t i = 0; i < jAssets.size(); ++i) {
@@ -208,7 +226,8 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
         if (!j["dependencies"].is_null()) {
             if (!j["dependencies"].is_array()) {
                 return duct::Result<duct::resource::AssetManifest>::Err(
-                    duct::ErrorCode::InvalidData, "dependencies must be an array");
+                    duct::ErrorCode::InvalidData, "dependencies must be an array",
+                    duct::ErrorSubsystem::Tooling);
             }
             const auto& jDeps = j["dependencies"];
             for (std::size_t i = 0; i < jDeps.size(); ++i) {

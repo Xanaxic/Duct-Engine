@@ -1,8 +1,8 @@
 #pragma once
 
-#include "engine/core/identity/asset_id.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_handle.h"
@@ -33,16 +33,17 @@ struct ResourceLoadRequest {
 
 template <typename T>
 [[nodiscard]] auto LoadResourceNow(ResourceRegistry& resources, const AssetRegistry& assets,
-                                   const ResourceLoadRequest& req)
-    -> Result<ResourceHandle<T>> {
+                                   const ResourceLoadRequest& req) -> Result<ResourceHandle<T>> {
     if (req.assetId.IsNull()) {
         return Result<ResourceHandle<T>>::Err(ErrorCode::InvalidData,
-                                              "ResourceLoadRequest has null AssetId");
+                                              "ResourceLoadRequest has null AssetId",
+                                              duct::ErrorSubsystem::Resource);
     }
     if (req.expectedTypeHash != ResourceTraits<T>::GetTypeHash()) {
         return Result<ResourceHandle<T>>::Err(
             ErrorCode::ResourceTypeMismatch,
-            "ResourceLoadRequest typeHash does not match ResourceTraits<T>");
+            "ResourceLoadRequest typeHash does not match ResourceTraits<T>",
+            duct::ErrorSubsystem::Resource);
     }
 
     auto typeResult = assets.GetRegisteredTypeHash(req.assetId);
@@ -52,7 +53,8 @@ template <typename T>
     if (typeResult.Unwrap() != ResourceTraits<T>::GetTypeHash()) {
         return Result<ResourceHandle<T>>::Err(
             ErrorCode::ResourceTypeMismatch,
-            "Registered asset typeHash does not match ResourceTraits<T>");
+            "Registered asset typeHash does not match ResourceTraits<T>",
+            duct::ErrorSubsystem::Resource);
     }
 
     auto pathResult = assets.GetPath(req.assetId);

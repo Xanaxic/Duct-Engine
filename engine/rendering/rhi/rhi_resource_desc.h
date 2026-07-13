@@ -550,10 +550,12 @@ struct TextureCopyRegion {
 
 [[nodiscard]] inline auto Validate(const BufferDesc& desc) -> Result<void> {
     if (desc.size == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: size must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: size must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.usage == BufferUsage::None) {
-        return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: usage must not be None");
+        return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: usage must not be None",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -561,12 +563,14 @@ struct TextureCopyRegion {
 [[nodiscard]] inline auto Validate(const AccelerationStructureDesc& desc) -> Result<void> {
     if (desc.sizeBytes == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AccelerationStructureDesc: sizeBytes must be > 0");
+                                 "AccelerationStructureDesc: sizeBytes must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.memoryDomain != GpuMemoryDomain::AccelerationStructure) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AccelerationStructureDesc: memoryDomain must be AccelerationStructure");
+            "AccelerationStructureDesc: memoryDomain must be AccelerationStructure",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -577,42 +581,51 @@ struct TextureCopyRegion {
 
 [[nodiscard]] inline auto Validate(const RhiBackingBlockDesc& desc) -> Result<void> {
     if (desc.size == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "RhiBackingBlockDesc: size must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "RhiBackingBlockDesc: size must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(desc.alignment)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiBackingBlockDesc: alignment must be a power of two");
+                                 "RhiBackingBlockDesc: alignment must be a power of two",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.requiredResourceSize == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiBackingBlockDesc: required resource size must be > 0");
+                                 "RhiBackingBlockDesc: required resource size must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(desc.requiredResourceAlignment)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiBackingBlockDesc: required resource alignment must be a power of two");
+            "RhiBackingBlockDesc: required resource alignment must be a power of two",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.memoryTypeBits == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiBackingBlockDesc: memoryTypeBits must not be zero");
+                                 "RhiBackingBlockDesc: memoryTypeBits must not be zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsKnownPlacedResourceKindMask(desc.allowedResourceKinds)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiBackingBlockDesc: allowed resource kind mask is invalid");
+                                 "RhiBackingBlockDesc: allowed resource kind mask is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.size > (std::numeric_limits<std::uint64_t>::max)() - desc.alignment) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiBackingBlockDesc: size/alignment range overflows");
+                                 "RhiBackingBlockDesc: size/alignment range overflows",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.requiredResourceSize > desc.size) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiBackingBlockDesc: required resource size exceeds block size");
+                                 "RhiBackingBlockDesc: required resource size exceeds block size",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.alignment < desc.requiredResourceAlignment ||
         desc.alignment % desc.requiredResourceAlignment != 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiBackingBlockDesc: block alignment is incompatible with resource alignment");
+            "RhiBackingBlockDesc: block alignment is incompatible with resource alignment",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -622,34 +635,40 @@ struct TextureCopyRegion {
     if (!IsSinglePlacedResourceKind(requirements.resourceKind)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiPlacedResourceRequirements: resource kind must be exactly Buffer or Texture");
+            "RhiPlacedResourceRequirements: resource kind must be exactly Buffer or Texture",
+            duct::ErrorSubsystem::Rendering);
     }
     if (requirements.requiredAllocationSize == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiPlacedResourceRequirements: required allocation size must be > 0");
+            "RhiPlacedResourceRequirements: required allocation size must be > 0",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(requirements.requiredAllocationAlignment)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiPlacedResourceRequirements: required allocation alignment must be a power of two");
+            "RhiPlacedResourceRequirements: required allocation alignment must be a power of two",
+            duct::ErrorSubsystem::Rendering);
     }
     if (requirements.memoryCompatibilityMask == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiPlacedResourceRequirements: memory compatibility mask must not be zero");
+            "RhiPlacedResourceRequirements: memory compatibility mask must not be zero",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(requirements.backingBlockAlignment)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiPlacedResourceRequirements: backing block alignment must be a power of two");
+            "RhiPlacedResourceRequirements: backing block alignment must be a power of two",
+            duct::ErrorSubsystem::Rendering);
     }
     if (requirements.backingBlockAlignment < requirements.requiredAllocationAlignment ||
         requirements.backingBlockAlignment % requirements.requiredAllocationAlignment != 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "RhiPlacedResourceRequirements: backing alignment is incompatible with allocation "
-            "alignment");
+            "alignment",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -664,38 +683,45 @@ struct TextureCopyRegion {
     if (!IsSinglePlacedResourceKind(merged.resourceKind)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiMergedBackingRequirement: resource kind must be exactly Buffer or Texture");
+            "RhiMergedBackingRequirement: resource kind must be exactly Buffer or Texture",
+            duct::ErrorSubsystem::Rendering);
     }
     if (merged.requiredAllocationSize == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiMergedBackingRequirement: required allocation size must be > 0");
+            "RhiMergedBackingRequirement: required allocation size must be > 0",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(merged.requiredAllocationAlignment)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiMergedBackingRequirement: required allocation alignment must be a power of two");
+            "RhiMergedBackingRequirement: required allocation alignment must be a power of two",
+            duct::ErrorSubsystem::Rendering);
     }
     if (merged.memoryCompatibilityMask == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiMergedBackingRequirement: memory compatibility mask must not be zero");
+            "RhiMergedBackingRequirement: memory compatibility mask must not be zero",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(merged.backingBlockAlignment)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiMergedBackingRequirement: backing block alignment must be a power of two");
+            "RhiMergedBackingRequirement: backing block alignment must be a power of two",
+            duct::ErrorSubsystem::Rendering);
     }
     if (merged.backingBlockAlignment < merged.requiredAllocationAlignment ||
         merged.backingBlockAlignment % merged.requiredAllocationAlignment != 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "RhiMergedBackingRequirement: backing alignment is incompatible with allocation "
-            "alignment");
+            "alignment",
+            duct::ErrorSubsystem::Rendering);
     }
     if (merged.memberCount == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiMergedBackingRequirement: member count must be > 0");
+                                 "RhiMergedBackingRequirement: member count must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -711,22 +737,26 @@ struct TextureCopyRegion {
     if (!HasAnyFlag(requirements.resourceKind, requiredKind)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": queried requirements are for a different resource kind");
+                                     ": queried requirements are for a different resource kind",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (requiredAllocationSize != requirements.requiredAllocationSize) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": required allocation size does not match backend query");
+                                     ": required allocation size does not match backend query",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (requiredAllocationAlignment != requirements.requiredAllocationAlignment) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            std::string(label) + ": required allocation alignment does not match backend query");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) +
+                                     ": required allocation alignment does not match backend query",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (memoryCompatibilityMask != requirements.memoryCompatibilityMask) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": memory compatibility mask does not match backend query");
+                                     ": memory compatibility mask does not match backend query",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -743,7 +773,8 @@ MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& re
         return Result<RhiBackingBlockDesc>::Err(
             ErrorCode::InvalidData,
             "MakeRhiBackingBlockDescForPlacedResource: block size is smaller than required "
-            "allocation size");
+            "allocation size",
+            duct::ErrorSubsystem::Rendering);
     }
 
     RhiBackingBlockDesc desc{
@@ -767,73 +798,89 @@ MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& re
 
 [[nodiscard]] inline auto Validate(const TextureDesc& desc) -> Result<void> {
     if (desc.width == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: width must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: width must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.height == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: height must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: height must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.depth == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: depth must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: depth must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.mipLevels == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: mipLevels must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: mipLevels must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.arrayLayers == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: arrayLayers must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: arrayLayers must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.format == Format::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TextureDesc: format must not be Undefined");
+                                 "TextureDesc: format must not be Undefined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     // Dimension-specific constraints
     if (desc.dimension == TextureDimension::Texture1D) {
         if (desc.height > 1) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "TextureDesc: Texture1D must have height == 1");
+                                     "TextureDesc: Texture1D must have height == 1",
+                                     duct::ErrorSubsystem::Rendering);
         }
-        return Result<void>::Err(ErrorCode::InvalidData, "Texture1D not yet implemented");
+        return Result<void>::Err(ErrorCode::InvalidData, "Texture1D not yet implemented",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.dimension == TextureDimension::Texture3D) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Texture3D not yet implemented");
+        return Result<void>::Err(ErrorCode::InvalidData, "Texture3D not yet implemented",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.dimension == TextureDimension::TextureCube) {
         if (desc.width != desc.height) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "TextureDesc: TextureCube requires width == height");
+                                     "TextureDesc: TextureCube requires width == height",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (desc.arrayLayers != 6) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "TextureDesc: TextureCube requires arrayLayers == 6");
+                                     "TextureDesc: TextureCube requires arrayLayers == 6",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (desc.depth != 1) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "TextureDesc: TextureCube requires depth == 1");
+                                     "TextureDesc: TextureCube requires depth == 1",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
     // Texture2D: depth > 1 should be Texture3D
     if (desc.dimension == TextureDimension::Texture2D && desc.depth > 1) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "TextureDesc: Texture2D must have depth == 1 (use Texture3D for depth > 1)");
+            "TextureDesc: Texture2D must have depth == 1 (use Texture3D for depth > 1)",
+            duct::ErrorSubsystem::Rendering);
     }
     const std::uint32_t maxMipLevels = MaxTextureMipLevels(desc.width, desc.height, desc.depth);
     if (desc.mipLevels > maxMipLevels) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "TextureDesc: mipLevels exceeds the number representable by width/height/depth");
+            "TextureDesc: mipLevels exceeds the number representable by width/height/depth",
+            duct::ErrorSubsystem::Rendering);
     }
     // Depth format usage constraints.
     if (IsDepthFormat(desc.format)) {
         if (desc.usage != TextureUsage::DepthStencilAttachment) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "TextureDesc: depth format requires usage to be exactly DepthStencilAttachment");
+                "TextureDesc: depth format requires usage to be exactly DepthStencilAttachment",
+                duct::ErrorSubsystem::Rendering);
         }
     } else {
         if (HasAnyFlag(desc.usage, TextureUsage::DepthStencilAttachment)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "TextureDesc: color format must not use DepthStencilAttachment usage");
+                "TextureDesc: color format must not use DepthStencilAttachment usage",
+                duct::ErrorSubsystem::Rendering);
         }
     }
     return Result<void>::Ok();
@@ -852,63 +899,75 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
     }
     if (!backingBlock.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(label) + ": backing block handle is invalid");
+                                 std::string(label) + ": backing block handle is invalid",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (requiredAllocationSize == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(label) + ": required allocation size must be > 0");
+                                 std::string(label) + ": required allocation size must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(requiredAllocationAlignment)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": required allocation alignment must be a power of two");
+                                     ": required allocation alignment must be a power of two",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (memoryTypeBits == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(label) + ": memoryTypeBits must not be zero");
+                                 std::string(label) + ": memoryTypeBits must not be zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!HasAnyFlag(backingDesc.allowedResourceKinds, requiredKind)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": backing block does not allow this resource kind");
+                                     ": backing block does not allow this resource kind",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if ((backingDesc.memoryTypeBits & memoryTypeBits) == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": backing block memoryTypeBits are incompatible");
+                                     ": backing block memoryTypeBits are incompatible",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (requiredAllocationSize > backingDesc.requiredResourceSize) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": required allocation size exceeds backing compatibility");
+                                     ": required allocation size exceeds backing compatibility",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (requiredAllocationAlignment > backingDesc.requiredResourceAlignment ||
         backingDesc.requiredResourceAlignment % requiredAllocationAlignment != 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             std::string(label) +
-                ": required allocation alignment is incompatible with backing block");
+                ": required allocation alignment is incompatible with backing block",
+            duct::ErrorSubsystem::Rendering);
     }
     if (offset % requiredAllocationAlignment != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": offset must satisfy required allocation alignment");
+                                     ": offset must satisfy required allocation alignment",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset >= backingDesc.size) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(label) + ": offset exceeds backing block size");
+                                 std::string(label) + ": offset exceeds backing block size",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (requiredAllocationSize > backingDesc.size - offset) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(label) +
-                                     ": required allocation exceeds backing block range");
+                                     ": required allocation exceeds backing block range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (physicalAliasingEnabled &&
         initialization == RhiPlacedResourceInitialization::Uninitialized) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             std::string(label) +
-                ": physical aliasing requires FullOverwrite, Clear, or Discard initialization");
+                ": physical aliasing requires FullOverwrite, Clear, or Discard initialization",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -929,12 +988,14 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
     }
     if (desc.buffer.size > backingDesc.size - desc.offset) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RhiPlacedBufferDesc: buffer exceeds backing block range");
+                                 "RhiPlacedBufferDesc: buffer exceeds backing block range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.requiredAllocationSize < desc.buffer.size) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RhiPlacedBufferDesc: required allocation size is smaller than buffer size");
+            "RhiPlacedBufferDesc: required allocation size is smaller than buffer size",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -954,22 +1015,27 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
 
 [[nodiscard]] inline auto Validate(const SamplerDesc& desc) -> Result<void> {
     if (std::isnan(desc.mipLodBias)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: mipLodBias must not be NaN");
+        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: mipLodBias must not be NaN",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!std::isfinite(desc.minLod) || !std::isfinite(desc.maxLod)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SamplerDesc: minLod and maxLod must be finite");
+                                 "SamplerDesc: minLod and maxLod must be finite",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.minLod < 0.0f || desc.maxLod < 0.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SamplerDesc: minLod and maxLod must be >= 0");
+                                 "SamplerDesc: minLod and maxLod must be >= 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.minLod > desc.maxLod) {
-        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: minLod must be <= maxLod");
+        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: minLod must be <= maxLod",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.maxAnisotropy < 1.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SamplerDesc: maxAnisotropy must be >= 1.0");
+                                 "SamplerDesc: maxAnisotropy must be >= 1.0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -977,28 +1043,34 @@ ValidatePlacedCommon(RhiBackingBlockHandle backingBlock, std::uint64_t offset,
 [[nodiscard]] inline auto Validate(const BufferTextureCopyRegion& region) -> Result<void> {
     if (region.width == 0 || region.height == 0 || region.depth == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: width/height/depth must be > 0");
+                                 "BufferTextureCopyRegion: width/height/depth must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.depth != 1) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: only depth 1 supported in v0");
+                                 "BufferTextureCopyRegion: only depth 1 supported in v0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.offsetZ != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: only offsetZ 0 supported in v0");
+                                 "BufferTextureCopyRegion: only offsetZ 0 supported in v0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.bufferRowLength != 0 && region.bufferRowLength < region.width) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: bufferRowLength must be 0 or >= width");
+                                 "BufferTextureCopyRegion: bufferRowLength must be 0 or >= width",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (region.bufferImageHeight != 0 && region.bufferImageHeight < region.height) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BufferTextureCopyRegion: bufferImageHeight must be 0 or >= height");
+            "BufferTextureCopyRegion: bufferImageHeight must be 0 or >= height",
+            duct::ErrorSubsystem::Rendering);
     }
     if (region.bufferOffset % 4 != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: bufferOffset must be 4-byte aligned");
+                                 "BufferTextureCopyRegion: bufferOffset must be 4-byte aligned",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

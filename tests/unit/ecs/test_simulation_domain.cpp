@@ -26,7 +26,7 @@ namespace {
 struct TestResource {};
 
 class ReadStepSystem final : public System {
-public:
+  public:
     ReadStepSystem(World& world, float& observedDt, std::uint64_t& observedTick)
         : System(world), observedDt_(observedDt), observedTick_(observedTick) {}
 
@@ -42,25 +42,25 @@ public:
         return SystemAccess{}.ReadsResource<SimulationStep>();
     }
 
-private:
+  private:
     float& observedDt_;
     std::uint64_t& observedTick_;
 };
 
 class NoopSystem final : public System {
-public:
+  public:
     explicit NoopSystem(World& world, SystemAccess access = {}) : System(world), access_(access) {}
 
     void OnUpdate() override {}
 
     [[nodiscard]] auto DeclareAccess() const -> SystemAccess override { return access_; }
 
-private:
+  private:
     SystemAccess access_;
 };
 
 class ErrorSystem final : public System {
-public:
+  public:
     ErrorSystem(World& world, std::string message) : System(world), message_(std::move(message)) {}
 
     void OnUpdate() override {}
@@ -68,10 +68,10 @@ public:
     [[nodiscard]] auto DeclareAccess() const -> SystemAccess override { return {}; }
 
     [[nodiscard]] auto LastError() const -> Result<void> override {
-        return Result<void>::Err(ErrorCode::InvalidData, message_);
+        return Result<void>::Err(ErrorCode::InvalidData, message_, duct::ErrorSubsystem::ECS);
     }
 
-private:
+  private:
     std::string message_;
 };
 

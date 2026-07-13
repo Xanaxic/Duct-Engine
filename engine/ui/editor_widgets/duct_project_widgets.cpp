@@ -18,7 +18,8 @@ namespace {
     case DuctProjectRowState::Corrupt:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DuctProjectRow state is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "DuctProjectRow state is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ProjectStatusText(DuctProjectRowState state) noexcept -> const char* {
@@ -63,7 +64,8 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
     }
     if (!desc.id.IsValid()) {
         return Result<DuctProjectRowResult>::Err(ErrorCode::InvalidData,
-                                                 "DuctProjectRow requires a stable DGUI id");
+                                                 "DuctProjectRow requires a stable DGUI id",
+                                                 duct::ErrorSubsystem::Editor);
     }
 
     auto rowScope = dgui::DguiIdScope::Begin(context, desc.id);
@@ -75,17 +77,16 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
     const char* detailText = desc.lastOpenedText != nullptr && desc.lastOpenedText[0] != '\0'
                                  ? desc.lastOpenedText
                                  : desc.path;
-    auto row = dgui::DenseRow(context,
-                              dgui::DguiDenseRowDesc{
-                                  .id = dgui::DguiId{.value = "row"},
-                                  .label = desc.displayName,
-                                  .detail = detailText,
-                                  .status = ProjectStatusText(desc.state),
-                                  .selected = desc.selected,
-                                  .disabled = desc.disabled,
-                                  .width = desc.width,
-                                  .height = context.Style().metrics.rowHeight * 1.35F,
-                              });
+    auto row = dgui::DenseRow(context, dgui::DguiDenseRowDesc{
+                                           .id = dgui::DguiId{.value = "row"},
+                                           .label = desc.displayName,
+                                           .detail = detailText,
+                                           .status = ProjectStatusText(desc.state),
+                                           .selected = desc.selected,
+                                           .disabled = desc.disabled,
+                                           .width = desc.width,
+                                           .height = context.Style().metrics.rowHeight * 1.35F,
+                                       });
     if (row.IsErr()) {
         return Result<DuctProjectRowResult>::Err(row.GetError());
     }

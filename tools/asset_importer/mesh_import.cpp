@@ -31,30 +31,33 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
     if (!IsSupportedSourceExtension(ext)) {
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidPath,
                                                    "Unsupported source extension: \"" + ext +
-                                                       "\". Supported extensions: .gltf, .glb.");
+                                                       "\". Supported extensions: .gltf, .glb.",
+                                                   duct::ErrorSubsystem::Tooling);
     }
 
     // Check file exists
     std::error_code ec;
     if (!std::filesystem::exists(path, ec) || ec) {
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::FileNotFound,
-                                                   "Input file not found: " + path.string());
+                                                   "Input file not found: " + path.string(),
+                                                   duct::ErrorSubsystem::Tooling);
     }
 
     if (!std::filesystem::is_regular_file(path, ec) || ec) {
         return duct::Result<MeshImportResult>::Err(
-            duct::ErrorCode::InvalidPath, "Input path is not a regular file: " + path.string());
+            duct::ErrorCode::InvalidPath, "Input path is not a regular file: " + path.string(),
+            duct::ErrorSubsystem::Tooling);
     }
 
     // Validate caps
     if (options.maxVertices == 0 || options.maxIndices == 0 || options.maxWarnings == 0) {
-        return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
-                                                   "Import cap values must be non-zero (maxVertices=" +
-                                                       std::to_string(options.maxVertices) +
-                                                       ", maxIndices=" +
-                                                       std::to_string(options.maxIndices) +
-                                                       ", maxWarnings=" +
-                                                       std::to_string(options.maxWarnings) + ")");
+        return duct::Result<MeshImportResult>::Err(
+            duct::ErrorCode::InvalidData,
+            "Import cap values must be non-zero (maxVertices=" +
+                std::to_string(options.maxVertices) +
+                ", maxIndices=" + std::to_string(options.maxIndices) +
+                ", maxWarnings=" + std::to_string(options.maxWarnings) + ")",
+            duct::ErrorSubsystem::Tooling);
     }
 
     // Run glTF preflight for Draco detection
@@ -63,15 +66,15 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
         auto preflightResult = RunGltfPreflight(path);
         if (preflightResult.IsErr()) {
             // Malformed container
-            return duct::Result<MeshImportResult>::Err(
-                preflightResult.GetError());
+            return duct::Result<MeshImportResult>::Err(preflightResult.GetError());
         }
         preflightReport = std::move(preflightResult).Unwrap();
         switch (preflightReport.dracoUsage) {
         case GltfDracoUsage::Required:
         case GltfDracoUsage::Primitive:
-            return duct::Result<MeshImportResult>::Err(
-                duct::ErrorCode::InvalidData, preflightReport.message);
+            return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
+                                                       preflightReport.message,
+                                                       duct::ErrorSubsystem::Tooling);
         case GltfDracoUsage::UsedOnly:
             // Falls through to import with a warning added later.
             break;
@@ -86,8 +89,8 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
         case MeshImportBackend::Assimp:
             return ImportMeshAssimp(path, options);
         }
-        return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
-                                                   "Unknown import backend");
+        return duct::Result<MeshImportResult>::Err(
+            duct::ErrorCode::InvalidData, "Unknown import backend", duct::ErrorSubsystem::Tooling);
     }();
 
     if (rawResult.IsErr()) {
@@ -111,8 +114,7 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
                 importResult.warnings.push_back(
                     {MeshImportWarningSeverity::Warn, preflightReport.message});
             }
-            importResult.warningCount =
-                static_cast<std::uint32_t>(importResult.warnings.size());
+            importResult.warningCount = static_cast<std::uint32_t>(importResult.warnings.size());
         }
     }
 

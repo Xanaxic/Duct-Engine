@@ -34,12 +34,13 @@ auto EnumerateAdapters(Backend backend) -> Result<std::vector<AdapterInfo>> {
 #if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
         return EnumerateD3D12Adapters();
 #else
-        return Result<std::vector<AdapterInfo>>::Err(ErrorCode::InvalidData,
-                                                     D3D12UnavailableMessage());
+        return Result<std::vector<AdapterInfo>>::Err(
+            ErrorCode::InvalidData, D3D12UnavailableMessage(), duct::ErrorSubsystem::Rendering);
 #endif
     }
     return Result<std::vector<AdapterInfo>>::Err(ErrorCode::InvalidData,
-                                                 "EnumerateAdapters: unknown backend");
+                                                 "EnumerateAdapters: unknown backend",
+                                                 duct::ErrorSubsystem::Rendering);
 }
 
 auto AdapterSupportsPresentation(const AdapterInfo& adapter, const platform::Window& window)
@@ -51,11 +52,12 @@ auto AdapterSupportsPresentation(const AdapterInfo& adapter, const platform::Win
 #if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
         return D3D12AdapterSupportsPresentation(adapter, window);
 #else
-        return Result<bool>::Err(ErrorCode::InvalidData, D3D12UnavailableMessage());
+        return Result<bool>::Err(ErrorCode::BackendFailure, D3D12UnavailableMessage(),
+                                 duct::ErrorSubsystem::Rendering);
 #endif
     }
-    return Result<bool>::Err(ErrorCode::InvalidData,
-                             "AdapterSupportsPresentation: unknown backend");
+    return Result<bool>::Err(ErrorCode::InvalidData, "AdapterSupportsPresentation: unknown backend",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
@@ -67,12 +69,13 @@ auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
 #if defined(DUCT_RHI_D3D12_PRESENT_READY)
         return CreateD3D12Device(config, adapter, window);
 #else
-        return Result<std::unique_ptr<RHIDevice>>::Err(ErrorCode::InvalidData,
-                                                       D3D12UnavailableMessage());
+        return Result<std::unique_ptr<RHIDevice>>::Err(
+            ErrorCode::InvalidData, D3D12UnavailableMessage(), duct::ErrorSubsystem::Rendering);
 #endif
     }
     return Result<std::unique_ptr<RHIDevice>>::Err(ErrorCode::InvalidData,
-                                                   "CreateRHIDevice: unknown backend");
+                                                   "CreateRHIDevice: unknown backend",
+                                                   duct::ErrorSubsystem::Rendering);
 }
 
 auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
@@ -103,7 +106,8 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     if (selectedAdapter.IsErr()) {
         return Result<std::unique_ptr<RHIDevice>>::Err(
             selectedAdapter.GetError().Code(),
-            "CreateRHIDevice: no adapter supports the required features and presentation");
+            "CreateRHIDevice: no adapter supports the required features and presentation",
+            duct::ErrorSubsystem::Rendering);
     }
 
     return CreateRHIDevice(config, selectedAdapter.Unwrap(), window);

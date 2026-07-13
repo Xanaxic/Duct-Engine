@@ -27,7 +27,7 @@ namespace {
 constexpr std::uint32_t kMainThreadIndex = 0;
 
 auto MakeLifecycleError(ErrorCode code, const char* message) -> Result<void> {
-    return Result<void>::Err(code, message);
+    return Result<void>::Err(code, message, duct::ErrorSubsystem::Jobs);
 }
 
 auto MakeJobFailureMessage(std::string_view prefix, std::exception_ptr failure) -> std::string {
@@ -378,8 +378,8 @@ auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
     scratchArenas_.clear();
 
     if (desc.scratchArenaBytes == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "scratchArenaBytes must be greater than 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "scratchArenaBytes must be greater than 0",
+                                 duct::ErrorSubsystem::Jobs);
     }
 
     if (singleThread_) {
@@ -392,7 +392,8 @@ auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
             workerCount_ = 0;
             return Result<void>::Err(ErrorCode::OutOfMemory,
                                      MakeJobFailureMessage("Failed to allocate job scratch arena",
-                                                           std::current_exception()));
+                                                           std::current_exception()),
+                                     duct::ErrorSubsystem::Jobs);
         }
         state_ = LifecycleState::Running;
         return Result<void>::Ok();
@@ -424,7 +425,8 @@ auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
         scratchArenas_.clear();
         return Result<void>::Err(ErrorCode::OutOfMemory,
                                  MakeJobFailureMessage("Failed to allocate job scratch arenas",
-                                                       std::current_exception()));
+                                                       std::current_exception()),
+                                 duct::ErrorSubsystem::Jobs);
     }
     state_ = LifecycleState::Running;
     return Result<void>::Ok();
@@ -501,12 +503,14 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
     if (incompleteJobs != 0) {
         std::ostringstream stream;
         stream << "Shutdown finished with " << incompleteJobs << " unfinished job(s)";
-        return Result<void>::Err(ErrorCode::JobWaitFailed, stream.str());
+        return Result<void>::Err(ErrorCode::JobWaitFailed, stream.str(),
+                                 duct::ErrorSubsystem::Jobs);
     }
     if (failedJobs != 0) {
         std::ostringstream stream;
         stream << "Shutdown finished with " << failedJobs << " failed job(s)";
-        return Result<void>::Err(ErrorCode::JobExecutionFailed, stream.str());
+        return Result<void>::Err(ErrorCode::JobExecutionFailed, stream.str(),
+                                 duct::ErrorSubsystem::Jobs);
     }
 
     return Result<void>::Ok();
@@ -538,7 +542,8 @@ std::uint32_t JobSystem::Impl::WorkerCount() const noexcept {
 
 auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
     if (!desc.body) {
-        return Result<JobCounter>::Err(ErrorCode::JobSubmitFailed, "Job body must be set");
+        return Result<JobCounter>::Err(ErrorCode::JobSubmitFailed, "Job body must be set",
+                                       duct::ErrorSubsystem::Jobs);
     }
 
     JobCounter counter;
@@ -553,17 +558,20 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
         std::lock_guard lock(mutex_);
         if (state_ == LifecycleState::Uninitialized) {
             return Result<JobCounter>::Err(ErrorCode::JobSystemNotInitialized,
-                                           "JobSystem must be initialized before Submit");
+                                           "JobSystem must be initialized before Submit",
+                                           duct::ErrorSubsystem::Jobs);
         }
         if (state_ != LifecycleState::Running) {
             return Result<JobCounter>::Err(ErrorCode::JobSystemShuttingDown,
-                                           "JobSystem is shutting down and rejects new jobs");
+                                           "JobSystem is shutting down and rejects new jobs",
+                                           duct::ErrorSubsystem::Jobs);
         }
         if (singleThread_ && desc.mainThreadOnly && !IsOwnerThreadUnlocked()) {
             return Result<JobCounter>::Err(
                 ErrorCode::JobSubmitFailed,
                 "mainThreadOnly jobs must be submitted from the owning thread in single-thread "
-                "mode");
+                "mode",
+                duct::ErrorSubsystem::Jobs);
         }
 
         slotIndex = AcquireSlotUnlocked();
@@ -590,7 +598,8 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
                 RecycleSlotUnlocked(slotIndex);
                 return Result<JobCounter>::Err(
                     ErrorCode::JobSubmitFailed,
-                    MakeJobFailureMessage("Failed to allocate job task", std::current_exception()));
+                    MakeJobFailureMessage("Failed to allocate job task", std::current_exception()),
+                    duct::ErrorSubsystem::Jobs);
             }
             slot.task = task;
             ++pendingEnqueues_;
@@ -615,7 +624,8 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
         FinishInlineJob(slotIndex, generation, failure);
         if (failure != nullptr) {
             return Result<JobCounter>::Err(ErrorCode::JobExecutionFailed,
-                                           MakeJobFailureMessage("Job body failed", failure));
+                                           MakeJobFailureMessage("Job body failed", failure),
+                                           duct::ErrorSubsystem::Jobs);
         }
         return Result<JobCounter>::Ok(counter);
     }
@@ -635,7 +645,8 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
         idleCv_.notify_all();
         return Result<JobCounter>::Err(
             ErrorCode::JobSubmitFailed,
-            MakeJobFailureMessage("Failed to enqueue job task", std::current_exception()));
+            MakeJobFailureMessage("Failed to enqueue job task", std::current_exception()),
+            duct::ErrorSubsystem::Jobs);
     }
 
     {
@@ -649,7 +660,8 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
 
 auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
     if (!desc.body) {
-        return Result<JobCounter>::Err(ErrorCode::JobSubmitFailed, "ParallelFor body must be set");
+        return Result<JobCounter>::Err(ErrorCode::JobSubmitFailed, "ParallelFor body must be set",
+                                       duct::ErrorSubsystem::Jobs);
     }
 
     JobCounter counter;
@@ -662,11 +674,13 @@ auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
         std::lock_guard lock(mutex_);
         if (state_ == LifecycleState::Uninitialized) {
             return Result<JobCounter>::Err(ErrorCode::JobSystemNotInitialized,
-                                           "JobSystem must be initialized before ParallelFor");
+                                           "JobSystem must be initialized before ParallelFor",
+                                           duct::ErrorSubsystem::Jobs);
         }
         if (state_ != LifecycleState::Running) {
             return Result<JobCounter>::Err(ErrorCode::JobSystemShuttingDown,
-                                           "JobSystem is shutting down and rejects new jobs");
+                                           "JobSystem is shutting down and rejects new jobs",
+                                           duct::ErrorSubsystem::Jobs);
         }
 
         slotIndex = AcquireSlotUnlocked();
@@ -686,7 +700,8 @@ auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
                 return Result<JobCounter>::Err(
                     ErrorCode::JobSubmitFailed,
                     MakeJobFailureMessage("Failed to allocate parallel job task",
-                                          std::current_exception()));
+                                          std::current_exception()),
+                    duct::ErrorSubsystem::Jobs);
             }
             slot.task = task;
             ++pendingEnqueues_;
@@ -707,7 +722,8 @@ auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
         if (failure != nullptr) {
             return Result<JobCounter>::Err(
                 ErrorCode::JobExecutionFailed,
-                MakeJobFailureMessage("ParallelFor body failed", failure));
+                MakeJobFailureMessage("ParallelFor body failed", failure),
+                duct::ErrorSubsystem::Jobs);
         }
         return Result<JobCounter>::Ok(counter);
     }
@@ -723,7 +739,8 @@ auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
         idleCv_.notify_all();
         return Result<JobCounter>::Err(
             ErrorCode::JobSubmitFailed,
-            MakeJobFailureMessage("Failed to enqueue parallel job task", std::current_exception()));
+            MakeJobFailureMessage("Failed to enqueue parallel job task", std::current_exception()),
+            duct::ErrorSubsystem::Jobs);
     }
 
     {
@@ -767,7 +784,8 @@ auto JobSystem::Impl::PumpMainThreadJobs() -> Result<void> {
     }
     if (failure != nullptr) {
         return Result<void>::Err(ErrorCode::JobExecutionFailed,
-                                 MakeJobFailureMessage("Main-thread job failed", failure));
+                                 MakeJobFailureMessage("Main-thread job failed", failure),
+                                 duct::ErrorSubsystem::Jobs);
     }
 
     return Result<void>::Ok();
@@ -787,7 +805,8 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
         std::lock_guard lock(mutex_);
         if (state_ == LifecycleState::Uninitialized) {
             return Result<void>::Err(ErrorCode::JobSystemNotInitialized,
-                                     "JobSystem must be initialized before Wait");
+                                     "JobSystem must be initialized before Wait",
+                                     duct::ErrorSubsystem::Jobs);
         }
 
         auto* slot = ResolveSlotUnlocked(counter);
@@ -799,26 +818,30 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
             RecycleSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter));
             if (failure != nullptr) {
                 return Result<void>::Err(ErrorCode::JobExecutionFailed,
-                                         MakeJobFailureMessage("Job body failed", failure));
+                                         MakeJobFailureMessage("Job body failed", failure),
+                                         duct::ErrorSubsystem::Jobs);
             }
             return Result<void>::Ok();
         }
         if (slot->task == nullptr) {
             return Result<void>::Err(ErrorCode::JobWaitFailed,
-                                     "Job counter resolved to a slot without task storage");
+                                     "Job counter resolved to a slot without task storage",
+                                     duct::ErrorSubsystem::Jobs);
         }
         if (slot->task->IsComplete()) {
             failure = slot->failure;
             RecycleSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter));
             if (failure != nullptr) {
                 return Result<void>::Err(ErrorCode::JobExecutionFailed,
-                                         MakeJobFailureMessage("Job body failed", failure));
+                                         MakeJobFailureMessage("Job body failed", failure),
+                                         duct::ErrorSubsystem::Jobs);
             }
             return Result<void>::Ok();
         }
         if (state_ == LifecycleState::ShuttingDown) {
             return Result<void>::Err(ErrorCode::JobSystemShuttingDown,
-                                     "JobSystem is shutting down and cannot start a new wait");
+                                     "JobSystem is shutting down and cannot start a new wait",
+                                     duct::ErrorSubsystem::Jobs);
         }
 
         task = slot->task;
@@ -827,7 +850,8 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
         if (requiresOwnerThreadPump && !waitOnOwnerThread) {
             return Result<void>::Err(
                 ErrorCode::JobWaitFailed,
-                "Main-thread-only job must be waited or pumped from the owning thread");
+                "Main-thread-only job must be waited or pumped from the owning thread",
+                duct::ErrorSubsystem::Jobs);
         }
         shouldPumpPinned = waitOnOwnerThread && requiresOwnerThreadPump;
         activeWait = BeginWaitUnlocked();
@@ -864,13 +888,15 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
             RecycleSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter));
             if (failure != nullptr) {
                 return Result<void>::Err(ErrorCode::JobExecutionFailed,
-                                         MakeJobFailureMessage("Job body failed", failure));
+                                         MakeJobFailureMessage("Job body failed", failure),
+                                         duct::ErrorSubsystem::Jobs);
             }
             return Result<void>::Ok();
         }
     }
 
-    return Result<void>::Err(ErrorCode::JobWaitFailed, "Wait returned before job completion");
+    return Result<void>::Err(ErrorCode::JobWaitFailed, "Wait returned before job completion",
+                             duct::ErrorSubsystem::Jobs);
 }
 
 bool JobSystem::Impl::IsComplete(const JobCounter& counter) const noexcept {

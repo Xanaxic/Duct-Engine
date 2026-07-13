@@ -67,9 +67,11 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
             FindRequirementForResource(plan.placedResourceRequirements, memberHandle);
         if (allocation == nullptr || requirement == nullptr) {
             return Result<TransientPlanKey>::Err(
-                ErrorCode::InvalidData, "Physicalize: group " + std::to_string(group.groupIndex) +
-                                            " member " + std::to_string(memberHandle) +
-                                            " is missing allocation or placed requirement data");
+                ErrorCode::InvalidData,
+                "Physicalize: group " + std::to_string(group.groupIndex) + " member " +
+                    std::to_string(memberHandle) +
+                    " is missing allocation or placed requirement data",
+                duct::ErrorSubsystem::Rendering);
         }
 
         TransientPlanKey::MemberSignature signature{
@@ -97,7 +99,8 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
             return Result<TransientPlanKey>::Err(
                 ErrorCode::InvalidData,
                 "Physicalize: unsupported transient placed kind in plan key for resource " +
-                    std::to_string(memberHandle));
+                    std::to_string(memberHandle),
+                duct::ErrorSubsystem::Rendering);
         }
         key.members.push_back(signature);
     }
@@ -304,7 +307,8 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Physicalize: alias barrier for group " +
                                          std::to_string(group.groupIndex) +
-                                         " cannot resolve before/after placed handles");
+                                         " cannot resolve before/after placed handles",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         const auto afterPassIndex = FindFirstUsePassIndex(compilePlan, afterResource);
@@ -312,7 +316,8 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Physicalize: alias barrier for resource " +
                                          std::to_string(afterResource) +
-                                         " has no live first-use pass");
+                                         " has no live first-use pass",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         physicalization.aliasHazards.push_back(frame_graph::FrameGraphAliasHazard{
@@ -351,7 +356,8 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
     if (!rollbackToken.IsValid()) {
         return Result<PhysicalizeResult>::Err(
             ErrorCode::InvalidData,
-            "Physicalize requires a valid already-completed rollback GPU retirement token");
+            "Physicalize requires a valid already-completed rollback GPU retirement token",
+            duct::ErrorSubsystem::Rendering);
     }
 
     PhysicalizeResult result;

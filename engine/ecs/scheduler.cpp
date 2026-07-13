@@ -58,15 +58,18 @@ auto Scheduler::RegisterSystem(Stage stage, System& system) -> SystemId {
 auto Scheduler::AddDependency(SystemId before, SystemId after) -> Result<void> {
     if (before == after) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scheduler dependency cannot target the same system");
+                                 "Scheduler dependency cannot target the same system",
+                                 duct::ErrorSubsystem::ECS);
     }
     if (before >= impl_->systems.size() || after >= impl_->systems.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scheduler dependency references an unknown system id");
+                                 "Scheduler dependency references an unknown system id",
+                                 duct::ErrorSubsystem::ECS);
     }
     if (impl_->systems[before].stage != impl_->systems[after].stage) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scheduler dependency crosses stage boundaries");
+                                 "Scheduler dependency crosses stage boundaries",
+                                 duct::ErrorSubsystem::ECS);
     }
 
     impl_->dependencies.emplace_back(before, after);
@@ -196,7 +199,8 @@ auto Scheduler::Build() -> Result<void> {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "System " + std::to_string(id) +
                                                  " declares before=" + std::to_string(other) +
-                                                 " which is not in the same stage");
+                                                 " which is not in the same stage",
+                                             duct::ErrorSubsystem::ECS);
                 }
                 addEdge(id, other);
             }
@@ -205,7 +209,8 @@ auto Scheduler::Build() -> Result<void> {
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "System " + std::to_string(id) +
                                                  " declares after=" + std::to_string(other) +
-                                                 " which is not in the same stage");
+                                                 " which is not in the same stage",
+                                             duct::ErrorSubsystem::ECS);
                 }
                 addEdge(other, id);
             }
@@ -295,7 +300,8 @@ auto Scheduler::Build() -> Result<void> {
             }
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Cycle detected in stage " + std::to_string(stageIdx) +
-                                         " among before/after constraints: " + cyclePath);
+                                         " among before/after constraints: " + cyclePath,
+                                     duct::ErrorSubsystem::ECS);
         }
 
         impl_->stageBuckets[stageIdx] = std::move(buckets);
@@ -308,7 +314,8 @@ auto Scheduler::Build() -> Result<void> {
 auto Scheduler::Execute() -> Result<void> {
     if (!impl_->built) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scheduler::Execute called before a successful Build");
+                                 "Scheduler::Execute called before a successful Build",
+                                 duct::ErrorSubsystem::ECS);
     }
 
     for (std::size_t stageIdx = 0; stageIdx < kStageCount; ++stageIdx) {

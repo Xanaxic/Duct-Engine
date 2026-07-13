@@ -32,11 +32,13 @@ class RecordingFontResolver final : public IUiFontResolver {
     std::vector<duct::ui_theme::UiFontSpec> requests;
     bool fail = false;
 
-    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec) -> duct::Result<UiFontBinding> override {
+    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
+        -> duct::Result<UiFontBinding> override {
         requests.push_back(spec);
         if (fail) {
             return duct::Result<UiFontBinding>::Err(duct::ErrorCode::ResourceNotFound,
-                                                    "font is not registered");
+                                                    "font is not registered",
+                                                    duct::ErrorSubsystem::Editor);
         }
         return duct::Result<UiFontBinding>::Ok(UiFontBinding{
             UiFontHandle{.slot = static_cast<std::uint32_t>(requests.size()), .generation = 1},
@@ -95,7 +97,8 @@ TEST(UiTheme, ResolverFailureIsPropagatedAndInvalidBindingIsRejected) {
 
     class InvalidResolver final : public IUiFontResolver {
       public:
-        auto ResolveFont(const duct::ui_theme::UiFontSpec&) -> duct::Result<UiFontBinding> override {
+        auto ResolveFont(const duct::ui_theme::UiFontSpec&)
+            -> duct::Result<UiFontBinding> override {
             return duct::Result<UiFontBinding>::Ok(UiFontBinding{});
         }
     } invalid;
@@ -106,7 +109,8 @@ TEST(UiTheme, ResolverFailureIsPropagatedAndInvalidBindingIsRejected) {
 
 TEST(UiTheme, RuntimeStoreRequiresAppliedThemeAndExposesTypedLookups) {
     UiThemeRuntimeStore store;
-    EXPECT_EQ(TryColor(store, UiColorRole::SurfaceCanvas).GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(TryColor(store, UiColorRole::SurfaceCanvas).GetError().Code(),
+              duct::ErrorCode::InvalidData);
 
     RecordingFontResolver resolver;
     const auto resolved = ResolveThemeTokens(MakePreviewGraphiteSource(), resolver, 1.0F);

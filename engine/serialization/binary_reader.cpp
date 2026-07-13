@@ -25,14 +25,16 @@ auto ApplyDecodedProperty(const duct::core::PropertyInfo& prop, void* object, co
     -> duct::Result<void> {
     if (object == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "ApplyDecodedProperty: object must not be null");
+                                       "ApplyDecodedProperty: object must not be null",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     switch (prop.access.kind) {
     case duct::core::PropertyAccessKind::OffsetTrivialCopy: {
         if (prop.size < sizeof(T)) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Property storage is smaller than decoded value");
+                                           "Property storage is smaller than decoded value",
+                                           duct::ErrorSubsystem::Serialization);
         }
         auto* propertyBuffer = static_cast<std::byte*>(object) + prop.offset;
         if constexpr (std::is_trivially_copyable_v<T>) {
@@ -45,7 +47,8 @@ auto ApplyDecodedProperty(const duct::core::PropertyInfo& prop, void* object, co
     case duct::core::PropertyAccessKind::Callback:
         if (prop.access.setter == nullptr) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Property setter is not registered");
+                                           "Property setter is not registered",
+                                           duct::ErrorSubsystem::Serialization);
         }
         return prop.access.setter(object, &value);
     case duct::core::PropertyAccessKind::None:
@@ -53,7 +56,8 @@ auto ApplyDecodedProperty(const duct::core::PropertyInfo& prop, void* object, co
     }
 
     return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                   "Property accessor is not registered");
+                                   "Property accessor is not registered",
+                                   duct::ErrorSubsystem::Serialization);
 }
 
 inline constexpr std::size_t kMinTypeEntrySize = sizeof(std::uint64_t) + sizeof(std::uint16_t);
@@ -92,7 +96,8 @@ BinaryReader::~BinaryReader() = default;
 auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Result<void> {
     if (data.size() < sizeof(BinaryHeader)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Data too small for binary header");
+                                       "Data too small for binary header",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     impl_->data = data;
@@ -105,27 +110,32 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
     std::memcpy(&header, data.data(), sizeof(header));
 
     if (header.magic != kBinaryMagic) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Invalid magic number");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Invalid magic number",
+                                       duct::ErrorSubsystem::Serialization);
     }
     // Only accept the current format version. v1 used an additive checksum (weak, cannot detect
     // reordering); v2+ uses CRC-32/ISO-HDLC. A v1 file must not silently pass CRC validation.
     if (header.version != kBinaryFormatVersion) {
         return duct::Result<void>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                       "Binary format version mismatch: only v2 is supported");
+                                       "Binary format version mismatch: only v2 is supported",
+                                       duct::ErrorSubsystem::Serialization);
     }
     if (header.flags != 0) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Unsupported binary header flags");
+                                       "Unsupported binary header flags",
+                                       duct::ErrorSubsystem::Serialization);
     }
     if (!HeaderReservedBytesAreZero(header)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Binary header reserved bytes must be zero");
+                                       "Binary header reserved bytes must be zero",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     if (data.size() <
         sizeof(BinaryHeader) + sizeof(std::uint32_t) + kObjectCountSize + kChecksumSize) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Data too small for type table, object count, and checksum");
+                                       "Data too small for type table, object count, and checksum",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     const std::size_t typeTableLimit = data.size() - kObjectCountSize - kChecksumSize;
@@ -139,7 +149,8 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
     const auto bytesAvailableForTypeTable = typeCursor.limit - typeCursor.offset;
     if (typeCount > bytesAvailableForTypeTable / kMinTypeEntrySize) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Type table count exceeds available data");
+                                       "Type table count exceeds available data",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     impl_->typeTable.resize(typeCount);
@@ -155,7 +166,8 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
         auto nameLen = nameLenRes.Unwrap();
         if (nameLen > typeCursor.limit - typeCursor.offset) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Type name extends beyond data boundary");
+                                           "Type name extends beyond data boundary",
+                                           duct::ErrorSubsystem::Serialization);
         }
 
         std::string name(reinterpret_cast<const char*>(data.data() + typeCursor.offset), nameLen);
@@ -184,10 +196,12 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
                               SerializationSchemaKind schemaKind) -> duct::Result<void> {
     if (objectBuffer == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "ReadObject: objectBuffer must not be null");
+                                       "ReadObject: objectBuffer must not be null",
+                                       duct::ErrorSubsystem::Serialization);
     }
     if (impl_->currentObjectIndex >= impl_->objectCount) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "ReadObject: no more objects");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "ReadObject: no more objects",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     ReadCursor objectCursor{impl_->nextObjectOffset, impl_->dataSectionEndOffset};
@@ -196,7 +210,8 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
     if (objectCursor.offset > objectCursor.limit ||
         objectCursor.limit - objectCursor.offset < kObjectHeaderSize) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Object header extends beyond data section");
+                                       "Object header extends beyond data section",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     auto tiRes = ReadU16(objectCursor);
@@ -205,8 +220,8 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
     auto typeIndex = tiRes.Unwrap();
 
     if (typeIndex >= impl_->typeTable.size()) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Invalid type index in object");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Invalid type index in object",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     const auto& typeEntry = impl_->typeTable[typeIndex];
@@ -220,7 +235,8 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
     auto typeResult = impl_->registry.GetComponentType(typeEntry.typeHash);
     if (typeResult.IsErr()) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentTypeNotFound,
-                                       "Object type not registered in TypeRegistry");
+                                       "Object type not registered in TypeRegistry",
+                                       duct::ErrorSubsystem::Serialization);
     }
     const auto& typeDesc = typeResult.Unwrap().get();
 
@@ -231,7 +247,8 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
 
     if (typeEntry.typeHash != expectedTypeHash) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentTypeMismatch,
-                                       "Type hash does not match expected");
+                                       "Type hash does not match expected",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     auto ssvRes = ReadU16(objectCursor);
@@ -241,7 +258,8 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
 
     if (storedSchemaVersion > typeDesc.schemaVersion) {
         return duct::Result<void>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                       "Stored schema version is newer than registered");
+                                       "Stored schema version is newer than registered",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     auto dsRes = ReadU32(objectCursor);
@@ -252,7 +270,8 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
     auto payloadStart = objectCursor.offset;
     if (declaredDataSize > impl_->dataSectionEndOffset - payloadStart) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Object payload extends beyond data");
+                                       "Object payload extends beyond data",
+                                       duct::ErrorSubsystem::Serialization);
     }
     auto payloadEnd = payloadStart + declaredDataSize;
 
@@ -275,7 +294,8 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
 
     if (validationCursor.offset != payloadEnd) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Property data size mismatch with declared dataSize");
+                                       "Property data size mismatch with declared dataSize",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     ReadCursor payloadCursor{payloadStart, payloadEnd};
@@ -289,7 +309,8 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
 
     if (payloadCursor.offset != payloadEnd) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Property data size mismatch with declared dataSize");
+                                       "Property data size mismatch with declared dataSize",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     impl_->nextObjectOffset = payloadCursor.offset;
@@ -304,7 +325,8 @@ auto BinaryReader::GetObjectCount() const -> std::uint32_t {
 auto BinaryReader::ValidateChecksum() const -> duct::Result<void> {
     if (impl_->data.size() < sizeof(BinaryHeader) + 8) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Data too small for checksum validation");
+                                       "Data too small for checksum validation",
+                                       duct::ErrorSubsystem::Serialization);
     }
 
     auto footerOffset = impl_->data.size() - 8;
@@ -320,7 +342,8 @@ auto BinaryReader::ValidateChecksum() const -> duct::Result<void> {
     const std::uint64_t computedChecksum = static_cast<std::uint64_t>(computedCrc);
 
     if (computedChecksum != storedChecksum) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Checksum validation failed");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Checksum validation failed",
+                                       duct::ErrorSubsystem::Serialization);
     }
     return duct::Result<void>::Ok();
 }
@@ -336,7 +359,8 @@ auto BinaryReader::ReadU32(BinaryReader::ReadCursor& cursor) const -> duct::Resu
     constexpr std::size_t kByteCount = sizeof(std::uint32_t);
     if (cursor.offset > cursor.limit || cursor.limit - cursor.offset < kByteCount) {
         return duct::Result<std::uint32_t>::Err(duct::ErrorCode::InvalidData,
-                                                "Read beyond data boundary");
+                                                "Read beyond data boundary",
+                                                duct::ErrorSubsystem::Serialization);
     }
     std::uint32_t val = 0;
     for (int i = 0; i < 4; ++i) {
@@ -350,7 +374,8 @@ auto BinaryReader::ReadU64(BinaryReader::ReadCursor& cursor) const -> duct::Resu
     constexpr std::size_t kByteCount = sizeof(std::uint64_t);
     if (cursor.offset > cursor.limit || cursor.limit - cursor.offset < kByteCount) {
         return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
-                                                "Read beyond data boundary");
+                                                "Read beyond data boundary",
+                                                duct::ErrorSubsystem::Serialization);
     }
     std::uint64_t val = 0;
     for (int i = 0; i < 8; ++i) {
@@ -364,7 +389,8 @@ auto BinaryReader::ReadU16(BinaryReader::ReadCursor& cursor) const -> duct::Resu
     constexpr std::size_t kByteCount = sizeof(std::uint16_t);
     if (cursor.offset > cursor.limit || cursor.limit - cursor.offset < kByteCount) {
         return duct::Result<std::uint16_t>::Err(duct::ErrorCode::InvalidData,
-                                                "Read beyond data boundary");
+                                                "Read beyond data boundary",
+                                                duct::ErrorSubsystem::Serialization);
     }
     std::uint16_t val = static_cast<std::uint16_t>(impl_->data[cursor.offset]) |
                         (static_cast<std::uint16_t>(impl_->data[cursor.offset + 1]) << 8);
@@ -375,7 +401,8 @@ auto BinaryReader::ReadU16(BinaryReader::ReadCursor& cursor) const -> duct::Resu
 auto BinaryReader::ReadByte(BinaryReader::ReadCursor& cursor) const -> duct::Result<std::byte> {
     if (cursor.offset >= cursor.limit) {
         return duct::Result<std::byte>::Err(duct::ErrorCode::InvalidData,
-                                            "Read beyond data boundary");
+                                            "Read beyond data boundary",
+                                            duct::ErrorSubsystem::Serialization);
     }
     return duct::Result<std::byte>::Ok(impl_->data[cursor.offset++]);
 }
@@ -427,7 +454,8 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
         const auto len = lenRes.Unwrap();
         if (len > cursor.limit - cursor.offset) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "String length exceeds data boundary");
+                                           "String length exceeds data boundary",
+                                           duct::ErrorSubsystem::Serialization);
         }
         cursor.offset += len;
         return duct::Result<void>::Ok();
@@ -463,7 +491,8 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
         }
         default:
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Unsupported enum storage width in SkipPropertyValue");
+                                           "Unsupported enum storage width in SkipPropertyValue",
+                                           duct::ErrorSubsystem::Serialization);
         }
     }
     case duct::core::PropertyType::AssetId:
@@ -478,7 +507,8 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
     }
     default:
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Unsupported PropertyType in SkipPropertyValue");
+                                       "Unsupported PropertyType in SkipPropertyValue",
+                                       duct::ErrorSubsystem::Serialization);
     }
 }
 
@@ -573,7 +603,8 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         auto len = lenRes.Unwrap();
         if (len > cursor.limit - cursor.offset) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "String length exceeds data boundary");
+                                           "String length exceeds data boundary",
+                                           duct::ErrorSubsystem::Serialization);
         }
         std::string value(reinterpret_cast<const char*>(impl_->data.data() + cursor.offset), len);
         cursor.offset += len;
@@ -665,7 +696,8 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         if (prop.access.kind != duct::core::PropertyAccessKind::OffsetTrivialCopy) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
-                "PropertyType::Enum requires OffsetTrivialCopy underlying storage");
+                "PropertyType::Enum requires OffsetTrivialCopy underlying storage",
+                duct::ErrorSubsystem::Serialization);
         }
         switch (prop.size) {
         case 1: {
@@ -714,12 +746,14 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         }
         default:
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Unsupported enum storage width in ReadPropertyValue");
+                                           "Unsupported enum storage width in ReadPropertyValue",
+                                           duct::ErrorSubsystem::Serialization);
         }
     }
     default:
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Unsupported PropertyType in ReadPropertyValue");
+                                       "Unsupported PropertyType in ReadPropertyValue",
+                                       duct::ErrorSubsystem::Serialization);
     }
 }
 

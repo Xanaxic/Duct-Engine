@@ -195,7 +195,8 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
                 "BuildPhysicalizationPlan: resource " + resource.name + " (" +
                     std::to_string(resource.handle) +
                     ") requires transient physicalization for unsupported scratch/acceleration "
-                    "structure storage");
+                    "structure storage",
+                duct::ErrorSubsystem::Rendering);
         }
         if (!IsPlacedAllocatableKind(resource.kind)) {
             continue;
@@ -316,10 +317,11 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
             }
             if (member == nullptr) {
                 return Result<FrameGraphPhysicalizationPlan>::Err(
-                    ErrorCode::InvalidData, "BuildPhysicalizationPlan: group " +
-                                                std::to_string(group.groupIndex) + " member " +
-                                                std::to_string(memberHandle) +
-                                                " has no placed requirement record");
+                    ErrorCode::InvalidData,
+                    "BuildPhysicalizationPlan: group " + std::to_string(group.groupIndex) +
+                        " member " + std::to_string(memberHandle) +
+                        " has no placed requirement record",
+                    duct::ErrorSubsystem::Rendering);
             }
             const bool aliases = group.members.size() > 1;
             if (aliases) {
@@ -383,7 +385,8 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
             result.policy = FrameGraphAliasPolicy::ConservativeNoReuse;
             result.policyReason = "aliasing disabled by policy";
         }
-        return Result<FrameGraphPhysicalizationPlan>::Err(ErrorCode::InvalidData, oss.str());
+        return Result<FrameGraphPhysicalizationPlan>::Err(ErrorCode::InvalidData, oss.str(),
+                                                          duct::ErrorSubsystem::Rendering);
     }
 
     // Set the policy based on whether aliasing was attempted.

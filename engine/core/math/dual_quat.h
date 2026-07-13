@@ -37,8 +37,8 @@ struct DualQuat {
         if (std::abs(scale.x - 1.0F) > kEpsilon || std::abs(scale.y - 1.0F) > kEpsilon ||
             std::abs(scale.z - 1.0F) > kEpsilon) {
             return Result<DualQuat>::Err(
-                ErrorCode::InvalidData,
-                "DualQuat can only encode rigid transforms with unit scale");
+                ErrorCode::InvalidData, "DualQuat can only encode rigid transforms with unit scale",
+                duct::ErrorSubsystem::Core);
         }
         return Result<DualQuat>::Ok(FromTRS(translation, rotation));
     }
@@ -56,8 +56,9 @@ struct DualQuat {
 
         const TRSDecomposition& decomposition = decomposeResult.Unwrap();
         if (decomposition.hasShear || decomposition.hasReflection) {
-            return Result<DualQuat>::Err(
-                ErrorCode::InvalidData, "DualQuat cannot encode matrices with shear or reflection");
+            return Result<DualQuat>::Err(ErrorCode::InvalidData,
+                                         "DualQuat cannot encode matrices with shear or reflection",
+                                         duct::ErrorSubsystem::Core);
         }
         return TryFromTRS(decomposition.translation, decomposition.rotation, decomposition.scale);
     }
@@ -106,16 +107,19 @@ struct DualQuat {
                                                         int count) {
         if (count <= 0) {
             return Result<DualQuat>::Err(ErrorCode::InvalidData,
-                                         "DLB requires at least one dual quaternion");
+                                         "DLB requires at least one dual quaternion",
+                                         duct::ErrorSubsystem::Core);
         }
         if (dq == nullptr || weights == nullptr) {
             return Result<DualQuat>::Err(ErrorCode::InvalidData,
-                                         "DLB input arrays must not be null");
+                                         "DLB input arrays must not be null",
+                                         duct::ErrorSubsystem::Core);
         }
 
         if (Dot(dq[0].real, dq[0].real) <= kEpsilon) {
             return Result<DualQuat>::Err(ErrorCode::InvalidData,
-                                         "DLB base rotation must be non-degenerate");
+                                         "DLB base rotation must be non-degenerate",
+                                         duct::ErrorSubsystem::Core);
         }
         Quat baseReal = dq[0].Normalized().real;
 
@@ -126,11 +130,13 @@ struct DualQuat {
         for (int i = 0; i < count; ++i) {
             if (!std::isfinite(weights[i]) || weights[i] < 0.0F) {
                 return Result<DualQuat>::Err(ErrorCode::InvalidData,
-                                             "DLB weights must be finite and non-negative");
+                                             "DLB weights must be finite and non-negative",
+                                             duct::ErrorSubsystem::Core);
             }
             if (Dot(dq[i].real, dq[i].real) <= kEpsilon) {
                 return Result<DualQuat>::Err(ErrorCode::InvalidData,
-                                             "DLB rotations must be non-degenerate");
+                                             "DLB rotations must be non-degenerate",
+                                             duct::ErrorSubsystem::Core);
             }
 
             DualQuat current = dq[i].Normalized();
@@ -156,7 +162,8 @@ struct DualQuat {
 
         if (weightSum <= kEpsilon || Dot(blendedReal, blendedReal) <= kEpsilon) {
             return Result<DualQuat>::Err(ErrorCode::InvalidData,
-                                         "DLB weights must produce a non-zero blend");
+                                         "DLB weights must produce a non-zero blend",
+                                         duct::ErrorSubsystem::Core);
         }
 
         return Result<DualQuat>::Ok(DualQuat{blendedReal, blendedDual}.Normalized());
@@ -171,11 +178,13 @@ struct DualQuat {
     TryBlendNormalized(std::span<const DualQuat> dqs, std::span<const float> weights) {
         if (dqs.empty()) {
             return Result<DualQuat>::Err(ErrorCode::InvalidData,
-                                         "BlendNormalized requires at least one dual quaternion");
+                                         "BlendNormalized requires at least one dual quaternion",
+                                         duct::ErrorSubsystem::Core);
         }
         if (dqs.size() != weights.size()) {
             return Result<DualQuat>::Err(ErrorCode::InvalidData,
-                                         "BlendNormalized weights must match input count");
+                                         "BlendNormalized weights must match input count",
+                                         duct::ErrorSubsystem::Core);
         }
         return TryDLB(dqs.data(), weights.data(), static_cast<int>(dqs.size()));
     }

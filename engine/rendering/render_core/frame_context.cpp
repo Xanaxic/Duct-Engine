@@ -69,24 +69,29 @@ namespace {
 auto FrameContext::DeclareResource(FrameResourceDeclaration declaration) -> Result<void> {
     if (declaration.handle == frame_graph::kInvalidResourceHandle) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameContext: resource handle must be declared");
+                                 "FrameContext: resource handle must be declared",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (declaration.name.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameContext: resource name must be non-empty");
+                                 "FrameContext: resource name must be non-empty",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (declarations_.contains(declaration.handle)) {
         return Result<void>::Err(ErrorCode::AlreadyExists,
                                  "FrameContext: duplicate resource declaration '" +
-                                     declaration.name + "'");
+                                     declaration.name + "'",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (declaration.state == rhi::ResourceState::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameContext: resource state must be defined");
+                                 "FrameContext: resource state must be defined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsAccessCompatibleWithState(declaration.access, declaration.state)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameContext: resource access is not compatible with state");
+                                 "FrameContext: resource access is not compatible with state",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const bool hasTexture = declaration.texture.IsValid();
@@ -94,27 +99,32 @@ auto FrameContext::DeclareResource(FrameResourceDeclaration declaration) -> Resu
     if (hasTexture == hasBuffer) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameContext: resource declaration must be exactly one texture "
-                                 "or buffer");
+                                 "or buffer",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     if (hasTexture) {
         if (declaration.width == 0 || declaration.height == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameContext: texture resource extent must be non-zero");
+                                     "FrameContext: texture resource extent must be non-zero",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (declaration.format == rhi::Format::Undefined) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameContext: texture resource format must be defined");
+                                     "FrameContext: texture resource format must be defined",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
     if (hasBuffer) {
         if (declaration.sizeBytes == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameContext: buffer resource size must be non-zero");
+                                     "FrameContext: buffer resource size must be non-zero",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (declaration.bufferUsage == rhi::BufferUsage::None) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameContext: buffer resource usage must be declared");
+                                     "FrameContext: buffer resource usage must be declared",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
     declarations_.emplace(declaration.handle, std::move(declaration));
@@ -125,14 +135,15 @@ auto FrameContext::AccessResource(frame_graph::ResourceHandle handle,
                                   FrameResourceAccess access) const -> Result<void> {
     const auto it = declarations_.find(handle);
     if (it == declarations_.end()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameContext: undeclared resource access");
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameContext: undeclared resource access",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const FrameResourceDeclaration& declaration = it->second;
     if (declaration.access == FrameResourceAccess::Read && access == FrameResourceAccess::Write) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameContext: write access was not declared for resource '" +
-                                     declaration.name + "'");
+                                     declaration.name + "'",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -148,7 +159,8 @@ auto FrameContext::ResolveTexture(frame_graph::ResourceHandle handle,
     if (!declaration.texture.IsValid()) {
         return Result<FrameTextureView>::Err(ErrorCode::InvalidData,
                                              "FrameContext: declared resource '" +
-                                                 declaration.name + "' is not a texture view");
+                                                 declaration.name + "' is not a texture view",
+                                             duct::ErrorSubsystem::Rendering);
     }
     return Result<FrameTextureView>::Ok(FrameTextureView{
         .resource = handle,
@@ -170,7 +182,8 @@ auto FrameContext::ResolveBuffer(frame_graph::ResourceHandle handle,
     if (!declaration.buffer.IsValid()) {
         return Result<FrameBufferView>::Err(ErrorCode::InvalidData,
                                             "FrameContext: declared resource '" + declaration.name +
-                                                "' is not a buffer view");
+                                                "' is not a buffer view",
+                                            duct::ErrorSubsystem::Rendering);
     }
     return Result<FrameBufferView>::Ok(FrameBufferView{
         .resource = handle,

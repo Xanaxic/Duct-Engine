@@ -102,7 +102,8 @@ constexpr std::array kTextureRoles{
     }
     return Result<std::string_view>::Err(
         ErrorCode::InvalidData,
-        "Unsupported artifact kind: " + std::string(duct::resource::ManifestAssetKindName(kind)));
+        "Unsupported artifact kind: " + std::string(duct::resource::ManifestAssetKindName(kind)),
+        duct::ErrorSubsystem::Tooling);
 }
 
 [[nodiscard]] auto HexDigitValue(char c) noexcept -> int {
@@ -128,14 +129,16 @@ constexpr std::array kTextureRoles{
             if (i + 2 >= input.size()) {
                 return Result<std::string>::Err(ErrorCode::InvalidData,
                                                 "Incomplete percent-encoding in URI: " +
-                                                    std::string(input));
+                                                    std::string(input),
+                                                duct::ErrorSubsystem::Tooling);
             }
             int hi = HexDigitValue(input[i + 1]);
             int lo = HexDigitValue(input[i + 2]);
             if (hi < 0 || lo < 0) {
                 return Result<std::string>::Err(ErrorCode::InvalidData,
                                                 "Invalid percent-encoding in URI: " +
-                                                    std::string(input));
+                                                    std::string(input),
+                                                duct::ErrorSubsystem::Tooling);
             }
             result.push_back(static_cast<char>((hi << 4) | lo));
             i += 2;
@@ -182,13 +185,15 @@ constexpr std::array kTextureRoles{
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return Result<duct::core::Sha256Digest>::Err(
-            ErrorCode::FileNotFound, "Source dependency file not found: " + path.string());
+            ErrorCode::FileNotFound, "Source dependency file not found: " + path.string(),
+            duct::ErrorSubsystem::Tooling);
     }
 
     const auto size = file.tellg();
     if (size < 0) {
         return Result<duct::core::Sha256Digest>::Err(
-            ErrorCode::InvalidData, "Failed to read source dependency size: " + path.string());
+            ErrorCode::InvalidData, "Failed to read source dependency size: " + path.string(),
+            duct::ErrorSubsystem::Tooling);
     }
 
     const auto byteCount = static_cast<std::size_t>(size);
@@ -197,7 +202,8 @@ constexpr std::array kTextureRoles{
     file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(byteCount));
     if (!file.good() && !file.eof()) {
         return Result<duct::core::Sha256Digest>::Err(
-            ErrorCode::InvalidData, "Failed to read source dependency bytes: " + path.string());
+            ErrorCode::InvalidData, "Failed to read source dependency bytes: " + path.string(),
+            duct::ErrorSubsystem::Tooling);
     }
 
     return Result<duct::core::Sha256Digest>::Ok(
@@ -217,8 +223,8 @@ struct ResolvedTextureSource {
     case EmbeddedTextureEncoding::Bgra8:
         return Result<std::string_view>::Ok("bgra8");
     }
-    return Result<std::string_view>::Err(ErrorCode::InvalidData,
-                                         "Unknown embedded texture encoding");
+    return Result<std::string_view>::Err(
+        ErrorCode::InvalidData, "Unknown embedded texture encoding", duct::ErrorSubsystem::Tooling);
 }
 
 auto AppendU32Le(std::vector<std::byte>& payload, std::uint32_t value) -> void {
@@ -285,7 +291,8 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
         return DecodeBgra8ToRgba8(texture.width, texture.height, texture.bytes);
     }
     return Result<DecodedTexture>::Err(ErrorCode::InvalidData,
-                                       "Unknown embedded texture encoding: " + texture.uri);
+                                       "Unknown embedded texture encoding: " + texture.uri,
+                                       duct::ErrorSubsystem::Tooling);
 }
 
 [[nodiscard]] auto ResolveTextureSourceToRgba8(const MeshImportResult& importResult,
@@ -293,12 +300,14 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
                                                std::string_view uri)
     -> Result<ResolvedTextureSource> {
     if (uri.empty()) {
-        return Result<ResolvedTextureSource>::Err(ErrorCode::InvalidData, "Empty texture URI");
+        return Result<ResolvedTextureSource>::Err(ErrorCode::InvalidData, "Empty texture URI",
+                                                  duct::ErrorSubsystem::Tooling);
     }
 
     if (uri.starts_with("data:")) {
         return Result<ResolvedTextureSource>::Err(
-            ErrorCode::InvalidData, "data: URIs are not supported in SP-A: " + std::string(uri));
+            ErrorCode::InvalidData, "data: URIs are not supported in SP-A: " + std::string(uri),
+            duct::ErrorSubsystem::Tooling);
     }
 
     if (uri.starts_with("*")) {
@@ -306,7 +315,8 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
         if (embedded == nullptr) {
             return Result<ResolvedTextureSource>::Err(
                 ErrorCode::InvalidData,
-                "Embedded texture URI not found in import result: " + std::string(uri));
+                "Embedded texture URI not found in import result: " + std::string(uri),
+                duct::ErrorSubsystem::Tooling);
         }
 
         auto decodeResult = DecodeEmbeddedTexture(*embedded);
@@ -332,8 +342,7 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
     auto texturePath = std::move(resolveResult).Unwrap();
     auto textureSourceHashResult = ReadSourceContentHash(texturePath);
     if (textureSourceHashResult.IsErr()) {
-        return Result<ResolvedTextureSource>::Err(
-            textureSourceHashResult.GetError());
+        return Result<ResolvedTextureSource>::Err(textureSourceHashResult.GetError());
     }
     auto decodeResult = DecodeImageFileToRgba8(texturePath);
     if (decodeResult.IsErr()) {
@@ -351,28 +360,33 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
 auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::string& uri)
     -> Result<std::filesystem::path> {
     if (uri.empty()) {
-        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData, "Empty texture URI");
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData, "Empty texture URI",
+                                                  duct::ErrorSubsystem::Tooling);
     }
 
     if (uri.starts_with("data:")) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
-                                                  "data: URIs are not supported in v0: " + uri);
+                                                  "data: URIs are not supported in v0: " + uri,
+                                                  duct::ErrorSubsystem::Tooling);
     }
 
     if (uri.starts_with("*")) {
         return Result<std::filesystem::path>::Err(
             ErrorCode::InvalidData,
-            "Embedded texture URIs must be resolved from import payloads: " + uri);
+            "Embedded texture URIs must be resolved from import payloads: " + uri,
+            duct::ErrorSubsystem::Tooling);
     }
 
     if (HasUriScheme(uri)) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
-                                                  "URI schemes are not supported in v0: " + uri);
+                                                  "URI schemes are not supported in v0: " + uri,
+                                                  duct::ErrorSubsystem::Tooling);
     }
 
     if (std::filesystem::path(uri).is_absolute()) {
         return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidData, "Absolute texture paths are not supported: " + uri);
+            ErrorCode::InvalidData, "Absolute texture paths are not supported: " + uri,
+            duct::ErrorSubsystem::Tooling);
     }
 
     // Percent-decode
@@ -385,11 +399,13 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
     std::filesystem::path decodedPath(decoded);
     if (ContainsParentTraversal(decodedPath)) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
-                                                  "Path traversal detected in texture URI: " + uri);
+                                                  "Path traversal detected in texture URI: " + uri,
+                                                  duct::ErrorSubsystem::Tooling);
     }
     if (decodedPath.is_absolute()) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
-                                                  "Decoded texture path is absolute: " + decoded);
+                                                  "Decoded texture path is absolute: " + decoded,
+                                                  duct::ErrorSubsystem::Tooling);
     }
 
     // Canonicalize the input file's parent directory
@@ -399,7 +415,8 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
     auto inputDir = std::filesystem::canonical(inputParent, ec);
     if (ec) {
         return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidPath, "Cannot resolve input file directory: " + ec.message());
+            ErrorCode::InvalidPath, "Cannot resolve input file directory: " + ec.message(),
+            duct::ErrorSubsystem::Tooling);
     }
 
     // Join and normalize
@@ -409,22 +426,26 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
     auto weakCanon = std::filesystem::weakly_canonical(candidate, ec);
     if (ec) {
         return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidPath, "Cannot canonicalize texture path: " + ec.message());
+            ErrorCode::InvalidPath, "Cannot canonicalize texture path: " + ec.message(),
+            duct::ErrorSubsystem::Tooling);
     }
 
     if (!PathStartsWith(weakCanon, inputDir)) {
         return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidData, "Resolved texture path escapes input directory: " + uri);
+            ErrorCode::InvalidData, "Resolved texture path escapes input directory: " + uri,
+            duct::ErrorSubsystem::Tooling);
     }
 
     // Verify file exists
     if (!std::filesystem::exists(weakCanon, ec)) {
         if (ec) {
             return Result<std::filesystem::path>::Err(
-                ErrorCode::InvalidPath, "Cannot inspect texture path: " + ec.message());
+                ErrorCode::InvalidPath, "Cannot inspect texture path: " + ec.message(),
+                duct::ErrorSubsystem::Tooling);
         }
         return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
-                                                  "Texture file not found: " + weakCanon.string());
+                                                  "Texture file not found: " + weakCanon.string(),
+                                                  duct::ErrorSubsystem::Tooling);
     }
 
     return Result<std::filesystem::path>::Ok(weakCanon);
@@ -444,7 +465,8 @@ auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uin
                                                            ".ducttexture"));
     }
     return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
-                                              "Unsupported sidecar kind: " + std::string(kind));
+                                              "Unsupported sidecar kind: " + std::string(kind),
+                                              duct::ErrorSubsystem::Tooling);
 }
 
 auto BuildSidecarOutputs(const MeshImportResult& importResult,
@@ -499,8 +521,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
             auto texOutputPathResult = MakeSidecarOutputPath(
                 outputMeshPath, slot, duct::resource::ManifestAssetKindName(role.manifestKind));
             if (texOutputPathResult.IsErr()) {
-                return Result<SidecarOutputResult>::Err(
-                    texOutputPathResult.GetError());
+                return Result<SidecarOutputResult>::Err(texOutputPathResult.GetError());
             }
             auto texOutputPath = std::move(texOutputPathResult).Unwrap();
 
@@ -518,8 +539,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
             auto textureFormatResult = ArtifactFormatName(role.manifestKind);
             if (textureFormatResult.IsErr()) {
-                return Result<SidecarOutputResult>::Err(
-                    textureFormatResult.GetError());
+                return Result<SidecarOutputResult>::Err(textureFormatResult.GetError());
             }
 
             auto texBytes = std::move(writeResult).Unwrap();
@@ -528,8 +548,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 std::string(kImporterPlatform), std::string(textureFormatResult.Unwrap()),
                 texOutputPath);
             if (texArtifactResult.IsErr()) {
-                return Result<SidecarOutputResult>::Err(
-                    texArtifactResult.GetError());
+                return Result<SidecarOutputResult>::Err(texArtifactResult.GetError());
             }
             auto texArtifactId = std::move(texArtifactResult).Unwrap();
 
@@ -625,15 +644,18 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId
         if (relPath.empty()) {
             return Result<std::string>::Err(ErrorCode::InvalidPath,
                                             "Manifest-relative path is empty for: " +
-                                                assetOutputPath.string());
+                                                assetOutputPath.string(),
+                                            duct::ErrorSubsystem::Tooling);
         }
         if (relPath.starts_with('/')) {
             return Result<std::string>::Err(ErrorCode::InvalidPath,
-                                            "Manifest-relative path is absolute: " + relPath);
+                                            "Manifest-relative path is absolute: " + relPath,
+                                            duct::ErrorSubsystem::Tooling);
         }
         if (relPath.find('\\') != std::string::npos) {
-            return Result<std::string>::Err(
-                ErrorCode::InvalidPath, "Manifest-relative path contains backslash: " + relPath);
+            return Result<std::string>::Err(ErrorCode::InvalidPath,
+                                            "Manifest-relative path contains backslash: " + relPath,
+                                            duct::ErrorSubsystem::Tooling);
         }
         // Check for ".." components (exact match, not substring)
         bool hasParentTraversal = false;
@@ -655,7 +677,8 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId
         if (hasParentTraversal) {
             return Result<std::string>::Err(ErrorCode::InvalidPath,
                                             "Manifest-relative path escapes manifest directory: " +
-                                                relPath);
+                                                relPath,
+                                            duct::ErrorSubsystem::Tooling);
         }
         return Result<std::string>::Ok(std::move(relPath));
     };
@@ -704,7 +727,8 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId
             return Result<AssetManifest>::Err(
                 ErrorCode::InvalidData,
                 "BuildImportManifest: unsupported ProducedAssetInfo kind: " +
-                    std::string(duct::resource::ManifestAssetKindName(info.kind)));
+                    std::string(duct::resource::ManifestAssetKindName(info.kind)),
+                duct::ErrorSubsystem::Tooling);
         }
         manifest.assets.push_back(std::move(entry));
     }

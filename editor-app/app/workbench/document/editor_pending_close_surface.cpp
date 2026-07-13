@@ -138,7 +138,8 @@ auto DrawEditorPendingCloseSurface(const EditorPendingCloseSurfaceDesc& desc)
     if (desc.dgui == nullptr) {
         return Result<EditorPendingCloseSurfaceResult>::Err(
             ErrorCode::InvalidData,
-            "Pending dirty decision surface requires the active DguiContext");
+            "Pending dirty decision surface requires the active DguiContext",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto certified = DrawCertifiedModal(desc);

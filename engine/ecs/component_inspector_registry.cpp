@@ -9,15 +9,18 @@ auto ComponentInspectorRegistry::RegisterAccessor(std::uint64_t typeHash, Access
     -> Result<void> {
     if (typeHash == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ComponentInspectorRegistry: typeHash must not be 0");
+                                 "ComponentInspectorRegistry: typeHash must not be 0",
+                                 duct::ErrorSubsystem::ECS);
     }
     if (!accessor) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ComponentInspectorRegistry: accessor must not be empty");
+                                 "ComponentInspectorRegistry: accessor must not be empty",
+                                 duct::ErrorSubsystem::ECS);
     }
     if (accessors_.contains(typeHash)) {
         return Result<void>::Err(ErrorCode::AlreadyExists,
-                                 "ComponentInspectorRegistry: accessor already registered");
+                                 "ComponentInspectorRegistry: accessor already registered",
+                                 duct::ErrorSubsystem::ECS);
     }
     accessors_.emplace(typeHash, std::move(accessor));
     return Result<void>::Ok();
@@ -31,7 +34,8 @@ auto ComponentInspectorRegistry::GetInstance(const World& world, EntityHandle en
         // Unregistered type is a contract error, never a silent empty view.
         return Result<ComponentInstanceView>::Err(
             ErrorCode::ComponentTypeNotFound,
-            "ComponentInspectorRegistry: no accessor registered for type hash");
+            "ComponentInspectorRegistry: no accessor registered for type hash",
+            duct::ErrorSubsystem::ECS);
     }
 
     auto resolved = it->second(world, entity);

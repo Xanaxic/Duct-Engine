@@ -1,8 +1,8 @@
 #include "engine/resource/asset_manifest.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/resource/internal/asset_manifest_internal.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/internal/asset_manifest_internal.h"
 
 #include <cstdint>
 #include <string>
@@ -49,8 +49,8 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
 
             if (existingPathResult.IsErr() || existingHashResult.IsErr()) {
                 return Result<std::size_t>::Err(
-                    ErrorCode::AlreadyExists,
-                    "Failed to inspect existing registration for AssetId");
+                    ErrorCode::AlreadyExists, "Failed to inspect existing registration for AssetId",
+                    duct::ErrorSubsystem::Asset);
             }
 
             std::string_view existingPath = std::move(existingPathResult).Unwrap();
@@ -63,13 +63,15 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
             }
             return Result<std::size_t>::Err(
                 ErrorCode::AlreadyExists,
-                "Asset is already registered with different path or type hash");
+                "Asset is already registered with different path or type hash",
+                duct::ErrorSubsystem::Asset);
         }
 
         auto existingPathOwnerResult = registry.GetAssetIdForPath(vfsPath);
         if (existingPathOwnerResult.IsOk()) {
             return Result<std::size_t>::Err(
-                ErrorCode::AlreadyExists, "VFS path is already registered for a different AssetId");
+                ErrorCode::AlreadyExists, "VFS path is already registered for a different AssetId",
+                duct::ErrorSubsystem::Asset);
         }
         if (existingPathOwnerResult.GetError().Code() != ErrorCode::AssetNotFound) {
             return Result<std::size_t>::Err(existingPathOwnerResult.GetError());
@@ -140,8 +142,8 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
 
             if (existingPathResult.IsErr() || existingHashResult.IsErr()) {
                 return Result<ManifestMountResult>::Err(
-                    ErrorCode::AlreadyExists,
-                    "Failed to inspect existing registration for AssetId");
+                    ErrorCode::AlreadyExists, "Failed to inspect existing registration for AssetId",
+                    duct::ErrorSubsystem::Asset);
             }
 
             std::string_view existingPath = std::move(existingPathResult).Unwrap();
@@ -154,23 +156,25 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
                 } else {
                     return Result<ManifestMountResult>::Err(
                         ErrorCode::AlreadyExists,
-                        "Asset is already registered and allowIdempotent is false");
+                        "Asset is already registered and allowIdempotent is false",
+                        duct::ErrorSubsystem::Asset);
                 }
             } else {
                 return Result<ManifestMountResult>::Err(
                     ErrorCode::AlreadyExists,
-                    "Asset is already registered with different path or type hash");
+                    "Asset is already registered with different path or type hash",
+                    duct::ErrorSubsystem::Asset);
             }
         } else {
             auto existingPathOwnerResult = registry.GetAssetIdForPath(plan.vfsPath);
             if (existingPathOwnerResult.IsOk()) {
                 return Result<ManifestMountResult>::Err(
                     ErrorCode::AlreadyExists,
-                    "VFS path is already registered for a different AssetId");
+                    "VFS path is already registered for a different AssetId",
+                    duct::ErrorSubsystem::Asset);
             }
             if (existingPathOwnerResult.GetError().Code() != ErrorCode::AssetNotFound) {
-                return Result<ManifestMountResult>::Err(
-                    existingPathOwnerResult.GetError());
+                return Result<ManifestMountResult>::Err(existingPathOwnerResult.GetError());
             }
             plan.newlyRegistered = true;
         }

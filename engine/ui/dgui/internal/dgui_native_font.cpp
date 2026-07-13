@@ -11,11 +11,13 @@ namespace duct::dgui::detail {
 auto ResolveNativeFont(ui_theme::UiFontHandle handle, std::string_view owner) -> Result<ImFont*> {
     if (!handle.IsValid()) {
         return Result<ImFont*>::Err(ErrorCode::InvalidData,
-                                    std::string(owner) + ": font handle is invalid");
+                                    std::string(owner) + ": font handle is invalid",
+                                    duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr || ImGui::GetIO().Fonts == nullptr) {
         return Result<ImFont*>::Err(ErrorCode::InvalidData,
-                                    std::string(owner) + ": native font atlas is unavailable");
+                                    std::string(owner) + ": native font atlas is unavailable",
+                                    duct::ErrorSubsystem::Editor);
     }
 
     const std::string expectedKey = ui_theme::UiFontHandleKey(handle);
@@ -28,7 +30,8 @@ auto ResolveNativeFont(ui_theme::UiFontHandle handle, std::string_view owner) ->
     }
     return Result<ImFont*>::Err(
         ErrorCode::InvalidData,
-        std::string(owner) + ": font handle is stale or unavailable in this native font generation");
+        std::string(owner) + ": font handle is stale or unavailable in this native font generation",
+        duct::ErrorSubsystem::Editor);
 }
 
 } // namespace duct::dgui::detail

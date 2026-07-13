@@ -24,15 +24,18 @@ namespace {
 
 [[nodiscard]] auto ValidateShellServices(const EditorServices& services) -> Result<void> {
     if (services.dguiFrame == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorShell: DGUI frame service is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorShell: DGUI frame service is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (services.theme == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorShell: theme service is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorShell: theme service is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (services.panels == nullptr || services.menus == nullptr || services.commands == nullptr ||
         services.layout == nullptr || services.dockLayout == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorShell: registry/layout service is null");
+                                 "EditorShell: registry/layout service is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -53,7 +56,8 @@ constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
     if (name == "scale")
         return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarScale);
     return Result<editor_widgets::DuctToolbarItemId>::Err(
-        ErrorCode::InvalidData, "EditorShell: active tool name is not toolbar-addressable");
+        ErrorCode::InvalidData, "EditorShell: active tool name is not toolbar-addressable",
+        duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto CommandNameForToolbarItem(editor_widgets::DuctToolbarItemId itemId)
@@ -92,7 +96,8 @@ constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
     const auto commandName = CommandNameForToolbarItem(toolbar.Unwrap().activeItemId);
     if (commandName.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorShell toolbar activated an unknown tool");
+                                 "EditorShell toolbar activated an unknown tool",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto command = services.commands->Find(commandName);
     if (command.IsErr()) {
@@ -166,7 +171,8 @@ template <typename DrawFn>
 
 auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
     if (desc.services == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorShell::Draw: services are null");
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorShell::Draw: services are null",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto& services = *desc.services;
     auto valid = ValidateShellServices(services);

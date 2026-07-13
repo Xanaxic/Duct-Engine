@@ -21,7 +21,8 @@ namespace {
     case DuctFeedbackKind::Success:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DuctFeedback kind is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "DuctFeedback kind is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ToStatusKind(DuctFeedbackKind kind) noexcept -> dgui::DguiStatusKind {
@@ -136,7 +137,8 @@ DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc
         return Result<void>::Ok();
     }
     return Result<void>::Err(ErrorCode::InvalidData,
-                             std::string("DuctModalSurface ") + label + " slot is invalid");
+                             std::string("DuctModalSurface ") + label + " slot is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ResolveModalActionId(DuctModalSurfaceActionSlot slot,
@@ -162,8 +164,9 @@ DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc
 auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBannerDesc& desc)
     -> Result<DuctFeedbackBannerResult> {
     if (!desc.id.IsValid()) {
-        return Result<DuctFeedbackBannerResult>::Err(
-            ErrorCode::InvalidData, "DuctFeedbackBanner requires a stable DGUI id");
+        return Result<DuctFeedbackBannerResult>::Err(ErrorCode::InvalidData,
+                                                     "DuctFeedbackBanner requires a stable DGUI id",
+                                                     duct::ErrorSubsystem::Editor);
     }
     auto kind = ValidateFeedbackKind(desc.kind);
     if (kind.IsErr()) {
@@ -276,7 +279,8 @@ auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& 
     for (const DuctToastDesc& toast : desc.toasts) {
         if (!toast.id.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctToastStack toast requires a stable DGUI id");
+                                     "DuctToastStack toast requires a stable DGUI id",
+                                     duct::ErrorSubsystem::Editor);
         }
         auto kind = ValidateFeedbackKind(toast.kind);
         if (kind.IsErr()) {
@@ -303,7 +307,8 @@ auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDe
     -> Result<DuctModalSurfaceResult> {
     if (!desc.id.IsValid()) {
         return Result<DuctModalSurfaceResult>::Err(ErrorCode::InvalidData,
-                                                   "DuctModalSurface requires a stable DGUI id");
+                                                   "DuctModalSurface requires a stable DGUI id",
+                                                   duct::ErrorSubsystem::Editor);
     }
     auto title = detail::ValidateStableLabel(desc.title, "DuctModalSurface");
     if (title.IsErr()) {
@@ -320,7 +325,8 @@ auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDe
     if (desc.activeModalDepth != 1) {
         return Result<DuctModalSurfaceResult>::Err(
             ErrorCode::InvalidData,
-            "DuctModalSurface modal stacking requires an explicit product policy");
+            "DuctModalSurface modal stacking requires an explicit product policy",
+            duct::ErrorSubsystem::Editor);
     }
     if (auto slot = ValidateModalActionSlot(desc.defaultFocusedAction, "default focus");
         slot.IsErr()) {

@@ -1,0 +1,95 @@
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+MODULE_PATH = REPO_ROOT / "tools" / "check_error_policy.py"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("check_error_policy", MODULE_PATH)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def write_source(root: Path, relative_path: str, source: str) -> None:
+    path = root / relative_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+
+
+def test_accepts_explicit_production_error_taxonomy(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/resource/loader.cpp",
+        "return Result<void>::Err(ErrorCode::InvalidData, \"bad asset\", "
+        "ErrorSubsystem::Resource);\n",
+    )
+
+    assert check_error_policy.check_root(tmp_path) == []
+
+
+def test_rejects_unknown_error_code_in_production_source(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "runtime-app/main.cpp",
+        "return Result<void>::Err(ErrorCode::Unknown, \"startup failed\", "
+        "ErrorSubsystem::Application);\n",
+    )
+
+    violations = check_error_policy.check_root(tmp_path)
+
+    assert len(violations) == 1
+    assert violations[0].path == Path("runtime-app/main.cpp")
+    assert violations[0].line == 1
+    assert "ErrorCode::Unknown" in violations[0].message
+
+
+def test_rejects_unspecified_subsystem_in_production_source(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "editor-app/session.cpp",
+        "return Result<void>::Err(ErrorCode::InvalidState, \"session closed\", "
+        "ErrorSubsystem::Unspecified);\n",
+    )
+
+    violations = check_error_policy.check_root(tmp_path)
+
+    assert len(violations) == 1
+    assert violations[0].path == Path("editor-app/session.cpp")
+    assert violations[0].line == 1
+    assert "ErrorSubsystem::Unspecified" in violations[0].message
+
+
+def test_ignores_non_production_test_sources(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "tests/unit/core/fake.cpp",
+        "auto sentinel = ErrorSubsystem::Unspecified;\n",
+    )
+
+    assert check_error_policy.check_root(tmp_path) == []
+
+
+def test_allows_narrow_core_enum_and_name_switch_sites(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "engine/core/error/error.h",
+        "enum class ErrorSubsystem { Unspecified = 0 };\n",
+    )
+    write_source(
+        tmp_path,
+        "engine/core/error/error.cpp",
+        "case ErrorCode::Unknown:\ncase ErrorSubsystem::Unspecified:\n",
+    )
+
+    assert check_error_policy.check_root(tmp_path) == []

@@ -18,21 +18,25 @@ auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& de
     -> Result<void> {
     const auto owner = OwnerName(desc);
     if (desc.activeToken == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 owner + " frame resource context bound without active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 owner + " frame resource context bound without active frame",
+                                 duct::ErrorSubsystem::Application);
     }
     if (desc.expectedFramesInFlight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 owner + " RenderSetup has zero framesInFlight");
+                                 owner + " RenderSetup has zero framesInFlight",
+                                 duct::ErrorSubsystem::Application);
     }
     if (desc.context.framesInFlight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 owner + " frame resource context has zero framesInFlight");
+                                 owner + " frame resource context has zero framesInFlight",
+                                 duct::ErrorSubsystem::Application);
     }
     if (desc.context.framesInFlight != desc.expectedFramesInFlight) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            owner + " frame resource context framesInFlight does not match RenderSetup");
+            owner + " frame resource context framesInFlight does not match RenderSetup",
+            duct::ErrorSubsystem::Application);
     }
     auto frameSerial = desc.activeToken->GetFrameSerial();
     if (frameSerial.IsErr()) {
@@ -40,7 +44,8 @@ auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& de
     }
     if (desc.context.frameSerial != frameSerial.Unwrap().value) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 owner + " RHI frame serial does not match lifecycle token serial");
+                                 owner + " RHI frame serial does not match lifecycle token serial",
+                                 duct::ErrorSubsystem::Application);
     }
     auto frameSlot = desc.activeToken->GetFrameSlot();
     if (frameSlot.IsErr()) {
@@ -48,7 +53,8 @@ auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& de
     }
     if (desc.context.frameSlot != frameSlot.Unwrap().value) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 owner + " RHI frame slot does not match lifecycle slot");
+                                 owner + " RHI frame slot does not match lifecycle slot",
+                                 duct::ErrorSubsystem::Application);
     }
     return Result<void>::Ok();
 }

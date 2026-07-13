@@ -10,7 +10,8 @@ namespace duct::editor_widgets {
 auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoResult> {
     if (desc.dguiContext == nullptr) {
         return Result<EditorGizmoResult>::Err(ErrorCode::InvalidData,
-                                              "EditorGizmo::Draw: DGUI context is required");
+                                              "EditorGizmo::Draw: DGUI context is required",
+                                              duct::ErrorSubsystem::Editor);
     }
 
     auto result = dgui::DrawGizmo(
@@ -21,11 +22,12 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
             .objectMatrix = desc.objectMatrix,
             .operation = static_cast<dgui::DguiGizmoOperation>(desc.operation),
             .mode = static_cast<dgui::DguiGizmoMode>(desc.mode),
-            .viewportRect = dgui::DguiRect{
-                .min = dgui::DguiVec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
-                .max = dgui::DguiVec2{.x = desc.viewportRect.x + desc.viewportRect.width,
-                                      .y = desc.viewportRect.y + desc.viewportRect.height},
-            },
+            .viewportRect =
+                dgui::DguiRect{
+                    .min = dgui::DguiVec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
+                    .max = dgui::DguiVec2{.x = desc.viewportRect.x + desc.viewportRect.width,
+                                          .y = desc.viewportRect.y + desc.viewportRect.height},
+                },
             .snapEnabled = desc.snapEnabled,
             .snapValue = desc.snapValue,
         });

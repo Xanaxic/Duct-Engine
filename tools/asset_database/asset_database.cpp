@@ -69,7 +69,8 @@ constexpr std::array kTextureKindDescriptors{
         if (ec) {
             return Result<std::filesystem::path>::Err(
                 ErrorCode::InvalidPath,
-                "Failed to normalize asset database project root: " + ec.message());
+                "Failed to normalize asset database project root: " + ec.message(),
+                duct::ErrorSubsystem::Tooling);
         }
         normalized = absolutePath.lexically_normal();
     }
@@ -93,10 +94,12 @@ constexpr std::array kTextureKindDescriptors{
     -> Result<std::string> {
     if (projectRoot.empty()) {
         return Result<std::string>::Err(ErrorCode::InvalidPath,
-                                        "Asset database project root is required");
+                                        "Asset database project root is required",
+                                        duct::ErrorSubsystem::Tooling);
     }
     if (path.empty()) {
-        return Result<std::string>::Err(ErrorCode::InvalidPath, "Asset database path is empty");
+        return Result<std::string>::Err(ErrorCode::InvalidPath, "Asset database path is empty",
+                                        duct::ErrorSubsystem::Tooling);
     }
 
     const auto candidate = path.is_absolute() ? path : (projectRoot / path);
@@ -106,7 +109,8 @@ constexpr std::array kTextureKindDescriptors{
         auto absolutePath = std::filesystem::absolute(candidate, ec);
         if (ec) {
             return Result<std::string>::Err(
-                ErrorCode::InvalidPath, "Failed to normalize asset database path: " + ec.message());
+                ErrorCode::InvalidPath, "Failed to normalize asset database path: " + ec.message(),
+                duct::ErrorSubsystem::Tooling);
         }
         normalized = absolutePath.lexically_normal();
     }
@@ -114,7 +118,8 @@ constexpr std::array kTextureKindDescriptors{
     auto relative = normalized.lexically_relative(projectRoot);
     if (!IsRelativeProjectPath(relative)) {
         return Result<std::string>::Err(ErrorCode::InvalidPath,
-                                        "Asset database paths must stay under the project root");
+                                        "Asset database paths must stay under the project root",
+                                        duct::ErrorSubsystem::Tooling);
     }
     return Result<std::string>::Ok(relative.generic_string());
 }
@@ -124,13 +129,15 @@ constexpr std::array kTextureKindDescriptors{
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                                   std::string(label) + " file not found");
+                                                   std::string(label) + " file not found",
+                                                   duct::ErrorSubsystem::Tooling);
     }
 
     const auto size = file.tellg();
     if (size < 0) {
-        return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Failed to read " + std::string(label) + " size");
+        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
+                                                   "Failed to read " + std::string(label) + " size",
+                                                   duct::ErrorSubsystem::Tooling);
     }
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
@@ -138,7 +145,8 @@ constexpr std::array kTextureKindDescriptors{
     file.read(reinterpret_cast<char*>(bytes.data()), size);
     if (!file.good() && !file.eof()) {
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Failed to read " + std::string(label) + " bytes");
+            ErrorCode::InvalidData, "Failed to read " + std::string(label) + " bytes",
+            duct::ErrorSubsystem::Tooling);
     }
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
@@ -151,7 +159,8 @@ constexpr std::array kTextureKindDescriptors{
         std::filesystem::create_directories(parent, ec);
         if (ec) {
             return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Failed to create sidecar directory: " + ec.message());
+                                     "Failed to create sidecar directory: " + ec.message(),
+                                     duct::ErrorSubsystem::Tooling);
         }
     }
 
@@ -161,13 +170,15 @@ constexpr std::array kTextureKindDescriptors{
         std::ofstream file(tempPath, std::ios::binary | std::ios::trunc);
         if (!file) {
             return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Failed to open sidecar temp file: " + tempPath.string());
+                                     "Failed to open sidecar temp file: " + tempPath.string(),
+                                     duct::ErrorSubsystem::Tooling);
         }
         file.write(reinterpret_cast<const char*>(bytes.data()),
                    static_cast<std::streamsize>(bytes.size()));
         if (!file.good()) {
             return Result<void>::Err(ErrorCode::PlatformFailure,
-                                     "Failed to write sidecar temp file: " + tempPath.string());
+                                     "Failed to write sidecar temp file: " + tempPath.string(),
+                                     duct::ErrorSubsystem::Tooling);
         }
     }
 
@@ -178,7 +189,8 @@ constexpr std::array kTextureKindDescriptors{
         std::filesystem::rename(tempPath, path, ec);
         if (ec) {
             return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Failed to finalize sidecar file: " + ec.message());
+                                     "Failed to finalize sidecar file: " + ec.message(),
+                                     duct::ErrorSubsystem::Tooling);
         }
     }
     return Result<void>::Ok();
@@ -197,8 +209,8 @@ constexpr std::array kTextureKindDescriptors{
     if (const auto* descriptor = FindTextureKindDescriptor(kind); descriptor != nullptr) {
         return Result<duct::resource::ManifestAssetKind>::Ok(descriptor->kind);
     }
-    return Result<duct::resource::ManifestAssetKind>::Err(ErrorCode::InvalidData,
-                                                          "unknown asset database kind");
+    return Result<duct::resource::ManifestAssetKind>::Err(
+        ErrorCode::InvalidData, "unknown asset database kind", duct::ErrorSubsystem::Tooling);
 }
 
 [[nodiscard]] auto AssetDatabaseKindName(duct::resource::ManifestAssetKind kind)
@@ -273,23 +285,28 @@ constexpr std::array kTextureKindDescriptors{
     for (const auto& entry : entries) {
         if (entry.assetId.IsNull()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has null assetId");
+                                     "Asset database entry has null assetId",
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (!IsValidStoredProjectPath(entry.sourcePath)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has invalid sourcePath");
+                                     "Asset database entry has invalid sourcePath",
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (entry.kind == duct::resource::ManifestAssetKind::Unknown) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has unknown kind");
+                                     "Asset database entry has unknown kind",
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (!IsValidSubassetKey(entry.subassetKey)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has invalid subassetKey");
+                                     "Asset database entry has invalid subassetKey",
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (entry.typeName.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has empty typeName");
+                                     "Asset database entry has empty typeName",
+                                     duct::ErrorSubsystem::Tooling);
         }
         auto typeHashResult =
             duct::resource::ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
@@ -298,23 +315,28 @@ constexpr std::array kTextureKindDescriptors{
         }
         if (!IsValidStoredProjectPath(entry.latestOutputPath)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has invalid latestOutputPath");
+                                     "Asset database entry has invalid latestOutputPath",
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (entry.artifactId.IsNull()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has null artifactId");
+                                     "Asset database entry has null artifactId",
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (entry.importerProfile.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has empty importerProfile");
+                                     "Asset database entry has empty importerProfile",
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (entry.platform.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has empty platform");
+                                     "Asset database entry has empty platform",
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (entry.format.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database entry has empty format");
+                                     "Asset database entry has empty format",
+                                     duct::ErrorSubsystem::Tooling);
         }
         const auto expectedArtifactId = duct::core::DeriveArtifactId(
             duct::core::ArtifactIdentityInput{.assetId = entry.assetId,
@@ -326,15 +348,18 @@ constexpr std::array kTextureKindDescriptors{
         if (entry.artifactId != expectedArtifactId) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Asset database entry artifactId does not match identity fields");
+                "Asset database entry artifactId does not match identity fields",
+                duct::ErrorSubsystem::Tooling);
         }
         if (!ids.insert(entry.assetId).second) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database contains duplicate assetId");
+                                     "Asset database contains duplicate assetId",
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (!keys.insert(EntryKey(entry.sourcePath, entry.subassetKey)).second) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset database contains duplicate source/subasset key");
+                                     "Asset database contains duplicate source/subasset key",
+                                     duct::ErrorSubsystem::Tooling);
         }
     }
 
@@ -375,7 +400,8 @@ constexpr std::array kTextureKindDescriptors{
 
 [[nodiscard]] auto ParseSourceMetaFromJson(std::span<const std::byte> bytes) -> Result<SourceMeta> {
     if (bytes.empty()) {
-        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta JSON is empty");
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta JSON is empty",
+                                       duct::ErrorSubsystem::Tooling);
     }
 
     nlohmann::json json;
@@ -384,21 +410,25 @@ constexpr std::array kTextureKindDescriptors{
                                      reinterpret_cast<const char*>(bytes.data() + bytes.size()));
     } catch (const nlohmann::json::parse_error& e) {
         return Result<SourceMeta>::Err(ErrorCode::InvalidData,
-                                       "Invalid source meta JSON: " + std::string(e.what()));
+                                       "Invalid source meta JSON: " + std::string(e.what()),
+                                       duct::ErrorSubsystem::Tooling);
     }
 
     if (!json.is_object() || !json.contains("metaVersion") ||
         !json["metaVersion"].is_number_unsigned()) {
-        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Unsupported source metaVersion");
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Unsupported source metaVersion",
+                                       duct::ErrorSubsystem::Tooling);
     }
     if (json["metaVersion"].get<std::uint64_t>() != kSourceMetaVersion) {
-        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Unsupported source metaVersion");
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Unsupported source metaVersion",
+                                       duct::ErrorSubsystem::Tooling);
     }
     if (!json.contains("assetId") || !json["assetId"].is_string() || !json.contains("subassets") ||
         !json["subassets"].is_object() || !json.contains("checksum") ||
         !json["checksum"].is_string()) {
         return Result<SourceMeta>::Err(ErrorCode::InvalidData,
-                                       "Source meta entry has invalid fields");
+                                       "Source meta entry has invalid fields",
+                                       duct::ErrorSubsystem::Tooling);
     }
 
     auto idResult = duct::core::ParseAssetId(json["assetId"].get<std::string>());
@@ -409,13 +439,15 @@ constexpr std::array kTextureKindDescriptors{
     SourceMeta meta;
     meta.assetId = std::move(idResult).Unwrap();
     if (meta.assetId.IsNull()) {
-        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta assetId is null");
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta assetId is null",
+                                       duct::ErrorSubsystem::Tooling);
     }
 
     for (auto it = json["subassets"].begin(); it != json["subassets"].end(); ++it) {
         if (!it.value().is_string() || !IsValidSubassetKey(it.key())) {
             return Result<SourceMeta>::Err(ErrorCode::InvalidData,
-                                           "Source meta subasset entry is invalid");
+                                           "Source meta subasset entry is invalid",
+                                           duct::ErrorSubsystem::Tooling);
         }
         auto subassetIdResult = duct::core::ParseAssetId(it.value().get<std::string>());
         if (subassetIdResult.IsErr()) {
@@ -424,13 +456,15 @@ constexpr std::array kTextureKindDescriptors{
         auto subassetId = std::move(subassetIdResult).Unwrap();
         if (subassetId.IsNull()) {
             return Result<SourceMeta>::Err(ErrorCode::InvalidData,
-                                           "Source meta subasset assetId is null");
+                                           "Source meta subasset assetId is null",
+                                           duct::ErrorSubsystem::Tooling);
         }
         meta.subassets.emplace(it.key(), subassetId);
     }
 
     if (json["checksum"].get<std::string>() != SourceMetaChecksum(meta)) {
-        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta checksum mismatch");
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta checksum mismatch",
+                                       duct::ErrorSubsystem::Tooling);
     }
     return Result<SourceMeta>::Ok(std::move(meta));
 }
@@ -447,7 +481,8 @@ constexpr std::array kTextureKindDescriptors{
          it.increment(ec)) {
         if (ec) {
             return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Failed to scan source meta sidecars: " + ec.message());
+                                     "Failed to scan source meta sidecars: " + ec.message(),
+                                     duct::ErrorSubsystem::Tooling);
         }
         if (!it->is_regular_file(ec) || it->path().extension() != ".ductmeta") {
             continue;
@@ -469,14 +504,16 @@ constexpr std::array kTextureKindDescriptors{
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Duplicate source meta assetId detected: " +
                                          SourceMetaPathFor(sourcePath).string() + " and " +
-                                         it->path().string());
+                                         it->path().string(),
+                                     duct::ErrorSubsystem::Tooling);
         }
         for (const auto& [key, subassetId] : meta.subassets) {
             if (subassetId == assetId) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Duplicate source meta subasset assetId detected: " +
                                              SourceMetaPathFor(sourcePath).string() + " and " +
-                                             it->path().string() + " key " + key);
+                                             it->path().string() + " key " + key,
+                                         duct::ErrorSubsystem::Tooling);
             }
         }
     }
@@ -502,7 +539,8 @@ auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMet
 auto WriteSourceMeta(const std::filesystem::path& sourcePath, const SourceMeta& meta)
     -> Result<void> {
     if (meta.assetId.IsNull()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Source meta assetId must not be null");
+        return Result<void>::Err(ErrorCode::InvalidData, "Source meta assetId must not be null",
+                                 duct::ErrorSubsystem::Tooling);
     }
     nlohmann::ordered_json json = BuildSourceMetaPayload(meta);
     json["checksum"] = SourceMetaChecksum(meta);
@@ -516,7 +554,8 @@ auto LoadOrCreateSourceMeta(const std::filesystem::path& sourcePath) -> Result<S
     const bool exists = std::filesystem::exists(SourceMetaPathFor(sourcePath), ec);
     if (ec) {
         return Result<SourceMeta>::Err(ErrorCode::InvalidPath,
-                                       "Failed to inspect source meta path: " + ec.message());
+                                       "Failed to inspect source meta path: " + ec.message(),
+                                       duct::ErrorSubsystem::Tooling);
     }
     if (exists) {
         return LoadSourceMeta(sourcePath);
@@ -557,15 +596,18 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
     -> Result<duct::core::AssetId> {
     if (projectRoot_.empty()) {
         return Result<duct::core::AssetId>::Err(ErrorCode::InvalidPath,
-                                                "Asset database project root is required");
+                                                "Asset database project root is required",
+                                                duct::ErrorSubsystem::Tooling);
     }
     if (kind == duct::resource::ManifestAssetKind::Unknown) {
         return Result<duct::core::AssetId>::Err(ErrorCode::InvalidData,
-                                                "Asset database asset kind is unknown");
+                                                "Asset database asset kind is unknown",
+                                                duct::ErrorSubsystem::Tooling);
     }
     if (typeName.empty()) {
         return Result<duct::core::AssetId>::Err(ErrorCode::InvalidData,
-                                                "Asset database typeName is empty");
+                                                "Asset database typeName is empty",
+                                                duct::ErrorSubsystem::Tooling);
     }
     auto typeHashResult = duct::resource::ResolveManifestAssetTypeHash(kind, typeName);
     if (typeHashResult.IsErr()) {
@@ -621,7 +663,8 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
                 entry.typeName != typeName) {
                 return Result<duct::core::AssetId>::Err(
                     ErrorCode::InvalidData,
-                    "Asset database entry does not match source meta identity record");
+                    "Asset database entry does not match source meta identity record",
+                    duct::ErrorSubsystem::Tooling);
             }
             entry.sourcePath = std::move(normalizedSource);
             entry.latestOutputPath = std::move(normalizedOutput);
@@ -649,23 +692,26 @@ auto AssetDatabase::RecordArtifact(duct::core::AssetId assetId,
     -> Result<duct::core::ArtifactId> {
     if (projectRoot_.empty()) {
         return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidPath,
-                                                   "Asset database project root is required");
+                                                   "Asset database project root is required",
+                                                   duct::ErrorSubsystem::Tooling);
     }
     if (assetId.IsNull()) {
         return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
-                                                   "Artifact assetId must not be null");
+                                                   "Artifact assetId must not be null",
+                                                   duct::ErrorSubsystem::Tooling);
     }
     if (importerProfile.empty()) {
         return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
-                                                   "Artifact importerProfile is empty");
+                                                   "Artifact importerProfile is empty",
+                                                   duct::ErrorSubsystem::Tooling);
     }
     if (platform.empty()) {
-        return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
-                                                   "Artifact platform is empty");
+        return Result<duct::core::ArtifactId>::Err(
+            ErrorCode::InvalidData, "Artifact platform is empty", duct::ErrorSubsystem::Tooling);
     }
     if (format.empty()) {
-        return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
-                                                   "Artifact format is empty");
+        return Result<duct::core::ArtifactId>::Err(
+            ErrorCode::InvalidData, "Artifact format is empty", duct::ErrorSubsystem::Tooling);
     }
 
     auto normalizedOutputResult = NormalizePathForDatabase(projectRoot_, latestOutputPath);
@@ -698,20 +744,22 @@ auto AssetDatabase::RecordArtifact(duct::core::AssetId assetId,
     }
 
     return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
-                                               "Artifact assetId is not present in database");
+                                               "Artifact assetId is not present in database",
+                                               duct::ErrorSubsystem::Tooling);
 }
 
 auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<AssetDatabase> {
     if (path.empty()) {
-        return Result<AssetDatabase>::Err(ErrorCode::InvalidPath,
-                                          "Asset database path is required");
+        return Result<AssetDatabase>::Err(ErrorCode::InvalidPath, "Asset database path is required",
+                                          duct::ErrorSubsystem::Tooling);
     }
 
     std::error_code ec;
     const bool exists = std::filesystem::exists(path, ec);
     if (ec) {
         return Result<AssetDatabase>::Err(ErrorCode::InvalidPath,
-                                          "Failed to inspect asset database path: " + ec.message());
+                                          "Failed to inspect asset database path: " + ec.message(),
+                                          duct::ErrorSubsystem::Tooling);
     }
     if (!exists) {
         return CreateAssetDatabase(DatabaseRootForFile(path));
@@ -735,7 +783,8 @@ auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<Asse
 
 auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<AssetDatabase> {
     if (bytes.empty()) {
-        return Result<AssetDatabase>::Err(ErrorCode::InvalidData, "Asset database JSON is empty");
+        return Result<AssetDatabase>::Err(ErrorCode::InvalidData, "Asset database JSON is empty",
+                                          duct::ErrorSubsystem::Tooling);
     }
 
     nlohmann::json json;
@@ -744,22 +793,26 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
                                      reinterpret_cast<const char*>(bytes.data() + bytes.size()));
     } catch (const nlohmann::json::parse_error& e) {
         return Result<AssetDatabase>::Err(ErrorCode::InvalidData,
-                                          "Invalid asset database JSON: " + std::string(e.what()));
+                                          "Invalid asset database JSON: " + std::string(e.what()),
+                                          duct::ErrorSubsystem::Tooling);
     }
 
     if (!json.is_object() || !json.contains("schemaVersion") ||
         !json["schemaVersion"].is_number_unsigned()) {
         return Result<AssetDatabase>::Err(ErrorCode::InvalidData,
-                                          "Unsupported asset database schemaVersion");
+                                          "Unsupported asset database schemaVersion",
+                                          duct::ErrorSubsystem::Tooling);
     }
     const auto schemaVersion = json["schemaVersion"].get<std::uint64_t>();
     if (schemaVersion != kAssetDatabaseSchemaVersion) {
         return Result<AssetDatabase>::Err(ErrorCode::InvalidData,
-                                          "Unsupported asset database schemaVersion");
+                                          "Unsupported asset database schemaVersion",
+                                          duct::ErrorSubsystem::Tooling);
     }
     if (!json.contains("assets") || !json["assets"].is_array()) {
         return Result<AssetDatabase>::Err(ErrorCode::InvalidData,
-                                          "Asset database assets must be an array");
+                                          "Asset database assets must be an array",
+                                          duct::ErrorSubsystem::Tooling);
     }
 
     std::vector<AssetDatabaseEntry> entries;
@@ -777,7 +830,8 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
             !item["platform"].is_string() || !item.contains("format") ||
             !item["format"].is_string()) {
             return Result<AssetDatabase>::Err(ErrorCode::InvalidData,
-                                              "Asset database entry has invalid fields");
+                                              "Asset database entry has invalid fields",
+                                              duct::ErrorSubsystem::Tooling);
         }
 
         auto idResult = duct::core::ParseAssetId(item["assetId"].get<std::string>());
@@ -800,7 +854,8 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
         const auto slotValue = item["slot"].get<std::uint64_t>();
         if (slotValue > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) {
             return Result<AssetDatabase>::Err(ErrorCode::InvalidData,
-                                              "Asset database slot exceeds uint32 range");
+                                              "Asset database slot exceeds uint32 range",
+                                              duct::ErrorSubsystem::Tooling);
         }
 
         AssetDatabaseEntry entry;

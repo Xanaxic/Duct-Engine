@@ -66,8 +66,8 @@ class TestRetirementWaiter final : public duct::render::IFrameRetirementWaiter {
         ++waitCount_;
         lastWaitedSerial_ = serial;
         if (!completedSerial_.has_value() || completedSerial_->value != serial.value) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "test GPU frame has not completed yet");
+            return Result<void>::Err(ErrorCode::InvalidData, "test GPU frame has not completed yet",
+                                     duct::ErrorSubsystem::Application);
         }
         completedSerial_.reset();
         return Result<void>::Ok();
@@ -139,20 +139,24 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
 
     auto BindFrameResourceContext(RenderFrameResourceContext context) -> Result<void> override {
         if (!activeToken_.has_value()) {
-            return Result<void>::Err(ErrorCode::InvalidData, "missing active token");
+            return Result<void>::Err(ErrorCode::InvalidData, "missing active token",
+                                     duct::ErrorSubsystem::Application);
         }
         if (context.framesInFlight == 0) {
-            return Result<void>::Err(ErrorCode::InvalidData, "invalid frames in flight");
+            return Result<void>::Err(ErrorCode::InvalidData, "invalid frames in flight",
+                                     duct::ErrorSubsystem::Application);
         }
         if (context.frameSerial != activeSerial_.value) {
-            return Result<void>::Err(ErrorCode::InvalidData, "RHI serial mismatch");
+            return Result<void>::Err(ErrorCode::InvalidData, "RHI serial mismatch",
+                                     duct::ErrorSubsystem::Application);
         }
         auto slot = activeToken_->GetFrameSlot();
         if (slot.IsErr()) {
             return Result<void>::Err(slot.GetError());
         }
         if (context.frameSlot != slot.Unwrap().value) {
-            return Result<void>::Err(ErrorCode::InvalidData, "RHI slot mismatch");
+            return Result<void>::Err(ErrorCode::InvalidData, "RHI slot mismatch",
+                                     duct::ErrorSubsystem::Application);
         }
         activeFrameResource_ = context;
         return Result<void>::Ok();
@@ -187,12 +191,14 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
         std::vector<duct::Error> cleanupFailures;
         ++uiDiscardAttempts_;
         if (cleanupFailures_.failUiDiscard) {
-            cleanupFailures.emplace_back(ErrorCode::BackendFailure, "test UI discard failed");
+            cleanupFailures.emplace_back(ErrorCode::BackendFailure, "test UI discard failed",
+                                         duct::ErrorSubsystem::Application);
         }
         ++runtimeEndAttempts_;
         runtimeFrameEnds_.push_back(false);
         if (cleanupFailures_.failRuntimeEnd) {
-            cleanupFailures.emplace_back(ErrorCode::BackendFailure, "test runtime EndFrame failed");
+            cleanupFailures.emplace_back(ErrorCode::BackendFailure, "test runtime EndFrame failed",
+                                         duct::ErrorSubsystem::Application);
         }
         auto cleanup = duct::app::detail::CompletePreparedRenderFrameAbort(
             *lifecycle_, activeSerial_, std::move(cleanupFailures), "test render path");
@@ -224,7 +230,8 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
 
     auto RetireRenderFrame() -> Result<void> override {
         if (!activeFrameResource_.has_value()) {
-            return Result<void>::Err(ErrorCode::InvalidData, "missing RHI frame resource");
+            return Result<void>::Err(ErrorCode::InvalidData, "missing RHI frame resource",
+                                     duct::ErrorSubsystem::Application);
         }
         auto retired = lifecycle_->RetireFrame(activeSerial_);
         activeToken_.reset();
@@ -237,11 +244,13 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath, public IRenderFr
 
     auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override {
         if (!activeToken_.has_value()) {
-            return Result<std::uint32_t>::Err(ErrorCode::InvalidData, "missing active token");
+            return Result<std::uint32_t>::Err(ErrorCode::InvalidData, "missing active token",
+                                              duct::ErrorSubsystem::Application);
         }
         if (!activeFrameResource_.has_value()) {
             return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                              "missing frame resource binding");
+                                              "missing frame resource binding",
+                                              duct::ErrorSubsystem::Application);
         }
         return Result<std::uint32_t>::Ok(activeFrameResource_->frameSlot);
     }

@@ -67,7 +67,8 @@ class RecordingRetirementWaiter final : public IFrameRetirementWaiter {
         waitedSerials.push_back(serial.value);
         if (failSerial.has_value() && failSerial->value == serial.value) {
             return Result<void>::Err(ErrorCode::BackendFailure,
-                                     "RecordingRetirementWaiter configured failure");
+                                     "RecordingRetirementWaiter configured failure",
+                                     duct::ErrorSubsystem::Rendering);
         }
         return Result<void>::Ok();
     }

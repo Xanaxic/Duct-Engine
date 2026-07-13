@@ -19,8 +19,8 @@ template <typename T>
     -> duct::Result<duct::resource::ResourceHandle<T>> {
 
     if (ref.IsNull()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(duct::ErrorCode::InvalidData,
-                                                                    "Resource ref is null");
+        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
+            duct::ErrorCode::InvalidData, "Resource ref is null", duct::ErrorSubsystem::Rendering);
     }
 
     // Check cached handle.
@@ -34,27 +34,24 @@ template <typename T>
     // Verify asset is registered with correct type.
     auto typeResult = assets.GetRegisteredTypeHash(ref.assetId);
     if (typeResult.IsErr()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            typeResult.GetError());
+        return duct::Result<duct::resource::ResourceHandle<T>>::Err(typeResult.GetError());
     }
     if (typeResult.Unwrap() != duct::resource::ResourceTraits<T>::GetTypeHash()) {
         return duct::Result<duct::resource::ResourceHandle<T>>::Err(
             duct::ErrorCode::ResourceTypeMismatch,
-            "Asset type hash does not match ResourceTraits<T>");
+            "Asset type hash does not match ResourceTraits<T>", duct::ErrorSubsystem::Rendering);
     }
 
     // Get path and find loaded resource.
     auto pathResult = assets.GetPath(ref.assetId);
     if (pathResult.IsErr()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            pathResult.GetError());
+        return duct::Result<duct::resource::ResourceHandle<T>>::Err(pathResult.GetError());
     }
     std::string_view path = std::move(pathResult).Unwrap();
 
     auto foundResult = resources.FindLoaded<T>(path);
     if (foundResult.IsErr()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            foundResult.GetError());
+        return duct::Result<duct::resource::ResourceHandle<T>>::Err(foundResult.GetError());
     }
 
     auto handle = std::move(foundResult).Unwrap();

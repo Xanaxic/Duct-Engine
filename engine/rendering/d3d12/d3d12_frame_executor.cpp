@@ -73,7 +73,8 @@ auto D3D12FrameExecutor::Init(const D3D12FrameExecutorInitInfo& info) -> Result<
             const std::string message =
                 D3D12HResultMessage("ID3D12Device::CreateCommandAllocator", result);
             Shutdown();
-            return Result<void>::Err(ErrorCode::InvalidData, message);
+            return Result<void>::Err(ErrorCode::InvalidData, message,
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (enableDebugLabels_) {
             std::array<char, 56> name{};
@@ -95,14 +96,15 @@ auto D3D12FrameExecutor::Init(const D3D12FrameExecutorInitInfo& info) -> Result<
                                                         device_);
         const std::string message = D3D12HResultMessage("ID3D12Device::CreateFence", result);
         Shutdown();
-        return Result<void>::Err(ErrorCode::InvalidData, message);
+        return Result<void>::Err(ErrorCode::InvalidData, message, duct::ErrorSubsystem::Rendering);
     }
 
     fenceEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (fenceEvent_ == nullptr) {
         Shutdown();
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CreateEventW failed for D3D12 frame fence");
+                                 "CreateEventW failed for D3D12 frame fence",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     return Result<void>::Ok();
@@ -150,7 +152,8 @@ auto D3D12FrameExecutor::GetFrameResourceContext() const -> Result<FrameResource
     if (!frameInProgress_) {
         return Result<FrameResourceContext>::Err(
             ErrorCode::InvalidData,
-            "GetFrameResourceContext: no frame in progress. Call BeginFrame() first.");
+            "GetFrameResourceContext: no frame in progress. Call BeginFrame() first.",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<FrameResourceContext>::Ok(FrameResourceContext{
         .frameSlot = currentFrameSlot_,
@@ -166,7 +169,8 @@ auto D3D12FrameExecutor::BeginFrame() -> Result<void> {
     }
     if (frameInProgress_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 BeginFrame called while a frame is already active");
+                                 "D3D12 BeginFrame called while a frame is already active",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto waitResult = WaitForFrameSlot(currentFrameSlot_);
@@ -216,12 +220,14 @@ auto D3D12FrameExecutor::ResetCurrentCommandListForRecording()
     if (!frameInProgress_) {
         return Result<ID3D12GraphicsCommandList*>::Err(
             ErrorCode::InvalidData,
-            "D3D12 ResetCurrentCommandListForRecording requires an active frame");
+            "D3D12 ResetCurrentCommandListForRecording requires an active frame",
+            duct::ErrorSubsystem::Rendering);
     }
     if (currentFrameSlot_ >= commandAllocators_.size() ||
         commandAllocators_[currentFrameSlot_] == nullptr || commandList_ == nullptr) {
         return Result<ID3D12GraphicsCommandList*>::Err(ErrorCode::InvalidData,
-                                                       "D3D12 frame command resources are missing");
+                                                       "D3D12 frame command resources are missing",
+                                                       duct::ErrorSubsystem::Rendering);
     }
 
     ID3D12CommandAllocator* commandAllocator = commandAllocators_[currentFrameSlot_].Get();
@@ -231,7 +237,8 @@ auto D3D12FrameExecutor::ResetCurrentCommandListForRecording()
             *deviceLostTracker_, "ID3D12CommandAllocator::Reset", result, device_);
         frameInProgress_ = false;
         return Result<ID3D12GraphicsCommandList*>::Err(
-            error, D3D12HResultMessage("ID3D12CommandAllocator::Reset", result));
+            error, D3D12HResultMessage("ID3D12CommandAllocator::Reset", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     result = commandList_->Reset(commandAllocator, nullptr);
@@ -240,7 +247,8 @@ auto D3D12FrameExecutor::ResetCurrentCommandListForRecording()
             *deviceLostTracker_, "ID3D12GraphicsCommandList::Reset", result, device_);
         frameInProgress_ = false;
         return Result<ID3D12GraphicsCommandList*>::Err(
-            error, D3D12HResultMessage("ID3D12GraphicsCommandList::Reset", result));
+            error, D3D12HResultMessage("ID3D12GraphicsCommandList::Reset", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     return Result<ID3D12GraphicsCommandList*>::Ok(commandList_.Get());
@@ -254,7 +262,8 @@ auto D3D12FrameExecutor::CloseCurrentCommandList() -> Result<void> {
     if (currentFrameSlot_ >= commandAllocators_.size() ||
         commandAllocators_[currentFrameSlot_] == nullptr || commandList_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 CloseCurrentCommandList frame resources are missing");
+                                 "D3D12 CloseCurrentCommandList frame resources are missing",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     ID3D12CommandAllocator* commandAllocator = commandAllocators_[currentFrameSlot_].Get();
@@ -288,7 +297,8 @@ auto D3D12FrameExecutor::SignalFence(const char* operation) -> Result<std::uint6
     if (FAILED(result)) {
         const ErrorCode error =
             ClassifyD3D12Failure(*deviceLostTracker_, operation, result, device_);
-        return Result<std::uint64_t>::Err(error, D3D12HResultMessage(operation, result));
+        return Result<std::uint64_t>::Err(error, D3D12HResultMessage(operation, result),
+                                          duct::ErrorSubsystem::Rendering);
     }
     return Result<std::uint64_t>::Ok(value);
 }
@@ -310,7 +320,8 @@ auto D3D12FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* oper
     if (FAILED(result)) {
         const ErrorCode error =
             ClassifyD3D12Failure(*deviceLostTracker_, operation, result, device_);
-        return Result<void>::Err(error, D3D12HResultMessage(operation, result));
+        return Result<void>::Err(error, D3D12HResultMessage(operation, result),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const DWORD waitResult = WaitForSingleObject(fenceEvent_, INFINITE);
@@ -374,19 +385,23 @@ auto D3D12FrameExecutor::WaitForFrameCompletion(FrameResourceContext context) ->
     if (context.framesInFlight != framesInFlight_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "WaitForFrameCompletion: frame-resource context framesInFlight does not match device");
+            "WaitForFrameCompletion: frame-resource context framesInFlight does not match device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (context.frameSlot >= framesInFlight_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame slot is out of range");
+                                 "WaitForFrameCompletion: frame slot is out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (context.frameSerial == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame serial must be non-zero");
+                                 "WaitForFrameCompletion: frame serial must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (context.frameSlot >= submittedFrameSerials_.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame slot is not tracked");
+                                 "WaitForFrameCompletion: frame slot is not tracked",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint64_t submittedSerial = submittedFrameSerials_[context.frameSlot];
@@ -396,7 +411,8 @@ auto D3D12FrameExecutor::WaitForFrameCompletion(FrameResourceContext context) ->
     if (submittedSerial < context.frameSerial) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "WaitForFrameCompletion: requested frame serial was never submitted for this slot");
+            "WaitForFrameCompletion: requested frame serial was never submitted for this slot",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint64_t pendingFence = frameFences_.PendingFenceValue(context.frameSlot);
@@ -489,7 +505,8 @@ auto D3D12FrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchro
             ErrorCode::InvalidData,
             std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
                 ": cannot issue an already-completed retirement token while a frame is in "
-                "progress");
+                "progress",
+            duct::ErrorSubsystem::Rendering);
     }
     auto signalResult =
         SignalFence(debugName != nullptr ? debugName : "ID3D12CommandQueue::Signal");
@@ -525,7 +542,8 @@ auto D3D12FrameExecutor::BeginInternalCopyCommandList(const char* operation)
         const ErrorCode error = ClassifyD3D12Failure(
             *deviceLostTracker_, "ID3D12Device::CreateCommandAllocator(copy)", result, device_);
         return Result<D3D12InternalCopyCommandList>::Err(
-            error, D3D12HResultMessage("ID3D12Device::CreateCommandAllocator(copy)", result));
+            error, D3D12HResultMessage("ID3D12Device::CreateCommandAllocator(copy)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     result = device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, command.allocator.Get(),
@@ -534,7 +552,8 @@ auto D3D12FrameExecutor::BeginInternalCopyCommandList(const char* operation)
         const ErrorCode error = ClassifyD3D12Failure(
             *deviceLostTracker_, "ID3D12Device::CreateCommandList(copy)", result, device_);
         return Result<D3D12InternalCopyCommandList>::Err(
-            error, D3D12HResultMessage("ID3D12Device::CreateCommandList(copy)", result));
+            error, D3D12HResultMessage("ID3D12Device::CreateCommandList(copy)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     if (enableDebugLabels_) {
@@ -557,7 +576,8 @@ auto D3D12FrameExecutor::SubmitAndWaitInternalCopy(D3D12InternalCopyCommandList&
         const ErrorCode error = ClassifyD3D12Failure(
             *deviceLostTracker_, "ID3D12GraphicsCommandList::Close(copy)", result, device_);
         return Result<void>::Err(
-            error, D3D12HResultMessage("ID3D12GraphicsCommandList::Close(copy)", result));
+            error, D3D12HResultMessage("ID3D12GraphicsCommandList::Close(copy)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     ID3D12CommandList* commandLists[] = {command.commandList.Get()};
@@ -586,7 +606,8 @@ auto D3D12FrameExecutor::RecreateClosedCommandList(ID3D12CommandAllocator& comma
     -> Result<void> {
     if (device_ == nullptr || deviceLostTracker_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 RecreateClosedCommandList requires initialized executor");
+                                 "D3D12 RecreateClosedCommandList requires initialized executor",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     commandList_.Reset();
@@ -597,7 +618,8 @@ auto D3D12FrameExecutor::RecreateClosedCommandList(ID3D12CommandAllocator& comma
         const bool deviceRemoved = deviceLostTracker_->RecordIfDeviceRemoved(
             "ID3D12Device::CreateCommandList", result, device_);
         return Result<void>::Err(deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::InvalidData,
-                                 D3D12HResultMessage("ID3D12Device::CreateCommandList", result));
+                                 D3D12HResultMessage("ID3D12Device::CreateCommandList", result),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     SetD3D12ObjectName(*commandList_.Get(), "Duct D3D12 graphics command list", enableDebugLabels_);
@@ -609,7 +631,8 @@ auto D3D12FrameExecutor::RecreateClosedCommandList(ID3D12CommandAllocator& comma
             "ID3D12GraphicsCommandList::Close(recreate)", result, device_);
         return Result<void>::Err(
             deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12GraphicsCommandList::Close(recreate)", result));
+            D3D12HResultMessage("ID3D12GraphicsCommandList::Close(recreate)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     return Result<void>::Ok();
@@ -619,9 +642,10 @@ auto D3D12FrameExecutor::RequireInitialized(const char* operation) const -> Resu
     if (device_ == nullptr || commandQueue_ == nullptr || deviceLostTracker_ == nullptr ||
         fence_ == nullptr || fenceEvent_ == nullptr) {
         return Result<void>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::NotInitialized,
             std::string(operation != nullptr ? operation : "D3D12 frame executor") +
-                " requires an initialized D3D12 frame executor");
+                " requires an initialized D3D12 frame executor",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

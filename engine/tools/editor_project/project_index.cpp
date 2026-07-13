@@ -43,11 +43,13 @@ struct ParsedEntry {
     -> Result<EditorProjectIndex> {
     return Result<EditorProjectIndex>::Err(ErrorCode::FileCorrupted,
                                            "ProjectIndex: line " + std::to_string(lineNumber) +
-                                               ": " + std::string(message));
+                                               ": " + std::string(message),
+                                           duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto MutateError(std::string message) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, "ProjectIndex: " + std::move(message));
+    return Result<void>::Err(ErrorCode::InvalidData, "ProjectIndex: " + std::move(message),
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ValidateEntryState(EditorProjectIndexEntryState state) -> Result<void> {
@@ -99,7 +101,8 @@ struct ParsedEntry {
 [[nodiscard]] auto ParseUint64(std::string_view value) -> Result<std::uint64_t> {
     value = Trim(value);
     if (value.empty()) {
-        return Result<std::uint64_t>::Err(ErrorCode::FileCorrupted, "empty integer");
+        return Result<std::uint64_t>::Err(ErrorCode::FileCorrupted, "empty integer",
+                                          duct::ErrorSubsystem::Editor);
     }
 
     std::uint64_t parsed = 0;
@@ -107,7 +110,8 @@ struct ParsedEntry {
     const auto* end = value.data() + value.size();
     const auto result = std::from_chars(begin, end, parsed);
     if (result.ec != std::errc{} || result.ptr != end) {
-        return Result<std::uint64_t>::Err(ErrorCode::FileCorrupted, "invalid integer");
+        return Result<std::uint64_t>::Err(ErrorCode::FileCorrupted, "invalid integer",
+                                          duct::ErrorSubsystem::Editor);
     }
 
     return Result<std::uint64_t>::Ok(parsed);
@@ -131,7 +135,8 @@ struct ParsedEntry {
     }
 
     return Result<EditorProjectIndexEntryState>::Err(ErrorCode::FileCorrupted,
-                                                     "invalid project index entry state");
+                                                     "invalid project index entry state",
+                                                     duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto StateName(EditorProjectIndexEntryState state) -> std::string_view {
@@ -152,7 +157,8 @@ struct ParsedEntry {
     if (path.empty()) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
                                                   "ProjectIndex: " + std::string(fieldName) +
-                                                      " must not be empty");
+                                                      " must not be empty",
+                                                  duct::ErrorSubsystem::Editor);
     }
 
     std::error_code ec;
@@ -160,14 +166,17 @@ struct ParsedEntry {
     if (ec || !exists) {
         return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
                                                   "ProjectIndex: " + std::string(fieldName) +
-                                                      " does not exist: " + path.generic_string());
+                                                      " does not exist: " + path.generic_string(),
+                                                  duct::ErrorSubsystem::Editor);
     }
 
     auto canonical = std::filesystem::weakly_canonical(path, ec);
     if (ec) {
-        return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidPath, "ProjectIndex: could not canonicalize " +
-                                        std::string(fieldName) + ": " + path.generic_string());
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "ProjectIndex: could not canonicalize " +
+                                                      std::string(fieldName) + ": " +
+                                                      path.generic_string(),
+                                                  duct::ErrorSubsystem::Editor);
     }
 
     return Result<std::filesystem::path>::Ok(std::move(canonical));
@@ -201,23 +210,27 @@ struct ParsedEntry {
         !parsed.hasProjectRootPath || !parsed.hasLastOpened || !parsed.hasLastSeen ||
         !parsed.hasFavorite || !parsed.hasState) {
         return Result<EditorProjectIndexEntry>::Err(
-            ErrorCode::FileCorrupted, "ProjectIndex: line " + std::to_string(lineNumber) +
-                                          ": incomplete project index entry");
+            ErrorCode::FileCorrupted,
+            "ProjectIndex: line " + std::to_string(lineNumber) + ": incomplete project index entry",
+            duct::ErrorSubsystem::Editor);
     }
     if (parsed.entry.projectId.IsNull()) {
         return Result<EditorProjectIndexEntry>::Err(
             ErrorCode::FileCorrupted,
-            "ProjectIndex: line " + std::to_string(lineNumber) + ": null ProjectId");
+            "ProjectIndex: line " + std::to_string(lineNumber) + ": null ProjectId",
+            duct::ErrorSubsystem::Editor);
     }
     if (parsed.entry.displayName.empty()) {
         return Result<EditorProjectIndexEntry>::Err(
             ErrorCode::FileCorrupted,
-            "ProjectIndex: line " + std::to_string(lineNumber) + ": empty display name");
+            "ProjectIndex: line " + std::to_string(lineNumber) + ": empty display name",
+            duct::ErrorSubsystem::Editor);
     }
     if (parsed.entry.projectFilePath.empty() || parsed.entry.projectRootPath.empty()) {
         return Result<EditorProjectIndexEntry>::Err(
             ErrorCode::FileCorrupted,
-            "ProjectIndex: line " + std::to_string(lineNumber) + ": empty project path");
+            "ProjectIndex: line " + std::to_string(lineNumber) + ": empty project path",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<EditorProjectIndexEntry>::Ok(parsed.entry);
 }
@@ -238,7 +251,8 @@ struct ParsedEntry {
     if (duplicate) {
         return Result<void>::Err(ErrorCode::FileCorrupted,
                                  "ProjectIndex: line " + std::to_string(lineNumber) +
-                                     ": duplicate ProjectId " + core::FormatGuid(entry.projectId));
+                                     ": duplicate ProjectId " + core::FormatGuid(entry.projectId),
+                                 duct::ErrorSubsystem::Editor);
     }
 
     index.entries.push_back(std::move(entry));
@@ -257,7 +271,8 @@ struct ParsedEntry {
 auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProjectIndex> {
     if (path.empty()) {
         return Result<EditorProjectIndex>::Err(ErrorCode::InvalidPath,
-                                               "ProjectIndex: index path must not be empty");
+                                               "ProjectIndex: index path must not be empty",
+                                               duct::ErrorSubsystem::Editor);
     }
 
     std::error_code ec;
@@ -265,21 +280,23 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProject
         if (ec) {
             return Result<EditorProjectIndex>::Err(ErrorCode::InvalidPath,
                                                    "ProjectIndex: could not inspect index path: " +
-                                                       path.generic_string());
+                                                       path.generic_string(),
+                                                   duct::ErrorSubsystem::Editor);
         }
         return Result<EditorProjectIndex>::Ok(EditorProjectIndex{});
     }
     if (!std::filesystem::is_regular_file(path, ec) || ec) {
         return Result<EditorProjectIndex>::Err(ErrorCode::InvalidPath,
                                                "ProjectIndex: index path is not a file: " +
-                                                   path.generic_string());
+                                                   path.generic_string(),
+                                               duct::ErrorSubsystem::Editor);
     }
 
     std::ifstream in(path, std::ios::binary);
     if (!in) {
-        return Result<EditorProjectIndex>::Err(ErrorCode::FileNotFound,
-                                               "ProjectIndex: failed to open index: " +
-                                                   path.generic_string());
+        return Result<EditorProjectIndex>::Err(
+            ErrorCode::FileNotFound, "ProjectIndex: failed to open index: " + path.generic_string(),
+            duct::ErrorSubsystem::Editor);
     }
 
     EditorProjectIndex index;
@@ -448,10 +465,12 @@ auto SaveProjectIndexAtomic(const EditorProjectIndex& index, const std::filesyst
     -> Result<void> {
     if (path.empty()) {
         return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "ProjectIndex: index path must not be empty");
+                                 "ProjectIndex: index path must not be empty",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (index.version != EditorProjectIndex::kCurrentVersion) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ProjectIndex: unsupported index version");
+        return Result<void>::Err(ErrorCode::InvalidData, "ProjectIndex: unsupported index version",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     std::ostringstream out;
@@ -519,7 +538,8 @@ auto RemoveProjectIndexEntry(EditorProjectIndex& index, core::ProjectId projectI
     auto entry = FindEntry(index, projectId);
     if (entry == index.entries.end()) {
         return Result<void>::Err(ErrorCode::FileNotFound,
-                                 "ProjectIndex: ProjectId not found in index");
+                                 "ProjectIndex: ProjectId not found in index",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     index.entries.erase(entry);
@@ -540,7 +560,8 @@ auto SetProjectIndexEntryState(EditorProjectIndex& index, core::ProjectId projec
     auto entry = FindEntry(index, projectId);
     if (entry == index.entries.end()) {
         return Result<void>::Err(ErrorCode::FileNotFound,
-                                 "ProjectIndex: ProjectId not found in index");
+                                 "ProjectIndex: ProjectId not found in index",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     entry->state = state;

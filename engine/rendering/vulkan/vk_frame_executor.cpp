@@ -34,7 +34,8 @@ auto VulkanFrameExecutor::Init(VulkanFrameExecutorInitInfo info) -> Result<void>
         presentQueue_ == VK_NULL_HANDLE || ownerDevice_ == nullptr || swapchain_ == nullptr) {
         Shutdown();
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanFrameExecutor::Init: invalid device, queue, or swapchain");
+                                 "VulkanFrameExecutor::Init: invalid device, queue, or swapchain",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto callbackResult = ValidateCallbacks();
@@ -113,10 +114,12 @@ auto VulkanFrameExecutor::GetLastSubmittedFrameSlot() const noexcept -> std::uin
 
 auto VulkanFrameExecutor::BeginFrame() -> Result<void> {
     if (!IsInitialized()) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("BeginFrame"));
+        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("BeginFrame"),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto& swapchain = *swapchain_;
@@ -129,7 +132,8 @@ auto VulkanFrameExecutor::BeginFrame() -> Result<void> {
 
         if (newWidth == 0 || newHeight == 0) {
             return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                     "Cannot recreate swapchain with zero-sized framebuffer");
+                                     "Cannot recreate swapchain with zero-sized framebuffer",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         DUCT_LOG_INFO(log::Category{"Vulkan"}, "Recreating swapchain: %ux%u", newWidth, newHeight);
@@ -372,28 +376,33 @@ void VulkanFrameExecutor::MarkDeviceIdleAfterExternalWait() noexcept {
 
 auto VulkanFrameExecutor::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
     if (!IsInitialized()) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 DeviceLostMessage("WaitForFrameCompletion"));
+        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("WaitForFrameCompletion"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (context.framesInFlight != maxFramesInFlight_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "WaitForFrameCompletion: frame-resource context framesInFlight does not match device");
+            "WaitForFrameCompletion: frame-resource context framesInFlight does not match device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (context.frameSlot >= maxFramesInFlight_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame slot is out of range");
+                                 "WaitForFrameCompletion: frame slot is out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (context.frameSerial == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame serial must be non-zero");
+                                 "WaitForFrameCompletion: frame serial must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (context.frameSlot >= submittedFrameSerials_.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame slot is not tracked");
+                                 "WaitForFrameCompletion: frame slot is not tracked",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const auto submittedSerial = submittedFrameSerials_[context.frameSlot];
@@ -403,13 +412,15 @@ auto VulkanFrameExecutor::WaitForFrameCompletion(FrameResourceContext context) -
     if (submittedSerial < context.frameSerial) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "WaitForFrameCompletion: requested frame serial was never submitted for this slot");
+            "WaitForFrameCompletion: requested frame serial was never submitted for this slot",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto* frameData = swapchain_->GetFrame(context.frameSlot);
     if (frameData == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WaitForFrameCompletion: frame slot is not owned by swapchain");
+                                 "WaitForFrameCompletion: frame slot is not owned by swapchain",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     const VkResult waitResult =
@@ -447,18 +458,21 @@ auto VulkanFrameExecutor::IsGpuProgressRetired(GpuProgressValue value) const noe
 auto VulkanFrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
     GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                               duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<GpuRetirementToken>::Err(ErrorCode::DeviceLost,
-                                               DeviceLostMessage("GpuRetirementToken"));
+                                               DeviceLostMessage("GpuRetirementToken"),
+                                               duct::ErrorSubsystem::Rendering);
     }
     if (frameInProgress_) {
         return Result<GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
             std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
                 ": cannot issue an already-completed retirement token while a frame is in "
-                "progress");
+                "progress",
+            duct::ErrorSubsystem::Rendering);
     }
     for (std::uint32_t frameSlot = 0;
          frameSlot < submittedFrameSerials_.size() && frameSlot < submittedFrameProgress_.size();
@@ -470,14 +484,16 @@ auto VulkanFrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchr
             return Result<GpuRetirementToken>::Err(
                 ErrorCode::InvalidData,
                 std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
-                    ": cannot validate submitted frame progress without a swapchain");
+                    ": cannot validate submitted frame progress without a swapchain",
+                duct::ErrorSubsystem::Rendering);
         }
         auto* frameData = swapchain_->GetFrame(frameSlot);
         if (frameData == nullptr) {
             return Result<GpuRetirementToken>::Err(
                 ErrorCode::InvalidData,
                 std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
-                    ": cannot validate submitted frame progress for an invalid frame slot");
+                    ": cannot validate submitted frame progress for an invalid frame slot",
+                duct::ErrorSubsystem::Rendering);
         }
         const VkResult fenceStatus = vkGetFenceStatus(device_, frameData->inFlightFence);
         if (fenceStatus == VK_NOT_READY) {
@@ -485,7 +501,8 @@ auto VulkanFrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchr
                 ErrorCode::InvalidData,
                 std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
                     ": cannot issue an already-completed retirement token while submitted GPU "
-                    "work is still in flight");
+                    "work is still in flight",
+                duct::ErrorSubsystem::Rendering);
         }
         if (fenceStatus != VK_SUCCESS) {
             RecordVkFailure("vkGetFenceStatus", fenceStatus);
@@ -505,7 +522,8 @@ auto VulkanFrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchr
             ErrorCode::InvalidData,
             std::string(debugName != nullptr ? debugName : "GpuRetirementToken") +
                 ": cannot issue an already-completed retirement token while submitted GPU work "
-                "is still in flight");
+                "is still in flight",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto progress = GpuProgressValue{++gpuProgressCounter_};
@@ -526,18 +544,20 @@ void VulkanFrameExecutor::OnFramebufferResize(std::uint32_t width, std::uint32_t
 
 auto VulkanFrameExecutor::GetFrameResourceContext() const -> Result<FrameResourceContext> {
     if (!IsInitialized()) {
-        return Result<FrameResourceContext>::Err(ErrorCode::NotInitialized,
-                                                 "Device not initialized");
+        return Result<FrameResourceContext>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<FrameResourceContext>::Err(ErrorCode::DeviceLost,
-                                                 DeviceLostMessage("GetFrameResourceContext"));
+                                                 DeviceLostMessage("GetFrameResourceContext"),
+                                                 duct::ErrorSubsystem::Rendering);
     }
     if (!frameInProgress_) {
         return Result<FrameResourceContext>::Err(
             ErrorCode::InvalidData,
             "GetFrameResourceContext: no frame in progress. "
-            "Call BeginFrame() before querying the frame-resource context.");
+            "Call BeginFrame() before querying the frame-resource context.",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<FrameResourceContext>::Ok(FrameResourceContext{
         .frameSlot = currentFrameSlot_,
@@ -548,11 +568,13 @@ auto VulkanFrameExecutor::GetFrameResourceContext() const -> Result<FrameResourc
 
 auto VulkanFrameExecutor::BeginCommandList() -> Result<RHICommandList*> {
     if (!IsInitialized()) {
-        return Result<RHICommandList*>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<RHICommandList*>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                            duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<RHICommandList*>::Err(ErrorCode::DeviceLost,
-                                            DeviceLostMessage("BeginCommandList"));
+                                            DeviceLostMessage("BeginCommandList"),
+                                            duct::ErrorSubsystem::Rendering);
     }
 
     auto& frameData = swapchain_->GetCurrentFrame();
@@ -573,15 +595,18 @@ auto VulkanFrameExecutor::BeginCommandList() -> Result<RHICommandList*> {
 
 auto VulkanFrameExecutor::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     if (!IsInitialized()) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("SubmitAndPresent"));
+        return Result<void>::Err(ErrorCode::DeviceLost, DeviceLostMessage("SubmitAndPresent"),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     if (!currentCommandList_ || &cmdList != currentCommandList_.get()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SubmitAndPresent: command list not from this device/frame");
+                                 "SubmitAndPresent: command list not from this device/frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto* vkCmdList = currentCommandList_.get();
@@ -665,7 +690,8 @@ auto VulkanFrameExecutor::ValidateCallbacks() const -> Result<void> {
         !callbacks_.flushAllRetiredObjects || !callbacks_.resizeRetirementBuckets ||
         !callbacks_.commitTextureLayout) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanFrameExecutor::Init: missing required callback");
+                                 "VulkanFrameExecutor::Init: missing required callback",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

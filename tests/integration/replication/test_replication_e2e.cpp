@@ -77,7 +77,8 @@ auto ApplyAnnounceThroughTransport(LoopbackTransport& transport, SceneWorld& cli
     }
     if (!packet.Unwrap().has_value()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                      "announce packet was not queued");
+                                       "announce packet was not queued",
+                                       duct::ErrorSubsystem::Networking);
     }
 
     return duct::replication::ApplyAnnounce(packet.Unwrap()->bytes, clientScene, clientIds);
@@ -99,15 +100,15 @@ TEST(ReplicationE2E, DomainStepsCarryIntegratedTransformSnapshotAfterAnnounce) {
     ASSERT_TRUE(hostEntity.IsOk()) << hostEntity.GetError().Message();
     ASSERT_TRUE(clientEntity.IsOk()) << clientEntity.GetError().Message();
 
-    ASSERT_TRUE(hostWorld
-                    .AddComponent<Velocity>(hostEntity.Unwrap(),
-                                            Velocity{{12.0F, 18.0F, 24.0F}})
-                    .IsOk());
+    ASSERT_TRUE(
+        hostWorld.AddComponent<Velocity>(hostEntity.Unwrap(), Velocity{{12.0F, 18.0F, 24.0F}})
+            .IsOk());
     auto& hostTransform = hostWorld.GetComponent<Transform>(hostEntity.Unwrap()).Unwrap().get();
     hostTransform.rotation = Quat{0.0F, 0.1F, 0.2F, 0.97F};
     hostTransform.scale = float3{9.0F, 9.0F, 9.0F};
 
-    auto& clientTransform = clientWorld.GetComponent<Transform>(clientEntity.Unwrap()).Unwrap().get();
+    auto& clientTransform =
+        clientWorld.GetComponent<Transform>(clientEntity.Unwrap()).Unwrap().get();
     clientTransform.position = float3{-1.0F, -1.0F, -1.0F};
     clientTransform.scale = float3{2.0F, 3.0F, 4.0F};
 

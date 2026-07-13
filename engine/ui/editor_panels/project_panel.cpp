@@ -33,7 +33,8 @@ auto ProjectPanel::Desc() const noexcept -> const editor_framework::EditorPanelD
 auto ProjectPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> {
     if (ctx.services == nullptr || ctx.services->dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectPanel::Draw: DGUI frame service is required");
+                                 "ProjectPanel::Draw: DGUI frame service is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto windowResult = dgui::DguiWindowScope::Begin(
         *ctx.services->dguiFrame,

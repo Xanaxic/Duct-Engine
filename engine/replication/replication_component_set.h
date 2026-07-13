@@ -18,17 +18,18 @@ namespace duct::replication {
 /// instance pointers are borrowed from World storage and are valid only until the
 /// next mutation of that World.
 class ReplicationComponentSet {
-public:
-    template <typename T>
-    [[nodiscard]] auto RegisterReplicatedComponent() -> Result<void> {
+  public:
+    template <typename T> [[nodiscard]] auto RegisterReplicatedComponent() -> Result<void> {
         const std::uint64_t typeHash = T::StaticTypeHash();
         if (typeHash == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ReplicationComponentSet: type hash must not be 0");
+                                     "ReplicationComponentSet: type hash must not be 0",
+                                     duct::ErrorSubsystem::Networking);
         }
         if (Contains(typeHash)) {
             return Result<void>::Err(ErrorCode::AlreadyExists,
-                                     "ReplicationComponentSet: component already registered");
+                                     "ReplicationComponentSet: component already registered",
+                                     duct::ErrorSubsystem::Networking);
         }
 
         auto readResult = inspectors_.RegisterComponent<T>(typeHash);
@@ -47,17 +48,15 @@ public:
     [[nodiscard]] auto Contains(std::uint64_t typeHash) const noexcept -> bool;
     [[nodiscard]] auto RegisteredTypeHashes() const noexcept -> std::span<const std::uint64_t>;
 
-    [[nodiscard]] auto GetReadOnlyInstance(const ecs::World& world,
-                                           ecs::EntityHandle entity,
+    [[nodiscard]] auto GetReadOnlyInstance(const ecs::World& world, ecs::EntityHandle entity,
                                            std::uint64_t typeHash) const
         -> Result<ecs::ComponentInstanceView>;
 
-    [[nodiscard]] auto GetMutableInstance(ecs::World& world,
-                                          ecs::EntityHandle entity,
+    [[nodiscard]] auto GetMutableInstance(ecs::World& world, ecs::EntityHandle entity,
                                           std::uint64_t typeHash) const
         -> Result<ecs::MutableComponentInstanceView>;
 
-private:
+  private:
     ecs::ComponentInspectorRegistry inspectors_;
     ecs::ComponentEditorRegistry editors_;
     std::vector<std::uint64_t> registeredTypeHashes_;

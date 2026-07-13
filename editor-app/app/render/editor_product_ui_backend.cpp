@@ -32,12 +32,14 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     if (engine.window == nullptr || engine.rhiDevice == nullptr || engine.vfs == nullptr) {
         return Result<EditorProductUiBackendInitResult>::Err(
             ErrorCode::InvalidData,
-            Prefix(ownerName, "requires window, RHI device, and VFS services"));
+            Prefix(ownerName, "requires window, RHI device, and VFS services"),
+            duct::ErrorSubsystem::Editor);
     }
 
     if (framesInFlight == 0) {
         return Result<EditorProductUiBackendInitResult>::Err(
-            ErrorCode::InvalidData, Prefix(ownerName, "has zero framesInFlight"));
+            ErrorCode::InvalidData, Prefix(ownerName, "has zero framesInFlight"),
+            duct::ErrorSubsystem::Editor);
     }
 
     auto swapchainResult = engine.rhiDevice->GetSwapchain();

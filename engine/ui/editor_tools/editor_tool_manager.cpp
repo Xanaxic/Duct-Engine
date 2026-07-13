@@ -9,7 +9,8 @@ namespace duct::editor {
 auto EditorToolManager::Register(std::unique_ptr<IEditorTool> tool) -> Result<void> {
     if (!tool) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorToolManager::Register: tool must not be null");
+                                 "EditorToolManager::Register: tool must not be null",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     std::string_view name = tool->Name();
@@ -17,7 +18,8 @@ auto EditorToolManager::Register(std::unique_ptr<IEditorTool> tool) -> Result<vo
         if (e.name == name) {
             return Result<void>::Err(ErrorCode::AlreadyExists,
                                      "EditorToolManager::Register: tool '" + std::string(name) +
-                                         "' is already registered");
+                                         "' is already registered",
+                                     duct::ErrorSubsystem::Editor);
         }
     }
 
@@ -46,9 +48,10 @@ auto EditorToolManager::Activate(std::string_view name) -> Result<void> {
             return Result<void>::Ok();
         }
     }
-    return Result<void>::Err(ErrorCode::EntityNotFound, "EditorToolManager::Activate: tool '" +
-                                                            std::string(name) +
-                                                            "' is not registered");
+    return Result<void>::Err(ErrorCode::EntityNotFound,
+                             "EditorToolManager::Activate: tool '" + std::string(name) +
+                                 "' is not registered",
+                             duct::ErrorSubsystem::Editor);
 }
 
 auto EditorToolManager::ActiveToolName() const noexcept -> std::string_view {

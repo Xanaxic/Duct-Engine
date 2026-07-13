@@ -24,7 +24,8 @@ auto DecomposeWorldMatrixToLocal(const duct::math::float4x4& worldMatrix,
         return Result<Transform>::Err(
             inverseResult.GetError().Code(),
             "DecomposeWorldMatrixToLocal: parentWorld is singular and cannot be inverted — "
-            "ensure the parent entity has non-zero, non-degenerate scale");
+            "ensure the parent entity has non-zero, non-degenerate scale",
+            duct::ErrorSubsystem::Application);
     }
 
     const duct::math::float4x4 parentInverse = std::move(inverseResult).Unwrap();
@@ -44,7 +45,8 @@ auto DecomposeWorldMatrixToLocal(const duct::math::float4x4& worldMatrix,
         return Result<Transform>::Err(
             ErrorCode::InvalidData,
             "DecomposeWorldMatrixToLocal: local matrix contains shear or reflection "
-            "and cannot be represented as a TRS Transform");
+            "and cannot be represented as a TRS Transform",
+            duct::ErrorSubsystem::Application);
     }
 
     Transform t;

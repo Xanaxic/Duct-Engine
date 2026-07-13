@@ -27,22 +27,25 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
 [[nodiscard]] auto CheckedRgbaByteCount(int width, int height) -> Result<std::size_t> {
     if (width <= 0 || height <= 0) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "Decoded image has invalid dimensions");
+                                        "Decoded image has invalid dimensions",
+                                        duct::ErrorSubsystem::Tooling);
     }
 
     const auto pixelCount =
         CheckedMul(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
     if (!pixelCount.has_value()) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "Decoded image dimensions overflow");
+        return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image dimensions overflow",
+                                        duct::ErrorSubsystem::Tooling);
     }
     const auto byteCount = CheckedMul(*pixelCount, 4);
     if (!byteCount.has_value()) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image byte size overflow");
+        return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image byte size overflow",
+                                        duct::ErrorSubsystem::Tooling);
     }
     if (*byteCount > kMaxDecodedTextureBytes) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "Decoded image exceeds maximum supported size");
+                                        "Decoded image exceeds maximum supported size",
+                                        duct::ErrorSubsystem::Tooling);
     }
 
     return Result<std::size_t>::Ok(*byteCount);
@@ -52,22 +55,25 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
     -> Result<std::size_t> {
     if (width == 0 || height == 0) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "Decoded image has invalid dimensions");
+                                        "Decoded image has invalid dimensions",
+                                        duct::ErrorSubsystem::Tooling);
     }
 
     const auto pixelCount =
         CheckedMul(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
     if (!pixelCount.has_value()) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "Decoded image dimensions overflow");
+        return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image dimensions overflow",
+                                        duct::ErrorSubsystem::Tooling);
     }
     const auto byteCount = CheckedMul(*pixelCount, 4);
     if (!byteCount.has_value()) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image byte size overflow");
+        return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image byte size overflow",
+                                        duct::ErrorSubsystem::Tooling);
     }
     if (*byteCount > kMaxDecodedTextureBytes) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "Decoded image exceeds maximum supported size");
+                                        "Decoded image exceeds maximum supported size",
+                                        duct::ErrorSubsystem::Tooling);
     }
 
     return Result<std::size_t>::Ok(*byteCount);
@@ -78,18 +84,21 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                                   "Texture file not found: " + path.string());
+                                                   "Texture file not found: " + path.string(),
+                                                   duct::ErrorSubsystem::Tooling);
     }
 
     const auto size = file.tellg();
     if (size <= 0) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Texture file is empty: " + path.string());
+                                                   "Texture file is empty: " + path.string(),
+                                                   duct::ErrorSubsystem::Tooling);
     }
     if (static_cast<std::uint64_t>(size) >
         static_cast<std::uint64_t>(std::numeric_limits<int>::max())) {
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Texture file exceeds stb input size limit: " + path.string());
+            ErrorCode::InvalidData, "Texture file exceeds stb input size limit: " + path.string(),
+            duct::ErrorSubsystem::Tooling);
     }
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
@@ -97,7 +106,8 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
     file.read(reinterpret_cast<char*>(bytes.data()), size);
     if (!file.good() && !file.eof()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Failed to read texture file: " + path.string());
+                                                   "Failed to read texture file: " + path.string(),
+                                                   duct::ErrorSubsystem::Tooling);
     }
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
@@ -106,12 +116,14 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
     -> Result<DecodedTexture> {
     if (bytes.empty()) {
         return Result<DecodedTexture>::Err(ErrorCode::InvalidData,
-                                           "Encoded image is empty: " + std::string(label));
+                                           "Encoded image is empty: " + std::string(label),
+                                           duct::ErrorSubsystem::Tooling);
     }
     if (bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         return Result<DecodedTexture>::Err(ErrorCode::InvalidData,
                                            "Encoded image exceeds stb input size limit: " +
-                                               std::string(label));
+                                               std::string(label),
+                                           duct::ErrorSubsystem::Tooling);
     }
 
     const auto* data = reinterpret_cast<const stbi_uc*>(bytes.data());
@@ -135,7 +147,8 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
         const char* reason = stbi_failure_reason();
         return Result<DecodedTexture>::Err(ErrorCode::InvalidData,
                                            "Failed to decode image '" + std::string(label) +
-                                               "': " + (reason ? reason : "unknown error"));
+                                               "': " + (reason ? reason : "unknown error"),
+                                           duct::ErrorSubsystem::Tooling);
     }
 
     auto byteCountResult = CheckedRgbaByteCount(w, h);
@@ -182,7 +195,8 @@ auto DecodeBgra8ToRgba8(std::uint32_t width, std::uint32_t height,
         return Result<DecodedTexture>::Err(ErrorCode::InvalidData,
                                            "Embedded BGRA texture byte size mismatch: have " +
                                                std::to_string(bgraPixels.size()) + ", expected " +
-                                               std::to_string(byteCount));
+                                               std::to_string(byteCount),
+                                           duct::ErrorSubsystem::Tooling);
     }
 
     DecodedTexture decoded;

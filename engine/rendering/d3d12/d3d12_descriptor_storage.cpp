@@ -45,11 +45,13 @@ namespace {
 [[nodiscard]] auto ValidateBudget(const D3D12DescriptorStorageBudget& budget) -> Result<void> {
     if (budget.viewDescriptors == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12DescriptorStorageBudget.viewDescriptors must be > 0");
+                                 "D3D12DescriptorStorageBudget.viewDescriptors must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (budget.samplerDescriptors == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12DescriptorStorageBudget.samplerDescriptors must be > 0");
+                                 "D3D12DescriptorStorageBudget.samplerDescriptors must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -69,7 +71,8 @@ auto ValidateD3D12BindlessTier(D3D12_RESOURCE_BINDING_TIER tier, const char* tab
             "D3D12 bindless material/scene table requires Resource Binding Tier 3";
         message += ": table=";
         message += tableRole ? tableRole : "<unnamed>";
-        return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+        return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -89,7 +92,8 @@ auto D3D12DescriptorStorage::CreateHeap(ID3D12Device& device, D3D12DescriptorHea
     const HRESULT result = device.CreateDescriptorHeap(&desc, IID_PPV_ARGS(heap.GetAddressOf()));
     if (FAILED(result)) {
         return Result<HeapState>::Err(ErrorCode::DescriptorPoolExhausted,
-                                      HResultMessage("ID3D12Device::CreateDescriptorHeap", result));
+                                      HResultMessage("ID3D12Device::CreateDescriptorHeap", result),
+                                      duct::ErrorSubsystem::Rendering);
     }
 
     HeapState state;
@@ -130,7 +134,8 @@ auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
     if (!IsKnownHeapKind(kind)) {
         return Result<D3D12DescriptorAllocation>::Err(
             ErrorCode::InvalidData,
-            "D3D12 descriptor allocation requested an unknown descriptor heap kind");
+            "D3D12 descriptor allocation requested an unknown descriptor heap kind",
+            duct::ErrorSubsystem::Rendering);
     }
 
     HeapState& heap = Heap(kind);
@@ -138,7 +143,8 @@ auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
         return Result<D3D12DescriptorAllocation>::Err(
             ErrorCode::DescriptorPoolExhausted,
             ExhaustedMessage(kind, static_cast<std::uint32_t>(heap.slots.size()),
-                             heap.highWaterMark));
+                             heap.highWaterMark),
+            duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint32_t index = heap.freeList.back();
@@ -147,7 +153,8 @@ auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
     Slot& slot = heap.slots[index];
     if (slot.state != SlotState::Free) {
         return Result<D3D12DescriptorAllocation>::Err(
-            ErrorCode::InvalidData, "D3D12 descriptor free list referenced a non-free slot");
+            ErrorCode::InvalidData, "D3D12 descriptor free list referenced a non-free slot",
+            duct::ErrorSubsystem::Rendering);
     }
     slot.state = SlotState::Live;
     slot.retireFenceValue = 0;
@@ -160,28 +167,31 @@ auto D3D12DescriptorStorage::ReleaseUnreferenced(D3D12DescriptorAllocation alloc
     if (!IsKnownHeapKind(allocation.kind)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "D3D12 descriptor ReleaseUnreferenced received an unknown descriptor heap kind");
+            "D3D12 descriptor ReleaseUnreferenced received an unknown descriptor heap kind",
+            duct::ErrorSubsystem::Rendering);
     }
 
     HeapState& heap = Heap(allocation.kind);
     if (allocation.index >= heap.slots.size()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "D3D12 descriptor ReleaseUnreferenced received an out-of-range index");
+            "D3D12 descriptor ReleaseUnreferenced received an out-of-range index",
+            duct::ErrorSubsystem::Rendering);
     }
 
     Slot& slot = heap.slots[allocation.index];
     if (slot.generation != allocation.generation) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 descriptor ReleaseUnreferenced rejected a stale generation");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 descriptor ReleaseUnreferenced rejected a stale generation",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (slot.state != SlotState::Live) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "D3D12 descriptor ReleaseUnreferenced requires a live allocation that the caller has "
             "proven is not referenced by submitted GPU work; submitted allocations must use "
-            "Retire(non-zero fenceValue)");
+            "Retire(non-zero fenceValue)",
+            duct::ErrorSubsystem::Rendering);
     }
 
     AdvanceGeneration(slot);
@@ -194,29 +204,33 @@ auto D3D12DescriptorStorage::ReleaseUnreferenced(D3D12DescriptorAllocation alloc
 auto D3D12DescriptorStorage::Retire(D3D12DescriptorAllocation allocation, std::uint64_t fenceValue)
     -> Result<void> {
     if (!IsKnownHeapKind(allocation.kind)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 descriptor retire received an unknown descriptor heap kind");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 descriptor retire received an unknown descriptor heap kind",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (fenceValue == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 descriptor retire requires a non-zero fence value");
+                                 "D3D12 descriptor retire requires a non-zero fence value",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     HeapState& heap = Heap(allocation.kind);
     if (allocation.index >= heap.slots.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 descriptor retire received an out-of-range index");
+                                 "D3D12 descriptor retire received an out-of-range index",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     Slot& slot = heap.slots[allocation.index];
     if (slot.generation != allocation.generation) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 descriptor retire rejected a stale generation");
+                                 "D3D12 descriptor retire rejected a stale generation",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (slot.state != SlotState::Live) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 descriptor retire requires a live allocation");
+                                 "D3D12 descriptor retire requires a live allocation",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     slot.state = SlotState::Retired;

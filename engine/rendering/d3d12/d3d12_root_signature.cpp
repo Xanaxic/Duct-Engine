@@ -60,7 +60,8 @@ constexpr std::uint32_t kD3D12RootSignatureDwordBudget = 64;
         return Result<BindingType>::Ok(BindingType::CombinedImageSampler);
     }
     return Result<BindingType>::Err(ErrorCode::InvalidData,
-                                    "D3D12 reflection contains an unknown resource kind");
+                                    "D3D12 reflection contains an unknown resource kind",
+                                    duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto FindBinding(const BindGroupLayoutDesc& layout, std::uint32_t binding)
@@ -101,7 +102,8 @@ constexpr std::uint32_t kD3D12RootSignatureDwordBudget = 64;
         return Result<D3D12RootDescriptorTableKind>::Ok(D3D12RootDescriptorTableKind::Sampler);
     }
     return Result<D3D12RootDescriptorTableKind>::Err(
-        ErrorCode::InvalidData, "D3D12 reflection contains an unknown resource kind");
+        ErrorCode::InvalidData, "D3D12 reflection contains an unknown resource kind",
+        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto
@@ -119,20 +121,23 @@ ValidateReflectionAgainstLayouts(std::span<const BindGroupLayoutDesc> layouts,
                     return Result<void>::Err(
                         ErrorCode::InvalidData,
                         "D3D12 reflection push constant stage is not visible in RHI pipeline "
-                        "layout");
+                        "layout",
+                        duct::ErrorSubsystem::Rendering);
                 }
                 continue;
             }
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "D3D12 reflection resource references a register space without a bind group");
+                "D3D12 reflection resource references a register space without a bind group",
+                duct::ErrorSubsystem::Rendering);
         }
 
         const BindGroupLayoutEntry* entry =
             FindBinding(layouts[resource.space], resource.bindPoint);
         if (entry == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "D3D12 reflection resource has no matching RHI binding");
+                                     "D3D12 reflection resource has no matching RHI binding",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         auto expectedType = ExpectedBindingType(resource.kind);
@@ -142,17 +147,20 @@ ValidateReflectionAgainstLayouts(std::span<const BindGroupLayoutDesc> layouts,
         if (entry->type != expectedType.Unwrap()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "D3D12 reflection resource type does not match RHI bind group layout");
+                "D3D12 reflection resource type does not match RHI bind group layout",
+                duct::ErrorSubsystem::Rendering);
         }
         if (entry->count != resource.count) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "D3D12 reflection resource count does not match RHI bind group layout");
+                "D3D12 reflection resource count does not match RHI bind group layout",
+                duct::ErrorSubsystem::Rendering);
         }
         if (!HasAllFlags(entry->stages, resource.stages)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "D3D12 reflection resource stage is not visible in RHI bind group layout");
+                "D3D12 reflection resource stage is not visible in RHI bind group layout",
+                duct::ErrorSubsystem::Rendering);
         }
     }
     return Result<void>::Ok();
@@ -239,8 +247,8 @@ void AppendRootConstant(D3D12RootSignaturePlan& plan, std::uint32_t registerSpac
             message += ": ";
             message += errorText;
         }
-        return Result<Microsoft::WRL::ComPtr<ID3DBlob>>::Err(ErrorCode::InvalidData,
-                                                             std::move(message));
+        return Result<Microsoft::WRL::ComPtr<ID3DBlob>>::Err(
+            ErrorCode::InvalidData, std::move(message), duct::ErrorSubsystem::Rendering);
     }
 
     return Result<Microsoft::WRL::ComPtr<ID3DBlob>>::Ok(std::move(signature));
@@ -263,8 +271,7 @@ auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
     };
     auto pushConstantValidation = Validate(layoutValidationDesc);
     if (pushConstantValidation.IsErr()) {
-        return Result<D3D12RootSignaturePlan>::Err(
-            pushConstantValidation.GetError());
+        return Result<D3D12RootSignaturePlan>::Err(pushConstantValidation.GetError());
     }
 
     for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
@@ -307,7 +314,8 @@ auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
     }
     if (plan.rootDwordCost > kD3D12RootSignatureDwordBudget) {
         return Result<D3D12RootSignaturePlan>::Err(ErrorCode::InvalidData,
-                                                   "D3D12 root signature exceeds 64 DWORD budget");
+                                                   "D3D12 root signature exceeds 64 DWORD budget",
+                                                   duct::ErrorSubsystem::Rendering);
     }
 
     for (const D3D12ShaderReflection& reflection : desc.shaderReflections) {
@@ -336,26 +344,31 @@ auto ValidateD3D12RootSignatureCompatibility(const D3D12RootSignaturePlan& plan,
                 FindRootConstant(plan, resource.space, resource.bindPoint);
             if (rootConstant == nullptr) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "D3D12 root signature does not cover shader reflection");
+                                         "D3D12 root signature does not cover shader reflection",
+                                         duct::ErrorSubsystem::Rendering);
             }
             if (resource.kind != D3D12ShaderResourceKind::ConstantBuffer || resource.count != 1) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 root signature push constant reflection must be a single cbuffer");
+                    "D3D12 root signature push constant reflection must be a single cbuffer",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (!HasAllFlags(rootConstant->stages, resource.stages)) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "D3D12 root signature shader visibility mismatch");
+                                         "D3D12 root signature shader visibility mismatch",
+                                         duct::ErrorSubsystem::Rendering);
             }
             continue;
         }
         if (table->descriptorCount != resource.count) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "D3D12 root signature descriptor count mismatch");
+                                     "D3D12 root signature descriptor count mismatch",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (!HasAllFlags(table->stages, resource.stages)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "D3D12 root signature shader visibility mismatch");
+                                     "D3D12 root signature shader visibility mismatch",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
     return Result<void>::Ok();
@@ -385,7 +398,8 @@ auto D3D12RootSignature::Create(ID3D12Device& device, const D3D12RootSignatureDe
                                    IID_PPV_ARGS(rootSignature.GetAddressOf()));
     if (FAILED(result)) {
         return Result<D3D12RootSignature>::Err(
-            ErrorCode::InvalidData, HResultMessage("ID3D12Device::CreateRootSignature", result));
+            ErrorCode::BackendFailure, HResultMessage("ID3D12Device::CreateRootSignature", result),
+            duct::ErrorSubsystem::Rendering);
     }
     SetD3D12ObjectName(*rootSignature.Get(), desc.debugName, desc.enableDebugLabels);
 

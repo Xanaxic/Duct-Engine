@@ -16,23 +16,27 @@ auto RhiFrameRetirementWaiter::TrackSubmittedFrame(render::RenderFrameSerial ser
     -> Result<void> {
     if (serial.value == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RHI frame retirement cannot track an invalid frame serial");
+                                 "RHI frame retirement cannot track an invalid frame serial",
+                                 duct::ErrorSubsystem::Application);
     }
     if (context.framesInFlight == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RHI frame retirement cannot track a context with zero framesInFlight");
+            "RHI frame retirement cannot track a context with zero framesInFlight",
+            duct::ErrorSubsystem::Application);
     }
     if (context.frameSlot >= context.framesInFlight) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "RHI frame retirement cannot track a frame slot outside framesInFlight");
+            "RHI frame retirement cannot track a frame slot outside framesInFlight",
+            duct::ErrorSubsystem::Application);
     }
     for (const auto& pending : pendingFrames_) {
         if (pending.serial.value == serial.value) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "RHI frame retirement already tracks lifecycle serial " +
-                                         std::to_string(serial.value));
+                                         std::to_string(serial.value),
+                                     duct::ErrorSubsystem::Application);
         }
     }
 
@@ -44,7 +48,8 @@ auto RhiFrameRetirementWaiter::WaitForFrameRetirement(render::RenderFrameSerial 
     -> Result<void> {
     if (device_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RHI frame retirement requires an RHI device");
+                                 "RHI frame retirement requires an RHI device",
+                                 duct::ErrorSubsystem::Application);
     }
     for (auto it = pendingFrames_.begin(); it != pendingFrames_.end(); ++it) {
         if (it->serial.value != serial.value) {
@@ -67,7 +72,8 @@ auto RhiFrameRetirementWaiter::WaitForFrameRetirement(render::RenderFrameSerial 
     return Result<void>::Err(ErrorCode::InvalidData,
                              "RHI frame retirement has no tracked RHI context for lifecycle "
                              "serial " +
-                                 std::to_string(serial.value));
+                                 std::to_string(serial.value),
+                             duct::ErrorSubsystem::Application);
 }
 
 void RhiFrameRetirementWaiter::Reset() noexcept {

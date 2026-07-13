@@ -139,32 +139,33 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
 
     // Reject default/empty textures
     if (fmt == TextureFormat::Unknown) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Texture format is Unknown");
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData, "Texture format is Unknown", duct::ErrorSubsystem::Resource);
     }
     if (w == 0 || h == 0) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Texture has zero dimensions");
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData, "Texture has zero dimensions", duct::ErrorSubsystem::Resource);
     }
 
     const auto bpp = GetTextureFormatBytesPerPixel(fmt);
     const auto pixelCount = CheckedMul(static_cast<std::size_t>(w), static_cast<std::size_t>(h));
     if (!pixelCount.has_value()) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Texture dimensions overflow");
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData, "Texture dimensions overflow", duct::ErrorSubsystem::Resource);
     }
     const auto expectedSize = CheckedMul(*pixelCount, static_cast<std::size_t>(bpp));
     if (!expectedSize.has_value()) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Texture byte size overflow");
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData, "Texture byte size overflow", duct::ErrorSubsystem::Resource);
     }
 
     const auto pixelData = texture.GetData();
     if (pixelData.size() != *expectedSize) {
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Pixel data size mismatch: have " +
-                                        std::to_string(pixelData.size()) + ", expected " +
-                                        std::to_string(*expectedSize));
+            ErrorCode::InvalidData,
+            "Pixel data size mismatch: have " + std::to_string(pixelData.size()) + ", expected " +
+                std::to_string(*expectedSize),
+            duct::ErrorSubsystem::Resource);
     }
 
     std::vector<std::byte> out;
@@ -196,43 +197,51 @@ auto duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBy
         return duct::Result<TextureResource>::Err(
             duct::ErrorCode::InvalidData,
             "Data too small for .ducttexture header (got " + std::to_string(data.size()) +
-                " bytes, need >= " + std::to_string(kHeaderSize) + ")");
+                " bytes, need >= " + std::to_string(kHeaderSize) + ")",
+            duct::ErrorSubsystem::Resource);
     }
 
     const std::byte* ptr = data.data();
 
     std::uint32_t magic = ReadU32LE(ptr);
     if (magic != kMagicDTEX) {
-        return duct::Result<TextureResource>::Err(
-            duct::ErrorCode::InvalidData, "Bad magic: expected 0x" + std::to_string(kMagicDTEX) +
-                                              " (DTEX), got 0x" + std::to_string(magic));
+        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
+                                                  "Bad magic: expected 0x" +
+                                                      std::to_string(kMagicDTEX) +
+                                                      " (DTEX), got 0x" + std::to_string(magic),
+                                                  duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t version = ReadU32LE(ptr);
     if (version != kVersionV0) {
         return duct::Result<TextureResource>::Err(
-            duct::ErrorCode::InvalidData, "Unsupported version: " + std::to_string(version) +
-                                              ", expected " + std::to_string(kVersionV0));
+            duct::ErrorCode::InvalidData,
+            "Unsupported version: " + std::to_string(version) + ", expected " +
+                std::to_string(kVersionV0),
+            duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t flags = ReadU32LE(ptr);
     if (flags != 0) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                  "Non-zero flags: " + std::to_string(flags));
+                                                  "Non-zero flags: " + std::to_string(flags),
+                                                  duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t width = ReadU32LE(ptr);
     if (width == 0) {
-        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData, "Zero width");
+        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData, "Zero width",
+                                                  duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t height = ReadU32LE(ptr);
     if (height == 0) {
-        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData, "Zero height");
+        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData, "Zero height",
+                                                  duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
@@ -241,14 +250,16 @@ auto duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBy
     if (format == TextureFormat::Unknown) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
                                                   "Unsupported texture format value: " +
-                                                      std::to_string(formatValue));
+                                                      std::to_string(formatValue),
+                                                  duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     std::uint32_t reserved = ReadU32LE(ptr);
     if (reserved != 0) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                  "Non-zero reserved: " + std::to_string(reserved));
+                                                  "Non-zero reserved: " + std::to_string(reserved),
+                                                  duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
@@ -256,21 +267,24 @@ auto duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBy
         CheckedMul(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
     if (!pixelCount.has_value()) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                  "Texture dimensions overflow");
+                                                  "Texture dimensions overflow",
+                                                  duct::ErrorSubsystem::Resource);
     }
     const auto bytesPerPixel = GetTextureFormatBytesPerPixel(format);
     const auto pixelDataSize = CheckedMul(*pixelCount, bytesPerPixel);
     if (!pixelDataSize.has_value()) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                  "Texture byte size overflow");
+                                                  "Texture byte size overflow",
+                                                  duct::ErrorSubsystem::Resource);
     }
 
     std::size_t expectedSize = kHeaderSize + *pixelDataSize;
     if (data.size() != expectedSize) {
         return duct::Result<TextureResource>::Err(
-            duct::ErrorCode::InvalidData, "Size mismatch: have " + std::to_string(data.size()) +
-                                              " bytes, expected " + std::to_string(expectedSize) +
-                                              " bytes");
+            duct::ErrorCode::InvalidData,
+            "Size mismatch: have " + std::to_string(data.size()) + " bytes, expected " +
+                std::to_string(expectedSize) + " bytes",
+            duct::ErrorSubsystem::Resource);
     }
 
     std::vector<std::byte> pixels(ptr, ptr + *pixelDataSize);

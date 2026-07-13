@@ -67,8 +67,7 @@ namespace {
 } // namespace
 
 int AdapterSelectionScore(const AdapterInfo& adapter) noexcept {
-    return AdapterTypeScore(adapter.type) +
-           static_cast<int>(adapter.maxTexture2DDimension / 1024u);
+    return AdapterTypeScore(adapter.type) + static_cast<int>(adapter.maxTexture2DDimension / 1024u);
 }
 
 auto SelectDefaultAdapter(std::span<const AdapterInfo> adapters) -> Result<AdapterInfo> {
@@ -85,7 +84,8 @@ auto SelectDefaultAdapter(std::span<const AdapterInfo> adapters) -> Result<Adapt
     if (!best) {
         return Result<AdapterInfo>::Err(
             ErrorCode::InvalidData,
-            "SelectDefaultAdapter: no adapter supports the required RHI features");
+            "SelectDefaultAdapter: no adapter supports the required RHI features",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<AdapterInfo>::Ok(*best);
 }
@@ -94,8 +94,8 @@ auto DeviceLostObserverRegistry::Register(DeviceLostObserverCallback callback)
     -> Result<DeviceLostObserverId> {
     if (!callback) {
         return Result<DeviceLostObserverId>::Err(
-            ErrorCode::InvalidData,
-            "RegisterDeviceLostObserver: callback must not be empty");
+            ErrorCode::InvalidData, "RegisterDeviceLostObserver: callback must not be empty",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const DeviceLostObserverId id{nextObserverId_++};

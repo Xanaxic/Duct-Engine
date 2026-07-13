@@ -43,14 +43,16 @@ auto GenerateGuidV4() -> Guid {
 
 auto ParseGuid(std::string_view text) -> Result<Guid> {
     if (text.size() != 36) {
-        return Result<Guid>::Err(ErrorCode::InvalidData, "Guid must use canonical UUID format");
+        return Result<Guid>::Err(ErrorCode::InvalidData, "Guid must use canonical UUID format",
+                                 duct::ErrorSubsystem::Core);
     }
 
     constexpr std::array<std::size_t, 4> kDashPositions{8, 13, 18, 23};
     for (std::size_t dashPos : kDashPositions) {
         if (text[dashPos] != '-') {
             return Result<Guid>::Err(ErrorCode::InvalidData,
-                                     "Guid must use canonical UUID dash positions");
+                                     "Guid must use canonical UUID dash positions",
+                                     duct::ErrorSubsystem::Core);
         }
     }
 
@@ -63,7 +65,8 @@ auto ParseGuid(std::string_view text) -> Result<Guid> {
 
         const int digit = HexDigitValue(c);
         if (digit < 0) {
-            return Result<Guid>::Err(ErrorCode::InvalidData, "Guid contains non-hex character");
+            return Result<Guid>::Err(ErrorCode::InvalidData, "Guid contains non-hex character",
+                                     duct::ErrorSubsystem::Core);
         }
 
         if (digitIndex < 16) {
@@ -75,7 +78,8 @@ auto ParseGuid(std::string_view text) -> Result<Guid> {
     }
 
     if (digitIndex != 32) {
-        return Result<Guid>::Err(ErrorCode::InvalidData, "Guid must contain 32 hex digits");
+        return Result<Guid>::Err(ErrorCode::InvalidData, "Guid must contain 32 hex digits",
+                                 duct::ErrorSubsystem::Core);
     }
     return Result<Guid>::Ok(id);
 }

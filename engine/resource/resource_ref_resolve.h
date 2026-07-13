@@ -17,7 +17,8 @@ template <typename T>
 [[nodiscard]] auto ResolveRef(const ResourceRef<T>& ref, const AssetRegistry& assets,
                               ResourceRegistry& resources) -> Result<ResourceHandle<T>> {
     if (ref.IsNull()) {
-        return Result<ResourceHandle<T>>::Err(ErrorCode::InvalidData, "Resource ref is null");
+        return Result<ResourceHandle<T>>::Err(ErrorCode::InvalidData, "Resource ref is null",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     auto cached = ref.GetCachedHandle();
@@ -36,7 +37,8 @@ template <typename T>
 
     if (typeResult.Unwrap() != ResourceTraits<T>::GetTypeHash()) {
         return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
-                                              "Asset type hash does not match ResourceTraits<T>");
+                                              "Asset type hash does not match ResourceTraits<T>",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     auto pathResult = assets.GetPath(ref.assetId);

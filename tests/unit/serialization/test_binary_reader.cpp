@@ -74,7 +74,8 @@ constexpr std::uint64_t kIntAndStringTypeHash = 0x494E54535452494EULL;
 
 auto GetCallbackValue(const void* object, void* outValue) -> Result<void> {
     if (object == nullptr || outValue == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "callback value getter received null");
+        return Result<void>::Err(ErrorCode::InvalidData, "callback value getter received null",
+                                 duct::ErrorSubsystem::Serialization);
     }
     const auto* typed = static_cast<const CallbackAccessData*>(object);
     *static_cast<std::int32_t*>(outValue) = typed->value;
@@ -83,7 +84,8 @@ auto GetCallbackValue(const void* object, void* outValue) -> Result<void> {
 
 auto SetCallbackValue(void* object, const void* value) -> Result<void> {
     if (object == nullptr || value == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "callback value setter received null");
+        return Result<void>::Err(ErrorCode::InvalidData, "callback value setter received null",
+                                 duct::ErrorSubsystem::Serialization);
     }
     auto* typed = static_cast<CallbackAccessData*>(object);
     typed->value = *static_cast<const std::int32_t*>(value);
@@ -94,7 +96,8 @@ auto SetCallbackValue(void* object, const void* value) -> Result<void> {
 
 auto GetCallbackText(const void* object, void* outValue) -> Result<void> {
     if (object == nullptr || outValue == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "callback text getter received null");
+        return Result<void>::Err(ErrorCode::InvalidData, "callback text getter received null",
+                                 duct::ErrorSubsystem::Serialization);
     }
     const auto* typed = static_cast<const CallbackAccessData*>(object);
     *static_cast<std::string*>(outValue) = typed->text;
@@ -103,7 +106,8 @@ auto GetCallbackText(const void* object, void* outValue) -> Result<void> {
 
 auto SetCallbackText(void* object, const void* value) -> Result<void> {
     if (object == nullptr || value == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "callback text setter received null");
+        return Result<void>::Err(ErrorCode::InvalidData, "callback text setter received null",
+                                 duct::ErrorSubsystem::Serialization);
     }
     auto* typed = static_cast<CallbackAccessData*>(object);
     typed->text = *static_cast<const std::string*>(value);
@@ -114,9 +118,11 @@ auto SetCallbackText(void* object, const void* value) -> Result<void> {
 
 auto FailCallbackTextSetter(void* object, const void* value) -> Result<void> {
     if (object == nullptr || value == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "callback text setter received null");
+        return Result<void>::Err(ErrorCode::InvalidData, "callback text setter received null",
+                                 duct::ErrorSubsystem::Serialization);
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "intentional callback setter failure");
+    return Result<void>::Err(ErrorCode::InvalidData, "intentional callback setter failure",
+                             duct::ErrorSubsystem::Serialization);
 }
 
 auto MakeCallbackAccessDesc() -> core::ComponentTypeDesc {

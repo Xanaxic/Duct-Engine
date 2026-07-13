@@ -15,7 +15,8 @@ template <typename T>
     -> Result<T> {
     if (storage.size() != sizeof(T)) {
         return Result<T>::Err(ErrorCode::InvalidData,
-                              std::string{"Replication value storage size mismatch for "} + name);
+                              std::string{"Replication value storage size mismatch for "} + name,
+                              duct::ErrorSubsystem::Networking);
     }
     T value{};
     std::memcpy(&value, storage.data(), sizeof(T));
@@ -28,7 +29,8 @@ template <typename T>
     if (storageSize != sizeof(T)) {
         return Result<std::vector<std::byte>>::Err(
             ErrorCode::InvalidData,
-            std::string{"Replication value storage size mismatch for "} + name);
+            std::string{"Replication value storage size mismatch for "} + name,
+            duct::ErrorSubsystem::Networking);
     }
     std::vector<std::byte> storage(sizeof(T));
     std::memcpy(storage.data(), &value, sizeof(T));
@@ -45,7 +47,8 @@ auto GetReplicationWireSize(core::PropertyType type) -> Result<std::uint32_t> {
         return Result<std::uint32_t>::Ok(16);
     default:
         return Result<std::uint32_t>::Err(
-            ErrorCode::InvalidData, "Replication value codec does not support this property type");
+            ErrorCode::InvalidData, "Replication value codec does not support this property type",
+            duct::ErrorSubsystem::Networking);
     }
 }
 
@@ -84,7 +87,8 @@ auto EncodeReplicatedValue(networking::PacketWriter& writer, core::PropertyType 
     }
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Replication value codec does not support this property type");
+                                 "Replication value codec does not support this property type",
+                                 duct::ErrorSubsystem::Networking);
     }
 }
 
@@ -122,7 +126,8 @@ auto DecodeReplicatedValue(networking::PacketReader& reader, core::PropertyType 
     }
     default:
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Replication value codec does not support this property type");
+            ErrorCode::InvalidData, "Replication value codec does not support this property type",
+            duct::ErrorSubsystem::Networking);
     }
 }
 

@@ -19,7 +19,8 @@ auto ExpectedStandardPBRTextureColorSpace(resource::MaterialTextureSlot slot)
         return Result<resource::MaterialColorSpace>::Ok(resource::MaterialColorSpace::Data);
     }
     return Result<resource::MaterialColorSpace>::Err(ErrorCode::InvalidData,
-                                                     "unknown StandardPBR texture slot");
+                                                     "unknown StandardPBR texture slot",
+                                                     duct::ErrorSubsystem::Rendering);
 }
 
 auto MakeStandardPBRFallbackTexture(resource::MaterialTextureSlot slot)
@@ -41,7 +42,8 @@ auto MakeStandardPBRFallbackTexture(resource::MaterialTextureSlot slot)
         break;
     default:
         return Result<resource::TextureResource>::Err(ErrorCode::InvalidData,
-                                                      "unknown StandardPBR fallback texture slot");
+                                                      "unknown StandardPBR fallback texture slot",
+                                                      duct::ErrorSubsystem::Rendering);
     }
     return Result<resource::TextureResource>::Ok(
         resource::TextureResource(1, 1, resource::TextureFormat::R8G8B8A8_UNorm, std::move(pixel)));
@@ -59,7 +61,8 @@ auto ValidateForwardStandardPBRMaterial(const resource::MaterialResource& materi
     }
     if (material.GetMaterialModel() != resource::MaterialModelId::StandardPBR) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Forward material capability supports only StandardPBR");
+                                 "Forward material capability supports only StandardPBR",
+                                 duct::ErrorSubsystem::Rendering);
     }
     switch (material.GetAlphaMode()) {
     case resource::MaterialAlphaMode::Opaque:
@@ -68,11 +71,13 @@ auto ValidateForwardStandardPBRMaterial(const resource::MaterialResource& materi
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Forward material alphaMode must be Opaque, Mask, or Blend");
+                                 "Forward material alphaMode must be Opaque, Mask, or Blend",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (material.IsDoubleSided()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Forward material capability does not support double-sided");
+                                 "Forward material capability does not support double-sided",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

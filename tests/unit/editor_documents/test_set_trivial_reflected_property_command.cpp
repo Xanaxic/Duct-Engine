@@ -1,8 +1,8 @@
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 
-#include "engine/core/hash/stable_type_hash.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/hash/stable_type_hash.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/transform.h"
@@ -66,7 +66,8 @@ FindTransformProperty(const duct::editor_framework::EditorReflectionContext& con
 [[nodiscard]] auto ReadNameValue(const void* object, void* outValue) -> duct::Result<void> {
     if (object == nullptr || outValue == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "NameComponent accessor received null pointer");
+                                       "NameComponent accessor received null pointer",
+                                       duct::ErrorSubsystem::Editor);
     }
     *static_cast<std::string*>(outValue) = static_cast<const NameComponent*>(object)->value;
     return duct::Result<void>::Ok();
@@ -75,7 +76,8 @@ FindTransformProperty(const duct::editor_framework::EditorReflectionContext& con
 [[nodiscard]] auto WriteNameValue(void* object, const void* value) -> duct::Result<void> {
     if (object == nullptr || value == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "NameComponent accessor received null pointer");
+                                       "NameComponent accessor received null pointer",
+                                       duct::ErrorSubsystem::Editor);
     }
     static_cast<NameComponent*>(object)->value = *static_cast<const std::string*>(value);
     return duct::Result<void>::Ok();

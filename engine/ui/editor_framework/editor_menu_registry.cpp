@@ -51,11 +51,13 @@ auto EditorMenuRegistry::operator=(EditorMenuRegistry&&) noexcept -> EditorMenuR
 auto EditorMenuRegistry::RegisterMenuItem(EditorMenuItemDesc desc) -> Result<void> {
     if (desc.path.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorMenuRegistry::RegisterMenuItem: empty path");
+                                 "EditorMenuRegistry::RegisterMenuItem: empty path",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorMenuRegistry::RegisterMenuItem: empty label");
+                                 "EditorMenuRegistry::RegisterMenuItem: empty label",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (!impl_) {
@@ -66,7 +68,8 @@ auto EditorMenuRegistry::RegisterMenuItem(EditorMenuItemDesc desc) -> Result<voi
     if (impl_->keyToIndex.find(key) != impl_->keyToIndex.end()) {
         return Result<void>::Err(ErrorCode::AlreadyExists,
                                  "EditorMenuRegistry::RegisterMenuItem: duplicate path+command '" +
-                                     key + "'");
+                                     key + "'",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     MenuRecord record;
@@ -90,7 +93,8 @@ auto EditorMenuRegistry::DrawMenuItems(EditorMenuContext& ctx) -> Result<void> {
     if (ctx.services == nullptr || ctx.services->dguiFrame == nullptr ||
         ctx.services->commands == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorMenuRegistry::DrawMenuItems: editor services are required");
+                                 "EditorMenuRegistry::DrawMenuItems: editor services are required",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto records = impl_->records;

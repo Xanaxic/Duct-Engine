@@ -56,7 +56,8 @@ struct MutableInstance {
     }
     return Result<void>::Err(ErrorCode::InvalidData,
                              "SetTrivialReflectedPropertyCommand supports only trivial "
-                             "Bool/Int32/Float32/Float3/Enum properties");
+                             "Bool/Int32/Float32/Float3/Enum properties",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto
@@ -67,7 +68,8 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
     if (!entity.has_value()) {
         return Result<MutableInstance>::Err(
             ErrorCode::EntityNotFound,
-            "SetTrivialReflectedPropertyCommand: SceneEntityId not found in scene");
+            "SetTrivialReflectedPropertyCommand: SceneEntityId not found in scene",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto view = editors.GetInstance(sceneWorld.GetWorld(), entity.value(), componentTypeHash);
@@ -79,7 +81,8 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
     if (!mutableView.IsPresent()) {
         return Result<MutableInstance>::Err(
             ErrorCode::ComponentRequired,
-            "SetTrivialReflectedPropertyCommand: target entity does not have component");
+            "SetTrivialReflectedPropertyCommand: target entity does not have component",
+            duct::ErrorSubsystem::Editor);
     }
 
     return Result<MutableInstance>::Ok(
@@ -135,8 +138,8 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
     default:
         break;
     }
-    return Result<Command::PropertyValue>::Err(ErrorCode::InvalidData,
-                                               "Unsupported trivial property type");
+    return Result<Command::PropertyValue>::Err(
+        ErrorCode::InvalidData, "Unsupported trivial property type", duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto CaptureInputValue(const core::PropertyInfo& property, const void* input)
@@ -178,8 +181,8 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
     default:
         break;
     }
-    return Result<Command::PropertyValue>::Err(ErrorCode::InvalidData,
-                                               "Unsupported trivial property type");
+    return Result<Command::PropertyValue>::Err(
+        ErrorCode::InvalidData, "Unsupported trivial property type", duct::ErrorSubsystem::Editor);
 }
 
 template <typename T>
@@ -189,7 +192,8 @@ template <typename T>
         return Result<T>::Ok(*typed);
     }
     return Result<T>::Err(ErrorCode::InvalidData,
-                          "SetTrivialReflectedPropertyCommand: stored value type mismatch");
+                          "SetTrivialReflectedPropertyCommand: stored value type mismatch",
+                          duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ApplyStoredValue(const core::PropertyInfo& property,
@@ -266,13 +270,15 @@ template <typename T>
             break;
         }
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetTrivialReflectedPropertyCommand: invalid enum size");
+                                 "SetTrivialReflectedPropertyCommand: invalid enum size",
+                                 duct::ErrorSubsystem::Editor);
     }
     default:
         break;
     }
     return Result<void>::Err(ErrorCode::InvalidData,
-                             "SetTrivialReflectedPropertyCommand: unsupported property type");
+                             "SetTrivialReflectedPropertyCommand: unsupported property type",
+                             duct::ErrorSubsystem::Editor);
 }
 
 } // namespace
@@ -294,30 +300,32 @@ auto SetTrivialReflectedPropertyCommand::Create(scene::SceneWorld& sceneWorld,
     if (sceneId.IsNull()) {
         return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
             ErrorCode::InvalidData,
-            "SetTrivialReflectedPropertyCommand: SceneEntityId must not be null");
+            "SetTrivialReflectedPropertyCommand: SceneEntityId must not be null",
+            duct::ErrorSubsystem::Editor);
     }
     if (componentTypeHash == 0) {
         return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
             ErrorCode::InvalidData,
-            "SetTrivialReflectedPropertyCommand: component type hash is zero");
+            "SetTrivialReflectedPropertyCommand: component type hash is zero",
+            duct::ErrorSubsystem::Editor);
     }
     if (property.size == 0) {
         return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
-            ErrorCode::InvalidData, "SetTrivialReflectedPropertyCommand: property size is zero");
+            ErrorCode::InvalidData, "SetTrivialReflectedPropertyCommand: property size is zero",
+            duct::ErrorSubsystem::Editor);
     }
     if (newValue == nullptr) {
         return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
-            ErrorCode::InvalidData, "SetTrivialReflectedPropertyCommand: new value is null");
+            ErrorCode::InvalidData, "SetTrivialReflectedPropertyCommand: new value is null",
+            duct::ErrorSubsystem::Editor);
     }
     if (auto valid = ValidateTrivialProperty(property); valid.IsErr()) {
-        return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
-            valid.GetError());
+        return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(valid.GetError());
     }
 
     auto target = ResolveMutableInstance(sceneWorld, editors, sceneId, componentTypeHash);
     if (target.IsErr()) {
-        return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
-            target.GetError());
+        return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(target.GetError());
     }
 
     const auto mutableInstance = target.Unwrap();
@@ -345,7 +353,8 @@ auto SetTrivialReflectedPropertyCommand::Apply(editor_framework::IEditorCommandC
     if (sceneCtx == nullptr) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "SetTrivialReflectedPropertyCommand: context is not SceneCommandContext");
+            "SetTrivialReflectedPropertyCommand: context is not SceneCommandContext",
+            duct::ErrorSubsystem::Editor);
     }
     auto target =
         ResolveMutableInstance(sceneCtx->World(), *editors_, sceneId_, componentTypeHash_);
@@ -363,7 +372,8 @@ auto SetTrivialReflectedPropertyCommand::Revert(editor_framework::IEditorCommand
     if (sceneCtx == nullptr) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "SetTrivialReflectedPropertyCommand: context is not SceneCommandContext");
+            "SetTrivialReflectedPropertyCommand: context is not SceneCommandContext",
+            duct::ErrorSubsystem::Editor);
     }
     auto target =
         ResolveMutableInstance(sceneCtx->World(), *editors_, sceneId_, componentTypeHash_);

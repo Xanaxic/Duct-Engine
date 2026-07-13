@@ -10,25 +10,27 @@ namespace duct::editor_widgets {
 
 namespace {
 
-[[nodiscard]] auto ValidateDesc(const dgui::DguiContext& context,
-                                const DuctButtonDesc& desc, bool requireIcon) -> Result<void> {
+[[nodiscard]] auto ValidateDesc(const dgui::DguiContext& context, const DuctButtonDesc& desc,
+                                bool requireIcon) -> Result<void> {
     auto active = detail::ValidateContext(context, "DuctButton");
-    if (active.IsErr()) return active;
+    if (active.IsErr())
+        return active;
     if (desc.label == nullptr || desc.label[0] == '\0') {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctButton requires a stable label");
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctButton requires a stable label",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctButton requires a stable DGUI id");
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctButton requires a stable DGUI id",
+                                 duct::ErrorSubsystem::Editor);
     }
     switch (desc.variant) {
     case DuctButtonVariant::Primary:
     case DuctButtonVariant::Secondary:
-    case DuctButtonVariant::Danger: break;
+    case DuctButtonVariant::Danger:
+        break;
     default:
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctButton variant is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctButton variant is invalid",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (requireIcon) {
         return detail::ValidateIconRole(context, desc.iconRole, "DuctButton");
@@ -36,12 +38,14 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ToDguiVariant(DuctButtonVariant variant) noexcept
-    -> dgui::DguiButtonVariant {
+[[nodiscard]] auto ToDguiVariant(DuctButtonVariant variant) noexcept -> dgui::DguiButtonVariant {
     switch (variant) {
-    case DuctButtonVariant::Primary: return dgui::DguiButtonVariant::Primary;
-    case DuctButtonVariant::Danger: return dgui::DguiButtonVariant::Danger;
-    case DuctButtonVariant::Secondary: break;
+    case DuctButtonVariant::Primary:
+        return dgui::DguiButtonVariant::Primary;
+    case DuctButtonVariant::Danger:
+        return dgui::DguiButtonVariant::Danger;
+    case DuctButtonVariant::Secondary:
+        break;
     }
     return dgui::DguiButtonVariant::Secondary;
 }
@@ -55,13 +59,13 @@ namespace {
         return DuctButtonInteractionState::Pressed;
     case dgui::DguiButtonInteractionState::Idle:
     case dgui::DguiButtonInteractionState::Disabled:
-    case dgui::DguiButtonInteractionState::Selected: break;
+    case dgui::DguiButtonInteractionState::Selected:
+        break;
     }
     return DuctButtonInteractionState::Idle;
 }
 
-[[nodiscard]] auto MakeDguiDesc(const DuctButtonDesc& desc, bool hasIcon)
-    -> dgui::DguiButtonDesc {
+[[nodiscard]] auto MakeDguiDesc(const DuctButtonDesc& desc, bool hasIcon) -> dgui::DguiButtonDesc {
     return dgui::DguiButtonDesc{
         .id = desc.id,
         .label = desc.label,

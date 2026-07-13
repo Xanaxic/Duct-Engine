@@ -129,14 +129,16 @@ using duct::rhi::d3d12::ValidateD3D12RootSignatureCompatibility;
     HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(factory.GetAddressOf()));
     if (FAILED(result)) {
         return Result<ComPtr<ID3D12Device>>::Err(ErrorCode::InvalidData,
-                                                 HResultMessage("CreateDXGIFactory2", result));
+                                                 HResultMessage("CreateDXGIFactory2", result),
+                                                 duct::ErrorSubsystem::Rendering);
     }
 
     ComPtr<IDXGIAdapter> adapter;
     result = factory->EnumWarpAdapter(IID_PPV_ARGS(adapter.GetAddressOf()));
     if (FAILED(result)) {
         return Result<ComPtr<ID3D12Device>>::Err(
-            ErrorCode::InvalidData, HResultMessage("IDXGIFactory::EnumWarpAdapter", result));
+            ErrorCode::InvalidData, HResultMessage("IDXGIFactory::EnumWarpAdapter", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     ComPtr<ID3D12Device> device;
@@ -144,7 +146,8 @@ using duct::rhi::d3d12::ValidateD3D12RootSignatureCompatibility;
                                IID_PPV_ARGS(device.GetAddressOf()));
     if (FAILED(result)) {
         return Result<ComPtr<ID3D12Device>>::Err(ErrorCode::InvalidData,
-                                                 HResultMessage("D3D12CreateDevice(WARP)", result));
+                                                 HResultMessage("D3D12CreateDevice(WARP)", result),
+                                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<ComPtr<ID3D12Device>>::Ok(std::move(device));
 }
@@ -154,7 +157,8 @@ using duct::rhi::d3d12::ValidateD3D12RootSignatureCompatibility;
     const std::vector<std::byte> bytecode = ReadFixture(fixture);
     if (bytecode.empty()) {
         return Result<D3D12ShaderModule>::Err(ErrorCode::InvalidData,
-                                              "D3D12 shader fixture is empty");
+                                              "D3D12 shader fixture is empty",
+                                              duct::ErrorSubsystem::Rendering);
     }
     return D3D12ShaderModule::Create(MakeShaderDesc(bytecode, stage, entryPoint));
 }
@@ -280,7 +284,8 @@ TEST(D3D12DescriptorStorage, RejectsZeroDescriptorBudgets) {
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{0, 1});
     ASSERT_TRUE(zeroView.IsErr());
     EXPECT_EQ(zeroView.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(zeroView.GetError().Message().find("viewDescriptors must be > 0"), std::string_view::npos);
+    EXPECT_NE(zeroView.GetError().Message().find("viewDescriptors must be > 0"),
+              std::string_view::npos);
 
     auto zeroSampler =
         D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{1, 0});
@@ -350,7 +355,8 @@ TEST(D3D12DescriptorStorage, UnknownHeapKindFailsExplicitly) {
     auto allocation = storage.Allocate(kInvalidKind);
     ASSERT_TRUE(allocation.IsErr());
     EXPECT_EQ(allocation.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(allocation.GetError().Message().find("unknown descriptor heap kind"), std::string_view::npos);
+    EXPECT_NE(allocation.GetError().Message().find("unknown descriptor heap kind"),
+              std::string_view::npos);
 
     D3D12DescriptorAllocation invalidAllocation{};
     invalidAllocation.kind = kInvalidKind;
@@ -359,12 +365,14 @@ TEST(D3D12DescriptorStorage, UnknownHeapKindFailsExplicitly) {
     auto release = storage.ReleaseUnreferenced(invalidAllocation);
     ASSERT_TRUE(release.IsErr());
     EXPECT_EQ(release.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(release.GetError().Message().find("unknown descriptor heap kind"), std::string_view::npos);
+    EXPECT_NE(release.GetError().Message().find("unknown descriptor heap kind"),
+              std::string_view::npos);
 
     auto retire = storage.Retire(invalidAllocation, 3);
     ASSERT_TRUE(retire.IsErr());
     EXPECT_EQ(retire.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(retire.GetError().Message().find("unknown descriptor heap kind"), std::string_view::npos);
+    EXPECT_NE(retire.GetError().Message().find("unknown descriptor heap kind"),
+              std::string_view::npos);
 }
 
 TEST(D3D12DescriptorStorage, RejectsFenceValueZeroOnRetire) {
@@ -476,7 +484,8 @@ TEST(D3D12DescriptorStorage, BindlessMaterialSceneTablesRequireResourceBindingTi
 TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+    if (vertexShaderResult.IsErr() &&
+        IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
         GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
     ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();
@@ -735,7 +744,8 @@ TEST(D3D12RootSignature, RejectsShaderRegisterMismatchBeforeDriverCall) {
         BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
     ASSERT_TRUE(planResult.IsErr());
     EXPECT_EQ(planResult.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(planResult.GetError().Message().find("no matching RHI binding"), std::string_view::npos);
+    EXPECT_NE(planResult.GetError().Message().find("no matching RHI binding"),
+              std::string_view::npos);
 }
 
 TEST(D3D12RootSignature, RejectsPartialShaderStageVisibilityBeforeDriverCall) {
@@ -772,7 +782,8 @@ TEST(D3D12GraphicsPipeline, CreatesRootSignatureAndGraphicsPsoOnWarp) {
 
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+    if (vertexShaderResult.IsErr() &&
+        IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
         GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
     ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();
@@ -832,7 +843,8 @@ TEST(D3D12GraphicsPipeline, RejectsMissingShaderInputBeforePsoCreate) {
 
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+    if (vertexShaderResult.IsErr() &&
+        IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
         GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
     ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();
@@ -889,7 +901,8 @@ TEST(D3D12GraphicsPipeline, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
 
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+    if (vertexShaderResult.IsErr() &&
+        IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
         GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
     ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();
@@ -935,7 +948,8 @@ TEST(D3D12GraphicsPipeline, RejectsInvalidPipelineStateEnumsBeforePsoCreate) {
 
     auto vertexShaderResult =
         LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex, "VSMain");
-    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
+    if (vertexShaderResult.IsErr() &&
+        IsMissingDxCompiler(vertexShaderResult.GetError().Message())) {
         GTEST_SKIP() << vertexShaderResult.GetError().Message();
     }
     ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetError().Message();

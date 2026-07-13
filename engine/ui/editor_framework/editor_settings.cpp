@@ -71,7 +71,8 @@ constexpr std::string_view kChromeCustomEditor = "custom_editor_chrome";
             platform::WindowChromeMode::CustomEditorChrome);
     }
     return Result<platform::WindowChromeMode>::Err(
-        ErrorCode::InvalidData, "editor_settings.toml: invalid window chrome_mode '" + mode + "'");
+        ErrorCode::InvalidData, "editor_settings.toml: invalid window chrome_mode '" + mode + "'",
+        duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ParseSignedInt(std::string_view value, std::string_view key) -> Result<int> {
@@ -81,7 +82,8 @@ constexpr std::string_view kChromeCustomEditor = "custom_editor_chrome";
     const auto [ptr, ec] = std::from_chars(begin, end, parsed);
     if (ec != std::errc{} || ptr != end) {
         return Result<int>::Err(ErrorCode::InvalidData,
-                                "editor_settings.toml: invalid integer for " + std::string(key));
+                                "editor_settings.toml: invalid integer for " + std::string(key),
+                                duct::ErrorSubsystem::Editor);
     }
     return Result<int>::Ok(parsed);
 }
@@ -101,7 +103,8 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
     std::ifstream file(path);
     if (!file.is_open()) {
         return Result<EditorSettings>::Err(
-            ErrorCode::FileNotFound, "editor_settings.toml: cannot open " + path.generic_string());
+            ErrorCode::FileNotFound, "editor_settings.toml: cannot open " + path.generic_string(),
+            duct::ErrorSubsystem::Editor);
     }
 
     EditorSettings s{};
@@ -137,7 +140,8 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
                 return Result<EditorSettings>::Err(
                     ErrorCode::InvalidData,
                     "editor_settings.toml: invalid section header at line " +
-                        std::to_string(lineNumber));
+                        std::to_string(lineNumber),
+                    duct::ErrorSubsystem::Editor);
             }
             currentSection =
                 std::string(config::parse::Trim(trimmed.substr(1, trimmed.size() - 2)));
@@ -151,14 +155,16 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
                            lineNumber);
             return Result<EditorSettings>::Err(ErrorCode::InvalidData,
                                                "editor_settings.toml: expected key=value at line " +
-                                                   std::to_string(lineNumber));
+                                                   std::to_string(lineNumber),
+                                               duct::ErrorSubsystem::Editor);
         }
         const auto key = config::parse::Trim(trimmed.substr(0, eqPos));
         const auto value = config::parse::Trim(trimmed.substr(eqPos + 1));
         if (key.empty() || value.empty()) {
             return Result<EditorSettings>::Err(ErrorCode::InvalidData,
                                                "editor_settings.toml: empty key or value at line " +
-                                                   std::to_string(lineNumber));
+                                                   std::to_string(lineNumber),
+                                               duct::ErrorSubsystem::Editor);
         }
 
         // Top-level (no section): version.
@@ -277,7 +283,8 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             return Result<EditorSettings>::Err(
                 ErrorCode::InvalidData,
                 "editor_settings.toml: incomplete [window] placement; x, y, width, height, "
-                "and maximized are required together");
+                "and maximized are required together",
+                duct::ErrorSubsystem::Editor);
         }
         s.window.placement = loadedPlacement;
     }

@@ -61,24 +61,28 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
     if (!IsFiniteRect(rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController hit-test strip has non-finite " +
-                                     std::string(name));
+                                     std::string(name),
+                                 duct::ErrorSubsystem::Editor);
     }
     if (rect.width <= 0.0F || rect.height <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController hit-test strip requires positive " +
-                                     std::string(name));
+                                     std::string(name),
+                                 duct::ErrorSubsystem::Editor);
     }
     if (rect.x < 0.0F || rect.y < 0.0F || rect.x + rect.width > maxWidth ||
         rect.y + rect.height > maxHeight) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController hit-test strip has out-of-bounds " +
-                                     std::string(name));
+                                     std::string(name),
+                                 duct::ErrorSubsystem::Editor);
     }
     const auto chromeRect = ToChromeRect(rect);
     if (chromeRect.width <= 0 || chromeRect.height <= 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController hit-test strip has sub-pixel " +
-                                     std::string(name));
+                                     std::string(name),
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -92,7 +96,8 @@ ValidateButtonRectAfterTopResize(std::string_view name,
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "EditorChromeController hit-test strip button collapses after resize border: " +
-                std::string(name));
+                std::string(name),
+            duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -105,7 +110,8 @@ ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens&
         logicalWidth > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorChromeController hit-test provider requires a valid logical width");
+            "EditorChromeController hit-test provider requires a valid logical width",
+            duct::ErrorSubsystem::Editor);
     }
     auto tokenValidation = EditorChromeController::ValidateLayoutTokens(tokens);
     if (tokenValidation.IsErr()) {
@@ -114,7 +120,8 @@ ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens&
 
     if (!IsFiniteRect(strip.titleBarRect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorChromeController hit-test strip has non-finite title bar");
+                                 "EditorChromeController hit-test strip has non-finite title bar",
+                                 duct::ErrorSubsystem::Editor);
     }
     const auto titleBar = ToChromeRect(strip.titleBarRect);
     const auto width = static_cast<std::int32_t>(logicalWidth);
@@ -122,7 +129,8 @@ ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens&
         titleBar.height != tokens.titleBarHeight) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorChromeController hit-test strip title bar does not match layout tokens");
+            "EditorChromeController hit-test strip title bar does not match layout tokens",
+            duct::ErrorSubsystem::Editor);
     }
 
     const float maxWidth = static_cast<float>(logicalWidth);
@@ -158,7 +166,8 @@ ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens&
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "EditorChromeController hit-test button is outside button strip: " +
-                    std::string(name));
+                    std::string(name),
+                duct::ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
     };
@@ -203,16 +212,19 @@ auto EditorChromeController::ValidateLayoutTokens(const EditorChromeLayoutTokens
     if (tokens.titleBarHeight <= 0 || tokens.buttonWidth <= 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorChromeController layout tokens require positive title/button metrics");
+            "EditorChromeController layout tokens require positive title/button metrics",
+            duct::ErrorSubsystem::Editor);
     }
     if (tokens.resizeBorder < 0 || tokens.resizeBorder >= tokens.titleBarHeight) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorChromeController layout tokens require resize border within title bar");
+            "EditorChromeController layout tokens require resize border within title bar",
+            duct::ErrorSubsystem::Editor);
     }
     if (tokens.dragWidth < 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorChromeController layout tokens require non-negative drag");
+                                 "EditorChromeController layout tokens require non-negative drag",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -259,8 +271,9 @@ auto EditorChromeController::Initialize(platform::Window& window,
 auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
                                                      platform::Window& window) -> Result<void> {
     if (!initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorChromeController is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "EditorChromeController is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (chromeMode_ != platform::WindowChromeMode::CustomEditorChrome) {
         return Result<void>::Ok();
@@ -275,7 +288,8 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
     const auto [width, height] = logicalSize.Unwrap();
     if (width == 0 || height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorChromeController requires a non-zero window size");
+                                 "EditorChromeController requires a non-zero window size",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto maximized = window.IsMaximized();
     if (maximized.IsErr()) {
@@ -409,8 +423,9 @@ auto EditorChromeController::SubmitHitTestProvider(platform::Window& window,
                                                    platform::WindowHitTestProvider provider)
     -> Result<void> {
     if (!initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorChromeController is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "EditorChromeController is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (chromeMode_ != platform::WindowChromeMode::CustomEditorChrome) {
         return Result<void>::Ok();

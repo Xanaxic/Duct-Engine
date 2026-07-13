@@ -97,7 +97,8 @@ auto EditorViewportController::ApplyViewportRenderSize(
     if (target.width == 0 || target.height == 0) {
         return Result<EditorViewportSize>::Err(
             ErrorCode::InvalidData,
-            "Editor viewport render size requires a non-zero observed or fallback size");
+            "Editor viewport render size requires a non-zero observed or fallback size",
+            duct::ErrorSubsystem::Editor);
     }
 
     lastValidCameraSize_ = target;
@@ -117,7 +118,8 @@ auto EditorViewportController::ApplyViewportRenderSize(
 auto EditorViewportController::BuildCurrentCameraView() const -> Result<scene::SceneCameraView> {
     if (!lastValidCameraSize_.has_value()) {
         return Result<scene::SceneCameraView>::Err(ErrorCode::InvalidData,
-                                                   "Editor viewport camera size is not available");
+                                                   "Editor viewport camera size is not available",
+                                                   duct::ErrorSubsystem::Editor);
     }
     return BuildEditorSceneCameraView(camera_, lastValidCameraSize_->width,
                                       lastValidCameraSize_->height);

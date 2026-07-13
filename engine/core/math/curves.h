@@ -165,7 +165,8 @@ struct CubicBezierSegment {
     [[nodiscard]] Result<float> TryApproximateLength(int samples = 32) const {
         if (samples <= 0) {
             return Result<float>::Err(ErrorCode::InvalidData,
-                                      "Bezier arc length samples must be positive");
+                                      "Bezier arc length samples must be positive",
+                                      duct::ErrorSubsystem::Core);
         }
 
         float length = 0.0F;
@@ -206,7 +207,8 @@ struct HermiteSegment {
     [[nodiscard]] Result<float> TryApproximateLength(int samples = 32) const {
         if (samples <= 0) {
             return Result<float>::Err(ErrorCode::InvalidData,
-                                      "Hermite arc length samples must be positive");
+                                      "Hermite arc length samples must be positive",
+                                      duct::ErrorSubsystem::Core);
         }
 
         float length = 0.0F;
@@ -252,11 +254,13 @@ struct CatmullRomSpline {
                                                           int totalSamples = 128) const {
         if (SegmentCount() <= 0) {
             return Result<CurveSample>::Err(ErrorCode::InvalidData,
-                                            "CatmullRomSpline requires at least four points");
+                                            "CatmullRomSpline requires at least four points",
+                                            duct::ErrorSubsystem::Core);
         }
         if (totalSamples <= 0) {
             return Result<CurveSample>::Err(ErrorCode::InvalidData,
-                                            "CatmullRomSpline samples must be positive");
+                                            "CatmullRomSpline samples must be positive",
+                                            duct::ErrorSubsystem::Core);
         }
 
         if (distance <= 0.0F) {
@@ -292,7 +296,8 @@ struct CatmullRomSpline {
     [[nodiscard]] Result<float> TryApproximateLength(int samplesPerSegment = 32) const {
         if (samplesPerSegment <= 0) {
             return Result<float>::Err(ErrorCode::InvalidData,
-                                      "CatmullRomSpline samples must be positive");
+                                      "CatmullRomSpline samples must be positive",
+                                      duct::ErrorSubsystem::Core);
         }
 
         float total = 0.0F;
@@ -319,12 +324,14 @@ struct CatmullRomSpline {
     // Returns `tableSize + 1` entries: uniform parameter sample -> cumulative length.
     [[nodiscard]] Result<std::vector<float>> TryBuildArcLengthTable(int tableSize = 256) const {
         if (SegmentCount() <= 0) {
-            return Result<std::vector<float>>::Err(
-                ErrorCode::InvalidData, "CatmullRomSpline requires at least four points");
+            return Result<std::vector<float>>::Err(ErrorCode::InvalidData,
+                                                   "CatmullRomSpline requires at least four points",
+                                                   duct::ErrorSubsystem::Core);
         }
         if (tableSize <= 0) {
             return Result<std::vector<float>>::Err(ErrorCode::InvalidData,
-                                                   "CatmullRomSpline table size must be positive");
+                                                   "CatmullRomSpline table size must be positive",
+                                                   duct::ErrorSubsystem::Core);
         }
 
         std::vector<float> table;
@@ -351,27 +358,32 @@ struct CatmullRomSpline {
     TrySampleByDistanceTable(float distance, const std::vector<float>& arcLengthTable) const {
         if (SegmentCount() <= 0) {
             return Result<CurveSample>::Err(ErrorCode::InvalidData,
-                                            "CatmullRomSpline requires at least four points");
+                                            "CatmullRomSpline requires at least four points",
+                                            duct::ErrorSubsystem::Core);
         }
         if (!std::isfinite(distance)) {
             return Result<CurveSample>::Err(ErrorCode::InvalidData,
-                                            "CatmullRomSpline distance must be finite");
+                                            "CatmullRomSpline distance must be finite",
+                                            duct::ErrorSubsystem::Core);
         }
         if (arcLengthTable.size() < 2) {
             return Result<CurveSample>::Err(ErrorCode::InvalidData,
-                                            "CatmullRomSpline arc-length table is too small");
+                                            "CatmullRomSpline arc-length table is too small",
+                                            duct::ErrorSubsystem::Core);
         }
 
         float previousLength = arcLengthTable.front();
         if (!std::isfinite(previousLength) || previousLength < 0.0F || previousLength > kEpsilon) {
             return Result<CurveSample>::Err(ErrorCode::InvalidData,
-                                            "CatmullRomSpline arc-length table is invalid");
+                                            "CatmullRomSpline arc-length table is invalid",
+                                            duct::ErrorSubsystem::Core);
         }
         for (size_t index = 1; index < arcLengthTable.size(); ++index) {
             const float currentLength = arcLengthTable[index];
             if (!std::isfinite(currentLength) || currentLength < previousLength) {
                 return Result<CurveSample>::Err(
-                    ErrorCode::InvalidData, "CatmullRomSpline arc-length table must be monotonic");
+                    ErrorCode::InvalidData, "CatmullRomSpline arc-length table must be monotonic",
+                    duct::ErrorSubsystem::Core);
             }
             previousLength = currentLength;
         }
@@ -379,7 +391,8 @@ struct CatmullRomSpline {
         float totalLength = arcLengthTable.back();
         if (totalLength <= kEpsilon) {
             return Result<CurveSample>::Err(ErrorCode::InvalidData,
-                                            "CatmullRomSpline arc-length table length is zero");
+                                            "CatmullRomSpline arc-length table length is zero",
+                                            duct::ErrorSubsystem::Core);
         }
 
         const float tableStep = 1.0F / static_cast<float>(arcLengthTable.size() - 1);

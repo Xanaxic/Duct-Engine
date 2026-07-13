@@ -12,7 +12,8 @@ template <typename Unsigned> auto PacketReader::ReadLittleEndian() -> Result<Uns
     if (Remaining() < sizeof(Unsigned)) {
         // Transactional: cursor unchanged on failure.
         return Result<Unsigned>::Err(ErrorCode::InvalidData,
-                                     "PacketReader: not enough bytes remaining");
+                                     "PacketReader: not enough bytes remaining",
+                                     duct::ErrorSubsystem::Networking);
     }
     Unsigned value = 0;
     for (std::size_t i = 0; i < sizeof(Unsigned); ++i) {
@@ -22,10 +23,18 @@ template <typename Unsigned> auto PacketReader::ReadLittleEndian() -> Result<Uns
     return Result<Unsigned>::Ok(value);
 }
 
-auto PacketReader::ReadU8() -> Result<std::uint8_t> { return ReadLittleEndian<std::uint8_t>(); }
-auto PacketReader::ReadU16() -> Result<std::uint16_t> { return ReadLittleEndian<std::uint16_t>(); }
-auto PacketReader::ReadU32() -> Result<std::uint32_t> { return ReadLittleEndian<std::uint32_t>(); }
-auto PacketReader::ReadU64() -> Result<std::uint64_t> { return ReadLittleEndian<std::uint64_t>(); }
+auto PacketReader::ReadU8() -> Result<std::uint8_t> {
+    return ReadLittleEndian<std::uint8_t>();
+}
+auto PacketReader::ReadU16() -> Result<std::uint16_t> {
+    return ReadLittleEndian<std::uint16_t>();
+}
+auto PacketReader::ReadU32() -> Result<std::uint32_t> {
+    return ReadLittleEndian<std::uint32_t>();
+}
+auto PacketReader::ReadU64() -> Result<std::uint64_t> {
+    return ReadLittleEndian<std::uint64_t>();
+}
 
 auto PacketReader::ReadI8() -> Result<std::int8_t> {
     auto raw = ReadLittleEndian<std::uint8_t>();
@@ -78,7 +87,8 @@ auto PacketReader::ReadF64() -> Result<double> {
 auto PacketReader::ReadBytes(std::size_t count) -> Result<std::span<const std::byte>> {
     if (Remaining() < count) {
         return Result<std::span<const std::byte>>::Err(
-            ErrorCode::InvalidData, "PacketReader: not enough bytes remaining for ReadBytes");
+            ErrorCode::InvalidData, "PacketReader: not enough bytes remaining for ReadBytes",
+            duct::ErrorSubsystem::Networking);
     }
     auto view = bytes_.subspan(cursor_, count);
     cursor_ += count;
@@ -97,17 +107,24 @@ auto PacketReader::ReadBlob() -> Result<std::span<const std::byte>> {
     if (Remaining() < length.Unwrap()) {
         cursor_ = start; // restore: blob length exceeds remaining bytes
         return Result<std::span<const std::byte>>::Err(
-            ErrorCode::InvalidData, "PacketReader: blob length exceeds bytes remaining");
+            ErrorCode::InvalidData, "PacketReader: blob length exceeds bytes remaining",
+            duct::ErrorSubsystem::Networking);
     }
     auto view = bytes_.subspan(cursor_, length.Unwrap());
     cursor_ += length.Unwrap();
     return Result<std::span<const std::byte>>::Ok(view);
 }
 
-auto PacketReader::Remaining() const noexcept -> std::size_t { return bytes_.size() - cursor_; }
+auto PacketReader::Remaining() const noexcept -> std::size_t {
+    return bytes_.size() - cursor_;
+}
 
-auto PacketReader::BytesConsumed() const noexcept -> std::size_t { return cursor_; }
+auto PacketReader::BytesConsumed() const noexcept -> std::size_t {
+    return cursor_;
+}
 
-auto PacketReader::AtEnd() const noexcept -> bool { return cursor_ >= bytes_.size(); }
+auto PacketReader::AtEnd() const noexcept -> bool {
+    return cursor_ >= bytes_.size();
+}
 
 } // namespace duct::networking

@@ -136,7 +136,8 @@ auto ResourceRegistry::Load(std::string_view path) -> Result<ResourceHandle<T>> 
         if (slot.typeHash != requestedTypeHash) {
             return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
                                                   std::string("Path '") + normalizedPath +
-                                                      "' already loaded with different type");
+                                                      "' already loaded with different type",
+                                                  duct::ErrorSubsystem::Resource);
         }
 
         // Same path, same type → bump refcount.
@@ -247,8 +248,9 @@ auto ResourceRegistry::RegisterLoaded(std::string_view path, T resource)
 
     // Verify resource type hash matches traits.
     if (resource.GetTypeHash() != requestedTypeHash) {
-        return Result<ResourceHandle<T>>::Err(
-            ErrorCode::ResourceTypeMismatch, "Resource type hash does not match ResourceTraits<T>");
+        return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
+                                              "Resource type hash does not match ResourceTraits<T>",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     // Check if already registered at this path.
@@ -267,11 +269,13 @@ auto ResourceRegistry::RegisterLoaded(std::string_view path, T resource)
         if (existingSlot.typeHash == requestedTypeHash) {
             return Result<ResourceHandle<T>>::Err(ErrorCode::AlreadyExists,
                                                   std::string("Path '") + normalizedPath +
-                                                      "' is already registered");
+                                                      "' is already registered",
+                                                  duct::ErrorSubsystem::Resource);
         }
         return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
                                               std::string("Path '") + normalizedPath +
-                                                  "' is already registered with a different type");
+                                                  "' is already registered with a different type",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     // Allocate or reuse a slot.
@@ -315,7 +319,8 @@ auto ResourceRegistry::FindLoaded(std::string_view path) const -> Result<Resourc
     auto it = pathIndex_.find(normalizedPath);
     if (it == pathIndex_.end()) {
         return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceNotFound,
-                                              std::string("Resource not found: ") + normalizedPath);
+                                              std::string("Resource not found: ") + normalizedPath,
+                                              duct::ErrorSubsystem::Resource);
     }
 
     const Slot& slot = slots_[it->second];
@@ -323,19 +328,22 @@ auto ResourceRegistry::FindLoaded(std::string_view path) const -> Result<Resourc
     if (slot.loading) {
         return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceNotLoaded,
                                               std::string("Resource at '") + normalizedPath +
-                                                  "' is still loading");
+                                                  "' is still loading",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     if (slot.typeHash != ResourceTraits<T>::GetTypeHash()) {
         return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
                                               std::string("Resource at '") + normalizedPath +
-                                                  "' has a different type");
+                                                  "' has a different type",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     if (!slot.base->IsReady()) {
         return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceNotLoaded,
                                               std::string("Resource at '") + normalizedPath +
-                                                  "' is not ready");
+                                                  "' is not ready",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     return Result<ResourceHandle<T>>::Ok(
@@ -350,8 +358,8 @@ auto ResourceRegistry::Get(ResourceHandle<T> handle) -> Result<std::reference_wr
                   "Resource type T must inherit from ResourceBase");
 
     if (handle.IsNull()) {
-        return Result<std::reference_wrapper<T>>::Err(ErrorCode::ResourceNotFound,
-                                                      "Handle is null");
+        return Result<std::reference_wrapper<T>>::Err(ErrorCode::ResourceNotFound, "Handle is null",
+                                                      duct::ErrorSubsystem::Resource);
     }
 
     auto slotResult = ValidateHandle(handle.index, handle.generation);
@@ -364,12 +372,14 @@ auto ResourceRegistry::Get(ResourceHandle<T> handle) -> Result<std::reference_wr
 
     if (slot.base->GetTypeHash() != ResourceTraits<T>::GetTypeHash()) {
         return Result<std::reference_wrapper<T>>::Err(
-            ErrorCode::ResourceTypeMismatch, "Handle type does not match stored resource type");
+            ErrorCode::ResourceTypeMismatch, "Handle type does not match stored resource type",
+            duct::ErrorSubsystem::Resource);
     }
 
     if (!slot.base->IsReady()) {
         return Result<std::reference_wrapper<T>>::Err(ErrorCode::ResourceNotLoaded,
-                                                      "Resource is not in Ready state");
+                                                      "Resource is not in Ready state",
+                                                      duct::ErrorSubsystem::Resource);
     }
 
     return Result<std::reference_wrapper<T>>::Ok(std::ref(static_cast<T&>(*slot.base)));
@@ -384,8 +394,8 @@ auto ResourceRegistry::Get(ResourceHandle<T> handle) const
                   "Resource type T must inherit from ResourceBase");
 
     if (handle.IsNull()) {
-        return Result<std::reference_wrapper<const T>>::Err(ErrorCode::ResourceNotFound,
-                                                            "Handle is null");
+        return Result<std::reference_wrapper<const T>>::Err(
+            ErrorCode::ResourceNotFound, "Handle is null", duct::ErrorSubsystem::Resource);
     }
 
     auto slotResult = ValidateHandle(handle.index, handle.generation);
@@ -398,12 +408,14 @@ auto ResourceRegistry::Get(ResourceHandle<T> handle) const
 
     if (slot.base->GetTypeHash() != ResourceTraits<T>::GetTypeHash()) {
         return Result<std::reference_wrapper<const T>>::Err(
-            ErrorCode::ResourceTypeMismatch, "Handle type does not match stored resource type");
+            ErrorCode::ResourceTypeMismatch, "Handle type does not match stored resource type",
+            duct::ErrorSubsystem::Resource);
     }
 
     if (!slot.base->IsReady()) {
         return Result<std::reference_wrapper<const T>>::Err(ErrorCode::ResourceNotLoaded,
-                                                            "Resource is not in Ready state");
+                                                            "Resource is not in Ready state",
+                                                            duct::ErrorSubsystem::Resource);
     }
 
     return Result<std::reference_wrapper<const T>>::Ok(
@@ -438,7 +450,8 @@ template <typename T> auto ResourceRegistry::Unload(ResourceHandle<T> handle) ->
                   "Resource type T must inherit from ResourceBase");
 
     if (handle.IsNull()) {
-        return Result<void>::Err(ErrorCode::ResourceNotFound, "Handle is null");
+        return Result<void>::Err(ErrorCode::ResourceNotFound, "Handle is null",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     auto slotResult = ValidateHandle(handle.index, handle.generation);
@@ -451,11 +464,13 @@ template <typename T> auto ResourceRegistry::Unload(ResourceHandle<T> handle) ->
 
     if (slot.base->GetTypeHash() != ResourceTraits<T>::GetTypeHash()) {
         return Result<void>::Err(ErrorCode::ResourceTypeMismatch,
-                                 "Handle type does not match stored resource type");
+                                 "Handle type does not match stored resource type",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     if (!slot.base->IsReady()) {
-        return Result<void>::Err(ErrorCode::ResourceNotLoaded, "Resource is not in Ready state");
+        return Result<void>::Err(ErrorCode::ResourceNotLoaded, "Resource is not in Ready state",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     slot.base->Release();

@@ -114,15 +114,18 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
         unsigned int meshIndex = node->mMeshes[i];
         if (meshIndex >= scene->mNumMeshes) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Node references mesh index out of range");
+                                           "Node references mesh index out of range",
+                                           duct::ErrorSubsystem::Tooling);
         }
         const aiMesh* srcMesh = scene->mMeshes[meshIndex];
         if (srcMesh == nullptr || srcMesh->mVertices == nullptr || srcMesh->mNumVertices == 0) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Mesh has no position data");
+                                           "Mesh has no position data",
+                                           duct::ErrorSubsystem::Tooling);
         }
         if (srcMesh->mNumFaces == 0) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Mesh has no faces");
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Mesh has no faces",
+                                           duct::ErrorSubsystem::Tooling);
         }
 
         const auto vertexBase64 = static_cast<std::uint64_t>(result.vertices.size());
@@ -131,11 +134,13 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "vertex count exceeds cap (" +
                                                std::to_string(options.maxVertices) +
-                                               "), got >= " + std::to_string(newVertexCount));
+                                               "), got >= " + std::to_string(newVertexCount),
+                                           duct::ErrorSubsystem::Tooling);
         }
         if (newVertexCount > std::numeric_limits<std::uint32_t>::max()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Imported vertex count exceeds uint32_t");
+                                           "Imported vertex count exceeds uint32_t",
+                                           duct::ErrorSubsystem::Tooling);
         }
 
         std::uint32_t vertexBase = static_cast<std::uint32_t>(result.vertices.size());
@@ -148,9 +153,9 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
             // Position
             aiVector3D pos = localTransform * srcMesh->mVertices[v];
             if (!IsFiniteVector(pos)) {
-                return duct::Result<void>::Err(
-                    duct::ErrorCode::InvalidData,
-                    "Mesh contains non-finite transformed position data");
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "Mesh contains non-finite transformed position data",
+                                               duct::ErrorSubsystem::Tooling);
             }
             dv.position = {pos.x, pos.y, pos.z};
 
@@ -225,7 +230,8 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "index count exceeds cap (" +
                                                std::to_string(options.maxIndices) +
-                                               "), got >= " + std::to_string(newIndexCount));
+                                               "), got >= " + std::to_string(newIndexCount),
+                                           duct::ErrorSubsystem::Tooling);
         }
 
         // Append face indices (offset by vertex base)
@@ -234,12 +240,14 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
             if (face.mNumIndices != 3) {
                 return duct::Result<void>::Err(
                     duct::ErrorCode::InvalidData,
-                    "Mesh face is not triangular after Assimp triangulation");
+                    "Mesh face is not triangular after Assimp triangulation",
+                    duct::ErrorSubsystem::Tooling);
             }
             for (unsigned int j = 0; j < face.mNumIndices; ++j) {
                 if (face.mIndices[j] >= srcMesh->mNumVertices) {
                     return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                                   "Mesh face index is out of bounds");
+                                                   "Mesh face index is out of bounds",
+                                                   duct::ErrorSubsystem::Tooling);
                 }
                 result.indices.push_back(vertexBase + face.mIndices[j]);
             }
@@ -256,7 +264,8 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
             sub.materialSlot = srcMesh->mMaterialIndex;
         } else if (scene->mNumMaterials > 0) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Mesh material index is out of range");
+                                           "Mesh material index is out of range",
+                                           duct::ErrorSubsystem::Tooling);
         } else {
             sub.materialSlot = 0;
             AddWarning(result.warnings, options, MeshImportWarningSeverity::Warn,
@@ -304,14 +313,16 @@ auto ExtractEmbeddedTextures(const aiScene& scene)
     textures.reserve(scene.mNumTextures);
     if (scene.mNumTextures > 0 && scene.mTextures == nullptr) {
         return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
-            duct::ErrorCode::InvalidData, "Scene embedded texture array is null");
+            duct::ErrorCode::InvalidData, "Scene embedded texture array is null",
+            duct::ErrorSubsystem::Tooling);
     }
 
     for (unsigned int i = 0; i < scene.mNumTextures; ++i) {
         const aiTexture* texture = scene.mTextures[i];
         if (texture == nullptr || texture->pcData == nullptr) {
             return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
-                duct::ErrorCode::InvalidData, "Embedded texture " + std::to_string(i) + " is null");
+                duct::ErrorCode::InvalidData, "Embedded texture " + std::to_string(i) + " is null",
+                duct::ErrorSubsystem::Tooling);
         }
 
         EmbeddedTextureSource source;
@@ -322,7 +333,8 @@ auto ExtractEmbeddedTextures(const aiScene& scene)
             if (texture->mWidth == 0) {
                 return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
                     duct::ErrorCode::InvalidData,
-                    "Compressed embedded texture " + source.uri + " is empty");
+                    "Compressed embedded texture " + source.uri + " is empty",
+                    duct::ErrorSubsystem::Tooling);
             }
             source.encoding = EmbeddedTextureEncoding::Compressed;
             source.bytes.resize(static_cast<std::size_t>(texture->mWidth));
@@ -331,20 +343,23 @@ auto ExtractEmbeddedTextures(const aiScene& scene)
             if (texture->mWidth == 0) {
                 return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
                     duct::ErrorCode::InvalidData,
-                    "Uncompressed embedded texture " + source.uri + " has invalid dimensions");
+                    "Uncompressed embedded texture " + source.uri + " has invalid dimensions",
+                    duct::ErrorSubsystem::Tooling);
             }
             const auto pixelCount = CheckedMul(static_cast<std::size_t>(texture->mWidth),
                                                static_cast<std::size_t>(texture->mHeight));
             if (!pixelCount.has_value()) {
                 return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
                     duct::ErrorCode::InvalidData,
-                    "Uncompressed embedded texture " + source.uri + " dimensions overflow");
+                    "Uncompressed embedded texture " + source.uri + " dimensions overflow",
+                    duct::ErrorSubsystem::Tooling);
             }
             const auto byteCount = CheckedMul(*pixelCount, sizeof(aiTexel));
             if (!byteCount.has_value()) {
                 return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
                     duct::ErrorCode::InvalidData,
-                    "Uncompressed embedded texture " + source.uri + " byte size overflow");
+                    "Uncompressed embedded texture " + source.uri + " byte size overflow",
+                    duct::ErrorSubsystem::Tooling);
             }
             source.encoding = EmbeddedTextureEncoding::Bgra8;
             source.width = texture->mWidth;
@@ -499,25 +514,29 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
     if (scene == nullptr) {
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::AssetCorrupted,
                                                    std::string("Assimp failed to parse file: ") +
-                                                       importer.GetErrorString());
+                                                       importer.GetErrorString(),
+                                                   duct::ErrorSubsystem::Tooling);
     }
 
     if (scene->mRootNode == nullptr) {
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::AssetCorrupted,
-                                                   "Scene has null root node");
+                                                   "Scene has null root node",
+                                                   duct::ErrorSubsystem::Tooling);
     }
 
     if (scene->mNumMeshes == 0) {
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
-                                                   "Scene contains no meshes");
+                                                   "Scene contains no meshes",
+                                                   duct::ErrorSubsystem::Tooling);
     }
 
     // Reject unsupported features
     if (scene->mNumAnimations > 0) {
         return duct::Result<MeshImportResult>::Err(
-            duct::ErrorCode::InvalidData, "Scene contains animations (" +
-                                              std::to_string(scene->mNumAnimations) +
-                                              "), which are not supported by this importer");
+            duct::ErrorCode::InvalidData,
+            "Scene contains animations (" + std::to_string(scene->mNumAnimations) +
+                "), which are not supported by this importer",
+            duct::ErrorSubsystem::Tooling);
     }
 
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
@@ -525,17 +544,20 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
         if (mesh == nullptr) {
             return duct::Result<MeshImportResult>::Err(
                 duct::ErrorCode::InvalidData,
-                "Scene contains a null mesh pointer at index " + std::to_string(i));
+                "Scene contains a null mesh pointer at index " + std::to_string(i),
+                duct::ErrorSubsystem::Tooling);
         }
         if (mesh->HasBones()) {
             return duct::Result<MeshImportResult>::Err(
                 duct::ErrorCode::InvalidData,
-                "Mesh " + std::to_string(i) + " contains bones, which are not supported");
+                "Mesh " + std::to_string(i) + " contains bones, which are not supported",
+                duct::ErrorSubsystem::Tooling);
         }
         if (mesh->mNumAnimMeshes > 0) {
             return duct::Result<MeshImportResult>::Err(
                 duct::ErrorCode::InvalidData,
-                "Mesh " + std::to_string(i) + " contains morph targets, which are not supported");
+                "Mesh " + std::to_string(i) + " contains morph targets, which are not supported",
+                duct::ErrorSubsystem::Tooling);
         }
         // Reject point/line primitives
         if (mesh->mPrimitiveTypes != 0 &&
@@ -545,7 +567,8 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
                 return duct::Result<MeshImportResult>::Err(
                     duct::ErrorCode::InvalidData,
                     "Mesh " + std::to_string(i) + " contains non-triangle primitives (type mask: " +
-                        std::to_string(mesh->mPrimitiveTypes) + ")");
+                        std::to_string(mesh->mPrimitiveTypes) + ")",
+                    duct::ErrorSubsystem::Tooling);
             }
         }
     }
@@ -562,15 +585,17 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
         totalIndices += static_cast<std::uint64_t>(mesh->mNumFaces) * 3;
         if (totalVertices > options.maxVertices) {
             return duct::Result<MeshImportResult>::Err(
-                duct::ErrorCode::InvalidData, "vertex count exceeds cap (" +
-                                                  std::to_string(options.maxVertices) +
-                                                  "), got >= " + std::to_string(totalVertices));
+                duct::ErrorCode::InvalidData,
+                "vertex count exceeds cap (" + std::to_string(options.maxVertices) +
+                    "), got >= " + std::to_string(totalVertices),
+                duct::ErrorSubsystem::Tooling);
         }
         if (totalIndices > options.maxIndices) {
             return duct::Result<MeshImportResult>::Err(
-                duct::ErrorCode::InvalidData, "index count exceeds cap (" +
-                                                  std::to_string(options.maxIndices) +
-                                                  "), got >= " + std::to_string(totalIndices));
+                duct::ErrorCode::InvalidData,
+                "index count exceeds cap (" + std::to_string(options.maxIndices) +
+                    "), got >= " + std::to_string(totalIndices),
+                duct::ErrorSubsystem::Tooling);
         }
     }
 
@@ -587,11 +612,13 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
 
     if (result.vertices.empty()) {
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
-                                                   "Imported mesh has zero vertices");
+                                                   "Imported mesh has zero vertices",
+                                                   duct::ErrorSubsystem::Tooling);
     }
     if (result.indices.empty()) {
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
-                                                   "Imported mesh has zero indices");
+                                                   "Imported mesh has zero indices",
+                                                   duct::ErrorSubsystem::Tooling);
     }
 
     // Compute AABB
@@ -606,8 +633,7 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
 
     auto embeddedTexturesResult = ExtractEmbeddedTextures(*scene);
     if (embeddedTexturesResult.IsErr()) {
-        return duct::Result<MeshImportResult>::Err(
-            embeddedTexturesResult.GetError());
+        return duct::Result<MeshImportResult>::Err(embeddedTexturesResult.GetError());
     }
 
     // Extract material slots before moving warnings.

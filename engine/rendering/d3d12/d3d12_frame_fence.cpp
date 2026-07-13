@@ -8,7 +8,8 @@ auto ResolveD3D12FrameSlotCount(std::uint32_t requested) -> Result<std::uint32_t
     }
     if (requested > kMaxD3D12FrameSlots) {
         return Result<std::uint32_t>::Err(
-            ErrorCode::InvalidData, "D3D12 maxFramesInFlight must be between 1 and 8 inclusive");
+            ErrorCode::InvalidData, "D3D12 maxFramesInFlight must be between 1 and 8 inclusive",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::uint32_t>::Ok(requested);
 }
@@ -39,11 +40,13 @@ auto D3D12FrameFenceTracker::MarkSubmitted(std::uint32_t frameSlot, std::uint64_
     -> Result<void> {
     if (frameSlot >= slotFenceValues_.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 frame fence received an out-of-range frame slot");
+                                 "D3D12 frame fence received an out-of-range frame slot",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (fenceValue == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 frame fence requires a non-zero fence value");
+                                 "D3D12 frame fence requires a non-zero fence value",
+                                 duct::ErrorSubsystem::Rendering);
     }
     slotFenceValues_[frameSlot] = fenceValue;
     return Result<void>::Ok();
@@ -52,7 +55,8 @@ auto D3D12FrameFenceTracker::MarkSubmitted(std::uint32_t frameSlot, std::uint64_
 auto D3D12FrameFenceTracker::MarkRetired(std::uint32_t frameSlot) -> Result<void> {
     if (frameSlot >= slotFenceValues_.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 frame fence received an out-of-range frame slot");
+                                 "D3D12 frame fence received an out-of-range frame slot",
+                                 duct::ErrorSubsystem::Rendering);
     }
     slotFenceValues_[frameSlot] = 0;
     return Result<void>::Ok();

@@ -103,7 +103,8 @@ auto ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& cap
                                  context + ": D3D12 resource binding tier " +
                                      std::to_string(capabilities.resourceBindingTier) +
                                      " is below required tier " +
-                                     std::to_string(requirements.minResourceBindingTier));
+                                     std::to_string(requirements.minResourceBindingTier),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (RootSignatureVersionLess(capabilities, requirements)) {
         return Result<void>::Err(
@@ -113,19 +114,22 @@ auto ValidateD3D12RequiredCapabilities(const D3D12BackendCapabilitySnapshot& cap
                                            capabilities.rootSignatureVersionMinor) +
                 " is below required version " +
                 RootSignatureVersionString(requirements.minRootSignatureVersionMajor,
-                                           requirements.minRootSignatureVersionMinor));
+                                           requirements.minRootSignatureVersionMinor),
+            duct::ErrorSubsystem::Rendering);
     }
     if (requirements.requireDxr && !capabilities.dxrSupported) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            context + ": D3D12 DXR support is required but the adapter does not expose it");
+            context + ": D3D12 DXR support is required but the adapter does not expose it",
+            duct::ErrorSubsystem::Rendering);
     }
     if (requirements.requireMemoryBudget && !capabilities.memoryBudgetSupported) {
         std::string message = context + ": D3D12 memory budget support is required but unavailable";
         if (!capabilities.memoryBudgetDiagnostic.empty()) {
             message += ": " + capabilities.memoryBudgetDiagnostic;
         }
-        return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+        return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     return Result<void>::Ok();
@@ -181,9 +185,10 @@ auto ReleaseD3D12PlacedResourceBackingReference(D3D12BackingBlockRecord& backing
     const std::string context =
         operation != nullptr ? operation : "D3D12 placed resource backing release";
     if (backingRecord.livePlacedResourceCount == 0) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            context + ": backing block livePlacedResourceCount is already zero");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 context +
+                                     ": backing block livePlacedResourceCount is already zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     --backingRecord.livePlacedResourceCount;

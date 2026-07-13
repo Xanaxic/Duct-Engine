@@ -33,7 +33,8 @@ using Microsoft::WRL::ComPtr;
     HMODULE dxgiDebug = LoadLibraryA("dxgidebug.dll");
     if (dxgiDebug == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 validation requested but dxgidebug.dll is unavailable");
+                                 "D3D12 validation requested but dxgidebug.dll is unavailable",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto freeLibrary = [&]() noexcept { FreeLibrary(dxgiDebug); };
@@ -42,7 +43,8 @@ using Microsoft::WRL::ComPtr;
     if (rawProc == nullptr) {
         freeLibrary();
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "dxgidebug.dll does not export DXGIGetDebugInterface1");
+                                 "dxgidebug.dll does not export DXGIGetDebugInterface1",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const auto proc = std::bit_cast<DXGIGetDebugInterface1Proc>(rawProc);
 
@@ -53,7 +55,8 @@ using Microsoft::WRL::ComPtr;
         freeLibrary();
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            D3D12HResultMessage("DXGIGetDebugInterface1(IDXGIInfoQueue)", result));
+            D3D12HResultMessage("DXGIGetDebugInterface1(IDXGIInfoQueue)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     result = infoQueue->SetBreakOnSeverity(DXGI_DEBUG_ALL,
@@ -63,7 +66,8 @@ using Microsoft::WRL::ComPtr;
         freeLibrary();
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            D3D12HResultMessage("IDXGIInfoQueue::SetBreakOnSeverity(CORRUPTION)", result));
+            D3D12HResultMessage("IDXGIInfoQueue::SetBreakOnSeverity(CORRUPTION)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     result =
@@ -73,7 +77,8 @@ using Microsoft::WRL::ComPtr;
         freeLibrary();
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            D3D12HResultMessage("IDXGIInfoQueue::SetBreakOnSeverity(ERROR)", result));
+            D3D12HResultMessage("IDXGIInfoQueue::SetBreakOnSeverity(ERROR)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     infoQueue.Reset();
@@ -100,9 +105,9 @@ auto EnableD3D12DebugLayer(const RHIConfig& config) -> Result<void> {
     ComPtr<ID3D12Debug> debug;
     HRESULT result = D3D12GetDebugInterface(IID_PPV_ARGS(debug.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("D3D12GetDebugInterface(ID3D12Debug)", result));
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 D3D12HResultMessage("D3D12GetDebugInterface(ID3D12Debug)", result),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     debug->EnableDebugLayer();
@@ -126,21 +131,24 @@ auto ConfigureD3D12InfoQueue(ID3D12Device& device, const RHIConfig& config) -> R
     if (FAILED(result)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12Device::QueryInterface(ID3D12InfoQueue)", result));
+            D3D12HResultMessage("ID3D12Device::QueryInterface(ID3D12InfoQueue)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     result = infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION, TRUE);
     if (FAILED(result)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12InfoQueue::SetBreakOnSeverity(CORRUPTION)", result));
+            D3D12HResultMessage("ID3D12InfoQueue::SetBreakOnSeverity(CORRUPTION)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     result = infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, TRUE);
     if (FAILED(result)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12InfoQueue::SetBreakOnSeverity(ERROR)", result));
+            D3D12HResultMessage("ID3D12InfoQueue::SetBreakOnSeverity(ERROR)", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     return Result<void>::Ok();

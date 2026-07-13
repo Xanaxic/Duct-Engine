@@ -30,18 +30,21 @@ auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                                   "Failed to open shader: " + path);
+                                                   "Failed to open shader: " + path,
+                                                   duct::ErrorSubsystem::Rendering);
     }
     const auto size = file.tellg();
     if (size <= 0) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                   "Empty shader file: " + path);
+                                                   "Empty shader file: " + path,
+                                                   duct::ErrorSubsystem::Rendering);
     }
     file.seekg(0, std::ios::beg);
     std::vector<std::byte> buffer(static_cast<std::size_t>(size));
     if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                   "Failed to read shader: " + path);
+                                                   "Failed to read shader: " + path,
+                                                   duct::ErrorSubsystem::Rendering);
     }
     return Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
@@ -83,14 +86,17 @@ auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& 
                                   const std::string& shaderDir, rhi::Format colorFormat,
                                   std::uint32_t framesInFlight) -> Result<void> {
     if (device_ != nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiRhiRenderer already initialized");
+        return Result<void>::Err(ErrorCode::InvalidState, "ImGuiRhiRenderer already initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (framesInFlight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "framesInFlight must be >= 1");
+        return Result<void>::Err(ErrorCode::InvalidData, "framesInFlight must be >= 1",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!registry.GetBindGroupLayout().IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiRhiRenderer: registry has no bind group layout");
+                                 "ImGuiRhiRenderer: registry has no bind group layout",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     // Shaders.
@@ -216,17 +222,21 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
                               std::uint32_t frameSlot, std::uint64_t renderFrameSerial)
     -> Result<void> {
     if (device_ == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiRhiRenderer not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiRhiRenderer not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (frameSlot >= framesInFlight_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Render: frameSlot out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "Render: frameSlot out of range",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (renderFrameSerial == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Render: renderFrameSerial must be non-zero");
+                                 "Render: renderFrameSerial must be non-zero",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (drawData == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Render: null draw data");
+        return Result<void>::Err(ErrorCode::InvalidData, "Render: null draw data",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     // Nothing to draw (e.g. fully clipped or empty frame) is not an error.
@@ -287,7 +297,8 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
                 // We do not support user callbacks in v0; skipping silently would
                 // hide content, so treat it as an explicit error.
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "ImGui user draw callbacks are not supported in v0");
+                                         "ImGui user draw callbacks are not supported in v0",
+                                         duct::ErrorSubsystem::Editor);
             }
             if (cmd.ElemCount == 0) {
                 continue;

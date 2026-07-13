@@ -38,13 +38,9 @@ class DxcOwnedBlob final : public IDxcBlob {
         return newCount;
     }
 
-    auto STDMETHODCALLTYPE GetBufferPointer() -> LPVOID override {
-        return bytecode_.data();
-    }
+    auto STDMETHODCALLTYPE GetBufferPointer() -> LPVOID override { return bytecode_.data(); }
 
-    auto STDMETHODCALLTYPE GetBufferSize() -> SIZE_T override {
-        return bytecode_.size();
-    }
+    auto STDMETHODCALLTYPE GetBufferSize() -> SIZE_T override { return bytecode_.size(); }
 
   private:
     ~DxcOwnedBlob() = default;
@@ -59,7 +55,8 @@ auto CreateDxcOwnedBlob(std::span<const std::byte> bytecode)
     -> Result<Microsoft::WRL::ComPtr<IDxcBlob>> {
     if (bytecode.empty()) {
         return Result<Microsoft::WRL::ComPtr<IDxcBlob>>::Err(
-            ErrorCode::InvalidData, "D3D12 DXC blob requires non-empty bytecode");
+            ErrorCode::InvalidData, "D3D12 DXC blob requires non-empty bytecode",
+            duct::ErrorSubsystem::Rendering);
     }
 
     Microsoft::WRL::ComPtr<IDxcBlob> blob;

@@ -75,11 +75,13 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
     const auto parentPath = path.parent_path();
     if (!parentPath.empty() && !std::filesystem::exists(parentPath, ec)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidPath,
-                                       "Output directory does not exist: " + parentPath.string());
+                                       "Output directory does not exist: " + parentPath.string(),
+                                       duct::ErrorSubsystem::Tooling);
     }
     if (ec) {
         return duct::Result<void>::Err(duct::ErrorCode::PlatformFailure,
-                                       "Failed to inspect output directory: " + ec.message());
+                                       "Failed to inspect output directory: " + ec.message(),
+                                       duct::ErrorSubsystem::Tooling);
     }
 
     errno = 0;
@@ -90,10 +92,12 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
         if (savedErrno != 0) {
             openEc = std::error_code(savedErrno, std::generic_category());
         }
-        const auto code = savedErrno != 0 ? MapFileSystemError(openEc) : duct::ErrorCode::PlatformFailure;
+        const auto code =
+            savedErrno != 0 ? MapFileSystemError(openEc) : duct::ErrorCode::PlatformFailure;
         const auto detail = savedErrno != 0 ? openEc.message() : std::string("unknown error");
         return duct::Result<void>::Err(
-            code, "Failed to open output file for writing: " + path.string() + " (" + detail + ")");
+            code, "Failed to open output file for writing: " + path.string() + " (" + detail + ")",
+            duct::ErrorSubsystem::Tooling);
     }
     file.write(reinterpret_cast<const char*>(data.data()),
                static_cast<std::streamsize>(data.size()));
@@ -103,10 +107,12 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
         if (savedErrno != 0) {
             writeEc = std::error_code(savedErrno, std::generic_category());
         }
-        const auto code = savedErrno != 0 ? MapFileSystemError(writeEc) : duct::ErrorCode::PlatformFailure;
+        const auto code =
+            savedErrno != 0 ? MapFileSystemError(writeEc) : duct::ErrorCode::PlatformFailure;
         const auto detail = savedErrno != 0 ? writeEc.message() : std::string("unknown error");
-        return duct::Result<void>::Err(code, "Failed to write output file: " + path.string() +
-                                                 " (" + detail + ")");
+        return duct::Result<void>::Err(
+            code, "Failed to write output file: " + path.string() + " (" + detail + ")",
+            duct::ErrorSubsystem::Tooling);
     }
     return duct::Result<void>::Ok();
 }
@@ -116,13 +122,15 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::FileNotFound,
-                                                         "Source file not found: " + path.string());
+                                                         "Source file not found: " + path.string(),
+                                                         duct::ErrorSubsystem::Tooling);
     }
 
     const auto size = file.tellg();
     if (size < 0) {
         return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::InvalidData, "Failed to read source file size: " + path.string());
+            duct::ErrorCode::InvalidData, "Failed to read source file size: " + path.string(),
+            duct::ErrorSubsystem::Tooling);
     }
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
@@ -130,7 +138,8 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
     file.read(reinterpret_cast<char*>(bytes.data()), size);
     if (!file.good() && !file.eof()) {
         return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::InvalidData, "Failed to read source file bytes: " + path.string());
+            duct::ErrorCode::InvalidData, "Failed to read source file bytes: " + path.string(),
+            duct::ErrorSubsystem::Tooling);
     }
     return duct::Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
@@ -159,7 +168,8 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
     auto normalized = std::filesystem::absolute(path, ec);
     if (ec) {
         return duct::Result<std::string>::Err(MapFileSystemError(ec),
-                                              "Failed to normalize output path: " + ec.message());
+                                              "Failed to normalize output path: " + ec.message(),
+                                              duct::ErrorSubsystem::Tooling);
     }
     return duct::Result<std::string>::Ok(normalized.lexically_normal().generic_string());
 }
@@ -171,8 +181,7 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
     -> duct::Result<void> {
     auto normalizedPathResult = NormalizeWritePlanPath(path);
     if (normalizedPathResult.IsErr()) {
-        return duct::Result<void>::Err(
-            normalizedPathResult.GetError());
+        return duct::Result<void>::Err(normalizedPathResult.GetError());
     }
 
     auto normalizedPath = std::move(normalizedPathResult).Unwrap();
@@ -180,7 +189,8 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
     if (!inserted) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidPath,
                                        "Importer output path overlaps " + it->second + ": " +
-                                           path.string());
+                                           path.string(),
+                                       duct::ErrorSubsystem::Tooling);
     }
     return duct::Result<void>::Ok();
 }
@@ -214,9 +224,9 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
 #ifdef _WIN32
     if (!MoveFileExW(sourcePath.c_str(), targetPath.c_str(), MOVEFILE_WRITE_THROUGH)) {
         std::error_code moveEc(static_cast<int>(GetLastError()), std::system_category());
-        return duct::Result<void>::Err(MapFileSystemError(moveEc), "Failed to " +
-                                                                       std::string(action) + ": " +
-                                                                       moveEc.message());
+        return duct::Result<void>::Err(MapFileSystemError(moveEc),
+                                       "Failed to " + std::string(action) + ": " + moveEc.message(),
+                                       duct::ErrorSubsystem::Tooling);
     }
     return duct::Result<void>::Ok();
 #else
@@ -224,7 +234,8 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
     std::filesystem::rename(sourcePath, targetPath, ec);
     if (ec) {
         return duct::Result<void>::Err(MapFileSystemError(ec),
-                                       "Failed to " + std::string(action) + ": " + ec.message());
+                                       "Failed to " + std::string(action) + ": " + ec.message(),
+                                       duct::ErrorSubsystem::Tooling);
     }
     return duct::Result<void>::Ok();
 #endif
@@ -237,11 +248,13 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
     const bool outputExists = std::filesystem::exists(outputPath, ec);
     if (ec) {
         return duct::Result<void>::Err(MapFileSystemError(ec),
-                                       "Failed to inspect output file: " + ec.message());
+                                       "Failed to inspect output file: " + ec.message(),
+                                       duct::ErrorSubsystem::Tooling);
     }
     if (outputExists) {
         return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
-                                       "Output file already exists: " + outputPath.string());
+                                       "Output file already exists: " + outputPath.string(),
+                                       duct::ErrorSubsystem::Tooling);
     }
 
     return MoveFileNoReplace(tempPath, outputPath, "finalize output file");
@@ -262,7 +275,8 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
     const bool outputExists = std::filesystem::exists(state.finalPath, ec);
     if (ec) {
         return duct::Result<void>::Err(MapFileSystemError(ec),
-                                       "Failed to inspect output file: " + ec.message());
+                                       "Failed to inspect output file: " + ec.message(),
+                                       duct::ErrorSubsystem::Tooling);
     }
     if (!outputExists) {
         return duct::Result<void>::Ok();
@@ -272,12 +286,14 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
     const bool backupExists = std::filesystem::exists(state.backupPath, ec);
     if (ec) {
         return duct::Result<void>::Err(MapFileSystemError(ec),
-                                       "Failed to inspect backup file: " + ec.message());
+                                       "Failed to inspect backup file: " + ec.message(),
+                                       duct::ErrorSubsystem::Tooling);
     }
     if (backupExists) {
         return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
                                        "Backup output file already exists: " +
-                                           state.backupPath.string());
+                                           state.backupPath.string(),
+                                       duct::ErrorSubsystem::Tooling);
     }
 
     auto backupResult =
@@ -572,10 +588,9 @@ auto main(int argc, char* argv[]) -> int {
 
     auto assetDatabaseJsonResult = duct::asset_database::WriteAssetDatabaseToJson(assetDatabase);
     if (assetDatabaseJsonResult.IsErr()) {
-        std::fprintf(
-            stderr, "Error writing asset database [%s]: %s\n",
-            duct::ErrorCodeName(assetDatabaseJsonResult.GetError().Code()).data(),
-            std::string(assetDatabaseJsonResult.GetError().Message()).c_str());
+        std::fprintf(stderr, "Error writing asset database [%s]: %s\n",
+                     duct::ErrorCodeName(assetDatabaseJsonResult.GetError().Code()).data(),
+                     std::string(assetDatabaseJsonResult.GetError().Message()).c_str());
         return 1;
     }
 

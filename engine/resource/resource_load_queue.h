@@ -87,12 +87,14 @@ auto ResourceLoadQueue::GetReadyHandle(ResourceLoadTicket ticket) const
     const auto* stored = FindRequest(ticket);
     if (!stored) {
         return Result<ResourceHandle<T>>::Err(duct::ErrorCode::InvalidData,
-                                              "GetReadyHandle: invalid or unknown ticket");
+                                              "GetReadyHandle: invalid or unknown ticket",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     if (stored->state == ResourceLoadState::Cancelled) {
         return Result<ResourceHandle<T>>::Err(duct::ErrorCode::InvalidData,
-                                              "GetReadyHandle: request was cancelled");
+                                              "GetReadyHandle: request was cancelled",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     if (stored->state == ResourceLoadState::Failed) {
@@ -107,14 +109,16 @@ auto ResourceLoadQueue::GetReadyHandle(ResourceLoadTicket ticket) const
 
     if (stored->state != ResourceLoadState::Ready) {
         return Result<ResourceHandle<T>>::Err(duct::ErrorCode::InvalidData,
-                                              "GetReadyHandle: request is not ready");
+                                              "GetReadyHandle: request is not ready",
+                                              duct::ErrorSubsystem::Resource);
     }
 
     if (stored->request.expectedTypeHash != ResourceTraits<T>::GetTypeHash() ||
         stored->loadedTypeHash != ResourceTraits<T>::GetTypeHash()) {
         return Result<ResourceHandle<T>>::Err(
             duct::ErrorCode::ResourceTypeMismatch,
-            "GetReadyHandle: requested type does not match loaded resource type");
+            "GetReadyHandle: requested type does not match loaded resource type",
+            duct::ErrorSubsystem::Resource);
     }
 
     auto pathResult = assets_->GetPath(stored->request.assetId);

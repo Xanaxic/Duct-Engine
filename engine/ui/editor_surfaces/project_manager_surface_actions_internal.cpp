@@ -49,9 +49,10 @@ namespace {
         return Result<void>::Ok();
     }
 
-    return Result<void>::Err(ErrorCode::InvalidData, "ProjectManagerSurface " +
-                                                         std::string(kindName) +
-                                                         " dialog requires writable " + fieldName);
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "ProjectManagerSurface " + std::string(kindName) +
+                                 " dialog requires writable " + fieldName,
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ValidateDialogBuffers(const ProjectManagerDialogView& dialog) -> Result<void> {
@@ -79,8 +80,8 @@ namespace {
                                      dialog.openProjectPathBufferSize);
     }
 
-    return Result<void>::Err(ErrorCode::InvalidData,
-                             "ProjectManagerSurface dialog kind is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "ProjectManagerSurface dialog kind is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ConfirmActionFor(ProjectManagerDialogKind kind) noexcept
@@ -144,7 +145,8 @@ auto ValidateProjectRowIdentity(const ProjectManagerRowView& row) -> Result<void
     if (!HasStableId(row)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ProjectManagerSurface recent project row requires a non-empty stableId");
+            "ProjectManagerSurface recent project row requires a non-empty stableId",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -162,7 +164,8 @@ auto ValidateProjectManagerSurfaceModel(const ProjectManagerSurfaceViewModel& mo
             if (selectedCount > 1) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "ProjectManagerSurface model must not contain multiple selected rows");
+                    "ProjectManagerSurface model must not contain multiple selected rows",
+                    duct::ErrorSubsystem::Editor);
             }
         }
 
@@ -172,7 +175,8 @@ auto ValidateProjectManagerSurfaceModel(const ProjectManagerSurfaceViewModel& mo
             if (stableId == std::string_view{previousRow.stableId}) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "ProjectManagerSurface model must not contain duplicate row stableId values");
+                    "ProjectManagerSurface model must not contain duplicate row stableId values",
+                    duct::ErrorSubsystem::Editor);
             }
         }
     }
@@ -183,13 +187,15 @@ auto ValidateProjectManagerSurfaceModel(const ProjectManagerSurfaceViewModel& mo
         if (rowIndex >= model.rows.size()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ProjectManagerSurface filtered row index is outside the rows collection");
+                "ProjectManagerSurface filtered row index is outside the rows collection",
+                duct::ErrorSubsystem::Editor);
         }
         for (std::size_t previousIndex = 0; previousIndex < filteredIndex; ++previousIndex) {
             if (model.filteredRowIndices[previousIndex] == rowIndex) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "ProjectManagerSurface filtered row indices must not contain duplicates");
+                    "ProjectManagerSurface filtered row indices must not contain duplicates",
+                    duct::ErrorSubsystem::Editor);
             }
         }
     }

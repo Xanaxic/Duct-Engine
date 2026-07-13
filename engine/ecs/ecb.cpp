@@ -39,7 +39,8 @@ auto ECB::DestroyEntity(EntityHandle entity, std::size_t streamIndex) -> Result<
 
 auto ECB::ValidateStreamIndex(std::size_t streamIndex) const -> Result<void> {
     if (streamIndex >= impl_->streams.size()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ECB stream index is out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "ECB stream index is out of range",
+                                 duct::ErrorSubsystem::ECS);
     }
     return Result<void>::Ok();
 }

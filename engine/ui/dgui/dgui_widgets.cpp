@@ -31,15 +31,18 @@ struct ButtonRoles {
 [[nodiscard]] auto ValidateContext(const DguiContext& ctx, const char* owner) -> Result<void> {
     if (!ctx.IsActive() || ctx.Ui() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a DguiContext");
+                                 std::string(owner) + " requires a DguiContext",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a live ImGui context");
+                                 std::string(owner) + " requires a live ImGui context",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires an active ImGui window");
+                                 std::string(owner) + " requires an active ImGui window",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -47,7 +50,8 @@ struct ButtonRoles {
 [[nodiscard]] auto ValidateLabel(const char* label, const char* owner) -> Result<void> {
     if (label == nullptr || label[0] == '\0') {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a stable label");
+                                 std::string(owner) + " requires a stable label",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -55,7 +59,8 @@ struct ButtonRoles {
 [[nodiscard]] auto ValidateId(DguiId id, const char* owner) -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a stable DguiId");
+                                 std::string(owner) + " requires a stable DguiId",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -63,7 +68,8 @@ struct ButtonRoles {
 [[nodiscard]] auto ValidateSize(float width, float height, const char* owner) -> Result<void> {
     if (!IsFinite(width) || !IsFinite(height) || width < 0.0F || height < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " size must be finite and non-negative");
+                                 std::string(owner) + " size must be finite and non-negative",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -76,7 +82,8 @@ struct ButtonRoles {
     case DguiButtonVariant::Ghost:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DGUI button variant is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "DGUI button variant is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ValidateButtonIcon(const DguiContext& ctx, const DguiButtonDesc& desc,
@@ -85,11 +92,12 @@ struct ButtonRoles {
         return Result<void>::Ok();
     }
     if (!ctx.IsActive() || ctx.Ui() == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI button requires a DguiContext");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI button requires a DguiContext",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (ctx.Ui()->icons == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI button icon registry is unavailable");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI button icon registry is unavailable",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto icon = ctx.Ui()->icons->Icon(desc.iconRole);
@@ -108,7 +116,8 @@ struct ButtonRoles {
     case DguiButtonInteractionState::Selected:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DGUI button interaction state is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "DGUI button interaction state is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ValidateStatus(DguiStatusKind kind) -> Result<void> {
@@ -119,7 +128,8 @@ struct ButtonRoles {
     case DguiStatusKind::Error:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DGUI status badge status is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "DGUI status badge status is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto RolesFor(DguiButtonVariant variant, bool disabled, bool selected) noexcept
@@ -636,7 +646,8 @@ auto SearchBox(const DguiContext& ctx, const DguiSearchBoxDesc& desc)
     }
     if (desc.buffer == nullptr || desc.bufferSize == 0U) {
         return Result<DguiSearchBoxResult>::Err(ErrorCode::InvalidData,
-                                                "DGUI search box requires a writable buffer");
+                                                "DGUI search box requires a writable buffer",
+                                                duct::ErrorSubsystem::Editor);
     }
     auto validSize = ValidateSize(desc.width, 0.0F, "DGUI search box");
     if (validSize.IsErr()) {

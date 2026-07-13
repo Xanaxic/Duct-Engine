@@ -24,7 +24,8 @@ class StubFontResolver final : public duct::ui_theme::IUiFontResolver {
         -> duct::Result<duct::ui_theme::UiFontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
             return duct::Result<duct::ui_theme::UiFontBinding>::Err(
-                duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
+                duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec",
+                duct::ErrorSubsystem::Editor);
         }
         if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().Fonts != nullptr &&
             !ImGui::GetIO().Fonts->Fonts.empty() && ImGui::GetIO().Fonts->Fonts[0] != nullptr) {
@@ -73,11 +74,14 @@ class ImGuiContextGuard {
     StubFontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError().Code(), "ApplyThemeStore: source failed");
+        return duct::Result<void>::Err(source.GetError().Code(), "ApplyThemeStore: source failed",
+                                       duct::ErrorSubsystem::Editor);
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError().Code(), "ApplyThemeStore: token resolve failed");
+        return duct::Result<void>::Err(tokens.GetError().Code(),
+                                       "ApplyThemeStore: token resolve failed",
+                                       duct::ErrorSubsystem::Editor);
     }
     return store.Apply(tokens.Unwrap());
 }
@@ -283,8 +287,7 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
         auto frameResult = BeginFrame(runtime, fixture);
         if (frameResult.IsErr()) {
             EndWindow();
-            return duct::Result<duct::dgui::DguiButtonResult>::Err(
-                frameResult.GetError());
+            return duct::Result<duct::dgui::DguiButtonResult>::Err(frameResult.GetError());
         }
         auto frame = std::move(frameResult).Unwrap();
         auto drawn = DrawDoubleClickButton(frame.Context());

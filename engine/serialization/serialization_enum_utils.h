@@ -20,7 +20,8 @@ namespace duct::serial::detail {
     fullMessage += propertyName;
     fullMessage += "': ";
     fullMessage += message;
-    return duct::Result<void>::Err(duct::ErrorCode::InvalidData, std::move(fullMessage));
+    return duct::Result<void>::Err(duct::ErrorCode::InvalidData, std::move(fullMessage),
+                                   duct::ErrorSubsystem::Serialization);
 }
 
 [[nodiscard]] inline auto ValidateRegisteredEnumRawValue(const duct::core::TypeRegistry& registry,

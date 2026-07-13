@@ -160,55 +160,61 @@ auto WriteMaterialToBytes(const MaterialResource& material) -> Result<std::vecto
 
 auto ValidateMaterial(const MaterialResource& material) -> Result<void> {
     if (material.GetSchemaVersion() != MaterialSchemaVersion::Current) {
-        return Result<void>::Err(ErrorCode::InvalidData, "material schema version is not current");
+        return Result<void>::Err(ErrorCode::InvalidData, "material schema version is not current",
+                                 duct::ErrorSubsystem::Resource);
     }
     if (material.GetMaterialModel() != MaterialModelId::StandardPBR) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "unsupported material model: only StandardPBR is supported");
+                                 "unsupported material model: only StandardPBR is supported",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     const auto& factor = material.GetAlbedoFactor();
     if (!std::isfinite(factor.x) || !std::isfinite(factor.y) || !std::isfinite(factor.z) ||
         !std::isfinite(factor.w)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "baseColorFactor contains non-finite values");
+                                 "baseColorFactor contains non-finite values",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     const float metallic = material.GetMetallicFactor();
     if (!std::isfinite(metallic) || metallic < 0.0f || metallic > 1.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "metallicFactor must be finite and in [0, 1]");
+                                 "metallicFactor must be finite and in [0, 1]",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     const float roughness = material.GetRoughnessFactor();
     if (!std::isfinite(roughness) || roughness < 0.0f || roughness > 1.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "roughnessFactor must be finite and in [0, 1]");
+                                 "roughnessFactor must be finite and in [0, 1]",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     const float normalScale = material.GetNormalScale();
     if (!std::isfinite(normalScale) || normalScale < 0.0f || normalScale > 2.0f) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "normalScale must be finite and in [0, 2]");
+        return Result<void>::Err(ErrorCode::InvalidData, "normalScale must be finite and in [0, 2]",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     const auto alphaMode = static_cast<std::uint32_t>(material.GetAlphaMode());
     if (alphaMode > static_cast<std::uint32_t>(MaterialAlphaMode::Blend)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "alphaMode must be Opaque, Mask, or Blend");
+        return Result<void>::Err(ErrorCode::InvalidData, "alphaMode must be Opaque, Mask, or Blend",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     const auto& emissive = material.GetEmissiveFactor();
     if (!std::isfinite(emissive.x) || !std::isfinite(emissive.y) || !std::isfinite(emissive.z) ||
         emissive.x < 0.0f || emissive.y < 0.0f || emissive.z < 0.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "emissiveFactor must be finite and non-negative");
+                                 "emissiveFactor must be finite and non-negative",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     const float alphaCutoff = material.GetAlphaCutoff();
     if (!std::isfinite(alphaCutoff) || alphaCutoff < 0.0f || alphaCutoff > 1.0f) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "alphaCutoff must be finite and in [0, 1]");
+        return Result<void>::Err(ErrorCode::InvalidData, "alphaCutoff must be finite and in [0, 1]",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     return Result<void>::Ok();
@@ -225,7 +231,8 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
     if (data.size() != kMaterialFileSizeV0 && data.size() != kMaterialFileSizeV1) {
         return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
             duct::ErrorCode::InvalidData,
-            "Legacy material size mismatch: have " + std::to_string(data.size()) + " bytes");
+            "Legacy material size mismatch: have " + std::to_string(data.size()) + " bytes",
+            duct::ErrorSubsystem::Resource);
     }
 
     const std::byte* ptr = data.data();
@@ -233,7 +240,8 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
     if (magic != kMagicDMAT) {
         return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
             duct::ErrorCode::InvalidData,
-            "Bad magic: expected 0x" + HexU32(kMagicDMAT) + " (DMAT), got 0x" + HexU32(magic));
+            "Bad magic: expected 0x" + HexU32(kMagicDMAT) + " (DMAT), got 0x" + HexU32(magic),
+            duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
@@ -241,20 +249,24 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
     if ((version == kFormatVersionV0 && data.size() != kMaterialFileSizeV0) ||
         (version == kFormatVersionV1 && data.size() != kMaterialFileSizeV1)) {
         return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
-            duct::ErrorCode::InvalidData, "Legacy version " + std::to_string(version) +
-                                              " has malformed size " + std::to_string(data.size()));
+            duct::ErrorCode::InvalidData,
+            "Legacy version " + std::to_string(version) + " has malformed size " +
+                std::to_string(data.size()),
+            duct::ErrorSubsystem::Resource);
     }
     if (version != kFormatVersionV0 && version != kFormatVersionV1) {
         return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
             duct::ErrorCode::InvalidData,
-            "Unsupported legacy material version for migration: " + std::to_string(version));
+            "Unsupported legacy material version for migration: " + std::to_string(version),
+            duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     const std::uint32_t flags = ReadU32LE(ptr);
     if (flags != 0) {
         return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
-            duct::ErrorCode::InvalidData, "Non-zero legacy flags: " + std::to_string(flags));
+            duct::ErrorCode::InvalidData, "Non-zero legacy flags: " + std::to_string(flags),
+            duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
@@ -263,7 +275,8 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
         if (reserved != 0) {
             return duct::Result<std::pair<MaterialResource, MaterialMigrationReport>>::Err(
                 duct::ErrorCode::InvalidData,
-                "Non-zero legacy reserved" + std::to_string(i) + ": " + std::to_string(reserved));
+                "Non-zero legacy reserved" + std::to_string(i) + ": " + std::to_string(reserved),
+                duct::ErrorSubsystem::Resource);
         }
         ptr += 4;
     }
@@ -346,7 +359,8 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
         return duct::Result<MaterialResource>::Err(
             duct::ErrorCode::InvalidData,
             "Size mismatch: have " + std::to_string(data.size()) + " bytes, expected " +
-                std::to_string(kMaterialFileSizeCurrent) + " bytes for current material schema");
+                std::to_string(kMaterialFileSizeCurrent) + " bytes for current material schema",
+            duct::ErrorSubsystem::Resource);
     }
 
     const std::byte* ptr = data.data();
@@ -355,7 +369,8 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
     if (magic != kMagicDMAT) {
         return duct::Result<MaterialResource>::Err(duct::ErrorCode::InvalidData,
                                                    "Bad magic: expected 0x" + HexU32(kMagicDMAT) +
-                                                       " (DMAT), got 0x" + HexU32(magic));
+                                                       " (DMAT), got 0x" + HexU32(magic),
+                                                   duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
@@ -364,7 +379,8 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
         return duct::Result<MaterialResource>::Err(
             duct::ErrorCode::InvalidData,
             "Unsupported runtime material format version: " + std::to_string(formatVersion) +
-                "; run material migration/cook before runtime load");
+                "; run material migration/cook before runtime load",
+            duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
@@ -372,7 +388,8 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
     if (schemaVersion != static_cast<std::uint32_t>(MaterialSchemaVersion::Current)) {
         return duct::Result<MaterialResource>::Err(duct::ErrorCode::InvalidData,
                                                    "Unsupported material schema version: " +
-                                                       std::to_string(schemaVersion));
+                                                       std::to_string(schemaVersion),
+                                                   duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
@@ -380,14 +397,16 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
     if (materialModel != static_cast<std::uint32_t>(MaterialModelId::StandardPBR)) {
         return duct::Result<MaterialResource>::Err(duct::ErrorCode::InvalidData,
                                                    "Unsupported material model id: " +
-                                                       std::to_string(materialModel));
+                                                       std::to_string(materialModel),
+                                                   duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 
     const std::uint32_t flags = ReadU32LE(ptr);
     if ((flags & ~kMaterialFlagDoubleSided) != 0U) {
         return duct::Result<MaterialResource>::Err(
-            duct::ErrorCode::InvalidData, "Unknown material flags: " + std::to_string(flags));
+            duct::ErrorCode::InvalidData, "Unknown material flags: " + std::to_string(flags),
+            duct::ErrorSubsystem::Resource);
     }
     const bool doubleSided = (flags & kMaterialFlagDoubleSided) != 0U;
     ptr += 4;
@@ -396,7 +415,8 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
     if (alphaModeValue > static_cast<std::uint32_t>(MaterialAlphaMode::Blend)) {
         return duct::Result<MaterialResource>::Err(duct::ErrorCode::InvalidData,
                                                    "Unknown material alpha mode: " +
-                                                       std::to_string(alphaModeValue));
+                                                       std::to_string(alphaModeValue),
+                                                   duct::ErrorSubsystem::Resource);
     }
     const auto alphaMode = static_cast<MaterialAlphaMode>(alphaModeValue);
     ptr += 4;
@@ -406,7 +426,8 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
         if (reserved != 0) {
             return duct::Result<MaterialResource>::Err(duct::ErrorCode::InvalidData,
                                                        "Non-zero reserved" + std::to_string(i) +
-                                                           ": " + std::to_string(reserved));
+                                                           ": " + std::to_string(reserved),
+                                                       duct::ErrorSubsystem::Resource);
         }
         ptr += 4;
     }
@@ -427,7 +448,8 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
     const float reservedParameter = ReadFloatLE(ptr);
     if (reservedParameter != 0.0f) {
         return duct::Result<MaterialResource>::Err(duct::ErrorCode::InvalidData,
-                                                   "Non-zero material parameter reserved slot");
+                                                   "Non-zero material parameter reserved slot",
+                                                   duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
 

@@ -18,10 +18,12 @@ using duct::ui_theme::UiThemeRuntimeTokens;
 [[nodiscard]] auto ValidateItem(const DuctTabBarItemDesc& item) -> Result<void> {
     if (!IsValid(item.itemId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctTabBar item requires a non-zero item id");
+                                 "DuctTabBar item requires a non-zero item id",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (item.label == nullptr || item.label[0] == '\0') {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctTabBar item requires a label");
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctTabBar item requires a label",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -29,13 +31,15 @@ using duct::ui_theme::UiThemeRuntimeTokens;
 [[nodiscard]] auto ValidateTheme(const dgui::DguiContext& context)
     -> Result<const ui_theme::UiThemeRuntimeTokens*> {
     if (!context.IsActive() || context.Ui() == nullptr || context.Ui()->theme == nullptr) {
-        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(
-            ErrorCode::InvalidData, "DuctTabBar requires theme store");
+        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
+                                                                  "DuctTabBar requires theme store",
+                                                                  duct::ErrorSubsystem::Editor);
     }
     const ui_theme::UiThemeRuntimeTokens* tokens = context.Ui()->theme->Current();
     if (tokens == nullptr) {
-        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(
-            ErrorCode::InvalidData, "DuctTabBar theme store is empty");
+        return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
+                                                                  "DuctTabBar theme store is empty",
+                                                                  duct::ErrorSubsystem::Editor);
     }
     return Result<const ui_theme::UiThemeRuntimeTokens*>::Ok(tokens);
 }
@@ -74,7 +78,8 @@ auto ActivateTabBarItem(DuctTabBarState& state, const DuctTabBarItemDesc& item)
     if (item.disabled) {
         return Result<DuctTabBarActivationResult>::Err(
             ErrorCode::InvalidData,
-            "DuctTabBar disabled item activation rejected: " + std::string(item.label));
+            "DuctTabBar disabled item activation rejected: " + std::string(item.label),
+            duct::ErrorSubsystem::Editor);
     }
 
     state.activeItemId = item.itemId;
@@ -135,7 +140,8 @@ auto DuctTabBar(const dgui::DguiContext& context, DuctTabBarState& state,
                 const DuctTabBarDesc& desc) -> Result<DuctTabBarResult> {
     if (desc.items.empty()) {
         return Result<DuctTabBarResult>::Err(ErrorCode::InvalidData,
-                                             "DuctTabBar requires at least one item");
+                                             "DuctTabBar requires at least one item",
+                                             duct::ErrorSubsystem::Editor);
     }
 
     DuctTabBarResult barResult{

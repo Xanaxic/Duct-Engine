@@ -58,14 +58,30 @@ auto ParseJsonString(std::string_view json, std::size_t& pos) -> std::optional<s
             }
             char esc = json[pos];
             switch (esc) {
-            case '"': result += '"'; break;
-            case '\\': result += '\\'; break;
-            case '/': result += '/'; break;
-            case 'b': result += '\b'; break;
-            case 'f': result += '\f'; break;
-            case 'n': result += '\n'; break;
-            case 'r': result += '\r'; break;
-            case 't': result += '\t'; break;
+            case '"':
+                result += '"';
+                break;
+            case '\\':
+                result += '\\';
+                break;
+            case '/':
+                result += '/';
+                break;
+            case 'b':
+                result += '\b';
+                break;
+            case 'f':
+                result += '\f';
+                break;
+            case 'n':
+                result += '\n';
+                break;
+            case 'r':
+                result += '\r';
+                break;
+            case 't':
+                result += '\t';
+                break;
             case 'u':
                 // \uXXXX — consume 4 hex digits, append raw text
                 if (pos + 4 >= json.size()) {
@@ -154,8 +170,7 @@ constexpr std::uint32_t kGlbVersion = 2;
 constexpr std::uint32_t kChunkTypeJson = 0x4E4F534A;
 
 auto ReadU32LE(const std::byte* data) -> std::uint32_t {
-    return static_cast<std::uint32_t>(data[0]) |
-           (static_cast<std::uint32_t>(data[1]) << 8) |
+    return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8) |
            (static_cast<std::uint32_t>(data[2]) << 16) |
            (static_cast<std::uint32_t>(data[3]) << 24);
 }
@@ -211,8 +226,8 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
         if (token.kind == JsonTokenKind::Invalid) {
             GltfPreflightReport report;
             report.malformedContainer = true;
-            report.message = "JSON scan error: invalid token at offset " +
-                             std::to_string(token.offset);
+            report.message =
+                "JSON scan error: invalid token at offset " + std::to_string(token.offset);
             return report;
         }
 
@@ -256,8 +271,7 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
                     pendingString == "KHR_draco_mesh_compression") {
                     state.dracoUsage = GltfDracoUsage::Required;
                 }
-                if (state.inExtensionsUsedArray &&
-                    pendingString == "KHR_draco_mesh_compression" &&
+                if (state.inExtensionsUsedArray && pendingString == "KHR_draco_mesh_compression" &&
                     state.dracoUsage == GltfDracoUsage::None) {
                     state.dracoUsage = GltfDracoUsage::UsedOnly;
                 }
@@ -269,8 +283,7 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
                 state.inPrimitiveExtensionsObject = false;
                 state.primitiveExtensionsLevel = -1;
             }
-            if (state.inPrimitiveObject &&
-                state.objectDepth == state.primitiveObjectLevel) {
+            if (state.inPrimitiveObject && state.objectDepth == state.primitiveObjectLevel) {
                 state.inPrimitiveObject = false;
                 state.primitiveObjectLevel = -1;
             }
@@ -290,8 +303,7 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
                 state.meshesArrayDepth = state.arrayDepth;
             }
             // Track "primitives" array inside a mesh.
-            if (state.lastKey == "primitives" && state.inMeshesArray &&
-                !state.inPrimitiveObject) {
+            if (state.lastKey == "primitives" && state.inMeshesArray && !state.inPrimitiveObject) {
                 state.inPrimitivesArray = true;
                 state.primitivesArrayDepth = state.arrayDepth;
             }
@@ -325,8 +337,7 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
                     pendingString == "KHR_draco_mesh_compression") {
                     state.dracoUsage = GltfDracoUsage::Required;
                 }
-                if (state.inExtensionsUsedArray &&
-                    pendingString == "KHR_draco_mesh_compression" &&
+                if (state.inExtensionsUsedArray && pendingString == "KHR_draco_mesh_compression" &&
                     state.dracoUsage == GltfDracoUsage::None) {
                     state.dracoUsage = GltfDracoUsage::UsedOnly;
                 }
@@ -339,18 +350,15 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
                 state.inExtensionsRequiredArray = false;
                 state.extensionsRequiredArrayDepth = -1;
             }
-            if (state.inExtensionsUsedArray &&
-                state.arrayDepth == state.extensionsUsedArrayDepth) {
+            if (state.inExtensionsUsedArray && state.arrayDepth == state.extensionsUsedArrayDepth) {
                 state.inExtensionsUsedArray = false;
                 state.extensionsUsedArrayDepth = -1;
             }
-            if (state.inPrimitivesArray &&
-                state.arrayDepth == state.primitivesArrayDepth) {
+            if (state.inPrimitivesArray && state.arrayDepth == state.primitivesArrayDepth) {
                 state.inPrimitivesArray = false;
                 state.primitivesArrayDepth = -1;
             }
-            if (state.inMeshesArray &&
-                state.arrayDepth == state.meshesArrayDepth) {
+            if (state.inMeshesArray && state.arrayDepth == state.meshesArrayDepth) {
                 state.inMeshesArray = false;
                 state.meshesArrayDepth = -1;
             }
@@ -385,8 +393,7 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
                     pendingString == "KHR_draco_mesh_compression") {
                     state.dracoUsage = GltfDracoUsage::Required;
                 }
-                if (state.inExtensionsUsedArray &&
-                    pendingString == "KHR_draco_mesh_compression" &&
+                if (state.inExtensionsUsedArray && pendingString == "KHR_draco_mesh_compression" &&
                     state.dracoUsage == GltfDracoUsage::None) {
                     state.dracoUsage = GltfDracoUsage::UsedOnly;
                 }
@@ -409,8 +416,7 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
                     pendingString == "KHR_draco_mesh_compression") {
                     state.dracoUsage = GltfDracoUsage::Required;
                 }
-                if (state.inExtensionsUsedArray &&
-                    pendingString == "KHR_draco_mesh_compression" &&
+                if (state.inExtensionsUsedArray && pendingString == "KHR_draco_mesh_compression" &&
                     state.dracoUsage == GltfDracoUsage::None) {
                     state.dracoUsage = GltfDracoUsage::UsedOnly;
                 }
@@ -433,8 +439,7 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
                     pendingString == "KHR_draco_mesh_compression") {
                     state.dracoUsage = GltfDracoUsage::Required;
                 }
-                if (state.inExtensionsUsedArray &&
-                    pendingString == "KHR_draco_mesh_compression" &&
+                if (state.inExtensionsUsedArray && pendingString == "KHR_draco_mesh_compression" &&
                     state.dracoUsage == GltfDracoUsage::None) {
                     state.dracoUsage = GltfDracoUsage::UsedOnly;
                 }
@@ -463,12 +468,10 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
                 state.assetGenerator = pendingString;
             }
         }
-        if (state.inExtensionsRequiredArray &&
-            pendingString == "KHR_draco_mesh_compression") {
+        if (state.inExtensionsRequiredArray && pendingString == "KHR_draco_mesh_compression") {
             state.dracoUsage = GltfDracoUsage::Required;
         }
-        if (state.inExtensionsUsedArray &&
-            pendingString == "KHR_draco_mesh_compression" &&
+        if (state.inExtensionsUsedArray && pendingString == "KHR_draco_mesh_compression" &&
             state.dracoUsage == GltfDracoUsage::None) {
             state.dracoUsage = GltfDracoUsage::UsedOnly;
         }
@@ -482,17 +485,14 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
 
     switch (state.dracoUsage) {
     case GltfDracoUsage::Required:
-        report.message =
-            "glTF uses extensionsRequired with KHR_draco_mesh_compression";
+        report.message = "glTF uses extensionsRequired with KHR_draco_mesh_compression";
         break;
     case GltfDracoUsage::Primitive:
-        report.message =
-            "glTF primitive uses KHR_draco_mesh_compression extension";
+        report.message = "glTF primitive uses KHR_draco_mesh_compression extension";
         break;
     case GltfDracoUsage::UsedOnly:
-        report.message =
-            "glTF lists KHR_draco_mesh_compression in extensionsUsed (no "
-            "decoder available)";
+        report.message = "glTF lists KHR_draco_mesh_compression in extensionsUsed (no "
+                         "decoder available)";
         break;
     case GltfDracoUsage::None:
         report.message = "No Draco usage detected";
@@ -507,25 +507,29 @@ auto ReadGltfFile(const std::filesystem::path& path) -> duct::Result<std::string
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return duct::Result<std::string>::Err(duct::ErrorCode::FileNotFound,
-                                             "Failed to open .gltf file: " + path.string());
+                                              "Failed to open .gltf file: " + path.string(),
+                                              duct::ErrorSubsystem::Tooling);
     }
     auto size = file.tellg();
     if (size < 0) {
         return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                             "Failed to determine .gltf file size");
+                                              "Failed to determine .gltf file size",
+                                              duct::ErrorSubsystem::Tooling);
     }
     constexpr std::streamsize kMaxGltfSize = 16 * 1024 * 1024; // 16 MiB
     if (size > kMaxGltfSize) {
         return duct::Result<std::string>::Err(
             duct::ErrorCode::InvalidData,
-            ".gltf file exceeds 16 MiB size cap: " + std::to_string(size) + " bytes");
+            ".gltf file exceeds 16 MiB size cap: " + std::to_string(size) + " bytes",
+            duct::ErrorSubsystem::Tooling);
     }
     std::string content(static_cast<std::size_t>(size), '\0');
     file.seekg(0);
     file.read(content.data(), size);
     if (!file.good()) {
         return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                             "Failed to read .gltf file: " + path.string());
+                                              "Failed to read .gltf file: " + path.string(),
+                                              duct::ErrorSubsystem::Tooling);
     }
     return duct::Result<std::string>::Ok(std::move(content));
 }
@@ -535,16 +539,19 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return duct::Result<std::string>::Err(duct::ErrorCode::FileNotFound,
-                                             "Failed to open .glb file: " + path.string());
+                                              "Failed to open .glb file: " + path.string(),
+                                              duct::ErrorSubsystem::Tooling);
     }
     auto fileSize = file.tellg();
     if (fileSize < 0) {
         return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                             "Failed to determine .glb file size");
+                                              "Failed to determine .glb file size",
+                                              duct::ErrorSubsystem::Tooling);
     }
     if (fileSize < 12) {
         return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                             ".glb file too small for GLB header");
+                                              ".glb file too small for GLB header",
+                                              duct::ErrorSubsystem::Tooling);
     }
 
     // Read 12-byte header
@@ -553,7 +560,8 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
     file.read(reinterpret_cast<char*>(header), 12);
     if (!file.good()) {
         return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                             "Failed to read .glb header");
+                                              "Failed to read .glb header",
+                                              duct::ErrorSubsystem::Tooling);
     }
 
     std::uint32_t magic = ReadU32LE(header);
@@ -561,20 +569,23 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
     std::uint32_t totalLength = ReadU32LE(header + 8);
 
     if (magic != kGlbMagic) {
-        return duct::Result<std::string>::Err(
-            duct::ErrorCode::InvalidData,
-            "Invalid GLB magic: 0x" + std::to_string(magic) + " (expected 0x46546C67)");
+        return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
+                                              "Invalid GLB magic: 0x" + std::to_string(magic) +
+                                                  " (expected 0x46546C67)",
+                                              duct::ErrorSubsystem::Tooling);
     }
     if (version != kGlbVersion) {
         return duct::Result<std::string>::Err(
             duct::ErrorCode::InvalidData,
-            "Unsupported GLB version: " + std::to_string(version) + " (expected 2)");
+            "Unsupported GLB version: " + std::to_string(version) + " (expected 2)",
+            duct::ErrorSubsystem::Tooling);
     }
     if (totalLength != static_cast<std::uint32_t>(fileSize)) {
-        return duct::Result<std::string>::Err(
-            duct::ErrorCode::InvalidData,
-            "GLB total length (" + std::to_string(totalLength) +
-                ") does not match file size (" + std::to_string(fileSize) + ")");
+        return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
+                                              "GLB total length (" + std::to_string(totalLength) +
+                                                  ") does not match file size (" +
+                                                  std::to_string(fileSize) + ")",
+                                              duct::ErrorSubsystem::Tooling);
     }
 
     // Parse chunks to find the JSON chunk
@@ -588,27 +599,28 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
         file.read(reinterpret_cast<char*>(chunkHeader), 8);
         if (!file.good()) {
             return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                                 "Failed to read GLB chunk header at offset " +
-                                                     std::to_string(offset));
+                                                  "Failed to read GLB chunk header at offset " +
+                                                      std::to_string(offset),
+                                                  duct::ErrorSubsystem::Tooling);
         }
 
         std::uint32_t chunkLength = ReadU32LE(chunkHeader);
         std::uint32_t chunkType = ReadU32LE(chunkHeader + 4);
 
         // Validate chunk length
-        std::uint64_t chunkEnd = static_cast<std::uint64_t>(offset) + 8 +
-                                 static_cast<std::uint64_t>(chunkLength);
+        std::uint64_t chunkEnd =
+            static_cast<std::uint64_t>(offset) + 8 + static_cast<std::uint64_t>(chunkLength);
         if (chunkEnd > static_cast<std::uint64_t>(fileSize)) {
-            return duct::Result<std::string>::Err(
-                duct::ErrorCode::InvalidData,
-                "GLB chunk length exceeds file size at offset " +
-                    std::to_string(offset));
+            return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
+                                                  "GLB chunk length exceeds file size at offset " +
+                                                      std::to_string(offset),
+                                                  duct::ErrorSubsystem::Tooling);
         }
-        if (chunkLength >
-            static_cast<std::uint32_t>(std::numeric_limits<std::streamsize>::max())) {
-            return duct::Result<std::string>::Err(
-                duct::ErrorCode::InvalidData,
-                "GLB chunk too large at offset " + std::to_string(offset));
+        if (chunkLength > static_cast<std::uint32_t>(std::numeric_limits<std::streamsize>::max())) {
+            return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
+                                                  "GLB chunk too large at offset " +
+                                                      std::to_string(offset),
+                                                  duct::ErrorSubsystem::Tooling);
         }
 
         if (chunkType == kChunkTypeJson) {
@@ -616,10 +628,10 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
             file.seekg(static_cast<std::streamoff>(offset + 8));
             file.read(jsonData.data(), static_cast<std::streamsize>(chunkLength));
             if (!file.good()) {
-                return duct::Result<std::string>::Err(
-                    duct::ErrorCode::InvalidData,
-                    "Failed to read GLB JSON chunk at offset " +
-                        std::to_string(offset));
+                return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
+                                                      "Failed to read GLB JSON chunk at offset " +
+                                                          std::to_string(offset),
+                                                      duct::ErrorSubsystem::Tooling);
             }
             foundJson = true;
             // Continue parsing chunks to validate structure, but we have the
@@ -631,7 +643,8 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
 
     if (!foundJson) {
         return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                             "GLB file has no JSON chunk");
+                                              "GLB file has no JSON chunk",
+                                              duct::ErrorSubsystem::Tooling);
     }
 
     return duct::Result<std::string>::Ok(std::move(jsonData));
@@ -646,8 +659,7 @@ auto GetLowercaseExtension(const std::filesystem::path& path) -> std::string {
 
 } // namespace
 
-auto RunGltfPreflight(const std::filesystem::path& path)
-    -> duct::Result<GltfPreflightReport> {
+auto RunGltfPreflight(const std::filesystem::path& path) -> duct::Result<GltfPreflightReport> {
     auto ext = GetLowercaseExtension(path);
 
     std::string jsonContent;

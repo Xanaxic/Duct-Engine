@@ -118,7 +118,8 @@ class MockCommandList final : public duct::rhi::RHICommandList {
               std::uint32_t = 0) -> duct::Result<void> override {
         if (vertexCount == 0 || instanceCount == 0) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: draw count must be non-zero");
+                                           "mock: draw count must be non-zero",
+                                           duct::ErrorSubsystem::Rendering);
         }
         return duct::Result<void>::Ok();
     }
@@ -176,7 +177,8 @@ class MockCommandList final : public duct::rhi::RHICommandList {
     const std::size_t bytesPerPixel = MockTextureBytesPerPixel(desc.format);
     if (bytesPerPixel == 0) {
         return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
-                                                "mock: unsupported texture format");
+                                                "mock: unsupported texture format",
+                                                duct::ErrorSubsystem::Rendering);
     }
 
     std::uint64_t total = 0;
@@ -186,12 +188,14 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         if (mipBytes > (std::numeric_limits<std::uint64_t>::max)() /
                            static_cast<std::uint64_t>(desc.arrayLayers)) {
             return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
-                                                    "mock: texture allocation size overflow");
+                                                    "mock: texture allocation size overflow",
+                                                    duct::ErrorSubsystem::Rendering);
         }
         const std::uint64_t layerBytes = mipBytes * static_cast<std::uint64_t>(desc.arrayLayers);
         if (total > (std::numeric_limits<std::uint64_t>::max)() - layerBytes) {
             return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
-                                                    "mock: texture allocation size overflow");
+                                                    "mock: texture allocation size overflow",
+                                                    duct::ErrorSubsystem::Rendering);
         }
         total += layerBytes;
     }
@@ -204,22 +208,26 @@ class MockCommandList final : public duct::rhi::RHICommandList {
     -> duct::Result<std::size_t> {
     if (region.subresource.mipLevel >= desc.mipLevels) {
         return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
-                                              "mock: mipLevel exceeds texture mipLevels");
+                                              "mock: mipLevel exceeds texture mipLevels",
+                                              duct::ErrorSubsystem::Rendering);
     }
     if (region.subresource.arrayLayer >= desc.arrayLayers) {
         return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
-                                              "mock: arrayLayer exceeds texture arrayLayers");
+                                              "mock: arrayLayer exceeds texture arrayLayers",
+                                              duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint32_t mipWidth = MockMipExtent(desc.width, region.subresource.mipLevel);
     const std::uint32_t mipHeight = MockMipExtent(desc.height, region.subresource.mipLevel);
     if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
         return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
-                                              "mock: copy region width exceeds texture bounds");
+                                              "mock: copy region width exceeds texture bounds",
+                                              duct::ErrorSubsystem::Rendering);
     }
     if (region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
         return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
-                                              "mock: copy region height exceeds texture bounds");
+                                              "mock: copy region height exceeds texture bounds",
+                                              duct::ErrorSubsystem::Rendering);
     }
 
     std::size_t offset = 0;
@@ -250,7 +258,8 @@ MockBufferTextureRequiredSize(const duct::rhi::BufferTextureCopyRegion& region,
     if (requiredTexels >
         (std::numeric_limits<std::uint64_t>::max)() / static_cast<std::uint64_t>(bytesPerPixel)) {
         return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
-                                                "mock: buffer texture copy byte size overflow");
+                                                "mock: buffer texture copy byte size overflow",
+                                                duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<std::uint64_t>::Ok(requiredTexels * bytesPerPixel);
 }
@@ -399,7 +408,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextWaitForFrameCompletion_) {
             failNextWaitForFrameCompletion_ = false;
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: wait for frame completion failure");
+                                           "mock: wait for frame completion failure",
+                                           duct::ErrorSubsystem::Rendering);
         }
         return duct::Result<void>::Ok();
     }
@@ -423,7 +433,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
                 duct::ErrorCode::InvalidData,
                 std::string(debugName != nullptr ? debugName : "mock") +
                     ": cannot issue an already-completed retirement token while a frame is in "
-                    "progress");
+                    "progress",
+                duct::ErrorSubsystem::Rendering);
         }
         const auto progress = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
         lastSubmittedGpuProgress_ = progress;
@@ -508,7 +519,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
                 std::cref(swapchain_));
         }
         return duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>>::Err(
-            duct::ErrorCode::InvalidData, "mock: no swapchain");
+            duct::ErrorCode::InvalidData, "mock: no swapchain", duct::ErrorSubsystem::Rendering);
     }
 
     [[nodiscard]] auto GetFrameResourceContext() const
@@ -516,7 +527,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (!frameInProgress_) {
             return duct::Result<duct::rhi::FrameResourceContext>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: GetFrameResourceContext called outside of active frame");
+                "mock: GetFrameResourceContext called outside of active frame",
+                duct::ErrorSubsystem::Rendering);
         }
         return duct::Result<duct::rhi::FrameResourceContext>::Ok(duct::rhi::FrameResourceContext{
             .frameSlot = currentFrameSlot_,
@@ -529,7 +541,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (!frameInProgress_) {
             return duct::Result<duct::rhi::RHICommandList*>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: BeginCommandList called outside of active frame");
+                "mock: BeginCommandList called outside of active frame",
+                duct::ErrorSubsystem::Rendering);
         }
         return duct::Result<duct::rhi::RHICommandList*>::Ok(&commandList_);
     }
@@ -540,11 +553,13 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextCreateBuffer_) {
             failNextCreateBuffer_ = false;
             return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData,
-                                                              "mock: create buffer failure");
+                                                              "mock: create buffer failure",
+                                                              duct::ErrorSubsystem::Rendering);
         }
         if (failCreateOnCall_ > 0 && createCount_ == failCreateOnCall_) {
-            return duct::Result<duct::rhi::BufferHandle>::Err(
-                duct::ErrorCode::InvalidData, "mock: create buffer failure on call");
+            return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData,
+                                                              "mock: create buffer failure on call",
+                                                              duct::ErrorSubsystem::Rendering);
         }
         const std::uint32_t index = nextBufferIndex_++;
         if (index >= buffers_.size()) {
@@ -576,7 +591,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
             !featureProfile_.supportsBufferDeviceAddress) {
             return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: DeviceAddressable usage requires bufferDeviceAddress support");
+                "mock: DeviceAddressable usage requires bufferDeviceAddress support",
+                duct::ErrorSubsystem::Rendering);
         }
 
         const std::uint64_t alignment =
@@ -607,7 +623,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (desc.usage == duct::rhi::TextureUsage::None) {
             return duct::Result<duct::rhi::RhiPlacedResourceRequirements>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: placed texture requirements require non-empty usage");
+                "mock: placed texture requirements require non-empty usage",
+                duct::ErrorSubsystem::Rendering);
         }
         auto bytes = MockTextureAllocationBytes(desc);
         if (bytes.IsErr()) {
@@ -637,7 +654,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (requirements.empty()) {
             return duct::Result<duct::rhi::RhiMergedBackingRequirement>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock MergePlacedRequirements: requirements must not be empty");
+                "mock MergePlacedRequirements: requirements must not be empty",
+                duct::ErrorSubsystem::Rendering);
         }
         const auto& first = requirements.front();
         auto firstValidation = duct::rhi::Validate(first);
@@ -738,12 +756,14 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextAllocateBackingBlock_) {
             failNextAllocateBackingBlock_ = false;
             return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
-                duct::ErrorCode::InvalidData, "mock: allocate backing block failure");
+                duct::ErrorCode::InvalidData, "mock: allocate backing block failure",
+                duct::ErrorSubsystem::Rendering);
         }
         if (failAllocateBackingBlockOnCall_ > 0 &&
             allocateBackingBlockCount_ == failAllocateBackingBlockOnCall_) {
             return duct::Result<duct::rhi::RhiBackingBlockHandle>::Err(
-                duct::ErrorCode::InvalidData, "mock: allocate backing block failure on call");
+                duct::ErrorCode::InvalidData, "mock: allocate backing block failure on call",
+                duct::ErrorSubsystem::Rendering);
         }
         auto validation = duct::rhi::Validate(desc);
         if (validation.IsErr()) {
@@ -773,17 +793,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextCreatePlacedBuffer_) {
             failNextCreatePlacedBuffer_ = false;
             return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData,
-                                                              "mock: create placed buffer failure");
+                                                              "mock: create placed buffer failure",
+                                                              duct::ErrorSubsystem::Rendering);
         }
         if (failCreatePlacedBufferOnCall_ > 0 &&
             createPlacedBufferCount_ == failCreatePlacedBufferOnCall_) {
             return duct::Result<duct::rhi::BufferHandle>::Err(
-                duct::ErrorCode::InvalidData, "mock: create placed buffer failure on call");
+                duct::ErrorCode::InvalidData, "mock: create placed buffer failure on call",
+                duct::ErrorSubsystem::Rendering);
         }
         if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size() ||
             backingBlocks_[desc.backingBlock.index].released) {
             return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData,
-                                                              "mock: invalid backing block");
+                                                              "mock: invalid backing block",
+                                                              duct::ErrorSubsystem::Rendering);
         }
 
         auto validation = duct::rhi::Validate(desc, backingBlocks_[desc.backingBlock.index].desc);
@@ -821,17 +844,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextCreatePlacedTexture_) {
             failNextCreatePlacedTexture_ = false;
             return duct::Result<duct::rhi::TextureHandle>::Err(
-                duct::ErrorCode::InvalidData, "mock: create placed texture failure");
+                duct::ErrorCode::InvalidData, "mock: create placed texture failure",
+                duct::ErrorSubsystem::Rendering);
         }
         if (failCreatePlacedTextureOnCall_ > 0 &&
             createPlacedTextureCount_ == failCreatePlacedTextureOnCall_) {
             return duct::Result<duct::rhi::TextureHandle>::Err(
-                duct::ErrorCode::InvalidData, "mock: create placed texture failure on call");
+                duct::ErrorCode::InvalidData, "mock: create placed texture failure on call",
+                duct::ErrorSubsystem::Rendering);
         }
         if (!desc.backingBlock.IsValid() || desc.backingBlock.index >= backingBlocks_.size() ||
             backingBlocks_[desc.backingBlock.index].released) {
             return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData,
-                                                               "mock: invalid backing block");
+                                                               "mock: invalid backing block",
+                                                               duct::ErrorSubsystem::Rendering);
         }
 
         auto validation = duct::rhi::Validate(desc, backingBlocks_[desc.backingBlock.index].desc);
@@ -866,7 +892,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (!handle.IsValid() || handle.index >= buffers_.size() ||
             buffers_[handle.index].destroyed) {
             return duct::Result<duct::rhi::BufferInfo>::Err(duct::ErrorCode::InvalidData,
-                                                            "mock: invalid or destroyed buffer");
+                                                            "mock: invalid or destroyed buffer",
+                                                            duct::ErrorSubsystem::Rendering);
         }
         const auto& buffer = buffers_[handle.index];
         return duct::Result<duct::rhi::BufferInfo>::Ok(
@@ -879,21 +906,25 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextWriteBuffer_) {
             failNextWriteBuffer_ = false;
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: write buffer failure");
+                                           "mock: write buffer failure",
+                                           duct::ErrorSubsystem::Rendering);
         }
         if (failWriteOnCall_ > 0 && writeCount_ == failWriteOnCall_) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: write buffer failure on call");
+                                           "mock: write buffer failure on call",
+                                           duct::ErrorSubsystem::Rendering);
         }
         if (!handle.IsValid() || handle.index >= buffers_.size() ||
             buffers_[handle.index].destroyed) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: invalid or destroyed buffer");
+                                           "mock: invalid or destroyed buffer",
+                                           duct::ErrorSubsystem::Rendering);
         }
         auto& storage = buffers_[handle.index].storage;
         if (offset + data.size() > storage.size()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: write exceeds buffer size");
+                                           "mock: write exceeds buffer size",
+                                           duct::ErrorSubsystem::Rendering);
         }
         std::memcpy(storage.data() + offset, data.data(), data.size());
         return duct::Result<void>::Ok();
@@ -906,22 +937,27 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextCopyBuffer_) {
             failNextCopyBuffer_ = false;
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: copy buffer failure");
+                                           "mock: copy buffer failure",
+                                           duct::ErrorSubsystem::Rendering);
         }
         if (failCopyOnCall_ > 0 && copyCount_ == failCopyOnCall_) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: copy buffer failure on call");
+                                           "mock: copy buffer failure on call",
+                                           duct::ErrorSubsystem::Rendering);
         }
         if (!src.IsValid() || src.index >= buffers_.size() || buffers_[src.index].destroyed) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock: invalid src");
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock: invalid src",
+                                           duct::ErrorSubsystem::Rendering);
         }
         if (!dst.IsValid() || dst.index >= buffers_.size() || buffers_[dst.index].destroyed) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock: invalid dst");
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock: invalid dst",
+                                           duct::ErrorSubsystem::Rendering);
         }
         const auto& srcStorage = buffers_[src.index].storage;
         auto& dstStorage = buffers_[dst.index].storage;
         if (srcOffset + size > srcStorage.size() || dstOffset + size > dstStorage.size()) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock: copy bounds");
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock: copy bounds",
+                                           duct::ErrorSubsystem::Rendering);
         }
         std::memcpy(dstStorage.data() + dstOffset, srcStorage.data() + srcOffset, size);
         return duct::Result<void>::Ok();
@@ -935,7 +971,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextCopyBufferToTexture_) {
             failNextCopyBufferToTexture_ = false;
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: copy buffer to texture failure");
+                                           "mock: copy buffer to texture failure",
+                                           duct::ErrorSubsystem::Rendering);
         }
         auto regionValidation = duct::rhi::Validate(region);
         if (regionValidation.IsErr()) {
@@ -944,24 +981,28 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (!src.IsValid() || src.index >= buffers_.size() || buffers_[src.index].destroyed ||
             !dst.IsValid() || dst.index >= textures_.size() || textures_[dst.index].destroyed) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: invalid copy buffer to texture handles");
+                                           "mock: invalid copy buffer to texture handles",
+                                           duct::ErrorSubsystem::Rendering);
         }
         const auto& srcBuffer = buffers_[src.index];
         if (!duct::rhi::HasAnyFlag(srcBuffer.desc.usage, duct::rhi::BufferUsage::TransferSrc)) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: CopyBufferToTexture src buffer must have TransferSrc usage");
+                "mock: CopyBufferToTexture src buffer must have TransferSrc usage",
+                duct::ErrorSubsystem::Rendering);
         }
         auto& texture = textures_[dst.index];
         if (!duct::rhi::HasAnyFlag(texture.desc.usage, duct::rhi::TextureUsage::TransferDst)) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: CopyBufferToTexture dst texture must have TransferDst usage");
+                "mock: CopyBufferToTexture dst texture must have TransferDst usage",
+                duct::ErrorSubsystem::Rendering);
         }
         const std::size_t bytesPerPixel = MockTextureBytesPerPixel(texture.desc.format);
         if (bytesPerPixel == 0) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: unsupported texture format");
+                                           "mock: unsupported texture format",
+                                           duct::ErrorSubsystem::Rendering);
         }
         auto requiredSizeResult = MockBufferTextureRequiredSize(region, bytesPerPixel);
         if (requiredSizeResult.IsErr()) {
@@ -972,7 +1013,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (region.bufferOffset > srcStorage.size() ||
             requiredSize > srcStorage.size() - static_cast<std::size_t>(region.bufferOffset)) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: copy buffer to texture bounds");
+                                           "mock: copy buffer to texture bounds",
+                                           duct::ErrorSubsystem::Rendering);
         }
         auto dstOffsetResult = MockTextureStorageOffset(texture.desc, region, bytesPerPixel);
         if (dstOffsetResult.IsErr()) {
@@ -1007,31 +1049,37 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextReadBuffer_) {
             failNextReadBuffer_ = false;
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: read buffer failure");
+                                           "mock: read buffer failure",
+                                           duct::ErrorSubsystem::Rendering);
         }
         if (deviceLostObservers_.HasDeviceLost()) {
             return duct::Result<void>::Err(duct::ErrorCode::DeviceLost,
-                                           "mock: ReadBuffer device lost");
+                                           "mock: ReadBuffer device lost",
+                                           duct::ErrorSubsystem::Rendering);
         }
         if (!handle.IsValid() || handle.index >= buffers_.size() ||
             buffers_[handle.index].destroyed) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: invalid or destroyed buffer");
+                                           "mock: invalid or destroyed buffer",
+                                           duct::ErrorSubsystem::Rendering);
         }
         const auto& buffer = buffers_[handle.index];
         if (buffer.desc.memoryUsage != duct::rhi::MemoryUsage::GpuToCpu) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: ReadBuffer requires a MemoryUsage::GpuToCpu buffer");
+                "mock: ReadBuffer requires a MemoryUsage::GpuToCpu buffer",
+                duct::ErrorSubsystem::Rendering);
         }
         if (dst.empty()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: ReadBuffer dst span must not be empty");
+                                           "mock: ReadBuffer dst span must not be empty",
+                                           duct::ErrorSubsystem::Rendering);
         }
         const auto& storage = buffer.storage;
         if (offset > storage.size() || dst.size() > storage.size() - offset) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: read exceeds buffer size");
+                                           "mock: read exceeds buffer size",
+                                           duct::ErrorSubsystem::Rendering);
         }
         std::memcpy(dst.data(), storage.data() + static_cast<std::size_t>(offset), dst.size());
         return duct::Result<void>::Ok();
@@ -1045,11 +1093,13 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (failNextCopyTextureToBuffer_) {
             failNextCopyTextureToBuffer_ = false;
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: copy texture to buffer failure");
+                                           "mock: copy texture to buffer failure",
+                                           duct::ErrorSubsystem::Rendering);
         }
         if (deviceLostObservers_.HasDeviceLost()) {
             return duct::Result<void>::Err(duct::ErrorCode::DeviceLost,
-                                           "mock: CopyTextureToBuffer device lost");
+                                           "mock: CopyTextureToBuffer device lost",
+                                           duct::ErrorSubsystem::Rendering);
         }
         auto regionValidation = duct::rhi::Validate(region);
         if (regionValidation.IsErr()) {
@@ -1059,38 +1109,45 @@ class MockDevice final : public duct::rhi::RHIDevice {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
                 "mock: CopyTextureToBuffer v0 tightly-packed only; bufferRowLength must be 0 "
-                "or equal width");
+                "or equal width",
+                duct::ErrorSubsystem::Rendering);
         }
         if (region.bufferImageHeight != 0 && region.bufferImageHeight != region.height) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
                 "mock: CopyTextureToBuffer v0 tightly-packed only; bufferImageHeight must be 0 "
-                "or equal height");
+                "or equal height",
+                duct::ErrorSubsystem::Rendering);
         }
         if (!src.IsValid() || src.index >= textures_.size() || textures_[src.index].destroyed) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: invalid or destroyed src texture");
+                                           "mock: invalid or destroyed src texture",
+                                           duct::ErrorSubsystem::Rendering);
         }
         if (!dst.IsValid() || dst.index >= buffers_.size() || buffers_[dst.index].destroyed) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: invalid or destroyed dst buffer");
+                                           "mock: invalid or destroyed dst buffer",
+                                           duct::ErrorSubsystem::Rendering);
         }
         const auto& texture = textures_[src.index];
         if (!duct::rhi::HasAnyFlag(texture.desc.usage, duct::rhi::TextureUsage::TransferSrc)) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: CopyTextureToBuffer src texture must have TransferSrc usage");
+                "mock: CopyTextureToBuffer src texture must have TransferSrc usage",
+                duct::ErrorSubsystem::Rendering);
         }
         auto& buffer = buffers_[dst.index];
         if (!duct::rhi::HasAnyFlag(buffer.desc.usage, duct::rhi::BufferUsage::TransferDst)) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: CopyTextureToBuffer dst buffer must have TransferDst usage");
+                "mock: CopyTextureToBuffer dst buffer must have TransferDst usage",
+                duct::ErrorSubsystem::Rendering);
         }
         const std::size_t bytesPerPixel = MockTextureBytesPerPixel(texture.desc.format);
         if (bytesPerPixel == 0) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: unsupported texture format");
+                                           "mock: unsupported texture format",
+                                           duct::ErrorSubsystem::Rendering);
         }
         // v0 tightly-packed destination: row stride == width * bytesPerPixel, no row padding.
         const auto rowCopyBytes = static_cast<std::size_t>(region.width) * bytesPerPixel;
@@ -1109,12 +1166,14 @@ class MockDevice final : public duct::rhi::RHIDevice {
             requiredSourceBytes > texture.storage.size() - srcOffset) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: src texture has no uploaded data covering the copy region");
+                "mock: src texture has no uploaded data covering the copy region",
+                duct::ErrorSubsystem::Rendering);
         }
         if (region.bufferOffset > buffer.storage.size() ||
             copySize > buffer.storage.size() - static_cast<std::size_t>(region.bufferOffset)) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: copy texture to buffer bounds");
+                                           "mock: copy texture to buffer bounds",
+                                           duct::ErrorSubsystem::Rendering);
         }
         const auto dstRowStride = rowCopyBytes;
         for (std::uint32_t row = 0; row < region.height; ++row) {
@@ -1130,8 +1189,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         ++textureCreateCount_;
         if (failNextCreateTexture_) {
             failNextCreateTexture_ = false;
-            return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData,
-                                                               "mock");
+            return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData, "mock",
+                                                               duct::ErrorSubsystem::Rendering);
         }
         const std::uint32_t index = nextTextureIndex_++;
         if (index >= textures_.size()) {
@@ -1158,7 +1217,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (!handle.IsValid() || handle.index >= textures_.size() ||
             textures_[handle.index].destroyed) {
             return duct::Result<duct::rhi::TextureInfo>::Err(duct::ErrorCode::InvalidData,
-                                                             "mock: invalid or destroyed texture");
+                                                             "mock: invalid or destroyed texture",
+                                                             duct::ErrorSubsystem::Rendering);
         }
         const auto& desc = textures_[handle.index].desc;
         return duct::Result<duct::rhi::TextureInfo>::Ok(duct::rhi::TextureInfo{
@@ -1179,8 +1239,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         ++samplerCreateCount_;
         if (failNextCreateSampler_) {
             failNextCreateSampler_ = false;
-            return duct::Result<duct::rhi::SamplerHandle>::Err(duct::ErrorCode::InvalidData,
-                                                               "mock");
+            return duct::Result<duct::rhi::SamplerHandle>::Err(duct::ErrorCode::InvalidData, "mock",
+                                                               duct::ErrorSubsystem::Rendering);
         }
         const std::uint32_t index = nextSamplerIndex_++;
         if (index >= samplers_.size()) {
@@ -1224,7 +1284,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (!layout.IsValid() || layout.index >= layouts_.size() ||
             layouts_[layout.index].destroyed) {
             return duct::Result<duct::rhi::BindGroupHandle>::Err(duct::ErrorCode::InvalidData,
-                                                                 "mock: invalid bind group layout");
+                                                                 "mock: invalid bind group layout",
+                                                                 duct::ErrorSubsystem::Rendering);
         }
         ++allocateBindGroupCount_;
         const std::uint32_t index = nextBindGroupIndex_++;
@@ -1249,33 +1310,39 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         if (writes.empty()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "mock: bind group writes must not be empty");
+                                           "mock: bind group writes must not be empty",
+                                           duct::ErrorSubsystem::Rendering);
         }
         for (const auto& write : writes) {
             if (!write.bindGroup.IsValid() || write.bindGroup.index >= bindGroups_.size() ||
                 bindGroups_[write.bindGroup.index].freed) {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "mock: invalid bind group");
+                                               "mock: invalid bind group",
+                                               duct::ErrorSubsystem::Rendering);
             }
             const auto& bindGroup = bindGroups_[write.bindGroup.index];
             if (!bindGroup.layout.IsValid() || bindGroup.layout.index >= layouts_.size() ||
                 layouts_[bindGroup.layout.index].destroyed) {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "mock: invalid bind group layout");
+                                               "mock: invalid bind group layout",
+                                               duct::ErrorSubsystem::Rendering);
             }
             const auto* binding =
                 FindBindingEntry(layouts_[bindGroup.layout.index].bindings, write.binding);
             if (!binding) {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "mock: layout binding not declared");
+                                               "mock: layout binding not declared",
+                                               duct::ErrorSubsystem::Rendering);
             }
             if (binding->type != write.type) {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "mock: write type does not match layout binding");
+                                               "mock: write type does not match layout binding",
+                                               duct::ErrorSubsystem::Rendering);
             }
             if (binding->count != 1) {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "mock: descriptor arrays are not supported in v0");
+                                               "mock: descriptor arrays are not supported in v0",
+                                               duct::ErrorSubsystem::Rendering);
             }
 
             switch (binding->type) {
@@ -1284,17 +1351,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
                     write.buffer.buffer.index >= buffers_.size() ||
                     buffers_[write.buffer.buffer.index].destroyed) {
                     return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                                   "mock: invalid uniform buffer");
+                                                   "mock: invalid uniform buffer",
+                                                   duct::ErrorSubsystem::Rendering);
                 }
                 const auto& buffer = buffers_[write.buffer.buffer.index];
                 if (!duct::rhi::HasAnyFlag(buffer.desc.usage, duct::rhi::BufferUsage::Uniform)) {
                     return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                                   "mock: buffer missing Uniform usage");
+                                                   "mock: buffer missing Uniform usage",
+                                                   duct::ErrorSubsystem::Rendering);
                 }
                 if (write.buffer.range == 0 || write.buffer.offset > buffer.desc.size ||
                     write.buffer.range > buffer.desc.size - write.buffer.offset) {
                     return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                                   "mock: uniform buffer range invalid");
+                                                   "mock: uniform buffer range invalid",
+                                                   duct::ErrorSubsystem::Rendering);
                 }
                 break;
             }
@@ -1303,18 +1373,21 @@ class MockDevice final : public duct::rhi::RHIDevice {
                     write.image.texture.index >= textures_.size() ||
                     textures_[write.image.texture.index].destroyed) {
                     return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                                   "mock: invalid sampled texture");
+                                                   "mock: invalid sampled texture",
+                                                   duct::ErrorSubsystem::Rendering);
                 }
                 const auto& texture = textures_[write.image.texture.index];
                 if (!duct::rhi::HasAnyFlag(texture.desc.usage, duct::rhi::TextureUsage::Sampled)) {
                     return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                                   "mock: texture missing Sampled usage");
+                                                   "mock: texture missing Sampled usage",
+                                                   duct::ErrorSubsystem::Rendering);
                 }
                 if (!write.image.sampler.IsValid() ||
                     write.image.sampler.index >= samplers_.size() ||
                     samplers_[write.image.sampler.index].destroyed) {
                     return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                                   "mock: invalid sampler");
+                                                   "mock: invalid sampler",
+                                                   duct::ErrorSubsystem::Rendering);
                 }
                 break;
             }
@@ -1336,12 +1409,14 @@ class MockDevice final : public duct::rhi::RHIDevice {
             desc.format != duct::rhi::ShaderBytecodeFormat::Spirv) {
             return duct::Result<duct::rhi::ShaderHandle>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: Vulkan backend requires SPIR-V shader bytecode");
+                "mock: Vulkan backend requires SPIR-V shader bytecode",
+                duct::ErrorSubsystem::Rendering);
         }
         if (featureProfile_.backend == duct::rhi::Backend::D3D12 &&
             desc.format != duct::rhi::ShaderBytecodeFormat::Dxil) {
             return duct::Result<duct::rhi::ShaderHandle>::Err(
-                duct::ErrorCode::InvalidData, "mock: D3D12 backend requires DXIL shader bytecode");
+                duct::ErrorCode::InvalidData, "mock: D3D12 backend requires DXIL shader bytecode",
+                duct::ErrorSubsystem::Rendering);
         }
         const std::uint32_t index = nextShaderIndex_++;
         return duct::Result<duct::rhi::ShaderHandle>::Ok(duct::rhi::ShaderHandle(index, 1));
@@ -1374,7 +1449,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (!featureProfile_.supportsAccelerationStructures) {
             return duct::Result<duct::rhi::AccelerationStructureHandle>::Err(
                 duct::ErrorCode::InvalidData,
-                "mock: acceleration structures are not supported by this device");
+                "mock: acceleration structures are not supported by this device",
+                duct::ErrorSubsystem::Rendering);
         }
         const std::uint32_t index = nextAccelerationStructureIndex_++;
         if (index >= accelerationStructures_.size()) {
@@ -1398,7 +1474,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (!handle.IsValid() || handle.index >= accelerationStructures_.size() ||
             accelerationStructures_[handle.index].destroyed || handle.generation != 1) {
             return duct::Result<duct::rhi::AccelerationStructureInfo>::Err(
-                duct::ErrorCode::InvalidData, "mock: invalid acceleration structure handle");
+                duct::ErrorCode::InvalidData, "mock: invalid acceleration structure handle",
+                duct::ErrorSubsystem::Rendering);
         }
         const auto& desc = accelerationStructures_[handle.index].desc;
         return duct::Result<duct::rhi::AccelerationStructureInfo>::Ok(
@@ -1418,7 +1495,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
         if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::FailureWithProgress ||
             submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::FailureWithoutProgress) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock",
+                                           duct::ErrorSubsystem::Rendering);
         }
         return duct::Result<void>::Ok();
     }

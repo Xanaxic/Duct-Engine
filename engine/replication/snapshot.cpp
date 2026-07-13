@@ -11,19 +11,19 @@ namespace {
 
 [[nodiscard]] auto CheckCountFitsU32(std::size_t count, const char* what) -> Result<void> {
     if (count > std::numeric_limits<std::uint32_t>::max()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string{what} + " count exceeds u32");
+        return Result<void>::Err(ErrorCode::InvalidData, std::string{what} + " count exceeds u32",
+                                 duct::ErrorSubsystem::Networking);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateCountFitsRemaining(networking::PacketReader& reader,
-                                              std::uint32_t count,
-                                              std::size_t minWireBytes,
-                                              const char* what) -> Result<void> {
+[[nodiscard]] auto ValidateCountFitsRemaining(networking::PacketReader& reader, std::uint32_t count,
+                                              std::size_t minWireBytes, const char* what)
+    -> Result<void> {
     if (minWireBytes == 0 || count > reader.Remaining() / minWireBytes) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string{what} + " count exceeds packet payload");
+                                 std::string{what} + " count exceeds packet payload",
+                                 duct::ErrorSubsystem::Networking);
     }
     return Result<void>::Ok();
 }
@@ -87,7 +87,8 @@ auto EncodeSnapshot(const SnapshotPayload& snapshot) -> Result<std::vector<std::
 auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload> {
     if (bytes.size() > networking::kMaxPacketBytes) {
         return Result<SnapshotPayload>::Err(ErrorCode::InvalidData,
-                                            "Snapshot packet exceeds maximum size");
+                                            "Snapshot packet exceeds maximum size",
+                                            duct::ErrorSubsystem::Networking);
     }
 
     networking::PacketReader reader(bytes);
@@ -96,8 +97,8 @@ auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload>
         return Result<SnapshotPayload>::Err(kindResult.GetError());
     }
     if (kindResult.Unwrap() != PacketKind::Snapshot) {
-        return Result<SnapshotPayload>::Err(ErrorCode::InvalidData,
-                                            "Expected snapshot packet");
+        return Result<SnapshotPayload>::Err(ErrorCode::InvalidData, "Expected snapshot packet",
+                                            duct::ErrorSubsystem::Networking);
     }
 
     auto tickResult = reader.ReadU64();
@@ -132,11 +133,10 @@ auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload>
         SnapshotEntityPayload entity;
         entity.networkId = networkId.Unwrap();
         const auto componentCountValue = componentCount.Unwrap();
-        auto componentCountValidation = ValidateCountFitsRemaining(
-            reader, componentCountValue, 20, "Snapshot component");
+        auto componentCountValidation =
+            ValidateCountFitsRemaining(reader, componentCountValue, 20, "Snapshot component");
         if (componentCountValidation.IsErr()) {
-            return Result<SnapshotPayload>::Err(
-                componentCountValidation.GetError());
+            return Result<SnapshotPayload>::Err(componentCountValidation.GetError());
         }
         entity.components.reserve(componentCountValue);
         for (std::uint32_t componentIndex = 0; componentIndex < componentCountValue;
@@ -169,7 +169,8 @@ auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload>
 
     if (!reader.AtEnd()) {
         return Result<SnapshotPayload>::Err(ErrorCode::InvalidData,
-                                            "Snapshot packet has trailing bytes");
+                                            "Snapshot packet has trailing bytes",
+                                            duct::ErrorSubsystem::Networking);
     }
     return Result<SnapshotPayload>::Ok(std::move(snapshot));
 }

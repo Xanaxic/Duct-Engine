@@ -31,31 +31,38 @@ EditorSceneDocumentController::EditorSceneDocumentController(EditorSceneDocument
 auto EditorSceneDocumentController::Validate() const -> Result<void> {
     if (desc_.documents == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocumentController: documents are required");
+                                 "EditorSceneDocumentController: documents are required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocumentController: sceneWorld is required");
+                                 "EditorSceneDocumentController: sceneWorld is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.serializer == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocumentController: serializer is required");
+                                 "EditorSceneDocumentController: serializer is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.commandStack == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocumentController: commandStack is required");
+                                 "EditorSceneDocumentController: commandStack is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.selection == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocumentController: selection is required");
+                                 "EditorSceneDocumentController: selection is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.binding == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocumentController: binding is required");
+                                 "EditorSceneDocumentController: binding is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.projectSession == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocumentController: projectSession is required");
+                                 "EditorSceneDocumentController: projectSession is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -75,8 +82,9 @@ auto EditorSceneDocumentController::GetActiveSceneDocument() const -> Result<Act
 
     auto handle = desc_.documents->ActiveDocument();
     if (!handle.IsValid()) {
-        return Result<ActiveSceneDocument>::Err(
-            ErrorCode::InvalidData, "EditorSceneDocumentController: no active document");
+        return Result<ActiveSceneDocument>::Err(ErrorCode::InvalidState,
+                                                "EditorSceneDocumentController: no active document",
+                                                duct::ErrorSubsystem::Editor);
     }
     auto document = desc_.documents->Get(handle);
     if (document.IsErr()) {
@@ -85,8 +93,8 @@ auto EditorSceneDocumentController::GetActiveSceneDocument() const -> Result<Act
     auto* sceneDocument = dynamic_cast<EditorSceneDocument*>(document.Unwrap());
     if (sceneDocument == nullptr) {
         return Result<ActiveSceneDocument>::Err(
-            ErrorCode::InvalidData,
-            "EditorSceneDocumentController: active document is not a scene");
+            ErrorCode::InvalidData, "EditorSceneDocumentController: active document is not a scene",
+            duct::ErrorSubsystem::Editor);
     }
 
     return Result<ActiveSceneDocument>::Ok(ActiveSceneDocument{
@@ -101,8 +109,9 @@ auto EditorSceneDocumentController::EnsureDocumentIdAvailableForActive(
     auto existing = desc_.documents->Find(id);
     if (existing.IsOk() && existing.Unwrap() != active) {
         return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorSceneDocumentController: target scene document is already open");
+            ErrorCode::InvalidState,
+            "EditorSceneDocumentController: target scene document is already open",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -178,7 +187,8 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
     if (result.status != SaveSceneDocumentStatus::Saved) {
         return Result<SaveSceneDocumentStatus>::Err(
             ErrorCode::InvalidData,
-            "EditorSceneDocumentController::SaveActiveSceneAs: unexpected save status");
+            "EditorSceneDocumentController::SaveActiveSceneAs: unexpected save status",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto refreshed = desc_.documents->RefreshDocumentIdentity(activeValue.handle, previousId);
@@ -206,7 +216,8 @@ auto EditorSceneDocumentController::OpenScene(
     if (dirtyPolicy == OpenSceneDirtyPolicy::RequireClean && activeValue.document->IsDirty()) {
         return Result<OpenSceneDocumentResult>::Err(
             ErrorCode::InvalidData,
-            "EditorSceneDocumentController::OpenScene requires the active scene to be clean");
+            "EditorSceneDocumentController::OpenScene requires the active scene to be clean",
+            duct::ErrorSubsystem::Editor);
     }
 
     auto bytes = ReadBinaryFile(*selectedPath);

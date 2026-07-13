@@ -52,7 +52,8 @@ auto ToLowerAscii(std::string value) -> std::string {
 auto ParseQuotedString(std::string_view value) -> Result<std::string> {
     if (value.size() < 2 || value.front() != '"' || value.back() != '"') {
         return Result<std::string>::Err(ErrorCode::FileCorrupted,
-                                        "Expected quoted string: " + std::string(value));
+                                        "Expected quoted string: " + std::string(value),
+                                        duct::ErrorSubsystem::Core);
     }
 
     const auto hexValue = [](char ch) -> int {
@@ -76,21 +77,23 @@ auto ParseQuotedString(std::string_view value) -> Result<std::string> {
         if (ch == '"') {
             return Result<std::string>::Err(ErrorCode::FileCorrupted,
                                             "Unexpected quote inside quoted string: " +
-                                                std::string(value));
+                                                std::string(value),
+                                            duct::ErrorSubsystem::Core);
         }
         if (ch != '\\') {
             if (static_cast<unsigned char>(ch) < 0x20U) {
                 return Result<std::string>::Err(ErrorCode::FileCorrupted,
-                                                "Unescaped control character in quoted string");
+                                                "Unescaped control character in quoted string",
+                                                duct::ErrorSubsystem::Core);
             }
             parsed.push_back(ch);
             continue;
         }
 
         if (++i >= end) {
-            return Result<std::string>::Err(ErrorCode::FileCorrupted,
-                                            "Trailing escape in quoted string: " +
-                                                std::string(value));
+            return Result<std::string>::Err(
+                ErrorCode::FileCorrupted, "Trailing escape in quoted string: " + std::string(value),
+                duct::ErrorSubsystem::Core);
         }
         const char escaped = value[i];
         switch (escaped) {
@@ -113,14 +116,16 @@ auto ParseQuotedString(std::string_view value) -> Result<std::string> {
             if (i + 4 >= end || value[i + 1] != '0' || value[i + 2] != '0') {
                 return Result<std::string>::Err(ErrorCode::FileCorrupted,
                                                 "Expected \\u00XX escape in quoted string: " +
-                                                    std::string(value));
+                                                    std::string(value),
+                                                duct::ErrorSubsystem::Core);
             }
             const int hi = hexValue(value[i + 3]);
             const int lo = hexValue(value[i + 4]);
             if (hi < 0 || lo < 0) {
                 return Result<std::string>::Err(ErrorCode::FileCorrupted,
                                                 "Invalid hex escape in quoted string: " +
-                                                    std::string(value));
+                                                    std::string(value),
+                                                duct::ErrorSubsystem::Core);
             }
             parsed.push_back(static_cast<char>(static_cast<std::uint8_t>((hi << 4) | lo)));
             i += 4;
@@ -129,7 +134,8 @@ auto ParseQuotedString(std::string_view value) -> Result<std::string> {
         default:
             return Result<std::string>::Err(ErrorCode::FileCorrupted,
                                             "Unknown escape in quoted string: \\" +
-                                                std::string(1, escaped));
+                                                std::string(1, escaped),
+                                            duct::ErrorSubsystem::Core);
         }
     }
     return Result<std::string>::Ok(std::move(parsed));
@@ -142,7 +148,8 @@ auto ParsePositiveInt(std::string_view value) -> Result<int> {
     const auto [ptr, ec] = std::from_chars(begin, end, parsed);
     if (ec != std::errc{} || ptr != end || parsed <= 0) {
         return Result<int>::Err(ErrorCode::FileCorrupted,
-                                "Expected positive integer: " + std::string(value));
+                                "Expected positive integer: " + std::string(value),
+                                duct::ErrorSubsystem::Core);
     }
     return Result<int>::Ok(parsed);
 }
@@ -154,7 +161,8 @@ auto ParseBool(std::string_view value) -> Result<bool> {
     if (value == "false") {
         return Result<bool>::Ok(false);
     }
-    return Result<bool>::Err(ErrorCode::FileCorrupted, "Expected boolean: " + std::string(value));
+    return Result<bool>::Err(ErrorCode::FileCorrupted, "Expected boolean: " + std::string(value),
+                             duct::ErrorSubsystem::Core);
 }
 
 auto ParseFloat(std::string_view value) -> Result<float> {
@@ -165,17 +173,19 @@ auto ParseFloat(std::string_view value) -> Result<float> {
     float parsed = 0.0F;
     stream >> parsed;
     if (stream.fail()) {
-        return Result<float>::Err(ErrorCode::FileCorrupted,
-                                  "Expected float: " + std::string(value));
+        return Result<float>::Err(ErrorCode::FileCorrupted, "Expected float: " + std::string(value),
+                                  duct::ErrorSubsystem::Core);
     }
     stream >> std::ws;
     if (!stream.eof()) {
         return Result<float>::Err(ErrorCode::FileCorrupted,
-                                  "Unexpected trailing characters in float: " + std::string(value));
+                                  "Unexpected trailing characters in float: " + std::string(value),
+                                  duct::ErrorSubsystem::Core);
     }
     if (!std::isfinite(parsed)) {
         return Result<float>::Err(ErrorCode::FileCorrupted,
-                                  "Float must be finite: " + std::string(value));
+                                  "Float must be finite: " + std::string(value),
+                                  duct::ErrorSubsystem::Core);
     }
     return Result<float>::Ok(parsed);
 }
@@ -199,7 +209,8 @@ auto ParseFloat4(std::string_view value) -> Result<duct::math::float4> {
         }
     }
     return Result<duct::math::float4>::Err(ErrorCode::FileCorrupted,
-                                           "Expected float4 array: " + std::string(value));
+                                           "Expected float4 array: " + std::string(value),
+                                           duct::ErrorSubsystem::Core);
 }
 
 } // namespace duct::config::parse

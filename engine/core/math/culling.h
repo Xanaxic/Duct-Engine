@@ -14,7 +14,8 @@ namespace duct::math {
                                                std::span<uint8_t> outMask) {
     if (outMask.size() < aabbs.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CullAABBs output mask is smaller than input bounds");
+                                 "CullAABBs output mask is smaller than input bounds",
+                                 duct::ErrorSubsystem::Core);
     }
 
     for (size_t i = 0; i < aabbs.size(); ++i) {
@@ -47,7 +48,8 @@ inline void CullAABBs(std::span<const AABB> aabbs, const Frustum& frustum,
                                                  std::span<uint8_t> outMask) {
     if (outMask.size() < spheres.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CullSpheres output mask is smaller than input bounds");
+                                 "CullSpheres output mask is smaller than input bounds",
+                                 duct::ErrorSubsystem::Core);
     }
 
     for (size_t i = 0; i < spheres.size(); ++i) {

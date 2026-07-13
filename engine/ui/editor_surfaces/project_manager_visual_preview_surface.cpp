@@ -104,12 +104,14 @@ struct DrawContext {
     const dgui::DguiContext& context = frame.Context();
     if (!dgui::HasActiveWindow(context)) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,
-                                        "ProjectManager visual preview requires a DGUI window");
+                                        "ProjectManager visual preview requires a DGUI window",
+                                        duct::ErrorSubsystem::Editor);
     }
     if (context.Ui() == nullptr || context.Ui()->icons == nullptr ||
         !context.Ui()->icons->IsInitialized()) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,
-                                        "ProjectManager visual preview requires icon registry");
+                                        "ProjectManager visual preview requires icon registry",
+                                        duct::ErrorSubsystem::Editor);
     }
 
     auto colors = ResolveProjectManagerVisualPreviewColors(*context.Ui()->theme);
@@ -121,7 +123,8 @@ struct DrawContext {
         !fonts.small.handle.IsValid() || fonts.heading.sizePx <= 0.0F || fonts.ui.sizePx <= 0.0F ||
         fonts.small.sizePx <= 0.0F) {
         return Result<DrawContext>::Err(ErrorCode::InvalidData,
-                                        "ProjectManager visual preview runtime is incomplete");
+                                        "ProjectManager visual preview runtime is incomplete",
+                                        duct::ErrorSubsystem::Editor);
     }
 
     auto canvas = dgui::DguiCanvas::Create(frame);
@@ -224,11 +227,13 @@ template <typename Scope> void CloseDguiScope(Scope& scope, Result<void>& result
                                       dgui::DguiVec2 windowSize) -> Result<void> {
     if (!std::isfinite(desc.height) || desc.height <= 0.0F || desc.height > windowSize.y) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager visual chrome height must fit the window");
+                                 "ProjectManager visual chrome height must fit the window",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (windowSize.x <= kProjectManagerChromeButtonWidth * 3.0F || windowSize.y <= desc.height) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager visual chrome requires a non-empty window");
+                                 "ProjectManager visual chrome requires a non-empty window",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -2115,7 +2120,8 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
     if (!std::isfinite(contentTopInset) || contentTopInset < 0.0F ||
         contentTopInset >= windowSize.y) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager visual preview content inset is invalid");
+                                 "ProjectManager visual preview content inset is invalid",
+                                 duct::ErrorSubsystem::Editor);
     }
     const dgui::DguiVec2 origin{windowOrigin.x, windowOrigin.y + contentTopInset};
     const dgui::DguiVec2 size{windowSize.x, windowSize.y - contentTopInset};

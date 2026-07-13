@@ -161,7 +161,8 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
         if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) {
             return Result<std::uint32_t>::Err(
                 ErrorCode::InvalidData,
-                "D3D12 placed compatibility mask: buffer kind requires a buffer resource desc");
+                "D3D12 placed compatibility mask: buffer kind requires a buffer resource desc",
+                duct::ErrorSubsystem::Rendering);
         }
         return Result<std::uint32_t>::Ok(0);
     }
@@ -169,7 +170,8 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
         if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D) {
             return Result<std::uint32_t>::Err(
                 ErrorCode::InvalidData,
-                "D3D12 placed compatibility mask: texture kind requires a texture2D resource desc");
+                "D3D12 placed compatibility mask: texture kind requires a texture2D resource desc",
+                duct::ErrorSubsystem::Rendering);
         }
         constexpr D3D12_RESOURCE_FLAGS kRtDsFlags =
             D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
@@ -177,7 +179,8 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
     }
     return Result<std::uint32_t>::Err(
         ErrorCode::InvalidData,
-        "D3D12 placed compatibility mask: resource kind must be exactly Buffer or Texture");
+        "D3D12 placed compatibility mask: resource kind must be exactly Buffer or Texture",
+        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto IsResidencyRiskDomain(D3D12GpuAllocationDomain domain) noexcept -> bool {
@@ -194,21 +197,25 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
     }
     if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 texture Storage usage is unsupported");
+                                 "D3D12 texture Storage usage is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.samples != 1) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 texture samples must be 1 until MSAA support is wired");
+                                 "D3D12 texture samples must be 1 until MSAA support is wired",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.arrayLayers > std::numeric_limits<UINT16>::max()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 texture arrayLayers exceeds UINT16");
+        return Result<void>::Err(ErrorCode::InvalidData, "D3D12 texture arrayLayers exceeds UINT16",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.mipLevels > std::numeric_limits<UINT16>::max()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "D3D12 texture mipLevels exceeds UINT16");
+        return Result<void>::Err(ErrorCode::InvalidData, "D3D12 texture mipLevels exceeds UINT16",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (ToD3D12Format(desc.format) == DXGI_FORMAT_UNKNOWN) {
-        return Result<void>::Err(ErrorCode::InvalidData, "D3D12 texture format is unsupported");
+        return Result<void>::Err(ErrorCode::InvalidData, "D3D12 texture format is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -424,7 +431,8 @@ auto D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind resourceKind,
     const auto allocationDomain = DomainForGpuMemoryDomain(domain);
     if (allocationDomain == D3D12GpuAllocationDomain::Count) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                          "D3D12 placed compatibility mask: invalid memory domain");
+                                          "D3D12 placed compatibility mask: invalid memory domain",
+                                          duct::ErrorSubsystem::Rendering);
     }
 
     const std::uint32_t bit =
@@ -433,7 +441,8 @@ auto D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind resourceKind,
     if (bit >= 32) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData,
-            "D3D12 placed compatibility mask: domain/family key exceeds uint32 mask capacity");
+            "D3D12 placed compatibility mask: domain/family key exceeds uint32 mask capacity",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::uint32_t>::Ok(1u << bit);
 }
@@ -567,9 +576,9 @@ D3D12GpuAllocator::~D3D12GpuAllocator() {
 
     auto reset = Reset();
     if (reset.IsErr()) {
-        DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "D3D12GpuAllocator reset failed during destruction: %.*s",
-                       static_cast<int>(reset.GetError().Message().size()), reset.GetError().Message().data());
+        DUCT_LOG_ERROR(
+            log::Category{"D3D12"}, "D3D12GpuAllocator reset failed during destruction: %.*s",
+            static_cast<int>(reset.GetError().Message().size()), reset.GetError().Message().data());
         DUCT_ASSERT(false, "D3D12GpuAllocator reset failed during destruction");
     }
 }
@@ -630,7 +639,8 @@ auto D3D12GpuAllocator::Init(const D3D12GpuAllocatorInitInfo& initInfo) -> Resul
                        stats_.liveAllocationCount);
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator::Init requires all allocations to be released first");
+            "D3D12GpuAllocator::Init requires all allocations to be released first",
+            duct::ErrorSubsystem::Rendering);
     }
     if (allocator_ != nullptr) {
         allocator_->Release();
@@ -638,7 +648,8 @@ auto D3D12GpuAllocator::Init(const D3D12GpuAllocatorInitInfo& initInfo) -> Resul
     }
     if (initInfo.adapter == nullptr || initInfo.device == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12GpuAllocator::Init requires IDXGIAdapter and ID3D12Device");
+                                 "D3D12GpuAllocator::Init requires IDXGIAdapter and ID3D12Device",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     D3D12MA::ALLOCATOR_DESC allocatorDesc{};
@@ -651,7 +662,8 @@ auto D3D12GpuAllocator::Init(const D3D12GpuAllocatorInitInfo& initInfo) -> Resul
     const HRESULT result = D3D12MA::CreateAllocator(&allocatorDesc, &allocator);
     if (FAILED(result)) {
         return Result<void>::Err(D3D12MAResultToErrorCode(result),
-                                 D3D12HResultMessage("D3D12MA::CreateAllocator", result));
+                                 D3D12HResultMessage("D3D12MA::CreateAllocator", result),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     allocator_ = allocator;
@@ -685,7 +697,8 @@ auto D3D12GpuAllocator::Reset() -> Result<void> {
                        static_cast<unsigned long long>(stats_.liveBytes));
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator::Reset requires all allocations to be released first");
+            "D3D12GpuAllocator::Reset requires all allocations to be released first",
+            duct::ErrorSubsystem::Rendering);
     }
     if (allocator_ != nullptr) {
         allocator_->Release();
@@ -706,9 +719,10 @@ auto D3D12GpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     }
     if (allocator_ == nullptr) {
         return Result<D3D12GpuAllocation>::Err(
-            ErrorCode::InvalidData,
+            ErrorCode::NotInitialized,
             "D3D12MA allocator is not initialized; D3D12 backing allocation requires the "
-            "backend-private D3D12MA boundary");
+            "backend-private D3D12MA boundary",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto createInfo = createInfoResult.Unwrap();
@@ -717,7 +731,8 @@ auto D3D12GpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
         return Result<D3D12GpuAllocation>::Err(
             ErrorCode::InvalidData,
             "D3D12GpuAllocator: DeviceLocalHostVisible requested but this adapter does not "
-            "expose a D3D12MA-backed UMA/GPU-upload direct-write path");
+            "expose a D3D12MA-backed UMA/GPU-upload direct-write path",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto policy = BuildD3D12GpuAllocationPolicy(createInfo.domain);
@@ -735,8 +750,8 @@ auto D3D12GpuAllocator::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     if (FAILED(result)) {
         return Result<D3D12GpuAllocation>::Err(
             D3D12MAResultToErrorCode(result),
-            BuildAllocationFailureMessage("D3D12MA::Allocator::AllocateMemory", result,
-                                          createInfo));
+            BuildAllocationFailureMessage("D3D12MA::Allocator::AllocateMemory", result, createInfo),
+            duct::ErrorSubsystem::Rendering);
     }
 
     if (enableDebugLabels_ && createInfo.debugName != nullptr) {
@@ -771,14 +786,16 @@ auto D3D12GpuAllocator::CreateCommittedResource(const D3D12GpuAllocationCreateIn
     if (allocator_ == nullptr) {
         return Result<D3D12GpuResourceAllocation>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator::CreateCommittedResource requires initialized D3D12MA allocator");
+            "D3D12GpuAllocator::CreateCommittedResource requires initialized D3D12MA allocator",
+            duct::ErrorSubsystem::Rendering);
     }
     if (createInfo.domain == D3D12GpuAllocationDomain::DeviceLocalHostVisible &&
         !capabilities_.cpuVisibleDeviceLocalDirectWrite) {
         return Result<D3D12GpuResourceAllocation>::Err(
             ErrorCode::InvalidData,
             "D3D12GpuAllocator: DeviceLocalHostVisible requested but this adapter does not "
-            "expose a D3D12MA-backed UMA/GPU-upload direct-write path");
+            "expose a D3D12MA-backed UMA/GPU-upload direct-write path",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto policy = BuildD3D12GpuAllocationPolicy(createInfo.domain);
@@ -794,8 +811,8 @@ auto D3D12GpuAllocator::CreateCommittedResource(const D3D12GpuAllocationCreateIn
     if (FAILED(result)) {
         return Result<D3D12GpuResourceAllocation>::Err(
             D3D12MAResultToErrorCode(result),
-            BuildAllocationFailureMessage("D3D12MA::Allocator::CreateResource", result,
-                                          createInfo));
+            BuildAllocationFailureMessage("D3D12MA::Allocator::CreateResource", result, createInfo),
+            duct::ErrorSubsystem::Rendering);
     }
     if (allocation == nullptr || resource == nullptr) {
         if (allocation != nullptr) {
@@ -803,7 +820,8 @@ auto D3D12GpuAllocator::CreateCommittedResource(const D3D12GpuAllocationCreateIn
         }
         return Result<D3D12GpuResourceAllocation>::Err(
             ErrorCode::InvalidData,
-            "D3D12MA::Allocator::CreateResource returned success without allocation/resource");
+            "D3D12MA::Allocator::CreateResource returned success without allocation/resource",
+            duct::ErrorSubsystem::Rendering);
     }
 
     if (enableDebugLabels_ && createInfo.debugName != nullptr) {
@@ -838,18 +856,21 @@ auto D3D12GpuAllocator::CreatePlacedResource(D3D12GpuAllocation& backingAllocati
     if (allocator_ == nullptr) {
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator::CreatePlacedResource requires initialized D3D12MA allocator");
+            "D3D12GpuAllocator::CreatePlacedResource requires initialized D3D12MA allocator",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!backingAllocation.IsValid()) {
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
             ErrorCode::InvalidData,
-            "D3D12GpuAllocator::CreatePlacedResource requires a live D3D12MA backing allocation");
+            "D3D12GpuAllocator::CreatePlacedResource requires a live D3D12MA backing allocation",
+            duct::ErrorSubsystem::Rendering);
     }
     if (backingAllocation.IsCommittedResourceHeap()) {
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
             ErrorCode::InvalidData,
             "D3D12GpuAllocator::CreatePlacedResource requires a D3D12MA allocation with an "
-            "explicit heap; committed-resource backing cannot host placed resources");
+            "explicit heap; committed-resource backing cannot host placed resources",
+            duct::ErrorSubsystem::Rendering);
     }
 
     Microsoft::WRL::ComPtr<ID3D12Resource> resource;
@@ -866,12 +887,14 @@ auto D3D12GpuAllocator::CreatePlacedResource(D3D12GpuAllocation& backingAllocati
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
             D3D12MAResultToErrorCode(result),
             BuildAllocationFailureMessage("D3D12MA::Allocator::CreateAliasingResource", result,
-                                          context));
+                                          context),
+            duct::ErrorSubsystem::Rendering);
     }
     if (resource == nullptr) {
         return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Err(
             ErrorCode::InvalidData,
-            "D3D12MA::Allocator::CreateAliasingResource returned success without resource");
+            "D3D12MA::Allocator::CreateAliasingResource returned success without resource",
+            duct::ErrorSubsystem::Rendering);
     }
 
     return Result<Microsoft::WRL::ComPtr<ID3D12Resource>>::Ok(std::move(resource));

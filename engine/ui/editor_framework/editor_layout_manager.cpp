@@ -31,7 +31,8 @@ constexpr std::string_view kPanelPrefix = "panel=";
     std::ifstream file(path, std::ios::binary);
     if (!file.is_open()) {
         return Result<std::string>::Err(ErrorCode::FileNotFound,
-                                        "Editor layout: cannot open " + path.string());
+                                        "Editor layout: cannot open " + path.string(),
+                                        duct::ErrorSubsystem::Editor);
     }
     std::ostringstream content;
     content << file.rdbuf();
@@ -62,15 +63,18 @@ constexpr std::string_view kPanelPrefix = "panel=";
     -> Result<void> {
     if (snapshot.dockLayout.nativePayload.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor layout envelope has an empty DGUI payload");
+                                 "Editor layout envelope has an empty DGUI payload",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (snapshot.dockLayout.nativePayload.find('\0') != std::string::npos) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor layout envelope has an embedded NUL byte");
+                                 "Editor layout envelope has an embedded NUL byte",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (snapshot.dockLayout.nativePayload.find("[Docking][Data]") == std::string::npos) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor layout envelope is missing DGUI docking data");
+                                 "Editor layout envelope is missing DGUI docking data",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     std::unordered_set<std::string_view> panelIds;
@@ -78,17 +82,20 @@ constexpr std::string_view kPanelPrefix = "panel=";
     for (const auto& panel : snapshot.panelStates) {
         if (panel.stablePanelId.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Editor layout envelope has a panel with no stable ID");
+                                     "Editor layout envelope has a panel with no stable ID",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (panel.stablePanelId.find('|') != std::string::npos ||
             panel.stablePanelId.find('\n') != std::string::npos ||
             panel.stablePanelId.find('\r') != std::string::npos) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Editor layout envelope panel ID has reserved characters");
+                                     "Editor layout envelope panel ID has reserved characters",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (!panelIds.insert(panel.stablePanelId).second) {
             return Result<void>::Err(ErrorCode::AlreadyExists,
-                                     "Editor layout envelope has duplicate panel state");
+                                     "Editor layout envelope has duplicate panel state",
+                                     duct::ErrorSubsystem::Editor);
         }
     }
     return Result<void>::Ok();
@@ -133,15 +140,18 @@ constexpr std::string_view kPanelPrefix = "panel=";
     if (!nextLine() || line != kLayoutMagic) {
         return Result<EditorLayoutSnapshot>::Err(
             ErrorCode::SchemaVersionMismatch,
-            "Editor layout is not a versioned Duct layout; native layout requires recovery");
+            "Editor layout is not a versioned Duct layout; native layout requires recovery",
+            duct::ErrorSubsystem::Editor);
     }
     if (!nextLine() || line != kLayoutVersion) {
         return Result<EditorLayoutSnapshot>::Err(ErrorCode::SchemaVersionMismatch,
-                                                 "Editor layout version is unsupported");
+                                                 "Editor layout version is unsupported",
+                                                 duct::ErrorSubsystem::Editor);
     }
     if (!nextLine() || line != kLayoutBackend) {
         return Result<EditorLayoutSnapshot>::Err(ErrorCode::SchemaVersionMismatch,
-                                                 "Editor layout backend is unsupported");
+                                                 "Editor layout backend is unsupported",
+                                                 duct::ErrorSubsystem::Editor);
     }
 
     EditorLayoutSnapshot snapshot;
@@ -153,14 +163,16 @@ constexpr std::string_view kPanelPrefix = "panel=";
             break;
         }
         if (!StartsWith(line, kPanelPrefix)) {
-            return Result<EditorLayoutSnapshot>::Err(
-                ErrorCode::InvalidData, "Editor layout envelope has an unknown header");
+            return Result<EditorLayoutSnapshot>::Err(ErrorCode::InvalidData,
+                                                     "Editor layout envelope has an unknown header",
+                                                     duct::ErrorSubsystem::Editor);
         }
         const std::string_view panelLine{line};
         const auto openSeparator = panelLine.find("|open=");
         if (openSeparator == std::string_view::npos || openSeparator == kPanelPrefix.size()) {
             return Result<EditorLayoutSnapshot>::Err(
-                ErrorCode::InvalidData, "Editor layout envelope has a malformed panel state");
+                ErrorCode::InvalidData, "Editor layout envelope has a malformed panel state",
+                duct::ErrorSubsystem::Editor);
         }
         const auto stablePanelId =
             panelLine.substr(kPanelPrefix.size(), openSeparator - kPanelPrefix.size());
@@ -168,19 +180,22 @@ constexpr std::string_view kPanelPrefix = "panel=";
         if (stablePanelId.find('|') != std::string_view::npos ||
             (openValue != "0" && openValue != "1")) {
             return Result<EditorLayoutSnapshot>::Err(
-                ErrorCode::InvalidData, "Editor layout envelope has an invalid panel state");
+                ErrorCode::InvalidData, "Editor layout envelope has an invalid panel state",
+                duct::ErrorSubsystem::Editor);
         }
         std::string ownedId{stablePanelId};
         if (!panelIds.insert(ownedId).second) {
             return Result<EditorLayoutSnapshot>::Err(
-                ErrorCode::AlreadyExists, "Editor layout envelope has duplicate panel state");
+                ErrorCode::AlreadyExists, "Editor layout envelope has duplicate panel state",
+                duct::ErrorSubsystem::Editor);
         }
         snapshot.panelStates.push_back(EditorPanelOpenStateSnapshot{
             .stablePanelId = std::move(ownedId), .open = openValue == "1"});
     }
     if (!sawPayloadBegin) {
         return Result<EditorLayoutSnapshot>::Err(ErrorCode::InvalidData,
-                                                 "Editor layout envelope is missing payload_begin");
+                                                 "Editor layout envelope is missing payload_begin",
+                                                 duct::ErrorSubsystem::Editor);
     }
 
     std::ostringstream payload;
@@ -194,12 +209,14 @@ constexpr std::string_view kPanelPrefix = "panel=";
     }
     if (!sawPayloadEnd) {
         return Result<EditorLayoutSnapshot>::Err(ErrorCode::InvalidData,
-                                                 "Editor layout envelope is missing payload_end");
+                                                 "Editor layout envelope is missing payload_end",
+                                                 duct::ErrorSubsystem::Editor);
     }
     while (nextLine()) {
         if (!line.empty()) {
             return Result<EditorLayoutSnapshot>::Err(
-                ErrorCode::InvalidData, "Editor layout envelope has content after payload_end");
+                ErrorCode::InvalidData, "Editor layout envelope has content after payload_end",
+                duct::ErrorSubsystem::Editor);
         }
     }
     snapshot.dockLayout.nativePayload = payload.str();
@@ -216,18 +233,21 @@ constexpr std::string_view kPanelPrefix = "panel=";
         if (!desc.projectScope.has_value()) {
             return Result<std::filesystem::path>::Err(
                 ErrorCode::InvalidData,
-                "EditorLayoutManager::Save: UserProject target requires projectScope");
+                "EditorLayoutManager::Save: UserProject target requires projectScope",
+                duct::ErrorSubsystem::Editor);
         }
         if (desc.projectScope->userProjectLayoutPath.empty()) {
             return Result<std::filesystem::path>::Err(
                 ErrorCode::InvalidPath,
-                "EditorLayoutManager::Save: UserProject target has an empty layout path");
+                "EditorLayoutManager::Save: UserProject target has an empty layout path",
+                duct::ErrorSubsystem::Editor);
         }
         return Result<std::filesystem::path>::Ok(desc.projectScope->userProjectLayoutPath);
     }
     if (desc.globalUserLayoutPath.empty()) {
         return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidPath, "EditorLayoutManager::Save: empty global layout path");
+            ErrorCode::InvalidPath, "EditorLayoutManager::Save: empty global layout path",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<std::filesystem::path>::Ok(desc.globalUserLayoutPath);
 }
@@ -450,7 +470,8 @@ auto EditorLayoutManager::ApplyBuiltInDefaultLayout(const EditorBuiltInDefaultLa
     if (!desc.dockspace.IsValid() || desc.dockService == nullptr || desc.panels == nullptr) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorLayoutManager::ApplyBuiltInDefaultLayout: invalid DGUI layout descriptor");
+            "EditorLayoutManager::ApplyBuiltInDefaultLayout: invalid DGUI layout descriptor",
+            duct::ErrorSubsystem::Editor);
     }
     auto resetOpenStates = desc.panels->ResetOpenStates();
     if (resetOpenStates.IsErr()) {
@@ -504,7 +525,8 @@ auto EditorLayoutManager::BuildDefaultLayoutIni() const -> Result<std::string> {
     if (!impl_ || !impl_->hasBuiltInDefaultLayout || !impl_->lastSnapshot.has_value()) {
         return Result<std::string>::Err(ErrorCode::InvalidData,
                                         "EditorLayoutManager::BuildDefaultLayoutIni: built-in DGUI "
-                                        "layout has not been applied");
+                                        "layout has not been applied",
+                                        duct::ErrorSubsystem::Editor);
     }
     return SerializeLayoutEnvelope(*impl_->lastSnapshot);
 }
@@ -513,7 +535,8 @@ auto EditorLayoutManager::WriteProjectRecommendedDefaultLayout(
     const std::filesystem::path& projectRoot) -> Result<void> {
     if (projectRoot.empty()) {
         return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "WriteProjectRecommendedDefaultLayout: empty project root");
+                                 "WriteProjectRecommendedDefaultLayout: empty project root",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto envelope = BuildDefaultLayoutIni();
     if (envelope.IsErr()) {

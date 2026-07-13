@@ -74,18 +74,21 @@ static auto ReadSpirvFile(const char* path) -> duct::Result<std::vector<std::byt
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::FileNotFound, std::string("Could not open SPIR-V file: ") + path);
+            duct::ErrorCode::FileNotFound, std::string("Could not open SPIR-V file: ") + path,
+            duct::ErrorSubsystem::Rendering);
     }
     auto size = file.tellg();
     if (size <= 0) {
         return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::FileCorrupted, std::string("SPIR-V file is empty: ") + path);
+            duct::ErrorCode::FileCorrupted, std::string("SPIR-V file is empty: ") + path,
+            duct::ErrorSubsystem::Rendering);
     }
     file.seekg(0, std::ios::beg);
     std::vector<std::byte> buffer(static_cast<std::size_t>(size));
     if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
         return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::FileCorrupted, std::string("Could not read SPIR-V file: ") + path);
+            duct::ErrorCode::FileCorrupted, std::string("Could not read SPIR-V file: ") + path,
+            duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
@@ -275,14 +278,16 @@ auto RunTexturedQuadIntegration() -> int {
 
     auto vertSpirvResult = ReadSpirvFile(vertPath);
     if (vertSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(vertSpirvResult.GetError().Message().size()),
+        std::fprintf(stderr, "[FAIL] %.*s\n",
+                     static_cast<int>(vertSpirvResult.GetError().Message().size()),
                      vertSpirvResult.GetError().Message().data());
         return 2;
     }
 
     auto fragSpirvResult = ReadSpirvFile(fragPath);
     if (fragSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(fragSpirvResult.GetError().Message().size()),
+        std::fprintf(stderr, "[FAIL] %.*s\n",
+                     static_cast<int>(fragSpirvResult.GetError().Message().size()),
                      fragSpirvResult.GetError().Message().data());
         return 2;
     }
@@ -830,14 +835,16 @@ auto RunGpuRetirementIntegration() -> int {
 
     auto vertSpirvResult = ReadSpirvFile(vertPath);
     if (vertSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(vertSpirvResult.GetError().Message().size()),
+        std::fprintf(stderr, "[FAIL] %.*s\n",
+                     static_cast<int>(vertSpirvResult.GetError().Message().size()),
                      vertSpirvResult.GetError().Message().data());
         return 2;
     }
 
     auto fragSpirvResult = ReadSpirvFile(fragPath);
     if (fragSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(fragSpirvResult.GetError().Message().size()),
+        std::fprintf(stderr, "[FAIL] %.*s\n",
+                     static_cast<int>(fragSpirvResult.GetError().Message().size()),
                      fragSpirvResult.GetError().Message().data());
         return 2;
     }

@@ -51,20 +51,22 @@ void GizmoToolBase::OnDeactivate() noexcept {
 
 auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
     if (desc.editContext == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "GizmoToolBase::Tick: editContext is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "GizmoToolBase::Tick: editContext is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.viewportRect == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "GizmoToolBase::Tick: viewportRect is null");
+                                 "GizmoToolBase::Tick: viewportRect is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.viewMatrix == nullptr || desc.projMatrix == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "GizmoToolBase::Tick: view/proj matrices are null");
+                                 "GizmoToolBase::Tick: view/proj matrices are null",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.transaction == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "GizmoToolBase::Tick: transaction is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "GizmoToolBase::Tick: transaction is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto& editCtx = *desc.editContext;
     auto& selection = editCtx.selection;
@@ -81,7 +83,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
 
     if (editCtx.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "GizmoToolBase::Tick: editContext.sceneWorld is null");
+                                 "GizmoToolBase::Tick: editContext.sceneWorld is null",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     duct::scene::SceneWorld& world = *editCtx.sceneWorld;
@@ -150,7 +153,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
     if (gr.started) {
         if (desc.activeDocument == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "GizmoToolBase::Tick: activeDocument is null");
+                                     "GizmoToolBase::Tick: activeDocument is null",
+                                     duct::ErrorSubsystem::Editor);
         }
         before_ = *localTransform;
         auto beginResult = desc.transaction->Begin(*desc.activeDocument, {"Transform Entity"});
@@ -163,7 +167,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         if (!desc.transaction->IsActive()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "GizmoToolBase::Tick: gizmo changed without an active "
-                                     "transaction");
+                                     "transaction",
+                                     duct::ErrorSubsystem::Editor);
         }
         auto decomposeResult =
             duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, parentWorld);
@@ -185,7 +190,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         if (!desc.transaction->IsActive()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "GizmoToolBase::Tick: gizmo ended without an active "
-                                     "transaction");
+                                     "transaction",
+                                     duct::ErrorSubsystem::Editor);
         }
         auto decomposeResult =
             duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, parentWorld);
@@ -200,7 +206,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         if (!sceneIdOpt.has_value()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "GizmoToolBase::Tick: selected entity has no persistent SceneEntityId");
+                "GizmoToolBase::Tick: selected entity has no persistent SceneEntityId",
+                duct::ErrorSubsystem::Editor);
         }
 
         auto cmd = std::make_unique<editor_documents::SetTransformCommand>(*sceneIdOpt, before_,

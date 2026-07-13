@@ -20,7 +20,8 @@ namespace {
 [[nodiscard]] auto ValidateImpl(const void* impl, const char* owner) -> Result<void> {
     if (impl == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " called on a moved-from list");
+                                 std::string(owner) + " called on a moved-from list",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -42,23 +43,28 @@ auto DguiVirtualList::Begin(const DguiVirtualListDesc& desc) -> Result<void> {
     }
     if (impl_->active) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiVirtualList::Begin called while already active");
+                                 "DguiVirtualList::Begin called while already active",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.itemCount < 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiVirtualList item count must be non-negative");
+                                 "DguiVirtualList item count must be non-negative",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.itemHeight) || desc.itemHeight <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiVirtualList item height must be finite and positive");
+                                 "DguiVirtualList item height must be finite and positive",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiVirtualList requires a live ImGui context");
+                                 "DguiVirtualList requires a live ImGui context",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiVirtualList requires an active ImGui window");
+                                 "DguiVirtualList requires an active ImGui window",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     impl_->clipper.Begin(desc.itemCount, desc.itemHeight);
@@ -73,7 +79,8 @@ auto DguiVirtualList::Step() -> Result<DguiVirtualListStep> {
     }
     if (!impl_->active) {
         return Result<DguiVirtualListStep>::Err(ErrorCode::InvalidData,
-                                                "DguiVirtualList::Step called before Begin");
+                                                "DguiVirtualList::Step called before Begin",
+                                                duct::ErrorSubsystem::Editor);
     }
 
     const bool visible = impl_->clipper.Step();
@@ -93,8 +100,8 @@ auto DguiVirtualList::End() -> Result<void> {
         return validImpl;
     }
     if (!impl_->active) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiVirtualList::End called before Begin");
+        return Result<void>::Err(ErrorCode::InvalidData, "DguiVirtualList::End called before Begin",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     impl_->clipper.End();

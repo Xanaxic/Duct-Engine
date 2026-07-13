@@ -7,20 +7,20 @@ namespace duct::resource {
 ResourceRegistry::ResourceRegistry(duct::io::VFS& vfs)
     : vfs_(&vfs)
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
-    , ownerThread_(std::this_thread::get_id())
+      ,
+      ownerThread_(std::this_thread::get_id())
 #endif
-{}
+{
+}
 
 ResourceRegistry::~ResourceRegistry() = default;
 
 ResourceRegistry::ResourceRegistry(ResourceRegistry&& other) noexcept
-    : vfs_(other.vfs_)
-    , slots_(std::move(other.slots_))
-    , freeList_(std::move(other.freeList_))
-    , pathIndex_(std::move(other.pathIndex_))
-    , loadedCount_(other.loadedCount_)
+    : vfs_(other.vfs_), slots_(std::move(other.slots_)), freeList_(std::move(other.freeList_)),
+      pathIndex_(std::move(other.pathIndex_)), loadedCount_(other.loadedCount_)
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
-    , ownerThread_(std::this_thread::get_id())
+      ,
+      ownerThread_(std::this_thread::get_id())
 #endif
 {
     other.vfs_ = nullptr;
@@ -68,7 +68,8 @@ auto ResourceRegistry::GetVFS() noexcept -> duct::io::VFS& {
 
 auto ResourceRegistry::NormalizeResourcePath(std::string_view path) -> Result<std::string> {
     if (path.empty()) {
-        return Result<std::string>::Err(ErrorCode::InvalidPath, "Resource path is empty");
+        return Result<std::string>::Err(ErrorCode::InvalidPath, "Resource path is empty",
+                                        duct::ErrorSubsystem::Resource);
     }
 
     std::string result;
@@ -101,14 +102,15 @@ auto ResourceRegistry::NormalizeResourcePath(std::string_view path) -> Result<st
 
     // Reject path traversal.
     if (result.find("/./") != std::string::npos || result.find("/../") != std::string::npos ||
-        result.ends_with("/.") || result.ends_with("/..") || result == "/" ||
-        result == "/." || result == "/..") {
+        result.ends_with("/.") || result.ends_with("/..") || result == "/" || result == "/." ||
+        result == "/..") {
         if (result == "/") {
-            return Result<std::string>::Err(ErrorCode::InvalidPath, "Resource path is root '/'");
+            return Result<std::string>::Err(ErrorCode::InvalidPath, "Resource path is root '/'",
+                                            duct::ErrorSubsystem::Resource);
         }
-        return Result<std::string>::Err(ErrorCode::InvalidPath,
-                                         std::string("Path traversal not allowed: ") +
-                                             std::string(path));
+        return Result<std::string>::Err(
+            ErrorCode::InvalidPath, std::string("Path traversal not allowed: ") + std::string(path),
+            duct::ErrorSubsystem::Resource);
     }
 
     return Result<std::string>::Ok(std::move(result));
@@ -122,23 +124,24 @@ auto ResourceRegistry::ToHandleIndex(std::uint32_t slotIndex) noexcept -> std::u
     return slotIndex + 1;
 }
 
-auto ResourceRegistry::ValidateHandle(std::uint32_t handleIndex,
-                                       std::uint32_t generation) const
+auto ResourceRegistry::ValidateHandle(std::uint32_t handleIndex, std::uint32_t generation) const
     -> Result<std::uint32_t> {
     if (handleIndex == 0) {
-        return Result<std::uint32_t>::Err(ErrorCode::ResourceNotFound, "Handle index is zero");
+        return Result<std::uint32_t>::Err(ErrorCode::ResourceNotFound, "Handle index is zero",
+                                          duct::ErrorSubsystem::Resource);
     }
 
     std::uint32_t slotIdx = ToSlotIndex(handleIndex);
     if (slotIdx >= slots_.size()) {
-        return Result<std::uint32_t>::Err(ErrorCode::ResourceNotFound,
-                                           "Handle index out of range");
+        return Result<std::uint32_t>::Err(ErrorCode::ResourceNotFound, "Handle index out of range",
+                                          duct::ErrorSubsystem::Resource);
     }
 
     const Slot& slot = slots_[slotIdx];
     if (slot.generation != generation || slot.base == nullptr) {
         return Result<std::uint32_t>::Err(ErrorCode::ResourceNotFound,
-                                           "Stale handle: generation mismatch or slot empty");
+                                          "Stale handle: generation mismatch or slot empty",
+                                          duct::ErrorSubsystem::Resource);
     }
 
     return Result<std::uint32_t>::Ok(slotIdx);

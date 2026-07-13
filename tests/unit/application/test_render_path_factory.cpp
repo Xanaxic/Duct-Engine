@@ -105,13 +105,15 @@ TEST(RenderPathFactoryDispatch, FactoryErrIsPropagated) {
     RenderPathFactory factory = [](EngineContext&,
                                    const std::string&) -> Result<std::unique_ptr<IRenderPath>> {
         return Result<std::unique_ptr<IRenderPath>>::Err(ErrorCode::InvalidData,
-                                                         "factory intentional failure");
+                                                         "factory intentional failure",
+                                                         duct::ErrorSubsystem::Application);
     };
     auto ctx = NullContext();
     auto result = ResolveRenderPath(std::move(factory), "scene", ctx, "");
     ASSERT_TRUE(result.IsErr()) << "factory Err must propagate";
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetError().Message()).find("intentional failure"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("intentional failure"),
+              std::string::npos);
 }
 
 TEST(RenderPathFactoryDispatch, FactoryOkNullptrBecomesInvalidData) {

@@ -33,7 +33,8 @@ namespace {
     if (!IsFinite(rect.min.x) || !IsFinite(rect.min.y) || !IsFinite(rect.max.x) ||
         !IsFinite(rect.max.y) || rect.Width() <= 0.0F || rect.Height() <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " viewport rect must be finite and non-empty");
+                                 std::string(owner) + " viewport rect must be finite and non-empty",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -41,15 +42,18 @@ namespace {
 [[nodiscard]] auto ValidateContext(const DguiContext& ctx, const char* owner) -> Result<void> {
     if (!ctx.IsActive() || ctx.Ui() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a DguiContext");
+                                 std::string(owner) + " requires a DguiContext",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a live ImGui context");
+                                 std::string(owner) + " requires a live ImGui context",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!detail::HasActiveNativeWindow()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires an active ImGui window");
+                                 std::string(owner) + " requires an active ImGui window",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -63,8 +67,8 @@ namespace {
     case DguiGizmoOperation::Scale:
         return Result<ImGuizmo::OPERATION>::Ok(ImGuizmo::SCALE);
     }
-    return Result<ImGuizmo::OPERATION>::Err(ErrorCode::InvalidData,
-                                             "DGUI gizmo operation is invalid");
+    return Result<ImGuizmo::OPERATION>::Err(
+        ErrorCode::InvalidData, "DGUI gizmo operation is invalid", duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ToMode(DguiGizmoMode mode) -> Result<ImGuizmo::MODE> {
@@ -74,7 +78,8 @@ namespace {
     case DguiGizmoMode::World:
         return Result<ImGuizmo::MODE>::Ok(ImGuizmo::WORLD);
     }
-    return Result<ImGuizmo::MODE>::Err(ErrorCode::InvalidData, "DGUI gizmo mode is invalid");
+    return Result<ImGuizmo::MODE>::Err(ErrorCode::InvalidData, "DGUI gizmo mode is invalid",
+                                       duct::ErrorSubsystem::Editor);
 }
 
 void ToNativeMatrix(const math::float4x4& matrix, float out[16]) noexcept {
@@ -121,16 +126,17 @@ auto DrawGizmo(const DguiContext& ctx, const DguiGizmoDesc& desc) -> Result<Dgui
     if (!IsFiniteMatrix(desc.view) || !IsFiniteMatrix(desc.projection) ||
         !IsFiniteMatrix(desc.objectMatrix)) {
         return Result<DguiGizmoResult>::Err(ErrorCode::InvalidData,
-                                            "DGUI gizmo matrices must be finite");
+                                            "DGUI gizmo matrices must be finite",
+                                            duct::ErrorSubsystem::Editor);
     }
     auto validRect = ValidateRect(desc.viewportRect, "DGUI gizmo");
     if (validRect.IsErr()) {
         return Result<DguiGizmoResult>::Err(validRect.GetError());
     }
-    if (!IsFinite(desc.snapValue.x) || !IsFinite(desc.snapValue.y) ||
-        !IsFinite(desc.snapValue.z)) {
+    if (!IsFinite(desc.snapValue.x) || !IsFinite(desc.snapValue.y) || !IsFinite(desc.snapValue.z)) {
         return Result<DguiGizmoResult>::Err(ErrorCode::InvalidData,
-                                            "DGUI gizmo snap values must be finite");
+                                            "DGUI gizmo snap values must be finite",
+                                            duct::ErrorSubsystem::Editor);
     }
 
     auto operation = ToOperation(desc.operation);
@@ -173,16 +179,18 @@ auto DrawGizmo(const DguiContext& ctx, const DguiGizmoDesc& desc) -> Result<Dgui
 auto DrawViewGizmo(const DguiContext& ctx, const DguiViewGizmoDesc& desc) -> Result<void> {
     if (!IsFiniteMatrix(desc.view)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI view gizmo view matrix must be finite");
+                                 "DGUI view gizmo view matrix must be finite",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto validRect = ValidateRect(desc.viewportRect, "DGUI view gizmo");
     if (validRect.IsErr()) {
         return validRect;
     }
     if (!IsFinite(desc.widgetSize) || desc.widgetSize <= 0.0F ||
-        desc.widgetSize > desc.viewportRect.Width() || desc.widgetSize > desc.viewportRect.Height()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI view gizmo widget size is invalid");
+        desc.widgetSize > desc.viewportRect.Width() ||
+        desc.widgetSize > desc.viewportRect.Height()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI view gizmo widget size is invalid",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto validContext = ValidateContext(ctx, "DGUI view gizmo");
     if (validContext.IsErr()) {

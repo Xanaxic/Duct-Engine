@@ -17,7 +17,8 @@ auto DguiContext::RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeE
                                         std::uint8_t variant) const -> Result<std::uint64_t> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
-                                          "DGUI semantic scope requires an active context");
+                                          "DGUI semantic scope requires an active context",
+                                          duct::ErrorSubsystem::Editor);
     }
     return runtime_->RegisterSemanticScope(hostFrameSerial_, kind, nativeEndRequired, variant);
 }
@@ -27,7 +28,8 @@ auto DguiContext::CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKin
     -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI semantic scope close requires an active context");
+                                 "DGUI semantic scope close requires an active context",
+                                 duct::ErrorSubsystem::Editor);
     }
     return runtime_->CloseSemanticScope(hostFrameSerial_, scopeId, kind, nativeEndRequired,
                                         variant);
@@ -36,7 +38,8 @@ auto DguiContext::CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKin
 auto DguiContext::ValidatePopupOpenRequest(std::string_view stableId) const -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI popup request requires an active context");
+                                 "DGUI popup request requires an active context",
+                                 duct::ErrorSubsystem::Editor);
     }
     return runtime_->ValidatePopupOpenRequest(hostFrameSerial_, stableId);
 }
@@ -45,7 +48,8 @@ auto DguiContext::RegisterVisibleModal(std::string_view stableId, std::uint32_t 
     -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI visible modal requires an active context");
+                                 "DGUI visible modal requires an active context",
+                                 duct::ErrorSubsystem::Editor);
     }
     return runtime_->RegisterVisibleModal(hostFrameSerial_, stableId, nativeId);
 }
@@ -53,7 +57,8 @@ auto DguiContext::RegisterVisibleModal(std::string_view stableId, std::uint32_t 
 auto DguiContext::CloseActiveModal() const -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI modal close requires an active context");
+                                 "DGUI modal close requires an active context",
+                                 duct::ErrorSubsystem::Editor);
     }
     return runtime_->CloseActiveModal(hostFrameSerial_);
 }
@@ -64,15 +69,18 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
                       const ui_runtime::UiDrawContext& ui) -> Result<DguiContext> {
     if (!hostToken.IsValid()) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "DGUI context requires a valid host frame token");
+                                        "DGUI context requires a valid host frame token",
+                                        duct::ErrorSubsystem::Editor);
     }
     if (ui.theme == nullptr || ui.theme->Current() == nullptr) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "DGUI context requires resolved theme tokens");
+                                        "DGUI context requires resolved theme tokens",
+                                        duct::ErrorSubsystem::Editor);
     }
     if (ui.icons == nullptr || !ui.icons->IsInitialized()) {
-        return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "DGUI context requires an initialized icon registry");
+        return Result<DguiContext>::Err(ErrorCode::NotInitialized,
+                                        "DGUI context requires an initialized icon registry",
+                                        duct::ErrorSubsystem::Editor);
     }
     auto iconAtlas = ui.icons->AtlasInfo();
     if (iconAtlas.IsErr()) {
@@ -80,7 +88,8 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     }
     if (ui.texturePolicy == nullptr) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "DGUI context requires a texture policy");
+                                        "DGUI context requires a texture policy",
+                                        duct::ErrorSubsystem::Editor);
     }
     auto iconPolicy = ui.texturePolicy->Role(ui_runtime::UiTextureRole::IconAtlas);
     if (iconPolicy.IsErr()) {
@@ -89,7 +98,8 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     if (iconPolicy.Unwrap().required &&
         iconPolicy.Unwrap().availableSlots < iconPolicy.Unwrap().reservedSlots) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
-                                        "DGUI required icon atlas is unavailable");
+                                        "DGUI required icon atlas is unavailable",
+                                        duct::ErrorSubsystem::Editor);
     }
     auto style = ResolveDguiStyle(*ui.theme);
     if (style.IsErr()) {

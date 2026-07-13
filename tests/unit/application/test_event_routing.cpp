@@ -70,7 +70,8 @@ class ControlledRenderPath final : public IRenderPath {
             return Result<EventRouteResult>::Ok(EventRouteResult::Consumed);
         case Behaviour::ReturnError:
             return Result<EventRouteResult>::Err(ErrorCode::BackendFailure,
-                                                 "simulated HandleEvent failure");
+                                                 "simulated HandleEvent failure",
+                                                 duct::ErrorSubsystem::Application);
         default:
             return Result<EventRouteResult>::Ok(EventRouteResult::PassThrough);
         }
@@ -83,7 +84,8 @@ class ControlledRenderPath final : public IRenderPath {
             return Result<CloseDecision>::Ok(CloseDecision::Defer);
         case CloseBehaviour::ReturnError:
             return Result<CloseDecision>::Err(ErrorCode::BackendFailure,
-                                              "simulated close request failure");
+                                              "simulated close request failure",
+                                              duct::ErrorSubsystem::Application);
         case CloseBehaviour::Proceed:
             return Result<CloseDecision>::Ok(CloseDecision::Proceed);
         }

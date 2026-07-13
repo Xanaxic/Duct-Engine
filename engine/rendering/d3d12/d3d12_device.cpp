@@ -110,12 +110,14 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
         info.Alignment == (std::numeric_limits<UINT64>::max)()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(operation) +
-                                     ": D3D12 returned invalid resource allocation info");
+                                     ": D3D12 returned invalid resource allocation info",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsPowerOfTwo(static_cast<std::uint64_t>(info.Alignment))) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(operation) +
-                                     ": D3D12 resource allocation alignment is not a power of two");
+                                     ": D3D12 resource allocation alignment is not a power of two",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -229,7 +231,8 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
     if (desc.maxAnisotropy > 16.0f) {
         return Result<D3D12_FILTER>::Err(
             ErrorCode::InvalidData,
-            "D3D12 sampler maxAnisotropy must be <= 16 for native sampler descriptors");
+            "D3D12 sampler maxAnisotropy must be <= 16 for native sampler descriptors",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.maxAnisotropy > 1.0f) {
         return Result<D3D12_FILTER>::Ok(desc.enableCompare ? D3D12_FILTER_COMPARISON_ANISOTROPIC
@@ -252,17 +255,20 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
     if (!IsKnownFilterMode(desc.minFilter) || !IsKnownFilterMode(desc.magFilter) ||
         !IsKnownFilterMode(desc.mipFilter)) {
         return Result<D3D12_SAMPLER_DESC>::Err(
-            ErrorCode::InvalidData, "D3D12 sampler filter mode must be Nearest or Linear");
+            ErrorCode::InvalidData, "D3D12 sampler filter mode must be Nearest or Linear",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!IsKnownAddressMode(desc.addressU) || !IsKnownAddressMode(desc.addressV) ||
         !IsKnownAddressMode(desc.addressW)) {
         return Result<D3D12_SAMPLER_DESC>::Err(
             ErrorCode::InvalidData,
-            "D3D12 sampler address mode must be a supported RHI AddressMode");
+            "D3D12 sampler address mode must be a supported RHI AddressMode",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!IsKnownCompareOp(desc.compareOp)) {
         return Result<D3D12_SAMPLER_DESC>::Err(
-            ErrorCode::InvalidData, "D3D12 sampler compareOp must be a supported RHI CompareOp");
+            ErrorCode::InvalidData, "D3D12 sampler compareOp must be a supported RHI CompareOp",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto filter = ToD3D12SamplerFilter(desc);
@@ -320,12 +326,14 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData,
             "D3D12 texture copy supports color formats only; depth upload/readback requires a "
-            "depth-specific copy contract");
+            "depth-specific copy contract",
+            duct::ErrorSubsystem::Rendering);
     case Format::Undefined:
         break;
     }
     return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                      "D3D12 texture copy format is unsupported");
+                                      "D3D12 texture copy format is unsupported",
+                                      duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
@@ -337,15 +345,20 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
                                 const char* operation, const char* rangeName) -> Result<void> {
     if (size == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + ": size must be > 0");
+                                 std::string(operation) + ": size must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset > (std::numeric_limits<std::uint64_t>::max)() - size) {
-        return Result<void>::Err(ErrorCode::InvalidData, std::string(operation) + ": " + rangeName +
-                                                             " offset + size overflow");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) + ": " + rangeName +
+                                     " offset + size overflow",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset > capacity || size > capacity - offset) {
-        return Result<void>::Err(ErrorCode::InvalidData, std::string(operation) + ": " + rangeName +
-                                                             " range exceeds buffer size");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) + ": " + rangeName +
+                                     " range exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -359,7 +372,8 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
         ErrorCode::InvalidData,
         std::string(operation) +
             ": synchronous RHI helper cannot run inside an active frame; record product copy work "
-            "through the command list/FrameGraph path");
+            "through the command list/FrameGraph path",
+        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto StagesCoveredByRange(ShaderStageMask requested,
@@ -372,26 +386,31 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 [[nodiscard]] auto ValidateD3D12RenderingInfo(const RenderingInfo& info) -> Result<void> {
     if (info.colorAttachment.format == Format::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: color attachment format is undefined");
+                                 "BeginRendering: color attachment format is undefined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (IsDepthFormat(info.colorAttachment.format)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: color attachment format must be a color format");
+                                 "BeginRendering: color attachment format must be a color format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.renderWidth == 0 || info.renderHeight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: render extent must be non-zero");
+                                 "BeginRendering: render extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture &&
         info.colorAttachment.finalState == ResourceState::Present) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: texture target finalState must not be Present");
+                                 "BeginRendering: texture target finalState must not be Present",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.colorAttachment.finalState == ResourceState::DepthWrite ||
         info.colorAttachment.finalState == ResourceState::DepthRead) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: color attachment finalState must not be a depth "
-                                 "state");
+                                 "state",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -401,49 +420,59 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
     -> Result<void> {
     if (info.depthAttachment.target.kind != RenderingAttachmentTargetKind::Texture) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: depth attachment target must be Texture");
+                                 "BeginRendering: depth attachment target must be Texture",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsDepthFormat(info.depthAttachment.format)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: depth attachment format must be a depth format");
+                                 "BeginRendering: depth attachment format must be a depth format",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (depthTextureInfo.usage != TextureUsage::DepthStencilAttachment) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth texture usage must be exactly DepthStencilAttachment");
+            "BeginRendering: depth texture usage must be exactly DepthStencilAttachment",
+            duct::ErrorSubsystem::Rendering);
     }
     if (depthTextureInfo.format != info.depthAttachment.format) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth texture format does not match depth attachment format");
+            "BeginRendering: depth texture format does not match depth attachment format",
+            duct::ErrorSubsystem::Rendering);
     }
     if (info.renderWidth > depthTextureInfo.width || info.renderHeight > depthTextureInfo.height) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: render extent exceeds depth texture extent");
+                                 "BeginRendering: render extent exceeds depth texture extent",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!std::isfinite(info.depthAttachment.clearDepth)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: clearDepth must be finite");
+                                 "BeginRendering: clearDepth must be finite",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.clearDepth < 0.0f || info.depthAttachment.clearDepth > 1.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: clearDepth must be in [0.0, 1.0]");
+                                 "BeginRendering: clearDepth must be in [0.0, 1.0]",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState != ResourceState::DepthWrite &&
         info.depthAttachment.finalState != ResourceState::DepthRead) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth attachment finalState must be DepthWrite or DepthRead");
+            "BeginRendering: depth attachment finalState must be DepthWrite or DepthRead",
+            duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState == ResourceState::DepthRead &&
         info.depthAttachment.loadOp == LoadOp::Clear) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: read-only depth attachment cannot clear depth");
+                                 "BeginRendering: read-only depth attachment cannot clear depth",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (info.depthAttachment.finalState == ResourceState::DepthRead &&
         info.depthAttachment.storeOp == StoreOp::Store) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: read-only depth attachment cannot store depth");
+                                 "BeginRendering: read-only depth attachment cannot store depth",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -455,23 +484,27 @@ ValidateD3D12RenderingPipelineCompatibility(Format renderingColorFormat, bool re
     if (renderingColorFormat != pipelineColorFormat) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "SetPipeline: pipeline color attachment format does not match active rendering");
+            "SetPipeline: pipeline color attachment format does not match active rendering",
+            duct::ErrorSubsystem::Rendering);
     }
     if (renderingHasDepth) {
         if (pipelineDepthFormat == Format::Undefined) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "SetPipeline: active rendering has depth but pipeline has no depth format");
+                "SetPipeline: active rendering has depth but pipeline has no depth format",
+                duct::ErrorSubsystem::Rendering);
         }
         if (renderingDepthFormat != pipelineDepthFormat) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "SetPipeline: pipeline depth attachment format does not match active rendering");
+                "SetPipeline: pipeline depth attachment format does not match active rendering",
+                duct::ErrorSubsystem::Rendering);
         }
     } else if (pipelineDepthFormat != Format::Undefined) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "SetPipeline: pipeline declares depth but active rendering has no depth attachment");
+            "SetPipeline: pipeline declares depth but active rendering has no depth attachment",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -494,7 +527,8 @@ ValidateD3D12RenderingPipelineCompatibility(Format renderingColorFormat, bool re
         ErrorCode::InvalidData,
         std::string(operation) +
             ": D3D12 texture barriers currently require all subresources; partial ranges need an "
-            "explicit subresource state contract");
+            "explicit subresource state contract",
+        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto ValidatePushConstantRangeCoverage(const D3D12RootSignaturePlan& plan,
@@ -511,7 +545,8 @@ ValidateD3D12RenderingPipelineCompatibility(Format renderingColorFormat, bool re
     }
     return Result<const D3D12RootConstantRange*>::Err(
         ErrorCode::InvalidData,
-        "PushConstants: stages/offset/size are not covered by pipeline layout ranges");
+        "PushConstants: stages/offset/size are not covered by pipeline layout ranges",
+        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto ValidateD3D12DescriptorTableSlot(D3D12RootDescriptorTableKind tableKind,
@@ -530,7 +565,8 @@ ValidateD3D12RenderingPipelineCompatibility(Format renderingColorFormat, bool re
         break;
     }
     return Result<void>::Err(ErrorCode::InvalidData,
-                             "SetBindGroup: descriptor type does not match root table kind");
+                             "SetBindGroup: descriptor type does not match root table kind",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto ValidateTextureCopyRegion(const TextureDesc& texture,
@@ -543,36 +579,41 @@ ValidateD3D12RenderingPipelineCompatibility(Format renderingColorFormat, bool re
     if (region.bufferOffset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
                                           std::string(operation) +
-                                              ": bufferOffset must be 512-byte aligned for D3D12");
+                                              ": bufferOffset must be 512-byte aligned for D3D12",
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (region.bufferImageHeight != 0 && region.bufferImageHeight != region.height) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData,
             std::string(operation) +
                 ": padded buffer image height is unsupported for 2D D3D12 copies; "
-                "bufferImageHeight must be 0 or == height");
+                "bufferImageHeight must be 0 or == height",
+            duct::ErrorSubsystem::Rendering);
     }
     if (region.subresource.mipLevel >= texture.mipLevels) {
-        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                          std::string(operation) +
-                                              ": mipLevel exceeds texture mipLevels");
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData, std::string(operation) + ": mipLevel exceeds texture mipLevels",
+            duct::ErrorSubsystem::Rendering);
     }
     if (region.subresource.arrayLayer >= texture.arrayLayers) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
                                           std::string(operation) +
-                                              ": arrayLayer exceeds texture arrayLayers");
+                                              ": arrayLayer exceeds texture arrayLayers",
+                                          duct::ErrorSubsystem::Rendering);
     }
     const std::uint32_t mipWidth = MipExtent(texture.width, region.subresource.mipLevel);
     const std::uint32_t mipHeight = MipExtent(texture.height, region.subresource.mipLevel);
     if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
                                           std::string(operation) +
-                                              ": region width exceeds texture bounds");
+                                              ": region width exceeds texture bounds",
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
                                           std::string(operation) +
-                                              ": region height exceeds texture bounds");
+                                              ": region height exceeds texture bounds",
+                                          duct::ErrorSubsystem::Rendering);
     }
     return D3D12CopyBytesPerPixel(texture.format);
 }
@@ -608,29 +649,33 @@ void AddTransitionBarrier(std::vector<D3D12_RESOURCE_BARRIER>& barriers, ID3D12R
     const DXGI_FORMAT nativeFormat = ToD3D12CopyFormat(format);
     if (nativeFormat == DXGI_FORMAT_UNKNOWN) {
         return Result<D3D12CopyFootprint>::Err(
-            ErrorCode::InvalidData, std::string(operation) + ": D3D12 copy format is unsupported");
+            ErrorCode::InvalidData, std::string(operation) + ": D3D12 copy format is unsupported",
+            duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t rowTexels = bufferRowLength == 0 ? width : bufferRowLength;
     if (rowTexels > (std::numeric_limits<std::uint64_t>::max)() / bytesPerPixel) {
         return Result<D3D12CopyFootprint>::Err(ErrorCode::InvalidData,
-                                               std::string(operation) + ": row pitch overflow");
+                                               std::string(operation) + ": row pitch overflow",
+                                               duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t rowPitch = rowTexels * bytesPerPixel;
     if (rowPitch > (std::numeric_limits<UINT>::max)()) {
-        return Result<D3D12CopyFootprint>::Err(ErrorCode::InvalidData,
-                                               std::string(operation) +
-                                                   ": row pitch exceeds D3D12 UINT range");
+        return Result<D3D12CopyFootprint>::Err(
+            ErrorCode::InvalidData, std::string(operation) + ": row pitch exceeds D3D12 UINT range",
+            duct::ErrorSubsystem::Rendering);
     }
     if (rowPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT != 0) {
         return Result<D3D12CopyFootprint>::Err(
             ErrorCode::InvalidData,
             std::string(operation) +
                 ": row pitch must be 256-byte aligned for D3D12; provide bufferRowLength "
-                "matching the RHI bufferCopyRowPitchAlignment limit");
+                "matching the RHI bufferCopyRowPitchAlignment limit",
+            duct::ErrorSubsystem::Rendering);
     }
     if (rowPitch > (std::numeric_limits<std::uint64_t>::max)() / height) {
         return Result<D3D12CopyFootprint>::Err(
-            ErrorCode::InvalidData, std::string(operation) + ": copy footprint byte size overflow");
+            ErrorCode::InvalidData, std::string(operation) + ": copy footprint byte size overflow",
+            duct::ErrorSubsystem::Rendering);
     }
 
     D3D12CopyFootprint result{};
@@ -1145,7 +1190,8 @@ struct D3D12Device::Impl {
                 (void)deviceLostTracker_.RecordIfDeviceRemoved("IDXGISwapChain::GetBuffer", result,
                                                                device_.Get());
                 return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                         D3D12HResultMessage("IDXGISwapChain::GetBuffer", result));
+                                         D3D12HResultMessage("IDXGISwapChain::GetBuffer", result),
+                                         duct::ErrorSubsystem::Rendering);
             }
 
             device_->CreateRenderTargetView(renderTargets_[index].Get(), nullptr, handle);
@@ -1165,7 +1211,8 @@ struct D3D12Device::Impl {
         -> Result<void> {
         if (width == 0 || height == 0) {
             return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                     "Cannot create D3D12 swapchain with zero-sized framebuffer");
+                                     "Cannot create D3D12 swapchain with zero-sized framebuffer",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         DXGI_SWAP_CHAIN_DESC1 desc{};
@@ -1188,13 +1235,15 @@ struct D3D12Device::Impl {
                                                            result, device_.Get());
             return Result<void>::Err(
                 ErrorCode::SwapchainCreationFailed,
-                D3D12HResultMessage("IDXGIFactory::CreateSwapChainForHwnd", result));
+                D3D12HResultMessage("IDXGIFactory::CreateSwapChainForHwnd", result),
+                duct::ErrorSubsystem::Rendering);
         }
 
         result = swapchain1.As(&swapchain_);
         if (FAILED(result)) {
             return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                     D3D12HResultMessage("IDXGISwapChain1::As", result));
+                                     D3D12HResultMessage("IDXGISwapChain1::As", result),
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         (void)factory_->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
@@ -1207,7 +1256,8 @@ struct D3D12Device::Impl {
     [[nodiscard]] auto ResizeSwapchain(std::uint32_t width, std::uint32_t height) -> Result<void> {
         if (width == 0 || height == 0) {
             return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                     "Cannot resize D3D12 swapchain to zero-sized framebuffer");
+                                     "Cannot resize D3D12 swapchain to zero-sized framebuffer",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (swapchain_ == nullptr) {
             return CreateSwapchain(hwnd_, width, height);
@@ -1224,7 +1274,8 @@ struct D3D12Device::Impl {
             (void)deviceLostTracker_.RecordIfDeviceRemoved("IDXGISwapChain::ResizeBuffers", result,
                                                            device_.Get());
             return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                     D3D12HResultMessage("IDXGISwapChain::ResizeBuffers", result));
+                                     D3D12HResultMessage("IDXGISwapChain::ResizeBuffers", result),
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         width_ = width;
@@ -1250,7 +1301,8 @@ struct D3D12Device::Impl {
                     deviceLostTracker_, "ID3D12Device::CreateDescriptorHeap(RTV)", result,
                     device_.Get());
                 return Result<void>::Err(
-                    error, D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap(RTV)", result));
+                    error, D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap(RTV)", result),
+                    duct::ErrorSubsystem::Rendering);
             }
             record.rtv = record.rtvHeap->GetCPUDescriptorHandleForHeapStart();
             device_->CreateRenderTargetView(record.resource.Get(), nullptr, record.rtv);
@@ -1268,7 +1320,8 @@ struct D3D12Device::Impl {
                     deviceLostTracker_, "ID3D12Device::CreateDescriptorHeap(DSV)", result,
                     device_.Get());
                 return Result<void>::Err(
-                    error, D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap(DSV)", result));
+                    error, D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap(DSV)", result),
+                    duct::ErrorSubsystem::Rendering);
             }
             record.dsv = record.dsvHeap->GetCPUDescriptorHandleForHeapStart();
             record.readOnlyDsv = record.dsv;
@@ -1330,8 +1383,9 @@ auto D3D12Device::Impl::D3D12CommandList::RequireRecording(const char* operation
     if (state_ == State::Recording || state_ == State::InRendering) {
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData,
-                             std::string(operation) + ": command list not recording");
+    return Result<void>::Err(ErrorCode::InvalidState,
+                             std::string(operation) + ": command list not recording",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 auto D3D12Device::Impl::D3D12CommandList::RequireRendering(const char* operation) const
@@ -1340,18 +1394,21 @@ auto D3D12Device::Impl::D3D12CommandList::RequireRendering(const char* operation
         return Result<void>::Ok();
     }
     if (state_ != State::Recording) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + ": command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(operation) + ": command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Err(ErrorCode::InvalidData,
-                             std::string(operation) + " requires an active rendering pass");
+                             std::string(operation) + " requires an active rendering pass",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 auto D3D12Device::Impl::D3D12CommandList::ValidateBoundPipelineForActiveRendering(
     const char* operation) const -> Result<void> {
     if (!hasBoundGraphicsPipeline_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + " requires a graphics pipeline bound");
+                                 std::string(operation) + " requires a graphics pipeline bound",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return ValidateD3D12RenderingPipelineCompatibility(
         activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
@@ -1393,7 +1450,8 @@ void D3D12Device::Impl::D3D12CommandList::TrackGraphicsPipelineUse(PipelineHandl
 
 auto D3D12Device::Impl::D3D12CommandList::Begin() -> Result<void> {
     if (state_ != State::Initial) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list already begun");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list already begun",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     activeColorAttachmentFormat_ = Format::Undefined;
@@ -1423,10 +1481,12 @@ auto D3D12Device::Impl::D3D12CommandList::Begin() -> Result<void> {
 
 auto D3D12Device::Impl::D3D12CommandList::End() -> Result<void> {
     if (state_ == State::InRendering) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Must call EndRendering before End");
+        return Result<void>::Err(ErrorCode::InvalidState, "Must call EndRendering before End",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (state_ != State::Recording) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
     state_ = State::Executable;
     return Result<void>::Ok();
@@ -1435,9 +1495,10 @@ auto D3D12Device::Impl::D3D12CommandList::End() -> Result<void> {
 auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& info)
     -> Result<void> {
     if (state_ != State::Recording) {
-        return Result<void>::Err(ErrorCode::InvalidData, state_ == State::InRendering
-                                                             ? "Already in rendering pass"
-                                                             : "Command list not recording");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 state_ == State::InRendering ? "Already in rendering pass"
+                                                              : "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto validation = ValidateD3D12RenderingInfo(info);
     if (validation.IsErr()) {
@@ -1452,16 +1513,19 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
     if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Swapchain) {
         if (info.colorAttachment.finalState != ResourceState::Present) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: swapchain target must end in Present");
+                                     "BeginRendering: swapchain target must end in Present",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (info.renderWidth > owner_.width_ || info.renderHeight > owner_.height_) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: render extent exceeds swapchain extent");
+                                     "BeginRendering: render extent exceeds swapchain extent",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (owner_.currentImageIndex_ >= owner_.renderTargets_.size() ||
             owner_.renderTargets_[owner_.currentImageIndex_] == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: swapchain back buffer is not available");
+                                     "BeginRendering: swapchain back buffer is not available",
+                                     duct::ErrorSubsystem::Rendering);
         }
         colorResource = owner_.renderTargets_[owner_.currentImageIndex_].Get();
         rtv = owner_.CurrentRtv();
@@ -1475,20 +1539,24 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
         if (!HasAnyFlag(texture.info.usage, TextureUsage::ColorAttachment)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "BeginRendering: texture target must have ColorAttachment usage");
+                "BeginRendering: texture target must have ColorAttachment usage",
+                duct::ErrorSubsystem::Rendering);
         }
         if (texture.info.format != info.colorAttachment.format) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "BeginRendering: texture target format does not match attachment format");
+                "BeginRendering: texture target format does not match attachment format",
+                duct::ErrorSubsystem::Rendering);
         }
         if (info.renderWidth > texture.info.width || info.renderHeight > texture.info.height) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: render extent exceeds texture extent");
+                                     "BeginRendering: render extent exceeds texture extent",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (!texture.hasRtv) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: texture target has no D3D12 RTV owner");
+                                     "BeginRendering: texture target has no D3D12 RTV owner",
+                                     duct::ErrorSubsystem::Rendering);
         }
         auto finalNative = ToD3D12TextureState(info.colorAttachment.finalState);
         if (finalNative.IsErr()) {
@@ -1519,7 +1587,8 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
         }
         if (!depthTexture.hasDsv) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: depth texture has no D3D12 DSV owner");
+                                     "BeginRendering: depth texture has no D3D12 DSV owner",
+                                     duct::ErrorSubsystem::Rendering);
         }
         auto finalNative = ToD3D12TextureState(info.depthAttachment.finalState);
         if (finalNative.IsErr()) {
@@ -1596,7 +1665,8 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
 
 auto D3D12Device::Impl::D3D12CommandList::EndRendering() -> Result<void> {
     if (state_ != State::InRendering) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Not in rendering pass");
+        return Result<void>::Err(ErrorCode::InvalidState, "Not in rendering pass",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     std::vector<D3D12_RESOURCE_BARRIER> barriers;
@@ -1662,7 +1732,8 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
     }
     if (state_ == State::InRendering) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransitionResources: cannot transition inside rendering pass");
+                                 "TransitionResources: cannot transition inside rendering pass",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto validation = ValidateResourceBarrierBatch(barriers);
     if (validation.IsErr()) {
@@ -1725,13 +1796,15 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
                     barrier.textureRange.arrayLayerCount != 0) {
                     return Result<void>::Err(
                         ErrorCode::InvalidData,
-                        "TransitionResources: swapchain barrier must not specify a texture range");
+                        "TransitionResources: swapchain barrier must not specify a texture range",
+                        duct::ErrorSubsystem::Rendering);
                 }
                 if (owner_.currentImageIndex_ >= owner_.renderTargets_.size() ||
                     owner_.renderTargets_[owner_.currentImageIndex_] == nullptr) {
                     return Result<void>::Err(
                         ErrorCode::InvalidData,
-                        "TransitionResources: swapchain back buffer is not available");
+                        "TransitionResources: swapchain back buffer is not available",
+                        duct::ErrorSubsystem::Rendering);
                 }
                 resource = owner_.renderTargets_[owner_.currentImageIndex_].Get();
             } else {
@@ -1751,7 +1824,8 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
                 if (trackedState != barrier.before || trackedNative != beforeNative.Unwrap()) {
                     return Result<void>::Err(
                         ErrorCode::InvalidData,
-                        "TransitionResources: texture before state does not match tracked state");
+                        "TransitionResources: texture before state does not match tracked state",
+                        duct::ErrorSubsystem::Rendering);
                 }
                 resource = texture.resource.Get();
                 TrackTextureUse(barrier.texture.texture);
@@ -1793,7 +1867,8 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
             if (trackedState != barrier.before || trackedNative != beforeNative.Unwrap()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "TransitionResources: buffer before state does not match tracked state");
+                    "TransitionResources: buffer before state does not match tracked state",
+                    duct::ErrorSubsystem::Rendering);
             }
             if ((barrier.before == barrier.after && barrier.after == ResourceState::ShaderWrite) ||
                 (barrier.before == barrier.after &&
@@ -1818,7 +1893,8 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "TransitionResources: D3D12 acceleration structure barriers require native AS "
-                "resource ownership, which is not available");
+                "resource ownership, which is not available",
+                duct::ErrorSubsystem::Rendering);
         case ResourceBarrierKind::Aliasing: {
             // D3D12_RESOURCE_BARRIER_TYPE_ALIASING declares a memory-reuse hazard between two
             // placed resources sharing one heap range. pResourceBefore may be nullptr when the
@@ -1912,7 +1988,8 @@ auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttac
         destinationRecord.currentState != ResourceState::CopyDst) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: destination requires TransferDst usage and CopyDst state");
+            "CopyTextureRegion: destination requires TransferDst usage and CopyDst state",
+            duct::ErrorSubsystem::Rendering);
     }
 
     ID3D12Resource* sourceResource = nullptr;
@@ -1923,7 +2000,8 @@ auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttac
             owner_.renderTargets_[owner_.currentImageIndex_] == nullptr ||
             owner_.swapchain_ == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "CopyTextureRegion: swapchain image is unavailable");
+                                     "CopyTextureRegion: swapchain image is unavailable",
+                                     duct::ErrorSubsystem::Rendering);
         }
         sourceResource = owner_.renderTargets_[owner_.currentImageIndex_].Get();
         sourceInfo = TextureInfo{
@@ -1950,7 +2028,8 @@ auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttac
             sourceRecord->currentState != ResourceState::CopySrc) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "CopyTextureRegion: source requires TransferSrc usage and CopySrc state");
+                "CopyTextureRegion: source requires TransferSrc usage and CopySrc state",
+                duct::ErrorSubsystem::Rendering);
         }
     }
 
@@ -1960,7 +2039,8 @@ auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttac
         destinationRecord.info.dimension != TextureDimension::Texture2D) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: textures must be matching single-sample 2D formats");
+            "CopyTextureRegion: textures must be matching single-sample 2D formats",
+            duct::ErrorSubsystem::Rendering);
     }
     const bool invalidSubresource =
         region.sourceSubresource.mipLevel >= sourceInfo.mipLevels ||
@@ -1969,7 +2049,8 @@ auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttac
         region.destinationSubresource.arrayLayer >= destinationRecord.info.arrayLayers;
     if (invalidSubresource) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureRegion: subresource is out of range");
+                                 "CopyTextureRegion: subresource is out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const auto sourceWidth = MipExtent(sourceInfo.width, region.sourceSubresource.mipLevel);
     const auto sourceHeight = MipExtent(sourceInfo.height, region.sourceSubresource.mipLevel);
@@ -1988,7 +2069,8 @@ auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttac
     if (outOfBounds || region.depth != 1 || region.sourceOffsetZ != 0 ||
         region.destinationOffsetZ != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureRegion: region exceeds a 2D texture subresource");
+                                 "CopyTextureRegion: region exceeds a 2D texture subresource",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     D3D12_TEXTURE_COPY_LOCATION sourceLocation{};
@@ -2040,7 +2122,8 @@ auto D3D12Device::Impl::D3D12CommandList::SetPipeline(PipelineHandle pipeline) -
     D3D12PipelineLayoutRecord& layoutRecord = layoutResult.Unwrap().get();
     if (!pipelineRecord.pipeline.IsValid() || !layoutRecord.rootSignature.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetPipeline: D3D12 pipeline or root signature is not live");
+                                 "SetPipeline: D3D12 pipeline or root signature is not live",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (state_ == State::InRendering) {
         auto compatibility = ValidateD3D12RenderingPipelineCompatibility(
@@ -2053,7 +2136,8 @@ auto D3D12Device::Impl::D3D12CommandList::SetPipeline(PipelineHandle pipeline) -
     const D3D_PRIMITIVE_TOPOLOGY topology = ToD3D12PrimitiveTopology(pipelineRecord.topology);
     if (topology == D3D_PRIMITIVE_TOPOLOGY_UNDEFINED) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetPipeline: primitive topology is unsupported");
+                                 "SetPipeline: primitive topology is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     commandList_.SetGraphicsRootSignature(layoutRecord.rootSignature.Native());
@@ -2082,7 +2166,8 @@ auto D3D12Device::Impl::D3D12CommandList::SetViewport(const Viewport& viewport) 
         !std::isfinite(viewport.minDepth) || !std::isfinite(viewport.maxDepth) ||
         viewport.width <= 0.0f || viewport.height <= 0.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetViewport: viewport values must be finite and non-zero");
+                                 "SetViewport: viewport values must be finite and non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     D3D12_VIEWPORT native{};
@@ -2105,7 +2190,8 @@ auto D3D12Device::Impl::D3D12CommandList::SetScissor(const ScissorRect& rect) ->
     const auto bottom = static_cast<std::int64_t>(rect.y) + rect.height;
     if (right > (std::numeric_limits<LONG>::max)() || bottom > (std::numeric_limits<LONG>::max)()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetScissor: rectangle exceeds D3D12 LONG range");
+                                 "SetScissor: rectangle exceeds D3D12 LONG range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     D3D12_RECT native{};
     native.left = static_cast<LONG>(rect.x);
@@ -2124,11 +2210,13 @@ auto D3D12Device::Impl::D3D12CommandList::SetVertexBuffer(BufferHandle buffer, s
     }
     if (!hasBoundGraphicsPipeline_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetVertexBuffer requires a graphics pipeline bound");
+                                 "SetVertexBuffer requires a graphics pipeline bound",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (boundVertexStride_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetVertexBuffer: bound pipeline has no vertex buffer layout");
+                                 "SetVertexBuffer: bound pipeline has no vertex buffer layout",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto bufferResult = owner_.registries_.buffers.Lookup(buffer, "SetVertexBuffer");
     if (bufferResult.IsErr()) {
@@ -2137,20 +2225,24 @@ auto D3D12Device::Impl::D3D12CommandList::SetVertexBuffer(BufferHandle buffer, s
     D3D12BufferRecord& record = bufferResult.Unwrap().get();
     if (!HasAnyFlag(record.info.usage, BufferUsage::Vertex)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetVertexBuffer: buffer must have Vertex usage");
+                                 "SetVertexBuffer: buffer must have Vertex usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (record.info.memoryUsage == MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetVertexBuffer: readback buffers cannot be vertex buffers");
+                                 "SetVertexBuffer: readback buffers cannot be vertex buffers",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset >= record.info.size) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetVertexBuffer: offset exceeds buffer size");
+                                 "SetVertexBuffer: offset exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t byteSize = record.info.size - offset;
     if (byteSize > (std::numeric_limits<UINT>::max)()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetVertexBuffer: D3D12 view size exceeds UINT range");
+                                 "SetVertexBuffer: D3D12 view size exceeds UINT range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     D3D12_VERTEX_BUFFER_VIEW view{};
     view.BufferLocation = record.resource->GetGPUVirtualAddress() + offset;
@@ -2179,20 +2271,24 @@ auto D3D12Device::Impl::D3D12CommandList::SetIndexBuffer(BufferHandle buffer, st
     D3D12BufferRecord& record = bufferResult.Unwrap().get();
     if (!HasAnyFlag(record.info.usage, BufferUsage::Index)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetIndexBuffer: buffer must have Index usage");
+                                 "SetIndexBuffer: buffer must have Index usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (record.info.memoryUsage == MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetIndexBuffer: readback buffers cannot be index buffers");
+                                 "SetIndexBuffer: readback buffers cannot be index buffers",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (offset >= record.info.size) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetIndexBuffer: offset exceeds buffer size");
+                                 "SetIndexBuffer: offset exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t byteSize = record.info.size - offset;
     if (byteSize > (std::numeric_limits<UINT>::max)()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetIndexBuffer: D3D12 view size exceeds UINT range");
+                                 "SetIndexBuffer: D3D12 view size exceeds UINT range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     D3D12_INDEX_BUFFER_VIEW view{};
     view.BufferLocation = record.resource->GetGPUVirtualAddress() + offset;
@@ -2219,7 +2315,8 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
     D3D12PipelineLayoutRecord& layout = layoutResult.Unwrap().get();
     if (groupIndex >= layout.bindGroupLayouts.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetBindGroup: group index is outside pipeline layout");
+                                 "SetBindGroup: group index is outside pipeline layout",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto bindGroupResult = owner_.registries_.bindGroups.Lookup(bindGroup, "SetBindGroup");
     if (bindGroupResult.IsErr()) {
@@ -2228,16 +2325,19 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
     D3D12BindGroupRecord& group = bindGroupResult.Unwrap().get();
     if (group.layout != layout.bindGroupLayouts[groupIndex]) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetBindGroup: bind group layout does not match pipeline slot");
+                                 "SetBindGroup: bind group layout does not match pipeline slot",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!layout.rootSignature.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetBindGroup: pipeline layout root signature is not live");
+                                 "SetBindGroup: pipeline layout root signature is not live",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (hasBoundGraphicsPipeline_ && pipelineLayout != boundPipelineLayout_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "SetBindGroup: pipeline layout does not match the bound graphics pipeline");
+            "SetBindGroup: pipeline layout does not match the bound graphics pipeline",
+            duct::ErrorSubsystem::Rendering);
     }
 
     ID3D12DescriptorHeap* heaps[] = {
@@ -2262,7 +2362,8 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
         if (slot == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "SetBindGroup: bind group descriptor slot is missing for root table");
+                "SetBindGroup: bind group descriptor slot is missing for root table",
+                duct::ErrorSubsystem::Rendering);
         }
         auto slotValidation = ValidateD3D12DescriptorTableSlot(table.kind, slot->type);
         if (slotValidation.IsErr()) {
@@ -2272,12 +2373,14 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
         case D3D12RootDescriptorTableKind::Cbv:
             if (!slot->hasView) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "SetBindGroup: root table requires a live CBV descriptor");
+                                         "SetBindGroup: root table requires a live CBV descriptor",
+                                         duct::ErrorSubsystem::Rendering);
             }
             if (!slot->bufferHandle.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "SetBindGroup: CBV descriptor has not been written with a buffer");
+                    "SetBindGroup: CBV descriptor has not been written with a buffer",
+                    duct::ErrorSubsystem::Rendering);
             }
             TrackBufferUse(slot->bufferHandle);
             commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
@@ -2285,12 +2388,14 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
         case D3D12RootDescriptorTableKind::Srv:
             if (!slot->hasView) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "SetBindGroup: root table requires a live SRV descriptor");
+                                         "SetBindGroup: root table requires a live SRV descriptor",
+                                         duct::ErrorSubsystem::Rendering);
             }
             if (!slot->textureHandle.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "SetBindGroup: SRV descriptor has not been written with a texture");
+                    "SetBindGroup: SRV descriptor has not been written with a texture",
+                    duct::ErrorSubsystem::Rendering);
             }
             TrackTextureUse(slot->textureHandle);
             commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
@@ -2299,12 +2404,14 @@ auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
             if (!slot->hasSampler) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "SetBindGroup: root table requires a live sampler descriptor");
+                    "SetBindGroup: root table requires a live sampler descriptor",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (!slot->samplerHandle.IsValid()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "SetBindGroup: sampler descriptor has not been written with a sampler");
+                    "SetBindGroup: sampler descriptor has not been written with a sampler",
+                    duct::ErrorSubsystem::Rendering);
             }
             commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex,
                                                         slot->sampler.gpu);
@@ -2325,7 +2432,8 @@ auto D3D12Device::Impl::D3D12CommandList::Draw(std::uint32_t vertexCount,
     }
     if (vertexCount == 0 || instanceCount == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Draw: vertexCount and instanceCount must be > 0");
+                                 "Draw: vertexCount and instanceCount must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto pipelineValidation = ValidateBoundPipelineForActiveRendering("Draw");
     if (pipelineValidation.IsErr()) {
@@ -2333,7 +2441,8 @@ auto D3D12Device::Impl::D3D12CommandList::Draw(std::uint32_t vertexCount,
     }
     if (boundVertexStride_ != 0 && !hasBoundVertexBuffer_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Draw: vertex buffer must be bound for this pipeline");
+                                 "Draw: vertex buffer must be bound for this pipeline",
+                                 duct::ErrorSubsystem::Rendering);
     }
     commandList_.DrawInstanced(vertexCount, instanceCount, firstVertex, firstInstance);
     return Result<void>::Ok();
@@ -2358,10 +2467,12 @@ auto D3D12Device::Impl::D3D12CommandList::DrawIndexed(std::uint32_t indexCount,
     }
     if (boundVertexStride_ != 0 && !hasBoundVertexBuffer_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DrawIndexed: vertex buffer must be bound for this pipeline");
+                                 "DrawIndexed: vertex buffer must be bound for this pipeline",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!hasBoundIndexBuffer_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DrawIndexed: index buffer must be bound");
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawIndexed: index buffer must be bound",
+                                 duct::ErrorSubsystem::Rendering);
     }
     commandList_.DrawIndexedInstanced(indexCount, instanceCount, firstIndex, vertexOffset,
                                       firstInstance);
@@ -2391,7 +2502,8 @@ auto D3D12Device::Impl::D3D12CommandList::PushConstants(PipelineHandle pipelineL
     if (hasBoundGraphicsPipeline_ && pipelineLayout != boundPipelineLayout_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "PushConstants: pipeline layout does not match the bound graphics pipeline");
+            "PushConstants: pipeline layout does not match the bound graphics pipeline",
+            duct::ErrorSubsystem::Rendering);
     }
     auto coverage =
         ValidatePushConstantRangeCoverage(layout.rootSignaturePlan, stages, offset, data);
@@ -2415,8 +2527,9 @@ namespace {
     const UINT flags = enableValidation ? DXGI_CREATE_FACTORY_DEBUG : 0;
     const HRESULT result = CreateDXGIFactory2(flags, IID_PPV_ARGS(factory.GetAddressOf()));
     if (FAILED(result)) {
-        return Result<ComPtr<IDXGIFactory6>>::Err(
-            ErrorCode::InvalidData, D3D12HResultMessage("CreateDXGIFactory2", result));
+        return Result<ComPtr<IDXGIFactory6>>::Err(ErrorCode::BackendFailure,
+                                                  D3D12HResultMessage("CreateDXGIFactory2", result),
+                                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<ComPtr<IDXGIFactory6>>::Ok(std::move(factory));
 }
@@ -2482,7 +2595,8 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
                                        IID_PPV_ARGS(impl->device_.GetAddressOf()));
     if (FAILED(result)) {
         return Result<std::unique_ptr<D3D12Device>>::Err(
-            ErrorCode::InvalidData, D3D12HResultMessage("D3D12CreateDevice", result));
+            ErrorCode::BackendFailure, D3D12HResultMessage("D3D12CreateDevice", result),
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto infoQueueResult = ConfigureD3D12InfoQueue(*impl->device_.Get(), config);
@@ -2523,8 +2637,8 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         (void)impl->deviceLostTracker_.RecordIfDeviceRemoved("ID3D12Device::CreateCommandQueue",
                                                              result, impl->device_.Get());
         return Result<std::unique_ptr<D3D12Device>>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12Device::CreateCommandQueue", result));
+            ErrorCode::InvalidData, D3D12HResultMessage("ID3D12Device::CreateCommandQueue", result),
+            duct::ErrorSubsystem::Rendering);
     }
     SetD3D12ObjectName(*impl->commandQueue_.Get(), "Duct D3D12 graphics queue",
                        config.enableDebugLabels);
@@ -2550,7 +2664,8 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
                                                              result, impl->device_.Get());
         return Result<std::unique_ptr<D3D12Device>>::Err(
             ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap", result));
+            D3D12HResultMessage("ID3D12Device::CreateDescriptorHeap", result),
+            duct::ErrorSubsystem::Rendering);
     }
     impl->rtvDescriptorSize_ =
         impl->device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -2584,8 +2699,9 @@ bool D3D12Device::IsDeviceLost() const noexcept {
 auto D3D12Device::RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
     -> Result<DeviceLostObserverId> {
     if (!impl_) {
-        return Result<DeviceLostObserverId>::Err(ErrorCode::InvalidData,
-                                                 "D3D12 device is not initialized");
+        return Result<DeviceLostObserverId>::Err(ErrorCode::NotInitialized,
+                                                 "D3D12 device is not initialized",
+                                                 duct::ErrorSubsystem::Rendering);
     }
     return impl_->deviceLostTracker_.Register(std::move(callback));
 }
@@ -2669,14 +2785,17 @@ auto D3D12Device::CaptureDescriptorHeapDiagnostics() const -> RhiDescriptorHeapD
 
 auto D3D12Device::BeginFrame() -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "D3D12 device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "D3D12 device not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("BeginFrame"));
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("BeginFrame"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->IsFrameInProgress()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 BeginFrame called while a frame is already active");
+                                 "D3D12 BeginFrame called while a frame is already active",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     if (impl_->framebufferResized_) {
@@ -2727,11 +2846,13 @@ void D3D12Device::OnFramebufferResize(std::uint32_t width, std::uint32_t height)
 
 auto D3D12Device::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "D3D12 device not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "D3D12 device not initialized",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("WaitForFrameCompletion"));
+                                 impl_->DeviceLostMessage("WaitForFrameCompletion"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     return impl_->WaitForFrameCompletion(context);
 }
@@ -2754,7 +2875,8 @@ auto D3D12Device::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWor
         return Result<GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
             "D3D12 IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork requires an "
-            "initialized device");
+            "initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     auto token =
         impl_->frameExecutor_.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
@@ -2768,11 +2890,13 @@ auto D3D12Device::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWor
 auto D3D12Device::GetSwapchain() const -> Result<std::reference_wrapper<const RHISwapchain>> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<std::reference_wrapper<const RHISwapchain>>::Err(
-            ErrorCode::NotInitialized, "D3D12 swapchain not available");
+            ErrorCode::NotInitialized, "D3D12 swapchain not available",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<std::reference_wrapper<const RHISwapchain>>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetSwapchain"));
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetSwapchain"),
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<std::reference_wrapper<const RHISwapchain>>::Ok(std::cref(impl_->rhiSwapchain_));
 }
@@ -2780,32 +2904,38 @@ auto D3D12Device::GetSwapchain() const -> Result<std::reference_wrapper<const RH
 auto D3D12Device::GetFrameResourceContext() const -> Result<FrameResourceContext> {
     if (!impl_) {
         return Result<FrameResourceContext>::Err(ErrorCode::NotInitialized,
-                                                 "D3D12 device not initialized");
+                                                 "D3D12 device not initialized",
+                                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<FrameResourceContext>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetFrameResourceContext"));
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetFrameResourceContext"),
+            duct::ErrorSubsystem::Rendering);
     }
     return impl_->frameExecutor_.GetFrameResourceContext();
 }
 
 auto D3D12Device::BeginCommandList() -> Result<RHICommandList*> {
     if (!impl_ || !impl_->device_ || !impl_->swapchain_) {
-        return Result<RHICommandList*>::Err(
-            ErrorCode::InvalidData, "D3D12 BeginCommandList requires an initialized device");
+        return Result<RHICommandList*>::Err(ErrorCode::NotInitialized,
+                                            "D3D12 BeginCommandList requires an initialized device",
+                                            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<RHICommandList*>::Err(ErrorCode::DeviceLost,
-                                            impl_->DeviceLostMessage("BeginCommandList"));
+                                            impl_->DeviceLostMessage("BeginCommandList"),
+                                            duct::ErrorSubsystem::Rendering);
     }
     if (!impl_->IsFrameInProgress()) {
         return Result<RHICommandList*>::Err(
-            ErrorCode::InvalidData, "D3D12 BeginCommandList requires a successful BeginFrame");
+            ErrorCode::InvalidState, "D3D12 BeginCommandList requires a successful BeginFrame",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->currentCommandList_ != nullptr) {
         return Result<RHICommandList*>::Err(
             ErrorCode::InvalidData,
-            "D3D12 BeginCommandList called while the current frame command list is active");
+            "D3D12 BeginCommandList called while the current frame command list is active",
+            duct::ErrorSubsystem::Rendering);
     }
     auto nativeCommandList = impl_->frameExecutor_.ResetCurrentCommandListForRecording();
     if (nativeCommandList.IsErr()) {
@@ -2819,12 +2949,14 @@ auto D3D12Device::BeginCommandList() -> Result<RHICommandList*> {
 
 auto D3D12Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_ || !impl_->device_) {
-        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
-                                         "D3D12 CreateBuffer requires an initialized device");
+        return Result<BufferHandle>::Err(ErrorCode::NotInitialized,
+                                         "D3D12 CreateBuffer requires an initialized device",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
-                                         impl_->DeviceLostMessage("CreateBuffer"));
+                                         impl_->DeviceLostMessage("CreateBuffer"),
+                                         duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
@@ -2899,19 +3031,22 @@ auto D3D12Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryD
     -> Result<RhiPlacedResourceRequirements> {
     if (!impl_ || !impl_->device_) {
         return Result<RhiPlacedResourceRequirements>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 GetPlacedBufferRequirements requires an initialized device");
+            ErrorCode::NotInitialized,
+            "D3D12 GetPlacedBufferRequirements requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<RhiPlacedResourceRequirements>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPlacedBufferRequirements"));
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPlacedBufferRequirements"),
+            duct::ErrorSubsystem::Rendering);
     }
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !impl_->featureProfile_.supportsBufferDeviceAddress) {
         return Result<RhiPlacedResourceRequirements>::Err(
             ErrorCode::InvalidData,
             "D3D12 GetPlacedBufferRequirements: DeviceAddressable usage requires buffer device "
-            "address support");
+            "address support",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto resourceDesc = MakeD3D12BufferResourceDesc(desc);
@@ -2941,12 +3076,14 @@ auto D3D12Device::GetPlacedTextureRequirements(const TextureDesc& desc,
     -> Result<RhiPlacedResourceRequirements> {
     if (!impl_ || !impl_->device_) {
         return Result<RhiPlacedResourceRequirements>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 GetPlacedTextureRequirements requires an initialized device");
+            ErrorCode::NotInitialized,
+            "D3D12 GetPlacedTextureRequirements requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<RhiPlacedResourceRequirements>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPlacedTextureRequirements"));
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPlacedTextureRequirements"),
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto resourceDesc = MakeD3D12TextureResourceDesc(desc);
@@ -2976,15 +3113,19 @@ auto D3D12Device::MergePlacedRequirements(
     -> Result<RhiMergedBackingRequirement> {
     if (!impl_ || !impl_->device_) {
         return Result<RhiMergedBackingRequirement>::Err(
-            ErrorCode::InvalidData, "D3D12 MergePlacedRequirements requires an initialized device");
+            ErrorCode::NotInitialized,
+            "D3D12 MergePlacedRequirements requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<RhiMergedBackingRequirement>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("MergePlacedRequirements"));
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("MergePlacedRequirements"),
+            duct::ErrorSubsystem::Rendering);
     }
     if (requirements.empty()) {
         return Result<RhiMergedBackingRequirement>::Err(
-            ErrorCode::InvalidData, "MergePlacedRequirements: requirements must not be empty");
+            ErrorCode::InvalidData, "MergePlacedRequirements: requirements must not be empty",
+            duct::ErrorSubsystem::Rendering);
     }
 
     // Common-field compatibility: every member must share resource kind, domain, coherency and
@@ -3072,11 +3213,13 @@ auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     if (!impl_ || !impl_->gpuAllocator_.IsInitialized()) {
         return Result<RhiBackingBlockHandle>::Err(
             ErrorCode::InvalidData,
-            "D3D12 AllocateBackingBlock requires initialized backend-private D3D12MA allocator");
+            "D3D12 AllocateBackingBlock requires initialized backend-private D3D12MA allocator",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<RhiBackingBlockHandle>::Err(ErrorCode::DeviceLost,
-                                                  impl_->DeviceLostMessage("AllocateBackingBlock"));
+                                                  impl_->DeviceLostMessage("AllocateBackingBlock"),
+                                                  duct::ErrorSubsystem::Rendering);
     }
     auto allocation = impl_->gpuAllocator_.AllocateBackingBlock(desc);
     if (allocation.IsErr()) {
@@ -3121,12 +3264,14 @@ void D3D12Device::ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept {
 
 auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_ || !impl_->device_) {
-        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
-                                         "D3D12 CreatePlacedBuffer requires an initialized device");
+        return Result<BufferHandle>::Err(ErrorCode::NotInitialized,
+                                         "D3D12 CreatePlacedBuffer requires an initialized device",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
-                                         impl_->DeviceLostMessage("CreatePlacedBuffer"));
+                                         impl_->DeviceLostMessage("CreatePlacedBuffer"),
+                                         duct::ErrorSubsystem::Rendering);
     }
     auto backingResult =
         impl_->registries_.backingBlocks.Lookup(desc.backingBlock, "CreatePlacedBuffer");
@@ -3185,11 +3330,13 @@ auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<
 auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<TextureHandle>::Err(
-            ErrorCode::InvalidData, "D3D12 CreatePlacedTexture requires an initialized device");
+            ErrorCode::NotInitialized, "D3D12 CreatePlacedTexture requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
-                                          impl_->DeviceLostMessage("CreatePlacedTexture"));
+                                          impl_->DeviceLostMessage("CreatePlacedTexture"),
+                                          duct::ErrorSubsystem::Rendering);
     }
     auto backingResult =
         impl_->registries_.backingBlocks.Lookup(desc.backingBlock, "CreatePlacedTexture");
@@ -3253,8 +3400,9 @@ auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Resul
 
 auto D3D12Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
     if (!impl_) {
-        return Result<BufferInfo>::Err(ErrorCode::InvalidData,
-                                       "D3D12 GetBufferInfo requires an initialized device");
+        return Result<BufferInfo>::Err(ErrorCode::NotInitialized,
+                                       "D3D12 GetBufferInfo requires an initialized device",
+                                       duct::ErrorSubsystem::Rendering);
     }
     auto record = impl_->registries_.buffers.Lookup(handle, "GetBufferInfo");
     if (record.IsErr()) {
@@ -3266,18 +3414,21 @@ auto D3D12Device::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo>
 auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
                               std::span<const std::byte> data) -> Result<void> {
     if (!impl_ || !impl_->device_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 WriteBuffer requires an initialized device");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "D3D12 WriteBuffer requires an initialized device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("WriteBuffer"));
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("WriteBuffer"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "WriteBuffer");
     if (frameGuard.IsErr()) {
         return frameGuard;
     }
     if (data.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: empty data span");
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: empty data span",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto recordResult = impl_->registries_.buffers.Lookup(handle, "WriteBuffer");
@@ -3288,7 +3439,8 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
     if (record.desc.memoryUsage != MemoryUsage::CpuToGpu &&
         record.desc.memoryUsage != MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "WriteBuffer: buffer must use CPU-visible memory");
+                                 "WriteBuffer: buffer must use CPU-visible memory",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto range = CheckedRange(offset, data.size(), record.desc.size, "WriteBuffer", "write");
     if (range.IsErr()) {
@@ -3303,7 +3455,8 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
             ClassifyD3D12Failure(impl_->deviceLostTracker_, "ID3D12Resource::Map(WriteBuffer)",
                                  result, impl_->device_.Get());
         return Result<void>::Err(error,
-                                 D3D12HResultMessage("ID3D12Resource::Map(WriteBuffer)", result));
+                                 D3D12HResultMessage("ID3D12Resource::Map(WriteBuffer)", result),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto* mappedBytes = static_cast<std::byte*>(mapped) + offset;
@@ -3319,11 +3472,13 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
 auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
                              std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
     if (!impl_ || !impl_->device_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 CopyBuffer requires an initialized device");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "D3D12 CopyBuffer requires an initialized device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("CopyBuffer"));
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("CopyBuffer"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "CopyBuffer");
     if (frameGuard.IsErr()) {
@@ -3342,19 +3497,23 @@ auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
     D3D12BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
     if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: src buffer must have TransferSrc usage");
+                                 "CopyBuffer: src buffer must have TransferSrc usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!HasAnyFlag(dstRecord.desc.usage, BufferUsage::TransferDst)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: dst buffer must have TransferDst usage");
+                                 "CopyBuffer: dst buffer must have TransferDst usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (srcRecord.desc.memoryUsage == MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: readback buffers cannot be D3D12 copy sources");
+                                 "CopyBuffer: readback buffers cannot be D3D12 copy sources",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (dstRecord.desc.memoryUsage == MemoryUsage::CpuToGpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: upload buffers cannot be D3D12 copy destinations");
+                                 "CopyBuffer: upload buffers cannot be D3D12 copy destinations",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto srcRange = CheckedRange(srcOffset, size, srcRecord.desc.size, "CopyBuffer", "src");
     if (srcRange.IsErr()) {
@@ -3367,7 +3526,8 @@ auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
     if (src.index == dst.index && src.generation == dst.generation) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBuffer: same-buffer copies are unsupported by the blocking "
-                                 "D3D12 helper");
+                                 "D3D12 helper",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto commandResult = impl_->BeginInternalCopyCommandList("CopyBuffer");
@@ -3405,12 +3565,14 @@ auto D3D12Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
 auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                       const BufferTextureCopyRegion& region) -> Result<void> {
     if (!impl_ || !impl_->device_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 CopyBufferToTexture requires an initialized device");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "D3D12 CopyBufferToTexture requires an initialized device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("CopyBufferToTexture"));
+                                 impl_->DeviceLostMessage("CopyBufferToTexture"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "CopyBufferToTexture");
     if (frameGuard.IsErr()) {
@@ -3429,16 +3591,19 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     D3D12TextureRecord& dstRecord = dstRecordResult.Unwrap().get();
     if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: src buffer must have TransferSrc usage");
+                                 "CopyBufferToTexture: src buffer must have TransferSrc usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (srcRecord.desc.memoryUsage == MemoryUsage::GpuToCpu) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyBufferToTexture: readback buffers cannot be D3D12 copy sources");
+            "CopyBufferToTexture: readback buffers cannot be D3D12 copy sources",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!HasAnyFlag(dstRecord.desc.usage, TextureUsage::TransferDst)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: dst texture must have TransferDst usage");
+                                 "CopyBufferToTexture: dst texture must have TransferDst usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto bppResult = ValidateTextureCopyRegion(dstRecord.desc, region, "CopyBufferToTexture");
@@ -3502,18 +3667,21 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
     -> Result<void> {
     if (!impl_ || !impl_->device_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 ReadBuffer requires an initialized device");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "D3D12 ReadBuffer requires an initialized device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("ReadBuffer"));
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("ReadBuffer"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "ReadBuffer");
     if (frameGuard.IsErr()) {
         return frameGuard;
     }
     if (dst.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: empty destination span");
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: empty destination span",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto recordResult = impl_->registries_.buffers.Lookup(handle, "ReadBuffer");
@@ -3523,7 +3691,8 @@ auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::spa
     D3D12BufferRecord& record = recordResult.Unwrap().get();
     if (record.desc.memoryUsage != MemoryUsage::GpuToCpu) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ReadBuffer: buffer must be MemoryUsage::GpuToCpu");
+                                 "ReadBuffer: buffer must be MemoryUsage::GpuToCpu",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto range = CheckedRange(offset, dst.size(), record.desc.size, "ReadBuffer", "read");
     if (range.IsErr()) {
@@ -3550,7 +3719,8 @@ auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::spa
             ClassifyD3D12Failure(impl_->deviceLostTracker_, "ID3D12Resource::Map(ReadBuffer)",
                                  result, impl_->device_.Get());
         return Result<void>::Err(error,
-                                 D3D12HResultMessage("ID3D12Resource::Map(ReadBuffer)", result));
+                                 D3D12HResultMessage("ID3D12Resource::Map(ReadBuffer)", result),
+                                 duct::ErrorSubsystem::Rendering);
     }
     const auto* mappedBytes = static_cast<const std::byte*>(mapped) + offset;
     std::memcpy(dst.data(), mappedBytes, dst.size());
@@ -3562,12 +3732,14 @@ auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::spa
 auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                       const BufferTextureCopyRegion& region) -> Result<void> {
     if (!impl_ || !impl_->device_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 CopyTextureToBuffer requires an initialized device");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "D3D12 CopyTextureToBuffer requires an initialized device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("CopyTextureToBuffer"));
+                                 impl_->DeviceLostMessage("CopyTextureToBuffer"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "CopyTextureToBuffer");
     if (frameGuard.IsErr()) {
@@ -3586,16 +3758,19 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     D3D12BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
     if (!HasAnyFlag(srcRecord.desc.usage, TextureUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: src texture must have TransferSrc usage");
+                                 "CopyTextureToBuffer: src texture must have TransferSrc usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!HasAnyFlag(dstRecord.desc.usage, BufferUsage::TransferDst)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyTextureToBuffer: dst buffer must have TransferDst usage");
+                                 "CopyTextureToBuffer: dst buffer must have TransferDst usage",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (dstRecord.desc.memoryUsage == MemoryUsage::CpuToGpu) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureToBuffer: upload buffers cannot be D3D12 copy destinations");
+            "CopyTextureToBuffer: upload buffers cannot be D3D12 copy destinations",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto bppResult = ValidateTextureCopyRegion(srcRecord.desc, region, "CopyTextureToBuffer");
@@ -3665,12 +3840,14 @@ auto D3D12Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
 
 auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
     if (!impl_ || !impl_->device_) {
-        return Result<ShaderHandle>::Err(ErrorCode::InvalidData,
-                                         "D3D12 CreateShaderModule requires an initialized device");
+        return Result<ShaderHandle>::Err(ErrorCode::NotInitialized,
+                                         "D3D12 CreateShaderModule requires an initialized device",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<ShaderHandle>::Err(ErrorCode::DeviceLost,
-                                         impl_->DeviceLostMessage("CreateShaderModule"));
+                                         impl_->DeviceLostMessage("CreateShaderModule"),
+                                         duct::ErrorSubsystem::Rendering);
     }
 
     auto moduleResult = D3D12ShaderModule::Create(desc);
@@ -3709,11 +3886,13 @@ void D3D12Device::DestroyShaderModule(ShaderHandle handle) noexcept {
 auto D3D12Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<PipelineHandle>::Err(
-            ErrorCode::InvalidData, "D3D12 CreatePipelineLayout requires an initialized device");
+            ErrorCode::NotInitialized, "D3D12 CreatePipelineLayout requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
-                                           impl_->DeviceLostMessage("CreatePipelineLayout"));
+                                           impl_->DeviceLostMessage("CreatePipelineLayout"),
+                                           duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
@@ -3813,11 +3992,14 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<PipelineHandle>::Err(
-            ErrorCode::InvalidData, "D3D12 CreateGraphicsPipeline requires an initialized device");
+            ErrorCode::NotInitialized,
+            "D3D12 CreateGraphicsPipeline requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
-                                           impl_->DeviceLostMessage("CreateGraphicsPipeline"));
+                                           impl_->DeviceLostMessage("CreateGraphicsPipeline"),
+                                           duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
@@ -3826,11 +4008,13 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     if (desc.vertexBuffers.size() > 1) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData,
-            "D3D12 CreateGraphicsPipeline currently supports one vertex buffer binding");
+            "D3D12 CreateGraphicsPipeline currently supports one vertex buffer binding",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!desc.vertexBuffers.empty() && desc.vertexBuffers[0].binding != 0) {
         return Result<PipelineHandle>::Err(
-            ErrorCode::InvalidData, "D3D12 CreateGraphicsPipeline vertex buffer binding must be 0");
+            ErrorCode::InvalidData, "D3D12 CreateGraphicsPipeline vertex buffer binding must be 0",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto layoutRecord =
@@ -3856,13 +4040,15 @@ auto D3D12Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         !vertexShaderData.module.IsValid()) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData,
-            "D3D12 CreateGraphicsPipeline requires a live DXIL vertex shader module");
+            "D3D12 CreateGraphicsPipeline requires a live DXIL vertex shader module",
+            duct::ErrorSubsystem::Rendering);
     }
     if (fragmentShaderData.format != ShaderBytecodeFormat::Dxil ||
         !fragmentShaderData.module.IsValid()) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData,
-            "D3D12 CreateGraphicsPipeline requires a live DXIL fragment shader module");
+            "D3D12 CreateGraphicsPipeline requires a live DXIL fragment shader module",
+            duct::ErrorSubsystem::Rendering);
     }
 
     D3D12GraphicsPipelineDesc pipelineDesc;
@@ -3937,12 +4123,14 @@ void D3D12Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
 
 auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_ || !impl_->device_) {
-        return Result<TextureHandle>::Err(ErrorCode::InvalidData,
-                                          "D3D12 CreateTexture requires an initialized device");
+        return Result<TextureHandle>::Err(ErrorCode::NotInitialized,
+                                          "D3D12 CreateTexture requires an initialized device",
+                                          duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
-                                          impl_->DeviceLostMessage("CreateTexture"));
+                                          impl_->DeviceLostMessage("CreateTexture"),
+                                          duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
@@ -4021,8 +4209,9 @@ void D3D12Device::DestroyTexture(TextureHandle handle) noexcept {
 
 auto D3D12Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
     if (!impl_) {
-        return Result<TextureInfo>::Err(ErrorCode::InvalidData,
-                                        "D3D12 GetTextureInfo requires an initialized device");
+        return Result<TextureInfo>::Err(ErrorCode::NotInitialized,
+                                        "D3D12 GetTextureInfo requires an initialized device",
+                                        duct::ErrorSubsystem::Rendering);
     }
     auto record = impl_->registries_.textures.Lookup(handle, "GetTextureInfo");
     if (record.IsErr()) {
@@ -4040,7 +4229,8 @@ auto D3D12Device::CreateAccelerationStructure(const AccelerationStructureDesc& d
     return Result<AccelerationStructureHandle>::Err(
         ErrorCode::InvalidData,
         "D3D12 CreateAccelerationStructure requires native acceleration-structure allocation and "
-        "DXR build ownership before storage can be created");
+        "DXR build ownership before storage can be created",
+        duct::ErrorSubsystem::Rendering);
 }
 
 void D3D12Device::DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept {
@@ -4053,8 +4243,9 @@ auto D3D12Device::GetAccelerationStructureInfo(AccelerationStructureHandle handl
     -> Result<AccelerationStructureInfo> {
     if (!impl_) {
         return Result<AccelerationStructureInfo>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 GetAccelerationStructureInfo requires an initialized device");
+            ErrorCode::NotInitialized,
+            "D3D12 GetAccelerationStructureInfo requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     auto record =
         impl_->registries_.accelerationStructures.Lookup(handle, "GetAccelerationStructureInfo");
@@ -4066,8 +4257,9 @@ auto D3D12Device::GetAccelerationStructureInfo(AccelerationStructureHandle handl
 
 auto D3D12Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
     if (!impl_) {
-        return Result<SamplerHandle>::Err(ErrorCode::InvalidData,
-                                          "D3D12 CreateSampler requires an initialized device");
+        return Result<SamplerHandle>::Err(ErrorCode::NotInitialized,
+                                          "D3D12 CreateSampler requires an initialized device",
+                                          duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
@@ -4099,7 +4291,8 @@ auto D3D12Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
     if (!impl_ || !impl_->device_) {
         return Result<BindGroupLayoutHandle>::Err(
-            ErrorCode::InvalidData, "D3D12 CreateBindGroupLayout requires an initialized device");
+            ErrorCode::NotInitialized, "D3D12 CreateBindGroupLayout requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc);
     if (validation.IsErr()) {
@@ -4128,11 +4321,13 @@ void D3D12Device::DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept 
 auto D3D12Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> {
     if (!impl_) {
         return Result<BindGroupHandle>::Err(
-            ErrorCode::InvalidData, "D3D12 AllocateBindGroup requires an initialized device");
+            ErrorCode::NotInitialized, "D3D12 AllocateBindGroup requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<BindGroupHandle>::Err(ErrorCode::DeviceLost,
-                                            impl_->DeviceLostMessage("AllocateBindGroup"));
+                                            impl_->DeviceLostMessage("AllocateBindGroup"),
+                                            duct::ErrorSubsystem::Rendering);
     }
     auto layoutRecord = impl_->registries_.bindGroupLayouts.Lookup(layout, "AllocateBindGroup");
     if (layoutRecord.IsErr()) {
@@ -4275,16 +4470,18 @@ void D3D12Device::FreeBindGroup(BindGroupHandle set) noexcept {
 
 auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
     if (!impl_ || !impl_->device_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 UpdateBindGroup requires an initialized device");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "D3D12 UpdateBindGroup requires an initialized device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("UpdateBindGroup"));
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("UpdateBindGroup"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (writes.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 UpdateBindGroup requires at least one write");
+                                 "D3D12 UpdateBindGroup requires at least one write",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     for (const BindGroupWrite& write : writes) {
@@ -4301,7 +4498,8 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "D3D12 UpdateBindGroup: bind group is already referenced by the active "
-                    "command list");
+                    "command list",
+                    duct::ErrorSubsystem::Rendering);
             }
         }
         if (bindGroup.lastUseProgress.IsValid()) {
@@ -4310,7 +4508,8 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "D3D12 UpdateBindGroup: bind group descriptor allocation is still referenced "
-                    "by submitted GPU work");
+                    "by submitted GPU work",
+                    duct::ErrorSubsystem::Rendering);
             }
             bindGroup.lastUseProgress = {};
         }
@@ -4324,17 +4523,20 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
         const BindGroupLayoutEntry* binding = FindBindingEntry(layout.bindings, write.binding);
         if (binding == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "D3D12 UpdateBindGroup: binding is not declared by layout");
+                                     "D3D12 UpdateBindGroup: binding is not declared by layout",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (binding->type != write.type) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "D3D12 UpdateBindGroup: write type does not match layout binding");
+                "D3D12 UpdateBindGroup: write type does not match layout binding",
+                duct::ErrorSubsystem::Rendering);
         }
         if (binding->count != 1) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "D3D12 UpdateBindGroup: descriptor array writes require an "
-                                     "explicit array contract");
+                                     "explicit array contract",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         D3D12BindGroupRecord::DescriptorSlot* descriptor =
@@ -4342,7 +4544,8 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
         if (descriptor == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "D3D12 UpdateBindGroup: bind group descriptor slot is missing for layout binding");
+                "D3D12 UpdateBindGroup: bind group descriptor slot is missing for layout binding",
+                duct::ErrorSubsystem::Rendering);
         }
 
         switch (binding->type) {
@@ -4350,7 +4553,8 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             if (!descriptor->hasView) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: uniform buffer binding has no CBV descriptor");
+                    "D3D12 UpdateBindGroup: uniform buffer binding has no CBV descriptor",
+                    duct::ErrorSubsystem::Rendering);
             }
             auto bufferRecord =
                 impl_->registries_.buffers.Lookup(write.buffer.buffer, "UpdateBindGroup buffer");
@@ -4361,12 +4565,14 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             if (!HasAnyFlag(buffer.info.usage, BufferUsage::Uniform)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: uniform buffer write requires Uniform usage");
+                    "D3D12 UpdateBindGroup: uniform buffer write requires Uniform usage",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (buffer.info.memoryUsage == MemoryUsage::GpuToCpu) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: readback buffers cannot be bound as uniform buffers");
+                    "D3D12 UpdateBindGroup: readback buffers cannot be bound as uniform buffers",
+                    duct::ErrorSubsystem::Rendering);
             }
             auto range = CheckedRange(write.buffer.offset, write.buffer.range, buffer.info.size,
                                       "D3D12 UpdateBindGroup", "uniform buffer");
@@ -4378,12 +4584,14 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "D3D12 UpdateBindGroup: uniform buffer offset and range must be 256-byte "
-                    "aligned");
+                    "aligned",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (write.buffer.range > (std::numeric_limits<UINT>::max)()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: uniform buffer range exceeds D3D12 CBV size limit");
+                    "D3D12 UpdateBindGroup: uniform buffer range exceeds D3D12 CBV size limit",
+                    duct::ErrorSubsystem::Rendering);
             }
 
             D3D12_CONSTANT_BUFFER_VIEW_DESC cbv{};
@@ -4400,7 +4608,8 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "D3D12 UpdateBindGroup: combined image sampler binding is missing SRV or "
-                    "SAMPLER descriptor");
+                    "SAMPLER descriptor",
+                    duct::ErrorSubsystem::Rendering);
             }
             auto textureRecord =
                 impl_->registries_.textures.Lookup(write.image.texture, "UpdateBindGroup texture");
@@ -4411,26 +4620,30 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
             if (!HasAnyFlag(texture.info.usage, TextureUsage::Sampled)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: sampled image write requires Sampled texture usage");
+                    "D3D12 UpdateBindGroup: sampled image write requires Sampled texture usage",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (IsDepthFormat(texture.info.format)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "D3D12 UpdateBindGroup: sampled depth textures require a typeless depth SRV "
-                    "contract");
+                    "contract",
+                    duct::ErrorSubsystem::Rendering);
             }
             if (texture.info.dimension != TextureDimension::Texture2D &&
                 texture.info.dimension != TextureDimension::TextureCube) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "D3D12 UpdateBindGroup: sampled image writes require Texture2D or "
-                    "TextureCube resources");
+                    "TextureCube resources",
+                    duct::ErrorSubsystem::Rendering);
             }
             const DXGI_FORMAT srvFormat = ToD3D12ShaderResourceFormat(texture.info.format);
             if (srvFormat == DXGI_FORMAT_UNKNOWN) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: sampled image format is unsupported");
+                    "D3D12 UpdateBindGroup: sampled image format is unsupported",
+                    duct::ErrorSubsystem::Rendering);
             }
 
             auto samplerRecord =
@@ -4484,30 +4697,36 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
 
 auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     if (!impl_ || !impl_->device_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 SubmitAndPresent requires an initialized device");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "D3D12 SubmitAndPresent requires an initialized device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("SubmitAndPresent"));
+                                 impl_->DeviceLostMessage("SubmitAndPresent"),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!impl_->IsFrameInProgress()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 SubmitAndPresent requires an active frame");
+                                 "D3D12 SubmitAndPresent requires an active frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (impl_->currentCommandList_ == nullptr || &cmdList != impl_->currentCommandList_.get()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SubmitAndPresent: command list not from this device/frame");
+                                 "SubmitAndPresent: command list not from this device/frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto* d3d12CommandList = impl_->currentCommandList_.get();
     if (!d3d12CommandList->IsExecutable()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SubmitAndPresent: command list is not executable");
+                                 "SubmitAndPresent: command list is not executable",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (d3d12CommandList->FrameSerial() != impl_->FrameSerial()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SubmitAndPresent: command list frame serial is stale");
+                                 "SubmitAndPresent: command list frame serial is stale",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto closeResult = impl_->frameExecutor_.CloseCurrentCommandList();
@@ -4540,7 +4759,8 @@ auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
                 "D3D12 submitted command list buffer lifetime tracking failed: " +
                 std::string(recordResult.GetError().Message()));
             return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"));
+                                     impl_->DeviceLostMessage("SubmitAndPresent"),
+                                     duct::ErrorSubsystem::Rendering);
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
@@ -4552,7 +4772,8 @@ auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
                 "D3D12 submitted command list texture lifetime tracking failed: " +
                 std::string(recordResult.GetError().Message()));
             return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"));
+                                     impl_->DeviceLostMessage("SubmitAndPresent"),
+                                     duct::ErrorSubsystem::Rendering);
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
@@ -4565,7 +4786,8 @@ auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
                 "D3D12 submitted command list pipeline layout lifetime tracking failed: " +
                 std::string(recordResult.GetError().Message()));
             return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"));
+                                     impl_->DeviceLostMessage("SubmitAndPresent"),
+                                     duct::ErrorSubsystem::Rendering);
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
@@ -4578,7 +4800,8 @@ auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
                 "D3D12 submitted command list graphics pipeline lifetime tracking failed: " +
                 std::string(recordResult.GetError().Message()));
             return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"));
+                                     impl_->DeviceLostMessage("SubmitAndPresent"),
+                                     duct::ErrorSubsystem::Rendering);
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
@@ -4590,7 +4813,8 @@ auto D3D12Device::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
                 "D3D12 submitted command list bind group lifetime tracking failed: " +
                 std::string(recordResult.GetError().Message()));
             return Result<void>::Err(ErrorCode::DeviceLost,
-                                     impl_->DeviceLostMessage("SubmitAndPresent"));
+                                     impl_->DeviceLostMessage("SubmitAndPresent"),
+                                     duct::ErrorSubsystem::Rendering);
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }

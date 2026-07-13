@@ -36,7 +36,8 @@ constexpr std::uint32_t kFramesInFlight = 2;
 
 [[nodiscard]] auto ValidateContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "NativeChromeLab requires a Window");
+        return Result<void>::Err(ErrorCode::InvalidData, "NativeChromeLab requires a Window",
+                                 duct::ErrorSubsystem::Editor);
     }
     return app::ValidateRenderDeviceContext(context);
 }
@@ -118,7 +119,8 @@ struct NativeChromeLabRenderPath::Impl {
 
         if (engine.vfs == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "NativeChromeLab requires VFS for UI fonts");
+                                     "NativeChromeLab requires VFS for UI fonts",
+                                     duct::ErrorSubsystem::Editor);
         }
         auto swapchainResult = engine.rhiDevice->GetSwapchain();
         if (swapchainResult.IsErr()) {
@@ -187,7 +189,8 @@ struct NativeChromeLabRenderPath::Impl {
         const auto [width, height] = logicalSize.Unwrap();
         if (width == 0 || height == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "NativeChromeLab requires a non-zero window size");
+                                     "NativeChromeLab requires a non-zero window size",
+                                     duct::ErrorSubsystem::Editor);
         }
         const auto& tokens = chromeController.LayoutTokens();
         auto strip = editor_widgets::DuctWindowChromeButtonStrip(
@@ -409,16 +412,19 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
     -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
     if (context.engine.rhiDevice == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "NativeChromeLab requires an RHI device");
+        return Result<void>::Err(ErrorCode::InvalidData, "NativeChromeLab requires an RHI device",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!context.renderFrameResource.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "NativeChromeLab requires a render frame resource context");
+                                 "NativeChromeLab requires a render frame resource context",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (context.renderFrameResource->framesInFlight != kFramesInFlight) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "NativeChromeLab render frame resource framesInFlight does not match ImGui backend");
+            "NativeChromeLab render frame resource framesInFlight does not match ImGui backend",
+            duct::ErrorSubsystem::Editor);
     }
     auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
@@ -443,7 +449,8 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
     if (!impl_->uiFinalizedFrame.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "NativeChromeLab requires a finalized ImGui frame");
+                                 "NativeChromeLab requires a finalized ImGui frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     const auto finalizedFrame = *impl_->uiFinalizedFrame;
 

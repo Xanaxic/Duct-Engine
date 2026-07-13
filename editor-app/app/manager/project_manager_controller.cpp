@@ -67,7 +67,8 @@ void LogProjectManagerIndexWarning(std::string_view operation, std::string_view 
 
 auto ProjectManagerController::Initialize(ProjectManagerDesc desc) -> Result<void> {
     if (desc.indexPath.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidPath, "ProjectManager index path is empty");
+        return Result<void>::Err(ErrorCode::InvalidPath, "ProjectManager index path is empty",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     indexPath_ = std::move(desc.indexPath);
@@ -122,11 +123,13 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         lastError_ = "Scan project folder failed: " + std::string(writable.GetError().Message());
-        return Result<ProjectManagerScanResult>::Err(writable.GetError().Code(), lastError_);
+        return Result<ProjectManagerScanResult>::Err(writable.GetError().Code(), lastError_,
+                                                     duct::ErrorSubsystem::Editor);
     }
     if (rootFolder.empty()) {
         lastError_ = "Scan project folder failed: folder path is empty";
-        return Result<ProjectManagerScanResult>::Err(ErrorCode::InvalidPath, lastError_);
+        return Result<ProjectManagerScanResult>::Err(ErrorCode::InvalidPath, lastError_,
+                                                     duct::ErrorSubsystem::Editor);
     }
 
     std::error_code ec;
@@ -134,12 +137,14 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
     if (ec) {
         lastError_ = "Scan project folder failed: folder does not exist or cannot be resolved: " +
                      rootFolder.string();
-        return Result<ProjectManagerScanResult>::Err(ErrorCode::FileNotFound, lastError_);
+        return Result<ProjectManagerScanResult>::Err(ErrorCode::FileNotFound, lastError_,
+                                                     duct::ErrorSubsystem::Editor);
     }
     const auto status = std::filesystem::status(root, ec);
     if (ec || !std::filesystem::exists(status) || !std::filesystem::is_directory(status)) {
         lastError_ = "Scan project folder failed: path is not a directory: " + root.string();
-        return Result<ProjectManagerScanResult>::Err(ErrorCode::InvalidPath, lastError_);
+        return Result<ProjectManagerScanResult>::Err(ErrorCode::InvalidPath, lastError_,
+                                                     duct::ErrorSubsystem::Editor);
     }
 
     ProjectManagerScanResult result;
@@ -149,7 +154,8 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
     std::filesystem::recursive_directory_iterator it{root, options, ec};
     if (ec) {
         lastError_ = "Scan project folder failed: cannot enumerate folder: " + ec.message();
-        return Result<ProjectManagerScanResult>::Err(ErrorCode::PermissionDenied, lastError_);
+        return Result<ProjectManagerScanResult>::Err(ErrorCode::PermissionDenied, lastError_,
+                                                     duct::ErrorSubsystem::Editor);
     }
     const std::filesystem::recursive_directory_iterator end;
     for (; it != end; it.increment(ec)) {
@@ -220,7 +226,8 @@ auto ProjectManagerController::LoadProjectForManager(const std::filesystem::path
     if (project.IsErr()) {
         lastError_ =
             std::string(operation) + " failed: " + std::string(project.GetError().Message());
-        return Result<ProjectManagerActionResult>::Err(project.GetError().Code(), lastError_);
+        return Result<ProjectManagerActionResult>::Err(project.GetError().Code(), lastError_,
+                                                       duct::ErrorSubsystem::Editor);
     }
 
     auto value = std::move(project).Unwrap();
@@ -248,7 +255,8 @@ auto ProjectManagerController::CreateProject(std::string projectName,
         });
     if (created.IsErr()) {
         lastError_ = "Create project failed: " + std::string(created.GetError().Message());
-        return Result<ProjectManagerActionResult>::Err(created.GetError().Code(), lastError_);
+        return Result<ProjectManagerActionResult>::Err(created.GetError().Code(), lastError_,
+                                                       duct::ErrorSubsystem::Editor);
     }
 
     auto value = std::move(created).Unwrap();
@@ -269,7 +277,7 @@ auto ProjectManagerController::RecordRecentOpenFailure(core::ProjectId projectId
                                                        std::string diagnostic) -> Result<void> {
     if (projectId.IsNull()) {
         lastError_ = "ProjectManager recent failure requires ProjectId";
-        return Result<void>::Err(ErrorCode::InvalidData, lastError_);
+        return Result<void>::Err(ErrorCode::InvalidData, lastError_, duct::ErrorSubsystem::Editor);
     }
 
     lastError_ = std::move(diagnostic);
@@ -294,7 +302,7 @@ auto ProjectManagerController::RefreshProjectStatus(core::ProjectId projectId) -
     const auto* entry = FindEntry(projectId);
     if (entry == nullptr) {
         lastError_ = "Refresh project failed: ProjectId not found";
-        return Result<void>::Err(ErrorCode::FileNotFound, lastError_);
+        return Result<void>::Err(ErrorCode::FileNotFound, lastError_, duct::ErrorSubsystem::Editor);
     }
 
     auto project = config::LoadProject(entry->projectFilePath.string().c_str());
@@ -302,7 +310,8 @@ auto ProjectManagerController::RefreshProjectStatus(core::ProjectId projectId) -
         auto saved = UpsertAndSave(project.Unwrap());
         if (saved.IsErr()) {
             lastError_ = "Refresh project failed: " + std::string(saved.GetError().Message());
-            return Result<void>::Err(saved.GetError().Code(), lastError_);
+            return Result<void>::Err(saved.GetError().Code(), lastError_,
+                                     duct::ErrorSubsystem::Editor);
         }
         lastError_.clear();
         return Result<void>::Ok();
@@ -315,11 +324,12 @@ auto ProjectManagerController::ToggleFavorite(core::ProjectId projectId) -> Resu
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         lastError_ = "Favorite update failed: " + std::string(writable.GetError().Message());
-        return Result<void>::Err(writable.GetError().Code(), lastError_);
+        return Result<void>::Err(writable.GetError().Code(), lastError_,
+                                 duct::ErrorSubsystem::Editor);
     }
     if (projectId.IsNull()) {
         lastError_ = "ProjectManager favorite requires ProjectId";
-        return Result<void>::Err(ErrorCode::InvalidData, lastError_);
+        return Result<void>::Err(ErrorCode::InvalidData, lastError_, duct::ErrorSubsystem::Editor);
     }
 
     auto draft = index_;
@@ -329,33 +339,36 @@ auto ProjectManagerController::ToggleFavorite(core::ProjectId projectId) -> Resu
             auto saved = CommitIndex(std::move(draft));
             if (saved.IsErr()) {
                 lastError_ = "Favorite update failed: " + std::string(saved.GetError().Message());
-                return Result<void>::Err(saved.GetError().Code(), lastError_);
+                return Result<void>::Err(saved.GetError().Code(), lastError_,
+                                         duct::ErrorSubsystem::Editor);
             }
             lastError_.clear();
             return Result<void>::Ok();
         }
     }
     lastError_ = "ProjectManager favorite ProjectId not found";
-    return Result<void>::Err(ErrorCode::FileNotFound, lastError_);
+    return Result<void>::Err(ErrorCode::FileNotFound, lastError_, duct::ErrorSubsystem::Editor);
 }
 
 auto ProjectManagerController::RemoveRecent(core::ProjectId projectId) -> Result<void> {
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         lastError_ = "Remove recent project failed: " + std::string(writable.GetError().Message());
-        return Result<void>::Err(writable.GetError().Code(), lastError_);
+        return Result<void>::Err(writable.GetError().Code(), lastError_,
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto draft = index_;
     auto removed = editor_project::RemoveProjectIndexEntry(draft, projectId);
     if (removed.IsErr()) {
         lastError_ = "Remove recent project failed: " + std::string(removed.GetError().Message());
-        return Result<void>::Err(removed.GetError().Code(), lastError_);
+        return Result<void>::Err(removed.GetError().Code(), lastError_,
+                                 duct::ErrorSubsystem::Editor);
     }
     auto saved = CommitIndex(std::move(draft));
     if (saved.IsErr()) {
         lastError_ = "Remove recent project failed: " + std::string(saved.GetError().Message());
-        return Result<void>::Err(saved.GetError().Code(), lastError_);
+        return Result<void>::Err(saved.GetError().Code(), lastError_, duct::ErrorSubsystem::Editor);
     }
     lastError_.clear();
     return Result<void>::Ok();
@@ -372,7 +385,7 @@ auto ProjectManagerController::ResetRecentIndex() -> Result<void> {
     auto saved = CommitIndex(std::move(emptyIndex));
     if (saved.IsErr()) {
         lastError_ = "Recent projects reset failed: " + std::string(saved.GetError().Message());
-        return Result<void>::Err(saved.GetError().Code(), lastError_);
+        return Result<void>::Err(saved.GetError().Code(), lastError_, duct::ErrorSubsystem::Editor);
     }
     lastError_.clear();
     return Result<void>::Ok();
@@ -383,11 +396,12 @@ auto ProjectManagerController::ProjectRootForReveal(core::ProjectId projectId) c
     const auto* entry = FindEntry(projectId);
     if (entry == nullptr) {
         return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
-                                                  "ProjectId not found in recent projects index");
+                                                  "ProjectId not found in recent projects index",
+                                                  duct::ErrorSubsystem::Editor);
     }
     if (entry->projectRootPath.empty()) {
-        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
-                                                  "Project root path is empty");
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, "Project root path is empty", duct::ErrorSubsystem::Editor);
     }
     return Result<std::filesystem::path>::Ok(entry->projectRootPath);
 }
@@ -428,7 +442,8 @@ auto ProjectManagerController::SetRecentStateAndSave(
     if (writable.IsErr()) {
         lastError_ =
             "Recent project state update failed: " + std::string(writable.GetError().Message());
-        return Result<void>::Err(writable.GetError().Code(), lastError_);
+        return Result<void>::Err(writable.GetError().Code(), lastError_,
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto draft = index_;
@@ -437,14 +452,15 @@ auto ProjectManagerController::SetRecentStateAndSave(
     if (marked.IsErr()) {
         lastError_ =
             "Recent project state update failed: " + std::string(marked.GetError().Message());
-        return Result<void>::Err(marked.GetError().Code(), lastError_);
+        return Result<void>::Err(marked.GetError().Code(), lastError_,
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto saved = CommitIndex(std::move(draft));
     if (saved.IsErr()) {
         lastError_ =
             "Recent project state update failed: " + std::string(saved.GetError().Message());
-        return Result<void>::Err(saved.GetError().Code(), lastError_);
+        return Result<void>::Err(saved.GetError().Code(), lastError_, duct::ErrorSubsystem::Editor);
     }
     if (!keepDiagnosticVisible) {
         lastError_.clear();
@@ -478,7 +494,8 @@ auto ProjectManagerController::EnsureIndexWritable() const -> Result<void> {
     if (state_ == ProjectManagerIndexState::IndexError) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "recent projects index repair required before writing " +
-                                     indexPath_.string());
+                                     indexPath_.string(),
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }

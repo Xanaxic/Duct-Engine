@@ -24,7 +24,8 @@ namespace duct::math {
     float4 clip = ProjectWorldToClip(worldPos, viewProj);
     if (std::abs(clip.w) <= kEpsilon) {
         return Result<float2>::Err(ErrorCode::InvalidData,
-                                   "point cannot be projected because clip.w is zero");
+                                   "point cannot be projected because clip.w is zero",
+                                   duct::ErrorSubsystem::Core);
     }
     float invW = 1.0F / clip.w;
     return Result<float2>::Ok({clip.x * invW, clip.y * invW});
@@ -41,7 +42,8 @@ namespace duct::math {
                                                             float viewportWidth,
                                                             float viewportHeight) {
     if (viewportWidth <= 0.0F || viewportHeight <= 0.0F) {
-        return Result<float2>::Err(ErrorCode::InvalidData, "viewport dimensions must be positive");
+        return Result<float2>::Err(ErrorCode::InvalidData, "viewport dimensions must be positive",
+                                   duct::ErrorSubsystem::Core);
     }
 
     auto ndcResult = TryProjectWorldToNDC(worldPos, viewProj);
@@ -68,7 +70,8 @@ namespace duct::math {
                                                               float viewportWidth,
                                                               float viewportHeight) {
     if (viewportWidth <= 0.0F || viewportHeight <= 0.0F) {
-        return Result<Ray>::Err(ErrorCode::InvalidData, "viewport dimensions must be positive");
+        return Result<Ray>::Err(ErrorCode::InvalidData, "viewport dimensions must be positive",
+                                duct::ErrorSubsystem::Core);
     }
 
     // Screen -> NDC. Duct uses Vulkan-style Y-down NDC, so screen Y maps directly.
@@ -83,7 +86,8 @@ namespace duct::math {
 
     if (std::abs(nearWorld.w) <= kEpsilon || std::abs(farWorld.w) <= kEpsilon) {
         return Result<Ray>::Err(ErrorCode::InvalidData,
-                                "screen point cannot be unprojected because world.w is zero");
+                                "screen point cannot be unprojected because world.w is zero",
+                                duct::ErrorSubsystem::Core);
     }
 
     float invNearW = 1.0F / nearWorld.w;
@@ -94,7 +98,8 @@ namespace duct::math {
     float3 direction = target - origin;
     if (LengthSquared(direction) <= kEpsilon) {
         return Result<Ray>::Err(ErrorCode::InvalidData,
-                                "screen point unprojects to a zero-length ray");
+                                "screen point unprojects to a zero-length ray",
+                                duct::ErrorSubsystem::Core);
     }
 
     return Result<Ray>::Ok(Ray{origin, Normalize(direction)});
@@ -113,10 +118,12 @@ namespace duct::math {
 [[nodiscard]] inline Result<float>
 TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float viewportHeight) {
     if (sphere.radius < 0.0F) {
-        return Result<float>::Err(ErrorCode::InvalidData, "sphere radius must be non-negative");
+        return Result<float>::Err(ErrorCode::InvalidData, "sphere radius must be non-negative",
+                                  duct::ErrorSubsystem::Core);
     }
     if (viewportHeight <= 0.0F) {
-        return Result<float>::Err(ErrorCode::InvalidData, "viewport height must be positive");
+        return Result<float>::Err(ErrorCode::InvalidData, "viewport height must be positive",
+                                  duct::ErrorSubsystem::Core);
     }
 
     float4 clip = ProjectWorldToClip(sphere.center, viewProj);
@@ -125,7 +132,8 @@ TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float vie
 
     if (std::abs(clip.w) <= kEpsilon || std::abs(clipRight.w) <= kEpsilon) {
         return Result<float>::Err(ErrorCode::InvalidData,
-                                  "sphere cannot be projected because clip.w is zero");
+                                  "sphere cannot be projected because clip.w is zero",
+                                  duct::ErrorSubsystem::Core);
     }
 
     float ndcX0 = clip.x / clip.w;
@@ -145,7 +153,8 @@ TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float vie
                                                           float viewportWidth,
                                                           float viewportHeight) {
     if (viewportWidth <= 0.0F || viewportHeight <= 0.0F) {
-        return Result<AABB>::Err(ErrorCode::InvalidData, "viewport dimensions must be positive");
+        return Result<AABB>::Err(ErrorCode::InvalidData, "viewport dimensions must be positive",
+                                 duct::ErrorSubsystem::Core);
     }
 
     float3 corners[8] = {
@@ -186,7 +195,8 @@ TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float vie
 [[nodiscard]] inline Result<void> TryExtractFrustumCorners(const float4x4& invViewProj,
                                                            float3 outCorners[8]) {
     if (outCorners == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "outCorners must not be null");
+        return Result<void>::Err(ErrorCode::InvalidData, "outCorners must not be null",
+                                 duct::ErrorSubsystem::Core);
     }
 
     // NDC corner points (Vulkan: Z near=0, far=1)
@@ -206,7 +216,8 @@ TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float vie
         float4 world = invViewProj * clip;
         if (std::abs(world.w) <= kEpsilon) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "frustum corner cannot be extracted because world.w is zero");
+                                     "frustum corner cannot be extracted because world.w is zero",
+                                     duct::ErrorSubsystem::Core);
         }
         float invW = 1.0F / world.w;
         outCorners[i] = float3{world.x * invW, world.y * invW, world.z * invW};

@@ -32,12 +32,14 @@ struct PendingDockLayout {
 
 [[nodiscard]] auto ValidateDockspaceDesc(const DguiDockspaceDesc& desc) -> Result<void> {
     if (desc.stableId.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DGUI dockspace requires a stable ID");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI dockspace requires a stable ID",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.size.x) || !std::isfinite(desc.size.y) || desc.size.x <= 0.0F ||
         desc.size.y <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dockspace size must be positive and finite");
+                                 "DGUI dockspace size must be positive and finite",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -45,15 +47,18 @@ struct PendingDockLayout {
 [[nodiscard]] auto ValidateActiveDockingContext(const DguiContext& context) -> Result<void> {
     if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout requires an active frame context");
+                                 "DGUI dock layout requires an active frame context",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!detail::HasActiveNativeWindow()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout requires an active window");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DGUI dock layout requires an active window",
+                                 duct::ErrorSubsystem::Editor);
     }
     if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout requires Dear ImGui docking to be enabled");
+                                 "DGUI dock layout requires Dear ImGui docking to be enabled",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -61,11 +66,13 @@ struct PendingDockLayout {
 [[nodiscard]] auto ValidateNativeContext() -> Result<void> {
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout requires a native context");
+                                 "DGUI dock layout requires a native context",
+                                 duct::ErrorSubsystem::Editor);
     }
     if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout requires Dear ImGui docking to be enabled");
+                                 "DGUI dock layout requires Dear ImGui docking to be enabled",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -77,12 +84,14 @@ struct PendingDockLayout {
     for (const auto& panel : panels) {
         if (panel.stablePanelId.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DGUI dock panel placement requires a stable panel ID");
+                                     "DGUI dock panel placement requires a stable panel ID",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (!stableIds.insert(panel.stablePanelId).second) {
             return Result<void>::Err(
                 ErrorCode::AlreadyExists,
-                "DGUI dock panel placements contain a duplicate stable panel ID");
+                "DGUI dock panel placements contain a duplicate stable panel ID",
+                duct::ErrorSubsystem::Editor);
         }
     }
     return Result<void>::Ok();
@@ -91,15 +100,18 @@ struct PendingDockLayout {
 [[nodiscard]] auto ValidateLayoutPayload(const DguiDockLayoutBlob& blob) -> Result<void> {
     if (blob.nativePayload.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout blob has an empty native payload");
+                                 "DGUI dock layout blob has an empty native payload",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (blob.nativePayload.find('\0') != std::string::npos) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout blob contains an embedded NUL byte");
+                                 "DGUI dock layout blob contains an embedded NUL byte",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (blob.nativePayload.find("[Docking][Data]") == std::string::npos) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout blob is missing Dear ImGui docking data");
+                                 "DGUI dock layout blob is missing Dear ImGui docking data",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -113,7 +125,8 @@ struct PendingDockLayout {
     if (dockspaceId == 0 || !std::isfinite(size.x) || !std::isfinite(size.y) || size.x <= 0.0F ||
         size.y <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout requires a valid dockspace and size");
+                                 "DGUI dock layout requires a valid dockspace and size",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     ImGui::DockBuilderRemoveNode(dockspaceId);
@@ -167,7 +180,8 @@ struct PendingDockLayout {
         }
         if (targetId == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DGUI dock layout did not create a requested placement node");
+                                     "DGUI dock layout did not create a requested placement node",
+                                     duct::ErrorSubsystem::Editor);
         }
         ImGui::DockBuilderDockWindow(panel.stablePanelId.c_str(), targetId);
     }
@@ -211,7 +225,8 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
         ImGui::GetID(desc.stableId.data(), desc.stableId.data() + desc.stableId.size());
     if (nativeId == 0) {
         return Result<DguiDockspaceHandle>::Err(ErrorCode::InvalidData,
-                                                "DGUI dockspace native ID resolved to zero");
+                                                "DGUI dockspace native ID resolved to zero",
+                                                duct::ErrorSubsystem::Editor);
     }
     ImGuiContext* const nativeContext = ImGui::GetCurrentContext();
     if (impl_->activeContext != nativeContext ||
@@ -246,7 +261,8 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
     const std::uint64_t handleValue = impl_->nextHandle++;
     if (handleValue == 0) {
         return Result<DguiDockspaceHandle>::Err(ErrorCode::InvalidData,
-                                                "DGUI dockspace handle generation overflowed");
+                                                "DGUI dockspace handle generation overflowed",
+                                                duct::ErrorSubsystem::Editor);
     }
     impl_->dockspaces.emplace(handleValue,
                               NativeDockspaceRecord{.context = ImGui::GetCurrentContext(),
@@ -263,12 +279,14 @@ auto DguiDockLayoutService::ApplyBuiltInLayout(DguiDockspaceHandle dockspace,
     -> Result<void> {
     if (!dockspace.IsValid() || !impl_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout requires a valid dockspace handle");
+                                 "DGUI dock layout requires a valid dockspace handle",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto record = impl_->dockspaces.find(dockspace.value_);
     if (record == impl_->dockspaces.end() || record->second.context != ImGui::GetCurrentContext()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dockspace handle belongs to another native context");
+                                 "DGUI dockspace handle belongs to another native context",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto validPlacements = ValidatePlacements(panels);
     if (validPlacements.IsErr()) {
@@ -314,7 +332,8 @@ auto DguiDockLayoutService::SaveLayout() const -> Result<DguiDockLayoutBlob> {
     const char* payload = ImGui::SaveIniSettingsToMemory(&size);
     if (payload == nullptr || size == 0) {
         return Result<DguiDockLayoutBlob>::Err(ErrorCode::InvalidData,
-                                               "DGUI dock layout has no native payload to save");
+                                               "DGUI dock layout has no native payload to save",
+                                               duct::ErrorSubsystem::Editor);
     }
     DguiDockLayoutBlob blob{.nativePayload = std::string(payload, size)};
     auto validPayload = ValidateLayoutPayload(blob);

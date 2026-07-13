@@ -102,7 +102,8 @@ auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const 
         !allocator.SupportsBufferDeviceAddress()) {
         return Result<VulkanBuffer>::Err(
             ErrorCode::InvalidData,
-            "VulkanBuffer: DeviceAddressable usage requires bufferDeviceAddress support");
+            "VulkanBuffer: DeviceAddressable usage requires bufferDeviceAddress support",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto bufferInfo = MakeVulkanBufferCreateInfo(desc);
@@ -160,7 +161,8 @@ auto VulkanBuffer::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
         !allocator.SupportsBufferDeviceAddress()) {
         return Result<VulkanBuffer>::Err(
             ErrorCode::InvalidData,
-            "VulkanBuffer: DeviceAddressable usage requires bufferDeviceAddress support");
+            "VulkanBuffer: DeviceAddressable usage requires bufferDeviceAddress support",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto bufferInfo = MakeVulkanBufferCreateInfo(desc);
@@ -187,7 +189,8 @@ auto VulkanBuffer::CreatePlaced(VulkanGpuAllocator& allocator, VkDevice device,
 
 auto VulkanBuffer::Map() -> Result<void*> {
     if (!isMappable_) {
-        return Result<void*>::Err(ErrorCode::InvalidData, "Cannot map non-host-visible buffer");
+        return Result<void*>::Err(ErrorCode::InvalidData, "Cannot map non-host-visible buffer",
+                                  duct::ErrorSubsystem::Rendering);
     }
     if (mapped_) {
         return Result<void*>::Ok(mappedPtr_);

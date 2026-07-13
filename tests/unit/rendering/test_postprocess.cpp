@@ -72,7 +72,8 @@ class RecordingCommandList final : public RHICommandList {
         lastPipeline = pipeline;
         if (failSetPipeline) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "RecordingCommandList: forced SetPipeline failure");
+                                           "RecordingCommandList: forced SetPipeline failure",
+                                           duct::ErrorSubsystem::Rendering);
         }
         return duct::Result<void>::Ok();
     }
@@ -111,7 +112,8 @@ class RecordingCommandList final : public RHICommandList {
         lastFirstInstance = firstInstance;
         if (failDraw) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "RecordingCommandList: forced Draw failure");
+                                           "RecordingCommandList: forced Draw failure",
+                                           duct::ErrorSubsystem::Rendering);
         }
         return duct::Result<void>::Ok();
     }
@@ -611,7 +613,8 @@ TEST(Postprocess, CreateResourcesRejectsMissingShaderBytecodeFormat) {
     auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
     EXPECT_TRUE(createResult.GetError().Code() == ErrorCode::InvalidData);
-    EXPECT_NE(std::string(createResult.GetError().Message()).find("bytecode format"), std::string::npos);
+    EXPECT_NE(std::string(createResult.GetError().Message()).find("bytecode format"),
+              std::string::npos);
 }
 
 TEST(Postprocess, CreateResourcesRejectsDxilForVulkanBackend) {

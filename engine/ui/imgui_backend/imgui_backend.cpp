@@ -74,18 +74,22 @@ ImGuiBackend::~ImGuiBackend() {
 
 auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     if (impl_->initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend already initialized");
+        return Result<void>::Err(ErrorCode::InvalidState, "ImGuiBackend already initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.device == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackendDesc.device is null");
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackendDesc.device is null",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.framesInFlight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiBackendDesc.framesInFlight must be >= 1");
+                                 "ImGuiBackendDesc.framesInFlight must be >= 1",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc.colorFormat == rhi::Format::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiBackendDesc.colorFormat is Undefined");
+                                 "ImGuiBackendDesc.colorFormat is Undefined",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     // 1. Context (must exist before any ImGui:: calls).
@@ -221,7 +225,8 @@ void ImGuiBackend::Shutdown() noexcept {
 
 auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
     if (!impl_->initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
     return impl_->input_.ProcessEvent(event);
@@ -230,12 +235,14 @@ auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
 auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
     -> Result<ui_runtime::UiHostFrameToken> {
     if (!impl_->initialized_) {
-        return Result<ui_runtime::UiHostFrameToken>::Err(ErrorCode::InvalidData,
-                                                         "ImGuiBackend not initialized");
+        return Result<ui_runtime::UiHostFrameToken>::Err(ErrorCode::NotInitialized,
+                                                         "ImGuiBackend not initialized",
+                                                         duct::ErrorSubsystem::Editor);
     }
     if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() || impl_->finalizedFrame_.IsValid()) {
         return Result<ui_runtime::UiHostFrameToken>::Err(
-            ErrorCode::InvalidData, "ImGuiBackend::BeginFrame called while a frame is active");
+            ErrorCode::InvalidState, "ImGuiBackend::BeginFrame called while a frame is active",
+            duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
 
@@ -255,12 +262,14 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
 auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::UiHostFrameToken token)
     -> Result<UiBackendFinalizedFrameToken> {
     if (!impl_->initialized_) {
-        return Result<UiBackendFinalizedFrameToken>::Err(ErrorCode::InvalidData,
-                                                         "ImGuiBackend not initialized");
+        return Result<UiBackendFinalizedFrameToken>::Err(ErrorCode::NotInitialized,
+                                                         "ImGuiBackend not initialized",
+                                                         duct::ErrorSubsystem::Editor);
     }
     if (!impl_->frameStarted_ || token != impl_->activeFrame_) {
         return Result<UiBackendFinalizedFrameToken>::Err(
-            ErrorCode::InvalidData, "ImGuiBackend::EndFrame token does not match active frame");
+            ErrorCode::InvalidState, "ImGuiBackend::EndFrame token does not match active frame",
+            duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
 
@@ -292,11 +301,13 @@ auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::UiHostFrameTok
 
 auto ImGuiBackend::AbortFrame(ui_runtime::UiHostFrameToken token) -> Result<void> {
     if (!impl_->initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!impl_->frameStarted_ || token != impl_->activeFrame_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiBackend::AbortFrame token does not match active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ImGuiBackend::AbortFrame token does not match active frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
     ImGui::EndFrame();
@@ -308,12 +319,14 @@ auto ImGuiBackend::AbortFrame(ui_runtime::UiHostFrameToken token) -> Result<void
 
 auto ImGuiBackend::DiscardFinalizedFrame(UiBackendFinalizedFrameToken token) -> Result<void> {
     if (!impl_->initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (impl_->frameStarted_ || token != impl_->finalizedFrame_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ImGuiBackend::DiscardFinalizedFrame token does not match finalized frame");
+            "ImGuiBackend::DiscardFinalizedFrame token does not match finalized frame",
+            duct::ErrorSubsystem::Editor);
     }
     impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
     return Result<void>::Ok();
@@ -323,15 +336,18 @@ auto ImGuiBackend::Render(rhi::RHICommandList& commandList, std::uint32_t frameS
                           UiBackendFinalizedFrameToken token, std::uint64_t renderFrameSerial)
     -> Result<void> {
     if (!impl_->initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (renderFrameSerial == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiBackend::Render requires a non-zero render frame serial");
+                                 "ImGuiBackend::Render requires a non-zero render frame serial",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (impl_->frameStarted_ || token != impl_->finalizedFrame_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiBackend::Render token does not match finalized frame");
+                                 "ImGuiBackend::Render token does not match finalized frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
     impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
@@ -341,7 +357,9 @@ auto ImGuiBackend::Render(rhi::RHICommandList& commandList, std::uint32_t frameS
 auto ImGuiBackend::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
     -> Result<UiTextureHandle> {
     if (!impl_->initialized_) {
-        return Result<UiTextureHandle>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+        return Result<UiTextureHandle>::Err(ErrorCode::NotInitialized,
+                                            "ImGuiBackend not initialized",
+                                            duct::ErrorSubsystem::Editor);
     }
     return impl_->registry_.Register(texture, sampler);
 }
@@ -350,7 +368,8 @@ auto ImGuiBackend::UpdateTexture(UiTextureHandle id, rhi::TextureHandle texture,
                                  rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
     -> Result<void> {
     if (!impl_->initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     return impl_->registry_.Update(id, texture, sampler, currentFrameSlot);
 }
@@ -358,33 +377,39 @@ auto ImGuiBackend::UpdateTexture(UiTextureHandle id, rhi::TextureHandle texture,
 auto ImGuiBackend::ReplaceTextureAfterDrain(UiTextureHandle id, rhi::TextureHandle texture,
                                             rhi::SamplerHandle sampler) -> Result<void> {
     if (!impl_->initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() || impl_->finalizedFrame_.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ImGuiBackend::ReplaceTextureAfterDrain requires no active or finalized UI frame");
+            "ImGuiBackend::ReplaceTextureAfterDrain requires no active or finalized UI frame",
+            duct::ErrorSubsystem::Editor);
     }
     return impl_->registry_.ReplaceAllSlotsAfterDrain(id, texture, sampler);
 }
 
 auto ImGuiBackend::RequestUnregisterTexture(UiTextureHandle id) -> Result<void> {
     if (!impl_->initialized_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() || impl_->finalizedFrame_.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ImGuiBackend::RequestUnregisterTexture requires no active or finalized UI frame");
+            "ImGuiBackend::RequestUnregisterTexture requires no active or finalized UI frame",
+            duct::ErrorSubsystem::Editor);
     }
     if (id == impl_->fontTextureId_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiBackend cannot unregister the font atlas texture");
+                                 "ImGuiBackend cannot unregister the font atlas texture",
+                                 duct::ErrorSubsystem::Editor);
     }
     for (const UiTextureHandle iconId : impl_->iconAtlasTextureIds_) {
         if (id == iconId) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ImGuiBackend cannot unregister an icon atlas texture");
+                                     "ImGuiBackend cannot unregister an icon atlas texture",
+                                     duct::ErrorSubsystem::Editor);
         }
     }
     return impl_->registry_.RequestUnregister(id);
@@ -406,13 +431,15 @@ void ImGuiBackend::NotifyRenderFrameCanceled(std::uint64_t renderFrameSerial) no
 
 auto ImGuiBackend::GetIconAtlasInfos() const -> Result<std::vector<UiIconAtlasInfo>> {
     if (!impl_->initialized_) {
-        return Result<std::vector<UiIconAtlasInfo>>::Err(ErrorCode::InvalidData,
-                                                         "ImGuiBackend not initialized");
+        return Result<std::vector<UiIconAtlasInfo>>::Err(ErrorCode::NotInitialized,
+                                                         "ImGuiBackend not initialized",
+                                                         duct::ErrorSubsystem::Editor);
     }
     if (impl_->iconAtlases_.empty() ||
         impl_->iconAtlases_.size() != impl_->iconAtlasTextureIds_.size()) {
-        return Result<std::vector<UiIconAtlasInfo>>::Err(
-            ErrorCode::InvalidData, "ImGuiBackend icon atlases are not loaded");
+        return Result<std::vector<UiIconAtlasInfo>>::Err(ErrorCode::InvalidData,
+                                                         "ImGuiBackend icon atlases are not loaded",
+                                                         duct::ErrorSubsystem::Editor);
     }
 
     std::vector<UiIconAtlasInfo> infos;
@@ -429,8 +456,9 @@ auto ImGuiBackend::GetIconAtlasInfos() const -> Result<std::vector<UiIconAtlasIn
 
 auto ImGuiBackend::InputCaptureState() const -> Result<UiInputCaptureState> {
     if (!impl_->initialized_) {
-        return Result<UiInputCaptureState>::Err(ErrorCode::InvalidData,
-                                                "ImGuiBackend not initialized");
+        return Result<UiInputCaptureState>::Err(ErrorCode::NotInitialized,
+                                                "ImGuiBackend not initialized",
+                                                duct::ErrorSubsystem::Editor);
     }
     return Result<UiInputCaptureState>::Ok(UiInputCaptureState{
         .wantCaptureMouse = impl_->input_.WantCaptureMouse(),

@@ -307,11 +307,13 @@ inline void InitSIMD() {
                                                      std::span<float3> outPoints) {
     if (outPoints.size() < points.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransformPoints output span is smaller than input span");
+                                 "TransformPoints output span is smaller than input span",
+                                 duct::ErrorSubsystem::Core);
     }
     if (detail::HasPartialOverlap(points, outPoints)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransformPoints input/output spans partially overlap");
+                                 "TransformPoints input/output spans partially overlap",
+                                 duct::ErrorSubsystem::Core);
     }
 
 #if DUCT_HAS_SSE41
@@ -335,11 +337,13 @@ inline void TransformPoints(const float4x4& matrix, std::span<const float3> poin
                                                       std::span<float3> outVectors) {
     if (outVectors.size() < vectors.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransformVectors output span is smaller than input span");
+                                 "TransformVectors output span is smaller than input span",
+                                 duct::ErrorSubsystem::Core);
     }
     if (detail::HasPartialOverlap(vectors, outVectors)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransformVectors input/output spans partially overlap");
+                                 "TransformVectors input/output spans partially overlap",
+                                 duct::ErrorSubsystem::Core);
     }
 
 #if DUCT_HAS_SSE41
@@ -362,11 +366,13 @@ inline void TransformVectors(const float4x4& matrix, std::span<const float3> vec
                                                      std::span<float3> outValues) {
     if (outValues.size() < values.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Normalize3Batch output span is smaller than input span");
+                                 "Normalize3Batch output span is smaller than input span",
+                                 duct::ErrorSubsystem::Core);
     }
     if (detail::HasPartialOverlap(values, outValues)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Normalize3Batch input/output spans partially overlap");
+                                 "Normalize3Batch input/output spans partially overlap",
+                                 duct::ErrorSubsystem::Core);
     }
 
 #if DUCT_HAS_SSE41

@@ -25,25 +25,25 @@ struct DecodedPropertyValue {
     for (const auto& propertySchema : componentSchema.properties) {
         if (propertySchema.property == nullptr) {
             return Result<std::vector<DecodedPropertyValue>>::Err(
-                ErrorCode::InvalidData, "Replication schema property pointer is null");
+                ErrorCode::InvalidData, "Replication schema property pointer is null",
+                duct::ErrorSubsystem::Networking);
         }
         expectedSize += propertySchema.wireSize;
     }
     if (payload.size() != expectedSize) {
         return Result<std::vector<DecodedPropertyValue>>::Err(
-            ErrorCode::InvalidData, "Snapshot component payload size does not match schema");
+            ErrorCode::InvalidData, "Snapshot component payload size does not match schema",
+            duct::ErrorSubsystem::Networking);
     }
 
     networking::PacketReader payloadReader(payload);
     std::vector<DecodedPropertyValue> values;
     values.reserve(componentSchema.properties.size());
     for (const auto& propertySchema : componentSchema.properties) {
-        auto storageResult = DecodeReplicatedValue(payloadReader,
-                                                   propertySchema.type,
-                                                   propertySchema.storageSize);
+        auto storageResult =
+            DecodeReplicatedValue(payloadReader, propertySchema.type, propertySchema.storageSize);
         if (storageResult.IsErr()) {
-            return Result<std::vector<DecodedPropertyValue>>::Err(
-                storageResult.GetError());
+            return Result<std::vector<DecodedPropertyValue>>::Err(storageResult.GetError());
         }
         values.push_back(DecodedPropertyValue{
             .property = propertySchema.property,
@@ -53,17 +53,16 @@ struct DecodedPropertyValue {
 
     if (!payloadReader.AtEnd()) {
         return Result<std::vector<DecodedPropertyValue>>::Err(
-            ErrorCode::InvalidData, "Snapshot component payload has trailing bytes");
+            ErrorCode::InvalidData, "Snapshot component payload has trailing bytes",
+            duct::ErrorSubsystem::Networking);
     }
     return Result<std::vector<DecodedPropertyValue>>::Ok(std::move(values));
 }
 
 } // namespace
 
-auto ApplySnapshot(std::span<const std::byte> bytes,
-                   ecs::World& clientWorld,
-                   const ReplicationSchema& schema,
-                   const ReplicationComponentSet& componentSet,
+auto ApplySnapshot(std::span<const std::byte> bytes, ecs::World& clientWorld,
+                   const ReplicationSchema& schema, const ReplicationComponentSet& componentSet,
                    const ReplicationIdMap& idMap) -> Result<void> {
     auto snapshotResult = DecodeSnapshot(bytes);
     if (snapshotResult.IsErr()) {
@@ -81,11 +80,13 @@ auto ApplySnapshot(std::span<const std::byte> bytes,
             const auto* componentSchema = schema.FindComponent(componentPayload.typeHash);
             if (componentSchema == nullptr) {
                 return Result<void>::Err(ErrorCode::ComponentTypeNotFound,
-                                         "Snapshot component type is not in local schema");
+                                         "Snapshot component type is not in local schema",
+                                         duct::ErrorSubsystem::Networking);
             }
             if (componentSchema->schemaHash != componentPayload.schemaHash) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Snapshot component schema hash mismatch");
+                                         "Snapshot component schema hash mismatch",
+                                         duct::ErrorSubsystem::Networking);
             }
 
             auto decodedValues = DecodeComponentPayload(*componentSchema, componentPayload.payload);
@@ -93,20 +94,21 @@ auto ApplySnapshot(std::span<const std::byte> bytes,
                 return Result<void>::Err(decodedValues.GetError());
             }
 
-            auto instanceResult = componentSet.GetMutableInstance(
-                clientWorld, entity, componentPayload.typeHash);
+            auto instanceResult =
+                componentSet.GetMutableInstance(clientWorld, entity, componentPayload.typeHash);
             if (instanceResult.IsErr()) {
                 return Result<void>::Err(instanceResult.GetError());
             }
             auto instance = instanceResult.Unwrap();
             if (!instance.IsPresent()) {
                 return Result<void>::Err(ErrorCode::ComponentRequired,
-                                         "Replicated component is missing on client entity");
+                                         "Replicated component is missing on client entity",
+                                         duct::ErrorSubsystem::Networking);
             }
 
             for (const auto& value : decodedValues.Unwrap()) {
-                auto setResult = value.property->SetRawValue(instance.instance,
-                                                             value.storage.data());
+                auto setResult =
+                    value.property->SetRawValue(instance.instance, value.storage.data());
                 if (setResult.IsErr()) {
                     return Result<void>::Err(setResult.GetError());
                 }

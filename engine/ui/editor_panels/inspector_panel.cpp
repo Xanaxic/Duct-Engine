@@ -231,7 +231,8 @@ ExecuteInspectorEnumEdit(editor_framework::EditContext& context,
                 context, reflection, sceneId, component.typeHash, property, option.rawValue);
         default:
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "InspectorPanel enum property has unsupported storage size");
+                                     "InspectorPanel enum property has unsupported storage size",
+                                     duct::ErrorSubsystem::Editor);
         }
     }
     return Result<void>::Ok();
@@ -317,7 +318,8 @@ DrawInspectorProperty(const dgui::DguiContext& dguiContext, editor_framework::Ed
     const auto selectedSceneId = sceneWorld.GetSceneId(entity);
     if (!selectedSceneId.has_value()) {
         return Result<void>::Err(ErrorCode::EntityNotFound,
-                                 "InspectorPanel: selected entity has no SceneId");
+                                 "InspectorPanel: selected entity has no SceneId",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     const std::string entityName = sceneWorld.GetName(entity).empty()
@@ -395,11 +397,13 @@ auto InspectorPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<v
     if (ctx.services == nullptr || ctx.services->editContext == nullptr ||
         ctx.services->reflection == nullptr || ctx.services->dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "InspectorPanel::Draw: editor services are required");
+                                 "InspectorPanel::Draw: editor services are required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (ctx.services->editContext->sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "InspectorPanel::Draw: EditContext has no SceneWorld");
+                                 "InspectorPanel::Draw: EditContext has no SceneWorld",
+                                 duct::ErrorSubsystem::Editor);
     }
     SanitizeSelection(ctx.services->editContext->selection, *ctx.services->editContext->sceneWorld);
 

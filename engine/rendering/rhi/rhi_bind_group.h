@@ -75,20 +75,23 @@ struct BindGroupWrite {
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BindGroupLayoutEntry: unsupported binding type");
+                                 "BindGroupLayoutEntry: unsupported binding type",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.count == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BindGroupLayoutEntry: count must be > 0");
+        return Result<void>::Err(ErrorCode::InvalidData, "BindGroupLayoutEntry: count must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.count > 1) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BindGroupLayoutEntry: descriptor arrays require an explicit array contract");
+            "BindGroupLayoutEntry: descriptor arrays require an explicit array contract",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.stages == ShaderStageMask::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BindGroupLayoutEntry: stages must not be None");
+                                 "BindGroupLayoutEntry: stages must not be None",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -96,7 +99,8 @@ struct BindGroupWrite {
 [[nodiscard]] inline auto Validate(const BindGroupLayoutDesc& desc) -> Result<void> {
     if (desc.bindings.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BindGroupLayoutDesc: bindings must not be empty");
+                                 "BindGroupLayoutDesc: bindings must not be empty",
+                                 duct::ErrorSubsystem::Rendering);
     }
     // Check for duplicate bindings
     for (std::size_t i = 0; i < desc.bindings.size(); ++i) {
@@ -106,7 +110,8 @@ struct BindGroupWrite {
         for (std::size_t j = i + 1; j < desc.bindings.size(); ++j) {
             if (desc.bindings[i].binding == desc.bindings[j].binding) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "BindGroupLayoutDesc: duplicate binding");
+                                         "BindGroupLayoutDesc: duplicate binding",
+                                         duct::ErrorSubsystem::Rendering);
             }
         }
     }

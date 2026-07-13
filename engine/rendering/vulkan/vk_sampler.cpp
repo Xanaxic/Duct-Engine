@@ -92,7 +92,8 @@ auto VulkanSampler::Create(VkPhysicalDevice physicalDevice, VkDevice device,
         vkGetPhysicalDeviceFeatures(physicalDevice, &features);
         if (!features.samplerAnisotropy) {
             return Result<VulkanSampler>::Err(ErrorCode::InvalidData,
-                                              "VulkanSampler: samplerAnisotropy not supported");
+                                              "VulkanSampler: samplerAnisotropy not supported",
+                                              duct::ErrorSubsystem::Rendering);
         }
     }
 

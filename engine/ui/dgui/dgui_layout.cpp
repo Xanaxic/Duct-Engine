@@ -27,16 +27,19 @@ auto SnapRectToPixelGrid(DguiRect rect) noexcept -> DguiRect {
 
 auto Split3(const DguiSplit3Desc& desc) -> Result<DguiSplit3> {
     if (!IsRectValid(desc.rect)) {
-        return Result<DguiSplit3>::Err(ErrorCode::InvalidData, "Split3: rect max is below min");
+        return Result<DguiSplit3>::Err(ErrorCode::InvalidData, "Split3: rect max is below min",
+                                       duct::ErrorSubsystem::Editor);
     }
     if (desc.leftWidth < 0.0F || desc.rightWidth < 0.0F || desc.gap < 0.0F) {
         return Result<DguiSplit3>::Err(ErrorCode::InvalidData,
-                                       "Split3: widths and gap must be non-negative");
+                                       "Split3: widths and gap must be non-negative",
+                                       duct::ErrorSubsystem::Editor);
     }
     const float required = desc.leftWidth + desc.rightWidth + desc.gap * 2.0F;
     if (required > desc.rect.Width()) {
         return Result<DguiSplit3>::Err(ErrorCode::InvalidData,
-                                       "Split3: columns exceed available width");
+                                       "Split3: columns exceed available width",
+                                       duct::ErrorSubsystem::Editor);
     }
 
     const float leftMaxX = desc.rect.min.x + desc.leftWidth;
@@ -57,18 +60,21 @@ auto Split3(const DguiSplit3Desc& desc) -> Result<DguiSplit3> {
 auto RowColumns(const DguiRowColumnsDesc& desc) -> Result<DguiRowColumns> {
     if (!IsRectValid(desc.rect)) {
         return Result<DguiRowColumns>::Err(ErrorCode::InvalidData,
-                                           "RowColumns: rect max is below min");
+                                           "RowColumns: rect max is below min",
+                                           duct::ErrorSubsystem::Editor);
     }
     if (desc.iconWidth < 0.0F || desc.versionWidth < 0.0F || desc.statusWidth < 0.0F ||
         desc.chevronWidth < 0.0F || desc.gap < 0.0F) {
-        return Result<DguiRowColumns>::Err(
-            ErrorCode::InvalidData, "RowColumns: widths and gap must be non-negative");
+        return Result<DguiRowColumns>::Err(ErrorCode::InvalidData,
+                                           "RowColumns: widths and gap must be non-negative",
+                                           duct::ErrorSubsystem::Editor);
     }
-    const float required = desc.iconWidth + desc.versionWidth + desc.statusWidth +
-                           desc.chevronWidth + desc.gap * 4.0F;
+    const float required =
+        desc.iconWidth + desc.versionWidth + desc.statusWidth + desc.chevronWidth + desc.gap * 4.0F;
     if (required > desc.rect.Width()) {
         return Result<DguiRowColumns>::Err(ErrorCode::InvalidData,
-                                           "RowColumns: columns exceed available width");
+                                           "RowColumns: columns exceed available width",
+                                           duct::ErrorSubsystem::Editor);
     }
 
     const float iconMaxX = desc.rect.min.x + desc.iconWidth;
@@ -84,18 +90,16 @@ auto RowColumns(const DguiRowColumnsDesc& desc) -> Result<DguiRowColumns> {
     return Result<DguiRowColumns>::Ok(DguiRowColumns{
         .icon = SnapRectToPixelGrid(
             DguiRect{.min = desc.rect.min, .max = DguiVec2{.x = iconMaxX, .y = desc.rect.max.y}}),
-        .main =
-            SnapRectToPixelGrid(DguiRect{.min = DguiVec2{.x = mainMinX, .y = desc.rect.min.y},
-                                         .max = DguiVec2{.x = mainMaxX, .y = desc.rect.max.y}}),
+        .main = SnapRectToPixelGrid(DguiRect{.min = DguiVec2{.x = mainMinX, .y = desc.rect.min.y},
+                                             .max = DguiVec2{.x = mainMaxX, .y = desc.rect.max.y}}),
         .version =
             SnapRectToPixelGrid(DguiRect{.min = DguiVec2{.x = versionMinX, .y = desc.rect.min.y},
                                          .max = DguiVec2{.x = versionMaxX, .y = desc.rect.max.y}}),
         .status =
             SnapRectToPixelGrid(DguiRect{.min = DguiVec2{.x = statusMinX, .y = desc.rect.min.y},
                                          .max = DguiVec2{.x = statusMaxX, .y = desc.rect.max.y}}),
-        .chevron = SnapRectToPixelGrid(
-            DguiRect{.min = DguiVec2{.x = chevronMinX, .y = desc.rect.min.y},
-                     .max = desc.rect.max}),
+        .chevron = SnapRectToPixelGrid(DguiRect{
+            .min = DguiVec2{.x = chevronMinX, .y = desc.rect.min.y}, .max = desc.rect.max}),
     });
 }
 

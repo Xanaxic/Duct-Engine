@@ -210,7 +210,8 @@ class ForwardRenderRuntimeProvider final : public render_runtime::RenderRuntimeP
             return Result<render_runtime::RenderRuntimePipelineCreation>::Err(
                 ErrorCode::InvalidData,
                 "ForwardRenderRuntimeProvider requires pipeline id '" +
-                    render_pipeline_forward::kForwardRenderPipelineId.value + "'");
+                    render_pipeline_forward::kForwardRenderPipelineId.value + "'",
+                duct::ErrorSubsystem::Rendering);
         }
 
         render_pipeline_forward::ForwardRenderPipeline pipeline;
@@ -236,7 +237,8 @@ class ForwardRenderRuntimeProvider final : public render_runtime::RenderRuntimeP
         if (controls == nullptr) {
             return Result<render_runtime::RenderRuntimePipelineCreation>::Err(
                 ErrorCode::InvalidData,
-                "ForwardRenderRuntimeProvider pipeline did not expose ForwardRuntimeControls");
+                "ForwardRenderRuntimeProvider pipeline did not expose ForwardRuntimeControls",
+                duct::ErrorSubsystem::Rendering);
         }
         return Result<render_runtime::RenderRuntimePipelineCreation>::Ok(
             render_runtime::RenderRuntimePipelineCreation{

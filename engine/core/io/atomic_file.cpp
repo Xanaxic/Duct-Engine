@@ -54,8 +54,10 @@ void RemoveTempFileBestEffort(const std::filesystem::path& tempPath) {
                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         const std::error_code ec(static_cast<int>(GetLastError()), std::system_category());
         RemoveTempFileBestEffort(tempPath);
-        return Result<void>::Err(ErrorCode::PlatformFailure, std::string(context) + " replace: " +
-                                                         path.string() + ": " + ec.message());
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string(context) + " replace: " + path.string() + ": " +
+                                     ec.message(),
+                                 duct::ErrorSubsystem::IO);
     }
     return Result<void>::Ok();
 #else
@@ -63,8 +65,10 @@ void RemoveTempFileBestEffort(const std::filesystem::path& tempPath) {
     std::filesystem::rename(tempPath, path, ec);
     if (ec) {
         RemoveTempFileBestEffort(tempPath);
-        return Result<void>::Err(ErrorCode::PlatformFailure, std::string(context) + " replace: " +
-                                                         path.string() + ": " + ec.message());
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string(context) + " replace: " + path.string() + ": " +
+                                     ec.message(),
+                                 duct::ErrorSubsystem::IO);
     }
     return Result<void>::Ok();
 #endif
@@ -76,16 +80,18 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
                            std::string_view context) -> Result<void> {
     if (path.empty()) {
         return Result<void>::Err(ErrorCode::InvalidPath,
-                                 std::string(context) + ": path must not be empty");
+                                 std::string(context) + ": path must not be empty",
+                                 duct::ErrorSubsystem::IO);
     }
 
     if (auto parent = path.parent_path(); !parent.empty()) {
         std::error_code ec;
         std::filesystem::create_directories(parent, ec);
         if (ec) {
-            return Result<void>::Err(ErrorCode::InvalidPath, std::string(context) +
-                                                                 " mkdir: " + parent.string() +
-                                                                 ": " + ec.message());
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     std::string(context) + " mkdir: " + parent.string() + ": " +
+                                         ec.message(),
+                                     duct::ErrorSubsystem::IO);
         }
     }
 
@@ -93,7 +99,8 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
     std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
     if (!out) {
         return Result<void>::Err(ErrorCode::PermissionDenied,
-                                 std::string(context) + " open temp: " + tempPath.string());
+                                 std::string(context) + " open temp: " + tempPath.string(),
+                                 duct::ErrorSubsystem::IO);
     }
 
     out.write(reinterpret_cast<const char*>(bytes.data()),
@@ -102,14 +109,16 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
     if (!out.good()) {
         RemoveTempFileBestEffort(tempPath);
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string(context) + " write temp: " + tempPath.string());
+                                 std::string(context) + " write temp: " + tempPath.string(),
+                                 duct::ErrorSubsystem::IO);
     }
 
     out.close();
     if (!out.good()) {
         RemoveTempFileBestEffort(tempPath);
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string(context) + " close temp: " + tempPath.string());
+                                 std::string(context) + " close temp: " + tempPath.string(),
+                                 duct::ErrorSubsystem::IO);
     }
 
     return ReplaceWithTempFile(tempPath, path, context);

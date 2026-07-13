@@ -64,19 +64,18 @@ auto LoadAndMountManifest(duct::io::VFS& vfs, duct::resource::AssetRegistry& reg
     if (!normalizedPath.ends_with(".ductmanifest")) {
         return duct::Result<duct::resource::ManifestMountResult>::Err(
             duct::ErrorCode::InvalidPath,
-            "Manifest path must end with .ductmanifest: " + normalizedPath);
+            "Manifest path must end with .ductmanifest: " + normalizedPath,
+            duct::ErrorSubsystem::Tooling);
     }
 
     auto readResult = vfs.ReadBinary(normalizedPath);
     if (readResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestMountResult>::Err(
-            readResult.GetError());
+        return duct::Result<duct::resource::ManifestMountResult>::Err(readResult.GetError());
     }
 
     auto parseResult = ParseManifestFromJson(std::move(readResult).Unwrap());
     if (parseResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestMountResult>::Err(
-            parseResult.GetError());
+        return duct::Result<duct::resource::ManifestMountResult>::Err(parseResult.GetError());
     }
     auto manifest = std::move(parseResult).Unwrap();
 

@@ -19,33 +19,39 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
 auto ReadBinaryFile(const std::filesystem::path& path) -> Result<std::vector<std::byte>> {
     if (path.empty()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidPath,
-                                                   "ReadBinaryFile requires a non-empty path");
+                                                   "ReadBinaryFile requires a non-empty path",
+                                                   duct::ErrorSubsystem::Editor);
     }
 
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::PermissionDenied,
-                                                   "ReadBinaryFile open failed: " + path.string());
+                                                   "ReadBinaryFile open failed: " + path.string(),
+                                                   duct::ErrorSubsystem::Editor);
     }
 
     const auto end = file.tellg();
     if (end < std::ifstream::pos_type{0}) {
-        return Result<std::vector<std::byte>>::Err(
-            ErrorCode::PlatformFailure, "ReadBinaryFile size failed: " + path.string());
+        return Result<std::vector<std::byte>>::Err(ErrorCode::PlatformFailure,
+                                                   "ReadBinaryFile size failed: " + path.string(),
+                                                   duct::ErrorSubsystem::Editor);
     }
     if (end > std::ifstream::pos_type{std::numeric_limits<std::streamsize>::max()}) {
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "ReadBinaryFile file is too large: " + path.string());
+            ErrorCode::InvalidData, "ReadBinaryFile file is too large: " + path.string(),
+            duct::ErrorSubsystem::Editor);
     }
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(end));
     file.seekg(0, std::ios::beg);
     if (!bytes.empty()) {
-        file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        file.read(reinterpret_cast<char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
     }
     if (!file) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::PlatformFailure,
-                                                   "ReadBinaryFile read failed: " + path.string());
+                                                   "ReadBinaryFile read failed: " + path.string(),
+                                                   duct::ErrorSubsystem::Editor);
     }
 
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));

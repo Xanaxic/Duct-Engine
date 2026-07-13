@@ -57,7 +57,8 @@ auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind> 
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::EnvironmentMap);
     }
     return Result<ManifestAssetKind>::Err(ErrorCode::InvalidData,
-                                          "unknown kind '" + std::string(kind) + "'");
+                                          "unknown kind '" + std::string(kind) + "'",
+                                          duct::ErrorSubsystem::Asset);
 }
 
 auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view {
@@ -98,7 +99,8 @@ auto ParseManifestDependencyUsage(std::string_view usage) -> Result<ManifestDepe
         return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::Emissive);
     }
     return Result<ManifestDependencyUsage>::Err(ErrorCode::InvalidData,
-                                                "unsupported usage '" + std::string(usage) + "'");
+                                                "unsupported usage '" + std::string(usage) + "'",
+                                                duct::ErrorSubsystem::Asset);
 }
 
 auto ManifestDependencyUsageName(ManifestDependencyUsage usage) noexcept -> std::string_view {
@@ -123,7 +125,8 @@ auto ResolveManifestAssetTypeHash(ManifestAssetKind kind, std::string_view typeN
         if (typeName != ResourceTraits<MeshResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                               "typeName does not match kind 'mesh': " +
-                                                  std::string(typeName));
+                                                  std::string(typeName),
+                                              duct::ErrorSubsystem::Asset);
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<MeshResource>::GetTypeHash());
     }
@@ -131,7 +134,8 @@ auto ResolveManifestAssetTypeHash(ManifestAssetKind kind, std::string_view typeN
         if (typeName != ResourceTraits<MaterialResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                               "typeName does not match kind 'material': " +
-                                                  std::string(typeName));
+                                                  std::string(typeName),
+                                              duct::ErrorSubsystem::Asset);
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<MaterialResource>::GetTypeHash());
     }
@@ -140,7 +144,8 @@ auto ResolveManifestAssetTypeHash(ManifestAssetKind kind, std::string_view typeN
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                               "typeName does not match kind '" +
                                                   std::string(ManifestAssetKindName(kind)) +
-                                                  "': " + std::string(typeName));
+                                                  "': " + std::string(typeName),
+                                              duct::ErrorSubsystem::Asset);
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<TextureResource>::GetTypeHash());
     }
@@ -148,12 +153,14 @@ auto ResolveManifestAssetTypeHash(ManifestAssetKind kind, std::string_view typeN
         if (typeName != ResourceTraits<EnvironmentResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                               "typeName does not match kind 'environment_map': " +
-                                                  std::string(typeName));
+                                                  std::string(typeName),
+                                              duct::ErrorSubsystem::Asset);
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<EnvironmentResource>::GetTypeHash());
     }
     return Result<std::uint64_t>::Err(
-        ErrorCode::InvalidData, "unknown kind '" + std::string(ManifestAssetKindName(kind)) + "'");
+        ErrorCode::InvalidData, "unknown kind '" + std::string(ManifestAssetKindName(kind)) + "'",
+        duct::ErrorSubsystem::Asset);
 }
 
 } // namespace duct::resource

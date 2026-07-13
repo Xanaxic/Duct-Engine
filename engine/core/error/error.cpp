@@ -194,6 +194,8 @@ auto ErrorSubsystemName(ErrorSubsystem subsystem) noexcept -> std::string_view {
         return "Networking";
     case ErrorSubsystem::Tooling:
         return "Tooling";
+    case ErrorSubsystem::Application:
+        return "Application";
     }
     return "InvalidSubsystem";
 }

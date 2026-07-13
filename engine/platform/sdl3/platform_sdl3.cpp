@@ -39,7 +39,8 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
 
     if (!SDL_Init(flags)) {
         return Result<Platform>::Err(ErrorCode::PlatformFailure,
-                                     std::string("SDL_Init failed: ") + SDL_GetError());
+                                     std::string("SDL_Init failed: ") + SDL_GetError(),
+                                     duct::ErrorSubsystem::Platform);
     }
 
     auto impl = std::make_unique<Impl>();
@@ -48,7 +49,8 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     if (impl->interactiveResizeEventType_ < SDL_EVENT_USER) {
         SDL_Quit();
         return Result<Platform>::Err(ErrorCode::PlatformFailure,
-                                     std::string("SDL_RegisterEvents failed: ") + SDL_GetError());
+                                     std::string("SDL_RegisterEvents failed: ") + SDL_GetError(),
+                                     duct::ErrorSubsystem::Platform);
     }
     return Result<Platform>::Ok(Platform(std::move(impl)));
 }
@@ -72,12 +74,14 @@ Platform::~Platform() {
 
 auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (!impl_ || !impl_->sdlInitialized_) {
-        return Result<Window>::Err(ErrorCode::NotInitialized, "Platform not initialized");
+        return Result<Window>::Err(ErrorCode::NotInitialized, "Platform not initialized",
+                                   duct::ErrorSubsystem::Platform);
     }
 
     if (desc.width == 0 || desc.height == 0) {
         return Result<Window>::Err(ErrorCode::InvalidData,
-                                   "Window width and height must be greater than zero");
+                                   "Window width and height must be greater than zero",
+                                   duct::ErrorSubsystem::Platform);
     }
 
     SDL_PropertiesID props = SDL_CreateProperties();
@@ -103,7 +107,8 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (!sdlWindow) {
         return Result<Window>::Err(ErrorCode::PlatformFailure,
                                    std::string("SDL_CreateWindowWithProperties failed: ") +
-                                       SDL_GetError());
+                                       SDL_GetError(),
+                                   duct::ErrorSubsystem::Platform);
     }
 
     Window window{std::make_unique<Window::Impl>(sdlWindow, impl_->interactiveResizeEventType_)};
@@ -114,7 +119,8 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     }
     if (desc.sizeConstraints.minimumWidth == 0 || desc.sizeConstraints.minimumHeight == 0) {
         return Result<Window>::Err(ErrorCode::InvalidData,
-                                   "Window minimum dimensions must be greater than zero");
+                                   "Window minimum dimensions must be greater than zero",
+                                   duct::ErrorSubsystem::Platform);
     }
     if (desc.chromeMode != WindowChromeMode::NativeDecorated) {
         auto chromeMode = window.SetChromeMode(desc.chromeMode);
@@ -219,7 +225,8 @@ auto Platform::PollEvents() -> Result<void> {
     impl_->frameEvents_ = impl_->eventQueue_.Drain();
 
     if (hadError) {
-        return Result<void>::Err(ErrorCode::PlatformFailure, std::move(firstError));
+        return Result<void>::Err(ErrorCode::PlatformFailure, std::move(firstError),
+                                 duct::ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }

@@ -64,7 +64,8 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
 [[nodiscard]] auto ValidateManagerContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr || context.vfs == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager requires window and VFS services");
+                                 "ProjectManager requires window and VFS services",
+                                 duct::ErrorSubsystem::Editor);
     }
     return app::ValidateRenderDeviceContext(context);
 }
@@ -80,7 +81,8 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     -> Result<render::RenderOutputSetDesc> {
     if (engine.rhiDevice == nullptr) {
         return Result<render::RenderOutputSetDesc>::Err(
-            ErrorCode::InvalidData, "ProjectManager setup requires an RHI device");
+            ErrorCode::InvalidData, "ProjectManager setup requires an RHI device",
+            duct::ErrorSubsystem::Editor);
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
@@ -246,7 +248,8 @@ struct ProjectManagerRenderPath::Impl {
         if (uiHost == nullptr || !uiHost->IsInitialized()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ProjectManager visual preview requires an initialized Product UI Host");
+                "ProjectManager visual preview requires an initialized Product UI Host",
+                duct::ErrorSubsystem::Editor);
         }
         return visualPreviewRoute->EnsureGeneration(*uiHost);
     }
@@ -257,7 +260,8 @@ struct ProjectManagerRenderPath::Impl {
         }
         if (uiHost == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager has no Product UI Host");
+                                     "ProjectManager has no Product UI Host",
+                                     duct::ErrorSubsystem::Editor);
         }
 
         auto initialized = uiHost->Initialize(
@@ -447,7 +451,8 @@ struct ProjectManagerRenderPath::Impl {
         if (uiHost == nullptr || !uiHost->IsInitialized() || !lifecycle.has_value()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ProjectManager requires an initialized Product UI Host and render lifecycle");
+                "ProjectManager requires an initialized Product UI Host and render lifecycle",
+                duct::ErrorSubsystem::Editor);
         }
         if (uiHostRetirementSubscriberRegistered) {
             return Result<void>::Ok();
@@ -466,15 +471,18 @@ struct ProjectManagerRenderPath::Impl {
             lifecycle->State() != render::RenderFrameLifecycleState::Idle) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ProjectManager UI transition requires an idle render lifecycle");
+                "ProjectManager UI transition requires an idle render lifecycle",
+                duct::ErrorSubsystem::Editor);
         }
         if (uiHost == nullptr || uiHost->HasFinalizedFrame()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager UI transition requires no finalized UI frame");
+                                     "ProjectManager UI transition requires no finalized UI frame",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (engine.rhiDevice == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager UI transition requires an RHI device");
+                                     "ProjectManager UI transition requires an RHI device",
+                                     duct::ErrorSubsystem::Editor);
         }
         retirementWaiter.SetDevice(engine.rhiDevice);
         return lifecycle->DrainInFlightFrames();
@@ -503,7 +511,8 @@ struct ProjectManagerRenderPath::Impl {
             if (!pendingDpiScale.has_value()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "ProjectManager lost the requested scale for a pending DPI rebuild");
+                    "ProjectManager lost the requested scale for a pending DPI rebuild",
+                    duct::ErrorSubsystem::Editor);
             }
             auto drained = DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
@@ -617,7 +626,8 @@ struct ProjectManagerRenderPath::Impl {
     [[nodiscard]] auto RequestModal(editor::ui::ProjectManagerDialogKind kind) -> Result<void> {
         if (kind == editor::ui::ProjectManagerDialogKind::None) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Project Manager cannot request an empty modal intent");
+                                     "Project Manager cannot request an empty modal intent",
+                                     duct::ErrorSubsystem::Editor);
         }
         if (pendingModalKind == kind) {
             return Result<void>::Ok();
@@ -625,7 +635,8 @@ struct ProjectManagerRenderPath::Impl {
         if (pendingModalKind != editor::ui::ProjectManagerDialogKind::None) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Project Manager modal replacement requires closing the active modal first");
+                "Project Manager modal replacement requires closing the active modal first",
+                duct::ErrorSubsystem::Editor);
         }
         pendingModalKind = kind;
         actionError.clear();
@@ -888,7 +899,8 @@ struct ProjectManagerRenderPath::Impl {
         -> Result<void> {
         if (engine.applicationControl == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager frame requires application control");
+                                     "ProjectManager frame requires application control",
+                                     duct::ErrorSubsystem::Editor);
         }
         auto advancedDialog = AdvancePendingDialog();
         if (advancedDialog.IsErr()) {
@@ -980,7 +992,8 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
     if (desc.result == nullptr) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            ErrorCode::InvalidData, "ProjectManager result sink is null");
+            ErrorCode::InvalidData, "ProjectManager result sink is null",
+            duct::ErrorSubsystem::Editor);
     }
     auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
@@ -1102,11 +1115,13 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
     -> Result<void> {
     if (!impl_->uiHost || !impl_->uiHost->IsInitialized()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager frame graph requested before ImGui init");
+                                 "ProjectManager frame graph requested before ImGui init",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!impl_->uiHost->HasFinalizedFrame()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager requires a finalized UI frame token");
+                                 "ProjectManager requires a finalized UI frame token",
+                                 duct::ErrorSubsystem::Editor);
     }
     const auto discardFinalizedUiFrameError = [this](Error error) -> Result<void> {
         auto discarded = impl_->uiHost->DiscardFinalizedFrame();
@@ -1287,11 +1302,13 @@ void ProjectManagerRenderPath::Shutdown(app::EngineContext& engine) {
 auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
     if (!impl_->lifecycle.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager lifecycle is not initialized");
+                                 "ProjectManager lifecycle is not initialized",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager already has an active lifecycle frame");
+                                 "ProjectManager already has an active lifecycle frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto transitions = impl_->PrepareUiTransitionsBeforeRenderFrame(engine);
     if (transitions.IsErr()) {
@@ -1346,7 +1363,8 @@ auto ProjectManagerRenderPath::BindFrameResourceContext(app::RenderFrameResource
 auto ProjectManagerRenderPath::AcquireFrameOutputs(app::EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager AcquireOutputs without active frame");
+                                 "ProjectManager AcquireOutputs without active frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     return impl_->lifecycle->AcquireOutputs(*impl_->activeToken);
 }
@@ -1354,7 +1372,8 @@ auto ProjectManagerRenderPath::AcquireFrameOutputs(app::EngineContext&) -> Resul
 auto ProjectManagerRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager BeginGraphBuild without active frame");
+                                 "ProjectManager BeginGraphBuild without active frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
@@ -1428,7 +1447,8 @@ auto ProjectManagerRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_
 auto ProjectManagerRenderPath::PrepareRenderFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager PrepareSubmission without active frame");
+                                 "ProjectManager PrepareSubmission without active frame",
+                                 duct::ErrorSubsystem::Editor);
     }
     return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
 }
@@ -1449,7 +1469,8 @@ auto ProjectManagerRenderPath::RetireRenderFrame() -> Result<void> {
     if (!impl_->activeFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager RetireRenderFrame requires a bound RHI frame resource context");
+            "ProjectManager RetireRenderFrame requires a bound RHI frame resource context",
+            duct::ErrorSubsystem::Editor);
     }
     const auto frameResource = *impl_->activeFrameResource;
     auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
@@ -1465,12 +1486,14 @@ auto ProjectManagerRenderPath::RetireRenderFrame() -> Result<void> {
 auto ProjectManagerRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
     if (!impl_->activeToken.has_value()) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                          "ProjectManager frame slot without active frame");
+                                          "ProjectManager frame slot without active frame",
+                                          duct::ErrorSubsystem::Editor);
     }
     if (!impl_->activeFrameResource.has_value()) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager frame slot requested before RHI frame resource binding");
+            "ProjectManager frame slot requested before RHI frame resource binding",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }

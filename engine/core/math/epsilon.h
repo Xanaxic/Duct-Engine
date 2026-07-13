@@ -107,7 +107,8 @@ namespace duct::math {
 // Uniform epsilon comparison (absolute + relative)
 // ---------------------------------------------------------------------------
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: (a, b, absEpsilon, relEpsilon) are semantically distinct; absEpsilon/relEpsilon have different default values and units
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: (a, b, absEpsilon, relEpsilon)
+// are semantically distinct; absEpsilon/relEpsilon have different default values and units
 [[nodiscard]] constexpr bool NearlyEqual(float a, float b, float absEpsilon = kEpsilon,
                                          float relEpsilon = kEpsilon) {
     if (a == b) {
@@ -127,7 +128,8 @@ namespace duct::math {
     return diff <= relEpsilon * maxAbs;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: same as float overload; double absEpsilon/relEpsilon are semantically distinct epsilon roles
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: same as float overload; double
+// absEpsilon/relEpsilon are semantically distinct epsilon roles
 [[nodiscard]] constexpr bool NearlyEqual(double a, double b, double absEpsilon = kEpsilonD,
                                          double relEpsilon = kEpsilonD) {
     if (a == b) {
@@ -458,7 +460,8 @@ namespace duct::math {
 [[nodiscard]] inline Result<float2> TryNormalize(float2 value, float epsilon = kEpsilon) {
     const float length = Length(value);
     if (!IsFinite(value) || !IsFinite(length) || length <= epsilon) {
-        return Result<float2>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate float2");
+        return Result<float2>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate float2",
+                                   duct::ErrorSubsystem::Core);
     }
     return Result<float2>::Ok(value / length);
 }
@@ -466,7 +469,8 @@ namespace duct::math {
 [[nodiscard]] inline Result<float3> TryNormalize(float3 value, float epsilon = kEpsilon) {
     const float length = Length(value);
     if (!IsFinite(value) || !IsFinite(length) || length <= epsilon) {
-        return Result<float3>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate float3");
+        return Result<float3>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate float3",
+                                   duct::ErrorSubsystem::Core);
     }
     return Result<float3>::Ok(value / length);
 }
@@ -474,7 +478,8 @@ namespace duct::math {
 [[nodiscard]] inline Result<float4> TryNormalize(float4 value, float epsilon = kEpsilon) {
     const float length = Length(value);
     if (!IsFinite(value) || !IsFinite(length) || length <= epsilon) {
-        return Result<float4>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate float4");
+        return Result<float4>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate float4",
+                                   duct::ErrorSubsystem::Core);
     }
     return Result<float4>::Ok(value / length);
 }
@@ -482,7 +487,8 @@ namespace duct::math {
 [[nodiscard]] inline Result<double2> TryNormalize(double2 value, double epsilon = kEpsilonD) {
     const double length = Length(value);
     if (!IsFinite(value) || !IsFinite(length) || length <= epsilon) {
-        return Result<double2>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate double2");
+        return Result<double2>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate double2",
+                                    duct::ErrorSubsystem::Core);
     }
     return Result<double2>::Ok(value / length);
 }
@@ -490,7 +496,8 @@ namespace duct::math {
 [[nodiscard]] inline Result<double3> TryNormalize(double3 value, double epsilon = kEpsilonD) {
     const double length = Length(value);
     if (!IsFinite(value) || !IsFinite(length) || length <= epsilon) {
-        return Result<double3>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate double3");
+        return Result<double3>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate double3",
+                                    duct::ErrorSubsystem::Core);
     }
     return Result<double3>::Ok(value / length);
 }
@@ -498,7 +505,8 @@ namespace duct::math {
 [[nodiscard]] inline Result<double4> TryNormalize(double4 value, double epsilon = kEpsilonD) {
     const double length = Length(value);
     if (!IsFinite(value) || !IsFinite(length) || length <= epsilon) {
-        return Result<double4>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate double4");
+        return Result<double4>::Err(ErrorCode::InvalidData, "Cannot normalize degenerate double4",
+                                    duct::ErrorSubsystem::Core);
     }
     return Result<double4>::Ok(value / length);
 }

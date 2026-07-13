@@ -57,7 +57,8 @@ namespace {
     message += ResourceStateName(state);
     message += ": ";
     message += reason;
-    return Result<D3D12_RESOURCE_STATES>::Err(ErrorCode::InvalidData, std::move(message));
+    return Result<D3D12_RESOURCE_STATES>::Err(ErrorCode::InvalidData, std::move(message),
+                                              duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto ShaderResourceState() noexcept -> D3D12_RESOURCE_STATES {

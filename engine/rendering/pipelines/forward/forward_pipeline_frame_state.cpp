@@ -7,7 +7,8 @@ namespace duct::render_pipeline_forward {
 namespace {
 
 [[nodiscard]] auto RejectShutDown() -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, "Forward pipeline instance is shut down");
+    return Result<void>::Err(ErrorCode::InvalidState, "Forward pipeline instance is shut down",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 } // namespace
@@ -18,7 +19,8 @@ auto ForwardPipelineFrameStateMachine::BeginFrame() -> Result<void> {
     }
     if (state_ != ForwardPipelineFrameState::Ready) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Forward pipeline BeginFrame called with an active frame");
+                                 "Forward pipeline BeginFrame called with an active frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
     state_ = ForwardPipelineFrameState::FrameBegun;
     return Result<void>::Ok();
@@ -30,7 +32,8 @@ auto ForwardPipelineFrameStateMachine::BeginExtract() const -> Result<void> {
     }
     if (state_ != ForwardPipelineFrameState::FrameBegun) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Forward pipeline Extract called before BeginFrame");
+                                 "Forward pipeline Extract called before BeginFrame",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -50,7 +53,8 @@ auto ForwardPipelineFrameStateMachine::BeginBuildGraph() const -> Result<void> {
     }
     if (state_ != ForwardPipelineFrameState::Extracted) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Forward pipeline BuildGraph called before Extract");
+                                 "Forward pipeline BuildGraph called before Extract",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -69,12 +73,14 @@ auto ForwardPipelineFrameStateMachine::EndFrame(bool submitted) -> Result<void> 
         return RejectShutDown();
     }
     if (state_ == ForwardPipelineFrameState::Ready) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Forward pipeline EndFrame called without an active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Forward pipeline EndFrame called without an active frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (submitted && state_ != ForwardPipelineFrameState::GraphBuilt) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Forward pipeline submitted without BuildGraph");
+                                 "Forward pipeline submitted without BuildGraph",
+                                 duct::ErrorSubsystem::Rendering);
     }
     state_ = ForwardPipelineFrameState::Ready;
     return Result<void>::Ok();

@@ -19,7 +19,8 @@ namespace {
 auto RequireEmptyWorld(scene::SceneWorld& sceneWorld, const char* operation) -> Result<void> {
     if (sceneWorld.GetWorld().GetEntityCount() != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + " requires an empty world");
+                                 std::string(operation) + " requires an empty world",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -30,15 +31,18 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSeria
                              EditorSceneBinding& binding) -> Result<void> {
     if (engine.project == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Project is required to open default scene");
+                                 "Project is required to open default scene",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (engine.vfs == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VFS is required to open project default scene");
+                                 "VFS is required to open project default scene",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneWorld is required to open project default scene");
+                                 "SceneWorld is required to open project default scene",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (auto empty = RequireEmptyWorld(*engine.sceneWorld, "OpenProjectDefaultScene");
         empty.IsErr()) {
@@ -79,7 +83,8 @@ auto OpenEditorStartupScene(app::EngineContext& engine, const scene::SceneSerial
                             EditorSceneBinding& binding) -> Result<void> {
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneWorld is required to open editor startup scene");
+                                 "SceneWorld is required to open editor startup scene",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (engine.project != nullptr) {

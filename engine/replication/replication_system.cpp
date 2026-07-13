@@ -20,13 +20,15 @@ constexpr networking::ChannelId kReplicationChannel{0};
     if (schema.Components().empty()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Replication system shell requires at least one replicated component schema");
+            "Replication system shell requires at least one replicated component schema",
+            duct::ErrorSubsystem::Networking);
     }
     for (const auto& component : schema.Components()) {
         if (component.typeHash != scene::Transform::StaticTypeHash()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Replication system shell only supports Transform schema in the N2 pilot");
+                "Replication system shell only supports Transform schema in the N2 pilot",
+                duct::ErrorSubsystem::Networking);
         }
     }
     return Result<void>::Ok();
@@ -38,10 +40,7 @@ ReplicationCaptureSystem::ReplicationCaptureSystem(ecs::World& world,
                                                    const ReplicationComponentSet& componentSet,
                                                    const ReplicationIdMap& idMap,
                                                    networking::LoopbackTransport& transport)
-    : ecs::System(world),
-      schema_(&schema),
-      componentSet_(&componentSet),
-      idMap_(&idMap),
+    : ecs::System(world), schema_(&schema), componentSet_(&componentSet), idMap_(&idMap),
       transport_(&transport) {}
 
 void ReplicationCaptureSystem::OnUpdate() {
@@ -78,9 +77,8 @@ void ReplicationCaptureSystem::OnUpdate() {
 }
 
 auto ReplicationCaptureSystem::DeclareAccess() const -> ecs::SystemAccess {
-    auto access = ecs::SystemAccess{}
-                      .Reads<scene::Transform>()
-                      .ReadsResource<time::SimulationStep>();
+    auto access =
+        ecs::SystemAccess{}.Reads<scene::Transform>().ReadsResource<time::SimulationStep>();
     access.requiresSyncPoint = true;
     access.mainThreadOnly = true;
     return access;
@@ -90,15 +88,11 @@ auto ReplicationCaptureSystem::LastError() const -> Result<void> {
     return lastError_;
 }
 
-ReplicationApplySystem::ReplicationApplySystem(ecs::World& world,
-                                               const ReplicationSchema& schema,
+ReplicationApplySystem::ReplicationApplySystem(ecs::World& world, const ReplicationSchema& schema,
                                                const ReplicationComponentSet& componentSet,
                                                const ReplicationIdMap& idMap,
                                                networking::LoopbackTransport& transport)
-    : ecs::System(world),
-      schema_(&schema),
-      componentSet_(&componentSet),
-      idMap_(&idMap),
+    : ecs::System(world), schema_(&schema), componentSet_(&componentSet), idMap_(&idMap),
       transport_(&transport) {}
 
 void ReplicationApplySystem::OnUpdate() {

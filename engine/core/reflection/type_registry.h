@@ -122,7 +122,8 @@ struct PropertyInfo {
 
     template <typename T> [[nodiscard]] auto GetValue(const void* object) const -> Result<T> {
         if (sizeof(T) != size) {
-            return Result<T>::Err(ErrorCode::InvalidData, "PropertyInfo::GetValue size mismatch");
+            return Result<T>::Err(ErrorCode::InvalidData, "PropertyInfo::GetValue size mismatch",
+                                  duct::ErrorSubsystem::Core);
         }
 
         T value{};
@@ -136,8 +137,8 @@ struct PropertyInfo {
     template <typename T>
     [[nodiscard]] auto SetValue(void* object, const T& value) const -> Result<void> {
         if (sizeof(T) != size) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "PropertyInfo::SetValue size mismatch");
+            return Result<void>::Err(ErrorCode::InvalidData, "PropertyInfo::SetValue size mismatch",
+                                     duct::ErrorSubsystem::Core);
         }
         return SetRawValue(object, &value);
     }
@@ -203,7 +204,8 @@ struct EnumTypeDesc {
 template <typename Owner, typename Field, Field Owner::* Member>
 [[nodiscard]] auto ReadMemberProperty(const void* object, void* outValue) -> Result<void> {
     if (object == nullptr || outValue == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Property getter received null pointer");
+        return Result<void>::Err(ErrorCode::InvalidData, "Property getter received null pointer",
+                                 duct::ErrorSubsystem::Core);
     }
 
     const auto* typedObject = static_cast<const Owner*>(object);
@@ -215,7 +217,8 @@ template <typename Owner, typename Field, Field Owner::* Member>
 template <typename Owner, typename Field, Field Owner::* Member>
 [[nodiscard]] auto WriteMemberProperty(void* object, const void* value) -> Result<void> {
     if (object == nullptr || value == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Property setter received null pointer");
+        return Result<void>::Err(ErrorCode::InvalidData, "Property setter received null pointer",
+                                 duct::ErrorSubsystem::Core);
     }
 
     auto* typedObject = static_cast<Owner*>(object);

@@ -75,23 +75,28 @@ void EditorDocumentController::SetFrameSerial(std::uint64_t frameSerial) noexcep
 auto EditorDocumentController::Validate() const -> Result<void> {
     if (desc_.documents == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentController: documents are required");
+                                 "EditorDocumentController: documents are required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.editContext == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentController: edit context is required");
+                                 "EditorDocumentController: edit context is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.serializer == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentController: serializer is required");
+                                 "EditorDocumentController: serializer is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.binding == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentController: scene binding is required");
+                                 "EditorDocumentController: scene binding is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (desc_.projectSession == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorDocumentController: project session is required");
+                                 "EditorDocumentController: project session is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -128,13 +133,15 @@ auto EditorDocumentController::ActiveSceneDocumentForDialog() const
     }
     auto* activeDoc = desc_.documents->GetActiveDocument();
     if (activeDoc == nullptr) {
-        return Result<EditorSceneDocument*>::Err(ErrorCode::InvalidData,
-                                                 "EditorDocumentController: no active document");
+        return Result<EditorSceneDocument*>::Err(ErrorCode::InvalidState,
+                                                 "EditorDocumentController: no active document",
+                                                 duct::ErrorSubsystem::Editor);
     }
     auto* sceneDoc = dynamic_cast<EditorSceneDocument*>(activeDoc);
     if (sceneDoc == nullptr) {
         return Result<EditorSceneDocument*>::Err(
-            ErrorCode::InvalidData, "EditorDocumentController: active document is not a scene");
+            ErrorCode::InvalidData, "EditorDocumentController: active document is not a scene",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<EditorSceneDocument*>::Ok(sceneDoc);
 }
@@ -206,7 +213,8 @@ auto EditorDocumentController::OpenSceneWithDialog(platform::Window* ownerWindow
     -> Result<OpenSceneDocumentStatus> {
     if (ownerWindow == nullptr) {
         return Result<OpenSceneDocumentStatus>::Err(ErrorCode::InvalidData,
-                                                    "Open Scene requires a platform window");
+                                                    "Open Scene requires a platform window",
+                                                    duct::ErrorSubsystem::Editor);
     }
     (void)sceneWorldOverride;
     auto begun = BeginOpenSceneDialog(ownerWindow, dirtyPolicy);
@@ -238,11 +246,12 @@ auto EditorDocumentController::BeginSaveSceneAsDialog(platform::Window* ownerWin
                                                       PendingNativeDialogContinuation continuation)
     -> Result<void> {
     if (pendingNativeDialog_.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "A native editor dialog is already open");
+        return Result<void>::Err(ErrorCode::InvalidState, "A native editor dialog is already open",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (ownerWindow == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Save Scene As requires a platform window");
+        return Result<void>::Err(ErrorCode::InvalidData, "Save Scene As requires a platform window",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto descResult = BuildSaveSceneDialogDesc(*ownerWindow);
     if (descResult.IsErr()) {
@@ -266,10 +275,12 @@ auto EditorDocumentController::BeginOpenSceneDialog(platform::Window* ownerWindo
                                                     OpenSceneDirtyPolicy dirtyPolicy)
     -> Result<void> {
     if (pendingNativeDialog_.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "A native editor dialog is already open");
+        return Result<void>::Err(ErrorCode::InvalidState, "A native editor dialog is already open",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (ownerWindow == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Open Scene requires a platform window");
+        return Result<void>::Err(ErrorCode::InvalidData, "Open Scene requires a platform window",
+                                 duct::ErrorSubsystem::Editor);
     }
     auto descResult = BuildOpenSceneDialogDesc(*ownerWindow);
     if (descResult.IsErr()) {
@@ -330,7 +341,8 @@ auto EditorDocumentController::RequestApplicationQuit(app::EngineContext& engine
                                                       const char* operation) -> Result<void> {
     if (engine.applicationControl == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + ": application control is required");
+                                 std::string(operation) + ": application control is required",
+                                 duct::ErrorSubsystem::Editor);
     }
     engine.applicationControl->RequestQuit();
     return Result<void>::Ok();
@@ -361,7 +373,8 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
                                                     EditorPendingCloseAction action)
     -> Result<void> {
     if (!pendingClose_.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "No pending editor close request");
+        return Result<void>::Err(ErrorCode::InvalidState, "No pending editor close request",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     switch (action) {
@@ -385,7 +398,8 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
             const std::string message =
                 "Save before close failed: " + std::string(saved.GetError().Message());
             RecordPendingCloseError(message);
-            return Result<void>::Err(saved.GetError().Code(), message);
+            return Result<void>::Err(saved.GetError().Code(), message,
+                                     duct::ErrorSubsystem::Editor);
         }
         if (saved.Unwrap() == SaveSceneDocumentStatus::Cancelled) {
             RecordPendingCloseError({});
@@ -398,7 +412,8 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
                 const std::string message =
                     "Save before close failed: " + std::string(begun.GetError().Message());
                 RecordPendingCloseError(message);
-                return Result<void>::Err(begun.GetError().Code(), message);
+                return Result<void>::Err(begun.GetError().Code(), message,
+                                         duct::ErrorSubsystem::Editor);
             }
             return Result<void>::Ok();
         }
@@ -412,14 +427,16 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
     }
     }
 
-    return Result<void>::Err(ErrorCode::InvalidData, "Unknown pending close action");
+    return Result<void>::Err(ErrorCode::InvalidData, "Unknown pending close action",
+                             duct::ErrorSubsystem::Editor);
 }
 
 auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* ownerWindow,
                                                              EditorDirtyDecisionAction action)
     -> Result<void> {
     if (!pendingDocumentAction_.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "No pending editor document action");
+        return Result<void>::Err(ErrorCode::InvalidState, "No pending editor document action",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     switch (action) {
@@ -442,7 +459,8 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
             const std::string message =
                 "Save before opening scene failed: " + std::string(saved.GetError().Message());
             RecordPendingDocumentActionError(message);
-            return Result<void>::Err(saved.GetError().Code(), message);
+            return Result<void>::Err(saved.GetError().Code(), message,
+                                     duct::ErrorSubsystem::Editor);
         }
         if (saved.Unwrap() == SaveSceneDocumentStatus::Cancelled) {
             RecordPendingDocumentActionError({});
@@ -455,7 +473,8 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
                 const std::string message =
                     "Save before opening scene failed: " + std::string(begun.GetError().Message());
                 RecordPendingDocumentActionError(message);
-                return Result<void>::Err(begun.GetError().Code(), message);
+                return Result<void>::Err(begun.GetError().Code(), message,
+                                         duct::ErrorSubsystem::Editor);
             }
             return Result<void>::Ok();
         }
@@ -469,7 +488,8 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
     }
     }
 
-    return Result<void>::Err(ErrorCode::InvalidData, "Unknown pending document action");
+    return Result<void>::Err(ErrorCode::InvalidData, "Unknown pending document action",
+                             duct::ErrorSubsystem::Editor);
 }
 
 auto EditorDocumentController::CompletePendingDirtyDecision(app::EngineContext& engine,
@@ -523,7 +543,8 @@ auto EditorDocumentController::AdvancePendingNativeDialog(app::EngineContext& en
             RecordPendingDocumentActionError(message);
         } else {
             pendingNativeDialog_.reset();
-            return Result<void>::Err(polled.GetError().Code(), message);
+            return Result<void>::Err(polled.GetError().Code(), message,
+                                     duct::ErrorSubsystem::Editor);
         }
         pendingNativeDialog_.reset();
         return Result<void>::Ok();
@@ -547,7 +568,8 @@ auto EditorDocumentController::AdvancePendingNativeDialog(app::EngineContext& en
             } else if (pendingDocumentAction_.has_value()) {
                 RecordPendingDocumentActionError(message);
             } else {
-                return Result<void>::Err(saved.GetError().Code(), message);
+                return Result<void>::Err(saved.GetError().Code(), message,
+                                         duct::ErrorSubsystem::Editor);
             }
             return Result<void>::Ok();
         }
@@ -585,7 +607,8 @@ auto EditorDocumentController::AdvancePendingNativeDialog(app::EngineContext& en
                 RecordPendingDocumentActionError(message);
                 return Result<void>::Ok();
             }
-            return Result<void>::Err(opened.GetError().Code(), message);
+            return Result<void>::Err(opened.GetError().Code(), message,
+                                     duct::ErrorSubsystem::Editor);
         }
         pendingDocumentAction_.reset();
     }

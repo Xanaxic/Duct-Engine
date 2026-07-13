@@ -9,15 +9,18 @@ auto ComponentEditorRegistry::RegisterAccessor(std::uint64_t typeHash, Accessor 
     -> Result<void> {
     if (typeHash == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ComponentEditorRegistry: typeHash must not be 0");
+                                 "ComponentEditorRegistry: typeHash must not be 0",
+                                 duct::ErrorSubsystem::ECS);
     }
     if (!accessor) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ComponentEditorRegistry: accessor must not be empty");
+                                 "ComponentEditorRegistry: accessor must not be empty",
+                                 duct::ErrorSubsystem::ECS);
     }
     if (accessors_.contains(typeHash)) {
         return Result<void>::Err(ErrorCode::AlreadyExists,
-                                 "ComponentEditorRegistry: accessor already registered");
+                                 "ComponentEditorRegistry: accessor already registered",
+                                 duct::ErrorSubsystem::ECS);
     }
     accessors_.emplace(typeHash, std::move(accessor));
     return Result<void>::Ok();
@@ -30,7 +33,8 @@ auto ComponentEditorRegistry::GetInstance(World& world, EntityHandle entity,
     if (it == accessors_.end()) {
         return Result<MutableComponentInstanceView>::Err(
             ErrorCode::ComponentTypeNotFound,
-            "ComponentEditorRegistry: no accessor registered for type hash");
+            "ComponentEditorRegistry: no accessor registered for type hash",
+            duct::ErrorSubsystem::ECS);
     }
 
     auto resolved = it->second(world, entity);

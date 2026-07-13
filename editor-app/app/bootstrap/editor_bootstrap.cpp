@@ -21,7 +21,8 @@ namespace {
 auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBootstrapPlan> {
     if (desc.pmVisualPreview && HasProjectPath(desc)) {
         return Result<EditorBootstrapPlan>::Err(
-            ErrorCode::InvalidData, "--project and --pm-visual-preview cannot be used together");
+            ErrorCode::InvalidData, "--project and --pm-visual-preview cannot be used together",
+            duct::ErrorSubsystem::Editor);
     }
 
     if (desc.pmVisualPreview) {
@@ -100,7 +101,8 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     case EditorBootstrapMode::Workspace: {
         if (!plan.project.has_value()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Workspace bootstrap requires a validated project");
+                                     "Workspace bootstrap requires a validated project",
+                                     duct::ErrorSubsystem::Editor);
         }
         const auto projectPathText = plan.project->projectPath.string();
         return RunEditor(EditorLaunchDesc{
@@ -110,7 +112,8 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     }
     }
 
-    return Result<void>::Err(ErrorCode::InvalidData, "Unknown editor bootstrap mode");
+    return Result<void>::Err(ErrorCode::InvalidData, "Unknown editor bootstrap mode",
+                             duct::ErrorSubsystem::Editor);
 }
 
 } // namespace duct::editor

@@ -77,7 +77,8 @@ void AppendSceneEntityId(std::vector<std::byte>& data, duct::core::SceneEntityId
 auto AppendString(std::vector<std::byte>& data, std::string_view value) -> duct::Result<void> {
     if (value.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Scene metadata string too large for scene save");
+                                       "Scene metadata string too large for scene save",
+                                       duct::ErrorSubsystem::Application);
     }
 
     auto length = static_cast<std::uint32_t>(value.size());
@@ -90,7 +91,8 @@ auto AppendString(std::vector<std::byte>& data, std::string_view value) -> duct:
 auto ReadU32(std::span<const std::byte> data, std::size_t& offset) -> duct::Result<std::uint32_t> {
     if (offset + sizeof(std::uint32_t) > data.size()) {
         return duct::Result<std::uint32_t>::Err(duct::ErrorCode::InvalidData,
-                                                "Scene data ended while reading u32");
+                                                "Scene data ended while reading u32",
+                                                duct::ErrorSubsystem::Application);
     }
     std::uint32_t value = static_cast<std::uint32_t>(data[offset]) |
                           (static_cast<std::uint32_t>(data[offset + 1]) << 8) |
@@ -103,7 +105,8 @@ auto ReadU32(std::span<const std::byte> data, std::size_t& offset) -> duct::Resu
 auto ReadU8(std::span<const std::byte> data, std::size_t& offset) -> duct::Result<std::uint8_t> {
     if (offset >= data.size()) {
         return duct::Result<std::uint8_t>::Err(duct::ErrorCode::InvalidData,
-                                               "Scene data ended while reading u8");
+                                               "Scene data ended while reading u8",
+                                               duct::ErrorSubsystem::Application);
     }
     return duct::Result<std::uint8_t>::Ok(static_cast<std::uint8_t>(data[offset++]));
 }
@@ -111,7 +114,8 @@ auto ReadU8(std::span<const std::byte> data, std::size_t& offset) -> duct::Resul
 auto ReadU64(std::span<const std::byte> data, std::size_t& offset) -> duct::Result<std::uint64_t> {
     if (offset + sizeof(std::uint64_t) > data.size()) {
         return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
-                                                "Scene data ended while reading u64");
+                                                "Scene data ended while reading u64",
+                                                duct::ErrorSubsystem::Application);
     }
     std::uint64_t value = 0;
     for (int i = 0; i < 8; ++i) {
@@ -143,7 +147,8 @@ auto ReadString(std::span<const std::byte> data, std::size_t& offset) -> duct::R
     auto length = lengthResult.Unwrap();
     if (offset + length > data.size()) {
         return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                              "Scene string extends beyond data");
+                                              "Scene string extends beyond data",
+                                              duct::ErrorSubsystem::Application);
     }
     std::string value(reinterpret_cast<const char*>(data.data() + offset), length);
     offset += length;
@@ -228,16 +233,19 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     if (missingSceneId) {
         return duct::Result<std::vector<std::byte>>::Err(
             duct::ErrorCode::InvalidData,
-            "Entity missing SceneId during save; create entities through SceneWorld");
+            "Entity missing SceneId during save; create entities through SceneWorld",
+            duct::ErrorSubsystem::Application);
     }
     if (duplicateSceneId) {
         return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::AlreadyExists,
-                                                         "Duplicate SceneEntityId during save");
+                                                         "Duplicate SceneEntityId during save",
+                                                         duct::ErrorSubsystem::Application);
     }
 
     if (records.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
-                                                         "Too many entities for scene save");
+                                                         "Too many entities for scene save",
+                                                         duct::ErrorSubsystem::Application);
     }
     auto entityCount = static_cast<std::uint32_t>(records.size());
 
@@ -253,7 +261,8 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             auto it = entityToSceneId.find(rec.parent);
             if (it == entityToSceneId.end()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    duct::ErrorCode::InvalidData, "Parent entity not found in save set");
+                    duct::ErrorCode::InvalidData, "Parent entity not found in save set",
+                    duct::ErrorSubsystem::Application);
             }
             rec.parentSceneId = it->second;
         }
@@ -265,8 +274,9 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     for (auto& rec : records) {
         auto* transform = world.TryGetComponent<Transform>(rec.entity);
         if (transform == nullptr) {
-            return duct::Result<std::vector<std::byte>>::Err(
-                duct::ErrorCode::InvalidData, "Entity missing Transform during save");
+            return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
+                                                             "Entity missing Transform during save",
+                                                             duct::ErrorSubsystem::Application);
         }
         auto writeRes = transformWriter.WriteObject(transform, Transform::StaticTypeHash());
         if (writeRes.IsErr()) {
@@ -275,13 +285,13 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     }
     auto transformDataResult = transformWriter.EndDocument();
     if (transformDataResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(
-            transformDataResult.GetError());
+        return duct::Result<std::vector<std::byte>>::Err(transformDataResult.GetError());
     }
     auto transformData = std::move(transformDataResult).Unwrap();
     if (transformData.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::InvalidData, "Transform section too large for scene save");
+            duct::ErrorCode::InvalidData, "Transform section too large for scene save",
+            duct::ErrorSubsystem::Application);
     }
 
     // Register MeshRenderer reflection (idempotent)
@@ -299,16 +309,14 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             rec.hasMeshRenderer = true;
             auto writeRes = meshWriter.WriteObject(meshRenderer, MeshRenderer::StaticTypeHash());
             if (writeRes.IsErr()) {
-                return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError());
+                return duct::Result<std::vector<std::byte>>::Err(writeRes.GetError());
             }
         } else {
             // Write a default MeshRenderer placeholder so we always have entityCount objects.
             MeshRenderer defaultMR;
             auto writeRes = meshWriter.WriteObject(&defaultMR, MeshRenderer::StaticTypeHash());
             if (writeRes.IsErr()) {
-                return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError());
+                return duct::Result<std::vector<std::byte>>::Err(writeRes.GetError());
             }
         }
     }
@@ -319,7 +327,8 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     auto meshData = std::move(meshDataResult).Unwrap();
     if (meshData.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::InvalidData, "MeshRenderer section too large for scene save");
+            duct::ErrorCode::InvalidData, "MeshRenderer section too large for scene save",
+            duct::ErrorSubsystem::Application);
     }
 
     // Register DirectionalLight reflection (idempotent)
@@ -338,16 +347,14 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             rec.hasDirectionalLight = true;
             auto writeRes = lightWriter.WriteObject(light, DirectionalLight::StaticTypeHash());
             if (writeRes.IsErr()) {
-                return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError());
+                return duct::Result<std::vector<std::byte>>::Err(writeRes.GetError());
             }
         } else {
             DirectionalLight defaultLight;
             auto writeRes =
                 lightWriter.WriteObject(&defaultLight, DirectionalLight::StaticTypeHash());
             if (writeRes.IsErr()) {
-                return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError());
+                return duct::Result<std::vector<std::byte>>::Err(writeRes.GetError());
             }
         }
     }
@@ -358,13 +365,13 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     auto lightData = std::move(lightDataResult).Unwrap();
     if (lightData.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::InvalidData, "DirectionalLight section too large for scene save");
+            duct::ErrorCode::InvalidData, "DirectionalLight section too large for scene save",
+            duct::ErrorSubsystem::Application);
     }
 
     auto environmentRegResult = EnvironmentComponent::RegisterReflection(refReg);
     if (environmentRegResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(
-            environmentRegResult.GetError());
+        return duct::Result<std::vector<std::byte>>::Err(environmentRegResult.GetError());
     }
 
     // Store one object per entity so metadata flags decide component presence;
@@ -378,28 +385,26 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             auto writeRes =
                 environmentWriter.WriteObject(environment, EnvironmentComponent::StaticTypeHash());
             if (writeRes.IsErr()) {
-                return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError());
+                return duct::Result<std::vector<std::byte>>::Err(writeRes.GetError());
             }
         } else {
             EnvironmentComponent defaultEnvironment;
             auto writeRes = environmentWriter.WriteObject(&defaultEnvironment,
                                                           EnvironmentComponent::StaticTypeHash());
             if (writeRes.IsErr()) {
-                return duct::Result<std::vector<std::byte>>::Err(
-                    writeRes.GetError());
+                return duct::Result<std::vector<std::byte>>::Err(writeRes.GetError());
             }
         }
     }
     auto environmentDataResult = environmentWriter.EndDocument();
     if (environmentDataResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(
-            environmentDataResult.GetError());
+        return duct::Result<std::vector<std::byte>>::Err(environmentDataResult.GetError());
     }
     auto environmentData = std::move(environmentDataResult).Unwrap();
     if (environmentData.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::InvalidData, "Environment section too large for scene save");
+            duct::ErrorCode::InvalidData, "Environment section too large for scene save",
+            duct::ErrorSubsystem::Application);
     }
 
     // Build scene buffer
@@ -459,15 +464,13 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
         if (rec.hasName) {
             auto appendResult = AppendString(data, rec.name);
             if (appendResult.IsErr()) {
-                return duct::Result<std::vector<std::byte>>::Err(
-                    appendResult.GetError());
+                return duct::Result<std::vector<std::byte>>::Err(appendResult.GetError());
             }
         }
         if (rec.hasTag) {
             auto appendResult = AppendString(data, rec.tag);
             if (appendResult.IsErr()) {
-                return duct::Result<std::vector<std::byte>>::Err(
-                    appendResult.GetError());
+                return duct::Result<std::vector<std::byte>>::Err(appendResult.GetError());
             }
         }
     }
@@ -482,7 +485,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     // Require empty world
     if (world.GetEntityCount() != 0) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Scene load requires an empty world");
+                                       "Scene load requires an empty world",
+                                       duct::ErrorSubsystem::Application);
     }
     auto initialRebuildRes = sceneWorld.RebuildIndices();
     if (initialRebuildRes.IsErr()) {
@@ -492,7 +496,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     // Validate minimum header size
     if (data.size() < 16) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Data too small for scene header");
+                                       "Data too small for scene header",
+                                       duct::ErrorSubsystem::Application);
     }
 
     std::size_t offset = 0;
@@ -503,7 +508,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         return duct::Result<void>::Err(magicRes.GetError());
     }
     if (magicRes.Unwrap() != kSceneMagic) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Invalid scene magic");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Invalid scene magic",
+                                       duct::ErrorSubsystem::Application);
     }
 
     auto versionRes = ReadU32(data, offset);
@@ -513,7 +519,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     auto version = versionRes.Unwrap();
     if (version != kSceneVersion) {
         return duct::Result<void>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                       "Scene data does not match the current schema version");
+                                       "Scene data does not match the current schema version",
+                                       duct::ErrorSubsystem::Application);
     }
 
     auto entityCountRes = ReadU32(data, offset);
@@ -534,7 +541,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     if (static_cast<std::size_t>(entityCount) >
         remainingIdTableBytes / kSceneEntityIdSerializedSize) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "SceneEntityId table extends beyond data");
+                                       "SceneEntityId table extends beyond data",
+                                       duct::ErrorSubsystem::Application);
     }
 
     // Validate no null and no duplicate ids before touching the world.
@@ -550,11 +558,13 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         auto id = idRes.Unwrap();
         if (id.IsNull()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Null SceneEntityId in scene id table");
+                                           "Null SceneEntityId in scene id table",
+                                           duct::ErrorSubsystem::Application);
         }
         if (!idToRecord.emplace(id, i).second) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Duplicate SceneEntityId in scene id table");
+                                           "Duplicate SceneEntityId in scene id table",
+                                           duct::ErrorSubsystem::Application);
         }
         sceneIds.push_back(id);
     }
@@ -562,7 +572,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     // Validate bounds
     if (offset + transformSectionSize > data.size()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Transform section extends beyond data");
+                                       "Transform section extends beyond data",
+                                       duct::ErrorSubsystem::Application);
     }
 
     // Register Transform reflection idempotently
@@ -581,7 +592,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     }
     if (transformReader.GetObjectCount() != entityCount) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Transform object count mismatch");
+                                       "Transform object count mismatch",
+                                       duct::ErrorSubsystem::Application);
     }
     auto checksumRes = transformReader.ValidateChecksum();
     if (checksumRes.IsErr()) {
@@ -607,7 +619,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
         if (offset + meshSectionSize > data.size()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "MeshRenderer section extends beyond data");
+                                           "MeshRenderer section extends beyond data",
+                                           duct::ErrorSubsystem::Application);
         }
 
         serial::BinaryReader meshReader(*registry_);
@@ -618,7 +631,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
         if (meshReader.GetObjectCount() != entityCount) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "MeshRenderer object count mismatch");
+                                           "MeshRenderer object count mismatch",
+                                           duct::ErrorSubsystem::Application);
         }
         auto meshChecksumRes = meshReader.ValidateChecksum();
         if (meshChecksumRes.IsErr()) {
@@ -635,7 +649,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
         if (!meshReader.HasReadAllObjects()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "MeshRenderer section contains unread object payload");
+                                           "MeshRenderer section contains unread object payload",
+                                           duct::ErrorSubsystem::Application);
         }
 
         offset += meshSectionSize;
@@ -657,7 +672,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
         if (offset + lightSectionSize > data.size()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "DirectionalLight section extends beyond data");
+                                           "DirectionalLight section extends beyond data",
+                                           duct::ErrorSubsystem::Application);
         }
 
         serial::BinaryReader lightReader(*registry_);
@@ -668,7 +684,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
         if (lightReader.GetObjectCount() != entityCount) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "DirectionalLight object count mismatch");
+                                           "DirectionalLight object count mismatch",
+                                           duct::ErrorSubsystem::Application);
         }
         auto lightChecksumRes = lightReader.ValidateChecksum();
         if (lightChecksumRes.IsErr()) {
@@ -686,7 +703,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         if (!lightReader.HasReadAllObjects()) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
-                "DirectionalLight section contains unread object payload");
+                "DirectionalLight section contains unread object payload",
+                duct::ErrorSubsystem::Application);
         }
 
         offset += lightSectionSize;
@@ -708,7 +726,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
         if (offset + environmentSectionSize > data.size()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Environment section extends beyond data");
+                                           "Environment section extends beyond data",
+                                           duct::ErrorSubsystem::Application);
         }
 
         serial::BinaryReader environmentReader(*registry_);
@@ -719,7 +738,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
         if (environmentReader.GetObjectCount() != entityCount) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Environment object count mismatch");
+                                           "Environment object count mismatch",
+                                           duct::ErrorSubsystem::Application);
         }
         auto environmentChecksumRes = environmentReader.ValidateChecksum();
         if (environmentChecksumRes.IsErr()) {
@@ -736,7 +756,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
         if (!environmentReader.HasReadAllObjects()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Environment section contains unread object payload");
+                                           "Environment section contains unread object payload",
+                                           duct::ErrorSubsystem::Application);
         }
 
         offset += environmentSectionSize;
@@ -747,8 +768,8 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         auto rebuild = sceneWorld.RebuildIndices();
         error = std::move(error).WithContext("Scene deserialization mutation was rolled back");
         if (rebuild.IsErr()) {
-            error = std::move(error).WithRelated(
-                std::move(rebuild).TakeError().WithContext("Scene index rebuild after rollback failed"));
+            error = std::move(error).WithRelated(std::move(rebuild).TakeError().WithContext(
+                "Scene index rebuild after rollback failed"));
         }
         return duct::Result<void>::Err(std::move(error));
     };
@@ -775,10 +796,9 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         existingTransform = loadedTransform;
     }
     if (!transformReader.HasReadAllObjects()) {
-        return failAfterMutation(
-            duct::Error(duct::ErrorCode::InvalidData,
-                        "Transform section contains unread object payload",
-                        duct::ErrorSubsystem::Serialization));
+        return failAfterMutation(duct::Error(duct::ErrorCode::InvalidData,
+                                             "Transform section contains unread object payload",
+                                             duct::ErrorSubsystem::Serialization));
     }
 
     // Read metadata
@@ -794,9 +814,9 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
         auto flags = flagsRes.Unwrap();
         if ((flags & static_cast<std::uint8_t>(~kKnownMetadataFlags)) != 0) {
-            return failAfterMutation(
-                duct::Error(duct::ErrorCode::InvalidData, "Unknown scene metadata flags",
-                            duct::ErrorSubsystem::Serialization));
+            return failAfterMutation(duct::Error(duct::ErrorCode::InvalidData,
+                                                 "Unknown scene metadata flags",
+                                                 duct::ErrorSubsystem::Serialization));
         }
 
         auto entity = createdEntities[i];
@@ -810,10 +830,9 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
             auto it = idToRecord.find(parentId);
             if (it == idToRecord.end()) {
-                return failAfterMutation(
-                    duct::Error(duct::ErrorCode::InvalidData,
-                                "Parent SceneEntityId not found in scene",
-                                duct::ErrorSubsystem::Serialization));
+                return failAfterMutation(duct::Error(duct::ErrorCode::InvalidData,
+                                                     "Parent SceneEntityId not found in scene",
+                                                     duct::ErrorSubsystem::Serialization));
             }
 
             auto setParentRes = sceneWorld.SetParent(entity, createdEntities[it->second]);

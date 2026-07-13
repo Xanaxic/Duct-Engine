@@ -34,19 +34,27 @@ namespace {
 
 [[nodiscard]] auto ModifierToString(EditorModifierFlag m) -> std::string_view {
     switch (m) {
-    case EditorModifierFlag::Ctrl:  return "Ctrl";
-    case EditorModifierFlag::Shift: return "Shift";
-    case EditorModifierFlag::Alt:   return "Alt";
-    case EditorModifierFlag::Gui:   return "Gui";
-    default:                         return {};
+    case EditorModifierFlag::Ctrl:
+        return "Ctrl";
+    case EditorModifierFlag::Shift:
+        return "Shift";
+    case EditorModifierFlag::Alt:
+        return "Alt";
+    case EditorModifierFlag::Gui:
+        return "Gui";
+    default:
+        return {};
     }
 }
 
 [[nodiscard]] auto ParseModifier(std::string_view name) -> std::optional<EditorModifierFlag> {
     const auto lower = ToLower(name);
-    if (lower == "ctrl" || lower == "control") return EditorModifierFlag::Ctrl;
-    if (lower == "shift")                       return EditorModifierFlag::Shift;
-    if (lower == "alt" || lower == "option")   return EditorModifierFlag::Alt;
+    if (lower == "ctrl" || lower == "control")
+        return EditorModifierFlag::Ctrl;
+    if (lower == "shift")
+        return EditorModifierFlag::Shift;
+    if (lower == "alt" || lower == "option")
+        return EditorModifierFlag::Alt;
     if (lower == "gui" || lower == "cmd" || lower == "win" || lower == "command")
         return EditorModifierFlag::Gui;
     return std::nullopt;
@@ -54,19 +62,32 @@ namespace {
 
 [[nodiscard]] auto KeyToString(platform::KeyCode key) -> std::string {
     switch (key) {
-    case platform::KeyCode::Return:   return "Return";
-    case platform::KeyCode::Escape:   return "Escape";
-    case platform::KeyCode::Backspace: return "Backspace";
-    case platform::KeyCode::Tab:      return "Tab";
-    case platform::KeyCode::Space:    return "Space";
-    case platform::KeyCode::Delete:   return "Delete";
-    case platform::KeyCode::LShift:  return "LShift";
-    case platform::KeyCode::RShift:  return "RShift";
-    case platform::KeyCode::LCtrl:   return "LCtrl";
-    case platform::KeyCode::RCtrl:   return "RCtrl";
-    case platform::KeyCode::LAlt:    return "LAlt";
-    case platform::KeyCode::RAlt:    return "RAlt";
-    default: break;
+    case platform::KeyCode::Return:
+        return "Return";
+    case platform::KeyCode::Escape:
+        return "Escape";
+    case platform::KeyCode::Backspace:
+        return "Backspace";
+    case platform::KeyCode::Tab:
+        return "Tab";
+    case platform::KeyCode::Space:
+        return "Space";
+    case platform::KeyCode::Delete:
+        return "Delete";
+    case platform::KeyCode::LShift:
+        return "LShift";
+    case platform::KeyCode::RShift:
+        return "RShift";
+    case platform::KeyCode::LCtrl:
+        return "LCtrl";
+    case platform::KeyCode::RCtrl:
+        return "RCtrl";
+    case platform::KeyCode::LAlt:
+        return "LAlt";
+    case platform::KeyCode::RAlt:
+        return "RAlt";
+    default:
+        break;
     }
     // Letters and digits: use the character directly.
     const auto val = static_cast<std::int32_t>(key);
@@ -78,57 +99,102 @@ namespace {
     }
     // Function keys.
     switch (key) {
-    case platform::KeyCode::F1:  return "F1";
-    case platform::KeyCode::F2:  return "F2";
-    case platform::KeyCode::F3:  return "F3";
-    case platform::KeyCode::F4:  return "F4";
-    case platform::KeyCode::F5:  return "F5";
-    case platform::KeyCode::F6:  return "F6";
-    case platform::KeyCode::F7:  return "F7";
-    case platform::KeyCode::F8:  return "F8";
-    case platform::KeyCode::F9:  return "F9";
-    case platform::KeyCode::F10: return "F10";
-    case platform::KeyCode::F11: return "F11";
-    case platform::KeyCode::F12: return "F12";
-    case platform::KeyCode::Left:  return "Left";
-    case platform::KeyCode::Right: return "Right";
-    case platform::KeyCode::Up:    return "Up";
-    case platform::KeyCode::Down:  return "Down";
-    default: break;
+    case platform::KeyCode::F1:
+        return "F1";
+    case platform::KeyCode::F2:
+        return "F2";
+    case platform::KeyCode::F3:
+        return "F3";
+    case platform::KeyCode::F4:
+        return "F4";
+    case platform::KeyCode::F5:
+        return "F5";
+    case platform::KeyCode::F6:
+        return "F6";
+    case platform::KeyCode::F7:
+        return "F7";
+    case platform::KeyCode::F8:
+        return "F8";
+    case platform::KeyCode::F9:
+        return "F9";
+    case platform::KeyCode::F10:
+        return "F10";
+    case platform::KeyCode::F11:
+        return "F11";
+    case platform::KeyCode::F12:
+        return "F12";
+    case platform::KeyCode::Left:
+        return "Left";
+    case platform::KeyCode::Right:
+        return "Right";
+    case platform::KeyCode::Up:
+        return "Up";
+    case platform::KeyCode::Down:
+        return "Down";
+    default:
+        break;
     }
     return {};
 }
 
 [[nodiscard]] auto ParseKey(std::string_view name) -> std::optional<platform::KeyCode> {
     const auto lower = ToLower(name);
-    if (lower == "return" || lower == "enter") return platform::KeyCode::Return;
-    if (lower == "escape")                     return platform::KeyCode::Escape;
-    if (lower == "backspace")                  return platform::KeyCode::Backspace;
-    if (lower == "tab")                        return platform::KeyCode::Tab;
-    if (lower == "space")                      return platform::KeyCode::Space;
-    if (lower == "delete")                     return platform::KeyCode::Delete;
-    if (lower == "lshift")                     return platform::KeyCode::LShift;
-    if (lower == "rshift")                     return platform::KeyCode::RShift;
-    if (lower == "lctrl")                      return platform::KeyCode::LCtrl;
-    if (lower == "rctrl")                      return platform::KeyCode::RCtrl;
-    if (lower == "lalt")                       return platform::KeyCode::LAlt;
-    if (lower == "ralt")                       return platform::KeyCode::RAlt;
-    if (lower == "left")                       return platform::KeyCode::Left;
-    if (lower == "right")                      return platform::KeyCode::Right;
-    if (lower == "up")                         return platform::KeyCode::Up;
-    if (lower == "down")                       return platform::KeyCode::Down;
-    if (lower == "f1")  return platform::KeyCode::F1;
-    if (lower == "f2")  return platform::KeyCode::F2;
-    if (lower == "f3")  return platform::KeyCode::F3;
-    if (lower == "f4")  return platform::KeyCode::F4;
-    if (lower == "f5")  return platform::KeyCode::F5;
-    if (lower == "f6")  return platform::KeyCode::F6;
-    if (lower == "f7")  return platform::KeyCode::F7;
-    if (lower == "f8")  return platform::KeyCode::F8;
-    if (lower == "f9")  return platform::KeyCode::F9;
-    if (lower == "f10") return platform::KeyCode::F10;
-    if (lower == "f11") return platform::KeyCode::F11;
-    if (lower == "f12") return platform::KeyCode::F12;
+    if (lower == "return" || lower == "enter")
+        return platform::KeyCode::Return;
+    if (lower == "escape")
+        return platform::KeyCode::Escape;
+    if (lower == "backspace")
+        return platform::KeyCode::Backspace;
+    if (lower == "tab")
+        return platform::KeyCode::Tab;
+    if (lower == "space")
+        return platform::KeyCode::Space;
+    if (lower == "delete")
+        return platform::KeyCode::Delete;
+    if (lower == "lshift")
+        return platform::KeyCode::LShift;
+    if (lower == "rshift")
+        return platform::KeyCode::RShift;
+    if (lower == "lctrl")
+        return platform::KeyCode::LCtrl;
+    if (lower == "rctrl")
+        return platform::KeyCode::RCtrl;
+    if (lower == "lalt")
+        return platform::KeyCode::LAlt;
+    if (lower == "ralt")
+        return platform::KeyCode::RAlt;
+    if (lower == "left")
+        return platform::KeyCode::Left;
+    if (lower == "right")
+        return platform::KeyCode::Right;
+    if (lower == "up")
+        return platform::KeyCode::Up;
+    if (lower == "down")
+        return platform::KeyCode::Down;
+    if (lower == "f1")
+        return platform::KeyCode::F1;
+    if (lower == "f2")
+        return platform::KeyCode::F2;
+    if (lower == "f3")
+        return platform::KeyCode::F3;
+    if (lower == "f4")
+        return platform::KeyCode::F4;
+    if (lower == "f5")
+        return platform::KeyCode::F5;
+    if (lower == "f6")
+        return platform::KeyCode::F6;
+    if (lower == "f7")
+        return platform::KeyCode::F7;
+    if (lower == "f8")
+        return platform::KeyCode::F8;
+    if (lower == "f9")
+        return platform::KeyCode::F9;
+    if (lower == "f10")
+        return platform::KeyCode::F10;
+    if (lower == "f11")
+        return platform::KeyCode::F11;
+    if (lower == "f12")
+        return platform::KeyCode::F12;
     // Single char: letter or digit.
     if (name.size() == 1) {
         const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
@@ -145,29 +211,41 @@ namespace {
 
 [[nodiscard]] auto MouseButtonToString(platform::MouseButton btn) -> std::string_view {
     switch (btn) {
-    case platform::MouseButton::Left:   return "MouseLeft";
-    case platform::MouseButton::Middle: return "MouseMiddle";
-    case platform::MouseButton::Right:  return "MouseRight";
-    case platform::MouseButton::X1:     return "MouseX1";
-    case platform::MouseButton::X2:     return "MouseX2";
+    case platform::MouseButton::Left:
+        return "MouseLeft";
+    case platform::MouseButton::Middle:
+        return "MouseMiddle";
+    case platform::MouseButton::Right:
+        return "MouseRight";
+    case platform::MouseButton::X1:
+        return "MouseX1";
+    case platform::MouseButton::X2:
+        return "MouseX2";
     }
     return {};
 }
 
 [[nodiscard]] auto ParseMouseButton(std::string_view name) -> std::optional<platform::MouseButton> {
     const auto lower = ToLower(name);
-    if (lower == "mouseleft" || lower == "lmb")   return platform::MouseButton::Left;
-    if (lower == "mousemiddle" || lower == "mmb") return platform::MouseButton::Middle;
-    if (lower == "mouseright" || lower == "rmb")  return platform::MouseButton::Right;
-    if (lower == "mousex1")                       return platform::MouseButton::X1;
-    if (lower == "mousex2")                       return platform::MouseButton::X2;
+    if (lower == "mouseleft" || lower == "lmb")
+        return platform::MouseButton::Left;
+    if (lower == "mousemiddle" || lower == "mmb")
+        return platform::MouseButton::Middle;
+    if (lower == "mouseright" || lower == "rmb")
+        return platform::MouseButton::Right;
+    if (lower == "mousex1")
+        return platform::MouseButton::X1;
+    if (lower == "mousex2")
+        return platform::MouseButton::X2;
     return std::nullopt;
 }
 
 [[nodiscard]] auto ParseAxis(std::string_view name) -> std::optional<InputAxisSource> {
     const auto lower = ToLower(name);
-    if (lower == "wheely" || lower == "wheel") return InputAxisSource::MouseWheelY;
-    if (lower == "wheelx")                     return InputAxisSource::MouseWheelX;
+    if (lower == "wheely" || lower == "wheel")
+        return InputAxisSource::MouseWheelY;
+    if (lower == "wheelx")
+        return InputAxisSource::MouseWheelX;
     return std::nullopt;
 }
 
@@ -208,7 +286,8 @@ auto FormatChord(const InputChord& chord) -> Result<std::string> {
     const auto result = out.str();
     if (result.empty() || result.back() == '+') {
         return Result<std::string>::Err(ErrorCode::InvalidData,
-                                        "FormatChord: chord has no valid trigger");
+                                        "FormatChord: chord has no valid trigger",
+                                        duct::ErrorSubsystem::Editor);
     }
     return Result<std::string>::Ok(result);
 }
@@ -216,8 +295,8 @@ auto FormatChord(const InputChord& chord) -> Result<std::string> {
 auto ParseChord(std::string_view text) -> Result<InputChord> {
     const auto trimmed = Trim(text);
     if (trimmed.empty()) {
-        return Result<InputChord>::Err(ErrorCode::InvalidData,
-                                       "ParseChord: empty input");
+        return Result<InputChord>::Err(ErrorCode::InvalidData, "ParseChord: empty input",
+                                       duct::ErrorSubsystem::Editor);
     }
 
     InputChord chord{};
@@ -237,8 +316,8 @@ auto ParseChord(std::string_view text) -> Result<InputChord> {
     }
 
     if (segments.empty()) {
-        return Result<InputChord>::Err(ErrorCode::InvalidData,
-                                       "ParseChord: no segments found");
+        return Result<InputChord>::Err(ErrorCode::InvalidData, "ParseChord: no segments found",
+                                       duct::ErrorSubsystem::Editor);
     }
 
     const auto& triggerSeg = segments.back();
@@ -256,8 +335,8 @@ auto ParseChord(std::string_view text) -> Result<InputChord> {
         chord.key = *key;
     } else {
         return Result<InputChord>::Err(
-            ErrorCode::InvalidData,
-            "ParseChord: unknown trigger '" + std::string(triggerSeg) + "'");
+            ErrorCode::InvalidData, "ParseChord: unknown trigger '" + std::string(triggerSeg) + "'",
+            duct::ErrorSubsystem::Editor);
     }
 
     // Process modifier/gate segments (all but the last).
@@ -279,8 +358,8 @@ auto ParseChord(std::string_view text) -> Result<InputChord> {
             }
         }
         return Result<InputChord>::Err(
-            ErrorCode::InvalidData,
-            "ParseChord: unknown modifier/gate '" + std::string(seg) + "'");
+            ErrorCode::InvalidData, "ParseChord: unknown modifier/gate '" + std::string(seg) + "'",
+            duct::ErrorSubsystem::Editor);
     }
 
     chord.modifiers = mods;

@@ -14,11 +14,13 @@ namespace {
 [[nodiscard]] auto ValidateItem(const DuctToolbarItemDesc& item) -> Result<void> {
     if (!IsValid(item.itemId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctToolbar item requires a non-zero item id");
+                                 "DuctToolbar item requires a non-zero item id",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     if (item.label == nullptr || item.label[0] == '\0') {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctToolbar item requires a label");
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctToolbar item requires a label",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -27,13 +29,15 @@ namespace {
     -> Result<const ui_theme::UiThemeRuntimeTokens*> {
     if (!context.IsActive() || context.Ui() == nullptr || context.Ui()->theme == nullptr) {
         return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(
-            ErrorCode::InvalidData, "DuctToolbar requires theme store");
+            ErrorCode::InvalidData, "DuctToolbar requires theme store",
+            duct::ErrorSubsystem::Editor);
     }
 
     const ui_theme::UiThemeRuntimeTokens* tokens = context.Ui()->theme->Current();
     if (tokens == nullptr) {
         return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(
-            ErrorCode::InvalidData, "DuctToolbar theme store is empty");
+            ErrorCode::InvalidData, "DuctToolbar theme store is empty",
+            duct::ErrorSubsystem::Editor);
     }
 
     return Result<const ui_theme::UiThemeRuntimeTokens*>::Ok(tokens);
@@ -79,8 +83,8 @@ namespace {
     case DuctToolbarItemVisual::IconAndText:
         return DuctToolButton(context, button);
     }
-    return Result<DuctButtonResult>::Err(ErrorCode::InvalidData,
-                                         "DuctToolbar item visual is invalid");
+    return Result<DuctButtonResult>::Err(
+        ErrorCode::InvalidData, "DuctToolbar item visual is invalid", duct::ErrorSubsystem::Editor);
 }
 
 void DrawSelectedStripe(const ui_theme::UiThemeRuntimeTokens& tokens) {
@@ -101,7 +105,8 @@ auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& ite
     if (HasFlag(item.flags, DuctToolbarItemFlags::Disabled)) {
         return Result<DuctToolbarActivationResult>::Err(
             ErrorCode::InvalidData,
-            "DuctToolbar disabled item activation rejected: " + std::string(item.label));
+            "DuctToolbar disabled item activation rejected: " + std::string(item.label),
+            duct::ErrorSubsystem::Editor);
     }
 
     state.activeItemId = item.itemId;
@@ -159,7 +164,8 @@ auto DuctToolbar(const dgui::DguiContext& context, DuctToolbarState& state,
                  const DuctToolbarDesc& desc) -> Result<DuctToolbarResult> {
     if (desc.items.empty()) {
         return Result<DuctToolbarResult>::Err(ErrorCode::InvalidData,
-                                              "DuctToolbar requires at least one item");
+                                              "DuctToolbar requires at least one item",
+                                              duct::ErrorSubsystem::Editor);
     }
 
     DuctToolbarResult toolbarResult{

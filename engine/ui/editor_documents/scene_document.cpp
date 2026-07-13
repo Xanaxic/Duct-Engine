@@ -88,11 +88,13 @@ auto SceneDocument::SourcePath() const noexcept -> std::optional<std::filesystem
 auto SceneDocument::Save() -> Result<void> {
     if (absoluteSavePath_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneDocument::Save: no save path — project mode required");
+                                 "SceneDocument::Save: no save path — project mode required",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (world_ == nullptr || serializer_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneDocument::Save: scene or serializer unavailable");
+                                 "SceneDocument::Save: scene or serializer unavailable",
+                                 duct::ErrorSubsystem::Editor);
     }
 
     auto bytes = serializer_->Save(*world_);

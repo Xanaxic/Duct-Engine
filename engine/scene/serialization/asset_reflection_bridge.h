@@ -37,9 +37,9 @@
         [[nodiscard]] static auto ReadAssetId(const void* object, void* outValue)                  \
             -> duct::Result<void> {                                                                \
             if (object == nullptr || outValue == nullptr) {                                        \
-                return duct::Result<void>::Err(                                                    \
-                    duct::ErrorCode::InvalidData,                                                  \
-                    "ResourceRef asset accessor received null pointer");                           \
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,                       \
+                                               "ResourceRef asset accessor received null pointer", \
+                                               duct::ErrorSubsystem::Application);                 \
             }                                                                                      \
             const auto* typedObject = static_cast<const Owner*>(object);                           \
             *static_cast<duct::core::AssetId*>(outValue) = (typedObject->*Member).assetId;         \
@@ -49,9 +49,9 @@
         [[nodiscard]] static auto WriteAssetId(void* object, const void* value)                    \
             -> duct::Result<void> {                                                                \
             if (object == nullptr || value == nullptr) {                                           \
-                return duct::Result<void>::Err(                                                    \
-                    duct::ErrorCode::InvalidData,                                                  \
-                    "ResourceRef asset accessor received null pointer");                           \
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,                       \
+                                               "ResourceRef asset accessor received null pointer", \
+                                               duct::ErrorSubsystem::Application);                 \
             }                                                                                      \
             auto* typedObject = static_cast<Owner*>(object);                                       \
             auto& ref = typedObject->*Member;                                                      \

@@ -17,7 +17,8 @@ namespace {
         !duct::math::IsFinite(camera.verticalFovRadians) ||
         !duct::math::IsFinite(camera.nearPlane) || !duct::math::IsFinite(camera.farPlane)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor viewport camera contains non-finite values");
+                                 "Editor viewport camera contains non-finite values",
+                                 duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -29,7 +30,8 @@ auto BuildEditorSceneCameraView(const EditorViewportCameraState& camera,
     -> Result<scene::SceneCameraView> {
     if (viewportWidth == 0 || viewportHeight == 0) {
         return Result<scene::SceneCameraView>::Err(
-            ErrorCode::InvalidData, "Editor viewport camera requires non-zero viewport size");
+            ErrorCode::InvalidData, "Editor viewport camera requires non-zero viewport size",
+            duct::ErrorSubsystem::Editor);
     }
     if (auto validate = ValidateCameraState(camera); validate.IsErr()) {
         return Result<scene::SceneCameraView>::Err(validate.GetError());

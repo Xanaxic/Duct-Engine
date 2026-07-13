@@ -44,28 +44,33 @@ namespace duct::resource::detail {
 
 [[nodiscard]] inline auto ValidateVirtualRoot(std::string_view virtualRoot) -> Result<void> {
     if (virtualRoot.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidPath, "Virtual root must not be empty");
+        return Result<void>::Err(ErrorCode::InvalidPath, "Virtual root must not be empty",
+                                 duct::ErrorSubsystem::Asset);
     }
     if (!virtualRoot.starts_with('/')) {
         return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "Virtual root must start with '/': " + std::string(virtualRoot));
+                                 "Virtual root must start with '/': " + std::string(virtualRoot),
+                                 duct::ErrorSubsystem::Asset);
     }
     if (virtualRoot.find('\\') != std::string_view::npos) {
         return Result<void>::Err(ErrorCode::InvalidPath,
                                  "Virtual root must not contain backslashes: " +
-                                     std::string(virtualRoot));
+                                     std::string(virtualRoot),
+                                 duct::ErrorSubsystem::Asset);
     }
     if (virtualRoot == "/") {
         return Result<void>::Ok();
     }
     if (ContainsParentTraversal(virtualRoot)) {
         return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "Virtual root must not contain '..': " + std::string(virtualRoot));
+                                 "Virtual root must not contain '..': " + std::string(virtualRoot),
+                                 duct::ErrorSubsystem::Asset);
     }
     if (HasEmptyPathComponents(virtualRoot.substr(1))) {
         return Result<void>::Err(ErrorCode::InvalidPath,
                                  "Virtual root must not contain empty components: " +
-                                     std::string(virtualRoot));
+                                     std::string(virtualRoot),
+                                 duct::ErrorSubsystem::Asset);
     }
     return Result<void>::Ok();
 }

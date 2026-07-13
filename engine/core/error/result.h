@@ -56,8 +56,7 @@ template <typename Value> class [[nodiscard]] Result {
         return Result(std::in_place_index<1>, std::move(error));
     }
 
-    static auto Err(ErrorCode code, std::string message,
-                    ErrorSubsystem subsystem = ErrorSubsystem::Unspecified,
+    static auto Err(ErrorCode code, std::string message, ErrorSubsystem subsystem,
                     std::source_location origin = std::source_location::current()) -> Result {
         return Err(Error(code, std::move(message), subsystem, std::nullopt, origin));
     }
@@ -137,8 +136,7 @@ template <> class [[nodiscard]] Result<void> {
         return Result(std::in_place_index<1>, std::move(error));
     }
 
-    static auto Err(ErrorCode code, std::string message,
-                    ErrorSubsystem subsystem = ErrorSubsystem::Unspecified,
+    static auto Err(ErrorCode code, std::string message, ErrorSubsystem subsystem,
                     std::source_location origin = std::source_location::current()) -> Result {
         return Err(Error(code, std::move(message), subsystem, std::nullopt, origin));
     }

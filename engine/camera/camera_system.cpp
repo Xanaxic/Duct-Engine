@@ -17,8 +17,7 @@ namespace duct::camera {
 
 static constexpr log::Category kLogCategory{"CameraSystem"};
 
-CameraSystem::CameraSystem(duct::ecs::World& world)
-    : duct::ecs::System(world) {}
+CameraSystem::CameraSystem(duct::ecs::World& world) : duct::ecs::System(world) {}
 
 auto CameraSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
     // Reads active cameras and their world transform plus the viewport aspect
@@ -59,72 +58,70 @@ void CameraSystem::OnUpdate() {
 
     std::optional<Candidate> bestCandidate;
 
-    world_.ForEachEntityWith<CameraComponent, duct::scene::LocalToWorld>(
-        [&](duct::ecs::EntityHandle entity, CameraComponent& camera,
-            const duct::scene::LocalToWorld& ltw) {
-            if (!camera.active) return;
+    world_.ForEachEntityWith<CameraComponent,
+                             duct::scene::LocalToWorld>([&](duct::ecs::EntityHandle entity,
+                                                            CameraComponent& camera,
+                                                            const duct::scene::LocalToWorld& ltw) {
+        if (!camera.active)
+            return;
 
-            // Validate projection parameters.
-            if (camera.projection == ProjectionType::Perspective) {
-                const bool fovInvalid = !std::isfinite(camera.fovY) || camera.fovY <= 0.0F ||
-                                        camera.fovY >= duct::math::kPi;
-                if (fovInvalid) {
-                    DUCT_LOG_WARN(kLogCategory,
-                                  "Camera entity %u: invalid FOV %.2f, skipping", entity.index,
-                                  static_cast<double>(camera.fovY));
-                    return;
-                }
-                if (!std::isfinite(camera.nearPlane) || camera.nearPlane <= 0.0F) {
-                    DUCT_LOG_WARN(kLogCategory,
-                                  "Camera entity %u: invalid nearPlane %.2f, skipping", entity.index,
-                                  static_cast<double>(camera.nearPlane));
-                    return;
-                }
-                if (!std::isfinite(camera.farPlane) || camera.farPlane <= camera.nearPlane) {
-                    DUCT_LOG_WARN(kLogCategory,
-                                  "Camera entity %u: invalid farPlane %.2f (near=%.2f), skipping",
-                                  entity.index, static_cast<double>(camera.farPlane),
-                                  static_cast<double>(camera.nearPlane));
-                    return;
-                }
-            } else {
-                // Orthographic: validate near/far.
-                if (!std::isfinite(camera.nearPlane) || !std::isfinite(camera.farPlane) ||
-                    camera.farPlane <= camera.nearPlane) {
-                    DUCT_LOG_WARN(
-                        kLogCategory,
-                        "Camera entity %u: invalid near/far for ortho (near=%.2f, far=%.2f), skipping",
-                        entity.index, static_cast<double>(camera.nearPlane),
-                        static_cast<double>(camera.farPlane));
-                    return;
-                }
-                if (!std::isfinite(camera.orthoSize) || camera.orthoSize <= 0.0F) {
-                    DUCT_LOG_WARN(kLogCategory,
-                                  "Camera entity %u: invalid orthoSize %.2f, skipping", entity.index,
-                                  static_cast<double>(camera.orthoSize));
-                    return;
-                }
+        // Validate projection parameters.
+        if (camera.projection == ProjectionType::Perspective) {
+            const bool fovInvalid = !std::isfinite(camera.fovY) || camera.fovY <= 0.0F ||
+                                    camera.fovY >= duct::math::kPi;
+            if (fovInvalid) {
+                DUCT_LOG_WARN(kLogCategory, "Camera entity %u: invalid FOV %.2f, skipping",
+                              entity.index, static_cast<double>(camera.fovY));
+                return;
             }
-
-            Candidate candidate{
-                .entity = entity,
-                .priority = camera.priority,
-                .projection = camera.projection,
-                .fovY = camera.fovY,
-                .nearPlane = camera.nearPlane,
-                .farPlane = camera.farPlane,
-                .orthoSize = camera.orthoSize,
-                .position = ltw.matrix.GetTranslation(),
-                .rotation = ltw.matrix.GetRotation(),
-            };
-
-            if (!bestCandidate.has_value() ||
-                candidate.priority > bestCandidate->priority ||
-                (candidate.priority == bestCandidate->priority &&
-                 candidate.entity.index < bestCandidate->entity.index)) {
-                bestCandidate = candidate;
+            if (!std::isfinite(camera.nearPlane) || camera.nearPlane <= 0.0F) {
+                DUCT_LOG_WARN(kLogCategory, "Camera entity %u: invalid nearPlane %.2f, skipping",
+                              entity.index, static_cast<double>(camera.nearPlane));
+                return;
             }
-        });
+            if (!std::isfinite(camera.farPlane) || camera.farPlane <= camera.nearPlane) {
+                DUCT_LOG_WARN(kLogCategory,
+                              "Camera entity %u: invalid farPlane %.2f (near=%.2f), skipping",
+                              entity.index, static_cast<double>(camera.farPlane),
+                              static_cast<double>(camera.nearPlane));
+                return;
+            }
+        } else {
+            // Orthographic: validate near/far.
+            if (!std::isfinite(camera.nearPlane) || !std::isfinite(camera.farPlane) ||
+                camera.farPlane <= camera.nearPlane) {
+                DUCT_LOG_WARN(
+                    kLogCategory,
+                    "Camera entity %u: invalid near/far for ortho (near=%.2f, far=%.2f), skipping",
+                    entity.index, static_cast<double>(camera.nearPlane),
+                    static_cast<double>(camera.farPlane));
+                return;
+            }
+            if (!std::isfinite(camera.orthoSize) || camera.orthoSize <= 0.0F) {
+                DUCT_LOG_WARN(kLogCategory, "Camera entity %u: invalid orthoSize %.2f, skipping",
+                              entity.index, static_cast<double>(camera.orthoSize));
+                return;
+            }
+        }
+
+        Candidate candidate{
+            .entity = entity,
+            .priority = camera.priority,
+            .projection = camera.projection,
+            .fovY = camera.fovY,
+            .nearPlane = camera.nearPlane,
+            .farPlane = camera.farPlane,
+            .orthoSize = camera.orthoSize,
+            .position = ltw.matrix.GetTranslation(),
+            .rotation = ltw.matrix.GetRotation(),
+        };
+
+        if (!bestCandidate.has_value() || candidate.priority > bestCandidate->priority ||
+            (candidate.priority == bestCandidate->priority &&
+             candidate.entity.index < bestCandidate->entity.index)) {
+            bestCandidate = candidate;
+        }
+    });
 
     // Write default (no active camera) first.
     if (!bestCandidate.has_value()) {
@@ -135,10 +132,8 @@ void CameraSystem::OnUpdate() {
     const auto& best = *bestCandidate;
 
     // Derive forward/up from rotation.
-    const auto forward = best.rotation.RotateVector(
-        duct::math::float3{0.0F, 0.0F, -1.0F});
-    const auto up = best.rotation.RotateVector(
-        duct::math::float3{0.0F, 1.0F, 0.0F});
+    const auto forward = best.rotation.RotateVector(duct::math::float3{0.0F, 0.0F, -1.0F});
+    const auto up = best.rotation.RotateVector(duct::math::float3{0.0F, 1.0F, 0.0F});
 
     // Build view matrix.
     const auto center = best.position + forward;
@@ -150,11 +145,11 @@ void CameraSystem::OnUpdate() {
     }
 
     // Build projection matrix.
-    duct::Result<duct::math::float4x4> projResult =
-        duct::Result<duct::math::float4x4>::Err(duct::ErrorCode::InvalidData, "");
+    duct::Result<duct::math::float4x4> projResult = duct::Result<duct::math::float4x4>::Err(
+        duct::ErrorCode::InvalidData, "", duct::ErrorSubsystem::Application);
     if (best.projection == ProjectionType::Perspective) {
-        projResult = duct::math::float4x4::TryPerspective(
-            best.fovY, aspect, best.nearPlane, best.farPlane);
+        projResult =
+            duct::math::float4x4::TryPerspective(best.fovY, aspect, best.nearPlane, best.farPlane);
     } else {
         // Orthographic: compute left/right/bottom/top from orthoSize and aspect.
         const float halfHeight = best.orthoSize;
@@ -166,7 +161,7 @@ void CameraSystem::OnUpdate() {
 
     if (projResult.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Projection matrix failed for camera entity %u: %s",
-                     best.entity.index, std::string(projResult.GetError().Message()).c_str());
+                      best.entity.index, std::string(projResult.GetError().Message()).c_str());
         world_.SetSingleton<duct::scene::SceneCameraView>(duct::scene::SceneCameraView{});
         return;
     }

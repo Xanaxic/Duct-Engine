@@ -30,7 +30,8 @@ static_assert(kSdlSystemCursors.size() == sdl3::kCursorShapeCount);
     if (index < sdl3::kCursorShapeCount) {
         return Result<std::size_t>::Ok(index);
     }
-    return Result<std::size_t>::Err(ErrorCode::InvalidData, "Invalid cursor shape");
+    return Result<std::size_t>::Err(ErrorCode::InvalidData, "Invalid cursor shape",
+                                    duct::ErrorSubsystem::Platform);
 }
 
 [[nodiscard]] auto ToSdlSystemCursor(CursorShape shape) -> Result<SDL_SystemCursor> {
@@ -45,7 +46,8 @@ static_assert(kSdlSystemCursors.size() == sdl3::kCursorShapeCount);
 
 auto Window::SetCursorShape(CursorShape shape) -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
 
     auto indexResult = CursorShapeIndex(shape);
@@ -68,14 +70,16 @@ auto Window::SetCursorShape(CursorShape shape) -> Result<void> {
         if (cursor == nullptr) {
             return Result<void>::Err(ErrorCode::PlatformFailure,
                                      std::string("SDL_CreateSystemCursor failed: ") +
-                                         SDL_GetError());
+                                         SDL_GetError(),
+                                     duct::ErrorSubsystem::Platform);
         }
         impl_->cursors_[index] = cursor;
     }
 
     if (!SDL_SetCursor(cursor)) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 std::string("SDL_SetCursor failed: ") + SDL_GetError());
+                                 std::string("SDL_SetCursor failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
     }
     impl_->currentCursorShape_ = shape;
     return Result<void>::Ok();
@@ -83,7 +87,8 @@ auto Window::SetCursorShape(CursorShape shape) -> Result<void> {
 
 auto Window::SetCursorVisible(bool visible) -> Result<void> {
     if (!impl_ || !impl_->window_) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
 
     if (impl_->cursorVisible_ == visible) {
@@ -95,7 +100,8 @@ auto Window::SetCursorVisible(bool visible) -> Result<void> {
         return Result<void>::Err(
             ErrorCode::PlatformFailure,
             std::string(visible ? "SDL_ShowCursor failed: " : "SDL_HideCursor failed: ") +
-                SDL_GetError());
+                SDL_GetError(),
+            duct::ErrorSubsystem::Platform);
     }
     impl_->cursorVisible_ = visible;
     return Result<void>::Ok();

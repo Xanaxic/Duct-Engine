@@ -103,8 +103,9 @@ auto Run(Application& app) -> Result<void> {
         ecs::World& world = impl->runtimeState_->world;
         if (simSteps > 0) {
             if (!impl->runtimeState_->simulationDomain) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Simulation domain is not initialized");
+                return Result<void>::Err(ErrorCode::NotInitialized,
+                                         "Simulation domain is not initialized",
+                                         duct::ErrorSubsystem::Application);
             }
             const float fixedDt = simAccumulator.FixedDeltaSeconds();
             for (std::uint32_t step = 0; step < simSteps; ++step) {

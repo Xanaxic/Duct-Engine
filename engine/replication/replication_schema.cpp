@@ -30,8 +30,9 @@ namespace {
     -> Result<ReplicationSchema> {
     return Result<ReplicationSchema>::Err(
         ErrorCode::ComponentTypeNotFound,
-        "TypeRegistry contains Replicated properties for unregistered component '" +
-            desc.typeName + "' (typeHash=" + Hex(desc.typeHash) + ")");
+        "TypeRegistry contains Replicated properties for unregistered component '" + desc.typeName +
+            "' (typeHash=" + Hex(desc.typeHash) + ")",
+        duct::ErrorSubsystem::Networking);
 }
 
 } // namespace
@@ -48,8 +49,7 @@ auto ReplicationSchema::FindComponent(std::uint64_t typeHash) const
     return it == components_.end() ? nullptr : &*it;
 }
 
-auto ReplicationSchema::Components() const noexcept
-    -> std::span<const ReplicatedComponentSchema> {
+auto ReplicationSchema::Components() const noexcept -> std::span<const ReplicatedComponentSchema> {
     return components_;
 }
 
@@ -61,11 +61,12 @@ auto ComputeSchemaHash(const ReplicatedComponentSchema& component) -> Result<std
     for (const auto& property : component.properties) {
         if (property.name.empty()) {
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
-                                              "Replication schema property name is empty");
+                                              "Replication schema property name is empty",
+                                              duct::ErrorSubsystem::Networking);
         }
         canonical << property.name << ":" << static_cast<int>(property.type) << ":"
-                  << property.wireSize << ":" << Hex(property.enumHash) << ":"
-                  << property.version << ";";
+                  << property.wireSize << ":" << Hex(property.enumHash) << ":" << property.version
+                  << ";";
     }
 
     return Result<std::uint64_t>::Ok(core::StableTypeHash(canonical.str()));
@@ -85,8 +86,8 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
             return MissingRegistrationError(*missingRegistration);
         }
         return Result<ReplicationSchema>::Err(
-            ErrorCode::InvalidData,
-            "Replication schema requires at least one registered component");
+            ErrorCode::InvalidData, "Replication schema requires at least one registered component",
+            duct::ErrorSubsystem::Networking);
     }
 
     std::vector<ReplicatedComponentSchema> components;
@@ -96,7 +97,8 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
         if (descResult.IsErr()) {
             return Result<ReplicationSchema>::Err(
                 ErrorCode::ComponentTypeNotFound,
-                "Replication schema registered component type is missing from TypeRegistry");
+                "Replication schema registered component type is missing from TypeRegistry",
+                duct::ErrorSubsystem::Networking);
         }
 
         const auto& desc = descResult.Unwrap().get();
@@ -129,7 +131,8 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
         if (component.properties.empty()) {
             return Result<ReplicationSchema>::Err(
                 ErrorCode::InvalidData,
-                "Registered replication component has no Replicated properties");
+                "Registered replication component has no Replicated properties",
+                duct::ErrorSubsystem::Networking);
         }
 
         auto hashResult = ComputeSchemaHash(component);

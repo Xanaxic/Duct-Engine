@@ -36,13 +36,15 @@ class CVarSnapshot {
         const CVarSnapshotEntry* entry = Find(name);
         if (entry == nullptr) {
             return Result<T>::Err(ErrorCode::InvalidData,
-                                  "CVar snapshot entry not found: " + std::string(name));
+                                  "CVar snapshot entry not found: " + std::string(name),
+                                  duct::ErrorSubsystem::Core);
         }
 
         const auto* typed = std::get_if<T>(&entry->value);
         if (typed == nullptr) {
             return Result<T>::Err(ErrorCode::InvalidData,
-                                  "CVar snapshot type mismatch: " + std::string(name));
+                                  "CVar snapshot type mismatch: " + std::string(name),
+                                  duct::ErrorSubsystem::Core);
         }
         return Result<T>::Ok(*typed);
     }

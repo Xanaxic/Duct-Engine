@@ -52,11 +52,13 @@ auto ResourceLoadQueue::Submit(ResourceLoadRequest request) -> Result<ResourceLo
 
     if (request.assetId.IsNull()) {
         return Result<ResourceLoadTicket>::Err(duct::ErrorCode::InvalidData,
-                                               "Submit: request has null AssetId");
+                                               "Submit: request has null AssetId",
+                                               duct::ErrorSubsystem::Resource);
     }
     if (request.expectedTypeHash == 0) {
         return Result<ResourceLoadTicket>::Err(duct::ErrorCode::InvalidData,
-                                               "Submit: request has zero typeHash");
+                                               "Submit: request has zero typeHash",
+                                               duct::ErrorSubsystem::Resource);
     }
 
     std::uint64_t id = nextTicketId_++;
@@ -77,7 +79,8 @@ auto ResourceLoadQueue::GetProgress(ResourceLoadTicket ticket) const
     const auto* stored = FindRequest(ticket);
     if (!stored) {
         return Result<ResourceLoadProgress>::Err(duct::ErrorCode::InvalidData,
-                                                 "GetProgress: invalid or unknown ticket");
+                                                 "GetProgress: invalid or unknown ticket",
+                                                 duct::ErrorSubsystem::Resource);
     }
 
     ResourceLoadProgress progress;
@@ -93,7 +96,8 @@ auto ResourceLoadQueue::Cancel(ResourceLoadTicket ticket) -> Result<void> {
 
     auto* stored = FindRequest(ticket);
     if (!stored) {
-        return Result<void>::Err(duct::ErrorCode::InvalidData, "Cancel: invalid or unknown ticket");
+        return Result<void>::Err(duct::ErrorCode::InvalidData, "Cancel: invalid or unknown ticket",
+                                 duct::ErrorSubsystem::Resource);
     }
 
     if (stored->state == ResourceLoadState::Ready ||
@@ -156,7 +160,8 @@ auto ResourceLoadQueue::LoadPendingRequest(StoredRequest& stored) -> Result<void
     }
 
     return Result<void>::Err(duct::ErrorCode::InvalidData,
-                             "LoadPendingRequest: unsupported resource type hash");
+                             "LoadPendingRequest: unsupported resource type hash",
+                             duct::ErrorSubsystem::Resource);
 }
 
 void ResourceLoadQueue::CheckOwnerThread() const {

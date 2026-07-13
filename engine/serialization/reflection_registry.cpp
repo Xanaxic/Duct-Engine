@@ -64,11 +64,12 @@ auto ReflectionRegistry::RegisterEnum(duct::core::EnumTypeDesc desc) -> duct::Re
             return duct::Result<void>::Ok();
         }
         if (existing.Unwrap().get().enumName == desc.enumName) {
-            return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
-                                           "Enum metadata mismatch");
+            return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists, "Enum metadata mismatch",
+                                           duct::ErrorSubsystem::Serialization);
         }
         return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
-                                       "Enum hash collision: registered enum name differs");
+                                       "Enum hash collision: registered enum name differs",
+                                       duct::ErrorSubsystem::Serialization);
     }
     return registry_->RegisterEnum(std::move(desc));
 }

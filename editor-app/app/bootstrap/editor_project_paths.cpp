@@ -55,7 +55,8 @@ struct ResolvedDefaultScenePath {
         return Result<std::filesystem::path>::Ok(std::move(*appData));
     }
     return Result<std::filesystem::path>::Err(
-        ErrorCode::InvalidPath, "Cannot resolve user config dir: %APPDATA% is not set");
+        ErrorCode::InvalidPath, "Cannot resolve user config dir: %APPDATA% is not set",
+        duct::ErrorSubsystem::Editor);
 #else
     if (auto xdg = EnvVar("XDG_CONFIG_HOME")) {
         return Result<std::filesystem::path>::Ok(std::move(*xdg));
@@ -65,7 +66,8 @@ struct ResolvedDefaultScenePath {
     }
     return Result<std::filesystem::path>::Err(
         ErrorCode::InvalidPath,
-        "Cannot resolve user config dir: neither $XDG_CONFIG_HOME nor $HOME is set");
+        "Cannot resolve user config dir: neither $XDG_CONFIG_HOME nor $HOME is set",
+        duct::ErrorSubsystem::Editor);
 #endif
 }
 
@@ -73,11 +75,13 @@ auto ResolveEditorDefaultScenePath(const app::EngineContext& engine, std::string
     -> Result<ResolvedDefaultScenePath> {
     if (engine.project == nullptr) {
         return Result<ResolvedDefaultScenePath>::Err(
-            ErrorCode::InvalidData, "Project is required to " + std::string(operation) + " scene");
+            ErrorCode::InvalidData, "Project is required to " + std::string(operation) + " scene",
+            duct::ErrorSubsystem::Editor);
     }
     if (engine.vfs == nullptr) {
         return Result<ResolvedDefaultScenePath>::Err(
-            ErrorCode::InvalidData, "VFS is required to resolve project scene path");
+            ErrorCode::InvalidData, "VFS is required to resolve project scene path",
+            duct::ErrorSubsystem::Editor);
     }
 
     const std::string virtualPath = "/project/" + engine.project->defaultScene.generic_string();
@@ -96,7 +100,8 @@ auto ResolveEditorDefaultScenePath(const app::EngineContext& engine, std::string
     if (vfsResolved != projectResolved) {
         return Result<ResolvedDefaultScenePath>::Err(
             ErrorCode::InvalidPath,
-            "Project VFS mount does not match project content root for default scene");
+            "Project VFS mount does not match project content root for default scene",
+            duct::ErrorSubsystem::Editor);
     }
 
     return Result<ResolvedDefaultScenePath>::Ok(
@@ -156,7 +161,8 @@ auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path> {
 auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId) -> Result<std::filesystem::path> {
     if (projectId.IsNull()) {
         return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidData, "Cannot resolve project editor config dir for null ProjectId");
+            ErrorCode::InvalidData, "Cannot resolve project editor config dir for null ProjectId",
+            duct::ErrorSubsystem::Editor);
     }
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
@@ -180,7 +186,8 @@ auto ResolveEditorProjectRecommendedLayoutPath(const config::Project& project)
     if (project.projectRoot.empty()) {
         return Result<std::filesystem::path>::Err(
             ErrorCode::InvalidPath,
-            "Cannot resolve project-recommended layout path without project root");
+            "Cannot resolve project-recommended layout path without project root",
+            duct::ErrorSubsystem::Editor);
     }
     return Result<std::filesystem::path>::Ok(project.projectRoot / ".duct" / "editor" /
                                              "default_layout.ini");

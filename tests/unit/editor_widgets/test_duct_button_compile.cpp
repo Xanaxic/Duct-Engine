@@ -43,7 +43,8 @@ class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
         -> duct::Result<duct::ui_theme::UiFontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
             return duct::Result<duct::ui_theme::UiFontBinding>::Err(
-                duct::ErrorCode::InvalidData, "TestFontResolver: invalid font specification");
+                duct::ErrorCode::InvalidData, "TestFontResolver: invalid font specification",
+                duct::ErrorSubsystem::Editor);
         }
         return duct::Result<duct::ui_theme::UiFontBinding>::Ok(duct::ui_theme::UiFontBinding{
             .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},

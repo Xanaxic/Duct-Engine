@@ -37,7 +37,8 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
     -> Result<render::RenderOutputSetDesc> {
     if (context.rhiDevice == nullptr) {
         return Result<render::RenderOutputSetDesc>::Err(
-            ErrorCode::InvalidData, "Scene product setup requires an RHI device");
+            ErrorCode::InvalidData, "Scene product setup requires an RHI device",
+            duct::ErrorSubsystem::Application);
     }
 
     auto swapchainResult = context.rhiDevice->GetSwapchain();
@@ -217,7 +218,8 @@ auto AppSceneRenderPathAdapter::Name() const noexcept -> std::string_view {
 auto AppSceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
     if (!impl_->activeSnapshot.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product Tick requires an active render frame snapshot");
+                                 "Scene product Tick requires an active render frame snapshot",
+                                 duct::ErrorSubsystem::Application);
     }
     return impl_->renderRuntime->Extract(*impl_->activeSnapshot, impl_->frameContext);
 }
@@ -237,7 +239,8 @@ auto AppSceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context)
     };
     if (!impl_->activeSnapshot.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product BuildFrameGraph requires an active snapshot");
+                                 "Scene product BuildFrameGraph requires an active snapshot",
+                                 duct::ErrorSubsystem::Application);
     }
     return impl_->renderRuntime->BuildFrameGraph(*impl_->activeSnapshot, impl_->frameContext,
                                                  sceneContext);
@@ -265,12 +268,14 @@ void AppSceneRenderPathAdapter::Shutdown(EngineContext& engine) {
 
 auto AppSceneRenderPathAdapter::BeginRenderFrame(EngineContext& engine) -> Result<void> {
     if (!impl_ || !impl_->lifecycle.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product lifecycle is not initialized");
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "Scene product lifecycle is not initialized",
+                                 duct::ErrorSubsystem::Application);
     }
     if (impl_->activeToken.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product lifecycle already has an active frame");
+                                 "Scene product lifecycle already has an active frame",
+                                 duct::ErrorSubsystem::Application);
     }
     impl_->retirementWaiter.SetDevice(engine.rhiDevice);
     impl_->activeFrameResource.reset();
@@ -337,16 +342,18 @@ auto AppSceneRenderPathAdapter::BindFrameResourceContext(RenderFrameResourceCont
 
 auto AppSceneRenderPathAdapter::AcquireFrameOutputs(EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product AcquireOutputs without active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Scene product AcquireOutputs without active frame",
+                                 duct::ErrorSubsystem::Application);
     }
     return impl_->lifecycle->AcquireOutputs(*impl_->activeToken);
 }
 
 auto AppSceneRenderPathAdapter::BeginFrameGraphBuild(EngineContext&) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product BeginGraphBuild without active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Scene product BeginGraphBuild without active frame",
+                                 duct::ErrorSubsystem::Application);
     }
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
@@ -410,8 +417,9 @@ auto AppSceneRenderPathAdapter::NotifySubmittedRenderFrameDeviceLost(std::string
 
 auto AppSceneRenderPathAdapter::PrepareRenderFrameSubmission() -> Result<void> {
     if (!impl_->activeToken.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product PrepareSubmission without active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Scene product PrepareSubmission without active frame",
+                                 duct::ErrorSubsystem::Application);
     }
     return impl_->lifecycle->PrepareSubmission(*impl_->activeToken);
 }
@@ -432,7 +440,8 @@ auto AppSceneRenderPathAdapter::RetireRenderFrame() -> Result<void> {
     if (!impl_->activeFrameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Scene product RetireRenderFrame requires a bound RHI frame resource context");
+            "Scene product RetireRenderFrame requires a bound RHI frame resource context",
+            duct::ErrorSubsystem::Application);
     }
     const auto frameResource = *impl_->activeFrameResource;
     auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
@@ -449,13 +458,15 @@ auto AppSceneRenderPathAdapter::RetireRenderFrame() -> Result<void> {
 
 auto AppSceneRenderPathAdapter::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
     if (!impl_ || !impl_->activeToken.has_value()) {
-        return Result<std::uint32_t>::Err(
-            ErrorCode::InvalidData, "Scene product frame slot requested without active frame");
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidState,
+                                          "Scene product frame slot requested without active frame",
+                                          duct::ErrorSubsystem::Application);
     }
     if (!impl_->activeFrameResource.has_value()) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData,
-            "Scene product frame slot requested before RHI frame resource context binding");
+            "Scene product frame slot requested before RHI frame resource context binding",
+            duct::ErrorSubsystem::Application);
     }
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }

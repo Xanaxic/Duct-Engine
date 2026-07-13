@@ -40,7 +40,8 @@ void DefaultDestroyPool(void*, VkDevice device, VkDescriptorPool pool) {
     if (!callbacks.createPool || !callbacks.allocateSet || !callbacks.freeSet ||
         !callbacks.destroyPool) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanDescriptorPoolCallbacks must provide every callback");
+                                 "VulkanDescriptorPoolCallbacks must provide every callback",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -64,21 +65,25 @@ auto DefaultVulkanDescriptorPoolCallbacks() -> VulkanDescriptorPoolCallbacks {
 auto ValidateDescriptorPoolBudget(const VulkanDescriptorPoolBudget& budget) -> Result<void> {
     if (budget.maxPools == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanDescriptorPoolBudget.maxPools must be greater than 0");
+                                 "VulkanDescriptorPoolBudget.maxPools must be greater than 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (budget.setsPerPool == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanDescriptorPoolBudget.setsPerPool must be greater than 0");
+                                 "VulkanDescriptorPoolBudget.setsPerPool must be greater than 0",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (budget.uniformBuffersPerPool == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "VulkanDescriptorPoolBudget.uniformBuffersPerPool must be greater than 0");
+            "VulkanDescriptorPoolBudget.uniformBuffersPerPool must be greater than 0",
+            duct::ErrorSubsystem::Rendering);
     }
     if (budget.combinedImageSamplersPerPool == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "VulkanDescriptorPoolBudget.combinedImageSamplersPerPool must be greater than 0");
+            "VulkanDescriptorPoolBudget.combinedImageSamplersPerPool must be greater than 0",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -198,7 +203,8 @@ auto ValidateVulkanBindlessBaseline(const VulkanBindlessFeatureSupport& support,
             }
             message += missing[i];
         }
-        return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+        return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     return Result<void>::Ok();
@@ -240,7 +246,8 @@ auto VulkanDescriptorPoolManager::Create(VkDevice device, VulkanDescriptorPoolBu
     -> Result<VulkanDescriptorPoolManager> {
     if (device == VK_NULL_HANDLE) {
         return Result<VulkanDescriptorPoolManager>::Err(
-            ErrorCode::InvalidData, "VulkanDescriptorPoolManager requires a valid VkDevice");
+            ErrorCode::InvalidData, "VulkanDescriptorPoolManager requires a valid VkDevice",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto budgetResult = ValidateDescriptorPoolBudget(budget);
@@ -289,11 +296,13 @@ auto VulkanDescriptorPoolManager::CreatePool() -> Result<void> {
     if (result != VK_SUCCESS) {
         return Result<void>::Err(VkResultToErrorCode(result),
                                  BuildVkErrorMessage("vkCreateDescriptorPool", result) + " (" +
-                                     FormatDescriptorPoolBudget(budget_, PoolCount()) + ")");
+                                     FormatDescriptorPoolBudget(budget_, PoolCount()) + ")",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (pool == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::BackendFailure,
-                                 "vkCreateDescriptorPool returned null pool");
+                                 "vkCreateDescriptorPool returned null pool",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     pools_.push_back(PoolRecord{pool});
@@ -304,11 +313,13 @@ auto VulkanDescriptorPoolManager::Allocate(VkDescriptorSetLayout layout)
     -> Result<VulkanDescriptorSetAllocation> {
     if (!IsValid()) {
         return Result<VulkanDescriptorSetAllocation>::Err(
-            ErrorCode::InvalidData, "VulkanDescriptorPoolManager is not initialized");
+            ErrorCode::NotInitialized, "VulkanDescriptorPoolManager is not initialized",
+            duct::ErrorSubsystem::Rendering);
     }
     if (layout == VK_NULL_HANDLE) {
         return Result<VulkanDescriptorSetAllocation>::Err(
-            ErrorCode::InvalidData, "Bind group allocation requires a valid layout");
+            ErrorCode::InvalidData, "Bind group allocation requires a valid layout",
+            duct::ErrorSubsystem::Rendering);
     }
 
     std::uint32_t nextPoolIndex = 0;
@@ -335,18 +346,19 @@ auto VulkanDescriptorPoolManager::Allocate(VkDescriptorSetLayout layout)
             return Result<VulkanDescriptorSetAllocation>::Err(
                 VkResultToErrorCode(result),
                 BuildVkErrorMessage("vkAllocateDescriptorSets", result) + " (" +
-                    FormatDescriptorPoolBudget(budget_, PoolCount()) + ")");
+                    FormatDescriptorPoolBudget(budget_, PoolCount()) + ")",
+                duct::ErrorSubsystem::Rendering);
         }
 
         if (PoolCount() >= budget_.maxPools) {
             return Result<VulkanDescriptorSetAllocation>::Err(
-                ErrorCode::DescriptorPoolExhausted, BuildExhaustedMessage(budget_, PoolCount()));
+                ErrorCode::DescriptorPoolExhausted, BuildExhaustedMessage(budget_, PoolCount()),
+                duct::ErrorSubsystem::Rendering);
         }
 
         auto createResult = CreatePool();
         if (createResult.IsErr()) {
-            return Result<VulkanDescriptorSetAllocation>::Err(
-                createResult.GetError());
+            return Result<VulkanDescriptorSetAllocation>::Err(createResult.GetError());
         }
 
         const std::uint32_t newPoolIndex = PoolCount() - 1;
@@ -370,7 +382,8 @@ auto VulkanDescriptorPoolManager::Allocate(VkDescriptorSetLayout layout)
         return Result<VulkanDescriptorSetAllocation>::Err(
             VkResultToErrorCode(result),
             BuildVkErrorMessage("vkAllocateDescriptorSets", result) + " (" +
-                FormatDescriptorPoolBudget(budget_, PoolCount()) + ")");
+                FormatDescriptorPoolBudget(budget_, PoolCount()) + ")",
+            duct::ErrorSubsystem::Rendering);
     }
 }
 

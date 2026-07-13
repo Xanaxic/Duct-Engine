@@ -34,7 +34,8 @@ class CountingSink final : public duct::log::LogSink {
 class FailingWriteSink final : public duct::log::LogSink {
   public:
     [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "write failed");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "write failed",
+                                       duct::ErrorSubsystem::Core);
     }
 
     [[nodiscard]] duct::Result<void> Flush() override { return duct::Result<void>::Ok(); }
@@ -47,7 +48,8 @@ class FailingFlushSink final : public duct::log::LogSink {
     }
 
     [[nodiscard]] duct::Result<void> Flush() override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "flush failed");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "flush failed",
+                                       duct::ErrorSubsystem::Core);
     }
 };
 

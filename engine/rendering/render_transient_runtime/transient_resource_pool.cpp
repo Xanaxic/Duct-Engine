@@ -55,13 +55,15 @@ auto TransientResourcePool::Initialize(std::uint32_t maxFramesInFlight, Transien
     -> Result<void> {
     if (maxFramesInFlight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransientResourcePool: maxFramesInFlight must be non-zero");
+                                 "TransientResourcePool: maxFramesInFlight must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (maxFramesInFlight_ != 0 && !slots_.empty() &&
         static_cast<std::uint32_t>(slots_.size()) != maxFramesInFlight) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "TransientResourcePool: re-Initialize with different slot count requires Destroy");
+            "TransientResourcePool: re-Initialize with different slot count requires Destroy",
+            duct::ErrorSubsystem::Rendering);
     }
     maxFramesInFlight_ = maxFramesInFlight;
     policy_ = policy;
@@ -72,7 +74,8 @@ auto TransientResourcePool::Initialize(std::uint32_t maxFramesInFlight, Transien
 auto TransientResourcePool::SubscribeTo(render::RenderFrameLifecycle& lifecycle) -> Result<void> {
     if (subscribedLifecycle_ != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransientResourcePool: already subscribed to a lifecycle");
+                                 "TransientResourcePool: already subscribed to a lifecycle",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto result = lifecycle.RegisterRetirementSubscriber(this);
     if (result.IsErr()) {
@@ -86,7 +89,8 @@ auto TransientResourcePool::UnsubscribeFrom(render::RenderFrameLifecycle& lifecy
     -> Result<void> {
     if (subscribedLifecycle_ != &lifecycle) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TransientResourcePool: not subscribed to this lifecycle");
+                                 "TransientResourcePool: not subscribed to this lifecycle",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto result = lifecycle.UnregisterRetirementSubscriber(this);
     if (result.IsErr()) {
@@ -137,7 +141,8 @@ auto TransientResourcePool::Lookup(render::RenderFrameSlot slot, const Transient
     if (!ValidateSlot(slot)) {
         return Result<const TransientSlotEntry*>::Err(
             ErrorCode::InvalidData,
-            "TransientResourcePool: slot " + std::to_string(slot.value) + " out of range");
+            "TransientResourcePool: slot " + std::to_string(slot.value) + " out of range",
+            duct::ErrorSubsystem::Rendering);
     }
     const auto* entry = FindEntry(slot, key);
     if (entry == nullptr || !policy_.enableReuse) {
@@ -146,12 +151,15 @@ auto TransientResourcePool::Lookup(render::RenderFrameSlot slot, const Transient
     if (entry->state == TransientSlotState::Poisoned) {
         return Result<const TransientSlotEntry*>::Err(
             ErrorCode::InvalidData,
-            "TransientResourcePool: slot " + std::to_string(slot.value) + " entry is poisoned");
+            "TransientResourcePool: slot " + std::to_string(slot.value) + " entry is poisoned",
+            duct::ErrorSubsystem::Rendering);
     }
     if (IsActiveState(entry->state)) {
         return Result<const TransientSlotEntry*>::Err(
-            ErrorCode::InvalidData, "TransientResourcePool: slot " + std::to_string(slot.value) +
-                                        " entry is still in-use (GPU work not retired)");
+            ErrorCode::InvalidData,
+            "TransientResourcePool: slot " + std::to_string(slot.value) +
+                " entry is still in-use (GPU work not retired)",
+            duct::ErrorSubsystem::Rendering);
     }
     if (entry->state != TransientSlotState::CachedRetired) {
         return Result<const TransientSlotEntry*>::Ok(nullptr);
@@ -188,21 +196,24 @@ auto TransientResourcePool::Store(render::RenderFrameSlot slot, TransientPlanKey
                                   std::vector<TransientLedgerRecord> ledgerRecords)
     -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
-                                                             std::to_string(slot.value) +
-                                                             " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
+                                     " out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (FindEntry(slot, key) != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: Store would replace an existing entry "
                                  "for slot " +
-                                     std::to_string(slot.value));
+                                     std::to_string(slot.value),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (SlotHoldsIncompatibleKey(slot, key)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "TransientResourcePool: slot " + std::to_string(slot.value) +
-                " holds incompatible cached entries; call ReleaseSlotResources first");
+                " holds incompatible cached entries; call ReleaseSlotResources first",
+            duct::ErrorSubsystem::Rendering);
     }
 
     TransientSlotEntry entry;
@@ -219,16 +230,18 @@ auto TransientResourcePool::MarkReused(render::RenderFrameSlot slot, TransientPl
                                        std::vector<TransientLedgerRecord>&& ledgerRecords)
     -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
-                                                             std::to_string(slot.value) +
-                                                             " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
+                                     " out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto* entry = FindEntry(slot, key);
     if (entry == nullptr || entry->state != TransientSlotState::CachedRetired) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: MarkReused requires a retired cached "
                                  "entry for slot " +
-                                     std::to_string(slot.value));
+                                     std::to_string(slot.value),
+                                 duct::ErrorSubsystem::Rendering);
     }
     entry->activeLedgerRecords.insert(entry->activeLedgerRecords.end(),
                                       std::make_move_iterator(ledgerRecords.begin()),
@@ -260,9 +273,10 @@ auto TransientResourcePool::ReleaseActiveLedgerRecords(TransientSlotEntry& entry
 auto TransientResourcePool::Submit(render::RenderFrameSlot slot, ITransientLedgerSink& sink,
                                    rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
-                                                             std::to_string(slot.value) +
-                                                             " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
+                                     " out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     bool submittedAny = false;
     for (auto& entry : slots_[slot.value].entries) {
@@ -280,7 +294,8 @@ auto TransientResourcePool::Submit(render::RenderFrameSlot slot, ITransientLedge
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: Submit requires at least one active "
                                  "entry for slot " +
-                                     std::to_string(slot.value));
+                                     std::to_string(slot.value),
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -317,16 +332,18 @@ auto TransientResourcePool::ReleaseSlotResources(render::RenderFrameSlot slot,
                                                  rhi::RHIDevice& device, ITransientLedgerSink& sink,
                                                  rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
-                                                             std::to_string(slot.value) +
-                                                             " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
+                                     " out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     for (const auto& entry : slots_[slot.value].entries) {
         if (IsActiveState(entry.state)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "TransientResourcePool: ReleaseSlotResources on in-use slot " +
                                          std::to_string(slot.value) +
-                                         " (must wait for retirement or use AbortSlotResources)");
+                                         " (must wait for retirement or use AbortSlotResources)",
+                                     duct::ErrorSubsystem::Rendering);
         }
     }
     for (auto& entry : slots_[slot.value].entries) {
@@ -343,9 +360,10 @@ auto TransientResourcePool::AbortSlotResources(render::RenderFrameSlot slot, rhi
                                                ITransientLedgerSink& sink,
                                                rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TransientResourcePool: slot " +
-                                                             std::to_string(slot.value) +
-                                                             " out of range");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
+                                     " out of range",
+                                 duct::ErrorSubsystem::Rendering);
     }
     bool abortedAny = false;
     auto& entries = slots_[slot.value].entries;
@@ -374,7 +392,8 @@ auto TransientResourcePool::AbortSlotResources(render::RenderFrameSlot slot, rhi
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: AbortSlotResources on slot " +
                                      std::to_string(slot.value) +
-                                     " with no active never-submitted entries");
+                                     " with no active never-submitted entries",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -409,7 +428,8 @@ auto TransientResourcePool::SlotState(render::RenderFrameSlot slot) const
     if (!ValidateSlot(slot)) {
         return Result<std::pair<bool, bool>>::Err(ErrorCode::InvalidData,
                                                   "TransientResourcePool: slot " +
-                                                      std::to_string(slot.value) + " out of range");
+                                                      std::to_string(slot.value) + " out of range",
+                                                  duct::ErrorSubsystem::Rendering);
     }
     bool anyActive = false;
     bool anyAllocated = false;

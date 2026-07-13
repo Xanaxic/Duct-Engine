@@ -477,7 +477,8 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
     -> Result<ProjectManagerVisualNavigationResult> {
     if (desc.tabs.empty()) {
         return Result<ProjectManagerVisualNavigationResult>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual navigation requires tabs");
+            ErrorCode::InvalidData, "ProjectManager visual navigation requires tabs",
+            duct::ErrorSubsystem::Editor);
     }
 
     ProjectManagerVisualNavigationResult result{.activeTab = desc.activeTab};
@@ -491,7 +492,8 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
     for (const ProjectManagerVisualNavigationTabDesc& tab : desc.tabs) {
         if (tab.width <= 0.0F) {
             return Result<ProjectManagerVisualNavigationResult>::Err(
-                ErrorCode::InvalidData, "ProjectManager visual navigation tab width is invalid");
+                ErrorCode::InvalidData, "ProjectManager visual navigation tab width is invalid",
+                duct::ErrorSubsystem::Editor);
         }
         const dgui::DguiVec2 tabMin{x, desc.min.y};
         const dgui::DguiVec2 tabMax{x + tab.width, desc.max.y};
@@ -554,7 +556,8 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
         settingsMax.y - settingsMin.y, kSettingsIconSize, settingsLabelSize.y);
     if (horizontal.IsErr() || vertical.IsErr()) {
         return Result<ProjectManagerVisualNavigationResult>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual navigation settings content is invalid");
+            ErrorCode::InvalidData, "ProjectManager visual navigation settings content is invalid",
+            duct::ErrorSubsystem::Editor);
     }
     const dgui::DguiVec2 iconMin{settingsMin.x + horizontal.Unwrap().iconX,
                                  settingsMin.y + vertical.Unwrap().iconY};
@@ -628,7 +631,8 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
     -> Result<ProjectManagerVisualProjectToolbarResult> {
     if (desc.actions.empty()) {
         return Result<ProjectManagerVisualProjectToolbarResult>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual project toolbar requires actions");
+            ErrorCode::InvalidData, "ProjectManager visual project toolbar requires actions",
+            duct::ErrorSubsystem::Editor);
     }
     ProjectManagerVisualProjectToolbarResult result{.sortPreset =
                                                         std::clamp(desc.sortPreset, 0, 2)};
@@ -1300,7 +1304,8 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
     -> Result<void> {
     if (items.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager visual select requires options");
+                                 "ProjectManager visual select requires options",
+                                 duct::ErrorSubsystem::Editor);
     }
     selectedIndex = std::clamp(selectedIndex, 0, static_cast<int>(items.size()) - 1);
 

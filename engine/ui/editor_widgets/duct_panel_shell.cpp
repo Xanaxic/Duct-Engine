@@ -50,7 +50,8 @@ namespace {
     case DuctPanelHeaderState::Error:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DuctPanelHeader state is invalid");
+    return Result<void>::Err(ErrorCode::InvalidData, "DuctPanelHeader state is invalid",
+                             duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto RightRailWidth(const dgui::DguiContext& context, const DuctPanelHeaderDesc& desc)
@@ -142,7 +143,8 @@ auto DuctPanelHeader(const dgui::DguiContext& context, const DuctPanelHeaderDesc
     -> Result<DuctPanelHeaderResult> {
     if (!desc.id.IsValid()) {
         return Result<DuctPanelHeaderResult>::Err(ErrorCode::InvalidData,
-                                                  "DuctPanelHeader requires a stable DGUI id");
+                                                  "DuctPanelHeader requires a stable DGUI id",
+                                                  duct::ErrorSubsystem::Editor);
     }
     auto label = detail::ValidateStableLabel(desc.title, "DuctPanelHeader");
     if (label.IsErr()) {
@@ -251,7 +253,8 @@ auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& 
     -> Result<DuctEmptyStateResult> {
     if (!desc.id.IsValid()) {
         return Result<DuctEmptyStateResult>::Err(ErrorCode::InvalidData,
-                                                 "DuctEmptyState requires a stable DGUI id");
+                                                 "DuctEmptyState requires a stable DGUI id",
+                                                 duct::ErrorSubsystem::Editor);
     }
     auto title = detail::ValidateStableLabel(desc.title, "DuctEmptyState");
     if (title.IsErr()) {

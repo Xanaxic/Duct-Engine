@@ -41,17 +41,20 @@ auto MakeVulkanImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateI
     if (desc.dimension != TextureDimension::Texture2D &&
         desc.dimension != TextureDimension::TextureCube) {
         return Result<VkImageCreateInfo>::Err(
-            ErrorCode::InvalidData, "VulkanTexture: only Texture2D and TextureCube are supported");
+            ErrorCode::InvalidData, "VulkanTexture: only Texture2D and TextureCube are supported",
+            duct::ErrorSubsystem::Rendering);
     }
     if (desc.samples != 1) {
         return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
-                                              "VulkanTexture: samples must be 1");
+                                              "VulkanTexture: samples must be 1",
+                                              duct::ErrorSubsystem::Rendering);
     }
 
     const VkFormat vkFormat = ConvertTextureFormat(desc.format);
     if (vkFormat == VK_FORMAT_UNDEFINED) {
         return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
-                                              "VulkanTexture: unsupported format");
+                                              "VulkanTexture: unsupported format",
+                                              duct::ErrorSubsystem::Rendering);
     }
 
     const auto supportedUsage = TextureUsage::Sampled | TextureUsage::TransferDst |
@@ -59,12 +62,14 @@ auto MakeVulkanImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateI
                                 TextureUsage::DepthStencilAttachment;
     if ((desc.usage & ~supportedUsage) != TextureUsage::None) {
         return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
-                                              "VulkanTexture: unsupported texture usage");
+                                              "VulkanTexture: unsupported texture usage",
+                                              duct::ErrorSubsystem::Rendering);
     }
     const VkImageUsageFlags vkUsage = ConvertTextureUsage(desc.usage);
     if (vkUsage == 0) {
         return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
-                                              "VulkanTexture: usage must not be None");
+                                              "VulkanTexture: usage must not be None",
+                                              duct::ErrorSubsystem::Rendering);
     }
 
     VkImageCreateInfo imageInfo{};
@@ -91,11 +96,13 @@ auto MakeVulkanImageViewCreateInfo(VkImage image, const TextureDesc& desc, VkFor
     -> Result<VkImageViewCreateInfo> {
     if (image == VK_NULL_HANDLE) {
         return Result<VkImageViewCreateInfo>::Err(ErrorCode::InvalidData,
-                                                  "VulkanTexture: image view requires an image");
+                                                  "VulkanTexture: image view requires an image",
+                                                  duct::ErrorSubsystem::Rendering);
     }
     if (vkFormat == VK_FORMAT_UNDEFINED) {
         return Result<VkImageViewCreateInfo>::Err(
-            ErrorCode::InvalidData, "VulkanTexture: image view requires a supported format");
+            ErrorCode::InvalidData, "VulkanTexture: image view requires a supported format",
+            duct::ErrorSubsystem::Rendering);
     }
 
     VkImageViewCreateInfo viewInfo{};

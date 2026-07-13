@@ -59,7 +59,8 @@
             }                                                                                      \
             return duct::Result<void>::Err(                                                        \
                 duct::ErrorCode::AlreadyExists,                                                    \
-                "Reflection type hash collision: registered type name differs");                   \
+                "Reflection type hash collision: registered type name differs",                    \
+                duct::ErrorSubsystem::Serialization);                                              \
         }                                                                                          \
                                                                                                    \
         duct::core::ComponentTypeDesc desc;                                                        \
@@ -91,7 +92,8 @@
             }                                                                                      \
             return duct::Result<void>::Err(                                                        \
                 duct::ErrorCode::AlreadyExists,                                                    \
-                "Reflection type hash collision: registered type name differs");                   \
+                "Reflection type hash collision: registered type name differs",                    \
+                duct::ErrorSubsystem::Serialization);                                              \
         }                                                                                          \
                                                                                                    \
         duct::core::ComponentTypeDesc desc;                                                        \

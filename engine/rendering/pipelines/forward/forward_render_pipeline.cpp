@@ -31,15 +31,18 @@ constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
     if (profile.maxPushConstantBytes < kRequiredPushConstantBytes) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ForwardRenderPipeline requires at least 64 bytes of push constants");
+            "ForwardRenderPipeline requires at least 64 bytes of push constants",
+            duct::ErrorSubsystem::Rendering);
     }
     if (profile.maxBindGroups < kRequiredBindGroups) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipeline requires at least 3 bind groups");
+                                 "ForwardRenderPipeline requires at least 3 bind groups",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!profile.supportsCombinedImageSampler) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipeline requires combined image sampler bindings");
+                                 "ForwardRenderPipeline requires combined image sampler bindings",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -48,7 +51,8 @@ constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
     -> Result<void> {
     if (desc.runtime.rhiDevice == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipeline requires an RHI device");
+                                 "ForwardRenderPipeline requires an RHI device",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto featureProfile =
         ValidateForwardFeatureProfile(desc.runtime.rhiDevice->GetFeatureProfile());
@@ -237,12 +241,14 @@ auto ForwardRenderPipelineInstance::GetFrameDiagnostics() const noexcept
 auto ForwardRenderPipelineInstance::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipelineInstance is shut down");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ForwardRenderPipelineInstance is shut down",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (frameState_.State() != ForwardPipelineFrameState::Ready) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetViewportRenderSize requires no active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "SetViewportRenderSize requires no active frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return backend_->SetViewportRenderSize(width, height);
 }
@@ -250,8 +256,9 @@ auto ForwardRenderPipelineInstance::SetViewportRenderSize(std::uint32_t width, s
 auto ForwardRenderPipelineInstance::SetExternalCameraView(const scene::SceneCameraView& view)
     -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipelineInstance is shut down");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ForwardRenderPipelineInstance is shut down",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return backend_->SetExternalCameraView(view);
 }
@@ -259,23 +266,27 @@ auto ForwardRenderPipelineInstance::SetExternalCameraView(const scene::SceneCame
 auto ForwardRenderPipelineInstance::SetEnvironmentOverride(
     std::optional<ForwardEnvironmentOverride> environmentOverride) -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipelineInstance is shut down");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ForwardRenderPipelineInstance is shut down",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (frameState_.State() != ForwardPipelineFrameState::Ready) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetEnvironmentOverride requires no active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "SetEnvironmentOverride requires no active frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return backend_->SetEnvironmentOverride(std::move(environmentOverride));
 }
 
 auto ForwardRenderPipelineInstance::SetClearColor(rhi::ClearColor clearColor) -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipelineInstance is shut down");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ForwardRenderPipelineInstance is shut down",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (frameState_.State() != ForwardPipelineFrameState::Ready) {
-        return Result<void>::Err(ErrorCode::InvalidData, "SetClearColor requires no active frame");
+        return Result<void>::Err(ErrorCode::InvalidState, "SetClearColor requires no active frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return backend_->SetClearColor(clearColor);
 }
@@ -283,12 +294,14 @@ auto ForwardRenderPipelineInstance::SetClearColor(rhi::ClearColor clearColor) ->
 auto ForwardRenderPipelineInstance::ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
     -> Result<void> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipelineInstance is shut down");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ForwardRenderPipelineInstance is shut down",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (frameState_.State() != ForwardPipelineFrameState::Ready) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ConfigureOverlayPasses requires no active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ConfigureOverlayPasses requires no active frame",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return backend_->ConfigureOverlayPasses(std::move(overlaySet));
 }
@@ -313,7 +326,8 @@ auto ForwardRenderPipelineInstance::BindFrameLifecycle(render::RenderFrameLifecy
     if (frameLifecycle_ != nullptr) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ForwardRenderPipeline transient pool is already bound to a lifecycle");
+            "ForwardRenderPipeline transient pool is already bound to a lifecycle",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!transientPool_.has_value()) {
         transientPool_.emplace();
@@ -332,7 +346,8 @@ auto ForwardRenderPipelineInstance::EnsureTransientRuntime(rhi::FrameResourceCon
     -> Result<void> {
     if (runtime_.gpuRuntime == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardRenderPipeline physicalization requires GpuRuntime");
+                                 "ForwardRenderPipeline physicalization requires GpuRuntime",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!ledgerSink_.has_value()) {
         ledgerSink_.emplace(*runtime_.gpuRuntime);
@@ -350,7 +365,8 @@ auto ForwardRenderPipelineInstance::EnsureTransientRuntime(rhi::FrameResourceCon
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "ForwardRenderPipeline frame resource framesInFlight changed after transient pool "
-            "initialization");
+            "initialization",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -394,7 +410,8 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
     if (!rollbackToken.IsValid()) {
         return Result<frame_graph::FrameGraphPhysicalization>::Err(
             ErrorCode::InvalidData,
-            "ForwardRenderPipeline physicalization requires a valid rollback token");
+            "ForwardRenderPipeline physicalization requires a valid rollback token",
+            duct::ErrorSubsystem::Rendering);
     }
     auto result = render_transient_runtime::Physicalize(
         compilePlan, plan, *transientPool_, *runtime_.rhiDevice, *ledgerSink_,
@@ -413,15 +430,17 @@ auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceCo
     if (!token.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ForwardRenderPipeline SubmitPhysicalizedFrame requires a valid GPU retirement token");
+            "ForwardRenderPipeline SubmitPhysicalizedFrame requires a valid GPU retirement token",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
         return Result<void>::Ok();
     }
     if (!ledgerSink_.has_value()) {
         return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "ForwardRenderPipeline SubmitPhysicalizedFrame requires an initialized ledger sink");
+            ErrorCode::NotInitialized,
+            "ForwardRenderPipeline SubmitPhysicalizedFrame requires an initialized ledger sink",
+            duct::ErrorSubsystem::Rendering);
     }
     return transientPool_->Submit(render::RenderFrameSlot{.value = frameResource.frameSlot},
                                   *ledgerSink_, token);
@@ -433,15 +452,17 @@ auto ForwardRenderPipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceCon
     if (!token.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ForwardRenderPipeline AbortPhysicalizedFrame requires a valid GPU retirement token");
+            "ForwardRenderPipeline AbortPhysicalizedFrame requires a valid GPU retirement token",
+            duct::ErrorSubsystem::Rendering);
     }
     if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
         return Result<void>::Ok();
     }
     if (!ledgerSink_.has_value()) {
         return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "ForwardRenderPipeline AbortPhysicalizedFrame requires an initialized ledger sink");
+            ErrorCode::NotInitialized,
+            "ForwardRenderPipeline AbortPhysicalizedFrame requires an initialized ledger sink",
+            duct::ErrorSubsystem::Rendering);
     }
     return transientPool_->AbortSlotResources(
         render::RenderFrameSlot{.value = frameResource.frameSlot}, *runtime_.rhiDevice,
@@ -457,24 +478,28 @@ auto ForwardRenderPipeline::CreateInstance(const render::RenderPipelineCreateCon
     if (context.pipelineId != kForwardRenderPipelineId) {
         return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
             ErrorCode::InvalidData,
-            "ForwardRenderPipeline CreateInstance received a mismatched pipeline id");
+            "ForwardRenderPipeline CreateInstance received a mismatched pipeline id",
+            duct::ErrorSubsystem::Rendering);
     }
     if (context.assemblyServices == nullptr) {
         return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
             ErrorCode::InvalidData,
-            "ForwardRenderPipeline requires ForwardRenderPipelineAssemblyServices");
+            "ForwardRenderPipeline requires ForwardRenderPipelineAssemblyServices",
+            duct::ErrorSubsystem::Rendering);
     }
     if (context.assemblyServices->PipelineId() != kForwardRenderPipelineId) {
         return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
             ErrorCode::InvalidData,
-            "ForwardRenderPipeline assembly services target a different pipeline");
+            "ForwardRenderPipeline assembly services target a different pipeline",
+            duct::ErrorSubsystem::Rendering);
     }
     const auto* services =
         dynamic_cast<const ForwardRenderPipelineAssemblyServices*>(context.assemblyServices);
     if (services == nullptr) {
         return Result<std::unique_ptr<render::RenderPipelineInstance>>::Err(
             ErrorCode::InvalidData,
-            "ForwardRenderPipeline requires typed forward assembly services");
+            "ForwardRenderPipeline requires typed forward assembly services",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto instance = ForwardRenderPipelineInstance::Create(services->Desc());

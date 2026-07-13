@@ -68,7 +68,8 @@ auto ToRhiShaderStage(ShaderStage stage) -> Result<rhi::ShaderStage> {
         break;
     }
     return Result<rhi::ShaderStage>::Err(ErrorCode::InvalidData,
-                                         "ray tracing shader stage has no graphics RHI stage");
+                                         "ray tracing shader stage has no graphics RHI stage",
+                                         duct::ErrorSubsystem::Rendering);
 }
 
 auto ToRhiShaderStageMask(ShaderStage stage) noexcept -> rhi::ShaderStageMask {
@@ -145,34 +146,40 @@ auto HashPipelineLayoutDescriptor(const PipelineLayoutDescriptor& layout) noexce
 
 auto ValidatePackageForBackend(const ShaderPackage& package, rhi::Backend backend) -> Result<void> {
     if (package.id.value.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "shader package id must not be empty");
+        return Result<void>::Err(ErrorCode::InvalidData, "shader package id must not be empty",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (package.variant.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "shader package variant must not be empty");
+        return Result<void>::Err(ErrorCode::InvalidData, "shader package variant must not be empty",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (package.bytecode.bytes.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "shader package bytecode is empty");
+        return Result<void>::Err(ErrorCode::InvalidData, "shader package bytecode is empty",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (package.bytecode.format == rhi::ShaderBytecodeFormat::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "shader package bytecode format must be explicit");
+                                 "shader package bytecode format must be explicit",
+                                 duct::ErrorSubsystem::Rendering);
     }
     switch (backend) {
     case rhi::Backend::Vulkan:
         if (package.bytecode.format != rhi::ShaderBytecodeFormat::Spirv) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "unsupported bytecode format for Vulkan shader package");
+                                     "unsupported bytecode format for Vulkan shader package",
+                                     duct::ErrorSubsystem::Rendering);
         }
         return Result<void>::Ok();
     case rhi::Backend::D3D12:
         if (package.bytecode.format != rhi::ShaderBytecodeFormat::Dxil) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "unsupported bytecode format for D3D12 shader package");
+                                     "unsupported bytecode format for D3D12 shader package",
+                                     duct::ErrorSubsystem::Rendering);
         }
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "unsupported RHI backend for shader package");
+    return Result<void>::Err(ErrorCode::InvalidData, "unsupported RHI backend for shader package",
+                             duct::ErrorSubsystem::Rendering);
 }
 
 auto BuildPipelineLayoutDescriptor(const ShaderReflection& reflection) -> PipelineLayoutDescriptor {
@@ -274,7 +281,8 @@ auto ResolvePipelineLayoutGroupRole(const BindingGroupId& group)
         return Result<PipelineLayoutGroupRole>::Ok(PipelineLayoutGroupRole::BindlessSamplers);
     }
     return Result<PipelineLayoutGroupRole>::Err(
-        ErrorCode::InvalidData, "unknown pipeline layout group role: " + group.value);
+        ErrorCode::InvalidData, "unknown pipeline layout group role: " + group.value,
+        duct::ErrorSubsystem::Rendering);
 }
 
 auto ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole role)
@@ -357,7 +365,8 @@ auto ResolveShaderVisibleLayoutNumbering(PipelineLayoutGroupRole role)
     return Result<ShaderVisibleLayoutNumbering>::Err(
         ErrorCode::InvalidData,
         std::string(RoleName(role)) +
-            " is a material/scene semantic role, not a shader-visible descriptor table");
+            " is a material/scene semantic role, not a shader-visible descriptor table",
+        duct::ErrorSubsystem::Rendering);
 }
 
 auto ValidatePipelineLayoutRoles(const PipelineLayoutDescriptor& layout)
@@ -423,11 +432,13 @@ auto ValidateRayTracingPipelineSetup(const RayTracingPipelineDescriptor& desc, r
                                      ShaderFeatureSet supportedFeatures) -> Result<void> {
     if (!supportedFeatures.rayTracing) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ray tracing unsupported by selected backend feature set");
+                                 "ray tracing unsupported by selected backend feature set",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (desc.stages.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ray tracing pipeline requires shader stages");
+                                 "ray tracing pipeline requires shader stages",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const bool hasRayGen =
         std::any_of(desc.stages.begin(), desc.stages.end(), [](const RayTracingShaderStage& stage) {
@@ -436,7 +447,8 @@ auto ValidateRayTracingPipelineSetup(const RayTracingPipelineDescriptor& desc, r
     if (!hasRayGen || desc.sbt.rayGenerationRecordCount == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "ray tracing pipeline requires ray generation stage and SBT record");
+            "ray tracing pipeline requires ray generation stage and SBT record",
+            duct::ErrorSubsystem::Rendering);
     }
     const bool hasMiss =
         std::any_of(desc.stages.begin(), desc.stages.end(), [](const RayTracingShaderStage& stage) {
@@ -444,7 +456,8 @@ auto ValidateRayTracingPipelineSetup(const RayTracingPipelineDescriptor& desc, r
         });
     if (hasMiss && desc.sbt.missRecordCount == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ray tracing miss stage requires SBT miss records");
+                                 "ray tracing miss stage requires SBT miss records",
+                                 duct::ErrorSubsystem::Rendering);
     }
     const bool hasHit =
         std::any_of(desc.stages.begin(), desc.stages.end(), [](const RayTracingShaderStage& stage) {
@@ -454,7 +467,8 @@ auto ValidateRayTracingPipelineSetup(const RayTracingPipelineDescriptor& desc, r
         });
     if (hasHit && desc.sbt.hitGroupRecordCount == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ray tracing hit stages require SBT hit records");
+                                 "ray tracing hit stages require SBT hit records",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
