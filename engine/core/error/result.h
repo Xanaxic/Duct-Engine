@@ -29,17 +29,25 @@ class ErrorPropagation {
 } // namespace detail
 
 [[nodiscard]] inline auto
-PropagateError(Error error, std::source_location location = std::source_location::current())
+PropagateError(Error&& error, std::source_location location = std::source_location::current())
     -> detail::ErrorPropagation {
     return detail::ErrorPropagation(std::move(error).WithContext({}, location));
 }
 
+auto PropagateError(const Error& error,
+                    std::source_location location = std::source_location::current())
+    -> detail::ErrorPropagation = delete;
+
 [[nodiscard]] inline auto
-PropagateError(Error error, std::string context,
+PropagateError(Error&& error, std::string context,
                std::source_location location = std::source_location::current())
     -> detail::ErrorPropagation {
     return detail::ErrorPropagation(std::move(error).WithContext(std::move(context), location));
 }
+
+auto PropagateError(const Error& error, std::string context,
+                    std::source_location location = std::source_location::current())
+    -> detail::ErrorPropagation = delete;
 
 template <typename Value> class [[nodiscard]] Result {
     static_assert(!std::is_same_v<std::remove_cv_t<Value>, Error>,
@@ -52,9 +60,11 @@ template <typename Value> class [[nodiscard]] Result {
         return Result(std::in_place_index<0>, std::move(value));
     }
 
-    static auto Err(Error error) -> Result {
+    static auto Err(Error&& error) -> Result {
         return Result(std::in_place_index<1>, std::move(error));
     }
+
+    static auto Err(const Error& error) -> Result = delete;
 
     static auto Err(ErrorCode code, std::string message, ErrorSubsystem subsystem,
                     std::source_location origin = std::source_location::current()) -> Result {
@@ -132,9 +142,11 @@ template <> class [[nodiscard]] Result<void> {
 
     static auto Ok() -> Result { return Result(std::in_place_index<0>); }
 
-    static auto Err(Error error) -> Result {
+    static auto Err(Error&& error) -> Result {
         return Result(std::in_place_index<1>, std::move(error));
     }
+
+    static auto Err(const Error& error) -> Result = delete;
 
     static auto Err(ErrorCode code, std::string message, ErrorSubsystem subsystem,
                     std::source_location origin = std::source_location::current()) -> Result {
