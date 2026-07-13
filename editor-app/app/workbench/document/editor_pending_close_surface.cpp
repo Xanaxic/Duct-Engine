@@ -82,7 +82,7 @@ constexpr std::string_view kPendingCloseModalId{"editor.pending_close.modal"};
     };
     auto opened = dgui::OpenPopup(*desc.dgui, kPendingCloseModalId);
     if (opened.IsErr()) {
-        return duct::PropagateError(opened.GetError(), "Pending dirty decision modal: ");
+        return duct::PropagateError(std::move(opened).TakeError(), "Pending dirty decision modal");
     }
     auto scopeResult = dgui::DguiPopupScope::BeginModal(
         *desc.dgui, dgui::DguiPopupDesc{.stableId = kPendingCloseModalId,
@@ -93,7 +93,8 @@ constexpr std::string_view kPendingCloseModalId{"editor.pending_close.modal"};
                                         .closeOnEscape = true,
                                         .activateDefaultActionOnEnter = true});
     if (scopeResult.IsErr()) {
-        return duct::PropagateError(scopeResult.GetError(), "Pending dirty decision modal: ");
+        return duct::PropagateError(std::move(scopeResult).TakeError(),
+                                    "Pending dirty decision modal");
     }
     auto scope = std::move(scopeResult).Unwrap();
     if (!scope.IsVisible()) {
@@ -111,7 +112,7 @@ constexpr std::string_view kPendingCloseModalId{"editor.pending_close.modal"};
                         .width = 420.0F,
                     });
     if (modal.IsErr()) {
-        return duct::PropagateError(modal.GetError(), "Pending dirty decision modal: ");
+        return duct::PropagateError(std::move(modal).TakeError(), "Pending dirty decision modal");
     }
     auto action = MapClickedAction(modal.Unwrap().clickedActionId);
     if (!action.has_value() && scope.Interaction().escapePressed) {
@@ -122,7 +123,7 @@ constexpr std::string_view kPendingCloseModalId{"editor.pending_close.modal"};
     }
     auto ended = scope.End();
     if (ended.IsErr()) {
-        return duct::PropagateError(ended.GetError(), "Pending dirty decision modal: ");
+        return duct::PropagateError(std::move(ended).TakeError(), "Pending dirty decision modal");
     }
     return Result<std::optional<EditorDirtyDecisionAction>>::Ok(action);
 }
@@ -144,7 +145,7 @@ auto DrawEditorPendingCloseSurface(const EditorPendingCloseSurfaceDesc& desc)
 
     auto certified = DrawCertifiedModal(desc);
     if (certified.IsErr()) {
-        return Result<EditorPendingCloseSurfaceResult>::Err(certified.GetError());
+        return Result<EditorPendingCloseSurfaceResult>::Err(std::move(certified).TakeError());
     }
     return Result<EditorPendingCloseSurfaceResult>::Ok(
         EditorPendingCloseSurfaceResult{.visible = true, .action = certified.Unwrap()});

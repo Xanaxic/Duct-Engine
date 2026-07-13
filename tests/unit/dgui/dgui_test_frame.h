@@ -78,9 +78,6 @@ class ImGuiWindowScope {
 
     ImGuiWindowScope(const ImGuiWindowScope&) = delete;
     auto operator=(const ImGuiWindowScope&) -> ImGuiWindowScope& = delete;
-
-  private:
-    int sentinel_ = 0;
 };
 
 [[nodiscard]] inline auto BeginFrame(DguiRuntime& runtime, const ui_runtime::UiDrawContext& ui)

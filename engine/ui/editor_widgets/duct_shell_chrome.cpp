@@ -90,32 +90,32 @@ auto DuctShellBar(const dgui::DguiContext& context, const DuctShellBarDesc& desc
     auto metrics = DuctShellBarMetricsFor(
         context, DuctShellBarMetricsDesc{.kind = desc.kind, .height = desc.height});
     if (metrics.IsErr()) {
-        return Result<DuctShellBarResult>::Err(metrics.GetError());
+        return Result<DuctShellBarResult>::Err(std::move(metrics).TakeError());
     }
     auto label = detail::ValidateStableLabel(desc.stableLabel, "DuctShellBar");
     if (label.IsErr()) {
-        return Result<DuctShellBarResult>::Err(label.GetError());
+        return Result<DuctShellBarResult>::Err(std::move(label).TakeError());
     }
     auto width = detail::ValidateNonNegativeSize(desc.width, "DuctShellBar");
     if (width.IsErr()) {
-        return Result<DuctShellBarResult>::Err(width.GetError());
+        return Result<DuctShellBarResult>::Err(std::move(width).TakeError());
     }
 
     auto validContext = detail::ValidateContext(context, "DuctShellBar");
     if (validContext.IsErr()) {
-        return Result<DuctShellBarResult>::Err(validContext.GetError());
+        return Result<DuctShellBarResult>::Err(std::move(validContext).TakeError());
     }
 
     auto content = dgui::ContentRegionAvailable(context);
     if (content.IsErr()) {
-        return Result<DuctShellBarResult>::Err(content.GetError());
+        return Result<DuctShellBarResult>::Err(std::move(content).TakeError());
     }
     const float resolvedWidth = desc.width > 0.0F ? desc.width : std::max(0.0F, content.Unwrap().x);
     const float resolvedHeight = metrics.Unwrap().height;
     const float padding = metrics.Unwrap().contentPadding;
     auto cursor = dgui::CursorScreenPosition(context);
     if (cursor.IsErr()) {
-        return Result<DuctShellBarResult>::Err(cursor.GetError());
+        return Result<DuctShellBarResult>::Err(std::move(cursor).TakeError());
     }
     const dgui::DguiRect rect{
         .min = cursor.Unwrap(),
@@ -133,12 +133,12 @@ auto DuctShellBar(const dgui::DguiContext& context, const DuctShellBarDesc& desc
         std::ostringstream message;
         message << "DuctShellBar '" << desc.stableLabel << "' draw failed (" << resolvedWidth << "x"
                 << resolvedHeight << "): " << surface.GetError().Message();
-        return Result<DuctShellBarResult>::Err(surface.GetError().Code(), message.str(),
+        return Result<DuctShellBarResult>::Err(std::move(surface).TakeError().Code(), message.str(),
                                                duct::ErrorSubsystem::Editor);
     }
     auto dummy = dgui::Dummy(context, dgui::DguiVec2{.x = resolvedWidth, .y = resolvedHeight});
     if (dummy.IsErr()) {
-        return Result<DuctShellBarResult>::Err(dummy.GetError());
+        return Result<DuctShellBarResult>::Err(std::move(dummy).TakeError());
     }
 
     const float innerWidth = std::max(0.0F, resolvedWidth - padding * 2.0F);
@@ -160,16 +160,16 @@ auto DuctShellBarMetricsFor(const dgui::DguiContext& context, const DuctShellBar
     -> Result<DuctShellBarMetrics> {
     auto kind = ValidateShellBarKind(desc.kind);
     if (kind.IsErr()) {
-        return Result<DuctShellBarMetrics>::Err(kind.GetError());
+        return Result<DuctShellBarMetrics>::Err(std::move(kind).TakeError());
     }
     auto height = ValidateHeight(desc.height);
     if (height.IsErr()) {
-        return Result<DuctShellBarMetrics>::Err(height.GetError());
+        return Result<DuctShellBarMetrics>::Err(std::move(height).TakeError());
     }
 
     auto validContext = detail::ValidateContext(context, "DuctShellBarMetrics");
     if (validContext.IsErr()) {
-        return Result<DuctShellBarMetrics>::Err(validContext.GetError());
+        return Result<DuctShellBarMetrics>::Err(std::move(validContext).TakeError());
     }
 
     const float resolvedHeight =

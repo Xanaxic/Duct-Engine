@@ -51,7 +51,7 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSeria
 
     auto loadPath = ResolveEditorDefaultSceneLoadPath(engine);
     if (loadPath.IsErr()) {
-        return Result<void>::Err(loadPath.GetError());
+        return Result<void>::Err(std::move(loadPath).TakeError());
     }
 
     binding = EditorSceneBinding{};
@@ -61,12 +61,12 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSeria
         const std::string virtualPath = "/project/" + engine.project->defaultScene.generic_string();
         auto bytes = engine.vfs->ReadBinary(virtualPath);
         if (bytes.IsErr()) {
-            return Result<void>::Err(bytes.GetError());
+            return Result<void>::Err(std::move(bytes).TakeError());
         }
 
         auto load = serializer.Load(*engine.sceneWorld, bytes.Unwrap());
         if (load.IsErr()) {
-            return Result<void>::Err(load.GetError());
+            return Result<void>::Err(std::move(load).TakeError());
         }
 
         binding.loadedFromDisk = true;

@@ -79,7 +79,7 @@ constexpr std::string_view kPanelPrefix = "panel=";
 
     std::unordered_set<std::string_view> panelIds;
     panelIds.reserve(snapshot.panelStates.size());
-    for (const auto& panel : snapshot.panelStates) {
+    for (auto& panel : snapshot.panelStates) {
         if (panel.stablePanelId.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Editor layout envelope has a panel with no stable ID",
@@ -105,14 +105,14 @@ constexpr std::string_view kPanelPrefix = "panel=";
     -> Result<std::string> {
     auto valid = ValidateSnapshotForEnvelope(snapshot);
     if (valid.IsErr()) {
-        return Result<std::string>::Err(valid.GetError());
+        return Result<std::string>::Err(std::move(valid).TakeError());
     }
 
     std::ostringstream envelope;
     envelope << kLayoutMagic << '\n';
     envelope << kLayoutVersion << '\n';
     envelope << kLayoutBackend << '\n';
-    for (const auto& panel : snapshot.panelStates) {
+    for (auto& panel : snapshot.panelStates) {
         envelope << kPanelPrefix << panel.stablePanelId << "|open=" << (panel.open ? "1" : "0")
                  << '\n';
     }
@@ -222,7 +222,7 @@ constexpr std::string_view kPanelPrefix = "panel=";
     snapshot.dockLayout.nativePayload = payload.str();
     auto valid = ValidateSnapshotForEnvelope(snapshot);
     if (valid.IsErr()) {
-        return Result<EditorLayoutSnapshot>::Err(valid.GetError());
+        return Result<EditorLayoutSnapshot>::Err(std::move(valid).TakeError());
     }
     return Result<EditorLayoutSnapshot>::Ok(std::move(snapshot));
 }
@@ -366,7 +366,7 @@ auto EditorLayoutManager::CaptureSnapshot(dgui::DguiDockLayoutService& dockServi
     -> Result<EditorLayoutSnapshot> {
     auto dockLayout = dockService.SaveLayout();
     if (dockLayout.IsErr()) {
-        return Result<EditorLayoutSnapshot>::Err(dockLayout.GetError());
+        return Result<EditorLayoutSnapshot>::Err(std::move(dockLayout).TakeError());
     }
 
     EditorLayoutSnapshot snapshot{
@@ -376,11 +376,11 @@ auto EditorLayoutManager::CaptureSnapshot(dgui::DguiDockLayoutService& dockServi
     for (const auto& desc : panels.Descriptors()) {
         auto panel = panels.Find(desc.stableName);
         if (panel.IsErr()) {
-            return Result<EditorLayoutSnapshot>::Err(panel.GetError());
+            return Result<EditorLayoutSnapshot>::Err(std::move(panel).TakeError());
         }
         auto open = panels.IsOpen(panel.Unwrap());
         if (open.IsErr()) {
-            return Result<EditorLayoutSnapshot>::Err(open.GetError());
+            return Result<EditorLayoutSnapshot>::Err(std::move(open).TakeError());
         }
         snapshot.panelStates.push_back(EditorPanelOpenStateSnapshot{
             .stablePanelId = std::string(desc.stableName),
@@ -389,7 +389,7 @@ auto EditorLayoutManager::CaptureSnapshot(dgui::DguiDockLayoutService& dockServi
     }
     auto valid = ValidateSnapshotForEnvelope(snapshot);
     if (valid.IsErr()) {
-        return Result<EditorLayoutSnapshot>::Err(valid.GetError());
+        return Result<EditorLayoutSnapshot>::Err(std::move(valid).TakeError());
     }
     return Result<EditorLayoutSnapshot>::Ok(std::move(snapshot));
 }
@@ -403,7 +403,7 @@ auto EditorLayoutManager::RestoreSnapshot(const EditorLayoutSnapshot& snapshot,
     }
     auto restoredDockLayout = dockService.LoadLayout(snapshot.dockLayout);
     if (restoredDockLayout.IsErr()) {
-        return Result<void>::Err(restoredDockLayout.GetError());
+        return Result<void>::Err(std::move(restoredDockLayout).TakeError());
     }
     auto resetOpenStates = panels.ResetOpenStates();
     if (resetOpenStates.IsErr()) {
@@ -436,16 +436,16 @@ auto EditorLayoutManager::Save(EditorLayoutSaveDesc desc, const EditorLayoutSnap
     -> Result<void> {
     auto targetPath = ResolveSavePath(desc);
     if (targetPath.IsErr()) {
-        return Result<void>::Err(targetPath.GetError());
+        return Result<void>::Err(std::move(targetPath).TakeError());
     }
     auto envelope = SerializeLayoutEnvelope(snapshot);
     if (envelope.IsErr()) {
-        return Result<void>::Err(envelope.GetError());
+        return Result<void>::Err(std::move(envelope).TakeError());
     }
     auto written = io::WriteTextFileAtomic(targetPath.Unwrap(), envelope.Unwrap(),
                                            "EditorLayoutManager::Save");
     if (written.IsErr()) {
-        return Result<void>::Err(written.GetError());
+        return Result<void>::Err(std::move(written).TakeError());
     }
     if (!impl_) {
         impl_ = std::make_unique<Impl>();
@@ -482,15 +482,15 @@ auto EditorLayoutManager::ApplyBuiltInDefaultLayout(const EditorBuiltInDefaultLa
     for (const auto& panel : desc.panels->Descriptors()) {
         auto panelId = desc.panels->Find(panel.stableName);
         if (panelId.IsErr()) {
-            return Result<void>::Err(panelId.GetError());
+            return Result<void>::Err(std::move(panelId).TakeError());
         }
         auto open = desc.panels->IsOpen(panelId.Unwrap());
         if (open.IsErr()) {
-            return Result<void>::Err(open.GetError());
+            return Result<void>::Err(std::move(open).TakeError());
         }
         auto nativeWindowName = desc.panels->StableLabel(panel.stableName);
         if (nativeWindowName.IsErr()) {
-            return Result<void>::Err(nativeWindowName.GetError());
+            return Result<void>::Err(std::move(nativeWindowName).TakeError());
         }
         placements.push_back(dgui::DguiDockPanelPlacement{
             .stablePanelId = std::move(nativeWindowName).Unwrap(),
@@ -501,11 +501,11 @@ auto EditorLayoutManager::ApplyBuiltInDefaultLayout(const EditorBuiltInDefaultLa
 
     auto applied = desc.dockService->ApplyBuiltInLayout(desc.dockspace, placements);
     if (applied.IsErr()) {
-        return Result<void>::Err(applied.GetError());
+        return Result<void>::Err(std::move(applied).TakeError());
     }
     auto snapshot = CaptureSnapshot(*desc.dockService, *desc.panels);
     if (snapshot.IsErr()) {
-        return Result<void>::Err(snapshot.GetError());
+        return Result<void>::Err(std::move(snapshot).TakeError());
     }
     if (!impl_) {
         impl_ = std::make_unique<Impl>();
@@ -540,7 +540,7 @@ auto EditorLayoutManager::WriteProjectRecommendedDefaultLayout(
     }
     auto envelope = BuildDefaultLayoutIni();
     if (envelope.IsErr()) {
-        return Result<void>::Err(envelope.GetError());
+        return Result<void>::Err(std::move(envelope).TakeError());
     }
     const auto path = projectRoot / ".duct" / "editor" / "default_layout.ini";
     auto written =

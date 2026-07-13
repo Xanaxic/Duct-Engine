@@ -16,7 +16,7 @@ namespace {
     -> Result<math::float4> {
     auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
-        return duct::PropagateError(color.GetError(), std::string(label) + ": ");
+        return duct::PropagateError(std::move(color).TakeError(), std::string(label));
     }
     return color;
 }
@@ -68,7 +68,7 @@ auto EditorViewportController::SubmitSceneCameraView(
     auto view = BuildEditorSceneCameraView(camera_, lastValidCameraSize_->width,
                                            lastValidCameraSize_->height);
     if (view.IsErr()) {
-        return Result<void>::Err(view.GetError());
+        return Result<void>::Err(std::move(view).TakeError());
     }
     return scenePreview.SetExternalCameraView(view.Unwrap());
 }
@@ -109,7 +109,7 @@ auto EditorViewportController::ApplyViewportRenderSize(
 
     auto resized = scenePreview.SetViewportRenderSize(target.width, target.height);
     if (resized.IsErr()) {
-        return Result<EditorViewportSize>::Err(resized.GetError());
+        return Result<EditorViewportSize>::Err(std::move(resized).TakeError());
     }
     lastAppliedRenderSize_ = target;
     return Result<EditorViewportSize>::Ok(target);
@@ -132,22 +132,26 @@ auto EditorViewportController::BuildAnalyticGridOverlayConfig(
     auto minor =
         ResolveThemeColor(theme, ui_theme::UiColorRole::GridMinor, "Editor grid minor color");
     if (minor.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(minor.GetError());
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            std::move(minor).TakeError());
     }
     auto major =
         ResolveThemeColor(theme, ui_theme::UiColorRole::GridMajor, "Editor grid major color");
     if (major.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(major.GetError());
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            std::move(major).TakeError());
     }
     auto axisX =
         ResolveThemeColor(theme, ui_theme::UiColorRole::GizmoX, "Editor grid X axis color");
     if (axisX.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(axisX.GetError());
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            std::move(axisX).TakeError());
     }
     auto axisZ =
         ResolveThemeColor(theme, ui_theme::UiColorRole::GizmoZ, "Editor grid Z axis color");
     if (axisZ.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(axisZ.GetError());
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            std::move(axisZ).TakeError());
     }
 
     config.minorColor = render_overlays::ToAnalyticGridOverlayColor(minor.Unwrap());
@@ -156,7 +160,8 @@ auto EditorViewportController::BuildAnalyticGridOverlayConfig(
     config.axisZColor = render_overlays::ToAnalyticGridOverlayColor(axisZ.Unwrap());
     auto validation = render_overlays::ValidateAnalyticGridOverlayConfig(config);
     if (validation.IsErr()) {
-        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(validation.GetError());
+        return Result<render_overlays::AnalyticGridOverlayConfig>::Err(
+            std::move(validation).TakeError());
     }
     return Result<render_overlays::AnalyticGridOverlayConfig>::Ok(config);
 }

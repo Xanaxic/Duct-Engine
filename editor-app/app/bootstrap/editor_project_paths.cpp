@@ -87,12 +87,13 @@ auto ResolveEditorDefaultScenePath(const app::EngineContext& engine, std::string
     const std::string virtualPath = "/project/" + engine.project->defaultScene.generic_string();
     auto vfsPath = engine.vfs->Resolve(virtualPath);
     if (vfsPath.IsErr()) {
-        return duct::PropagateError(vfsPath.GetError(), "Project scene VFS resolve failed: ");
+        return duct::PropagateError(std::move(vfsPath).TakeError(),
+                                    "Project scene VFS resolve failed");
     }
 
     auto projectPath = config::ResolveProjectDefaultScenePath(*engine.project);
     if (projectPath.IsErr()) {
-        return Result<ResolvedDefaultScenePath>::Err(projectPath.GetError());
+        return Result<ResolvedDefaultScenePath>::Err(std::move(projectPath).TakeError());
     }
 
     const auto vfsResolved = vfsPath.Unwrap().lexically_normal();
@@ -114,7 +115,7 @@ auto ResolveEditorDefaultSceneSavePath(const app::EngineContext& engine)
     -> Result<std::filesystem::path> {
     auto resolved = ResolveEditorDefaultScenePath(engine, "save");
     if (resolved.IsErr()) {
-        return Result<std::filesystem::path>::Err(resolved.GetError());
+        return Result<std::filesystem::path>::Err(std::move(resolved).TakeError());
     }
     return Result<std::filesystem::path>::Ok(std::move(resolved).Unwrap().physicalPath);
 }
@@ -123,7 +124,7 @@ auto ResolveEditorDefaultSceneLoadPath(const app::EngineContext& engine)
     -> Result<EditorDefaultSceneLoadPath> {
     auto resolved = ResolveEditorDefaultScenePath(engine, "load");
     if (resolved.IsErr()) {
-        return Result<EditorDefaultSceneLoadPath>::Err(resolved.GetError());
+        return Result<EditorDefaultSceneLoadPath>::Err(std::move(resolved).TakeError());
     }
     auto value = std::move(resolved).Unwrap();
     return Result<EditorDefaultSceneLoadPath>::Ok(EditorDefaultSceneLoadPath{
@@ -133,7 +134,7 @@ auto ResolveEditorDefaultSceneLoadPath(const app::EngineContext& engine)
 auto ResolveEditorSettingsPath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
-        return Result<std::filesystem::path>::Err(base.GetError());
+        return Result<std::filesystem::path>::Err(std::move(base).TakeError());
     }
     // <UserConfig>/Duct/Editor/editor_settings.toml  (matches editor_settings.h §2.4).
     return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
@@ -143,7 +144,7 @@ auto ResolveEditorSettingsPath() -> Result<std::filesystem::path> {
 auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
-        return Result<std::filesystem::path>::Err(base.GetError());
+        return Result<std::filesystem::path>::Err(std::move(base).TakeError());
     }
     return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
                                              "layout.ini");
@@ -152,7 +153,7 @@ auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path> {
 auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
-        return Result<std::filesystem::path>::Err(base.GetError());
+        return Result<std::filesystem::path>::Err(std::move(base).TakeError());
     }
     return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
                                              "recent_projects.toml");
@@ -166,7 +167,7 @@ auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId) -> Result<std:
     }
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
-        return Result<std::filesystem::path>::Err(base.GetError());
+        return Result<std::filesystem::path>::Err(std::move(base).TakeError());
     }
     return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
                                              "projects" / core::FormatGuid(projectId));
@@ -176,7 +177,7 @@ auto ResolveEditorUserProjectLayoutPath(core::ProjectId projectId)
     -> Result<std::filesystem::path> {
     auto projectDir = ResolveEditorUserProjectConfigDir(projectId);
     if (projectDir.IsErr()) {
-        return Result<std::filesystem::path>::Err(projectDir.GetError());
+        return Result<std::filesystem::path>::Err(std::move(projectDir).TakeError());
     }
     return Result<std::filesystem::path>::Ok(std::move(projectDir).Unwrap() / "layout.ini");
 }

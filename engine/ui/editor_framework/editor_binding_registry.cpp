@@ -10,7 +10,7 @@ EditorBindingRegistry::EditorBindingRegistry(const EditorActionRegistry& actions
 auto EditorBindingRegistry::Bind(EditorActionBindingDesc desc) -> Result<void> {
     auto idResult = actions_->Find(desc.actionName);
     if (idResult.IsErr()) {
-        return duct::PropagateError(idResult.GetError(), "EditorBindingRegistry::Bind: ");
+        return duct::PropagateError(std::move(idResult).TakeError(), "EditorBindingRegistry::Bind");
     }
     bindings_.push_back(Binding{
         .actionId = idResult.Unwrap(),

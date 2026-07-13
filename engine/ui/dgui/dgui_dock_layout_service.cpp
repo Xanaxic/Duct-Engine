@@ -211,11 +211,11 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
     -> Result<DguiDockspaceHandle> {
     auto validDesc = ValidateDockspaceDesc(desc);
     if (validDesc.IsErr()) {
-        return Result<DguiDockspaceHandle>::Err(validDesc.GetError());
+        return Result<DguiDockspaceHandle>::Err(std::move(validDesc).TakeError());
     }
     auto validContext = ValidateActiveDockingContext(context);
     if (validContext.IsErr()) {
-        return Result<DguiDockspaceHandle>::Err(validContext.GetError());
+        return Result<DguiDockspaceHandle>::Err(std::move(validContext).TakeError());
     }
     if (!impl_) {
         impl_ = std::make_unique<Impl>();
@@ -248,7 +248,7 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
         if (pending->second.context == nativeContext) {
             auto applied = BuildDockLayout(nativeId, desc.size, pending->second.panels);
             if (applied.IsErr()) {
-                return Result<DguiDockspaceHandle>::Err(applied.GetError());
+                return Result<DguiDockspaceHandle>::Err(std::move(applied).TakeError());
             }
         }
         impl_->pendingLayouts.erase(pending);
@@ -326,7 +326,7 @@ auto DguiDockLayoutService::LoadLayout(const DguiDockLayoutBlob& blob) -> Result
 auto DguiDockLayoutService::SaveLayout() const -> Result<DguiDockLayoutBlob> {
     auto validContext = ValidateNativeContext();
     if (validContext.IsErr()) {
-        return Result<DguiDockLayoutBlob>::Err(validContext.GetError());
+        return Result<DguiDockLayoutBlob>::Err(std::move(validContext).TakeError());
     }
     std::size_t size = 0;
     const char* payload = ImGui::SaveIniSettingsToMemory(&size);
@@ -338,7 +338,7 @@ auto DguiDockLayoutService::SaveLayout() const -> Result<DguiDockLayoutBlob> {
     DguiDockLayoutBlob blob{.nativePayload = std::string(payload, size)};
     auto validPayload = ValidateLayoutPayload(blob);
     if (validPayload.IsErr()) {
-        return Result<DguiDockLayoutBlob>::Err(validPayload.GetError());
+        return Result<DguiDockLayoutBlob>::Err(std::move(validPayload).TakeError());
     }
     ImGui::GetIO().WantSaveIniSettings = false;
     return Result<DguiDockLayoutBlob>::Ok(std::move(blob));

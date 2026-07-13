@@ -44,23 +44,23 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
     -> Result<DuctProjectRowResult> {
     auto name = detail::ValidateStableLabel(desc.displayName, "DuctProjectRow");
     if (name.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(name.GetError());
+        return Result<DuctProjectRowResult>::Err(std::move(name).TakeError());
     }
     auto path = detail::ValidateStableLabel(desc.path, "DuctProjectRow");
     if (path.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(path.GetError());
+        return Result<DuctProjectRowResult>::Err(std::move(path).TakeError());
     }
     auto state = ValidateProjectState(desc.state);
     if (state.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(state.GetError());
+        return Result<DuctProjectRowResult>::Err(std::move(state).TakeError());
     }
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctProjectRow");
     if (size.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(size.GetError());
+        return Result<DuctProjectRowResult>::Err(std::move(size).TakeError());
     }
     auto validContext = detail::ValidateContext(context, "DuctProjectRow");
     if (validContext.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(validContext.GetError());
+        return Result<DuctProjectRowResult>::Err(std::move(validContext).TakeError());
     }
     if (!desc.id.IsValid()) {
         return Result<DuctProjectRowResult>::Err(ErrorCode::InvalidData,
@@ -70,7 +70,7 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
 
     auto rowScope = dgui::DguiIdScope::Begin(context, desc.id);
     if (rowScope.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(rowScope.GetError());
+        return Result<DuctProjectRowResult>::Err(std::move(rowScope).TakeError());
     }
     auto scope = std::move(rowScope).Unwrap();
 
@@ -88,14 +88,14 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
                                            .height = context.Style().metrics.rowHeight * 1.35F,
                                        });
     if (row.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(row.GetError());
+        return Result<DuctProjectRowResult>::Err(std::move(row).TakeError());
     }
 
     DuctWidgetActionId clickedAction{};
     if (IsValid(desc.favoriteActionId)) {
         auto sameLine = dgui::NextInlineItem(context);
         if (sameLine.IsErr()) {
-            return Result<DuctProjectRowResult>::Err(sameLine.GetError());
+            return Result<DuctProjectRowResult>::Err(std::move(sameLine).TakeError());
         }
         DuctWidgetActionDesc favoriteAction{
             .actionId = desc.favoriteActionId,
@@ -104,7 +104,7 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
         };
         auto favorite = detail::DrawActionButton(context, favoriteAction, "DuctProjectRow");
         if (favorite.IsErr()) {
-            return Result<DuctProjectRowResult>::Err(favorite.GetError());
+            return Result<DuctProjectRowResult>::Err(std::move(favorite).TakeError());
         }
         if (favorite.Unwrap()) {
             clickedAction = desc.favoriteActionId;
@@ -113,7 +113,7 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
 
     auto closed = scope.End();
     if (closed.IsErr()) {
-        return Result<DuctProjectRowResult>::Err(closed.GetError());
+        return Result<DuctProjectRowResult>::Err(std::move(closed).TakeError());
     }
 
     return Result<DuctProjectRowResult>::Ok(DuctProjectRowResult{

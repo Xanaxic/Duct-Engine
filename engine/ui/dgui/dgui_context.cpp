@@ -77,14 +77,19 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
                                         "DGUI context requires resolved theme tokens",
                                         duct::ErrorSubsystem::Editor);
     }
-    if (ui.icons == nullptr || !ui.icons->IsInitialized()) {
+    if (ui.icons == nullptr) {
+        return Result<DguiContext>::Err(ErrorCode::InvalidData,
+                                        "DGUI context requires an icon registry",
+                                        duct::ErrorSubsystem::Editor);
+    }
+    if (!ui.icons->IsInitialized()) {
         return Result<DguiContext>::Err(ErrorCode::NotInitialized,
                                         "DGUI context requires an initialized icon registry",
                                         duct::ErrorSubsystem::Editor);
     }
     auto iconAtlas = ui.icons->AtlasInfo();
     if (iconAtlas.IsErr()) {
-        return duct::PropagateError(iconAtlas.GetError(), "DGUI icon atlas: ");
+        return duct::PropagateError(std::move(iconAtlas).TakeError(), "DGUI icon atlas");
     }
     if (ui.texturePolicy == nullptr) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
@@ -93,7 +98,7 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     }
     auto iconPolicy = ui.texturePolicy->Role(ui_runtime::UiTextureRole::IconAtlas);
     if (iconPolicy.IsErr()) {
-        return duct::PropagateError(iconPolicy.GetError(), "DGUI icon texture policy: ");
+        return duct::PropagateError(std::move(iconPolicy).TakeError(), "DGUI icon texture policy");
     }
     if (iconPolicy.Unwrap().required &&
         iconPolicy.Unwrap().availableSlots < iconPolicy.Unwrap().reservedSlots) {
@@ -103,7 +108,7 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     }
     auto style = ResolveDguiStyle(*ui.theme);
     if (style.IsErr()) {
-        return Result<DguiContext>::Err(style.GetError());
+        return Result<DguiContext>::Err(std::move(style).TakeError());
     }
 
     DguiContext context;

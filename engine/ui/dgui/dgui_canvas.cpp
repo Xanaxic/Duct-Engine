@@ -155,11 +155,11 @@ auto DguiCanvas::MeasureText(const ui_theme::UiFontBinding& font, std::string_vi
     -> Result<DguiVec2> {
     auto active = ValidateActiveCanvas("DGUI canvas text measurement");
     if (active.IsErr()) {
-        return Result<DguiVec2>::Err(active.GetError());
+        return Result<DguiVec2>::Err(std::move(active).TakeError());
     }
     auto nativeFont = ResolveFont(font, "DGUI canvas text measurement");
     if (nativeFont.IsErr()) {
-        return Result<DguiVec2>::Err(nativeFont.GetError());
+        return Result<DguiVec2>::Err(std::move(nativeFont).TakeError());
     }
     return Result<DguiVec2>::Ok(ToDguiVec2(nativeFont.Unwrap()->CalcTextSizeA(
         font.sizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));
@@ -193,7 +193,7 @@ auto DguiCanvas::ItemSpacingX() const noexcept -> float {
 auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult> {
     auto valid = ValidateHitTarget(desc);
     if (valid.IsErr()) {
-        return Result<DguiHitTargetResult>::Err(valid.GetError());
+        return Result<DguiHitTargetResult>::Err(std::move(valid).TakeError());
     }
     if (frame_ == nullptr || !frame_->IsActive() || ImGui::GetCurrentContext() == nullptr ||
         !detail::HasActiveNativeWindow()) {
@@ -207,13 +207,13 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
     if (desc.disabled) {
         auto disabled = DguiDisabledScope::Begin(frame_->Context());
         if (disabled.IsErr()) {
-            return Result<DguiHitTargetResult>::Err(disabled.GetError());
+            return Result<DguiHitTargetResult>::Err(std::move(disabled).TakeError());
         }
         disabledScope = std::move(disabled).Unwrap();
     }
     auto idScope = DguiIdScope::Begin(frame_->Context(), desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiHitTargetResult>::Err(idScope.GetError());
+        return Result<DguiHitTargetResult>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     const bool pressed = ImGui::InvisibleButton(
@@ -229,12 +229,12 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
     };
     auto closedId = activeIdScope.End();
     if (closedId.IsErr()) {
-        return Result<DguiHitTargetResult>::Err(closedId.GetError());
+        return Result<DguiHitTargetResult>::Err(std::move(closedId).TakeError());
     }
     if (disabledScope.IsActive()) {
         auto enabled = disabledScope.End();
         if (enabled.IsErr()) {
-            return Result<DguiHitTargetResult>::Err(enabled.GetError());
+            return Result<DguiHitTargetResult>::Err(std::move(enabled).TakeError());
         }
     }
     return Result<DguiHitTargetResult>::Ok(interaction);
@@ -249,15 +249,15 @@ auto DguiCanvas::ViewportImage(const DguiViewportImageDesc& desc)
     }
     auto hitValidation = ValidateHitTarget(DguiHitTargetDesc{.id = desc.id, .rect = desc.rect});
     if (hitValidation.IsErr()) {
-        return Result<DguiViewportImageResult>::Err(hitValidation.GetError());
+        return Result<DguiViewportImageResult>::Err(std::move(hitValidation).TakeError());
     }
     auto image = AddImage(desc.texture, desc.rect.min, desc.rect.max, desc.uv, desc.tint);
     if (image.IsErr()) {
-        return Result<DguiViewportImageResult>::Err(image.GetError());
+        return Result<DguiViewportImageResult>::Err(std::move(image).TakeError());
     }
     auto interaction = HitTarget(DguiHitTargetDesc{.id = desc.id, .rect = desc.rect});
     if (interaction.IsErr()) {
-        return Result<DguiViewportImageResult>::Err(interaction.GetError());
+        return Result<DguiViewportImageResult>::Err(std::move(interaction).TakeError());
     }
     return Result<DguiViewportImageResult>::Ok(DguiViewportImageResult{
         .rect = desc.rect,
@@ -271,15 +271,15 @@ auto DguiCanvas::BeginClipScope(const DguiCanvasClipScopeDesc& desc)
     -> Result<DguiCanvasClipScope> {
     auto valid = ValidateClipScopeDesc(desc);
     if (valid.IsErr()) {
-        return Result<DguiCanvasClipScope>::Err(valid.GetError());
+        return Result<DguiCanvasClipScope>::Err(std::move(valid).TakeError());
     }
     auto active = ValidateActiveCanvas("DGUI canvas clip scope");
     if (active.IsErr()) {
-        return Result<DguiCanvasClipScope>::Err(active.GetError());
+        return Result<DguiCanvasClipScope>::Err(std::move(active).TakeError());
     }
     auto scopeId = frame_->Context().RegisterSemanticScope(DguiSemanticScopeKind::Clip, true);
     if (scopeId.IsErr()) {
-        return Result<DguiCanvasClipScope>::Err(scopeId.GetError());
+        return Result<DguiCanvasClipScope>::Err(std::move(scopeId).TakeError());
     }
     PushClipRectNative(desc.min, desc.max, desc.intersect);
     return Result<DguiCanvasClipScope>::Ok(DguiCanvasClipScope(*this, scopeId.Unwrap()));
@@ -333,7 +333,7 @@ auto DguiCanvas::AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
     }
     auto resolved = ResolveFont(font, "DGUI canvas text");
     if (resolved.IsErr()) {
-        return Result<void>::Err(resolved.GetError());
+        return Result<void>::Err(std::move(resolved).TakeError());
     }
     ImGui::GetWindowDrawList()->AddText(resolved.Unwrap(), font.sizePx, ToImVec2(position), color,
                                         text.data(), text.data() + text.size());
@@ -400,7 +400,7 @@ auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) -> 
     }
     auto resolved = ResolveFont(font, "DGUI text measurement");
     if (resolved.IsErr()) {
-        return Result<DguiVec2>::Err(resolved.GetError());
+        return Result<DguiVec2>::Err(std::move(resolved).TakeError());
     }
     return Result<DguiVec2>::Ok(ToDguiVec2(resolved.Unwrap()->CalcTextSizeA(
         font.sizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));

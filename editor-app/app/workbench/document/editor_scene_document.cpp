@@ -35,7 +35,8 @@ auto EditorSceneDocument::BuildDocumentIdForSource(const EditorSceneDocumentSour
     case EditorSceneDocumentSourceKind::Unsaved: {
         auto id = EditorDocumentId::FromTransient(EditorDocumentType::Scene, transientHandle);
         if (auto valid = id.Validate(); valid.IsErr()) {
-            return duct::PropagateError(valid.GetError(), "EditorSceneDocument unsaved id: ");
+            return duct::PropagateError(std::move(valid).TakeError(),
+                                        "EditorSceneDocument unsaved id");
         }
         return Result<EditorDocumentId>::Ok(std::move(id));
     }
@@ -44,7 +45,8 @@ auto EditorSceneDocument::BuildDocumentIdForSource(const EditorSceneDocumentSour
         const auto relative = source.projectRelativePath.generic_string();
         auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, relative);
         if (auto valid = id.Validate(); valid.IsErr()) {
-            return duct::PropagateError(valid.GetError(), "EditorSceneDocument project id: ");
+            return duct::PropagateError(std::move(valid).TakeError(),
+                                        "EditorSceneDocument project id");
         }
         return Result<EditorDocumentId>::Ok(std::move(id));
     }
@@ -53,7 +55,8 @@ auto EditorSceneDocument::BuildDocumentIdForSource(const EditorSceneDocumentSour
         auto id = EditorDocumentId::FromExternalPath(EditorDocumentType::Scene,
                                                      source.absolutePath.string());
         if (auto valid = id.Validate(); valid.IsErr()) {
-            return duct::PropagateError(valid.GetError(), "EditorSceneDocument external id: ");
+            return duct::PropagateError(std::move(valid).TakeError(),
+                                        "EditorSceneDocument external id");
         }
         return Result<EditorDocumentId>::Ok(std::move(id));
     }
@@ -72,7 +75,7 @@ auto EditorSceneDocument::Create(EditorSceneDocumentSource source, scene::SceneW
     -> Result<std::unique_ptr<EditorSceneDocument>> {
     auto id = BuildDocumentIdForSource(source, transientHandle);
     if (id.IsErr()) {
-        return Result<std::unique_ptr<EditorSceneDocument>>::Err(id.GetError());
+        return Result<std::unique_ptr<EditorSceneDocument>>::Err(std::move(id).TakeError());
     }
 
     auto displayName = DisplayNameForSource(source);
@@ -119,7 +122,7 @@ void EditorSceneDocument::MarkSaved() {
 auto EditorSceneDocument::Save() -> Result<void> {
     auto saved = SaveSceneDocument(source_, BuildSaveContext());
     if (saved.IsErr()) {
-        return Result<void>::Err(saved.GetError());
+        return Result<void>::Err(std::move(saved).TakeError());
     }
 
     const auto status = saved.Unwrap().status;
@@ -142,7 +145,7 @@ auto EditorSceneDocument::SaveAs(const std::optional<std::filesystem::path>& sel
     -> Result<SaveSceneDocumentResult> {
     auto saved = SaveSceneDocumentAs(source_, BuildSaveContext(), selectedPath);
     if (saved.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(saved.GetError());
+        return Result<SaveSceneDocumentResult>::Err(std::move(saved).TakeError());
     }
 
     auto result = std::move(saved).Unwrap();
@@ -157,7 +160,7 @@ auto EditorSceneDocument::SaveAs(const std::optional<std::filesystem::path>& sel
 
     auto id = BuildDocumentIdForSource(result.source, 0);
     if (id.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(id.GetError());
+        return Result<SaveSceneDocumentResult>::Err(std::move(id).TakeError());
     }
 
     source_ = result.source;

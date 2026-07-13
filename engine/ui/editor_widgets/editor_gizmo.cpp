@@ -32,7 +32,7 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
             .snapValue = desc.snapValue,
         });
     if (result.IsErr()) {
-        return Result<EditorGizmoResult>::Err(result.GetError());
+        return Result<EditorGizmoResult>::Err(std::move(result).TakeError());
     }
 
     const auto& dguiResult = result.Unwrap();

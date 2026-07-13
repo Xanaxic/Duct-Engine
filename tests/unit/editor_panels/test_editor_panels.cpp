@@ -100,7 +100,7 @@ class PanelFrameRunner final {
         auto frameResult = duct::dgui::test::BeginFrame(runtime_, fixture_.draw);
         if (frameResult.IsErr()) {
             duct::dgui::test::EndNativeFrame();
-            return duct::Result<void>::Err(frameResult.GetError());
+            return duct::Result<void>::Err(std::move(frameResult).TakeError());
         }
         auto frame = std::move(frameResult).Unwrap();
         auto result = draw(frame);
@@ -115,7 +115,7 @@ class PanelFrameRunner final {
         auto ended = frame.End();
         duct::dgui::test::EndNativeFrame();
         if (ended.IsErr()) {
-            return duct::Result<void>::Err(ended.GetError());
+            return duct::Result<void>::Err(std::move(ended).TakeError());
         }
         return duct::Result<void>::Ok();
     }

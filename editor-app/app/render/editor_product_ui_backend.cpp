@@ -44,18 +44,20 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
 
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return duct::PropagateError(swapchainResult.GetError(), Prefix(ownerName, "ImGui init: "));
+        return duct::PropagateError(std::move(swapchainResult).TakeError(),
+                                    Prefix(ownerName, "ImGui init"));
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
 
     auto dpiScale = engine.window->GetDisplayScale();
     if (dpiScale.IsErr()) {
-        return duct::PropagateError(dpiScale.GetError(), Prefix(ownerName, "dpi scale: "));
+        return duct::PropagateError(std::move(dpiScale).TakeError(),
+                                    Prefix(ownerName, "dpi scale"));
     }
 
     auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
     if (fontAssets.IsErr()) {
-        return Result<EditorProductUiBackendInitResult>::Err(fontAssets.GetError());
+        return Result<EditorProductUiBackendInitResult>::Err(std::move(fontAssets).TakeError());
     }
 
     imgui_backend::ImGuiBackendDesc desc;
@@ -66,7 +68,8 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     for (const auto& layout : ui_runtime::kGeneratedEditorIconAtlasLayouts) {
         auto iconPath = engine.vfs->Resolve(layout.virtualPath);
         if (iconPath.IsErr()) {
-            return duct::PropagateError(iconPath.GetError(), Prefix(ownerName, "icon atlas: "));
+            return duct::PropagateError(std::move(iconPath).TakeError(),
+                                        Prefix(ownerName, "icon atlas"));
         }
         desc.iconAtlasPaths.push_back(iconPath.Unwrap().string());
     }
@@ -78,14 +81,14 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
 
     auto initResult = imgui.Initialize(desc);
     if (initResult.IsErr()) {
-        return Result<EditorProductUiBackendInitResult>::Err(initResult.GetError());
+        return Result<EditorProductUiBackendInitResult>::Err(std::move(initResult).TakeError());
     }
 
     auto iconInfoResult = imgui.GetIconAtlasInfos();
     if (iconInfoResult.IsErr()) {
         imgui.Shutdown();
-        return duct::PropagateError(iconInfoResult.GetError(),
-                                    Prefix(ownerName, "icon atlas info: "));
+        return duct::PropagateError(std::move(iconInfoResult).TakeError(),
+                                    Prefix(ownerName, "icon atlas info"));
     }
 
     auto iconInfos = std::move(iconInfoResult).Unwrap();

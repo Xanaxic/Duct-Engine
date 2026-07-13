@@ -36,9 +36,9 @@ auto EditorToolManager::Activate(std::string_view name) -> Result<void> {
             if (transaction_.IsActive()) {
                 auto cancelResult = transaction_.Cancel();
                 if (cancelResult.IsErr()) {
-                    return duct::PropagateError(cancelResult.GetError(),
+                    return duct::PropagateError(std::move(cancelResult).TakeError(),
                                                 "EditorToolManager::Activate: cancel active "
-                                                "transaction failed: ");
+                                                "transaction failed");
                 }
             }
             if (activeIndex_ != std::size_t(-1) && activeIndex_ != i) {

@@ -115,7 +115,7 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
                     ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
             }));
     if (openScene.IsErr()) {
-        return Result<void>::Err(openScene.GetError());
+        return Result<void>::Err(std::move(openScene).TakeError());
     }
 
     auto save = registerCommand(
@@ -127,12 +127,12 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
                 auto saved = desc_.documents->SaveSceneNow(
                     ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
                 if (saved.IsErr()) {
-                    return Result<void>::Err(saved.GetError());
+                    return Result<void>::Err(std::move(saved).TakeError());
                 }
                 return Result<void>::Ok();
             }));
     if (save.IsErr()) {
-        return Result<void>::Err(save.GetError());
+        return Result<void>::Err(std::move(save).TakeError());
     }
 
     auto saveAs = registerCommand(
@@ -144,12 +144,12 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
                 auto saved = desc_.documents->SaveSceneAsWithDialog(
                     ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
                 if (saved.IsErr()) {
-                    return Result<void>::Err(saved.GetError());
+                    return Result<void>::Err(std::move(saved).TakeError());
                 }
                 return Result<void>::Ok();
             }));
     if (saveAs.IsErr()) {
-        return Result<void>::Err(saveAs.GetError());
+        return Result<void>::Err(std::move(saveAs).TakeError());
     }
 
     auto undo = registerCommand(
@@ -159,7 +159,7 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
         std::make_unique<LambdaCommandHandler>(
             [this](editor_framework::EditorCommandInvokeContext&) { return UndoSceneEdit(); }));
     if (undo.IsErr()) {
-        return Result<void>::Err(undo.GetError());
+        return Result<void>::Err(std::move(undo).TakeError());
     }
 
     auto redo = registerCommand(
@@ -169,7 +169,7 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
         std::make_unique<LambdaCommandHandler>(
             [this](editor_framework::EditorCommandInvokeContext&) { return RedoSceneEdit(); }));
     if (redo.IsErr()) {
-        return Result<void>::Err(redo.GetError());
+        return Result<void>::Err(std::move(redo).TakeError());
     }
 
     auto resetLayout = registerCommand(
@@ -181,7 +181,7 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
                 return desc_.layout->ResetToBuiltInDefault();
             }));
     if (resetLayout.IsErr()) {
-        return Result<void>::Err(resetLayout.GetError());
+        return Result<void>::Err(std::move(resetLayout).TakeError());
     }
 
     const auto registerToolCommand =
@@ -200,22 +200,22 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
     auto select = registerToolCommand("duct.command.tool.select", "Select",
                                       "duct.action.tool.select", "select");
     if (select.IsErr()) {
-        return Result<void>::Err(select.GetError());
+        return Result<void>::Err(std::move(select).TakeError());
     }
     auto translate = registerToolCommand("duct.command.tool.translate", "Translate",
                                          "duct.action.tool.translate", "translate");
     if (translate.IsErr()) {
-        return Result<void>::Err(translate.GetError());
+        return Result<void>::Err(std::move(translate).TakeError());
     }
     auto rotate = registerToolCommand("duct.command.tool.rotate", "Rotate",
                                       "duct.action.tool.rotate", "rotate");
     if (rotate.IsErr()) {
-        return Result<void>::Err(rotate.GetError());
+        return Result<void>::Err(std::move(rotate).TakeError());
     }
     auto scale =
         registerToolCommand("duct.command.tool.scale", "Scale", "duct.action.tool.scale", "scale");
     if (scale.IsErr()) {
-        return Result<void>::Err(scale.GetError());
+        return Result<void>::Err(std::move(scale).TakeError());
     }
 
     if (auto result = desc_.menus->RegisterMenuItem(
@@ -315,7 +315,7 @@ auto EditorCommandRouter::ExecuteByName(std::string_view stableName,
     }
     auto id = desc_.commands->Find(stableName);
     if (id.IsErr()) {
-        return Result<void>::Err(id.GetError());
+        return Result<void>::Err(std::move(id).TakeError());
     }
     editor_framework::EditorCommandInvokeContext invokeCtx{.services = &services};
     return desc_.commands->Execute(id.Unwrap(), invokeCtx);

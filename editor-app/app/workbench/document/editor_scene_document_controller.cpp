@@ -77,7 +77,7 @@ auto EditorSceneDocumentController::ProjectContentRoot() const
 
 auto EditorSceneDocumentController::GetActiveSceneDocument() const -> Result<ActiveSceneDocument> {
     if (auto valid = Validate(); valid.IsErr()) {
-        return Result<ActiveSceneDocument>::Err(valid.GetError());
+        return Result<ActiveSceneDocument>::Err(std::move(valid).TakeError());
     }
 
     auto handle = desc_.documents->ActiveDocument();
@@ -88,7 +88,7 @@ auto EditorSceneDocumentController::GetActiveSceneDocument() const -> Result<Act
     }
     auto document = desc_.documents->Get(handle);
     if (document.IsErr()) {
-        return Result<ActiveSceneDocument>::Err(document.GetError());
+        return Result<ActiveSceneDocument>::Err(std::move(document).TakeError());
     }
     auto* sceneDocument = dynamic_cast<EditorSceneDocument*>(document.Unwrap());
     if (sceneDocument == nullptr) {
@@ -134,7 +134,7 @@ void EditorSceneDocumentController::UpdateBindingFromSource(const EditorSceneDoc
 auto EditorSceneDocumentController::SaveActiveScene() -> Result<SaveSceneDocumentStatus> {
     auto active = GetActiveSceneDocument();
     if (active.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(active.GetError());
+        return Result<SaveSceneDocumentStatus>::Err(std::move(active).TakeError());
     }
 
     auto* document = active.Unwrap().document;
@@ -144,7 +144,7 @@ auto EditorSceneDocumentController::SaveActiveScene() -> Result<SaveSceneDocumen
 
     auto saved = document->Save();
     if (saved.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(saved.GetError());
+        return Result<SaveSceneDocumentStatus>::Err(std::move(saved).TakeError());
     }
 
     UpdateBindingFromSource(document->Source(), true, false);
@@ -155,7 +155,7 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
     const std::optional<std::filesystem::path>& selectedPath) -> Result<SaveSceneDocumentStatus> {
     auto active = GetActiveSceneDocument();
     if (active.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(active.GetError());
+        return Result<SaveSceneDocumentStatus>::Err(std::move(active).TakeError());
     }
     if (!selectedPath.has_value()) {
         return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::Cancelled);
@@ -163,21 +163,21 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
 
     auto source = ClassifySceneDocumentPath(*selectedPath, ProjectContentRoot());
     if (source.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(source.GetError());
+        return Result<SaveSceneDocumentStatus>::Err(std::move(source).TakeError());
     }
     auto targetId = EditorSceneDocument::BuildDocumentIdForSource(source.Unwrap(), 0);
     if (targetId.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(targetId.GetError());
+        return Result<SaveSceneDocumentStatus>::Err(std::move(targetId).TakeError());
     }
     if (auto available = EnsureDocumentIdAvailableForActive(targetId.Unwrap()); available.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(available.GetError());
+        return Result<SaveSceneDocumentStatus>::Err(std::move(available).TakeError());
     }
 
     auto activeValue = active.Unwrap();
     const auto previousId = activeValue.document->Id();
     auto saved = activeValue.document->SaveAs(selectedPath);
     if (saved.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(saved.GetError());
+        return Result<SaveSceneDocumentStatus>::Err(std::move(saved).TakeError());
     }
 
     const auto result = std::move(saved).Unwrap();
@@ -193,7 +193,7 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
 
     auto refreshed = desc_.documents->RefreshDocumentIdentity(activeValue.handle, previousId);
     if (refreshed.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(refreshed.GetError());
+        return Result<SaveSceneDocumentStatus>::Err(std::move(refreshed).TakeError());
     }
 
     UpdateBindingFromSource(activeValue.document->Source(), true, false);
@@ -205,7 +205,7 @@ auto EditorSceneDocumentController::OpenScene(
     -> Result<OpenSceneDocumentResult> {
     auto active = GetActiveSceneDocument();
     if (active.IsErr()) {
-        return Result<OpenSceneDocumentResult>::Err(active.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(active).TakeError());
     }
     if (!selectedPath.has_value()) {
         return Result<OpenSceneDocumentResult>::Ok(OpenSceneDocumentResult{
@@ -222,39 +222,39 @@ auto EditorSceneDocumentController::OpenScene(
 
     auto bytes = ReadBinaryFile(*selectedPath);
     if (bytes.IsErr()) {
-        return Result<OpenSceneDocumentResult>::Err(bytes.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(bytes).TakeError());
     }
 
     ecs::World loadedWorld;
     scene::SceneWorld loadedSceneWorld{loadedWorld};
     auto loaded = desc_.serializer->Load(loadedSceneWorld, bytes.Unwrap());
     if (loaded.IsErr()) {
-        return Result<OpenSceneDocumentResult>::Err(loaded.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(loaded).TakeError());
     }
     auto loadedIndices = loadedSceneWorld.RebuildIndices();
     if (loadedIndices.IsErr()) {
-        return Result<OpenSceneDocumentResult>::Err(loadedIndices.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(loadedIndices).TakeError());
     }
 
     auto source = ClassifySceneDocumentPath(*selectedPath, ProjectContentRoot());
     if (source.IsErr()) {
-        return Result<OpenSceneDocumentResult>::Err(source.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(source).TakeError());
     }
     auto sourceValue = std::move(source).Unwrap();
     auto document =
         EditorSceneDocument::Create(sourceValue, *desc_.sceneWorld, *desc_.serializer,
                                     *desc_.commandStack, ProjectContentRoot(), 0, false);
     if (document.IsErr()) {
-        return Result<OpenSceneDocumentResult>::Err(document.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(document).TakeError());
     }
     auto documentValue = std::move(document).Unwrap();
     if (auto available = EnsureDocumentIdAvailableForActive(documentValue->Id());
         available.IsErr()) {
-        return Result<OpenSceneDocumentResult>::Err(available.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(available).TakeError());
     }
     auto replaceable = desc_.documents->CanReplaceDocument(activeValue.handle, *documentValue);
     if (replaceable.IsErr()) {
-        return Result<OpenSceneDocumentResult>::Err(replaceable.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(replaceable).TakeError());
     }
 
     ecs::World previousWorld = std::move(desc_.sceneWorld->GetWorld());
@@ -263,14 +263,14 @@ auto EditorSceneDocumentController::OpenScene(
     if (rebuilt.IsErr()) {
         desc_.sceneWorld->GetWorld() = std::move(previousWorld);
         (void)desc_.sceneWorld->RebuildIndices();
-        return Result<OpenSceneDocumentResult>::Err(rebuilt.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(rebuilt).TakeError());
     }
 
     auto replaced = desc_.documents->ReplaceDocument(activeValue.handle, std::move(documentValue));
     if (replaced.IsErr()) {
         desc_.sceneWorld->GetWorld() = std::move(previousWorld);
         (void)desc_.sceneWorld->RebuildIndices();
-        return Result<OpenSceneDocumentResult>::Err(replaced.GetError());
+        return Result<OpenSceneDocumentResult>::Err(std::move(replaced).TakeError());
     }
 
     *desc_.commandStack = editor_framework::EditorCommandStack{};

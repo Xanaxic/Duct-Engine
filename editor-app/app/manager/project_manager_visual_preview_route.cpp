@@ -20,7 +20,7 @@ auto ProjectManagerVisualPreviewRoute::Create(ProjectManagerVisualPreviewScenari
     ProjectManagerVisualPreviewRoute route;
     auto initialized = InitializeProjectManagerVisualPreviewScenario(scenario, route.state_);
     if (initialized.IsErr()) {
-        return Result<ProjectManagerVisualPreviewRoute>::Err(initialized.GetError());
+        return Result<ProjectManagerVisualPreviewRoute>::Err(std::move(initialized).TakeError());
     }
     return Result<ProjectManagerVisualPreviewRoute>::Ok(std::move(route));
 }
@@ -37,7 +37,8 @@ auto ProjectManagerVisualPreviewRoute::EnsureGeneration(EditorProductUiHost& hos
     }
     auto fonts = ResolveProjectManagerVisualPreviewFonts(host.FontResolver(), host.DpiScale());
     if (fonts.IsErr()) {
-        return duct::PropagateError(fonts.GetError(), "ProjectManager visual preview fonts: ");
+        return duct::PropagateError(std::move(fonts).TakeError(),
+                                    "ProjectManager visual preview fonts");
     }
     fonts_ = std::move(fonts).Unwrap();
     fontsGeneration_ = host.Generation();
@@ -56,8 +57,8 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
         chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome) {
         auto logicalSize = engine.window->GetLogicalSize();
         if (logicalSize.IsErr()) {
-            return duct::PropagateError(logicalSize.GetError(),
-                                        "ProjectManager visual chrome logical size: ");
+            return duct::PropagateError(std::move(logicalSize).TakeError(),
+                                        "ProjectManager visual chrome logical size");
         }
         const auto [width, height] = logicalSize.Unwrap();
         if (width == 0 || height == 0) {
@@ -67,8 +68,8 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
         }
         auto maximized = engine.window->IsMaximized();
         if (maximized.IsErr()) {
-            return duct::PropagateError(maximized.GetError(),
-                                        "ProjectManager visual chrome maximized state: ");
+            return duct::PropagateError(std::move(maximized).TakeError(),
+                                        "ProjectManager visual chrome maximized state");
         }
 
         const auto& tokens = chromeController.LayoutTokens();
@@ -80,13 +81,13 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
                 .isMaximized = maximized.Unwrap(),
             });
         if (strip.IsErr()) {
-            return duct::PropagateError(strip.GetError(),
-                                        "ProjectManager visual chrome button strip: ");
+            return duct::PropagateError(std::move(strip).TakeError(),
+                                        "ProjectManager visual chrome button strip");
         }
         auto provider = chromeController.BuildHitTestProvider(width, strip.Unwrap());
         if (provider.IsErr()) {
-            return duct::PropagateError(provider.GetError(),
-                                        "ProjectManager visual chrome hit testing: ");
+            return duct::PropagateError(std::move(provider).TakeError(),
+                                        "ProjectManager visual chrome hit testing");
         }
         auto hitTestProvider = std::move(provider).Unwrap();
         for (auto& region : hitTestProvider.regions) {
@@ -105,7 +106,7 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
             ProjectManagerVisualChromeDesc{.height = chromeHeight,
                                            .maximized = maximized.Unwrap()});
         if (chrome.IsErr()) {
-            return Result<void>::Err(chrome.GetError());
+            return Result<void>::Err(std::move(chrome).TakeError());
         }
         const auto actions = chrome.Unwrap();
         Result<void> chromeAction = Result<void>::Ok();

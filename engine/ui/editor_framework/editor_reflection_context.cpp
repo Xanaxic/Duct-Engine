@@ -11,7 +11,7 @@ namespace duct::editor_framework {
 auto EditorReflectionContext::Create() -> Result<EditorReflectionContext> {
     EditorReflectionContext context;
     if (auto result = context.RegisterBuiltinComponents(); result.IsErr()) {
-        return Result<EditorReflectionContext>::Err(result.GetError());
+        return Result<EditorReflectionContext>::Err(std::move(result).TakeError());
     }
     return Result<EditorReflectionContext>::Ok(std::move(context));
 }

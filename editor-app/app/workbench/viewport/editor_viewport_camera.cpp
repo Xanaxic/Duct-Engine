@@ -34,7 +34,7 @@ auto BuildEditorSceneCameraView(const EditorViewportCameraState& camera,
             duct::ErrorSubsystem::Editor);
     }
     if (auto validate = ValidateCameraState(camera); validate.IsErr()) {
-        return Result<scene::SceneCameraView>::Err(validate.GetError());
+        return Result<scene::SceneCameraView>::Err(std::move(validate).TakeError());
     }
 
     const auto rotation = duct::math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0.0F);
@@ -44,7 +44,7 @@ auto BuildEditorSceneCameraView(const EditorViewportCameraState& camera,
     auto viewResult =
         duct::math::float4x4::TryLookAt(camera.position, camera.position + forward, up);
     if (viewResult.IsErr()) {
-        return Result<scene::SceneCameraView>::Err(viewResult.GetError());
+        return Result<scene::SceneCameraView>::Err(std::move(viewResult).TakeError());
     }
 
     const float aspectRatio =
@@ -52,7 +52,7 @@ auto BuildEditorSceneCameraView(const EditorViewportCameraState& camera,
     auto projectionResult = duct::math::float4x4::TryPerspective(
         camera.verticalFovRadians, aspectRatio, camera.nearPlane, camera.farPlane);
     if (projectionResult.IsErr()) {
-        return Result<scene::SceneCameraView>::Err(projectionResult.GetError());
+        return Result<scene::SceneCameraView>::Err(std::move(projectionResult).TakeError());
     }
 
     const auto viewMatrix = viewResult.Unwrap();

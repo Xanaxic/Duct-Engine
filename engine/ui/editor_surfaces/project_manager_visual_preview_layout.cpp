@@ -73,7 +73,7 @@ auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
 
     auto responsive = ui::ResolveProjectManagerResponsiveLayout(width);
     if (responsive.IsErr()) {
-        return Result<ProjectManagerVisualPreviewLayout>::Err(responsive.GetError());
+        return Result<ProjectManagerVisualPreviewLayout>::Err(std::move(responsive).TakeError());
     }
     const auto responsiveMetrics = responsive.Unwrap();
     const auto responsiveClass = responsiveMetrics.layoutClass;

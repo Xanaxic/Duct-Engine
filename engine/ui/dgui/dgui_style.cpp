@@ -19,7 +19,8 @@ template <typename Enum> [[nodiscard]] auto RoleIndex(Enum role) noexcept -> std
     -> Result<math::float4> {
     auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
-        return duct::PropagateError(color.GetError(), "ResolveDguiStyle: color role unavailable: ");
+        return duct::PropagateError(std::move(color).TakeError(),
+                                    "ResolveDguiStyle: color role unavailable");
     }
     return color;
 }
@@ -28,8 +29,8 @@ template <typename Enum> [[nodiscard]] auto RoleIndex(Enum role) noexcept -> std
     -> Result<float> {
     auto spacing = ui_theme::TryMetric(theme, role);
     if (spacing.IsErr()) {
-        return duct::PropagateError(spacing.GetError(),
-                                    "ResolveDguiStyle: spacing role unavailable: ");
+        return duct::PropagateError(std::move(spacing).TakeError(),
+                                    "ResolveDguiStyle: spacing role unavailable");
     }
     return spacing;
 }
@@ -46,26 +47,26 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
 
     auto panelPadding = FetchMetric(theme, UiMetricRole::PanelPadding);
     if (panelPadding.IsErr()) {
-        return Result<DguiStyle>::Err(panelPadding.GetError());
+        return Result<DguiStyle>::Err(std::move(panelPadding).TakeError());
     }
     auto itemSpacing = FetchMetric(theme, UiMetricRole::ItemSpacing);
     if (itemSpacing.IsErr()) {
-        return Result<DguiStyle>::Err(itemSpacing.GetError());
+        return Result<DguiStyle>::Err(std::move(itemSpacing).TakeError());
     }
     auto toolbarPadding = FetchMetric(theme, UiMetricRole::ToolbarPadding);
     if (toolbarPadding.IsErr()) {
-        return Result<DguiStyle>::Err(toolbarPadding.GetError());
+        return Result<DguiStyle>::Err(std::move(toolbarPadding).TakeError());
     }
     auto rowHeight = FetchMetric(theme, UiMetricRole::RowHeight);
     if (rowHeight.IsErr()) {
-        return Result<DguiStyle>::Err(rowHeight.GetError());
+        return Result<DguiStyle>::Err(std::move(rowHeight).TakeError());
     }
 
     DguiStyle style{};
     const auto setSurface = [&](DguiSurfaceRole target, UiColorRole source) -> Result<void> {
         auto color = FetchColor(theme, source);
         if (color.IsErr()) {
-            return Result<void>::Err(color.GetError());
+            return Result<void>::Err(std::move(color).TakeError());
         }
         style.surfaces[RoleIndex(target)] = color.Unwrap();
         return Result<void>::Ok();
@@ -73,7 +74,7 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     const auto setStroke = [&](DguiStrokeRole target, UiColorRole source) -> Result<void> {
         auto color = FetchColor(theme, source);
         if (color.IsErr()) {
-            return Result<void>::Err(color.GetError());
+            return Result<void>::Err(std::move(color).TakeError());
         }
         style.strokes[RoleIndex(target)] = color.Unwrap();
         return Result<void>::Ok();
@@ -81,13 +82,13 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     const auto setText = [&](DguiTextRole target, UiColorRole source) -> Result<void> {
         auto color = FetchColor(theme, source);
         if (color.IsErr()) {
-            return Result<void>::Err(color.GetError());
+            return Result<void>::Err(std::move(color).TakeError());
         }
         style.texts[RoleIndex(target)] = color.Unwrap();
         return Result<void>::Ok();
     };
 
-    const Result<void> mappings[] = {
+    Result<void> mappings[] = {
         setSurface(DguiSurfaceRole::AppBg, UiColorRole::SurfaceCanvas),
         setSurface(DguiSurfaceRole::Panel, UiColorRole::SurfacePanel),
         setSurface(DguiSurfaceRole::PanelAlt, UiColorRole::SurfaceToolbar),
@@ -114,9 +115,9 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
         setText(DguiTextRole::Error, UiColorRole::Error),
         setText(DguiTextRole::Info, UiColorRole::Info),
     };
-    for (const auto& mapping : mappings) {
+    for (auto& mapping : mappings) {
         if (mapping.IsErr()) {
-            return Result<DguiStyle>::Err(mapping.GetError());
+            return Result<DguiStyle>::Err(std::move(mapping).TakeError());
         }
     }
 
@@ -124,8 +125,8 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     auto gizmoY = FetchColor(theme, UiColorRole::GizmoY);
     auto gizmoZ = FetchColor(theme, UiColorRole::GizmoZ);
     if (gizmoX.IsErr() || gizmoY.IsErr() || gizmoZ.IsErr()) {
-        const auto& failure = gizmoX.IsErr() ? gizmoX : (gizmoY.IsErr() ? gizmoY : gizmoZ);
-        return Result<DguiStyle>::Err(failure.GetError());
+        auto& failure = gizmoX.IsErr() ? gizmoX : (gizmoY.IsErr() ? gizmoY : gizmoZ);
+        return Result<DguiStyle>::Err(std::move(failure).TakeError());
     }
     style.gizmoX = gizmoX.Unwrap();
     style.gizmoY = gizmoY.Unwrap();
@@ -137,11 +138,11 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     const float toolbar = toolbarPadding.Unwrap();
     auto borderRadius = FetchMetric(theme, UiMetricRole::BorderRadius);
     if (borderRadius.IsErr()) {
-        return Result<DguiStyle>::Err(borderRadius.GetError());
+        return Result<DguiStyle>::Err(std::move(borderRadius).TakeError());
     }
     auto borderWidth = FetchMetric(theme, UiMetricRole::BorderWidth);
     if (borderWidth.IsErr()) {
-        return Result<DguiStyle>::Err(borderWidth.GetError());
+        return Result<DguiStyle>::Err(std::move(borderWidth).TakeError());
     }
     const float rounding = borderRadius.Unwrap();
     style.metrics = DguiMetrics{

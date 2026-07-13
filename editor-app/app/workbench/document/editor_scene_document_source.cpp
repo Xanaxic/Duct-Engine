@@ -59,7 +59,7 @@ namespace {
 
     auto bytes = context.serializer->Save(*context.sceneWorld);
     if (bytes.IsErr()) {
-        return duct::PropagateError(bytes.GetError(), "Scene document save serialize: ");
+        return duct::PropagateError(std::move(bytes).TakeError(), "Scene document save serialize");
     }
 
     const auto& data = bytes.Unwrap();
@@ -109,14 +109,14 @@ auto ClassifySceneDocumentPath(const std::filesystem::path& absolutePath,
 
     auto canonicalPath = WeaklyCanonical(absolutePath, "scene path");
     if (canonicalPath.IsErr()) {
-        return Result<EditorSceneDocumentSource>::Err(canonicalPath.GetError());
+        return Result<EditorSceneDocumentSource>::Err(std::move(canonicalPath).TakeError());
     }
     auto pathValue = std::move(canonicalPath).Unwrap();
 
     if (projectContentRoot.has_value() && !projectContentRoot->empty()) {
         auto canonicalRoot = WeaklyCanonical(*projectContentRoot, "project content root");
         if (canonicalRoot.IsErr()) {
-            return Result<EditorSceneDocumentSource>::Err(canonicalRoot.GetError());
+            return Result<EditorSceneDocumentSource>::Err(std::move(canonicalRoot).TakeError());
         }
 
         std::error_code ec;
@@ -144,7 +144,7 @@ auto SaveSceneDocument(const EditorSceneDocumentSource& source,
 
     auto wrote = WriteSceneDocumentToPath(source.absolutePath, context);
     if (wrote.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(wrote.GetError());
+        return Result<SaveSceneDocumentResult>::Err(std::move(wrote).TakeError());
     }
     return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{
         .status = SaveSceneDocumentStatus::Saved,
@@ -165,12 +165,12 @@ auto SaveSceneDocumentAs(const EditorSceneDocumentSource& source,
 
     auto wrote = WriteSceneDocumentToPath(*selectedPath, context);
     if (wrote.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(wrote.GetError());
+        return Result<SaveSceneDocumentResult>::Err(std::move(wrote).TakeError());
     }
 
     auto classified = ClassifySceneDocumentPath(*selectedPath, context.projectContentRoot);
     if (classified.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(classified.GetError());
+        return Result<SaveSceneDocumentResult>::Err(std::move(classified).TakeError());
     }
 
     return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{

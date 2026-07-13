@@ -51,8 +51,8 @@ auto ValidateIconRole(const dgui::DguiContext& context, ui_theme::EditorIconRole
     }
     auto icon = context.Ui()->icons->Icon(role);
     if (icon.IsErr()) {
-        return duct::PropagateError(icon.GetError(),
-                                    std::string(owner) + " icon role unavailable: ");
+        return duct::PropagateError(std::move(icon).TakeError(),
+                                    std::string(owner) + " icon role unavailable");
     }
     return Result<void>::Ok();
 }
@@ -86,7 +86,7 @@ auto MeasureActionButtonWidth(const dgui::DguiContext& context, const DuctWidget
     if (action.label != nullptr) {
         auto textSize = dgui::MeasureText(context, action.label);
         if (textSize.IsErr()) {
-            return Result<float>::Err(textSize.GetError());
+            return Result<float>::Err(std::move(textSize).TakeError());
         }
         textWidth = textSize.Unwrap().x;
     }
@@ -100,7 +100,7 @@ auto MeasureStatusBadgeWidth(const dgui::DguiContext& context, const char* label
     if (label != nullptr) {
         auto textSize = dgui::MeasureText(context, label, ui_theme::UiFontRole::Small);
         if (textSize.IsErr()) {
-            return Result<float>::Err(textSize.GetError());
+            return Result<float>::Err(std::move(textSize).TakeError());
         }
         textWidth = textSize.Unwrap().x;
     }
@@ -111,7 +111,7 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
                       const char* owner) -> Result<bool> {
     auto valid = ValidateAction(context, action, owner);
     if (valid.IsErr()) {
-        return Result<bool>::Err(valid.GetError());
+        return Result<bool>::Err(std::move(valid).TakeError());
     }
 
     DuctButtonStateFlags state = DuctButtonStateFlags::None;
@@ -131,8 +131,8 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
                   : action.hasIcon ? DuctToolButton(context, button)
                                    : DuctTextButton(context, button);
     if (result.IsErr()) {
-        return duct::PropagateError(result.GetError(),
-                                    std::string(owner) + " action draw failed: ");
+        return duct::PropagateError(std::move(result).TakeError(),
+                                    std::string(owner) + " action draw failed");
     }
     return Result<bool>::Ok(!action.disabled && result.Unwrap().clicked);
 }

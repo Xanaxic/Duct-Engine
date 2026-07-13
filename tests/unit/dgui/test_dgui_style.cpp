@@ -66,18 +66,19 @@ class ImGuiContextGuard {
     StubFontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError().Code(), "MakeThemeStore: source failed",
+        return duct::Result<void>::Err(std::move(source).TakeError().Code(),
+                                       "MakeThemeStore: source failed",
                                        duct::ErrorSubsystem::Editor);
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, dpiScale);
     if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError().Code(),
+        return duct::Result<void>::Err(std::move(tokens).TakeError().Code(),
                                        "MakeThemeStore: token resolve failed",
                                        duct::ErrorSubsystem::Editor);
     }
     auto applied = store.Apply(tokens.Unwrap());
     if (applied.IsErr()) {
-        return duct::Result<void>::Err(applied.GetError().Code(),
+        return duct::Result<void>::Err(std::move(applied).TakeError().Code(),
                                        "MakeThemeStore: store apply failed",
                                        duct::ErrorSubsystem::Editor);
     }

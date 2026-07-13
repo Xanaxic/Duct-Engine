@@ -250,7 +250,7 @@ auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& font
     }
     auto valid = ValidateSource(source);
     if (valid.IsErr()) {
-        return Result<UiThemeRuntimeTokens>::Err(valid.GetError());
+        return Result<UiThemeRuntimeTokens>::Err(std::move(valid).TakeError());
     }
 
     UiThemeRuntimeTokens runtime{};
@@ -269,8 +269,8 @@ auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& font
         request.sizePx *= dpiScale;
         auto resolved = fonts.ResolveFont(request);
         if (resolved.IsErr()) {
-            return duct::PropagateError(resolved.GetError(), "ResolveThemeTokens: font role " +
-                                                                 std::to_string(i) + ": ");
+            return duct::PropagateError(std::move(resolved).TakeError(),
+                                        "ResolveThemeTokens: font role " + std::to_string(i));
         }
         const UiFontBinding binding = resolved.Unwrap();
         if (!binding.handle.IsValid() || !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F) {

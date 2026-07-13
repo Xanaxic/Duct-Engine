@@ -116,7 +116,7 @@ struct DrawContext {
 
     auto colors = ResolveProjectManagerVisualPreviewColors(*context.Ui()->theme);
     if (colors.IsErr()) {
-        return Result<DrawContext>::Err(colors.GetError());
+        return Result<DrawContext>::Err(std::move(colors).TakeError());
     }
 
     if (!fonts.heading.handle.IsValid() || !fonts.ui.handle.IsValid() ||
@@ -129,7 +129,7 @@ struct DrawContext {
 
     auto canvas = dgui::DguiCanvas::Create(frame);
     if (canvas.IsErr()) {
-        return Result<DrawContext>::Err(canvas.GetError());
+        return Result<DrawContext>::Err(std::move(canvas).TakeError());
     }
 
     return Result<DrawContext>::Ok(DrawContext{
@@ -177,7 +177,7 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 [[nodiscard]] auto OpenPopup(const DrawContext& context, std::string_view id) -> Result<void> {
     auto opened = dgui::OpenPopup(*context.dgui, id);
     if (opened.IsErr()) {
-        return Result<void>::Err(opened.GetError());
+        return Result<void>::Err(std::move(opened).TakeError());
     }
     return Result<void>::Ok();
 }
@@ -185,7 +185,7 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 [[nodiscard]] auto CloseCurrentPopup(const DrawContext& context) -> Result<void> {
     auto closed = dgui::CloseCurrentPopup(*context.dgui);
     if (closed.IsErr()) {
-        return Result<void>::Err(closed.GetError());
+        return Result<void>::Err(std::move(closed).TakeError());
     }
     return Result<void>::Ok();
 }
@@ -193,7 +193,7 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 [[nodiscard]] auto IsPopupOpen(const DrawContext& context, std::string_view id) -> Result<bool> {
     auto open = dgui::IsPopupOpen(*context.dgui, id);
     if (open.IsErr()) {
-        return Result<bool>::Err(open.GetError());
+        return Result<bool>::Err(std::move(open).TakeError());
     }
     return open;
 }
@@ -219,7 +219,7 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
 template <typename Scope> void CloseDguiScope(Scope& scope, Result<void>& result) {
     auto ended = scope.End();
     if (result.IsOk() && ended.IsErr()) {
-        result = Result<void>::Err(ended.GetError());
+        result = Result<void>::Err(std::move(ended).TakeError());
     }
 }
 
@@ -244,7 +244,7 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
     }
     auto ended = scope.End();
     if (result.IsOk() && ended.IsErr()) {
-        result = Result<void>::Err(ended.GetError());
+        result = Result<void>::Err(std::move(ended).TakeError());
     }
 }
 
@@ -257,7 +257,8 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
     -> Result<void> {
     auto icon = context.dgui->Ui()->icons->Icon(role);
     if (icon.IsErr()) {
-        return duct::PropagateError(icon.GetError(), "ProjectManager visual preview icon: ");
+        return duct::PropagateError(std::move(icon).TakeError(),
+                                    "ProjectManager visual preview icon");
     }
     const auto desc = icon.Unwrap();
     context.canvas
@@ -278,7 +279,7 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
         .rect = dgui::DguiRect{.min = min, .max = max},
     });
     if (hit.IsErr()) {
-        return Result<bool>::Err(hit.GetError());
+        return Result<bool>::Err(std::move(hit).TakeError());
     }
     const auto hitResult = hit.Unwrap();
     if (hitResult.hovered) {
@@ -292,7 +293,7 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
                                      iconMin.y + kProjectManagerChromeIconSize},
                       hitResult.hovered ? context.colors.text : context.colors.secondary);
     if (drawn.IsErr()) {
-        return Result<bool>::Err(drawn.GetError());
+        return Result<bool>::Err(std::move(drawn).TakeError());
     }
     return Result<bool>::Ok(hitResult.pressed);
 }
@@ -604,7 +605,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                      ProjectManagerVisualPreviewState& state) -> Result<void> {
     auto layoutResult = ResolveProjectManagerSettingsModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(layoutResult.GetError());
+        return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
     const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
@@ -622,7 +623,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                        .thirdColor = context.colors.dimOverlay,
                                                    });
     if (modalStyleResult.IsErr()) {
-        return Result<void>::Err(modalStyleResult.GetError());
+        return Result<void>::Err(std::move(modalStyleResult).TakeError());
     }
     auto modalStyle = std::move(modalStyleResult).Unwrap();
     if (state.settingsOpen) {
@@ -640,7 +641,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                             .applyDefaultModalStyle = false,
                                                         });
     if (modalScopeResult.IsErr()) {
-        return Result<void>::Err(modalScopeResult.GetError());
+        return Result<void>::Err(std::move(modalScopeResult).TakeError());
     }
     auto modalScope = std::move(modalScopeResult).Unwrap();
     if (modalScope.IsVisible()) {
@@ -667,11 +668,11 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 .fillBody = false,
             });
         if (header.IsErr()) {
-            return Result<void>::Err(header.GetError());
+            return Result<void>::Err(std::move(header).TakeError());
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
-            return Result<void>::Err(escape.GetError());
+            return Result<void>::Err(std::move(escape).TakeError());
         }
         if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.settingsOpen = false;
@@ -696,7 +697,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                .fourthColor = context.colors.modalAccentHover,
                            });
         if (childStyleResult.IsErr()) {
-            return Result<void>::Err(childStyleResult.GetError());
+            return Result<void>::Err(std::move(childStyleResult).TakeError());
         }
         auto childStyle = std::move(childStyleResult).Unwrap();
         auto childScopeResult = dgui::DguiChildScope::Begin(
@@ -706,7 +707,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                .border = false,
                            });
         if (childScopeResult.IsErr()) {
-            return Result<void>::Err(childScopeResult.GetError());
+            return Result<void>::Err(std::move(childScopeResult).TakeError());
         }
         auto childScope = std::move(childScopeResult).Unwrap();
         if (childScope.IsVisible()) {
@@ -745,7 +746,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 DrawSettingsSelect(modalContext, "pm_settings_language", kLanguages,
                                    state.settingsLanguage, languageRect.first, languageRect.second);
             if (language.IsErr()) {
-                result = Result<void>::Err(language.GetError());
+                result = Result<void>::Err(std::move(language).TakeError());
             }
             y += layout.rowHeight;
             auto scaleRect = drawRowChrome("Display Scale");
@@ -753,7 +754,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 DrawSettingsSelect(modalContext, "pm_settings_scale", kDisplayScales,
                                    state.settingsDisplayScale, scaleRect.first, scaleRect.second);
             if (result.IsOk() && scale.IsErr()) {
-                result = Result<void>::Err(scale.GetError());
+                result = Result<void>::Err(std::move(scale).TakeError());
             }
             y += layout.rowHeight + kSectionGap;
 
@@ -765,7 +766,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 modalContext, "settings_project_location", state.settingsProjectLocation,
                 sizeof(state.settingsProjectLocation), locationRect.first, locationRect.second);
             if (result.IsOk() && location.IsErr()) {
-                result = Result<void>::Err(location.GetError());
+                result = Result<void>::Err(std::move(location).TakeError());
             }
             y += layout.rowHeight;
             auto startupRect = drawRowChrome("On Launch");
@@ -773,7 +774,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                               kStartupBehaviors, state.settingsStartupBehavior,
                                               startupRect.first, startupRect.second);
             if (result.IsOk() && startup.IsErr()) {
-                result = Result<void>::Err(startup.GetError());
+                result = Result<void>::Err(std::move(startup).TakeError());
             }
             y += layout.rowHeight + kSectionGap;
 
@@ -785,7 +786,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                 state.settingsCheckUpdatesAutomatically,
                                                 automaticRect.first, automaticRect.second);
             if (result.IsOk() && automatic.IsErr()) {
-                result = Result<void>::Err(automatic.GetError());
+                result = Result<void>::Err(std::move(automatic).TakeError());
             }
             y += layout.rowHeight;
             auto channelRect = drawRowChrome("Update Channel");
@@ -793,7 +794,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                               kUpdateChannels, state.settingsUpdateChannel,
                                               channelRect.first, channelRect.second);
             if (result.IsOk() && channel.IsErr()) {
-                result = Result<void>::Err(channel.GetError());
+                result = Result<void>::Err(std::move(channel).TakeError());
             }
             y += layout.rowHeight + 18.0F;
             auto scrollCursor = SetCanvasCursor(context, dgui::DguiVec2{childOrigin.x, y});
@@ -817,7 +818,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                   closeButtonMax, ButtonTone::Secondary,
                                   ButtonContentLayout::Centered, ButtonIconTone::Inherit, false);
         if (result.IsOk() && closeButton.IsErr()) {
-            result = Result<void>::Err(closeButton.GetError());
+            result = Result<void>::Err(std::move(closeButton).TakeError());
         } else if (closeButton.IsOk() && closeButton.Unwrap()) {
             state.settingsOpen = false;
             auto closed = CloseCurrentPopup(context);
@@ -830,7 +831,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     CloseDguiScope(modalStyle, result);
     auto popupOpen = IsPopupOpen(context, kSettingsModalId);
     if (popupOpen.IsErr()) {
-        return Result<void>::Err(popupOpen.GetError());
+        return Result<void>::Err(std::move(popupOpen).TakeError());
     }
     if (!popupOpen.Unwrap()) {
         state.settingsOpen = false;
@@ -843,7 +844,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                        ProjectManagerVisualPreviewState& state) -> Result<void> {
     auto layoutResult = ResolveProjectManagerNewProjectModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(layoutResult.GetError());
+        return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
     state.newProjectTemplateIndex =
@@ -863,7 +864,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                        .thirdColor = context.colors.dimOverlay,
                                                    });
     if (modalStyleResult.IsErr()) {
-        return Result<void>::Err(modalStyleResult.GetError());
+        return Result<void>::Err(std::move(modalStyleResult).TakeError());
     }
     auto modalStyle = std::move(modalStyleResult).Unwrap();
     if (state.newProjectOpen) {
@@ -881,7 +882,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                             .applyDefaultModalStyle = false,
                                                         });
     if (modalScopeResult.IsErr()) {
-        return Result<void>::Err(modalScopeResult.GetError());
+        return Result<void>::Err(std::move(modalScopeResult).TakeError());
     }
     auto modalScope = std::move(modalScopeResult).Unwrap();
     if (modalScope.IsVisible()) {
@@ -905,11 +906,11 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                         .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
                                     });
         if (header.IsErr()) {
-            return Result<void>::Err(header.GetError());
+            return Result<void>::Err(std::move(header).TakeError());
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
-            return Result<void>::Err(escape.GetError());
+            return Result<void>::Err(std::move(escape).TakeError());
         }
         if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.newProjectOpen = false;
@@ -934,7 +935,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                .fourthColor = context.colors.modalAccentHover,
                            });
         if (childStyleResult.IsErr()) {
-            return Result<void>::Err(childStyleResult.GetError());
+            return Result<void>::Err(std::move(childStyleResult).TakeError());
         }
         auto childStyle = std::move(childStyleResult).Unwrap();
         auto childScopeResult = dgui::DguiChildScope::Begin(
@@ -944,7 +945,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                .border = false,
                            });
         if (childScopeResult.IsErr()) {
-            return Result<void>::Err(childScopeResult.GetError());
+            return Result<void>::Err(std::move(childScopeResult).TakeError());
         }
         auto childScope = std::move(childScopeResult).Unwrap();
         if (childScope.IsVisible()) {
@@ -969,7 +970,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 DrawNewProjectInput(modalContext, "new_project_name", state.newProjectName,
                                     sizeof(state.newProjectName), nameInputMin, nameInputMax);
             if (result.IsOk() && nameInput.IsErr()) {
-                result = Result<void>::Err(nameInput.GetError());
+                result = Result<void>::Err(std::move(nameInput).TakeError());
             }
 
             const std::string_view projectName = state.newProjectName;
@@ -1107,8 +1108,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         auto create = TextButton(modalContext, "pm_new_project_create", "Create", createMin,
                                  createMax, ButtonTone::Primary, createEnabled);
         if (cancel.IsErr() || create.IsErr()) {
-            const auto& error = cancel.IsErr() ? cancel : create;
-            return Result<void>::Err(error.GetError());
+            auto& error = cancel.IsErr() ? cancel : create;
+            return Result<void>::Err(std::move(error).TakeError());
         }
         if (cancel.Unwrap() || create.Unwrap()) {
             state.newProjectOpen = false;
@@ -1122,7 +1123,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     CloseDguiScope(modalStyle, result);
     auto popupOpen = IsPopupOpen(context, kNewProjectModalId);
     if (popupOpen.IsErr()) {
-        return Result<void>::Err(popupOpen.GetError());
+        return Result<void>::Err(std::move(popupOpen).TakeError());
     }
     if (!popupOpen.Unwrap()) {
         state.newProjectOpen = false;
@@ -1135,7 +1136,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                          ProjectManagerVisualPreviewState& state) -> Result<void> {
     auto layoutResult = ResolveProjectManagerSaveTemplateModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(layoutResult.GetError());
+        return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
     state.saveTemplateSourceProjectIndex = std::clamp(state.saveTemplateSourceProjectIndex, 0,
@@ -1156,7 +1157,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                        .thirdColor = context.colors.dimOverlay,
                                                    });
     if (modalStyleResult.IsErr()) {
-        return Result<void>::Err(modalStyleResult.GetError());
+        return Result<void>::Err(std::move(modalStyleResult).TakeError());
     }
     auto modalStyle = std::move(modalStyleResult).Unwrap();
     if (state.saveTemplateOpen) {
@@ -1174,7 +1175,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                             .applyDefaultModalStyle = false,
                                                         });
     if (modalScopeResult.IsErr()) {
-        return Result<void>::Err(modalScopeResult.GetError());
+        return Result<void>::Err(std::move(modalScopeResult).TakeError());
     }
     auto modalScope = std::move(modalScopeResult).Unwrap();
     if (modalScope.IsVisible()) {
@@ -1197,11 +1198,11 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                         .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
                                     });
         if (header.IsErr()) {
-            return Result<void>::Err(header.GetError());
+            return Result<void>::Err(std::move(header).TakeError());
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
-            return Result<void>::Err(escape.GetError());
+            return Result<void>::Err(std::move(escape).TakeError());
         }
         if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.saveTemplateOpen = false;
@@ -1226,7 +1227,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                .fourthColor = context.colors.modalAccentHover,
                            });
         if (childStyleResult.IsErr()) {
-            return Result<void>::Err(childStyleResult.GetError());
+            return Result<void>::Err(std::move(childStyleResult).TakeError());
         }
         auto childStyle = std::move(childStyleResult).Unwrap();
         auto childScopeResult = dgui::DguiChildScope::Begin(
@@ -1236,7 +1237,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                .border = false,
                            });
         if (childScopeResult.IsErr()) {
-            return Result<void>::Err(childScopeResult.GetError());
+            return Result<void>::Err(std::move(childScopeResult).TakeError());
         }
         auto childScope = std::move(childScopeResult).Unwrap();
         if (childScope.IsVisible()) {
@@ -1281,7 +1282,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 DrawNewProjectInput(modalContext, "save_template_name", state.saveTemplateName,
                                     sizeof(state.saveTemplateName), nameMin, nameMax);
             if (result.IsOk() && nameInput.IsErr()) {
-                result = Result<void>::Err(nameInput.GetError());
+                result = Result<void>::Err(std::move(nameInput).TakeError());
             }
             const std::string_view templateName = state.saveTemplateName;
             nameMissing = templateName.empty() || IsBlank(templateName);
@@ -1303,16 +1304,16 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 modalContext, "save_template_description", state.saveTemplateDescription,
                 sizeof(state.saveTemplateDescription), descriptionMin, descriptionMax);
             if (result.IsOk() && descriptionInput.IsErr()) {
-                result = Result<void>::Err(descriptionInput.GetError());
+                result = Result<void>::Err(std::move(descriptionInput).TakeError());
             }
 
             DrawSettingsSectionHeader(modalContext, "Template Contents", rightMin,
                                       layout.rightColumn.width);
             float toggleY = rightMin.y + 42.0F;
             constexpr float kToggleHeight = 46.0F;
-            const auto recordToggleError = [&result](const Result<void>& toggle) {
+            const auto recordToggleError = [&result](Result<void>&& toggle) {
                 if (result.IsOk() && toggle.IsErr()) {
-                    result = Result<void>::Err(toggle.GetError());
+                    result = Result<void>::Err(std::move(toggle).TakeError());
                 }
             };
             recordToggleError(DrawTemplateContentToggle(
@@ -1380,8 +1381,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         auto save = TextButton(modalContext, "pm_save_template_save", "Save Template", saveMin,
                                saveMax, ButtonTone::Primary, saveEnabled);
         if (cancel.IsErr() || save.IsErr()) {
-            const auto& error = cancel.IsErr() ? cancel : save;
-            return Result<void>::Err(error.GetError());
+            auto& error = cancel.IsErr() ? cancel : save;
+            return Result<void>::Err(std::move(error).TakeError());
         }
         if (cancel.Unwrap() || save.Unwrap()) {
             state.saveTemplateOpen = false;
@@ -1395,7 +1396,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     CloseDguiScope(modalStyle, result);
     auto popupOpen = IsPopupOpen(context, kSaveTemplateModalId);
     if (popupOpen.IsErr()) {
-        return Result<void>::Err(popupOpen.GetError());
+        return Result<void>::Err(std::move(popupOpen).TakeError());
     }
     if (!popupOpen.Unwrap()) {
         state.saveTemplateOpen = false;
@@ -1408,7 +1409,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                          ProjectManagerVisualPreviewState& state) -> Result<void> {
     auto layoutResult = ResolveProjectManagerConfirmationModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(layoutResult.GetError());
+        return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
     const bool removeProject =
@@ -1433,7 +1434,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                        .thirdColor = context.colors.dimOverlay,
                                                    });
     if (modalStyleResult.IsErr()) {
-        return Result<void>::Err(modalStyleResult.GetError());
+        return Result<void>::Err(std::move(modalStyleResult).TakeError());
     }
     auto modalStyle = std::move(modalStyleResult).Unwrap();
     if (state.confirmationOpen) {
@@ -1451,7 +1452,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                             .applyDefaultModalStyle = false,
                                                         });
     if (modalScopeResult.IsErr()) {
-        return Result<void>::Err(modalScopeResult.GetError());
+        return Result<void>::Err(std::move(modalScopeResult).TakeError());
     }
     auto modalScope = std::move(modalScopeResult).Unwrap();
     if (modalScope.IsVisible()) {
@@ -1472,7 +1473,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                         .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
                                     });
         if (header.IsErr()) {
-            return Result<void>::Err(header.GetError());
+            return Result<void>::Err(std::move(header).TakeError());
         }
 
         std::string question;
@@ -1519,12 +1520,12 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         auto confirm = TextButton(modalContext, "pm_confirmation_confirm", dangerLabel, dangerMin,
                                   dangerMax, ButtonTone::Danger);
         if (cancel.IsErr() || confirm.IsErr()) {
-            const auto& error = cancel.IsErr() ? cancel : confirm;
-            return Result<void>::Err(error.GetError());
+            auto& error = cancel.IsErr() ? cancel : confirm;
+            return Result<void>::Err(std::move(error).TakeError());
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
-            return Result<void>::Err(escape.GetError());
+            return Result<void>::Err(std::move(escape).TakeError());
         }
         if (header.Unwrap().closeClicked || escape.Unwrap().pressed || cancel.Unwrap() ||
             confirm.Unwrap()) {
@@ -1539,7 +1540,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     CloseDguiScope(modalStyle, result);
     auto popupOpen = IsPopupOpen(context, kConfirmationModalId);
     if (popupOpen.IsErr()) {
-        return Result<void>::Err(popupOpen.GetError());
+        return Result<void>::Err(std::move(popupOpen).TakeError());
     }
     if (!popupOpen.Unwrap()) {
         state.confirmationOpen = false;
@@ -1565,7 +1566,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                                   .activeTab = state.activeTab,
                                                               });
     if (navigation.IsErr()) {
-        return Result<void>::Err(navigation.GetError());
+        return Result<void>::Err(std::move(navigation).TakeError());
     }
     state.activeTab = navigation.Unwrap().activeTab;
     if (navigation.Unwrap().settingsClicked) {
@@ -1599,7 +1600,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                .sortPreset = state.sortPreset,
                            });
     if (toolbar.IsErr()) {
-        return Result<void>::Err(toolbar.GetError());
+        return Result<void>::Err(std::move(toolbar).TakeError());
     }
     state.sortPreset = toolbar.Unwrap().sortPreset;
     if (toolbar.Unwrap().firstActionClicked) {
@@ -1623,7 +1624,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                .filter = state.templateFilter,
                            });
     if (toolbar.IsErr()) {
-        return Result<void>::Err(toolbar.GetError());
+        return Result<void>::Err(std::move(toolbar).TakeError());
     }
     state.templateFilter = toolbar.Unwrap().filter;
     return Result<void>::Ok();
@@ -1665,7 +1666,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             .showLowPriorityMeta = layout.showLowPriorityMeta,
         });
     if (row.IsErr()) {
-        return Result<void>::Err(row.GetError());
+        return Result<void>::Err(std::move(row).TakeError());
     }
     if (row.Unwrap().clicked) {
         state.selectedIndex = static_cast<int>(index);
@@ -1696,7 +1697,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                            .fourthColor = context.colors.modalAccentHover,
                        });
     if (childStyleResult.IsErr()) {
-        return Result<void>::Err(childStyleResult.GetError());
+        return Result<void>::Err(std::move(childStyleResult).TakeError());
     }
     auto childStyle = std::move(childStyleResult).Unwrap();
     auto result = Result<void>::Ok();
@@ -1707,7 +1708,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                            .border = false,
                        });
     if (childScopeResult.IsErr()) {
-        return Result<void>::Err(childScopeResult.GetError());
+        return Result<void>::Err(std::move(childScopeResult).TakeError());
     }
     auto childScope = std::move(childScopeResult).Unwrap();
     if (childScope.IsVisible()) {
@@ -1719,7 +1720,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             const dgui::DguiVec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
             auto row = DrawProjectRow(child, layout, rowMin, rowMax, i, state);
             if (row.IsErr()) {
-                result = Result<void>::Err(row.GetError());
+                result = Result<void>::Err(std::move(row).TakeError());
                 break;
             }
             auto dummy = AddCanvasDummy(context, dgui::DguiVec2{0.0F, layout.projectRowGap});
@@ -1766,7 +1767,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             .drawer = layout.detailIsDrawer,
         });
     if (detail.IsErr()) {
-        return Result<void>::Err(detail.GetError());
+        return Result<void>::Err(std::move(detail).TakeError());
     }
     if (detail.Unwrap().closeDrawer) {
         state.detailDrawerOpen = false;
@@ -1813,7 +1814,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             .selected = state.selectedTemplateIndex == static_cast<int>(index),
         });
     if (card.IsErr()) {
-        return Result<void>::Err(card.GetError());
+        return Result<void>::Err(std::move(card).TakeError());
     }
     if (card.Unwrap().clicked) {
         state.selectedTemplateIndex = static_cast<int>(index);
@@ -1846,7 +1847,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                            .fourthColor = context.colors.modalAccentHover,
                        });
     if (childStyleResult.IsErr()) {
-        return Result<void>::Err(childStyleResult.GetError());
+        return Result<void>::Err(std::move(childStyleResult).TakeError());
     }
     auto childStyle = std::move(childStyleResult).Unwrap();
     auto result = Result<void>::Ok();
@@ -1857,7 +1858,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                            .border = false,
                        });
     if (childScopeResult.IsErr()) {
-        return Result<void>::Err(childScopeResult.GetError());
+        return Result<void>::Err(std::move(childScopeResult).TakeError());
     }
     auto childScope = std::move(childScopeResult).Unwrap();
     if (childScope.IsVisible()) {
@@ -1872,7 +1873,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                 static_cast<float>(columns);
         auto previewHeight = ResolveProjectManagerTemplatePreviewHeight(cardWidth - 20.0F);
         if (previewHeight.IsErr()) {
-            result = Result<void>::Err(previewHeight.GetError());
+            result = Result<void>::Err(std::move(previewHeight).TakeError());
         } else {
             const float cardHeight = previewHeight.Unwrap() + 140.0F;
             for (std::size_t visibleIndex = 0; visibleIndex < visible.size(); ++visibleIndex) {
@@ -1886,7 +1887,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 auto card = DrawTemplateCard(child, layout, cardMin, cardMax,
                                              previewHeight.Unwrap(), visible[visibleIndex], state);
                 if (card.IsErr()) {
-                    result = Result<void>::Err(card.GetError());
+                    result = Result<void>::Err(std::move(card).TakeError());
                     break;
                 }
             }
@@ -1962,7 +1963,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             .drawer = layout.detailIsDrawer,
         });
     if (detail.IsErr()) {
-        return Result<void>::Err(detail.GetError());
+        return Result<void>::Err(std::move(detail).TakeError());
     }
     if (detail.Unwrap().closeDrawer) {
         state.detailDrawerOpen = false;
@@ -2022,7 +2023,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                                         .activeTab = state.activeTab,
                                                     });
     if (status.IsErr()) {
-        return Result<void>::Err(status.GetError());
+        return Result<void>::Err(std::move(status).TakeError());
     }
     return Result<void>::Ok();
 }
@@ -2035,14 +2036,14 @@ auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
     -> Result<ProjectManagerVisualChromeResult> {
     auto contextResult = MakeDrawContext(frame, fonts);
     if (contextResult.IsErr()) {
-        return Result<ProjectManagerVisualChromeResult>::Err(contextResult.GetError());
+        return Result<ProjectManagerVisualChromeResult>::Err(std::move(contextResult).TakeError());
     }
     const DrawContext context = std::move(contextResult).Unwrap();
     const dgui::DguiVec2 windowOrigin = context.canvas.WindowPosition();
     const dgui::DguiVec2 windowSize = context.canvas.WindowSize();
     auto valid = ValidateChromeDesc(desc, windowSize);
     if (valid.IsErr()) {
-        return Result<ProjectManagerVisualChromeResult>::Err(valid.GetError());
+        return Result<ProjectManagerVisualChromeResult>::Err(std::move(valid).TakeError());
     }
 
     const dgui::DguiVec2 chromeMax{windowOrigin.x + windowSize.x, windowOrigin.y + desc.height};
@@ -2058,7 +2059,7 @@ auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
                                     windowOrigin.y + 8.0F + kProjectManagerChromeLogoSize},
                      0xFFFFFFFFU);
     if (logo.IsErr()) {
-        return Result<ProjectManagerVisualChromeResult>::Err(logo.GetError());
+        return Result<ProjectManagerVisualChromeResult>::Err(std::move(logo).TakeError());
     }
     const dgui::DguiVec2 wordmarkMin{windowOrigin.x + 58.0F, windowOrigin.y + 22.0F};
     auto wordmark = Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
@@ -2066,7 +2067,7 @@ auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
                                         wordmarkMin.y + kProjectManagerChromeWordmarkHeight},
                          0xFFFFFFFFU);
     if (wordmark.IsErr()) {
-        return Result<ProjectManagerVisualChromeResult>::Err(wordmark.GetError());
+        return Result<ProjectManagerVisualChromeResult>::Err(std::move(wordmark).TakeError());
     }
     Text(context.canvas, context.fonts.ui,
          dgui::DguiVec2{windowOrigin.x + 192.0F, windowOrigin.y + 22.0F}, context.colors.secondary,
@@ -2082,7 +2083,7 @@ auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
         context, "pm.chrome.minimize", ui_theme::EditorIconRole::ChromeMinimize,
         dgui::DguiVec2{minimizeX, buttonY}, desc.height, context.colors.controlHover);
     if (minimize.IsErr()) {
-        return Result<ProjectManagerVisualChromeResult>::Err(minimize.GetError());
+        return Result<ProjectManagerVisualChromeResult>::Err(std::move(minimize).TakeError());
     }
     result.minimize = minimize.Unwrap();
 
@@ -2092,7 +2093,7 @@ auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
                                      dgui::DguiVec2{maximizeX, buttonY}, desc.height,
                                      context.colors.controlHover);
     if (maximize.IsErr()) {
-        return Result<ProjectManagerVisualChromeResult>::Err(maximize.GetError());
+        return Result<ProjectManagerVisualChromeResult>::Err(std::move(maximize).TakeError());
     }
     result.maximizeOrRestore = maximize.Unwrap();
 
@@ -2100,7 +2101,7 @@ auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
         DrawChromeButton(context, "pm.chrome.close", ui_theme::EditorIconRole::ChromeClose,
                          dgui::DguiVec2{closeX, buttonY}, desc.height, context.colors.dangerHover);
     if (close.IsErr()) {
-        return Result<ProjectManagerVisualChromeResult>::Err(close.GetError());
+        return Result<ProjectManagerVisualChromeResult>::Err(std::move(close).TakeError());
     }
     result.close = close.Unwrap();
     return Result<ProjectManagerVisualChromeResult>::Ok(result);
@@ -2112,7 +2113,7 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
     -> Result<void> {
     auto contextResult = MakeDrawContext(frame, fonts);
     if (contextResult.IsErr()) {
-        return Result<void>::Err(contextResult.GetError());
+        return Result<void>::Err(std::move(contextResult).TakeError());
     }
     const DrawContext context = std::move(contextResult).Unwrap();
     const dgui::DguiVec2 windowOrigin = context.canvas.WindowPosition();
@@ -2127,7 +2128,7 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
     const dgui::DguiVec2 size{windowSize.x, windowSize.y - contentTopInset};
     auto layoutResult = ResolveProjectManagerVisualPreviewLayout(size.x, size.y);
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(layoutResult.GetError());
+        return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
     state.activeTab = std::clamp(state.activeTab, 0, 1);

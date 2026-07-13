@@ -97,9 +97,9 @@ void DrawSelectedStripe(const ui_theme::UiThemeRuntimeTokens& tokens) {
 
 auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& item)
     -> Result<DuctToolbarActivationResult> {
-    const auto itemResult = ValidateItem(item);
+    auto itemResult = ValidateItem(item);
     if (itemResult.IsErr()) {
-        return Result<DuctToolbarActivationResult>::Err(itemResult.GetError());
+        return Result<DuctToolbarActivationResult>::Err(std::move(itemResult).TakeError());
     }
 
     if (HasFlag(item.flags, DuctToolbarItemFlags::Disabled)) {
@@ -118,20 +118,20 @@ auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& ite
 
 auto DuctToolbarItem(const dgui::DguiContext& context, DuctToolbarState& state,
                      const DuctToolbarItemDesc& item) -> Result<DuctToolbarItemResult> {
-    const auto itemResult = ValidateItem(item);
+    auto itemResult = ValidateItem(item);
     if (itemResult.IsErr()) {
-        return Result<DuctToolbarItemResult>::Err(itemResult.GetError());
+        return Result<DuctToolbarItemResult>::Err(std::move(itemResult).TakeError());
     }
 
-    const auto tokens = ValidateTheme(context);
+    auto tokens = ValidateTheme(context);
     if (tokens.IsErr()) {
-        return Result<DuctToolbarItemResult>::Err(tokens.GetError());
+        return Result<DuctToolbarItemResult>::Err(std::move(tokens).TakeError());
     }
 
     const bool selected = (state.activeItemId == item.itemId);
-    const auto button = DrawButtonForVisual(context, state, item);
+    auto button = DrawButtonForVisual(context, state, item);
     if (button.IsErr()) {
-        return duct::PropagateError(button.GetError(), "DuctToolbar item draw failed: ");
+        return duct::PropagateError(std::move(button).TakeError(), "DuctToolbar item draw failed");
     }
 
     const DuctButtonResult buttonResult = button.Unwrap();
@@ -150,9 +150,9 @@ auto DuctToolbarItem(const dgui::DguiContext& context, DuctToolbarState& state,
         return Result<DuctToolbarItemResult>::Ok(result);
     }
 
-    const auto activation = ActivateToolbarItem(state, item);
+    auto activation = ActivateToolbarItem(state, item);
     if (activation.IsErr()) {
-        return Result<DuctToolbarItemResult>::Err(activation.GetError());
+        return Result<DuctToolbarItemResult>::Err(std::move(activation).TakeError());
     }
 
     result.activated = activation.Unwrap().activated;
@@ -176,7 +176,8 @@ auto DuctToolbar(const dgui::DguiContext& context, DuctToolbarState& state,
     for (std::size_t i = 0; i < desc.items.size(); ++i) {
         auto itemResult = DuctToolbarItem(context, state, desc.items[i]);
         if (itemResult.IsErr()) {
-            return duct::PropagateError(itemResult.GetError(), "DuctToolbar item failed: ");
+            return duct::PropagateError(std::move(itemResult).TakeError(),
+                                        "DuctToolbar item failed");
         }
 
         const DuctToolbarItemResult item = itemResult.Unwrap();
@@ -189,7 +190,7 @@ auto DuctToolbar(const dgui::DguiContext& context, DuctToolbarState& state,
         if (desc.horizontal && i + 1U < desc.items.size()) {
             auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
-                return Result<DuctToolbarResult>::Err(sameLine.GetError());
+                return Result<DuctToolbarResult>::Err(std::move(sameLine).TakeError());
             }
         }
     }

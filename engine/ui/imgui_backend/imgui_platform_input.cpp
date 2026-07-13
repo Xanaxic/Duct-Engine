@@ -381,11 +381,11 @@ auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) 
 
     auto logicalResult = window.GetLogicalSize();
     if (logicalResult.IsErr()) {
-        return Result<void>::Err(logicalResult.GetError());
+        return Result<void>::Err(std::move(logicalResult).TakeError());
     }
     auto framebufferResult = window.GetFramebufferSize();
     if (framebufferResult.IsErr()) {
-        return Result<void>::Err(framebufferResult.GetError());
+        return Result<void>::Err(std::move(framebufferResult).TakeError());
     }
 
     const auto [logicalW, logicalH] = logicalResult.Unwrap();
@@ -414,7 +414,7 @@ auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) 
     // is a later batch's concern.  Do not assume DPI scale feeds fonts or style.
     auto scaleResult = window.GetDisplayScale();
     if (scaleResult.IsErr()) {
-        return Result<void>::Err(scaleResult.GetError());
+        return Result<void>::Err(std::move(scaleResult).TakeError());
     }
 
     return Result<void>::Ok();
@@ -485,7 +485,7 @@ auto detail::BuildCursorRequest(int imguiMouseCursor, bool mouseDrawCursor,
 
     auto shapeResult = MapMouseCursor(cursor);
     if (shapeResult.IsErr()) {
-        return Result<OptionalPlatformCursorRequest>::Err(shapeResult.GetError());
+        return Result<OptionalPlatformCursorRequest>::Err(std::move(shapeResult).TakeError());
     }
 
     request.visible = true;
@@ -504,7 +504,7 @@ auto ImGuiPlatformInput::UpdateMouseCursor(platform::Window& window) -> Result<v
     auto requestResult = detail::BuildCursorRequest(ImGui::GetMouseCursor(), io.MouseDrawCursor,
                                                     noMouseCursorChange);
     if (requestResult.IsErr()) {
-        return Result<void>::Err(requestResult.GetError());
+        return Result<void>::Err(std::move(requestResult).TakeError());
     }
 
     const detail::OptionalPlatformCursorRequest request = requestResult.Unwrap();

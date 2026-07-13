@@ -69,7 +69,7 @@ auto ImGuiFontAtlas::Build(rhi::RHIDevice& device, ImGuiContext* context) -> Res
 
     auto texResult = device.CreateTexture(texDesc);
     if (texResult.IsErr()) {
-        return Result<void>::Err(texResult.GetError());
+        return Result<void>::Err(std::move(texResult).TakeError());
     }
     auto texture = texResult.Unwrap();
 
@@ -83,7 +83,7 @@ auto ImGuiFontAtlas::Build(rhi::RHIDevice& device, ImGuiContext* context) -> Res
     auto stagingResult = device.CreateBuffer(stagingDesc);
     if (stagingResult.IsErr()) {
         device.DestroyTexture(texture);
-        return Result<void>::Err(stagingResult.GetError());
+        return Result<void>::Err(std::move(stagingResult).TakeError());
     }
     auto staging = stagingResult.Unwrap();
 
@@ -97,7 +97,7 @@ auto ImGuiFontAtlas::Build(rhi::RHIDevice& device, ImGuiContext* context) -> Res
     auto writeResult = device.WriteBuffer(staging, 0, pixelSpan);
     if (writeResult.IsErr()) {
         cleanup();
-        return Result<void>::Err(writeResult.GetError());
+        return Result<void>::Err(std::move(writeResult).TakeError());
     }
 
     // 4. Copy staging buffer -> texture.
@@ -112,7 +112,7 @@ auto ImGuiFontAtlas::Build(rhi::RHIDevice& device, ImGuiContext* context) -> Res
     auto copyResult = device.CopyBufferToTexture(staging, texture, region);
     if (copyResult.IsErr()) {
         cleanup();
-        return Result<void>::Err(copyResult.GetError());
+        return Result<void>::Err(std::move(copyResult).TakeError());
     }
 
     // Staging buffer is no longer needed once the copy is recorded/submitted.
@@ -131,7 +131,7 @@ auto ImGuiFontAtlas::Build(rhi::RHIDevice& device, ImGuiContext* context) -> Res
     auto samplerResult = device.CreateSampler(samplerDesc);
     if (samplerResult.IsErr()) {
         device.DestroyTexture(texture);
-        return Result<void>::Err(samplerResult.GetError());
+        return Result<void>::Err(std::move(samplerResult).TakeError());
     }
 
     device_ = &device;

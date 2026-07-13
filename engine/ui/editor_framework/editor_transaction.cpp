@@ -37,17 +37,17 @@ auto EditorTransaction::Preview(std::unique_ptr<IEditorPreviewMutation> mutation
     if (preview_ != nullptr) {
         auto revertResult = preview_->Revert();
         if (revertResult.IsErr()) {
-            return duct::PropagateError(revertResult.GetError(),
+            return duct::PropagateError(std::move(revertResult).TakeError(),
                                         "EditorTransaction::Preview: Revert of previous preview "
-                                        "failed: ");
+                                        "failed");
         }
         preview_.reset();
     }
 
     auto applyResult = mutation->Apply();
     if (applyResult.IsErr()) {
-        return duct::PropagateError(applyResult.GetError(),
-                                    "EditorTransaction::Preview: Apply failed: ");
+        return duct::PropagateError(std::move(applyResult).TakeError(),
+                                    "EditorTransaction::Preview: Apply failed");
     }
 
     preview_ = std::move(mutation);
@@ -73,8 +73,8 @@ auto EditorTransaction::Commit(std::unique_ptr<IEditorCommand> command) -> Resul
             // Exit active state even on error to avoid stuck transaction.
             active_ = false;
             preview_.reset();
-            return duct::PropagateError(revertResult.GetError(),
-                                        "EditorTransaction::Commit: Revert of preview failed: ");
+            return duct::PropagateError(std::move(revertResult).TakeError(),
+                                        "EditorTransaction::Commit: Revert of preview failed");
         }
         preview_.reset();
     }
@@ -85,8 +85,8 @@ auto EditorTransaction::Commit(std::unique_ptr<IEditorCommand> command) -> Resul
         document_->CommandStack().Execute(std::move(command), document_->CommandContext());
     if (execResult.IsErr()) {
         active_ = false;
-        return duct::PropagateError(execResult.GetError(),
-                                    "EditorTransaction::Commit: Execute failed: ");
+        return duct::PropagateError(std::move(execResult).TakeError(),
+                                    "EditorTransaction::Commit: Execute failed");
     }
 
     active_ = false;
@@ -106,8 +106,8 @@ auto EditorTransaction::Cancel() -> Result<void> {
             // Exit active state even on error.
             active_ = false;
             preview_.reset();
-            return duct::PropagateError(revertResult.GetError(),
-                                        "EditorTransaction::Cancel: Revert of preview failed: ");
+            return duct::PropagateError(std::move(revertResult).TakeError(),
+                                        "EditorTransaction::Cancel: Revert of preview failed");
         }
         preview_.reset();
     }

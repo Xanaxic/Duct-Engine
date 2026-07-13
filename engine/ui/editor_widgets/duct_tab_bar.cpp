@@ -71,9 +71,9 @@ void DrawSelectedUnderline(const ui_theme::UiThemeRuntimeTokens& tokens) {
 
 auto ActivateTabBarItem(DuctTabBarState& state, const DuctTabBarItemDesc& item)
     -> Result<DuctTabBarActivationResult> {
-    const auto itemResult = ValidateItem(item);
+    auto itemResult = ValidateItem(item);
     if (itemResult.IsErr()) {
-        return Result<DuctTabBarActivationResult>::Err(itemResult.GetError());
+        return Result<DuctTabBarActivationResult>::Err(std::move(itemResult).TakeError());
     }
     if (item.disabled) {
         return Result<DuctTabBarActivationResult>::Err(
@@ -91,14 +91,14 @@ auto ActivateTabBarItem(DuctTabBarState& state, const DuctTabBarItemDesc& item)
 
 auto DuctTabBarItem(const dgui::DguiContext& context, DuctTabBarState& state,
                     const DuctTabBarItemDesc& item) -> Result<DuctTabBarItemResult> {
-    const auto itemResult = ValidateItem(item);
+    auto itemResult = ValidateItem(item);
     if (itemResult.IsErr()) {
-        return Result<DuctTabBarItemResult>::Err(itemResult.GetError());
+        return Result<DuctTabBarItemResult>::Err(std::move(itemResult).TakeError());
     }
 
-    const auto tokens = ValidateTheme(context);
+    auto tokens = ValidateTheme(context);
     if (tokens.IsErr()) {
-        return Result<DuctTabBarItemResult>::Err(tokens.GetError());
+        return Result<DuctTabBarItemResult>::Err(std::move(tokens).TakeError());
     }
 
     const bool selected = (state.activeItemId == item.itemId);
@@ -107,7 +107,7 @@ auto DuctTabBarItem(const dgui::DguiContext& context, DuctTabBarState& state,
     button.id = dgui::DguiId{.value = buttonId};
     auto drawn = DuctTextButton(context, button);
     if (drawn.IsErr()) {
-        return duct::PropagateError(drawn.GetError(), "DuctTabBar item draw failed: ");
+        return duct::PropagateError(std::move(drawn).TakeError(), "DuctTabBar item draw failed");
     }
 
     const DuctButtonResult buttonResult = drawn.Unwrap();
@@ -126,9 +126,9 @@ auto DuctTabBarItem(const dgui::DguiContext& context, DuctTabBarState& state,
         return Result<DuctTabBarItemResult>::Ok(result);
     }
 
-    const auto activation = ActivateTabBarItem(state, item);
+    auto activation = ActivateTabBarItem(state, item);
     if (activation.IsErr()) {
-        return Result<DuctTabBarItemResult>::Err(activation.GetError());
+        return Result<DuctTabBarItemResult>::Err(std::move(activation).TakeError());
     }
 
     result.activated = activation.Unwrap().activated;
@@ -152,7 +152,8 @@ auto DuctTabBar(const dgui::DguiContext& context, DuctTabBarState& state,
     for (std::size_t i = 0; i < desc.items.size(); ++i) {
         auto itemResult = DuctTabBarItem(context, state, desc.items[i]);
         if (itemResult.IsErr()) {
-            return duct::PropagateError(itemResult.GetError(), "DuctTabBar item failed: ");
+            return duct::PropagateError(std::move(itemResult).TakeError(),
+                                        "DuctTabBar item failed");
         }
 
         const DuctTabBarItemResult item = itemResult.Unwrap();
@@ -165,7 +166,7 @@ auto DuctTabBar(const dgui::DguiContext& context, DuctTabBarState& state,
         if (i + 1U < desc.items.size()) {
             auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
-                return Result<DuctTabBarResult>::Err(sameLine.GetError());
+                return Result<DuctTabBarResult>::Err(std::move(sameLine).TakeError());
             }
         }
     }

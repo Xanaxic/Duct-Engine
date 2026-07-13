@@ -69,13 +69,13 @@ namespace {
 
     auto badgeWidth = detail::MeasureStatusBadgeWidth(context, severityLabel);
     if (badgeWidth.IsErr()) {
-        return Result<float>::Err(badgeWidth.GetError());
+        return Result<float>::Err(std::move(badgeWidth).TakeError());
     }
     addItem(badgeWidth.Unwrap());
     if (action != nullptr) {
         auto actionWidth = detail::MeasureActionButtonWidth(context, *action);
         if (actionWidth.IsErr()) {
-            return Result<float>::Err(actionWidth.GetError());
+            return Result<float>::Err(std::move(actionWidth).TakeError());
         }
         addItem(actionWidth.Unwrap());
     }
@@ -106,17 +106,17 @@ DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc
         if (drewAction) {
             auto sameLine = dgui::NextInlineItem(context);
             if (sameLine.IsErr()) {
-                return Result<DuctWidgetActionId>::Err(sameLine.GetError());
+                return Result<DuctWidgetActionId>::Err(std::move(sameLine).TakeError());
             }
         }
         auto result = detail::DrawActionButton(context, *entry.action, owner);
         if (result.IsErr()) {
-            return Result<DuctWidgetActionId>::Err(result.GetError());
+            return Result<DuctWidgetActionId>::Err(std::move(result).TakeError());
         }
         if (entry.slot == defaultFocusedAction) {
             auto focus = dgui::SetItemDefaultFocus(context);
             if (focus.IsErr()) {
-                return Result<DuctWidgetActionId>::Err(focus.GetError());
+                return Result<DuctWidgetActionId>::Err(std::move(focus).TakeError());
             }
         }
         if (result.Unwrap()) {
@@ -170,52 +170,52 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBann
     }
     auto kind = ValidateFeedbackKind(desc.kind);
     if (kind.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(kind.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(kind).TakeError());
     }
     auto message = detail::ValidateStableLabel(desc.message, "DuctFeedbackBanner");
     if (message.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(message.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(message).TakeError());
     }
     const char* severityLabel =
         desc.severityLabel != nullptr ? desc.severityLabel : DefaultSeverityLabel(desc.kind);
     auto severity = detail::ValidateStableLabel(severityLabel, "DuctFeedbackBanner severity");
     if (severity.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(severity.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(severity).TakeError());
     }
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctFeedbackBanner");
     if (size.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(size.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(size).TakeError());
     }
     if (desc.action != nullptr) {
         auto action = detail::ValidateAction(context, *desc.action, "DuctFeedbackBanner");
         if (action.IsErr()) {
-            return Result<DuctFeedbackBannerResult>::Err(action.GetError());
+            return Result<DuctFeedbackBannerResult>::Err(std::move(action).TakeError());
         }
     }
 
     auto validContext = detail::ValidateContext(context, "DuctFeedbackBanner");
     if (validContext.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(validContext.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(validContext).TakeError());
     }
     auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(idScope.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(idScope).TakeError());
     }
     auto scope = std::move(idScope).Unwrap();
     auto content = dgui::ContentRegionAvailable(context);
     if (content.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(content.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(content).TakeError());
     }
     const float baseWidth = desc.width > 0.0F ? desc.width : std::max(1.0F, content.Unwrap().x);
     auto railWidth = FeedbackRailWidth(context, severityLabel, desc.action);
     if (railWidth.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(railWidth.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(railWidth).TakeError());
     }
     const float rowWidth = std::max(1.0F, baseWidth - railWidth.Unwrap());
 
     auto groupResult = dgui::DguiGroupScope::Begin(context);
     if (groupResult.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(groupResult.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(groupResult).TakeError());
     }
     auto group = std::move(groupResult).Unwrap();
     auto row = dgui::DenseRow(context, dgui::DguiDenseRowDesc{
@@ -225,29 +225,29 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBann
                                            .width = rowWidth,
                                        });
     if (row.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(row.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(row).TakeError());
     }
     auto sameLine = dgui::NextInlineItem(context);
     if (sameLine.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(sameLine.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(sameLine).TakeError());
     }
     auto badge = dgui::StatusBadge(context, dgui::DguiStatusBadgeDesc{
                                                 .label = severityLabel,
                                                 .kind = ToStatusKind(desc.kind),
                                             });
     if (badge.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(badge.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(badge).TakeError());
     }
 
     DuctWidgetActionId clicked{};
     if (desc.action != nullptr) {
         auto actionSameLine = dgui::NextInlineItem(context);
         if (actionSameLine.IsErr()) {
-            return Result<DuctFeedbackBannerResult>::Err(actionSameLine.GetError());
+            return Result<DuctFeedbackBannerResult>::Err(std::move(actionSameLine).TakeError());
         }
         auto action = detail::DrawActionButton(context, *desc.action, "DuctFeedbackBanner");
         if (action.IsErr()) {
-            return Result<DuctFeedbackBannerResult>::Err(action.GetError());
+            return Result<DuctFeedbackBannerResult>::Err(std::move(action).TakeError());
         }
         if (action.Unwrap()) {
             clicked = desc.action->actionId;
@@ -256,11 +256,11 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBann
 
     auto endGroup = group.End();
     if (endGroup.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(endGroup.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(endGroup).TakeError());
     }
     auto endScope = scope.End();
     if (endScope.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(endScope.GetError());
+        return Result<DuctFeedbackBannerResult>::Err(std::move(endScope).TakeError());
     }
     return Result<DuctFeedbackBannerResult>::Ok(
         DuctFeedbackBannerResult{.clickedActionId = clicked});
@@ -297,7 +297,7 @@ auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& 
                                             .width = desc.width,
                                         });
         if (card.IsErr()) {
-            return Result<void>::Err(card.GetError());
+            return Result<void>::Err(std::move(card).TakeError());
         }
     }
     return Result<void>::Ok();
@@ -312,15 +312,15 @@ auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDe
     }
     auto title = detail::ValidateStableLabel(desc.title, "DuctModalSurface");
     if (title.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(title.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(title).TakeError());
     }
     auto message = detail::ValidateStableLabel(desc.message, "DuctModalSurface");
     if (message.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(message.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(message).TakeError());
     }
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctModalSurface");
     if (size.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(size.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(size).TakeError());
     }
     if (desc.activeModalDepth != 1) {
         return Result<DuctModalSurfaceResult>::Err(
@@ -330,71 +330,71 @@ auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDe
     }
     if (auto slot = ValidateModalActionSlot(desc.defaultFocusedAction, "default focus");
         slot.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(slot.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(slot).TakeError());
     }
     if (auto slot = ValidateModalActionSlot(desc.confirmAction, "confirm"); slot.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(slot.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(slot).TakeError());
     }
     if (auto slot = ValidateModalActionSlot(desc.cancelAction, "cancel"); slot.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(slot.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(slot).TakeError());
     }
     if (desc.primaryAction != nullptr) {
         auto valid = detail::ValidateAction(context, *desc.primaryAction, "DuctModalSurface");
         if (valid.IsErr()) {
-            return Result<DuctModalSurfaceResult>::Err(valid.GetError());
+            return Result<DuctModalSurfaceResult>::Err(std::move(valid).TakeError());
         }
     }
     if (desc.secondaryAction != nullptr) {
         auto valid = detail::ValidateAction(context, *desc.secondaryAction, "DuctModalSurface");
         if (valid.IsErr()) {
-            return Result<DuctModalSurfaceResult>::Err(valid.GetError());
+            return Result<DuctModalSurfaceResult>::Err(std::move(valid).TakeError());
         }
     }
     if (desc.tertiaryAction != nullptr) {
         auto valid = detail::ValidateAction(context, *desc.tertiaryAction, "DuctModalSurface");
         if (valid.IsErr()) {
-            return Result<DuctModalSurfaceResult>::Err(valid.GetError());
+            return Result<DuctModalSurfaceResult>::Err(std::move(valid).TakeError());
         }
     }
 
     auto validContext = detail::ValidateContext(context, "DuctModalSurface");
     if (validContext.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(validContext.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(validContext).TakeError());
     }
     auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(idScope.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(idScope).TakeError());
     }
     auto scope = std::move(idScope).Unwrap();
     auto heading = dgui::SeparatorText(context, desc.title);
     if (heading.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(heading.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(heading).TakeError());
     }
     auto detail = dgui::TextWrapped(context, desc.message);
     if (detail.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(detail.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(detail).TakeError());
     }
     if (desc.danger) {
         auto severity =
             dgui::TextLabel(context, "Action failed. Review the details and try again.");
         if (severity.IsErr()) {
-            return Result<DuctModalSurfaceResult>::Err(severity.GetError());
+            return Result<DuctModalSurfaceResult>::Err(std::move(severity).TakeError());
         }
     }
     auto spacing = dgui::Spacing(context);
     if (spacing.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(spacing.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(spacing).TakeError());
     }
 
     auto actions =
         DrawOptionalActions(context, desc.primaryAction, desc.secondaryAction, desc.tertiaryAction,
                             desc.defaultFocusedAction, "DuctModalSurface");
     if (actions.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(actions.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(actions).TakeError());
     }
     auto endScope = scope.End();
     if (endScope.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(endScope.GetError());
+        return Result<DuctModalSurfaceResult>::Err(std::move(endScope).TakeError());
     }
     return Result<DuctModalSurfaceResult>::Ok(DuctModalSurfaceResult{
         .clickedActionId = actions.Unwrap(),

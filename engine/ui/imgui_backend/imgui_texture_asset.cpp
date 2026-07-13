@@ -62,7 +62,7 @@ struct DecodedRgba8 {
     -> Result<DecodedRgba8> {
     auto bytesResult = ReadFileBytes(path, debugName);
     if (bytesResult.IsErr()) {
-        return Result<DecodedRgba8>::Err(bytesResult.GetError());
+        return Result<DecodedRgba8>::Err(std::move(bytesResult).TakeError());
     }
     const auto bytes = std::move(bytesResult).Unwrap();
     if (bytes.size() > static_cast<std::size_t>(INT_MAX)) {
@@ -138,7 +138,7 @@ auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesyst
 
     auto decodedResult = DecodePngRgba8(path, debugName);
     if (decodedResult.IsErr()) {
-        return Result<void>::Err(decodedResult.GetError());
+        return Result<void>::Err(std::move(decodedResult).TakeError());
     }
     auto decoded = std::move(decodedResult).Unwrap();
 
@@ -152,7 +152,7 @@ auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesyst
 
     auto texResult = device.CreateTexture(texDesc);
     if (texResult.IsErr()) {
-        return Result<void>::Err(texResult.GetError());
+        return Result<void>::Err(std::move(texResult).TakeError());
     }
     auto texture = texResult.Unwrap();
 
@@ -166,7 +166,7 @@ auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesyst
     auto stagingResult = device.CreateBuffer(stagingDesc);
     if (stagingResult.IsErr()) {
         device.DestroyTexture(texture);
-        return Result<void>::Err(stagingResult.GetError());
+        return Result<void>::Err(std::move(stagingResult).TakeError());
     }
     auto staging = stagingResult.Unwrap();
 
@@ -178,7 +178,7 @@ auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesyst
     auto writeResult = device.WriteBuffer(staging, 0, decoded.pixels);
     if (writeResult.IsErr()) {
         cleanup();
-        return Result<void>::Err(writeResult.GetError());
+        return Result<void>::Err(std::move(writeResult).TakeError());
     }
 
     rhi::BufferTextureCopyRegion region{};
@@ -188,7 +188,7 @@ auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesyst
     auto copyResult = device.CopyBufferToTexture(staging, texture, region);
     if (copyResult.IsErr()) {
         cleanup();
-        return Result<void>::Err(copyResult.GetError());
+        return Result<void>::Err(std::move(copyResult).TakeError());
     }
 
     device.DestroyBuffer(staging);
@@ -206,7 +206,7 @@ auto ImGuiTextureAsset::LoadPngRgba8(rhi::RHIDevice& device, const std::filesyst
     auto samplerResult = device.CreateSampler(samplerDesc);
     if (samplerResult.IsErr()) {
         device.DestroyTexture(texture);
-        return Result<void>::Err(samplerResult.GetError());
+        return Result<void>::Err(std::move(samplerResult).TakeError());
     }
 
     device_ = &device;

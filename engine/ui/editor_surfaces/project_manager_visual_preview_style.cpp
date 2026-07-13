@@ -15,7 +15,7 @@ namespace {
                                ui_theme::UiColorRole role) -> Result<void> {
     auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
-        return Result<void>::Err(color.GetError());
+        return Result<void>::Err(std::move(color).TakeError());
     }
     target = dgui::PackColor(color.Unwrap());
     return Result<void>::Ok();
@@ -37,7 +37,7 @@ auto ResolveProjectManagerVisualPreviewColors(const ui_theme::UiThemeRuntimeStor
         return AssignColor(target, theme, role);
     };
 
-    const std::array<Result<void>, 63> colorResults = {
+    std::array<Result<void>, 63> colorResults = {
         assign(colors.chrome, ui_theme::UiColorRole::SurfaceChrome),
         assign(colors.canvas, ui_theme::UiColorRole::SurfaceCanvas),
         assign(colors.navigation, ui_theme::UiColorRole::SurfacePanel),
@@ -102,9 +102,9 @@ auto ResolveProjectManagerVisualPreviewColors(const ui_theme::UiThemeRuntimeStor
         assign(colors.toggleOnFill, ui_theme::UiColorRole::ToggleOnFill),
         assign(colors.toggleOffFill, ui_theme::UiColorRole::ToggleOffFill),
     };
-    for (const auto& result : colorResults) {
+    for (auto& result : colorResults) {
         if (result.IsErr()) {
-            return Result<ProjectManagerVisualPreviewColors>::Err(result.GetError());
+            return Result<ProjectManagerVisualPreviewColors>::Err(std::move(result).TakeError());
         }
     }
 

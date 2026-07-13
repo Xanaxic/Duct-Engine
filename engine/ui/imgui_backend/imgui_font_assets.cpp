@@ -17,7 +17,7 @@ namespace {
     -> Result<std::filesystem::path> {
     auto resolved = vfs.Resolve(virtualPath);
     if (resolved.IsErr()) {
-        return duct::PropagateError(resolved.GetError(), "Duct Graphite font asset: ");
+        return duct::PropagateError(std::move(resolved).TakeError(), "Duct Graphite font asset");
     }
     return Result<std::filesystem::path>::Ok(resolved.Unwrap());
 }
@@ -34,19 +34,19 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
 
     auto interRegular = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Regular.ttf");
     if (interRegular.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(interRegular.GetError());
+        return Result<std::vector<UiFontAssetDesc>>::Err(std::move(interRegular).TakeError());
     }
     auto interMedium = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Medium.ttf");
     if (interMedium.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(interMedium.GetError());
+        return Result<std::vector<UiFontAssetDesc>>::Err(std::move(interMedium).TakeError());
     }
     auto interSemiBold = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-SemiBold.ttf");
     if (interSemiBold.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(interSemiBold.GetError());
+        return Result<std::vector<UiFontAssetDesc>>::Err(std::move(interSemiBold).TakeError());
     }
     auto jetBrainsMono = ResolveFontAsset(vfs, "/engine/ui/fonts/JetBrainsMono-Regular.ttf");
     if (jetBrainsMono.IsErr()) {
-        return Result<std::vector<UiFontAssetDesc>>::Err(jetBrainsMono.GetError());
+        return Result<std::vector<UiFontAssetDesc>>::Err(std::move(jetBrainsMono).TakeError());
     }
 
     std::vector<UiFontAssetDesc> fonts;

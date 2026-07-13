@@ -27,11 +27,11 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
     FontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError());
+        return duct::Result<void>::Err(std::move(source).TakeError());
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError());
+        return duct::Result<void>::Err(std::move(tokens).TakeError());
     }
     return store.Apply(tokens.Unwrap());
 }

@@ -51,14 +51,15 @@ auto EditorSettingsController::Persist(platform::Window* window,
     if (window != nullptr && chromeController.IsInitialized()) {
         auto captured = chromeController.CaptureSettings(*window);
         if (captured.IsErr()) {
-            return duct::PropagateError(captured.GetError(), "EditorSettingsController window: ");
+            return duct::PropagateError(std::move(captured).TakeError(),
+                                        "EditorSettingsController window");
         }
         settings_.window = std::move(captured).Unwrap();
     }
 
     auto saved = editor_framework::SaveEditorSettingsAtomic(settings_, settingsPath_);
     if (saved.IsErr()) {
-        return Result<void>::Err(saved.GetError());
+        return Result<void>::Err(std::move(saved).TakeError());
     }
     return Result<void>::Ok();
 }

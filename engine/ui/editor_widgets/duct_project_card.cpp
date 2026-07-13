@@ -31,15 +31,15 @@ auto DuctProjectCard(const dgui::DguiContext& context, const DuctProjectCardDesc
     -> Result<DuctProjectCardResult> {
     auto name = detail::ValidateStableLabel(desc.displayName, "DuctProjectCard");
     if (name.IsErr()) {
-        return Result<DuctProjectCardResult>::Err(name.GetError());
+        return Result<DuctProjectCardResult>::Err(std::move(name).TakeError());
     }
     auto path = detail::ValidateStableLabel(desc.path, "DuctProjectCard");
     if (path.IsErr()) {
-        return Result<DuctProjectCardResult>::Err(path.GetError());
+        return Result<DuctProjectCardResult>::Err(std::move(path).TakeError());
     }
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctProjectCard");
     if (size.IsErr()) {
-        return Result<DuctProjectCardResult>::Err(size.GetError());
+        return Result<DuctProjectCardResult>::Err(std::move(size).TakeError());
     }
     if (desc.style != nullptr) {
         if (!std::isfinite(desc.style->thumbnailInset) || desc.style->thumbnailInset < 0.0F ||
@@ -55,29 +55,29 @@ auto DuctProjectCard(const dgui::DguiContext& context, const DuctProjectCardDesc
     for (const auto& tag : desc.tags) {
         auto label = detail::ValidateStableLabel(tag.label, "DuctProjectCard tag");
         if (label.IsErr()) {
-            return Result<DuctProjectCardResult>::Err(label.GetError());
+            return Result<DuctProjectCardResult>::Err(std::move(label).TakeError());
         }
         auto kind = ValidateBadgeKind(tag.kind);
         if (kind.IsErr()) {
-            return Result<DuctProjectCardResult>::Err(kind.GetError());
+            return Result<DuctProjectCardResult>::Err(std::move(kind).TakeError());
         }
     }
     if (desc.statusLabel != nullptr && desc.statusLabel[0] != '\0') {
         auto kind = ValidateBadgeKind(desc.statusKind);
         if (kind.IsErr()) {
-            return Result<DuctProjectCardResult>::Err(kind.GetError());
+            return Result<DuctProjectCardResult>::Err(std::move(kind).TakeError());
         }
     }
     if (desc.hasThumbnail) {
         auto icon = detail::ValidateIconRole(context, desc.thumbnailIconRole, "DuctProjectCard");
         if (icon.IsErr()) {
-            return Result<DuctProjectCardResult>::Err(icon.GetError());
+            return Result<DuctProjectCardResult>::Err(std::move(icon).TakeError());
         }
     }
 
     auto validContext = detail::ValidateContext(context, "DuctProjectCard");
     if (validContext.IsErr()) {
-        return Result<DuctProjectCardResult>::Err(validContext.GetError());
+        return Result<DuctProjectCardResult>::Err(std::move(validContext).TakeError());
     }
     if (!desc.id.IsValid()) {
         return Result<DuctProjectCardResult>::Err(ErrorCode::InvalidData,
@@ -94,7 +94,7 @@ auto DuctProjectCard(const dgui::DguiContext& context, const DuctProjectCardDesc
                                         .height = context.Style().metrics.rowHeight * 2.6F,
                                     });
     if (card.IsErr()) {
-        return Result<DuctProjectCardResult>::Err(card.GetError());
+        return Result<DuctProjectCardResult>::Err(std::move(card).TakeError());
     }
 
     // Tags/status are semantic follow-up controls owned by DGUI-backed badge
@@ -102,14 +102,14 @@ auto DuctProjectCard(const dgui::DguiContext& context, const DuctProjectCardDesc
     for (const auto& tag : desc.tags) {
         auto badge = DuctBadge(context, DuctBadgeDesc{.label = tag.label, .kind = tag.kind});
         if (badge.IsErr()) {
-            return Result<DuctProjectCardResult>::Err(badge.GetError());
+            return Result<DuctProjectCardResult>::Err(std::move(badge).TakeError());
         }
     }
     if (desc.statusLabel != nullptr && desc.statusLabel[0] != '\0') {
         auto badge =
             DuctBadge(context, DuctBadgeDesc{.label = desc.statusLabel, .kind = desc.statusKind});
         if (badge.IsErr()) {
-            return Result<DuctProjectCardResult>::Err(badge.GetError());
+            return Result<DuctProjectCardResult>::Err(std::move(badge).TakeError());
         }
     }
 

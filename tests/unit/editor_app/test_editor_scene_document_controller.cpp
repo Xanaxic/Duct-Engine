@@ -112,13 +112,13 @@ struct ControllerHarness {
     for (std::size_t i = 0; i < entityCount; ++i) {
         auto entity = sceneWorld.CreateEntity();
         if (entity.IsErr()) {
-            return duct::Result<void>::Err(entity.GetError());
+            return duct::Result<void>::Err(std::move(entity).TakeError());
         }
     }
 
     auto bytes = serializer.Save(sceneWorld);
     if (bytes.IsErr()) {
-        return duct::Result<void>::Err(bytes.GetError());
+        return duct::Result<void>::Err(std::move(bytes).TakeError());
     }
     const auto& payload = bytes.Unwrap();
     return duct::editor::WriteBinaryFileAtomic(path, std::span<const std::byte>{payload});

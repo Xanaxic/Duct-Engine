@@ -47,13 +47,13 @@ constexpr log::Category kLogCategory{"ImGuiBackend"};
     -> Result<UiTextureHandle> {
     auto loadResult = asset.LoadPngRgba8(device, path, debugName, format);
     if (loadResult.IsErr()) {
-        return Result<UiTextureHandle>::Err(loadResult.GetError());
+        return Result<UiTextureHandle>::Err(std::move(loadResult).TakeError());
     }
 
     auto idResult = registry.Register(asset.GetTexture(), asset.GetSampler());
     if (idResult.IsErr()) {
         asset.Shutdown();
-        return Result<UiTextureHandle>::Err(idResult.GetError());
+        return Result<UiTextureHandle>::Err(std::move(idResult).TakeError());
     }
     return idResult;
 }
@@ -148,7 +148,7 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
         impl_->fontRegistry_.Clear();
         impl_->input_.Shutdown();
         impl_->context_.Destroy();
-        return Result<void>::Err(fontIdResult.GetError());
+        return Result<void>::Err(std::move(fontIdResult).TakeError());
     }
     impl_->fontTextureId_ = fontIdResult.Unwrap();
 
@@ -173,7 +173,7 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
             impl_->fontRegistry_.Clear();
             impl_->input_.Shutdown();
             impl_->context_.Destroy();
-            return Result<void>::Err(iconIdResult.GetError());
+            return Result<void>::Err(std::move(iconIdResult).TakeError());
         }
         impl_->iconAtlasTextureIds_.push_back(iconIdResult.Unwrap());
         impl_->iconAtlases_.push_back(std::move(atlas));
@@ -248,7 +248,7 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
 
     auto metrics = impl_->input_.NewFrame(window, deltaSeconds);
     if (metrics.IsErr()) {
-        return Result<ui_runtime::UiHostFrameToken>::Err(metrics.GetError());
+        return Result<ui_runtime::UiHostFrameToken>::Err(std::move(metrics).TakeError());
     }
     ImGui::NewFrame();
     impl_->frameStarted_ = true;
@@ -287,12 +287,12 @@ auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::UiHostFrameTok
         }
         impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
         impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
-        return Result<UiBackendFinalizedFrameToken>::Err(cursorResult.GetError());
+        return Result<UiBackendFinalizedFrameToken>::Err(std::move(cursorResult).TakeError());
     }
     if (imeResult.IsErr()) {
         impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
         impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
-        return Result<UiBackendFinalizedFrameToken>::Err(imeResult.GetError());
+        return Result<UiBackendFinalizedFrameToken>::Err(std::move(imeResult).TakeError());
     }
     impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
     impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{token.Serial()};

@@ -113,7 +113,7 @@ struct ResolvedControlFont {
     }
     auto font = ui_theme::TryFont(*context.Ui()->theme, role);
     if (font.IsErr()) {
-        return Result<ResolvedControlFont>::Err(font.GetError());
+        return Result<ResolvedControlFont>::Err(std::move(font).TakeError());
     }
     const ui_theme::UiFontBinding binding = font.Unwrap();
     if (!binding.handle.IsValid() || binding.sizePx <= 0.0F || !std::isfinite(binding.sizePx)) {
@@ -123,7 +123,7 @@ struct ResolvedControlFont {
     }
     auto nativeFont = detail::ResolveNativeFont(binding.handle, owner);
     if (nativeFont.IsErr()) {
-        return Result<ResolvedControlFont>::Err(nativeFont.GetError());
+        return Result<ResolvedControlFont>::Err(std::move(nativeFont).TakeError());
     }
     return Result<ResolvedControlFont>::Ok(ResolvedControlFont{
         .binding = binding,
@@ -304,7 +304,7 @@ auto HasActiveWindow(const DguiContext& context) noexcept -> bool {
 auto CursorScreenPosition(const DguiContext& context) -> Result<DguiVec2> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())
-        return Result<DguiVec2>::Err(valid.GetError());
+        return Result<DguiVec2>::Err(std::move(valid).TakeError());
     const ImVec2 value = ImGui::GetCursorScreenPos();
     return Result<DguiVec2>::Ok(DguiVec2{value.x, value.y});
 }
@@ -312,7 +312,7 @@ auto CursorScreenPosition(const DguiContext& context) -> Result<DguiVec2> {
 auto ContentRegionAvailable(const DguiContext& context) -> Result<DguiVec2> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())
-        return Result<DguiVec2>::Err(valid.GetError());
+        return Result<DguiVec2>::Err(std::move(valid).TakeError());
     const ImVec2 value = ImGui::GetContentRegionAvail();
     return Result<DguiVec2>::Ok(DguiVec2{value.x, value.y});
 }
@@ -320,7 +320,7 @@ auto ContentRegionAvailable(const DguiContext& context) -> Result<DguiVec2> {
 auto LastItemRect(const DguiContext& context) -> Result<DguiRect> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())
-        return Result<DguiRect>::Err(valid.GetError());
+        return Result<DguiRect>::Err(std::move(valid).TakeError());
     const ImVec2 min = ImGui::GetItemRectMin();
     const ImVec2 max = ImGui::GetItemRectMax();
     return Result<DguiRect>::Ok(DguiRect{{min.x, min.y}, {max.x, max.y}});
@@ -329,7 +329,7 @@ auto LastItemRect(const DguiContext& context) -> Result<DguiRect> {
 auto CurrentFramebufferScale(const DguiContext& context) -> Result<float> {
     auto valid = ValidateContext(context, false);
     if (valid.IsErr())
-        return Result<float>::Err(valid.GetError());
+        return Result<float>::Err(std::move(valid).TakeError());
     const float scale = ImGui::GetIO().DisplayFramebufferScale.x;
     if (!std::isfinite(scale) || scale <= 0.0F) {
         return Result<float>::Err(ErrorCode::InvalidData,
@@ -514,11 +514,11 @@ auto DguiGroupScope::operator=(DguiGroupScope&& other) noexcept -> DguiGroupScop
 auto DguiGroupScope::Begin(const DguiContext& context) -> Result<DguiGroupScope> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiGroupScope>::Err(valid.GetError());
+        return Result<DguiGroupScope>::Err(std::move(valid).TakeError());
     }
     auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Group, true);
     if (scopeId.IsErr()) {
-        return Result<DguiGroupScope>::Err(scopeId.GetError());
+        return Result<DguiGroupScope>::Err(std::move(scopeId).TakeError());
     }
     ImGui::BeginGroup();
     DguiGroupScope scope;
@@ -583,11 +583,11 @@ auto DguiDisabledScope::operator=(DguiDisabledScope&& other) noexcept -> DguiDis
 auto DguiDisabledScope::Begin(const DguiContext& context) -> Result<DguiDisabledScope> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiDisabledScope>::Err(valid.GetError());
+        return Result<DguiDisabledScope>::Err(std::move(valid).TakeError());
     }
     auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Disabled, true);
     if (scopeId.IsErr()) {
-        return Result<DguiDisabledScope>::Err(scopeId.GetError());
+        return Result<DguiDisabledScope>::Err(std::move(scopeId).TakeError());
     }
     ImGui::BeginDisabled();
     DguiDisabledScope scope;
@@ -655,12 +655,12 @@ auto DguiStyleScope::Begin(const DguiContext& context, const DguiStyleScopeDesc&
     -> Result<DguiStyleScope> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiStyleScope>::Err(valid.GetError());
+        return Result<DguiStyleScope>::Err(std::move(valid).TakeError());
     }
     const auto variant = static_cast<std::uint8_t>(desc.preset);
     auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Style, true, variant);
     if (scopeId.IsErr()) {
-        return Result<DguiStyleScope>::Err(scopeId.GetError());
+        return Result<DguiStyleScope>::Err(std::move(scopeId).TakeError());
     }
     PushStylePresetNative(desc);
     DguiStyleScope scope;
@@ -741,11 +741,11 @@ auto DguiPopupScope::Begin(const DguiContext& context, const DguiPopupDesc& desc
     -> Result<DguiPopupScope> {
     auto validId = ValidateStableId(desc.stableId, "DGUI popup scope");
     if (validId.IsErr()) {
-        return Result<DguiPopupScope>::Err(validId.GetError());
+        return Result<DguiPopupScope>::Err(std::move(validId).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiPopupScope>::Err(valid.GetError());
+        return Result<DguiPopupScope>::Err(std::move(valid).TakeError());
     }
     DguiPopupScope scope;
     scope.context_ = &context;
@@ -754,7 +754,7 @@ auto DguiPopupScope::Begin(const DguiContext& context, const DguiPopupDesc& desc
         auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Popup, true);
         if (scopeId.IsErr()) {
             ImGui::EndPopup();
-            return Result<DguiPopupScope>::Err(scopeId.GetError());
+            return Result<DguiPopupScope>::Err(std::move(scopeId).TakeError());
         }
         scope.scopeId_ = scopeId.Unwrap();
         scope.active_ = true;
@@ -765,19 +765,19 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
     -> Result<DguiPopupScope> {
     auto validId = ValidateStableId(desc.stableId, "DGUI modal popup scope");
     if (validId.IsErr()) {
-        return Result<DguiPopupScope>::Err(validId.GetError());
+        return Result<DguiPopupScope>::Err(std::move(validId).TakeError());
     }
     auto validDesc = ValidateModalPopupDesc(desc);
     if (validDesc.IsErr()) {
-        return Result<DguiPopupScope>::Err(validDesc.GetError());
+        return Result<DguiPopupScope>::Err(std::move(validDesc).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiPopupScope>::Err(valid.GetError());
+        return Result<DguiPopupScope>::Err(std::move(valid).TakeError());
     }
     auto allowed = context.ValidatePopupOpenRequest(desc.stableId);
     if (allowed.IsErr()) {
-        return Result<DguiPopupScope>::Err(allowed.GetError());
+        return Result<DguiPopupScope>::Err(std::move(allowed).TakeError());
     }
     ImGuiWindowFlags flags = ImGuiWindowFlags_None;
     if (desc.noCollapse) {
@@ -793,7 +793,7 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
     if (desc.applyDefaultModalStyle) {
         auto pushedStyle = PushModalPopupStyleNative(context);
         if (pushedStyle.IsErr()) {
-            return Result<DguiPopupScope>::Err(pushedStyle.GetError());
+            return Result<DguiPopupScope>::Err(std::move(pushedStyle).TakeError());
         }
     }
     const std::string label = NativePopupLabel(desc);
@@ -811,7 +811,7 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
             if (desc.applyDefaultModalStyle) {
                 PopModalPopupStyleNative();
             }
-            return Result<DguiPopupScope>::Err(registered.GetError());
+            return Result<DguiPopupScope>::Err(std::move(registered).TakeError());
         }
         auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::ModalPopup, true,
                                                      scope.scopeVariant_);
@@ -820,7 +820,7 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
             if (desc.applyDefaultModalStyle) {
                 PopModalPopupStyleNative();
             }
-            return Result<DguiPopupScope>::Err(scopeId.GetError());
+            return Result<DguiPopupScope>::Err(std::move(scopeId).TakeError());
         }
         scope.scopeId_ = scopeId.Unwrap();
         scope.active_ = true;
@@ -904,15 +904,15 @@ auto DguiChildScope::Begin(const DguiContext& context, const DguiChildDesc& desc
     -> Result<DguiChildScope> {
     auto validDesc = ValidateChildDesc(desc);
     if (validDesc.IsErr()) {
-        return Result<DguiChildScope>::Err(validDesc.GetError());
+        return Result<DguiChildScope>::Err(std::move(validDesc).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiChildScope>::Err(valid.GetError());
+        return Result<DguiChildScope>::Err(std::move(valid).TakeError());
     }
     auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Child, true);
     if (scopeId.IsErr()) {
-        return Result<DguiChildScope>::Err(scopeId.GetError());
+        return Result<DguiChildScope>::Err(std::move(scopeId).TakeError());
     }
     ImGuiWindowFlags flags =
         desc.noScrollbar ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
@@ -989,7 +989,7 @@ auto DguiMenuBarScope::operator=(DguiMenuBarScope&& other) noexcept -> DguiMenuB
 auto DguiMenuBarScope::Begin(const DguiContext& context) -> Result<DguiMenuBarScope> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiMenuBarScope>::Err(valid.GetError());
+        return Result<DguiMenuBarScope>::Err(std::move(valid).TakeError());
     }
 
     DguiMenuBarScope scope;
@@ -999,7 +999,7 @@ auto DguiMenuBarScope::Begin(const DguiContext& context) -> Result<DguiMenuBarSc
         auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::MenuBar, true);
         if (scopeId.IsErr()) {
             ImGui::EndMenuBar();
-            return Result<DguiMenuBarScope>::Err(scopeId.GetError());
+            return Result<DguiMenuBarScope>::Err(std::move(scopeId).TakeError());
         }
         scope.scopeId_ = scopeId.Unwrap();
         scope.active_ = true;
@@ -1073,11 +1073,11 @@ auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label)
     -> Result<DguiMenuScope> {
     auto validLabel = ValidateMenuLabel(label, "DGUI menu");
     if (validLabel.IsErr()) {
-        return Result<DguiMenuScope>::Err(validLabel.GetError());
+        return Result<DguiMenuScope>::Err(std::move(validLabel).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiMenuScope>::Err(valid.GetError());
+        return Result<DguiMenuScope>::Err(std::move(valid).TakeError());
     }
 
     DguiMenuScope scope;
@@ -1087,7 +1087,7 @@ auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label)
         auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Menu, true);
         if (scopeId.IsErr()) {
             ImGui::EndMenu();
-            return Result<DguiMenuScope>::Err(scopeId.GetError());
+            return Result<DguiMenuScope>::Err(std::move(scopeId).TakeError());
         }
         scope.scopeId_ = scopeId.Unwrap();
         scope.active_ = true;
@@ -1118,11 +1118,11 @@ auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     -> Result<DguiMenuItemResult> {
     auto validLabel = ValidateMenuLabel(desc.label, "DGUI menu item");
     if (validLabel.IsErr()) {
-        return Result<DguiMenuItemResult>::Err(validLabel.GetError());
+        return Result<DguiMenuItemResult>::Err(std::move(validLabel).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiMenuItemResult>::Err(valid.GetError());
+        return Result<DguiMenuItemResult>::Err(std::move(valid).TakeError());
     }
     const std::string label{desc.label};
     const std::string shortcut{desc.shortcut};
@@ -1138,15 +1138,15 @@ auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
     -> Result<DguiTextInputResult> {
     auto validDesc = ValidateTextInputDesc(desc);
     if (validDesc.IsErr()) {
-        return Result<DguiTextInputResult>::Err(validDesc.GetError());
+        return Result<DguiTextInputResult>::Err(std::move(validDesc).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiTextInputResult>::Err(valid.GetError());
+        return Result<DguiTextInputResult>::Err(std::move(valid).TakeError());
     }
     auto idScope = DguiIdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiTextInputResult>::Err(idScope.GetError());
+        return Result<DguiTextInputResult>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     if (desc.width > 0.0F) {
@@ -1154,7 +1154,7 @@ auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
     }
     auto font = ResolveControlFont(context, desc.fontRole, "DGUI text input");
     if (font.IsErr()) {
-        return Result<DguiTextInputResult>::Err(font.GetError());
+        return Result<DguiTextInputResult>::Err(std::move(font).TakeError());
     }
     const auto resolvedFont = font.Unwrap();
     ScopedControlFont scopedFont(resolvedFont.nativeFont, resolvedFont.binding.sizePx);
@@ -1173,7 +1173,7 @@ auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
     const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiTextInputResult>::Err(closed.GetError());
+        return Result<DguiTextInputResult>::Err(std::move(closed).TakeError());
     }
     return Result<DguiTextInputResult>::Ok(interaction);
 }
@@ -1182,7 +1182,7 @@ auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     -> Result<DguiSelectOptionResult> {
     auto validId = ValidateDguiId(desc.id, "DGUI select option");
     if (validId.IsErr()) {
-        return Result<DguiSelectOptionResult>::Err(validId.GetError());
+        return Result<DguiSelectOptionResult>::Err(std::move(validId).TakeError());
     }
     if (desc.label.empty()) {
         return Result<DguiSelectOptionResult>::Err(ErrorCode::InvalidData,
@@ -1196,16 +1196,16 @@ auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiSelectOptionResult>::Err(valid.GetError());
+        return Result<DguiSelectOptionResult>::Err(std::move(valid).TakeError());
     }
     auto idScope = DguiIdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiSelectOptionResult>::Err(idScope.GetError());
+        return Result<DguiSelectOptionResult>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     auto font = ResolveControlFont(context, desc.fontRole, "DGUI select option");
     if (font.IsErr()) {
-        return Result<DguiSelectOptionResult>::Err(font.GetError());
+        return Result<DguiSelectOptionResult>::Err(std::move(font).TakeError());
     }
     const auto resolvedFont = font.Unwrap();
     ScopedControlFont scopedFont(resolvedFont.nativeFont, resolvedFont.binding.sizePx);
@@ -1214,7 +1214,7 @@ auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     const DguiInteractionResult interaction = CaptureInteraction(pressed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiSelectOptionResult>::Err(closed.GetError());
+        return Result<DguiSelectOptionResult>::Err(std::move(closed).TakeError());
     }
     return Result<DguiSelectOptionResult>::Ok(DguiSelectOptionResult{
         .interaction = interaction,
@@ -1225,7 +1225,7 @@ auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
 auto KeyPressed(const DguiContext& context, DguiKey key) -> Result<DguiKeyPressResult> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiKeyPressResult>::Err(valid.GetError());
+        return Result<DguiKeyPressResult>::Err(std::move(valid).TakeError());
     }
     ImGuiKey nativeKey = ImGuiKey_None;
     switch (key) {
@@ -1268,11 +1268,11 @@ auto CloseCurrentPopup(const DguiContext& context) -> Result<void> {
 auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool> {
     auto validId = ValidateStableId(id, "DGUI popup");
     if (validId.IsErr()) {
-        return Result<bool>::Err(validId.GetError());
+        return Result<bool>::Err(std::move(validId).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<bool>::Err(valid.GetError());
+        return Result<bool>::Err(std::move(valid).TakeError());
     }
     return Result<bool>::Ok(ImGui::IsPopupOpen(std::string(id).c_str()));
 }
@@ -1281,15 +1281,15 @@ auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)
     -> Result<DguiEditResult<bool>> {
     auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI bool edit");
     if (identity.IsErr()) {
-        return Result<DguiEditResult<bool>>::Err(identity.GetError());
+        return Result<DguiEditResult<bool>>::Err(std::move(identity).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiEditResult<bool>>::Err(valid.GetError());
+        return Result<DguiEditResult<bool>>::Err(std::move(valid).TakeError());
     }
     auto idScope = DguiIdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiEditResult<bool>>::Err(idScope.GetError());
+        return Result<DguiEditResult<bool>>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     bool value = desc.value;
@@ -1297,7 +1297,7 @@ auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)
     const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiEditResult<bool>>::Err(closed.GetError());
+        return Result<DguiEditResult<bool>>::Err(std::move(closed).TakeError());
     }
     return Result<DguiEditResult<bool>>::Ok(DguiEditResult<bool>{
         .interaction = interaction,
@@ -1309,15 +1309,15 @@ auto Int32Edit(const DguiContext& context, const DguiInt32EditDesc& desc)
     -> Result<DguiEditResult<std::int32_t>> {
     auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI int32 edit");
     if (identity.IsErr()) {
-        return Result<DguiEditResult<std::int32_t>>::Err(identity.GetError());
+        return Result<DguiEditResult<std::int32_t>>::Err(std::move(identity).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiEditResult<std::int32_t>>::Err(valid.GetError());
+        return Result<DguiEditResult<std::int32_t>>::Err(std::move(valid).TakeError());
     }
     auto idScope = DguiIdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiEditResult<std::int32_t>>::Err(idScope.GetError());
+        return Result<DguiEditResult<std::int32_t>>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     int value = desc.value;
@@ -1326,7 +1326,7 @@ auto Int32Edit(const DguiContext& context, const DguiInt32EditDesc& desc)
     const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiEditResult<std::int32_t>>::Err(closed.GetError());
+        return Result<DguiEditResult<std::int32_t>>::Err(std::move(closed).TakeError());
     }
     return Result<DguiEditResult<std::int32_t>>::Ok(DguiEditResult<std::int32_t>{
         .interaction = interaction,
@@ -1338,15 +1338,15 @@ auto FloatEdit(const DguiContext& context, const DguiFloatEditDesc& desc)
     -> Result<DguiEditResult<float>> {
     auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI float edit");
     if (identity.IsErr()) {
-        return Result<DguiEditResult<float>>::Err(identity.GetError());
+        return Result<DguiEditResult<float>>::Err(std::move(identity).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiEditResult<float>>::Err(valid.GetError());
+        return Result<DguiEditResult<float>>::Err(std::move(valid).TakeError());
     }
     auto idScope = DguiIdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiEditResult<float>>::Err(idScope.GetError());
+        return Result<DguiEditResult<float>>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     float value = desc.value;
@@ -1355,7 +1355,7 @@ auto FloatEdit(const DguiContext& context, const DguiFloatEditDesc& desc)
     const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiEditResult<float>>::Err(closed.GetError());
+        return Result<DguiEditResult<float>>::Err(std::move(closed).TakeError());
     }
     return Result<DguiEditResult<float>>::Ok(DguiEditResult<float>{
         .interaction = interaction,
@@ -1367,15 +1367,15 @@ auto Float3Edit(const DguiContext& context, const DguiFloat3EditDesc& desc)
     -> Result<DguiEditResult<math::float3>> {
     auto identity = ValidateEditIdentity(desc.id, desc.label, "DGUI float3 edit");
     if (identity.IsErr()) {
-        return Result<DguiEditResult<math::float3>>::Err(identity.GetError());
+        return Result<DguiEditResult<math::float3>>::Err(std::move(identity).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiEditResult<math::float3>>::Err(valid.GetError());
+        return Result<DguiEditResult<math::float3>>::Err(std::move(valid).TakeError());
     }
     auto idScope = DguiIdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiEditResult<math::float3>>::Err(idScope.GetError());
+        return Result<DguiEditResult<math::float3>>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
     float value[3] = {desc.value.x, desc.value.y, desc.value.z};
@@ -1384,7 +1384,7 @@ auto Float3Edit(const DguiContext& context, const DguiFloat3EditDesc& desc)
     const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {
-        return Result<DguiEditResult<math::float3>>::Err(closed.GetError());
+        return Result<DguiEditResult<math::float3>>::Err(std::move(closed).TakeError());
     }
     return Result<DguiEditResult<math::float3>>::Ok(DguiEditResult<math::float3>{
         .interaction = interaction,
@@ -1449,11 +1449,11 @@ auto DguiTreeNodeScope::Begin(const DguiContext& context, const DguiTreeNodeDesc
     -> Result<DguiTreeNodeScope> {
     auto validDesc = ValidateTreeNodeDesc(desc);
     if (validDesc.IsErr()) {
-        return Result<DguiTreeNodeScope>::Err(validDesc.GetError());
+        return Result<DguiTreeNodeScope>::Err(std::move(validDesc).TakeError());
     }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
-        return Result<DguiTreeNodeScope>::Err(valid.GetError());
+        return Result<DguiTreeNodeScope>::Err(std::move(valid).TakeError());
     }
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
@@ -1466,7 +1466,7 @@ auto DguiTreeNodeScope::Begin(const DguiContext& context, const DguiTreeNodeDesc
 
     auto idScope = DguiIdScope::Begin(context, desc.id);
     if (idScope.IsErr()) {
-        return Result<DguiTreeNodeScope>::Err(idScope.GetError());
+        return Result<DguiTreeNodeScope>::Err(std::move(idScope).TakeError());
     }
 
     const std::string nativeLabel = NativeLabel(desc.label, "dgui.tree_node");
@@ -1484,9 +1484,9 @@ auto DguiTreeNodeScope::Begin(const DguiContext& context, const DguiTreeNodeDesc
         }
         auto closedId = scope.idScope_.End();
         if (closedId.IsErr()) {
-            return Result<DguiTreeNodeScope>::Err(closedId.GetError());
+            return Result<DguiTreeNodeScope>::Err(std::move(closedId).TakeError());
         }
-        return Result<DguiTreeNodeScope>::Err(scopeId.GetError());
+        return Result<DguiTreeNodeScope>::Err(std::move(scopeId).TakeError());
     }
     scope.scopeId_ = scopeId.Unwrap();
     scope.active_ = true;

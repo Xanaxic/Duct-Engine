@@ -150,7 +150,7 @@ auto ResolveViewportNavIds(const EditorActionRegistry& registry) -> Result<Viewp
     const auto tryFind = [&](const char* name) -> Result<EditorActionId> {
         auto res = registry.Find(name);
         if (res.IsErr()) {
-            return duct::PropagateError(res.GetError(), "ResolveViewportNavIds: ");
+            return duct::PropagateError(std::move(res).TakeError(), "ResolveViewportNavIds");
         }
         return Result<EditorActionId>::Ok(res.Unwrap());
     };
@@ -158,42 +158,42 @@ auto ResolveViewportNavIds(const EditorActionRegistry& registry) -> Result<Viewp
     auto assign = [&](EditorActionId& slot, const char* name) -> Result<void> {
         auto found = tryFind(name);
         if (found.IsErr()) {
-            return Result<void>::Err(found.GetError());
+            return Result<void>::Err(std::move(found).TakeError());
         }
         slot = found.Unwrap();
         return Result<void>::Ok();
     };
 
-    const auto liftError = [](const Result<void>& result) -> Result<ViewportNavIds> {
-        return Result<ViewportNavIds>::Err(result.GetError());
+    const auto liftError = [](Result<void>&& result) -> Result<ViewportNavIds> {
+        return Result<ViewportNavIds>::Err(std::move(result).TakeError());
     };
 
     if (auto r = assign(ids.navigate, "duct.action.viewport.navigate"); r.IsErr()) {
-        return liftError(r);
+        return liftError(std::move(r));
     }
     if (auto r = assign(ids.moveForward, "duct.action.viewport.move_forward"); r.IsErr()) {
-        return liftError(r);
+        return liftError(std::move(r));
     }
     if (auto r = assign(ids.moveBackward, "duct.action.viewport.move_backward"); r.IsErr()) {
-        return liftError(r);
+        return liftError(std::move(r));
     }
     if (auto r = assign(ids.moveLeft, "duct.action.viewport.move_left"); r.IsErr()) {
-        return liftError(r);
+        return liftError(std::move(r));
     }
     if (auto r = assign(ids.moveRight, "duct.action.viewport.move_right"); r.IsErr()) {
-        return liftError(r);
+        return liftError(std::move(r));
     }
     if (auto r = assign(ids.moveUp, "duct.action.viewport.move_up"); r.IsErr()) {
-        return liftError(r);
+        return liftError(std::move(r));
     }
     if (auto r = assign(ids.moveDown, "duct.action.viewport.move_down"); r.IsErr()) {
-        return liftError(r);
+        return liftError(std::move(r));
     }
     if (auto r = assign(ids.speedBoost, "duct.action.viewport.speed_boost"); r.IsErr()) {
-        return liftError(r);
+        return liftError(std::move(r));
     }
     if (auto r = assign(ids.adjustSpeed, "duct.action.viewport.adjust_speed"); r.IsErr()) {
-        return liftError(r);
+        return liftError(std::move(r));
     }
 
     return Result<ViewportNavIds>::Ok(ids);

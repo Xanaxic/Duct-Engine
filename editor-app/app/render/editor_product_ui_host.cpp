@@ -97,16 +97,16 @@ auto EditorProductUiHost::ProcessEvent(const platform::Event& event)
 
     auto backend = RequireBackend("ProcessEvent");
     if (backend.IsErr()) {
-        return Result<EditorProductUiEventResult>::Err(backend.GetError());
+        return Result<EditorProductUiEventResult>::Err(std::move(backend).TakeError());
     }
     resizeController_.HandleEvent(event);
     auto processed = backend.Unwrap()->ProcessEvent(event);
     if (processed.IsErr()) {
-        return Result<EditorProductUiEventResult>::Err(processed.GetError());
+        return Result<EditorProductUiEventResult>::Err(std::move(processed).TakeError());
     }
     auto capture = backend.Unwrap()->InputCaptureState();
     if (capture.IsErr()) {
-        return Result<EditorProductUiEventResult>::Err(capture.GetError());
+        return Result<EditorProductUiEventResult>::Err(std::move(capture).TakeError());
     }
     return Result<EditorProductUiEventResult>::Ok(EditorProductUiEventResult{
         .initialized = true,
@@ -125,13 +125,13 @@ auto EditorProductUiHost::BeginFrame(platform::Window& window, float deltaSecond
     }
     auto backend = RequireBackend("BeginFrame");
     if (backend.IsErr()) {
-        return Result<EditorUiFrameSession>::Err(backend.GetError());
+        return Result<EditorUiFrameSession>::Err(std::move(backend).TakeError());
     }
     auto session = EditorUiFrameSession::Begin(*this, *backend.Unwrap(), window, dguiRuntime_,
                                                uiRuntime_, deltaSeconds);
     if (session.IsErr()) {
         TransitionToFailed();
-        return Result<EditorUiFrameSession>::Err(session.GetError());
+        return Result<EditorUiFrameSession>::Err(std::move(session).TakeError());
     }
     state_ = EditorUiHostState::FrameActive;
     return session;
@@ -147,7 +147,7 @@ auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Resul
     auto finalized = session.End();
     if (finalized.IsErr()) {
         TransitionToFailed();
-        return Result<void>::Err(finalized.GetError());
+        return Result<void>::Err(std::move(finalized).TakeError());
     }
     state_ = EditorUiHostState::Ready;
     finalizedFrame_ = finalized.Unwrap();
@@ -183,7 +183,7 @@ auto EditorProductUiHost::DiscardFinalizedFrame() -> Result<void> {
     }
     auto backend = RequireBackend("DiscardFinalizedFrame");
     if (backend.IsErr()) {
-        return Result<void>::Err(backend.GetError());
+        return Result<void>::Err(std::move(backend).TakeError());
     }
     const auto token = *finalizedFrame_;
     auto discarded = backend.Unwrap()->DiscardFinalizedFrame(token);
@@ -200,11 +200,11 @@ auto EditorProductUiHost::PrepareFrameGraph(frame_graph::FrameGraphBuilder& buil
     -> Result<EditorProductUiFrameGraphResources> {
     auto backend = RequireBackend("PrepareFrameGraph");
     if (backend.IsErr()) {
-        return Result<EditorProductUiFrameGraphResources>::Err(backend.GetError());
+        return Result<EditorProductUiFrameGraphResources>::Err(std::move(backend).TakeError());
     }
     auto prepared = resizeController_.PrepareFrameGraph(builder, *backend.Unwrap(), frameSlot);
     if (prepared.IsErr()) {
-        return Result<EditorProductUiFrameGraphResources>::Err(prepared.GetError());
+        return Result<EditorProductUiFrameGraphResources>::Err(std::move(prepared).TakeError());
     }
     return Result<EditorProductUiFrameGraphResources>::Ok(EditorProductUiFrameGraphResources{
         .sampledResizeSnapshot = prepared.Unwrap().sampledSnapshot,
@@ -228,7 +228,7 @@ auto EditorProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
     }
     auto backend = RequireBackend("RenderFinalizedFrame");
     if (backend.IsErr()) {
-        return Result<void>::Err(backend.GetError());
+        return Result<void>::Err(std::move(backend).TakeError());
     }
     const auto token = *finalizedFrame_;
     auto rendered = backend.Unwrap()->Render(commandList, frameSlot, token, renderSerial.value);
@@ -264,7 +264,7 @@ auto EditorProductUiHost::RegisterTexture(rhi::TextureHandle texture, rhi::Sampl
     -> Result<ui_runtime::UiTextureHandle> {
     auto backend = RequireBackend("RegisterTexture");
     if (backend.IsErr()) {
-        return Result<ui_runtime::UiTextureHandle>::Err(backend.GetError());
+        return Result<ui_runtime::UiTextureHandle>::Err(std::move(backend).TakeError());
     }
     return backend.Unwrap()->RegisterTexture(texture, sampler);
 }
@@ -275,7 +275,7 @@ auto EditorProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHand
                                                        std::uint32_t frameSlot) -> Result<void> {
     auto backend = RequireBackend("UpdateTextureForCurrentFrame");
     if (backend.IsErr()) {
-        return Result<void>::Err(backend.GetError());
+        return Result<void>::Err(std::move(backend).TakeError());
     }
     return backend.Unwrap()->UpdateTexture(handle, texture, sampler, frameSlot);
 }
@@ -290,7 +290,7 @@ auto EditorProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle h
     }
     auto backend = RequireBackend("RequestUnregisterTexture");
     if (backend.IsErr()) {
-        return Result<void>::Err(backend.GetError());
+        return Result<void>::Err(std::move(backend).TakeError());
     }
     return backend.Unwrap()->RequestUnregisterTexture(handle);
 }
@@ -298,7 +298,7 @@ auto EditorProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle h
 auto EditorProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState> {
     auto backend = RequireBackend("InputCaptureState");
     if (backend.IsErr()) {
-        return Result<imgui_backend::UiInputCaptureState>::Err(backend.GetError());
+        return Result<imgui_backend::UiInputCaptureState>::Err(std::move(backend).TakeError());
     }
     return backend.Unwrap()->InputCaptureState();
 }
@@ -372,7 +372,7 @@ auto EditorProductUiHost::CommitPendingResizeAfterDrain() -> Result<void> {
     }
     auto backend = RequireBackend("CommitPendingResizeAfterDrain");
     if (backend.IsErr()) {
-        return Result<void>::Err(backend.GetError());
+        return Result<void>::Err(std::move(backend).TakeError());
     }
     return resizeController_.CommitPendingAfterDrain(*backend.Unwrap());
 }
@@ -438,7 +438,7 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
     auto backendInfo = InitializeEditorProductUiBackend(*backend_, engine, desc_.framesInFlight,
                                                         desc_.shaderDir, desc_.ownerName);
     if (backendInfo.IsErr()) {
-        return Result<void>::Err(backendInfo.GetError());
+        return Result<void>::Err(std::move(backendInfo).TakeError());
     }
     const auto& info = backendInfo.Unwrap();
     ui_runtime::EditorUiRuntimeDesc runtimeDesc{
@@ -452,21 +452,22 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
     auto runtime = uiRuntime_.Initialize(runtimeDesc);
     if (runtime.IsErr()) {
         backend_->Shutdown();
-        return duct::PropagateError(runtime.GetError(), "EditorProductUiHost UI runtime: ");
+        return duct::PropagateError(std::move(runtime).TakeError(),
+                                    "EditorProductUiHost UI runtime");
     }
 
     auto swapchain = engine.rhiDevice->GetSwapchain();
     if (swapchain.IsErr()) {
         uiRuntime_.Reset();
         backend_->Shutdown();
-        return Result<void>::Err(swapchain.GetError());
+        return Result<void>::Err(std::move(swapchain).TakeError());
     }
     auto resize = resizeController_.Initialize(*engine.rhiDevice, *backend_, *engine.window,
                                                swapchain.Unwrap().get().GetFormat());
     if (resize.IsErr()) {
         uiRuntime_.Reset();
         backend_->Shutdown();
-        return duct::PropagateError(resize.GetError(), "EditorProductUiHost resize: ");
+        return duct::PropagateError(std::move(resize).TakeError(), "EditorProductUiHost resize");
     }
     dpiScale_ = info.dpiScale;
     generationLive_ = true;

@@ -14,7 +14,7 @@ namespace {
                              std::string_view display, EditorActionKind kind) -> Result<void> {
     auto res = r.Register(EditorActionDesc{name, display, kind});
     if (res.IsErr()) {
-        return duct::PropagateError(res.GetError(), "RegisterBuiltinActions: ");
+        return duct::PropagateError(std::move(res).TakeError(), "RegisterBuiltinActions");
     }
     return Result<void>::Ok();
 }
@@ -27,7 +27,7 @@ namespace {
     desc.chord = chord;
     auto res = b.Bind(desc);
     if (res.IsErr()) {
-        return duct::PropagateError(res.GetError(), "RegisterBuiltinBindings: ");
+        return duct::PropagateError(std::move(res).TakeError(), "RegisterBuiltinBindings");
     }
     return Result<void>::Ok();
 }

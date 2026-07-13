@@ -75,7 +75,7 @@ auto DguiVirtualList::Begin(const DguiVirtualListDesc& desc) -> Result<void> {
 auto DguiVirtualList::Step() -> Result<DguiVirtualListStep> {
     auto validImpl = ValidateImpl(impl_.get(), "DguiVirtualList::Step");
     if (validImpl.IsErr()) {
-        return Result<DguiVirtualListStep>::Err(validImpl.GetError());
+        return Result<DguiVirtualListStep>::Err(std::move(validImpl).TakeError());
     }
     if (!impl_->active) {
         return Result<DguiVirtualListStep>::Err(ErrorCode::InvalidData,

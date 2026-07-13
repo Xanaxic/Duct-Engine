@@ -45,23 +45,26 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
 
     auto source = ui_theme::MakeThemeSource(desc.themeId);
     if (source.IsErr()) {
-        return duct::PropagateError(source.GetError(), "EditorUiRuntime theme source: ");
+        return duct::PropagateError(std::move(source).TakeError(), "EditorUiRuntime theme source");
     }
 
     auto runtime = ui_theme::ResolveThemeTokens(source.Unwrap(), *desc.fontResolver, desc.dpiScale);
     if (runtime.IsErr()) {
-        return duct::PropagateError(runtime.GetError(), "EditorUiRuntime theme resolve: ");
+        return duct::PropagateError(std::move(runtime).TakeError(),
+                                    "EditorUiRuntime theme resolve");
     }
 
     const auto& tokens = runtime.Unwrap();
     auto storeResult = themeStore_.Apply(tokens);
     if (storeResult.IsErr()) {
-        return duct::PropagateError(storeResult.GetError(), "EditorUiRuntime theme store: ");
+        return duct::PropagateError(std::move(storeResult).TakeError(),
+                                    "EditorUiRuntime theme store");
     }
 
     auto iconResult = iconRegistry_.ApplyAtlases(desc.iconAtlases, desc.iconManifest);
     if (iconResult.IsErr()) {
-        return duct::PropagateError(iconResult.GetError(), "EditorUiRuntime icon registry: ");
+        return duct::PropagateError(std::move(iconResult).TakeError(),
+                                    "EditorUiRuntime icon registry");
     }
 
     if (desc.texturePolicy.availability == nullptr && desc.texturePolicy.availabilityCount != 0) {
@@ -84,7 +87,8 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
     texturePolicyDesc.availabilityCount = availability.size();
     auto policyResult = texturePolicy_.Initialize(texturePolicyDesc);
     if (policyResult.IsErr()) {
-        return duct::PropagateError(policyResult.GetError(), "EditorUiRuntime texture policy: ");
+        return duct::PropagateError(std::move(policyResult).TakeError(),
+                                    "EditorUiRuntime texture policy");
     }
 
     initialized_ = true;
@@ -148,14 +152,15 @@ auto EditorUiRuntime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> 
 
     auto runtime = ui_theme::ResolveThemeTokens(src, *fontResolver_, dpiScale_);
     if (runtime.IsErr()) {
-        return duct::PropagateError(runtime.GetError(), "EditorUiRuntime::ReapplyTheme resolve: ");
+        return duct::PropagateError(std::move(runtime).TakeError(),
+                                    "EditorUiRuntime::ReapplyTheme resolve");
     }
 
     const auto& tokens = runtime.Unwrap();
     auto storeResult = themeStore_.Apply(tokens);
     if (storeResult.IsErr()) {
-        return duct::PropagateError(storeResult.GetError(),
-                                    "EditorUiRuntime::ReapplyTheme store: ");
+        return duct::PropagateError(std::move(storeResult).TakeError(),
+                                    "EditorUiRuntime::ReapplyTheme store");
     }
 
     return Result<void>::Ok();

@@ -113,7 +113,7 @@ struct ProjectRowDrawResults {
     auto firstPosition =
         duct::dgui::SetCursorScreenPosition(context, duct::dgui::DguiVec2{20.0F, 40.0F});
     if (firstPosition.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(firstPosition.GetError());
+        return duct::Result<ProjectRowDrawResults>::Err(std::move(firstPosition).TakeError());
     }
     auto first = duct::editor_widgets::DuctProjectRow(
         context, duct::editor_widgets::DuctProjectRowDesc{
@@ -124,18 +124,18 @@ struct ProjectRowDrawResults {
                      .width = 120.0F,
                  });
     if (first.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(first.GetError());
+        return duct::Result<ProjectRowDrawResults>::Err(std::move(first).TakeError());
     }
     auto firstActionRect = duct::dgui::LastItemRect(context);
     if (firstActionRect.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(firstActionRect.GetError());
+        return duct::Result<ProjectRowDrawResults>::Err(std::move(firstActionRect).TakeError());
     }
     const std::uint32_t firstActionNativeId = duct::dgui::ItemId(context);
 
     auto secondPosition =
         duct::dgui::SetCursorScreenPosition(context, duct::dgui::DguiVec2{20.0F, 100.0F});
     if (secondPosition.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(secondPosition.GetError());
+        return duct::Result<ProjectRowDrawResults>::Err(std::move(secondPosition).TakeError());
     }
     auto second = duct::editor_widgets::DuctProjectRow(
         context, duct::editor_widgets::DuctProjectRowDesc{
@@ -146,11 +146,11 @@ struct ProjectRowDrawResults {
                      .width = 120.0F,
                  });
     if (second.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(second.GetError());
+        return duct::Result<ProjectRowDrawResults>::Err(std::move(second).TakeError());
     }
     auto secondActionRect = duct::dgui::LastItemRect(context);
     if (secondActionRect.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(secondActionRect.GetError());
+        return duct::Result<ProjectRowDrawResults>::Err(std::move(secondActionRect).TakeError());
     }
     const std::uint32_t secondActionNativeId = duct::dgui::ItemId(context);
 

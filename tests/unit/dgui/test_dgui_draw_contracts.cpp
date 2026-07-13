@@ -86,15 +86,16 @@ class ImGuiContextGuard {
     FontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(source.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(std::move(source).TakeError());
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(tokens.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(std::move(tokens).TakeError());
     }
     auto themeResult = theme.Apply(tokens.Unwrap());
     if (themeResult.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(themeResult.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
+            std::move(themeResult).TakeError());
     }
 
     std::array<duct::ui_runtime::UiIconAtlasDesc,
@@ -110,7 +111,8 @@ class ImGuiContextGuard {
     }
     auto iconResult = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
     if (iconResult.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(iconResult.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
+            std::move(iconResult).TakeError());
     }
 
     const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
@@ -122,7 +124,8 @@ class ImGuiContextGuard {
     policyDesc.availabilityCount = 1;
     auto policyResult = texturePolicy.Initialize(policyDesc);
     if (policyResult.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(policyResult.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
+            std::move(policyResult).TakeError());
     }
 
     return duct::Result<duct::ui_runtime::UiDrawContext>::Ok(duct::ui_runtime::UiDrawContext{
@@ -152,7 +155,8 @@ void EndTestWindow() {
     auto frameResult = duct::dgui::test::BeginFrame(runtime, draw);
     if (frameResult.IsErr()) {
         EndTestWindow();
-        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(frameResult.GetError());
+        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
+            std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
@@ -160,9 +164,11 @@ void EndTestWindow() {
         auto aborted = frame.Abort();
         EndTestWindow();
         if (aborted.IsErr()) {
-            return duct::Result<duct::dgui::DguiViewportImageResult>::Err(aborted.GetError());
+            return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
+                std::move(aborted).TakeError());
         }
-        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(canvasResult.GetError());
+        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
+            std::move(canvasResult).TakeError());
     }
     auto image = canvasResult.Unwrap().ViewportImage(duct::dgui::DguiViewportImageDesc{
         .id = duct::dgui::DguiId{.value = "duct.test.viewport.image"},
@@ -176,7 +182,7 @@ void EndTestWindow() {
         return image;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(ended.GetError());
+        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(std::move(ended).TakeError());
     }
     return image;
 }
@@ -229,7 +235,28 @@ TEST(DguiDrawContracts, DguiFrameRejectsMissingIconRegistry) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Editor);
     EXPECT_NE(result.GetError().Message().find("icon registry"), std::string_view::npos);
+}
+
+TEST(DguiDrawContracts, DguiFrameRejectsUninitializedIconRegistry) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+    duct::ui_runtime::UiIconRegistry uninitializedIcons;
+    draw.Unwrap().icons = &uninitializedIcons;
+
+    auto result = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::NotInitialized);
+    EXPECT_EQ(result.GetError().Subsystem(), duct::ErrorSubsystem::Editor);
+    EXPECT_NE(result.GetError().Message().find("initialized icon registry"),
+              std::string_view::npos);
 }
 
 TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {

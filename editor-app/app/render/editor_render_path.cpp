@@ -108,8 +108,8 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return duct::PropagateError(swapchainResult.GetError(),
-                                    "Editor composite swapchain query failed: ");
+        return duct::PropagateError(std::move(swapchainResult).TakeError(),
+                                    "Editor composite swapchain query failed");
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
     return Result<render::RenderExtent2D>::Ok(
@@ -132,8 +132,8 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     }
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
-        return duct::PropagateError(swapchainResult.GetError(),
-                                    "Editor composite swapchain query failed: ");
+        return duct::PropagateError(std::move(swapchainResult).TakeError(),
+                                    "Editor composite swapchain query failed");
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
 
@@ -166,12 +166,12 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     -> Result<render::RenderSetupDesc> {
     auto fallbackViewportExtent = ResolveEditorViewportFallbackExtent(engine);
     if (fallbackViewportExtent.IsErr()) {
-        return Result<render::RenderSetupDesc>::Err(fallbackViewportExtent.GetError());
+        return Result<render::RenderSetupDesc>::Err(std::move(fallbackViewportExtent).TakeError());
     }
     auto outputSetResult =
         BuildEditorCompositeOutputSet(engine, scene, fallbackViewportExtent.Unwrap());
     if (outputSetResult.IsErr()) {
-        return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError());
+        return Result<render::RenderSetupDesc>::Err(std::move(outputSetResult).TakeError());
     }
     render::RenderSetupDesc desc;
     desc.pipelineId = render_pipeline_forward::kForwardRenderPipelineId;
@@ -195,7 +195,7 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     auto orderResult =
         render::BuildFrameParticipantOrder(render::RenderFrameKind::SceneWithUiComposite);
     if (orderResult.IsErr()) {
-        return Result<void>::Err(orderResult.GetError());
+        return Result<void>::Err(std::move(orderResult).TakeError());
     }
     const auto order = orderResult.Unwrap();
     if (order.size() != 3 || order[0] != render::RenderFrameParticipant::UiLayoutPhase ||
@@ -264,8 +264,8 @@ struct EditorRenderPath::Impl {
         samplerDesc.debugName = "editor_viewport_sampler";
         auto samplerResult = engine.rhiDevice->CreateSampler(samplerDesc);
         if (samplerResult.IsErr()) {
-            return duct::PropagateError(samplerResult.GetError(),
-                                        "EditorRenderPath viewport sampler: ");
+            return duct::PropagateError(std::move(samplerResult).TakeError(),
+                                        "EditorRenderPath viewport sampler");
         }
         viewportSampler = samplerResult.Unwrap();
         return Result<void>::Ok();
@@ -329,8 +329,8 @@ struct EditorRenderPath::Impl {
         }
         auto registered = lifecycle->RegisterRetirementSubscriber(uiHost.get());
         if (registered.IsErr()) {
-            return duct::PropagateError(registered.GetError(),
-                                        "EditorRenderPath UI retirement subscription: ");
+            return duct::PropagateError(std::move(registered).TakeError(),
+                                        "EditorRenderPath UI retirement subscription");
         }
         uiHostRetirementSubscriberRegistered = true;
         return Result<void>::Ok();
@@ -366,7 +366,8 @@ struct EditorRenderPath::Impl {
         }
         auto dpiScale = engine.window->GetDisplayScale();
         if (dpiScale.IsErr()) {
-            return duct::PropagateError(dpiScale.GetError(), "EditorRenderPath dpi scale: ");
+            return duct::PropagateError(std::move(dpiScale).TakeError(),
+                                        "EditorRenderPath dpi scale");
         }
 
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
@@ -380,13 +381,13 @@ struct EditorRenderPath::Impl {
                 }
                 auto snapshot = workbench->CaptureLayoutSnapshot();
                 if (snapshot.IsErr()) {
-                    return duct::PropagateError(snapshot.GetError(),
-                                                "EditorRenderPath DPI layout snapshot: ");
+                    return duct::PropagateError(std::move(snapshot).TakeError(),
+                                                "EditorRenderPath DPI layout snapshot");
                 }
                 auto requested = uiHost->RequestDpiRebuild(dpiScale.Unwrap());
                 if (requested.IsErr()) {
-                    return duct::PropagateError(requested.GetError(),
-                                                "EditorRenderPath DPI rebuild request: ");
+                    return duct::PropagateError(std::move(requested).TakeError(),
+                                                "EditorRenderPath DPI rebuild request");
                 }
                 pendingDpiLayoutSnapshot = std::move(snapshot).Unwrap();
                 pendingDpiScale = dpiScale.Unwrap();
@@ -399,11 +400,13 @@ struct EditorRenderPath::Impl {
             }
             auto drained = DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
-                return duct::PropagateError(drained.GetError(), "EditorRenderPath DPI drain: ");
+                return duct::PropagateError(std::move(drained).TakeError(),
+                                            "EditorRenderPath DPI drain");
             }
             auto rebuilt = uiHost->RebuildAfterDrain(engine, *pendingDpiScale);
             if (rebuilt.IsErr()) {
-                return duct::PropagateError(rebuilt.GetError(), "EditorRenderPath DPI rebuild: ");
+                return duct::PropagateError(std::move(rebuilt).TakeError(),
+                                            "EditorRenderPath DPI rebuild");
             }
             if (viewportSampler.IsValid()) {
                 engine.rhiDevice->DestroySampler(viewportSampler);
@@ -413,7 +416,8 @@ struct EditorRenderPath::Impl {
             viewportTextureId = {};
             auto sampler = EnsureViewportSampler(engine);
             if (sampler.IsErr()) {
-                return duct::PropagateError(sampler.GetError(), "EditorRenderPath DPI sampler: ");
+                return duct::PropagateError(std::move(sampler).TakeError(),
+                                            "EditorRenderPath DPI sampler");
             }
             if (workbench == nullptr) {
                 return Result<void>::Err(ErrorCode::InvalidData,
@@ -422,8 +426,8 @@ struct EditorRenderPath::Impl {
             }
             auto restored = workbench->RestoreLayoutSnapshot(*pendingDpiLayoutSnapshot);
             if (restored.IsErr()) {
-                return duct::PropagateError(restored.GetError(),
-                                            "EditorRenderPath DPI layout restore: ");
+                return duct::PropagateError(std::move(restored).TakeError(),
+                                            "EditorRenderPath DPI layout restore");
             }
             pendingDpiLayoutSnapshot.reset();
             pendingDpiScale.reset();
@@ -435,11 +439,13 @@ struct EditorRenderPath::Impl {
         }
         auto drained = DrainUiFramesForTransition(engine);
         if (drained.IsErr()) {
-            return duct::PropagateError(drained.GetError(), "EditorRenderPath resize drain: ");
+            return duct::PropagateError(std::move(drained).TakeError(),
+                                        "EditorRenderPath resize drain");
         }
         auto committed = uiHost->CommitPendingResizeAfterDrain();
         if (committed.IsErr()) {
-            return duct::PropagateError(committed.GetError(), "EditorRenderPath resize commit: ");
+            return duct::PropagateError(std::move(committed).TakeError(),
+                                        "EditorRenderPath resize commit");
         }
         return Result<void>::Ok();
     }
@@ -459,8 +465,8 @@ struct EditorRenderPath::Impl {
         }
         auto idResult = uiHost->RegisterTexture(viewportColor, viewportSampler);
         if (idResult.IsErr()) {
-            return duct::PropagateError(idResult.GetError(),
-                                        "EditorRenderPath viewport texture register: ");
+            return duct::PropagateError(std::move(idResult).TakeError(),
+                                        "EditorRenderPath viewport texture register");
         }
         viewportTextureId = idResult.Unwrap();
         viewportTextureRegistered = true;
@@ -479,14 +485,15 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     -> Result<std::unique_ptr<EditorRenderPath>> {
     auto validateResult = ValidateEditorRenderContext(context);
     if (validateResult.IsErr()) {
-        return Result<std::unique_ptr<EditorRenderPath>>::Err(validateResult.GetError());
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            std::move(validateResult).TakeError());
     }
 
     auto sceneOptions = EditorViewportController::BuildScenePreviewCreateOptions();
     auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
-        return duct::PropagateError(shaderLibrary.GetError(),
-                                    "EditorRenderPath shader library load failed: ");
+        return duct::PropagateError(std::move(shaderLibrary).TakeError(),
+                                    "EditorRenderPath shader library load failed");
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
 
@@ -494,8 +501,8 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
     auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
     if (providerRegistration.IsErr()) {
-        return duct::PropagateError(providerRegistration.GetError(),
-                                    "EditorRenderPath forward provider registration: ");
+        return duct::PropagateError(std::move(providerRegistration).TakeError(),
+                                    "EditorRenderPath forward provider registration");
     }
 
     auto runtimeContext = ToRenderRuntimeContext(context);
@@ -508,25 +515,26 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
             .pipelineRegistry = &pipelineRegistry,
         });
     if (sceneResult.IsErr()) {
-        return duct::PropagateError(sceneResult.GetError(), "EditorRenderPath scene: ");
+        return duct::PropagateError(std::move(sceneResult).TakeError(), "EditorRenderPath scene");
     }
 
     auto phaseOrder = ValidateEditorCompositePhaseOrder();
     if (phaseOrder.IsErr()) {
-        return duct::PropagateError(phaseOrder.GetError(),
-                                    "EditorRenderPath lifecycle phase guard: ");
+        return duct::PropagateError(std::move(phaseOrder).TakeError(),
+                                    "EditorRenderPath lifecycle phase guard");
     }
 
     auto scene = std::move(sceneResult).Unwrap();
     auto sceneClear = scene->SetClearColor(EditorViewportController::BuildPreviewClearColor());
     if (sceneClear.IsErr()) {
-        return duct::PropagateError(sceneClear.GetError(), "EditorRenderPath scene clear color: ");
+        return duct::PropagateError(std::move(sceneClear).TakeError(),
+                                    "EditorRenderPath scene clear color");
     }
     auto previewEnvironment =
         scene->SetEnvironmentOverride(EditorViewportController::BuildPreviewEnvironmentOverride());
     if (previewEnvironment.IsErr()) {
-        return duct::PropagateError(previewEnvironment.GetError(),
-                                    "EditorRenderPath preview environment: ");
+        return duct::PropagateError(std::move(previewEnvironment).TakeError(),
+                                    "EditorRenderPath preview environment");
     }
     auto gridOverlay = render_overlays::AnalyticGridOverlayPass::Create(
         render_overlays::AnalyticGridOverlayPassCreateDesc{
@@ -535,8 +543,8 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
         });
     if (gridOverlay.IsErr()) {
         scene->Shutdown();
-        return duct::PropagateError(gridOverlay.GetError(),
-                                    "EditorRenderPath analytic grid overlay: ");
+        return duct::PropagateError(std::move(gridOverlay).TakeError(),
+                                    "EditorRenderPath analytic grid overlay");
     }
     auto gridOverlayPass = gridOverlay.Unwrap();
     auto overlayInstall = scene->ConfigureOverlayPasses(render::RenderOverlaySetDesc{
@@ -554,20 +562,21 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     if (overlayInstall.IsErr()) {
         gridOverlayPass->Shutdown();
         scene->Shutdown();
-        return duct::PropagateError(overlayInstall.GetError(),
-                                    "EditorRenderPath scene overlay install: ");
+        return duct::PropagateError(std::move(overlayInstall).TakeError(),
+                                    "EditorRenderPath scene overlay install");
     }
 
     auto setupDescResult = BuildEditorCompositeSetupDesc(context, scene.get());
     if (setupDescResult.IsErr()) {
-        return duct::PropagateError(setupDescResult.GetError(), "EditorRenderPath RenderSetup: ");
+        return duct::PropagateError(std::move(setupDescResult).TakeError(),
+                                    "EditorRenderPath RenderSetup");
     }
     auto setupDesc = std::move(setupDescResult).Unwrap();
     auto setupValidation =
         render::ValidateRenderSetupDesc(setupDesc, EditorCompositeCapabilities());
     if (setupValidation.IsErr()) {
-        return duct::PropagateError(setupValidation.GetError(),
-                                    "EditorRenderPath RenderSetup validation: ");
+        return duct::PropagateError(std::move(setupValidation).TakeError(),
+                                    "EditorRenderPath RenderSetup validation");
     }
     auto path = std::make_unique<EditorRenderPath>();
     path->impl_ = std::make_unique<Impl>();
@@ -580,7 +589,8 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
         .retirementWaiter = &path->impl_->retirementWaiter,
     });
     if (lifecycleResult.IsErr()) {
-        return duct::PropagateError(lifecycleResult.GetError(), "EditorRenderPath lifecycle: ");
+        return duct::PropagateError(std::move(lifecycleResult).TakeError(),
+                                    "EditorRenderPath lifecycle");
     }
 
     path->impl_->shaderDir = shaderDir;
@@ -593,7 +603,8 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
 
     auto workbenchResult = path->impl_->workbench->Initialize(context, EditorWorkbenchDesc{});
     if (workbenchResult.IsErr()) {
-        return duct::PropagateError(workbenchResult.GetError(), "EditorRenderPath workbench: ");
+        return duct::PropagateError(std::move(workbenchResult).TakeError(),
+                                    "EditorRenderPath workbench");
     }
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path created");
@@ -642,7 +653,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
     auto sessionResult = impl_->uiHost->BeginFrame(*engine.window, dt);
     if (sessionResult.IsErr()) {
-        return Result<void>::Err(sessionResult.GetError());
+        return Result<void>::Err(std::move(sessionResult).TakeError());
     }
     auto uiSession = std::move(sessionResult).Unwrap();
     bool workbenchFrameActive = false;
@@ -650,7 +661,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto semanticResult = [&]() -> Result<void> {
         auto captureState = impl_->uiHost->InputCaptureState();
         if (captureState.IsErr()) {
-            return Result<void>::Err(captureState.GetError());
+            return Result<void>::Err(std::move(captureState).TakeError());
         }
         impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
             .imguiInitialized = impl_->uiHost->IsInitialized(),
@@ -661,7 +672,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         EditorFrameDesc frameDesc;
         auto dguiFrame = uiSession.ActiveDguiFrame();
         if (dguiFrame.IsErr()) {
-            return Result<void>::Err(dguiFrame.GetError());
+            return Result<void>::Err(std::move(dguiFrame).TakeError());
         }
         frameDesc.dguiFrame = &dguiFrame.Unwrap().get();
         frameDesc.theme = &impl_->uiHost->UiRuntime().ThemeStore();
@@ -670,20 +681,20 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         frameDesc.deltaSeconds = dt;
         auto workbenchBegin = impl_->workbench->BeginEditorFrame(engine, frameDesc);
         if (workbenchBegin.IsErr()) {
-            return Result<void>::Err(workbenchBegin.GetError());
+            return Result<void>::Err(std::move(workbenchBegin).TakeError());
         }
         workbenchFrameActive = true;
 
         if (impl_->gridOverlay) {
             auto gridConfig = impl_->workbench->BuildAnalyticGridOverlayConfig();
             if (gridConfig.IsErr()) {
-                return duct::PropagateError(gridConfig.GetError(),
-                                            "EditorRenderPath analytic grid config: ");
+                return duct::PropagateError(std::move(gridConfig).TakeError(),
+                                            "EditorRenderPath analytic grid config");
             }
             auto gridApply = impl_->gridOverlay->SetConfig(gridConfig.Unwrap());
             if (gridApply.IsErr()) {
-                return duct::PropagateError(gridApply.GetError(),
-                                            "EditorRenderPath analytic grid apply: ");
+                return duct::PropagateError(std::move(gridApply).TakeError(),
+                                            "EditorRenderPath analytic grid apply");
             }
         }
 
@@ -694,11 +705,11 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         }
         auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
         if (sceneResult.IsErr()) {
-            return Result<void>::Err(sceneResult.GetError());
+            return Result<void>::Err(std::move(sceneResult).TakeError());
         }
         auto regResult = impl_->EnsureViewportTextureRegistered();
         if (regResult.IsErr()) {
-            return Result<void>::Err(regResult.GetError());
+            return Result<void>::Err(std::move(regResult).TakeError());
         }
 
         EditorDrawContext drawContext;
@@ -709,12 +720,12 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         }
         auto drawResult = impl_->workbench->Draw(engine, drawContext);
         if (drawResult.IsErr()) {
-            return Result<void>::Err(drawResult.GetError());
+            return Result<void>::Err(std::move(drawResult).TakeError());
         }
 
         auto workbenchEnd = impl_->workbench->EndEditorFrame(engine);
         if (workbenchEnd.IsErr()) {
-            return Result<void>::Err(workbenchEnd.GetError());
+            return Result<void>::Err(std::move(workbenchEnd).TakeError());
         }
         workbenchFrameActive = false;
         return Result<void>::Ok();
@@ -726,21 +737,21 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
             if (aborted.IsErr()) {
                 auto hostAbort = impl_->uiHost->AbortFrame(std::move(uiSession));
                 if (hostAbort.IsErr()) {
-                    return Result<void>::Err(hostAbort.GetError());
+                    return Result<void>::Err(std::move(hostAbort).TakeError());
                 }
-                return Result<void>::Err(aborted.GetError());
+                return Result<void>::Err(std::move(aborted).TakeError());
             }
         }
         auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
         if (aborted.IsErr()) {
             return aborted;
         }
-        return Result<void>::Err(semanticResult.GetError());
+        return Result<void>::Err(std::move(semanticResult).TakeError());
     }
 
     auto endResult = impl_->uiHost->FinalizeFrame(std::move(uiSession));
     if (endResult.IsErr()) {
-        return Result<void>::Err(endResult.GetError());
+        return Result<void>::Err(std::move(endResult).TakeError());
     }
 
     return Result<void>::Ok();
@@ -1047,17 +1058,17 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
     impl_->activeSnapshot.reset();
     impl_->frameContext = render::FrameContext{};
 
-    const auto fallbackViewportExtent = ResolveEditorViewportFallbackExtent(engine);
+    auto fallbackViewportExtent = ResolveEditorViewportFallbackExtent(engine);
     if (fallbackViewportExtent.IsErr()) {
-        return Result<void>::Err(fallbackViewportExtent.GetError());
+        return Result<void>::Err(std::move(fallbackViewportExtent).TakeError());
     }
     const auto fallbackViewportSize = fallbackViewportExtent.Unwrap();
 
     auto previewPrepare = impl_->workbench->PrepareScenePreviewFrame(
         *impl_->scene, fallbackViewportSize.width, fallbackViewportSize.height);
     if (previewPrepare.IsErr()) {
-        return duct::PropagateError(previewPrepare.GetError(),
-                                    "EditorRenderPath scene preview prepare: ");
+        return duct::PropagateError(std::move(previewPrepare).TakeError(),
+                                    "EditorRenderPath scene preview prepare");
     }
     const auto appliedViewportSize = previewPrepare.Unwrap();
 
@@ -1066,14 +1077,14 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
                                       render::RenderExtent2D{.width = appliedViewportSize.width,
                                                              .height = appliedViewportSize.height});
     if (outputSet.IsErr()) {
-        return Result<void>::Err(outputSet.GetError());
+        return Result<void>::Err(std::move(outputSet).TakeError());
     }
     impl_->setupDesc.outputSet = std::move(outputSet).Unwrap();
     auto validation =
         render::ValidateRenderSetupDesc(impl_->setupDesc, EditorCompositeCapabilities());
     if (validation.IsErr()) {
-        return duct::PropagateError(validation.GetError(),
-                                    "EditorRenderPath per-frame RenderSetup validation: ");
+        return duct::PropagateError(std::move(validation).TakeError(),
+                                    "EditorRenderPath per-frame RenderSetup validation");
     }
 
     auto token = impl_->lifecycle->BeginFrame(render::RenderFrameBeginDesc{
@@ -1082,26 +1093,26 @@ auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<vo
         .outputSet = impl_->setupDesc.outputSet,
     });
     if (token.IsErr()) {
-        return Result<void>::Err(token.GetError());
+        return Result<void>::Err(std::move(token).TakeError());
     }
     impl_->activeToken = std::move(token).Unwrap();
     auto serial = impl_->activeToken->GetFrameSerial();
     if (serial.IsErr()) {
-        return Result<void>::Err(serial.GetError());
+        return Result<void>::Err(std::move(serial).TakeError());
     }
     impl_->activeSerial = serial.Unwrap();
     auto snapshot = render::CreateRenderFrameSnapshot(render::RenderFrameKind::SceneWithUiComposite,
                                                       impl_->activeSerial,
                                                       impl_->setupDesc.outputSet, 0.0, 0.0);
     if (snapshot.IsErr()) {
-        return duct::PropagateError(snapshot.GetError(),
-                                    "EditorRenderPath frame snapshot creation failed: ");
+        return duct::PropagateError(std::move(snapshot).TakeError(),
+                                    "EditorRenderPath frame snapshot creation failed");
     }
     impl_->activeSnapshot = std::move(snapshot).Unwrap();
     auto pipelineBegin = impl_->scene->BeginFrame(*impl_->activeSnapshot, *impl_->activeToken);
     if (pipelineBegin.IsErr()) {
-        return duct::PropagateError(pipelineBegin.GetError(),
-                                    "EditorRenderPath forward BeginFrame failed: ");
+        return duct::PropagateError(std::move(pipelineBegin).TakeError(),
+                                    "EditorRenderPath forward BeginFrame failed");
     }
     return Result<void>::Ok();
 }
@@ -1289,7 +1300,7 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
     }
     auto eventResult = impl_->uiHost->ProcessEvent(event);
     if (eventResult.IsErr()) {
-        return Result<ER>::Err(eventResult.GetError());
+        return Result<ER>::Err(std::move(eventResult).TakeError());
     }
 
     // System events must never be consumed — the application loop must see them.

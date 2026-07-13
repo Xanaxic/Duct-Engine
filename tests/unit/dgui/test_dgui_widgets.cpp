@@ -74,12 +74,13 @@ class ImGuiContextGuard {
     StubFontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<void>::Err(source.GetError().Code(), "ApplyThemeStore: source failed",
+        return duct::Result<void>::Err(std::move(source).TakeError().Code(),
+                                       "ApplyThemeStore: source failed",
                                        duct::ErrorSubsystem::Editor);
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<void>::Err(tokens.GetError().Code(),
+        return duct::Result<void>::Err(std::move(tokens).TakeError().Code(),
                                        "ApplyThemeStore: token resolve failed",
                                        duct::ErrorSubsystem::Editor);
     }
@@ -172,11 +173,11 @@ struct DuplicateButtonResults {
                      .height = 30.0F,
                  });
     if (first.IsErr()) {
-        return duct::Result<DuplicateButtonResults>::Err(first.GetError());
+        return duct::Result<DuplicateButtonResults>::Err(std::move(first).TakeError());
     }
     auto firstRect = duct::dgui::LastItemRect(context);
     if (firstRect.IsErr()) {
-        return duct::Result<DuplicateButtonResults>::Err(firstRect.GetError());
+        return duct::Result<DuplicateButtonResults>::Err(std::move(firstRect).TakeError());
     }
 
     ImGui::SetCursorScreenPos(ImVec2{24.0F, 80.0F});
@@ -188,11 +189,11 @@ struct DuplicateButtonResults {
                      .height = 30.0F,
                  });
     if (second.IsErr()) {
-        return duct::Result<DuplicateButtonResults>::Err(second.GetError());
+        return duct::Result<DuplicateButtonResults>::Err(std::move(second).TakeError());
     }
     auto secondRect = duct::dgui::LastItemRect(context);
     if (secondRect.IsErr()) {
-        return duct::Result<DuplicateButtonResults>::Err(secondRect.GetError());
+        return duct::Result<DuplicateButtonResults>::Err(std::move(secondRect).TakeError());
     }
 
     return duct::Result<DuplicateButtonResults>::Ok(DuplicateButtonResults{
@@ -287,7 +288,8 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
         auto frameResult = BeginFrame(runtime, fixture);
         if (frameResult.IsErr()) {
             EndWindow();
-            return duct::Result<duct::dgui::DguiButtonResult>::Err(frameResult.GetError());
+            return duct::Result<duct::dgui::DguiButtonResult>::Err(
+                std::move(frameResult).TakeError());
         }
         auto frame = std::move(frameResult).Unwrap();
         auto drawn = DrawDoubleClickButton(frame.Context());
@@ -297,7 +299,7 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
             return drawn;
         }
         if (ended.IsErr()) {
-            return duct::Result<duct::dgui::DguiButtonResult>::Err(ended.GetError());
+            return duct::Result<duct::dgui::DguiButtonResult>::Err(std::move(ended).TakeError());
         }
         return drawn;
     };

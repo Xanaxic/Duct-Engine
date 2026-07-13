@@ -41,15 +41,15 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
     FontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
     if (source.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(source.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(std::move(source).TakeError());
     }
     auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
     if (tokens.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(tokens.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(std::move(tokens).TakeError());
     }
     auto applied = theme.Apply(tokens.Unwrap());
     if (applied.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(applied.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(std::move(applied).TakeError());
     }
 
     std::array<duct::ui_runtime::UiIconAtlasDesc,
@@ -65,7 +65,8 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
     }
     auto iconResult = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
     if (iconResult.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(iconResult.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
+            std::move(iconResult).TakeError());
     }
 
     const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
@@ -77,7 +78,8 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
     policyDesc.availabilityCount = 1;
     auto policyResult = texturePolicy.Initialize(policyDesc);
     if (policyResult.IsErr()) {
-        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(policyResult.GetError());
+        return duct::Result<duct::ui_runtime::UiDrawContext>::Err(
+            std::move(policyResult).TakeError());
     }
 
     return duct::Result<duct::ui_runtime::UiDrawContext>::Ok(duct::ui_runtime::UiDrawContext{

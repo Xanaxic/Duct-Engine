@@ -44,7 +44,7 @@ auto ProjectPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<voi
                              .noCollapse = false,
                              .open = ctx.panelOpen});
     if (windowResult.IsErr()) {
-        return Result<void>::Err(windowResult.GetError());
+        return Result<void>::Err(std::move(windowResult).TakeError());
     }
     auto window = std::move(windowResult).Unwrap();
     if (!window.IsVisible()) {

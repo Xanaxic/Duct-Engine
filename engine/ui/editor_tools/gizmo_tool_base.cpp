@@ -119,8 +119,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
 
     auto worldMatResult = duct::scene::ComposeWorldMatrix(*localTransform, parentWorld);
     if (worldMatResult.IsErr()) {
-        return duct::PropagateError(worldMatResult.GetError(),
-                                    "GizmoToolBase::Tick: ComposeWorldMatrix failed: ");
+        return duct::PropagateError(std::move(worldMatResult).TakeError(),
+                                    "GizmoToolBase::Tick: ComposeWorldMatrix failed");
     }
     duct::math::float4x4 worldMatrix = std::move(worldMatResult).Unwrap();
 
@@ -144,8 +144,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
 
     auto gizmoResult = gizmo_.Draw(drawDesc);
     if (gizmoResult.IsErr()) {
-        return duct::PropagateError(gizmoResult.GetError(),
-                                    "GizmoToolBase::Tick: EditorGizmo::Draw failed: ");
+        return duct::PropagateError(std::move(gizmoResult).TakeError(),
+                                    "GizmoToolBase::Tick: EditorGizmo::Draw failed");
     }
 
     const auto& gr = gizmoResult.Unwrap();
@@ -174,8 +174,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
             duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, parentWorld);
         if (decomposeResult.IsErr()) {
             return duct::PropagateError(
-                decomposeResult.GetError(),
-                "GizmoToolBase::Tick: DecomposeWorldMatrixToLocal (preview) failed: ");
+                std::move(decomposeResult).TakeError(),
+                "GizmoToolBase::Tick: DecomposeWorldMatrixToLocal (preview) failed");
         }
         const duct::scene::Transform previewTransform = std::move(decomposeResult).Unwrap();
 
@@ -197,8 +197,8 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
             duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, parentWorld);
         if (decomposeResult.IsErr()) {
             return duct::PropagateError(
-                decomposeResult.GetError(),
-                "GizmoToolBase::Tick: DecomposeWorldMatrixToLocal (commit) failed: ");
+                std::move(decomposeResult).TakeError(),
+                "GizmoToolBase::Tick: DecomposeWorldMatrixToLocal (commit) failed");
         }
         const duct::scene::Transform afterTransform = std::move(decomposeResult).Unwrap();
 

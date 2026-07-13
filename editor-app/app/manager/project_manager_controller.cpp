@@ -123,8 +123,8 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         lastError_ = "Scan project folder failed: " + std::string(writable.GetError().Message());
-        return Result<ProjectManagerScanResult>::Err(writable.GetError().Code(), lastError_,
-                                                     duct::ErrorSubsystem::Editor);
+        return Result<ProjectManagerScanResult>::Err(std::move(writable).TakeError().Code(),
+                                                     lastError_, duct::ErrorSubsystem::Editor);
     }
     if (rootFolder.empty()) {
         lastError_ = "Scan project folder failed: folder path is empty";
@@ -226,8 +226,8 @@ auto ProjectManagerController::LoadProjectForManager(const std::filesystem::path
     if (project.IsErr()) {
         lastError_ =
             std::string(operation) + " failed: " + std::string(project.GetError().Message());
-        return Result<ProjectManagerActionResult>::Err(project.GetError().Code(), lastError_,
-                                                       duct::ErrorSubsystem::Editor);
+        return Result<ProjectManagerActionResult>::Err(std::move(project).TakeError().Code(),
+                                                       lastError_, duct::ErrorSubsystem::Editor);
     }
 
     auto value = std::move(project).Unwrap();
@@ -255,8 +255,8 @@ auto ProjectManagerController::CreateProject(std::string projectName,
         });
     if (created.IsErr()) {
         lastError_ = "Create project failed: " + std::string(created.GetError().Message());
-        return Result<ProjectManagerActionResult>::Err(created.GetError().Code(), lastError_,
-                                                       duct::ErrorSubsystem::Editor);
+        return Result<ProjectManagerActionResult>::Err(std::move(created).TakeError().Code(),
+                                                       lastError_, duct::ErrorSubsystem::Editor);
     }
 
     auto value = std::move(created).Unwrap();
@@ -310,7 +310,7 @@ auto ProjectManagerController::RefreshProjectStatus(core::ProjectId projectId) -
         auto saved = UpsertAndSave(project.Unwrap());
         if (saved.IsErr()) {
             lastError_ = "Refresh project failed: " + std::string(saved.GetError().Message());
-            return Result<void>::Err(saved.GetError().Code(), lastError_,
+            return Result<void>::Err(std::move(saved).TakeError().Code(), lastError_,
                                      duct::ErrorSubsystem::Editor);
         }
         lastError_.clear();
@@ -324,7 +324,7 @@ auto ProjectManagerController::ToggleFavorite(core::ProjectId projectId) -> Resu
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         lastError_ = "Favorite update failed: " + std::string(writable.GetError().Message());
-        return Result<void>::Err(writable.GetError().Code(), lastError_,
+        return Result<void>::Err(std::move(writable).TakeError().Code(), lastError_,
                                  duct::ErrorSubsystem::Editor);
     }
     if (projectId.IsNull()) {
@@ -339,7 +339,7 @@ auto ProjectManagerController::ToggleFavorite(core::ProjectId projectId) -> Resu
             auto saved = CommitIndex(std::move(draft));
             if (saved.IsErr()) {
                 lastError_ = "Favorite update failed: " + std::string(saved.GetError().Message());
-                return Result<void>::Err(saved.GetError().Code(), lastError_,
+                return Result<void>::Err(std::move(saved).TakeError().Code(), lastError_,
                                          duct::ErrorSubsystem::Editor);
             }
             lastError_.clear();
@@ -354,7 +354,7 @@ auto ProjectManagerController::RemoveRecent(core::ProjectId projectId) -> Result
     auto writable = EnsureIndexWritable();
     if (writable.IsErr()) {
         lastError_ = "Remove recent project failed: " + std::string(writable.GetError().Message());
-        return Result<void>::Err(writable.GetError().Code(), lastError_,
+        return Result<void>::Err(std::move(writable).TakeError().Code(), lastError_,
                                  duct::ErrorSubsystem::Editor);
     }
 
@@ -362,13 +362,14 @@ auto ProjectManagerController::RemoveRecent(core::ProjectId projectId) -> Result
     auto removed = editor_project::RemoveProjectIndexEntry(draft, projectId);
     if (removed.IsErr()) {
         lastError_ = "Remove recent project failed: " + std::string(removed.GetError().Message());
-        return Result<void>::Err(removed.GetError().Code(), lastError_,
+        return Result<void>::Err(std::move(removed).TakeError().Code(), lastError_,
                                  duct::ErrorSubsystem::Editor);
     }
     auto saved = CommitIndex(std::move(draft));
     if (saved.IsErr()) {
         lastError_ = "Remove recent project failed: " + std::string(saved.GetError().Message());
-        return Result<void>::Err(saved.GetError().Code(), lastError_, duct::ErrorSubsystem::Editor);
+        return Result<void>::Err(std::move(saved).TakeError().Code(), lastError_,
+                                 duct::ErrorSubsystem::Editor);
     }
     lastError_.clear();
     return Result<void>::Ok();
@@ -385,7 +386,8 @@ auto ProjectManagerController::ResetRecentIndex() -> Result<void> {
     auto saved = CommitIndex(std::move(emptyIndex));
     if (saved.IsErr()) {
         lastError_ = "Recent projects reset failed: " + std::string(saved.GetError().Message());
-        return Result<void>::Err(saved.GetError().Code(), lastError_, duct::ErrorSubsystem::Editor);
+        return Result<void>::Err(std::move(saved).TakeError().Code(), lastError_,
+                                 duct::ErrorSubsystem::Editor);
     }
     lastError_.clear();
     return Result<void>::Ok();
@@ -442,7 +444,7 @@ auto ProjectManagerController::SetRecentStateAndSave(
     if (writable.IsErr()) {
         lastError_ =
             "Recent project state update failed: " + std::string(writable.GetError().Message());
-        return Result<void>::Err(writable.GetError().Code(), lastError_,
+        return Result<void>::Err(std::move(writable).TakeError().Code(), lastError_,
                                  duct::ErrorSubsystem::Editor);
     }
 
@@ -452,7 +454,7 @@ auto ProjectManagerController::SetRecentStateAndSave(
     if (marked.IsErr()) {
         lastError_ =
             "Recent project state update failed: " + std::string(marked.GetError().Message());
-        return Result<void>::Err(marked.GetError().Code(), lastError_,
+        return Result<void>::Err(std::move(marked).TakeError().Code(), lastError_,
                                  duct::ErrorSubsystem::Editor);
     }
 
@@ -460,7 +462,8 @@ auto ProjectManagerController::SetRecentStateAndSave(
     if (saved.IsErr()) {
         lastError_ =
             "Recent project state update failed: " + std::string(saved.GetError().Message());
-        return Result<void>::Err(saved.GetError().Code(), lastError_, duct::ErrorSubsystem::Editor);
+        return Result<void>::Err(std::move(saved).TakeError().Code(), lastError_,
+                                 duct::ErrorSubsystem::Editor);
     }
     if (!keepDiagnosticVisible) {
         lastError_.clear();

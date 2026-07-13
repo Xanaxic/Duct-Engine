@@ -66,7 +66,7 @@ auto EditorUiFrameSession::Begin(EditorProductUiHost& owner, imgui_backend::ImGu
     -> Result<EditorUiFrameSession> {
     auto begun = backend.BeginFrame(window, deltaSeconds);
     if (begun.IsErr()) {
-        return Result<EditorUiFrameSession>::Err(begun.GetError());
+        return Result<EditorUiFrameSession>::Err(std::move(begun).TakeError());
     }
 
     const auto hostToken = begun.Unwrap();
@@ -74,22 +74,22 @@ auto EditorUiFrameSession::Begin(EditorProductUiHost& owner, imgui_backend::ImGu
     if (drawContext.IsErr()) {
         auto aborted = backend.AbortFrame(hostToken);
         if (aborted.IsErr()) {
-            return duct::PropagateError(aborted.GetError(),
+            return duct::PropagateError(std::move(aborted).TakeError(),
                                         "EditorUiFrameSession backend abort after draw context "
-                                        "failure: ");
+                                        "failure");
         }
-        return Result<EditorUiFrameSession>::Err(drawContext.GetError());
+        return Result<EditorUiFrameSession>::Err(std::move(drawContext).TakeError());
     }
 
     auto dguiFrame = dguiRuntime.BeginFrame(hostToken, drawContext.Unwrap());
     if (dguiFrame.IsErr()) {
         auto aborted = backend.AbortFrame(hostToken);
         if (aborted.IsErr()) {
-            return duct::PropagateError(aborted.GetError(),
+            return duct::PropagateError(std::move(aborted).TakeError(),
                                         "EditorUiFrameSession backend abort after DGUI begin "
-                                        "failure: ");
+                                        "failure");
         }
-        return Result<EditorUiFrameSession>::Err(dguiFrame.GetError());
+        return Result<EditorUiFrameSession>::Err(std::move(dguiFrame).TakeError());
     }
 
     EditorUiFrameSession session;
@@ -127,18 +127,18 @@ auto EditorUiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFram
     if (semanticTokenResult.IsErr()) {
         auto aborted = Abort();
         if (aborted.IsErr()) {
-            return duct::PropagateError(aborted.GetError(),
-                                        "EditorUiFrameSession abort after DGUI end failure: ");
+            return duct::PropagateError(std::move(aborted).TakeError(),
+                                        "EditorUiFrameSession abort after DGUI end failure");
         }
         return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
-            semanticTokenResult.GetError());
+            std::move(semanticTokenResult).TakeError());
     }
     const auto semanticToken = semanticTokenResult.Unwrap();
     if (!semanticToken.IsValid() || semanticToken.Serial() != hostToken_.Serial()) {
         auto aborted = Abort();
         if (aborted.IsErr()) {
-            return duct::PropagateError(
-                aborted.GetError(), "EditorUiFrameSession abort after semantic token mismatch: ");
+            return duct::PropagateError(std::move(aborted).TakeError(),
+                                        "EditorUiFrameSession abort after semantic token mismatch");
         }
         return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
             ErrorCode::InvalidData,
@@ -154,7 +154,8 @@ auto EditorUiFrameSession::End() -> Result<imgui_backend::UiBackendFinalizedFram
         dguiRuntime_ = nullptr;
         hostToken_ = ui_runtime::UiHostFrameToken{};
         dguiFrame_.reset();
-        return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(ended.GetError());
+        return Result<imgui_backend::UiBackendFinalizedFrameToken>::Err(
+            std::move(ended).TakeError());
     }
     active_ = false;
     owner_ = nullptr;
@@ -176,7 +177,7 @@ auto EditorUiFrameSession::Abort() -> Result<void> {
     if (dguiFrame_.has_value()) {
         auto dguiAbort = dguiFrame_->Abort();
         if (dguiAbort.IsErr()) {
-            result = Result<void>::Err(dguiAbort.GetError());
+            result = Result<void>::Err(std::move(dguiAbort).TakeError());
         }
     }
     auto aborted = backend_->AbortFrame(hostToken_);

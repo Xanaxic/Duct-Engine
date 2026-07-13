@@ -131,7 +131,7 @@ auto EditorMenuRegistry::DrawMenuItems(EditorMenuContext& ctx) -> Result<void> {
             currentTop = parsed.top;
             auto menu = dgui::DguiMenuScope::Begin(ctx.services->dguiFrame->Context(), currentTop);
             if (menu.IsErr()) {
-                return Result<void>::Err(menu.GetError());
+                return Result<void>::Err(std::move(menu).TakeError());
             }
             currentMenu = std::move(menu).Unwrap();
         }
@@ -146,13 +146,14 @@ auto EditorMenuRegistry::DrawMenuItems(EditorMenuContext& ctx) -> Result<void> {
             dgui::MenuItem(ctx.services->dguiFrame->Context(),
                            dgui::DguiMenuItemDesc{.label = itemLabel, .shortcut = record.shortcut});
         if (item.IsErr()) {
-            return Result<void>::Err(item.GetError());
+            return Result<void>::Err(std::move(item).TakeError());
         }
         if (item.Unwrap().activated) {
             EditorCommandInvokeContext invokeCtx{.services = ctx.services};
             auto executed = ctx.services->commands->Execute(record.command, invokeCtx);
             if (executed.IsErr()) {
-                return duct::PropagateError(executed.GetError(), "EditorMenuRegistry command: ");
+                return duct::PropagateError(std::move(executed).TakeError(),
+                                            "EditorMenuRegistry command");
             }
         }
     }
