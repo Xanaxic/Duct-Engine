@@ -1,6 +1,6 @@
 # Batch PM3 — Project Manager 正式 UI Cutover 可执行规范
 
-状态：Unit 00、Unit 01A、Unit 01B1、Unit 01B2 已完成并通过用户人工视觉 gate；Unit 02 尚未开始
+状态：Unit 00、Unit 01A、Unit 01B1、Unit 01B2 已完成并通过用户人工视觉 gate；Unit 02 已完成代码、自动验证与用户人工视觉 gate，等待提交
 
 Authored against repository baseline: branch `codex/project-manager-chrome-visual-pass`,
 commit `cc18d121 fix(editor): harden product ui host state contracts`
@@ -347,16 +347,50 @@ Gate：定向构建/测试 + modal intent/invalid-state tests + boundary checker
 ### Unit 02 — mock-backed 正式入口 cutover
 
 1. 让正式无项目入口与 `--pm-visual-preview` 共用同一 mock catalog、transient state contract、
-   renderer 和 chrome composition。
-2. 不再用 route pointer 是否为空判断 capture/preview mode；capture-sync/scenario 仍是显式 dev-only
-   启动语义，普通正式入口使用默认 Projects scenario。
-3. 正式入口不初始化/调用真实 controller/index；这是本批次的明确阶段决策。
-4. 保留旧 generic renderer 和 adapter 代码不删，作为本 Unit 的即时回退路径；新路径人工验收前
-   不得进入 Unit 03。
-5. mock 动作严格遵守 Section 0.1，不向用户显示虚假持久化成功。
+   renderer 和 chrome composition。PM3 暂时继续使用 `ProjectManagerVisualPreviewRoute` 名称，
+   Unit 04 才机械转正；不得为 cutover 新建第二个 renderer、route 或空壳 binding owner。
+2. `visualPreview` 只保留为显式 dev-only scenario/capture 启动语义，不得再选择 renderer，也不得
+   再用 route pointer 是否为空表达运行模式。普通正式入口固定 seed `Projects` scenario；
+   `--pm-visual-preview-scenario` 才能覆盖 fixture，capture-sync 仍只允许 dev-only visual launch。
+3. route 不再通过 `EditorProductUiHost` private friend 取得 `FontResolver()`。Heading/UI/Small/Mono 必须
+   从 active DGUI frame 所借用的 `PreviewGraphite` theme runtime 取得已解析 binding；删除 Host friend、
+   resolver accessor、route generation cache 和手工 reset，不增加新的 Host public resolver seam。
+4. 正式入口不初始化/调用真实 controller/index；这是本批次的明确阶段决策。旧 generic renderer、
+   adapter 和 controller helper 代码暂时保留为源码级回退路径，但 active draw/event path 不得进入。
+5. 正常启动、dev scenario 和 capture 使用同一 64px self-drawn chrome composition。Project Manager
+   在提交 `EditorChromeController::BuildHitTestProvider()` 的结果前，必须把 `MaximizeButton` region
+   改为 `Client`，由 DGUI 独占最大化按钮的视觉和点击；Win32 `HTMAXBUTTON` 会把原生按钮视觉叠到
+   approved chrome 上，已被 2026-07-15 用户人工 gate 明确判为不通过。Project Manager 的 hover
+   Snap Layout 不属于 PM3 验收项，不得以恢复双重 chrome 为代价保留；maximize/restore、hover、drag、
+   resize 和 DPI 仍属于人工 gate。
+6. `ResolveEditorBootstrap()` 必须把启动失败转换为 app-owned typed startup error：人类可读 summary
+   与完整 detail 分字段进入同一 renderer 的 startup-error modal，surface 不得解析 core diagnostic
+   文案、前缀或换行。底层完整诊断必须记录日志；modal 的 detail 使用主题 Mono 字体自动换行，极端
+   长度只在 detail region 内垂直滚动，不截断、不省略。不得吞掉无效 `--project` 或 release preview
+   错误，也不得因此恢复旧 renderer。无 startup error 时 approved Projects 页面不得改变任何
+   geometry/copy/style。
+7. mock 动作严格遵守 Section 0.1，不向用户显示虚假持久化成功。
+8. 保留旧 generic renderer 和 adapter 文件不删；正常入口与 startup-error 人工验收前不得进入
+   Unit 03，也不得提交本 Unit。
 
-Gate：构建/测试 + boundary checker；用户分别运行普通正式入口和 preview 入口，确认两者视觉和
-交互状态一致。自动截图可选。
+Gate：定向/全量构建测试 + boundary checker + `git diff --check`；先运行普通正式入口与 preview
+入口确认 approved UI、modal 和交互一致，再运行无效 `--project` 确认 startup-error modal，最后在
+Windows 验证 64px chrome、无原生按钮叠加、hover、maximize/restore、restored/maximized 与 DPI。
+自动截图只作为辅助，不代替用户人工 gate。
+
+执行进度（2026-07-15）：正式无项目入口已切换到与 dev scenario/capture 相同的 mock-backed
+renderer、transient state 与 64px chrome；字体从 active theme runtime 借用，Host resolver friend 与
+route generation cache 已移除，startup error 进入同一 renderer 的 modal。首次普通入口人工 gate
+发现 `HTMAXBUTTON` 原生视觉叠加；恢复 Project Manager client-owned maximize hit-test 并补回归测试后，
+普通入口已通过用户人工复验。随后 invalid-project gate 先发现 startup-error 正文因 `TextWrapped`
+未绑定主题字体而继承 28px atlas 默认字体；绑定 `Small` 后用户再次判定字号过小、信息层级和留白不合格。
+第二次候选把 core 单行错误误当成带换行的 reason/detail，导致 19px 单行 canvas text 在右侧被裁切；
+现已删除该字符串猜测。当前候选使用 app-owned `ProjectManagerStartupError{summary, detail}` 从
+bootstrap 贯穿正式 renderer，原始诊断写日志；modal 调整为 `560×244`，19px UI summary 与带内衬的
+13px Mono detail region 分层，正常路径完整自动换行，极端长度在 detail region 内垂直滚动，单一动作
+仍为 `Back to Projects`。typed bootstrap、layout 与无空格长路径换行均有回归测试；route 构造边界
+在首帧前拒绝空 summary，bootstrap mapping 与 route lifecycle 均有定向覆盖。普通正式入口、chrome
+修复与 startup-error modal 已于 2026-07-15 通过用户人工视觉 gate。Unit 02 尚未提交、尚未进入 Unit 03。
 
 ### Unit 03 — 删除旧 generic Project Manager 路径
 

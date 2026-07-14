@@ -1,3 +1,5 @@
+#include "editor-app/app/manager/project_manager_visual_preview_route.h"
+
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 
 #include "engine/core/error/error_code.h"
@@ -69,8 +71,8 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
     EXPECT_FALSE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::MinimizeButton));
     EXPECT_TRUE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::MaximizeButton));
     EXPECT_FALSE(ContainsRegion(provider, duct::platform::WindowHitTestRegion::CloseButton));
-    const auto* maximize = FindRegionRect(provider, duct::platform::WindowHitTestRegion::MaximizeButton,
-                                          1188, 6, 46, 26);
+    const auto* maximize = FindRegionRect(
+        provider, duct::platform::WindowHitTestRegion::MaximizeButton, 1188, 6, 46, 26);
     ASSERT_NE(maximize, nullptr);
     const auto* close =
         FindRegionRect(provider, duct::platform::WindowHitTestRegion::Client, 1234, 6, 46, 26);
@@ -79,6 +81,24 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
     EXPECT_EQ(close->rect.y, 6);
     EXPECT_EQ(close->rect.width, 46);
     EXPECT_EQ(close->rect.height, 26);
+}
+
+TEST(ProjectManagerVisualChrome, KeepsMaximizeHitTestClientOwned) {
+    duct::platform::WindowHitTestProvider provider;
+    provider.regions.push_back(duct::platform::WindowHitTestRect{
+        .region = duct::platform::WindowHitTestRegion::MaximizeButton,
+        .rect = duct::platform::WindowChromeRect{.x = 10, .y = 6, .width = 46, .height = 58},
+    });
+    provider.regions.push_back(duct::platform::WindowHitTestRect{
+        .region = duct::platform::WindowHitTestRegion::Caption,
+        .rect = duct::platform::WindowChromeRect{.x = 0, .y = 6, .width = 10, .height = 58},
+    });
+
+    duct::editor::detail::MakeProjectManagerMaximizeClientOwned(provider);
+
+    ASSERT_EQ(provider.regions.size(), 2U);
+    EXPECT_EQ(provider.regions[0].region, duct::platform::WindowHitTestRegion::Client);
+    EXPECT_EQ(provider.regions[1].region, duct::platform::WindowHitTestRegion::Caption);
 }
 
 TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshotFromLayoutTokens) {

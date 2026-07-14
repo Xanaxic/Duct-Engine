@@ -445,10 +445,17 @@ auto TextDisabled(const DguiContext& context, std::string_view text) -> Result<v
     ImGui::TextDisabled("%.*s", static_cast<int>(text.size()), text.data());
     return Result<void>::Ok();
 }
-auto TextWrapped(const DguiContext& context, std::string_view text) -> Result<void> {
+auto TextWrapped(const DguiContext& context, std::string_view text, ui_theme::UiFontRole fontRole)
+    -> Result<void> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())
         return valid;
+    auto font = ResolveControlFont(context, fontRole, "DGUI wrapped text");
+    if (font.IsErr()) {
+        return Result<void>::Err(std::move(font).TakeError());
+    }
+    const auto resolvedFont = font.Unwrap();
+    ScopedControlFont scopedFont(resolvedFont.nativeFont, resolvedFont.binding.sizePx);
     ImGui::TextWrapped("%.*s", static_cast<int>(text.size()), text.data());
     return Result<void>::Ok();
 }

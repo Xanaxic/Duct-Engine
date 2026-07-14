@@ -1,11 +1,11 @@
 #include "project_manager_visual_preview_route.h"
 
 #include "editor-app/app/manager/project_manager/mock/project_manager_visual_mock_catalog.h"
-#include "editor-app/app/render/editor_product_ui_host.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
 #include "engine/platform/window.h"
+#include "engine/platform/window_chrome.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h"
@@ -16,44 +16,51 @@
 
 namespace duct::editor {
 
-auto ProjectManagerVisualPreviewRoute::Create(ProjectManagerVisualPreviewScenario scenario)
+void detail::MakeProjectManagerMaximizeClientOwned(
+    platform::WindowHitTestProvider& provider) noexcept {
+    for (auto& region : provider.regions) {
+        if (region.region == platform::WindowHitTestRegion::MaximizeButton) {
+            region.region = platform::WindowHitTestRegion::Client;
+        }
+    }
+}
+
+auto ProjectManagerVisualPreviewRoute::Create(
+    ProjectManagerVisualPreviewScenario scenario,
+    std::optional<ProjectManagerStartupError> startupError)
     -> Result<ProjectManagerVisualPreviewRoute> {
+    if (startupError.has_value() && startupError->summary.empty()) {
+        return Result<ProjectManagerVisualPreviewRoute>::Err(
+            ErrorCode::InvalidData, "ProjectManager visual route startup error requires a summary",
+            duct::ErrorSubsystem::Editor);
+    }
+
     ProjectManagerVisualPreviewRoute route;
     auto initialized = InitializeProjectManagerVisualPreviewScenario(scenario, route.state_);
     if (initialized.IsErr()) {
         return Result<ProjectManagerVisualPreviewRoute>::Err(std::move(initialized).TakeError());
     }
+    route.startupError_ = std::move(startupError);
+    route.state_.startupErrorOpen = route.startupError_.has_value();
     return Result<ProjectManagerVisualPreviewRoute>::Ok(std::move(route));
-}
-
-auto ProjectManagerVisualPreviewRoute::EnsureGeneration(EditorProductUiHost& host) -> Result<void> {
-    if (!host.IsInitialized()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "ProjectManager visual preview requires an initialized Product UI Host",
-            duct::ErrorSubsystem::Editor);
-    }
-    if (fontsGeneration_ == host.Generation()) {
-        return Result<void>::Ok();
-    }
-    auto fonts = ResolveProjectManagerVisualPreviewFonts(host.FontResolver(), host.DpiScale());
-    if (fonts.IsErr()) {
-        return duct::PropagateError(std::move(fonts).TakeError(),
-                                    "ProjectManager visual preview fonts");
-    }
-    fonts_ = std::move(fonts).Unwrap();
-    fontsGeneration_ = host.Generation();
-    return Result<void>::Ok();
-}
-
-void ProjectManagerVisualPreviewRoute::ResetGeneration() noexcept {
-    fonts_ = ProjectManagerVisualPreviewFonts{};
-    fontsGeneration_ = 0;
 }
 
 auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
                                             EditorChromeController& chromeController,
                                             float chromeHeight) -> Result<void> {
+    const auto* ui = frame.Context().Ui();
+    if (ui == nullptr || ui->theme == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager visual route requires an active theme",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto fontsResult = ResolveProjectManagerVisualPreviewFonts(*ui->theme);
+    if (fontsResult.IsErr()) {
+        return duct::PropagateError(std::move(fontsResult).TakeError(),
+                                    "ProjectManager visual route fonts");
+    }
+    const auto fonts = fontsResult.Unwrap();
+
     if (engine.window != nullptr && chromeController.IsInitialized() &&
         chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome) {
         auto logicalSize = engine.window->GetLogicalSize();
@@ -91,11 +98,9 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
                                         "ProjectManager visual chrome hit testing");
         }
         auto hitTestProvider = std::move(provider).Unwrap();
-        for (auto& region : hitTestProvider.regions) {
-            if (region.region == platform::WindowHitTestRegion::MaximizeButton) {
-                region.region = platform::WindowHitTestRegion::Client;
-            }
-        }
+        // HTMAXBUTTON lets Windows draw native caption visuals over this product-owned DGUI
+        // button. Keep the region client-owned so one chrome owner controls both look and click.
+        detail::MakeProjectManagerMaximizeClientOwned(hitTestProvider);
         auto submitted =
             chromeController.SubmitHitTestProvider(*engine.window, std::move(hitTestProvider));
         if (submitted.IsErr()) {
@@ -103,7 +108,7 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
         }
 
         auto chrome = DrawProjectManagerVisualChrome(
-            frame, fonts_,
+            frame, fonts,
             ProjectManagerVisualChromeDesc{.height = chromeHeight,
                                            .maximized = maximized.Unwrap()});
         if (chrome.IsErr()) {
@@ -124,7 +129,15 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
     }
 
     const auto content = ProjectManagerVisualMockContentView();
-    auto surface = DrawProjectManagerVisualPreview(frame, fonts_, content, state_, chromeHeight);
+    std::optional<ProjectManagerVisualStartupErrorView> startupErrorView;
+    if (startupError_.has_value()) {
+        startupErrorView = ProjectManagerVisualStartupErrorView{
+            .summary = startupError_->summary,
+            .detail = startupError_->detail,
+        };
+    }
+    auto surface = DrawProjectManagerVisualPreview(frame, fonts, content, state_, startupErrorView,
+                                                   chromeHeight);
     if (surface.IsErr()) {
         return Result<void>::Err(std::move(surface).TakeError());
     }

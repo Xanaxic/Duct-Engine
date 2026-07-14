@@ -194,6 +194,7 @@ struct ProjectManagerRenderPath::Impl {
 
     ProjectManagerController controller;
     std::unique_ptr<ProjectManagerVisualPreviewRoute> visualPreviewRoute;
+    bool mockBackedSurface = true;
     bool visualPreviewCaptureSync = false;
     ProjectManagerVisualPreviewScenario visualPreviewScenario =
         ProjectManagerVisualPreviewScenario::Projects;
@@ -223,16 +224,9 @@ struct ProjectManagerRenderPath::Impl {
     editor::ui::ProjectManagerDialogKind pendingModalKind =
         editor::ui::ProjectManagerDialogKind::None;
 
-    void ResetProductUiState() noexcept {
-        haveLastTime = false;
-        if (visualPreviewRoute != nullptr) {
-            visualPreviewRoute->ResetGeneration();
-        }
-    }
+    void ResetProductUiState() noexcept { haveLastTime = false; }
 
-    [[nodiscard]] auto IsPreviewMode() const noexcept -> bool {
-        return visualPreviewRoute != nullptr;
-    }
+    [[nodiscard]] auto UsesMockProvider() const noexcept -> bool { return mockBackedSurface; }
 
     [[nodiscard]] auto CurrentIndexState() const noexcept -> ProjectManagerIndexState {
         return controller.IndexState();
@@ -244,19 +238,6 @@ struct ProjectManagerRenderPath::Impl {
 
     [[nodiscard]] auto CurrentLastError() const noexcept -> const std::string& {
         return controller.LastError();
-    }
-
-    [[nodiscard]] auto EnsureVisualPreviewFonts() -> Result<void> {
-        if (!IsPreviewMode()) {
-            return Result<void>::Ok();
-        }
-        if (uiHost == nullptr || !uiHost->IsInitialized()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "ProjectManager visual preview requires an initialized Product UI Host",
-                duct::ErrorSubsystem::Editor);
-        }
-        return visualPreviewRoute->EnsureGeneration(*uiHost);
     }
 
     [[nodiscard]] auto EnsureProductUiHostInitialized(app::EngineContext& engine) -> Result<void> {
@@ -292,7 +273,7 @@ struct ProjectManagerRenderPath::Impl {
     }
 
     [[nodiscard]] auto BrowseOpenProject(app::EngineContext& engine) -> Result<void> {
-        if (IsPreviewMode()) {
+        if (UsesMockProvider()) {
             actionError = "Preview mode does not open native file dialogs.";
             return Result<void>::Ok();
         }
@@ -316,7 +297,7 @@ struct ProjectManagerRenderPath::Impl {
     }
 
     [[nodiscard]] auto BrowseCreateParent(app::EngineContext& engine) -> Result<void> {
-        if (IsPreviewMode()) {
+        if (UsesMockProvider()) {
             actionError = "Preview mode does not open native file dialogs.";
             return Result<void>::Ok();
         }
@@ -340,7 +321,7 @@ struct ProjectManagerRenderPath::Impl {
     }
 
     [[nodiscard]] auto BrowseImportProject(app::EngineContext& engine) -> Result<void> {
-        if (IsPreviewMode()) {
+        if (UsesMockProvider()) {
             actionError = "Preview mode does not open native file dialogs.";
             return Result<void>::Ok();
         }
@@ -364,7 +345,7 @@ struct ProjectManagerRenderPath::Impl {
     }
 
     [[nodiscard]] auto BrowseScanFolder(app::EngineContext& engine) -> Result<void> {
-        if (IsPreviewMode()) {
+        if (UsesMockProvider()) {
             actionError = "Preview mode does not open native file dialogs.";
             return Result<void>::Ok();
         }
@@ -557,7 +538,7 @@ struct ProjectManagerRenderPath::Impl {
         -> Result<void> {
         actionError.clear();
         actionMessage.clear();
-        if (IsPreviewMode()) {
+        if (UsesMockProvider()) {
             actionError = "Preview mode does not open projects.";
             return Result<void>::Ok();
         }
@@ -695,7 +676,7 @@ struct ProjectManagerRenderPath::Impl {
         case AK::ToggleFavorite: {
             const auto* entry = FindEntryByGuid(action.stableId);
             if (entry != nullptr) {
-                if (IsPreviewMode()) {
+                if (UsesMockProvider()) {
                     actionError = "Preview mode does not mutate project data.";
                     return Result<void>::Ok();
                 }
@@ -731,7 +712,7 @@ struct ProjectManagerRenderPath::Impl {
             CopyBufferToText(createParentPath, createParentPathText);
             actionError.clear();
             actionMessage.clear();
-            if (IsPreviewMode()) {
+            if (UsesMockProvider()) {
                 actionError = "Preview mode cannot create a project.";
                 return Result<void>::Ok();
             }
@@ -755,7 +736,7 @@ struct ProjectManagerRenderPath::Impl {
             CopyBufferToText(importProjectPath, importProjectPathText);
             actionError.clear();
             actionMessage.clear();
-            if (IsPreviewMode()) {
+            if (UsesMockProvider()) {
                 actionError = "Preview mode cannot import a project.";
                 return Result<void>::Ok();
             }
@@ -782,7 +763,7 @@ struct ProjectManagerRenderPath::Impl {
             CopyBufferToText(scanFolderPath, scanFolderPathText);
             actionError.clear();
             actionMessage.clear();
-            if (IsPreviewMode()) {
+            if (UsesMockProvider()) {
                 actionError = "Preview mode cannot scan folders.";
                 return Result<void>::Ok();
             }
@@ -802,7 +783,7 @@ struct ProjectManagerRenderPath::Impl {
             CopyBufferToText(openProjectPath, openProjectPathText);
             actionError.clear();
             actionMessage.clear();
-            if (IsPreviewMode()) {
+            if (UsesMockProvider()) {
                 actionError = "Preview mode cannot open a project path.";
                 return Result<void>::Ok();
             }
@@ -835,7 +816,7 @@ struct ProjectManagerRenderPath::Impl {
                 ReportUnknownRecentAction("reveal selected", action.stableId);
                 return Result<void>::Ok();
             }
-            if (IsPreviewMode()) {
+            if (UsesMockProvider()) {
                 actionError = "Preview mode does not reveal filesystem paths.";
                 return Result<void>::Ok();
             }
@@ -857,7 +838,7 @@ struct ProjectManagerRenderPath::Impl {
                 ReportUnknownRecentAction("refresh selected", action.stableId);
                 return Result<void>::Ok();
             }
-            if (IsPreviewMode()) {
+            if (UsesMockProvider()) {
                 actionError.clear();
                 actionMessage = "Preview project status is static.";
                 return Result<void>::Ok();
@@ -877,7 +858,7 @@ struct ProjectManagerRenderPath::Impl {
                 ReportUnknownRecentAction("remove selected", action.stableId);
                 return Result<void>::Ok();
             }
-            if (IsPreviewMode()) {
+            if (UsesMockProvider()) {
                 actionError = "Preview mode does not mutate project data.";
                 return Result<void>::Ok();
             }
@@ -891,7 +872,7 @@ struct ProjectManagerRenderPath::Impl {
             return Result<void>::Ok();
         }
         case AK::ResetIndex:
-            if (IsPreviewMode()) {
+            if (UsesMockProvider()) {
                 actionError = "Preview mode does not mutate project data.";
             } else if (auto reset = controller.ResetRecentIndex(); reset.IsErr()) {
                 actionError = std::string(reset.GetError().Message());
@@ -920,11 +901,9 @@ struct ProjectManagerRenderPath::Impl {
 
         const bool customChrome =
             chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
-        const bool visualPreview = IsPreviewMode();
         const float chromeInset =
             customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
                          : 0.0F;
-        const float windowTopInset = visualPreview ? 0.0F : chromeInset;
         auto dguiFrameResult = uiSession.ActiveDguiFrame();
         if (dguiFrameResult.IsErr()) {
             return Result<void>::Err(std::move(dguiFrameResult).TakeError());
@@ -935,7 +914,7 @@ struct ProjectManagerRenderPath::Impl {
                            .stableId = "duct.project_manager",
                            .title = "Duct Project Manager",
                            .placement = dgui::DguiWindowPlacement::MainWorkArea,
-                           .topInset = windowTopInset,
+                           .topInset = 0.0F,
                            .noSavedState = true,
                            .noTitleBar = true,
                            .noCollapse = true,
@@ -951,26 +930,17 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto window = std::move(windowResult).Unwrap();
 
-        Result<void> contentResult = Result<void>::Ok();
-        if (visualPreview) {
-            contentResult =
-                visualPreviewRoute->Draw(engine, dguiFrame, chromeController, chromeInset);
-        } else {
-            auto model = BuildSurfaceViewModel();
-            auto surfaceResult = editor::ui::DrawProjectManagerSurface(dguiFrame.Context(), model);
-            if (surfaceResult.IsErr()) {
-                contentResult = Result<void>::Err(std::move(surfaceResult).TakeError());
-            } else {
-                auto surfaceData = std::move(surfaceResult).Unwrap();
-                for (const auto& action : surfaceData.actions) {
-                    auto handled = HandleSurfaceAction(engine, dguiFrame.Context(), action);
-                    if (handled.IsErr()) {
-                        contentResult = handled;
-                        break;
-                    }
-                }
+        if (visualPreviewRoute == nullptr) {
+            auto windowEnd = window.End();
+            if (windowEnd.IsErr()) {
+                return Result<void>::Err(std::move(windowEnd).TakeError());
             }
+            return Result<void>::Err(ErrorCode::NotInitialized,
+                                     "ProjectManager visual route is not initialized",
+                                     duct::ErrorSubsystem::Editor);
         }
+        Result<void> contentResult =
+            visualPreviewRoute->Draw(engine, dguiFrame, chromeController, chromeInset);
         if (contentResult.IsErr()) {
             auto windowEnd = window.End();
             if (windowEnd.IsErr()) {
@@ -981,12 +951,6 @@ struct ProjectManagerRenderPath::Impl {
         auto windowEnd = window.End();
         if (windowEnd.IsErr()) {
             return Result<void>::Err(std::move(windowEnd).TakeError());
-        }
-        if (!visualPreview) {
-            auto chrome = DrawCustomChrome(engine, dguiFrame);
-            if (chrome.IsErr()) {
-                return Result<void>::Err(std::move(chrome).TakeError());
-            }
         }
         return Result<void>::Ok();
     }
@@ -1030,9 +994,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
 
     auto chromeTokens = path->impl_->chromeController.LayoutTokens();
     chromeTokens.titleBarHeight =
-        desc.visualPreview
-            ? static_cast<std::int32_t>(ProjectManagerVisualPreviewRoute::ChromeHeight())
-            : 52;
+        static_cast<std::int32_t>(ProjectManagerVisualPreviewRoute::ChromeHeight());
     chromeTokens.buttonWidth = 46;
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
@@ -1064,28 +1026,22 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->result = desc.result;
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
-    path->impl_->visualPreviewScenario = desc.visualPreviewScenario;
+    const auto visualScenario = desc.visualPreview ? desc.visualPreviewScenario
+                                                   : ProjectManagerVisualPreviewScenario::Projects;
+    path->impl_->visualPreviewScenario = visualScenario;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
-    if (desc.visualPreview) {
-        auto route = ProjectManagerVisualPreviewRoute::Create(desc.visualPreviewScenario);
-        if (route.IsErr()) {
-            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-                std::move(route).TakeError());
-        }
-        path->impl_->visualPreviewRoute =
-            std::make_unique<ProjectManagerVisualPreviewRoute>(std::move(route).Unwrap());
-    } else {
-        auto init = path->impl_->controller.Initialize(std::move(desc.manager));
-        if (init.IsErr()) {
-            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-                std::move(init).TakeError());
-        }
+    auto route = ProjectManagerVisualPreviewRoute::Create(visualScenario,
+                                                          std::move(desc.startupError));
+    if (route.IsErr()) {
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(std::move(route).TakeError());
     }
+    path->impl_->visualPreviewRoute =
+        std::make_unique<ProjectManagerVisualPreviewRoute>(std::move(route).Unwrap());
 
     DUCT_LOG_INFO(kLogCategory, desc.visualPreview
-                                    ? "Project Manager protected visual preview route created"
-                                    : "Project Manager real data source created");
+                                    ? "Project Manager mock-backed dev scenario created"
+                                    : "Project Manager mock-backed formal surface created");
     return Result<std::unique_ptr<ProjectManagerRenderPath>>::Ok(std::move(path));
 }
 
@@ -1098,11 +1054,6 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     if (init.IsErr()) {
         return init;
     }
-    auto previewFonts = impl_->EnsureVisualPreviewFonts();
-    if (previewFonts.IsErr()) {
-        return previewFonts;
-    }
-
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
     if (impl_->haveLastTime) {

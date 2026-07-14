@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/manager/project_manager_startup_error.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 
 // duct_editor_app — editor application entry point.
@@ -33,8 +34,9 @@ struct EditorLaunchDesc {
 
 struct EditorProjectManagerLaunchDesc {
     std::filesystem::path indexPath;
-    std::string initialError;
+    std::optional<ProjectManagerStartupError> startupError;
     const char* engineResourceRoot = nullptr;
+    // Selects dev-only deterministic fixtures, not a separate renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
     ProjectManagerVisualPreviewScenario visualPreviewScenario =

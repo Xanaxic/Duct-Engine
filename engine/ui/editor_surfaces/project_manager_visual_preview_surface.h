@@ -6,6 +6,9 @@
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_model.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_runtime.h"
 
+#include <optional>
+#include <string_view>
+
 namespace duct::editor {
 
 enum class ProjectManagerVisualConfirmation {
@@ -26,6 +29,7 @@ struct ProjectManagerVisualPreviewState {
     bool newProjectOpen = false;
     bool saveTemplateOpen = false;
     bool confirmationOpen = false;
+    bool startupErrorOpen = false;
     int sortPreset = 0; // display-only
     int settingsLanguage = 0;
     int settingsDisplayScale = 0;
@@ -60,6 +64,11 @@ struct ProjectManagerVisualChromeResult {
     bool close = false;
 };
 
+struct ProjectManagerVisualStartupErrorView {
+    std::string_view summary;
+    std::string_view detail;
+};
+
 [[nodiscard]] auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
                                                   const ProjectManagerVisualPreviewFonts& fonts,
                                                   const ProjectManagerVisualChromeDesc& desc)
@@ -69,6 +78,8 @@ struct ProjectManagerVisualChromeResult {
                                                    const ProjectManagerVisualPreviewFonts& fonts,
                                                    const ProjectManagerVisualContentView& content,
                                                    ProjectManagerVisualPreviewState& state,
+                                                   std::optional<ProjectManagerVisualStartupErrorView>
+                                                       startupError,
                                                    float contentTopInset = 0.0F)
     -> Result<ProjectManagerVisualSurfaceResult>;
 

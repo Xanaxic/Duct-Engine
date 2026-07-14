@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -18,10 +19,17 @@ using namespace duct::editor;
 using ProjectManagerVisualDrawResult = decltype(DrawProjectManagerVisualPreview(
     std::declval<duct::dgui::DguiFrame&>(), std::declval<const ProjectManagerVisualPreviewFonts&>(),
     std::declval<const ProjectManagerVisualContentView&>(),
-    std::declval<ProjectManagerVisualPreviewState&>(), 0.0F));
+    std::declval<ProjectManagerVisualPreviewState&>(),
+    std::declval<std::optional<ProjectManagerVisualStartupErrorView>>(), 0.0F));
 
 static_assert(std::is_same_v<ProjectManagerVisualDrawResult,
                              duct::Result<ProjectManagerVisualSurfaceResult>>);
+
+TEST(ProjectManagerVisualStartupError, IsClosedByDefault) {
+    ProjectManagerVisualPreviewState state{};
+
+    EXPECT_FALSE(state.startupErrorOpen);
+}
 
 constexpr std::array<ProjectManagerVisualProjectView, 2> kModalProjects{{
     ProjectManagerVisualProjectView{.stableId = "preview.project.alpha"},

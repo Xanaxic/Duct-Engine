@@ -9,10 +9,11 @@ struct ProjectManagerVisualPreviewFonts {
     ui_theme::UiFontBinding heading{};
     ui_theme::UiFontBinding ui{};
     ui_theme::UiFontBinding small{};
+    ui_theme::UiFontBinding mono{};
 };
 
 [[nodiscard]] auto
-ResolveProjectManagerVisualPreviewFonts(ui_theme::IUiFontResolver& resolver, float dpiScale)
+ResolveProjectManagerVisualPreviewFonts(const ui_theme::UiThemeRuntimeStore& theme)
     -> Result<ProjectManagerVisualPreviewFonts>;
 
 } // namespace duct::editor

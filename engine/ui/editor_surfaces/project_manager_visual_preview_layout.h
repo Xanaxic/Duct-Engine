@@ -76,6 +76,15 @@ struct ProjectManagerConfirmationModalLayout {
     ProjectManagerVisualRect footer{};
 };
 
+struct ProjectManagerStartupErrorModalLayout {
+    ProjectManagerVisualRect modal{};
+    ProjectManagerVisualRect header{};
+    ProjectManagerVisualRect content{};
+    ProjectManagerVisualRect footer{};
+    ProjectManagerVisualRect summary{};
+    ProjectManagerVisualRect detail{};
+};
+
 struct ProjectManagerTemplateDetailActionsLayout {
     ProjectManagerVisualRect create{};
     ProjectManagerVisualRect openFolder{};
@@ -118,6 +127,10 @@ ResolveProjectManagerTemplateToolbarLayout(float width,
 [[nodiscard]] auto ResolveProjectManagerConfirmationModalLayout(float canvasWidth,
                                                                 float canvasHeight)
     -> Result<ProjectManagerConfirmationModalLayout>;
+
+[[nodiscard]] auto ResolveProjectManagerStartupErrorModalLayout(float canvasWidth,
+                                                                float canvasHeight)
+    -> Result<ProjectManagerStartupErrorModalLayout>;
 
 [[nodiscard]] auto ResolveProjectManagerTemplateDetailActionsLayout(float panelWidth,
                                                                     float panelHeight,

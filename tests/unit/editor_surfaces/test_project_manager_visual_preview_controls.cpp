@@ -83,7 +83,7 @@ struct ControlsFixture {
         auto resolvedColors = duct::editor::ResolveProjectManagerVisualPreviewColors(theme);
         EXPECT_TRUE(resolvedColors.IsOk()) << resolvedColors.GetError().Message();
         colors = resolvedColors.Unwrap();
-        auto resolvedFonts = duct::editor::ResolveProjectManagerVisualPreviewFonts(resolver, 1.0F);
+        auto resolvedFonts = duct::editor::ResolveProjectManagerVisualPreviewFonts(theme);
         EXPECT_TRUE(resolvedFonts.IsOk()) << resolvedFonts.GetError().Message();
         fonts = resolvedFonts.Unwrap();
     }

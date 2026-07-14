@@ -39,6 +39,7 @@ constexpr char kSettingsModalId[] = "Settings##pm_visual_settings_modal";
 constexpr char kNewProjectModalId[] = "New Project##pm_visual_new_project_modal";
 constexpr char kSaveTemplateModalId[] = "Save as Template##pm_visual_save_template_modal";
 constexpr char kConfirmationModalId[] = "Confirm##pm_visual_confirmation_modal";
+constexpr char kStartupErrorModalId[] = "Project Error##pm_visual_startup_error_modal";
 constexpr float kProjectManagerChromeLogoSize = 48.0F;
 constexpr float kProjectManagerChromeWordmarkWidth = 112.0F;
 constexpr float kProjectManagerChromeWordmarkHeight = 20.0F;
@@ -1443,6 +1444,172 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     return result;
 }
 
+[[nodiscard]] auto DrawStartupErrorModal(const DrawContext& context, const dgui::DguiVec2& origin,
+                                         const dgui::DguiVec2& canvasSize,
+                                         ProjectManagerVisualStartupErrorView startupError,
+                                         ProjectManagerVisualPreviewState& state) -> Result<void> {
+    if (startupError.summary.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager startup error modal requires a message",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto layoutResult = ResolveProjectManagerStartupErrorModalLayout(canvasSize.x, canvasSize.y);
+    if (layoutResult.IsErr()) {
+        return Result<void>::Err(std::move(layoutResult).TakeError());
+    }
+    const auto layout = layoutResult.Unwrap();
+    const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
+    auto modalPlacement = SetCanvasWindowPlacement(
+        context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
+    if (modalPlacement.IsErr()) {
+        return modalPlacement;
+    }
+    auto modalStyleResult =
+        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
+                                                       .preset = dgui::DguiStylePreset::ModalPopup,
+                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+                                                       .firstColor = context.colors.modal,
+                                                       .secondColor = context.colors.popupBorder,
+                                                       .thirdColor = context.colors.dimOverlay,
+                                                   });
+    if (modalStyleResult.IsErr()) {
+        return Result<void>::Err(std::move(modalStyleResult).TakeError());
+    }
+    auto modalStyle = std::move(modalStyleResult).Unwrap();
+    if (state.startupErrorOpen) {
+        auto opened = OpenPopup(context, kStartupErrorModalId);
+        if (opened.IsErr()) {
+            return opened;
+        }
+    }
+
+    auto result = Result<void>::Ok();
+    auto modalScopeResult =
+        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+                                                            .stableId = kStartupErrorModalId,
+                                                            .noCollapse = true,
+                                                            .autoResize = false,
+                                                            .applyDefaultModalStyle = false,
+                                                        });
+    if (modalScopeResult.IsErr()) {
+        return Result<void>::Err(std::move(modalScopeResult).TakeError());
+    }
+    auto modalScope = std::move(modalScopeResult).Unwrap();
+    if (modalScope.IsVisible()) {
+        const dgui::DguiVec2 min = context.canvas.WindowPosition();
+        const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
+        const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
+        const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
+        auto header = DrawProjectManagerVisualModalHeader(
+            Controls(context), ProjectManagerVisualModalHeaderDesc{
+                                   .closeStableId = "pm.startup_error.close_header",
+                                   .title = "Project Couldn't Open",
+                                   .min = min,
+                                   .max = max,
+                                   .headerMax = headerMax,
+                                   .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
+                               });
+        if (header.IsErr()) {
+            return Result<void>::Err(std::move(header).TakeError());
+        }
+        const dgui::DguiVec2 summaryPos{
+            min.x + layout.summary.x - layout.modal.x,
+            startupError.detail.empty() ? headerMax.y + 27.0F
+                                        : min.y + layout.summary.y - layout.modal.y,
+        };
+        Text(context.canvas, context.fonts.ui, summaryPos, context.colors.text,
+             startupError.summary);
+        if (!startupError.detail.empty()) {
+            const dgui::DguiVec2 detailMin{min.x + layout.detail.x - layout.modal.x,
+                                           min.y + layout.detail.y - layout.modal.y};
+            const dgui::DguiVec2 detailMax{detailMin.x + layout.detail.width,
+                                           detailMin.y + layout.detail.height};
+            constexpr float kDetailRounding = 4.0F;
+            constexpr float kDetailPadding = 10.0F;
+            context.canvas
+                .AddRectFilled(detailMin, detailMax, context.colors.modalSidebarInset,
+                               kDetailRounding)
+                .Unwrap();
+            context.canvas
+                .AddRect(detailMin, detailMax, context.colors.popupBorder, kDetailRounding)
+                .Unwrap();
+
+            auto cursor = SetCanvasCursor(
+                context, dgui::DguiVec2{detailMin.x + kDetailPadding,
+                                        detailMin.y + kDetailPadding});
+            if (cursor.IsErr()) {
+                return cursor;
+            }
+            auto detailStyleResult = dgui::DguiStyleScope::Begin(
+                *context.dgui,
+                dgui::DguiStyleScopeDesc{
+                    .preset = dgui::DguiStylePreset::ChildList,
+                    .padding = dgui::DguiVec2{0.0F, 0.0F},
+                    .firstColor = context.colors.modalSidebarInset,
+                    .secondColor = context.colors.scrollbarTrack,
+                    .thirdColor = context.colors.scrollbarGrab,
+                    .fourthColor = context.colors.modalAccentHover,
+                });
+            if (detailStyleResult.IsErr()) {
+                return Result<void>::Err(std::move(detailStyleResult).TakeError());
+            }
+            auto detailStyle = std::move(detailStyleResult).Unwrap();
+            auto detailResult = Result<void>::Ok();
+            auto detailScopeResult = dgui::DguiChildScope::Begin(
+                *context.dgui,
+                dgui::DguiChildDesc{
+                    .stableId = "pm.startup_error.detail",
+                    .size = dgui::DguiVec2{layout.detail.width - kDetailPadding * 2.0F,
+                                           layout.detail.height - kDetailPadding * 2.0F},
+                    .border = false,
+                });
+            if (detailScopeResult.IsErr()) {
+                return Result<void>::Err(std::move(detailScopeResult).TakeError());
+            }
+            auto detailScope = std::move(detailScopeResult).Unwrap();
+            if (detailScope.IsVisible()) {
+                detailResult = dgui::TextWrapped(*context.dgui, startupError.detail,
+                                                 ui_theme::UiFontRole::Mono);
+            }
+            CloseDguiScope(detailScope, detailResult);
+            CloseDguiScope(detailStyle, detailResult);
+            if (detailResult.IsErr()) {
+                return detailResult;
+            }
+        }
+
+        DrawProjectManagerVisualModalFooter(Controls(context), footerMin, max);
+        const dgui::DguiVec2 continueMax{max.x - 20.0F, max.y - 11.0F};
+        const dgui::DguiVec2 continueMin{continueMax.x - 168.0F, continueMax.y - 42.0F};
+        auto continueButton = TextButton(context, "pm_startup_error_continue", "Back to Projects",
+                                         continueMin, continueMax, ButtonTone::Primary);
+        if (continueButton.IsErr()) {
+            return Result<void>::Err(std::move(continueButton).TakeError());
+        }
+        auto escape = EscapePressed(context);
+        if (escape.IsErr()) {
+            return Result<void>::Err(std::move(escape).TakeError());
+        }
+        if (header.Unwrap().closeClicked || escape.Unwrap().pressed || continueButton.Unwrap()) {
+            state.startupErrorOpen = false;
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                return closed;
+            }
+        }
+    }
+    CloseDguiScope(modalScope, result);
+    CloseDguiScope(modalStyle, result);
+    auto popupOpen = IsPopupOpen(context, kStartupErrorModalId);
+    if (popupOpen.IsErr()) {
+        return Result<void>::Err(std::move(popupOpen).TakeError());
+    }
+    if (!popupOpen.Unwrap()) {
+        state.startupErrorOpen = false;
+    }
+    return result;
+}
+
 [[nodiscard]] auto DrawNavigation(const DrawContext& context, const dgui::DguiVec2& origin,
                                   const ProjectManagerVisualPreviewLayout& layout,
                                   ProjectManagerVisualPreviewState& state) -> Result<void> {
@@ -2008,7 +2175,9 @@ auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
 auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                                      const ProjectManagerVisualPreviewFonts& fonts,
                                      const ProjectManagerVisualContentView& content,
-                                     ProjectManagerVisualPreviewState& state, float contentTopInset)
+                                     ProjectManagerVisualPreviewState& state,
+                                     std::optional<ProjectManagerVisualStartupErrorView> startupError,
+                                     float contentTopInset)
     -> Result<ProjectManagerVisualSurfaceResult> {
     if (auto validation = ValidateProjectManagerVisualContentView(content); validation.IsErr()) {
         return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(validation).TakeError());
@@ -2075,20 +2244,31 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
     // Do not probe inactive modal IDs while another one is visible: that would
     // look like a replacement request to the runtime even though no visual
     // replacement is intended.
-    if (state.settingsOpen) {
+    if (state.startupErrorOpen) {
+        if (!startupError.has_value()) {
+            return Result<ProjectManagerVisualSurfaceResult>::Err(
+                ErrorCode::InvalidData,
+                "ProjectManager startup error state requires presentation data",
+                duct::ErrorSubsystem::Editor);
+        }
+        auto startup = DrawStartupErrorModal(context, origin, size, *startupError, state);
+        if (startup.IsErr()) {
+            return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(startup).TakeError());
+        }
+    } else if (state.settingsOpen) {
         auto settings = DrawSettingsModal(context, origin, size, state, surfaceResult);
         if (settings.IsErr()) {
             return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(settings).TakeError());
         }
     }
-    if (state.newProjectOpen) {
+    if (!state.startupErrorOpen && state.newProjectOpen) {
         auto newProject = DrawNewProjectModal(context, origin, size, content, state, surfaceResult);
         if (newProject.IsErr()) {
             return Result<ProjectManagerVisualSurfaceResult>::Err(
                 std::move(newProject).TakeError());
         }
     }
-    if (state.saveTemplateOpen) {
+    if (!state.startupErrorOpen && state.saveTemplateOpen) {
         auto saveTemplate =
             DrawSaveTemplateModal(context, origin, size, content, state, surfaceResult);
         if (saveTemplate.IsErr()) {
@@ -2096,7 +2276,7 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                 std::move(saveTemplate).TakeError());
         }
     }
-    if (state.confirmationOpen) {
+    if (!state.startupErrorOpen && state.confirmationOpen) {
         auto confirmation =
             DrawConfirmationModal(context, origin, size, content, state, surfaceResult);
         if (confirmation.IsErr()) {

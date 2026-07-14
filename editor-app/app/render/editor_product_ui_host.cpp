@@ -364,15 +364,6 @@ auto EditorProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiI
     return backend.Unwrap()->InputCaptureState();
 }
 
-auto EditorProductUiHost::FontResolver() noexcept -> ui_theme::IUiFontResolver& {
-    if (!IsUsableState(state_) || !generationLive_ || backend_ == nullptr) {
-        Fatal("EditorProductUiHost",
-              "FontResolver requires a live Ready or FrameActive host; current state is " +
-                  std::string(StateName(state_)));
-    }
-    return backend_->GetFontResolver();
-}
-
 auto EditorProductUiHost::RequestDpiRebuild(float newDpiScale) -> Result<void> {
     if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
         return Result<void>::Err(

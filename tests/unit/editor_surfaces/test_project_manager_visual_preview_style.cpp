@@ -63,25 +63,37 @@ TEST(ProjectManagerVisualPreviewStyle, ResolvesPreviewGraphiteSemanticColors) {
     EXPECT_NE(colors.Unwrap().toggleOnFill, 0U);
 }
 
-TEST(ProjectManagerVisualPreviewRuntime, RejectsInvalidDpiScale) {
-    FontResolver fonts;
+TEST(ProjectManagerVisualPreviewRuntime, RejectsEmptyTheme) {
+    duct::ui_theme::UiThemeRuntimeStore theme;
 
-    auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(fonts, 0.0F);
+    auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(theme);
 
     ASSERT_TRUE(resolved.IsErr());
     EXPECT_EQ(resolved.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
-TEST(ProjectManagerVisualPreviewRuntime, ResolvesScaledFontBindings) {
-    FontResolver fonts;
+TEST(ProjectManagerVisualPreviewRuntime, BorrowsExactThemeRoleBindings) {
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    auto applied = ApplyPreviewGraphite(theme);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
-    auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(fonts, 1.5F);
+    auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(theme);
 
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
-    EXPECT_TRUE(resolved.Unwrap().heading.handle.IsValid());
-    EXPECT_TRUE(resolved.Unwrap().ui.handle.IsValid());
-    EXPECT_TRUE(resolved.Unwrap().small.handle.IsValid());
-    EXPECT_FLOAT_EQ(resolved.Unwrap().heading.sizePx, 36.0F);
-    EXPECT_FLOAT_EQ(resolved.Unwrap().ui.sizePx, 28.5F);
-    EXPECT_FLOAT_EQ(resolved.Unwrap().small.sizePx, 21.0F);
+    auto heading = duct::ui_theme::TryFont(theme, duct::ui_theme::UiFontRole::Heading);
+    auto ui = duct::ui_theme::TryFont(theme, duct::ui_theme::UiFontRole::Ui);
+    auto small = duct::ui_theme::TryFont(theme, duct::ui_theme::UiFontRole::Small);
+    auto mono = duct::ui_theme::TryFont(theme, duct::ui_theme::UiFontRole::Mono);
+    ASSERT_TRUE(heading.IsOk());
+    ASSERT_TRUE(ui.IsOk());
+    ASSERT_TRUE(small.IsOk());
+    ASSERT_TRUE(mono.IsOk());
+    EXPECT_EQ(resolved.Unwrap().heading.handle, heading.Unwrap().handle);
+    EXPECT_FLOAT_EQ(resolved.Unwrap().heading.sizePx, heading.Unwrap().sizePx);
+    EXPECT_EQ(resolved.Unwrap().ui.handle, ui.Unwrap().handle);
+    EXPECT_FLOAT_EQ(resolved.Unwrap().ui.sizePx, ui.Unwrap().sizePx);
+    EXPECT_EQ(resolved.Unwrap().small.handle, small.Unwrap().handle);
+    EXPECT_FLOAT_EQ(resolved.Unwrap().small.sizePx, small.Unwrap().sizePx);
+    EXPECT_EQ(resolved.Unwrap().mono.handle, mono.Unwrap().handle);
+    EXPECT_FLOAT_EQ(resolved.Unwrap().mono.sizePx, mono.Unwrap().sizePx);
 }

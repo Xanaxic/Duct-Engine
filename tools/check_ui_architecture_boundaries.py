@@ -218,6 +218,15 @@ PROJECT_MANAGER_VISUAL_PATTERN_EXCEPTIONS: dict[str, set[str]] = {}
 
 FILE_PATTERN_RULES = (
     FilePatternRule(
+        "editor-app/app/manager/project_manager_render_path.cpp",
+        (
+            (
+                "DrawProjectManagerSurface(",
+                "Project Manager formal route must use the visual renderer",
+            ),
+        ),
+    ),
+    FilePatternRule(
         "engine/ui/editor_surfaces/project_manager_surface.cpp",
         (
             (

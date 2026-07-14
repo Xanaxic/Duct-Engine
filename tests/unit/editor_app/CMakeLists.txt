@@ -130,6 +130,14 @@ duct_add_gtest(duct_test_project_manager_preview_data_source
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_project_manager_visual_preview_route
+    SOURCES test_project_manager_visual_preview_route.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_product_ui_host
     SOURCES test_editor_product_ui_host.cpp
     LIBS

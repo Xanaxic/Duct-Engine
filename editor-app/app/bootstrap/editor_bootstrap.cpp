@@ -4,16 +4,56 @@
 #include "editor_project_paths.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
 
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace duct::editor {
 
 namespace {
 
+constexpr log::Category kLogCategory{"EditorBootstrap"};
+
 [[nodiscard]] auto HasProjectPath(const EditorBootstrapDesc& desc) -> bool {
     return desc.projectPath != nullptr;
+}
+
+[[nodiscard]] auto BuildProjectManagerStartupError(const Error& error,
+                                                   std::string_view projectPath)
+    -> ProjectManagerStartupError {
+    ProjectManagerStartupError startupError;
+    switch (error.Code()) {
+    case ErrorCode::FileNotFound:
+        startupError.summary = "The project file could not be found.";
+        break;
+    case ErrorCode::PermissionDenied:
+        startupError.summary = "Duct Engine couldn't open the project file.";
+        break;
+    case ErrorCode::InvalidPath:
+        startupError.summary = "The project path is invalid.";
+        break;
+    case ErrorCode::FileCorrupted:
+    case ErrorCode::SchemaVersionMismatch:
+    case ErrorCode::InvalidData:
+        startupError.summary = "The project file is invalid.";
+        break;
+    default:
+        startupError.summary = "The project couldn't be opened.";
+        break;
+    }
+
+    startupError.detail = std::string(projectPath);
+    if (error.Code() != ErrorCode::FileNotFound && error.Code() != ErrorCode::PermissionDenied &&
+        error.Code() != ErrorCode::InvalidPath) {
+        startupError.detail = std::string(error.Message());
+        if (!projectPath.empty()) {
+            startupError.detail += "\n";
+            startupError.detail += projectPath;
+        }
+    }
+    return startupError;
 }
 
 } // namespace
@@ -34,8 +74,9 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
         EditorBootstrapPlan plan;
         plan.mode = EditorBootstrapMode::ProjectManager;
         if (desc.buildKind == EditorBuildKind::Release) {
-            plan.managerInitialError =
-                "--pm-visual-preview is unavailable in release editor builds";
+            plan.managerStartupError = ProjectManagerStartupError{
+                .summary = "Visual preview is unavailable in release editor builds.",
+            };
         }
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
@@ -50,8 +91,11 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
     if (project.IsErr()) {
         EditorBootstrapPlan plan;
         plan.mode = EditorBootstrapMode::ProjectManager;
-        plan.managerInitialError =
-            "Project load failed: " + std::string(project.GetError().Message());
+        const auto diagnostic = FormatError(project.GetError());
+        DUCT_LOG_WARN(kLogCategory, "Project launch returned to Project Manager: %s",
+                      diagnostic.c_str());
+        plan.managerStartupError =
+            BuildProjectManagerStartupError(project.GetError(), desc.projectPath);
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
@@ -85,7 +129,7 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
             desc.pmVisualPreview && desc.buildKind != EditorBuildKind::Release;
         auto manager = RunProjectManager(EditorProjectManagerLaunchDesc{
             .indexPath = std::move(indexPath),
-            .initialError = std::move(plan.managerInitialError),
+            .startupError = std::move(plan.managerStartupError),
             .engineResourceRoot = desc.engineResourceRoot,
             .visualPreview = visualPreview,
             .visualPreviewCaptureSync = visualPreview && desc.pmVisualPreviewCaptureSync,

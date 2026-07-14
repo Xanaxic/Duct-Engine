@@ -362,6 +362,67 @@ TEST(DguiDrawContracts, MeasureTextUsesRequestedFontRoleSize) {
     EXPECT_GT(heading.Unwrap().y, small.Unwrap().y);
 }
 
+TEST(DguiDrawContracts, TextWrappedUsesRequestedFontRoleSize) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto heading =
+        duct::dgui::TextWrapped(frame.Context(), "Project", duct::ui_theme::UiFontRole::Heading);
+    auto headingRect = duct::dgui::LastItemRect(frame.Context());
+    auto small =
+        duct::dgui::TextWrapped(frame.Context(), "Project", duct::ui_theme::UiFontRole::Small);
+    auto smallRect = duct::dgui::LastItemRect(frame.Context());
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+
+    ASSERT_TRUE(heading.IsOk()) << heading.GetError().Message();
+    ASSERT_TRUE(headingRect.IsOk()) << headingRect.GetError().Message();
+    ASSERT_TRUE(small.IsOk()) << small.GetError().Message();
+    ASSERT_TRUE(smallRect.IsOk()) << smallRect.GetError().Message();
+    EXPECT_GT(headingRect.Unwrap().Height(), smallRect.Unwrap().Height());
+}
+
+TEST(DguiDrawContracts, TextWrappedBreaksLongUnspacedMonoDetailWithinAvailableWidth) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    constexpr std::string_view kLongPath =
+        R"(D:\Projects\Duct-Engine\a_very_long_directory_name_without_spaces\another_very_long_directory_name\project.toml)";
+    auto line = duct::dgui::MeasureText(frame.Context(), "Duct",
+                                        duct::ui_theme::UiFontRole::Mono);
+    auto wrapped = duct::dgui::TextWrapped(frame.Context(), kLongPath,
+                                           duct::ui_theme::UiFontRole::Mono);
+    auto wrappedRect = duct::dgui::LastItemRect(frame.Context());
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+
+    ASSERT_TRUE(line.IsOk()) << line.GetError().Message();
+    ASSERT_TRUE(wrapped.IsOk()) << wrapped.GetError().Message();
+    ASSERT_TRUE(wrappedRect.IsOk()) << wrappedRect.GetError().Message();
+    EXPECT_GT(wrappedRect.Unwrap().Height(), line.Unwrap().y);
+    EXPECT_LE(wrappedRect.Unwrap().Width(), 220.0F);
+}
+
 TEST(DguiDrawContracts, StaleLogicalFontHandleReturnsExplicitError) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;

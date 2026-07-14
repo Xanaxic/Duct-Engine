@@ -42,6 +42,7 @@ TEST(ProjectManagerVisualPreviewScenario, ProjectsPreservesApprovedDefaultState)
     ProjectManagerVisualPreviewState state;
     state.activeTab = 1;
     state.settingsOpen = true;
+    state.startupErrorOpen = true;
 
     auto initialized = InitializeProjectManagerVisualPreviewScenario(
         ProjectManagerVisualPreviewScenario::Projects, state);
@@ -49,6 +50,7 @@ TEST(ProjectManagerVisualPreviewScenario, ProjectsPreservesApprovedDefaultState)
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 0);
     EXPECT_FALSE(state.settingsOpen);
+    EXPECT_FALSE(state.startupErrorOpen);
     EXPECT_FALSE(state.confirmationOpen);
     EXPECT_EQ(state.selectedIndex, 0);
 }

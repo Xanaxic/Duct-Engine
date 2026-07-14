@@ -36,7 +36,9 @@ namespace duct::dgui {
 
 [[nodiscard]] auto TextLabel(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextDisabled(const DguiContext& context, std::string_view text) -> Result<void>;
-[[nodiscard]] auto TextWrapped(const DguiContext& context, std::string_view text) -> Result<void>;
+[[nodiscard]] auto TextWrapped(const DguiContext& context, std::string_view text,
+                               ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
+    -> Result<void>;
 [[nodiscard]] auto Separator(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto SeparatorText(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto LabelValue(const DguiContext& context, std::string_view label,

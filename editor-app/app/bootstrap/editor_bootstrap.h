@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/manager/project_manager_startup_error.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 
 #include "engine/core/config/project_config.h"
@@ -36,7 +37,7 @@ struct EditorBootstrapDesc {
     const char* projectPath = nullptr;
     const char* engineResourceRoot = nullptr;
     const char* projectIndexPath = nullptr;
-    // Dev-only protected Project Manager visual oracle. It never reads production project IO.
+    // Dev-only deterministic Project Manager scenario. The formal entry uses the same renderer.
     bool pmVisualPreview = false;
     // App-private synchronization for the visual capture harness.
     bool pmVisualPreviewCaptureSync = false;
@@ -48,7 +49,7 @@ struct EditorBootstrapDesc {
 struct EditorBootstrapPlan {
     EditorBootstrapMode mode = EditorBootstrapMode::ProjectManager;
     std::optional<config::Project> project;
-    std::string managerInitialError;
+    std::optional<ProjectManagerStartupError> managerStartupError;
 };
 
 [[nodiscard]] auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc)

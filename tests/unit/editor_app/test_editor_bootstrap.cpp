@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 
@@ -31,7 +32,7 @@ TEST(EditorBootstrap, NoProjectOpensProjectManager) {
     const auto& plan = result.Unwrap();
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.project.has_value());
-    EXPECT_TRUE(plan.managerInitialError.empty());
+    EXPECT_FALSE(plan.managerStartupError.has_value());
 }
 
 TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
@@ -65,7 +66,48 @@ TEST(EditorBootstrap, InvalidProjectOpensManagerWithVisibleError) {
     const auto& plan = result.Unwrap();
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
     EXPECT_FALSE(plan.project.has_value());
-    EXPECT_NE(plan.managerInitialError.find("Project load failed"), std::string_view::npos);
+    ASSERT_TRUE(plan.managerStartupError.has_value());
+    EXPECT_EQ(plan.managerStartupError->summary, "The project file could not be found.");
+    EXPECT_EQ(plan.managerStartupError->detail, missingPathText);
+}
+
+TEST(EditorBootstrap, CorruptedProjectPreservesDiagnosticAndPathInTypedError) {
+    auto temp = duct::tests::TempDir::Create("editor_bootstrap_corrupted_project").Unwrap();
+    const auto projectPath = temp.Subpath("corrupted.ductproj");
+    {
+        std::ofstream file(projectPath);
+        ASSERT_TRUE(file.is_open());
+        file << "[project\n";
+    }
+
+    duct::editor::EditorBootstrapDesc desc;
+    const auto projectPathText = projectPath.string();
+    desc.projectPath = projectPathText.c_str();
+
+    auto result = duct::editor::ResolveEditorBootstrap(desc);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& plan = result.Unwrap();
+    ASSERT_TRUE(plan.managerStartupError.has_value());
+    EXPECT_EQ(plan.managerStartupError->summary, "The project file is invalid.");
+    EXPECT_NE(plan.managerStartupError->detail.find("Invalid section header"), std::string::npos);
+    EXPECT_NE(plan.managerStartupError->detail.find(projectPathText), std::string::npos);
+}
+
+TEST(EditorBootstrap, ReleaseVisualPreviewUsesTypedStartupError) {
+    duct::editor::EditorBootstrapDesc desc;
+    desc.pmVisualPreview = true;
+    desc.buildKind = duct::editor::EditorBuildKind::Release;
+
+    auto result = duct::editor::ResolveEditorBootstrap(desc);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& plan = result.Unwrap();
+    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
+    ASSERT_TRUE(plan.managerStartupError.has_value());
+    EXPECT_EQ(plan.managerStartupError->summary,
+              "Visual preview is unavailable in release editor builds.");
+    EXPECT_TRUE(plan.managerStartupError->detail.empty());
 }
 
 TEST(EditorBootstrap, CaptureSyncRequiresProtectedVisualPreview) {

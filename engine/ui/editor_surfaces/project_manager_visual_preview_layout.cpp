@@ -58,6 +58,13 @@ constexpr float kConfirmationModalHeight = 230.0F;
 constexpr float kConfirmationModalEdgeMargin = 16.0F;
 constexpr float kConfirmationHeaderHeight = 58.0F;
 constexpr float kConfirmationFooterHeight = 64.0F;
+constexpr float kStartupErrorModalWidth = 560.0F;
+constexpr float kStartupErrorModalHeight = 244.0F;
+constexpr float kStartupErrorContentPadding = 20.0F;
+constexpr float kStartupErrorSummaryTop = 14.0F;
+constexpr float kStartupErrorSummaryHeight = 24.0F;
+constexpr float kStartupErrorDetailTop = 47.0F;
+constexpr float kStartupErrorDetailHeight = 59.0F;
 
 } // namespace
 
@@ -435,6 +442,46 @@ auto ResolveProjectManagerConfirmationModalLayout(float canvasWidth, float canva
         .content = {x, y + kConfirmationHeaderHeight, width, contentHeight},
         .footer = {x, y + height - kConfirmationFooterHeight, width, kConfirmationFooterHeight},
     });
+}
+
+auto ResolveProjectManagerStartupErrorModalLayout(float canvasWidth, float canvasHeight)
+    -> Result<ProjectManagerStartupErrorModalLayout> {
+    if (!std::isfinite(canvasWidth) || !std::isfinite(canvasHeight) ||
+        canvasWidth < kMinimumWidth || canvasHeight < kMinimumHeight) {
+        return Result<ProjectManagerStartupErrorModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager startup error modal requires a valid preview canvas",
+            duct::ErrorSubsystem::Editor);
+    }
+
+    const float width =
+        std::min(kStartupErrorModalWidth, canvasWidth - kConfirmationModalEdgeMargin * 2.0F);
+    const float height =
+        std::min(kStartupErrorModalHeight, canvasHeight - kConfirmationModalEdgeMargin * 2.0F);
+    const float x = (canvasWidth - width) * 0.5F;
+    const float y = (canvasHeight - height) * 0.5F;
+    const float contentHeight = height - kConfirmationHeaderHeight - kConfirmationFooterHeight;
+    if (width <= 0.0F || contentHeight <= 0.0F) {
+        return Result<ProjectManagerStartupErrorModalLayout>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager startup error modal cannot preserve its content regions",
+            duct::ErrorSubsystem::Editor);
+    }
+
+    const float contentY = y + kConfirmationHeaderHeight;
+    const float textWidth = width - kStartupErrorContentPadding * 2.0F;
+    return Result<ProjectManagerStartupErrorModalLayout>::Ok(
+        ProjectManagerStartupErrorModalLayout{
+            .modal = {x, y, width, height},
+            .header = {x, y, width, kConfirmationHeaderHeight},
+            .content = {x, contentY, width, contentHeight},
+            .footer = {x, y + height - kConfirmationFooterHeight, width,
+                       kConfirmationFooterHeight},
+            .summary = {x + kStartupErrorContentPadding, contentY + kStartupErrorSummaryTop,
+                        textWidth, kStartupErrorSummaryHeight},
+            .detail = {x + kStartupErrorContentPadding, contentY + kStartupErrorDetailTop,
+                       textWidth, kStartupErrorDetailHeight},
+        });
 }
 
 auto ResolveProjectManagerTemplateDetailActionsLayout(float panelWidth, float panelHeight,

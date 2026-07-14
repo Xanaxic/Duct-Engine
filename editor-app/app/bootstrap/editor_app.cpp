@@ -85,8 +85,8 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
             .manager =
                 ProjectManagerDesc{
                     .indexPath = launchDesc.indexPath,
-                    .initialError = launchDesc.initialError,
                 },
+            .startupError = launchDesc.startupError,
             .result = &managerResult,
             .visualPreview = launchDesc.visualPreview,
             .visualPreviewCaptureSync = launchDesc.visualPreviewCaptureSync,

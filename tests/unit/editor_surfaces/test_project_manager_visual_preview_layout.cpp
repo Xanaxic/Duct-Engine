@@ -255,6 +255,51 @@ TEST(ProjectManagerVisualPreviewLayout, RejectsConfirmationModalCanvasBelowProdu
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(ProjectManagerVisualPreviewLayout, CentersStartupErrorModalAtCompactSize) {
+    auto result = duct::editor::ResolveProjectManagerStartupErrorModalLayout(1360.0F, 916.0F);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto layout = result.Unwrap();
+    EXPECT_FLOAT_EQ(layout.modal.x, 400.0F);
+    EXPECT_FLOAT_EQ(layout.modal.y, 336.0F);
+    EXPECT_FLOAT_EQ(layout.modal.width, 560.0F);
+    EXPECT_FLOAT_EQ(layout.modal.height, 244.0F);
+    EXPECT_FLOAT_EQ(layout.header.height, 58.0F);
+    EXPECT_FLOAT_EQ(layout.content.height, 122.0F);
+    EXPECT_FLOAT_EQ(layout.footer.height, 64.0F);
+    EXPECT_FLOAT_EQ(layout.summary.x, 420.0F);
+    EXPECT_FLOAT_EQ(layout.summary.y, 408.0F);
+    EXPECT_FLOAT_EQ(layout.summary.width, 520.0F);
+    EXPECT_FLOAT_EQ(layout.summary.height, 24.0F);
+    EXPECT_FLOAT_EQ(layout.detail.x, 420.0F);
+    EXPECT_FLOAT_EQ(layout.detail.y, 441.0F);
+    EXPECT_FLOAT_EQ(layout.detail.width, 520.0F);
+    EXPECT_FLOAT_EQ(layout.detail.height, 59.0F);
+}
+
+TEST(ProjectManagerVisualPreviewLayout, KeepsStartupErrorModalInsideMinimumCanvas) {
+    auto result = duct::editor::ResolveProjectManagerStartupErrorModalLayout(760.0F, 560.0F);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto layout = result.Unwrap();
+    EXPECT_FLOAT_EQ(layout.modal.x, 100.0F);
+    EXPECT_FLOAT_EQ(layout.modal.y, 158.0F);
+    EXPECT_FLOAT_EQ(layout.header.y + layout.header.height, layout.content.y);
+    EXPECT_FLOAT_EQ(layout.content.y + layout.content.height, layout.footer.y);
+    EXPECT_FLOAT_EQ(layout.footer.y + layout.footer.height, layout.modal.y + layout.modal.height);
+    EXPECT_GE(layout.summary.x, layout.content.x);
+    EXPECT_GE(layout.summary.y, layout.content.y);
+    EXPECT_LE(layout.detail.x + layout.detail.width, layout.content.x + layout.content.width);
+    EXPECT_LE(layout.detail.y + layout.detail.height, layout.content.y + layout.content.height);
+}
+
+TEST(ProjectManagerVisualPreviewLayout, RejectsStartupErrorModalCanvasBelowProductMinimum) {
+    auto result = duct::editor::ResolveProjectManagerStartupErrorModalLayout(759.0F, 560.0F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 TEST(ProjectManagerVisualPreviewLayout, BuiltInTemplateActionsDoNotExposeDelete) {
     auto result =
         duct::editor::ResolveProjectManagerTemplateDetailActionsLayout(328.0F, 716.0F, false);

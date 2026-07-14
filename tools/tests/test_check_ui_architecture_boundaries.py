@@ -67,6 +67,21 @@ def test_project_manager_render_path_widget_family_duplication_is_rejected(
     assert any("modal UI" in violation.description for violation in violations)
 
 
+def test_project_manager_render_path_generic_renderer_call_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
+        "void Draw() { DrawProjectManagerSurface(context, model); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any(
+        "formal route must use the visual renderer" in violation.description
+        for violation in violations
+    )
+
+
 def test_legacy_app_preview_renderer_owner_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
