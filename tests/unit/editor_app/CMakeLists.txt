@@ -122,6 +122,7 @@ duct_add_gtest(duct_test_project_manager_preview_data_source
     SOURCES
         test_project_manager_preview_data_source.cpp
         test_project_manager_visual_mock_catalog.cpp
+        test_project_manager_visual_mock_intent_handler.cpp
     LIBS
         duct_editor_app
         duct_editor_project

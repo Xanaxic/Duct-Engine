@@ -395,6 +395,18 @@ def test_engine_cannot_own_project_manager_preview_mock_data(tmp_path: Path) -> 
     assert any("app-owned Project Manager preview" in violation.description for violation in violations)
 
 
+def test_engine_cannot_own_project_manager_visual_mock_intent_handler(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/illegal_mock_handler.cpp",
+        "class ProjectManagerVisualMockIntentHandler;\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("app-owned Project Manager preview" in violation.description for violation in violations)
+
+
 def test_render_paths_cannot_reclaim_backend_or_preview_ownership(tmp_path: Path) -> None:
     module = _load_module()
     _write(

@@ -265,6 +265,7 @@ APP_OWNED_PM_MOCK_TOKENS = (
     "ProjectManagerPreviewScenario",
     "ProjectManagerVisualMockContentView",
     "ProjectManagerVisualMockCatalog",
+    "ProjectManagerVisualMockIntentHandler",
     "ProjectManagerVisualPreviewScenario",
     "project_manager/mock",
     "project_manager/preview",
