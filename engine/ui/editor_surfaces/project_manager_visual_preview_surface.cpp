@@ -1,5 +1,6 @@
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h"
 
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_actions_internal.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_controls.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
@@ -422,7 +423,7 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
 [[nodiscard]] auto DrawProjectLocationControl(const DrawContext& context, const char* id,
                                               char* buffer, std::size_t bufferSize,
                                               const dgui::DguiVec2& min, const dgui::DguiVec2& max)
-    -> Result<void> {
+    -> Result<ProjectManagerVisualPathFieldResult> {
     return DrawProjectManagerVisualPathField(Controls(context), id, buffer, bufferSize, min, max);
 }
 
@@ -454,7 +455,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawSettingsModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                      const dgui::DguiVec2& canvasSize,
-                                     ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                     ProjectManagerVisualPreviewState& state,
+                                     ProjectManagerVisualSurfaceResult& surfaceResult)
+    -> Result<void> {
     auto layoutResult = ResolveProjectManagerSettingsModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
@@ -619,6 +622,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 sizeof(state.settingsProjectLocation), locationRect.first, locationRect.second);
             if (result.IsOk() && location.IsErr()) {
                 result = Result<void>::Err(std::move(location).TakeError());
+            } else if (result.IsOk()) {
+                detail::AppendProjectManagerVisualBrowseIntent(
+                    location.Unwrap(), ProjectManagerVisualBrowseTarget::DefaultLocation,
+                    surfaceResult);
             }
             y += layout.rowHeight;
             auto startupRect = drawRowChrome("On Launch");
@@ -694,7 +701,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 [[nodiscard]] auto DrawNewProjectModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                        const dgui::DguiVec2& canvasSize,
                                        const ProjectManagerVisualContentView& content,
-                                       ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                       ProjectManagerVisualPreviewState& state,
+                                       ProjectManagerVisualSurfaceResult& surfaceResult)
+    -> Result<void> {
     auto layoutResult = ResolveProjectManagerNewProjectModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
@@ -845,7 +854,11 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 modalContext, "new_project_location", state.newProjectLocation,
                 sizeof(state.newProjectLocation), locationMin, locationMax);
             if (result.IsOk() && location.IsErr()) {
-                result = location;
+                result = Result<void>::Err(std::move(location).TakeError());
+            } else if (result.IsOk()) {
+                detail::AppendProjectManagerVisualBrowseIntent(
+                    location.Unwrap(), ProjectManagerVisualBrowseTarget::NewProjectLocation,
+                    surfaceResult);
             }
             const std::string_view projectLocation = state.newProjectLocation;
             locationMissing = projectLocation.empty() || IsBlank(projectLocation);
@@ -1436,7 +1449,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 [[nodiscard]] auto DrawProjectToolbar(const DrawContext& context, const dgui::DguiVec2& origin,
                                       const ProjectManagerVisualPreviewLayout& layout,
                                       const ProjectManagerVisualContentView& content,
-                                      ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                      ProjectManagerVisualPreviewState& state,
+                                      ProjectManagerVisualSurfaceResult& surfaceResult)
+    -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.toolbar);
     const dgui::DguiVec2 max = Max(origin, layout.toolbar);
     constexpr ProjectManagerVisualToolbarActionDesc kActions[] = {
@@ -1462,6 +1477,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         return Result<void>::Err(std::move(toolbar).TakeError());
     }
     state.sortPreset = toolbar.Unwrap().sortPreset;
+    detail::AppendProjectManagerVisualToolbarIntents(toolbar.Unwrap(), surfaceResult);
     if (toolbar.Unwrap().firstActionClicked) {
         OpenNewProjectModal(content, state, 0);
     }
@@ -1594,7 +1610,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 [[nodiscard]] auto DrawDetailPanel(const DrawContext& context, const dgui::DguiVec2& origin,
                                    const ProjectManagerVisualPreviewLayout& layout,
                                    const ProjectManagerVisualContentView& content,
-                                   ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                   ProjectManagerVisualPreviewState& state,
+                                   ProjectManagerVisualSurfaceResult& surfaceResult)
+    -> Result<void> {
     if (layout.detailIsDrawer && !state.detailDrawerOpen) {
         return Result<void>::Ok();
     }
@@ -1624,6 +1642,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (detail.Unwrap().closeDrawer) {
         state.detailDrawerOpen = false;
     }
+    detail::AppendProjectManagerVisualProjectDetailIntents(detail.Unwrap(), project.stableId,
+                                                           surfaceResult);
     if (detail.Unwrap().saveTemplateClicked) {
         OpenSaveTemplateModal(content, state, selected);
     }
@@ -1770,7 +1790,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                            const ProjectManagerVisualPreviewLayout& layout,
                                            const ProjectManagerVisualContentView& content,
                                            ProjectManagerVisualPreviewState& state,
-                                           const ProjectManagerVisualTemplateView* item)
+                                           const ProjectManagerVisualTemplateView* item,
+                                           ProjectManagerVisualSurfaceResult& surfaceResult)
     -> Result<void> {
     if (layout.detailIsDrawer && !state.detailDrawerOpen) {
         return Result<void>::Ok();
@@ -1801,6 +1822,16 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (detail.Unwrap().closeDrawer) {
         state.detailDrawerOpen = false;
     }
+    if (detail.Unwrap().openTemplateFolderClicked) {
+        if (item == nullptr) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ProjectManager visual template folder action requires a selected template",
+                duct::ErrorSubsystem::Editor);
+        }
+        detail::AppendProjectManagerVisualTemplateDetailIntents(detail.Unwrap(), item->stableId,
+                                                                surfaceResult);
+    }
     if (detail.Unwrap().createProjectClicked) {
         OpenNewProjectModal(content, state, state.selectedTemplateIndex);
     }
@@ -1814,7 +1845,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 [[nodiscard]] auto DrawTemplates(const DrawContext& context, const dgui::DguiVec2& origin,
                                  const ProjectManagerVisualPreviewLayout& layout,
                                  const ProjectManagerVisualContentView& content,
-                                 ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                 ProjectManagerVisualPreviewState& state,
+                                 ProjectManagerVisualSurfaceResult& surfaceResult) -> Result<void> {
     state.selectedTemplateIndex =
         std::clamp(state.selectedTemplateIndex, 0, static_cast<int>(content.templates.size()) - 1);
     std::vector<std::size_t> visible;
@@ -1840,13 +1872,14 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (list.IsErr()) {
         return list;
     }
-    return DrawTemplateDetailPanel(context, origin, layout, content, state, detail);
+    return DrawTemplateDetailPanel(context, origin, layout, content, state, detail, surfaceResult);
 }
 
 [[nodiscard]] auto DrawStatusBar(const DrawContext& context, const dgui::DguiVec2& origin,
                                  const ProjectManagerVisualPreviewLayout& layout,
                                  const ProjectManagerVisualSummaryView& summary,
-                                 const ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                 const ProjectManagerVisualPreviewState& state,
+                                 ProjectManagerVisualSurfaceResult& surfaceResult) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.statusBar);
     const dgui::DguiVec2 max = Max(origin, layout.statusBar);
     auto status = DrawProjectManagerVisualStatusBar(
@@ -1865,6 +1898,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (status.IsErr()) {
         return Result<void>::Err(std::move(status).TakeError());
     }
+    detail::AppendProjectManagerVisualStatusBarIntents(status.Unwrap(), surfaceResult);
     return Result<void>::Ok();
 }
 
@@ -1951,33 +1985,34 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                                      const ProjectManagerVisualPreviewFonts& fonts,
                                      const ProjectManagerVisualContentView& content,
                                      ProjectManagerVisualPreviewState& state, float contentTopInset)
-    -> Result<void> {
+    -> Result<ProjectManagerVisualSurfaceResult> {
     if (auto validation = ValidateProjectManagerVisualContentView(content); validation.IsErr()) {
-        return validation;
+        return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(validation).TakeError());
     }
     auto contextResult = MakeDrawContext(frame, fonts);
     if (contextResult.IsErr()) {
-        return Result<void>::Err(std::move(contextResult).TakeError());
+        return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(contextResult).TakeError());
     }
     const DrawContext context = std::move(contextResult).Unwrap();
     const dgui::DguiVec2 windowOrigin = context.canvas.WindowPosition();
     const dgui::DguiVec2 windowSize = context.canvas.WindowSize();
     if (!std::isfinite(contentTopInset) || contentTopInset < 0.0F ||
         contentTopInset >= windowSize.y) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager visual preview content inset is invalid",
-                                 duct::ErrorSubsystem::Editor);
+        return Result<ProjectManagerVisualSurfaceResult>::Err(
+            ErrorCode::InvalidData, "ProjectManager visual preview content inset is invalid",
+            duct::ErrorSubsystem::Editor);
     }
     const dgui::DguiVec2 origin{windowOrigin.x, windowOrigin.y + contentTopInset};
     const dgui::DguiVec2 size{windowSize.x, windowSize.y - contentTopInset};
     auto layoutResult = ResolveProjectManagerVisualPreviewLayout(size.x, size.y);
     if (layoutResult.IsErr()) {
-        return Result<void>::Err(std::move(layoutResult).TakeError());
+        return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
     state.activeTab = std::clamp(state.activeTab, 0, 1);
     state.selectedIndex =
         std::clamp(state.selectedIndex, 0, static_cast<int>(content.projects.size()) - 1);
+    ProjectManagerVisualSurfaceResult surfaceResult{};
 
     context.canvas
         .AddRectFilled(origin, dgui::DguiVec2{origin.x + size.x, origin.y + size.y},
@@ -1985,59 +2020,65 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
         .Unwrap();
     auto navigation = DrawNavigation(context, origin, layout, state);
     if (navigation.IsErr()) {
-        return navigation;
+        return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(navigation).TakeError());
     }
     auto toolbar = state.activeTab == 0
-                       ? DrawProjectToolbar(context, origin, layout, content, state)
+                       ? DrawProjectToolbar(context, origin, layout, content, state, surfaceResult)
                        : DrawTemplateToolbar(context, origin, layout, state);
     if (toolbar.IsErr()) {
-        return toolbar;
+        return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(toolbar).TakeError());
     }
     if (state.activeTab == 0) {
         auto list = DrawProjectList(context, origin, layout, content, state);
         if (list.IsErr()) {
-            return list;
+            return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(list).TakeError());
         }
-        auto detail = DrawDetailPanel(context, origin, layout, content, state);
+        auto detail = DrawDetailPanel(context, origin, layout, content, state, surfaceResult);
         if (detail.IsErr()) {
-            return detail;
+            return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(detail).TakeError());
         }
     } else {
-        auto templates = DrawTemplates(context, origin, layout, content, state);
+        auto templates = DrawTemplates(context, origin, layout, content, state, surfaceResult);
         if (templates.IsErr()) {
-            return templates;
+            return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(templates).TakeError());
         }
     }
-    auto status = DrawStatusBar(context, origin, layout, content.summary, state);
+    auto status = DrawStatusBar(context, origin, layout, content.summary, state, surfaceResult);
     if (status.IsErr()) {
-        return status;
+        return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(status).TakeError());
     }
     // The DGUI modal contract deliberately allows one active modal at a time.
     // Do not probe inactive modal IDs while another one is visible: that would
     // look like a replacement request to the runtime even though no visual
     // replacement is intended.
     if (state.settingsOpen) {
-        auto settings = DrawSettingsModal(context, origin, size, state);
+        auto settings = DrawSettingsModal(context, origin, size, state, surfaceResult);
         if (settings.IsErr()) {
-            return settings;
+            return Result<ProjectManagerVisualSurfaceResult>::Err(std::move(settings).TakeError());
         }
     }
     if (state.newProjectOpen) {
-        auto newProject = DrawNewProjectModal(context, origin, size, content, state);
+        auto newProject = DrawNewProjectModal(context, origin, size, content, state, surfaceResult);
         if (newProject.IsErr()) {
-            return newProject;
+            return Result<ProjectManagerVisualSurfaceResult>::Err(
+                std::move(newProject).TakeError());
         }
     }
     if (state.saveTemplateOpen) {
         auto saveTemplate = DrawSaveTemplateModal(context, origin, size, content, state);
         if (saveTemplate.IsErr()) {
-            return saveTemplate;
+            return Result<ProjectManagerVisualSurfaceResult>::Err(
+                std::move(saveTemplate).TakeError());
         }
     }
     if (state.confirmationOpen) {
-        return DrawConfirmationModal(context, origin, size, content, state);
+        auto confirmation = DrawConfirmationModal(context, origin, size, content, state);
+        if (confirmation.IsErr()) {
+            return Result<ProjectManagerVisualSurfaceResult>::Err(
+                std::move(confirmation).TakeError());
+        }
     }
-    return Result<void>::Ok();
+    return Result<ProjectManagerVisualSurfaceResult>::Ok(std::move(surfaceResult));
 }
 
 } // namespace duct::editor

@@ -170,6 +170,8 @@ struct ProjectManagerVisualProjectToolbarDesc {
 
 struct ProjectManagerVisualProjectToolbarResult {
     bool firstActionClicked = false;
+    bool importProjectClicked = false;
+    bool scanFolderClicked = false;
     int sortPreset = 0;
 };
 
@@ -219,7 +221,11 @@ struct ProjectManagerVisualProjectDetailDesc {
 
 struct ProjectManagerVisualProjectDetailResult {
     bool closeDrawer = false;
+    bool openProjectClicked = false;
+    bool openProjectFolderClicked = false;
+    bool duplicateProjectClicked = false;
     bool saveTemplateClicked = false;
+    bool renameProjectClicked = false;
     bool removeProjectClicked = false;
 };
 
@@ -242,7 +248,12 @@ struct ProjectManagerVisualTemplateDetailDesc {
 struct ProjectManagerVisualTemplateDetailResult {
     bool closeDrawer = false;
     bool createProjectClicked = false;
+    bool openTemplateFolderClicked = false;
     bool deleteTemplateClicked = false;
+};
+
+struct ProjectManagerVisualPathFieldResult {
+    bool browseClicked = false;
 };
 
 [[nodiscard]] auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& context,
@@ -334,7 +345,8 @@ DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasContext& 
 [[nodiscard]] auto
 DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& context,
                                   const char* stableId, char* buffer, std::size_t bufferSize,
-                                  dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
+                                  dgui::DguiVec2 min, dgui::DguiVec2 max)
+    -> Result<ProjectManagerVisualPathFieldResult>;
 
 [[nodiscard]] auto
 DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& context,

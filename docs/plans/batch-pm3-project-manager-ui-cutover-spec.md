@@ -1,6 +1,6 @@
 # Batch PM3 — Project Manager 正式 UI Cutover 可执行规范
 
-状态：Unit 00、Unit 01A 已完成；Unit 01A 已通过用户人工视觉 gate；Unit 01B 尚未获准执行
+状态：Unit 00、Unit 01A、Unit 01B1 已完成并通过用户人工视觉 gate；Unit 01B2 尚未开始
 
 Authored against repository baseline: branch `codex/project-manager-chrome-visual-pass`,
 commit `cc18d121 fix(editor): harden product ui host state contracts`
@@ -314,6 +314,13 @@ Gate：定向构建/测试、public compile consumer、include/error/UI boundary
 3. control result 只补回现有 hit target 已产生但被丢弃的 pressed bit；不得改 hit rect/ID/draw order。
 4. app-private mock handler 记录 typed intent + `Unavailable`，不执行真实 IO、不伪造成功。
 5. Settings mock fields、本地 transition、四类 modal commit 暂不改，避免一次跨过两组交互。
+
+执行进度（2026-07-14）：B1a 已建立 non-modal owning variant/result、public compile coverage 与
+app-private `Unavailable` mock handler。B1b 已从现有 DGUI pressed 结果恢复 non-modal semantic bits，
+由 surface 组装 owning typed intents，并仅在整帧 draw 成功后由 route 按顺序交给 mock handler。
+本 Unit 未接 modal commit、真实 IO/controller/platform service，未增加 unavailable banner，也未改变
+location buffer。定向构建/测试、intent contract tests、boundary checker 与用户人工视觉 gate 均已
+通过；Unit 01B1 已关闭，Unit 01B2 尚未开始。
 
 Gate：定向构建/测试 + intent contract tests + boundary checker；用户人工确认 preview 未变。
 

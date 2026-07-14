@@ -36,17 +36,17 @@ inline void AddLogicalTestFont() {
 
 class ImGuiContextGuard {
   public:
-    ImGuiContextGuard() {
+    explicit ImGuiContextGuard(float displayWidth = 360.0F, float displayHeight = 240.0F) {
         IMGUI_CHECKVERSION();
         context_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(context_);
         AddLogicalTestFont();
         unsigned char* pixels = nullptr;
-        int width = 0;
-        int height = 0;
-        ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+        int fontWidth = 0;
+        int fontHeight = 0;
+        ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &fontWidth, &fontHeight);
         ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(1));
-        ImGui::GetIO().DisplaySize = ImVec2{360.0F, 240.0F};
+        ImGui::GetIO().DisplaySize = ImVec2{displayWidth, displayHeight};
     }
 
     ~ImGuiContextGuard() {

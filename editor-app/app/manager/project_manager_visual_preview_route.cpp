@@ -124,7 +124,15 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
     }
 
     const auto content = ProjectManagerVisualMockContentView();
-    return DrawProjectManagerVisualPreview(frame, fonts_, content, state_, chromeHeight);
+    auto surface = DrawProjectManagerVisualPreview(frame, fonts_, content, state_, chromeHeight);
+    if (surface.IsErr()) {
+        return Result<void>::Err(std::move(surface).TakeError());
+    }
+    auto surfaceResult = std::move(surface).Unwrap();
+    for (auto& intent : surfaceResult.intents) {
+        static_cast<void>(intentHandler_.Handle(std::move(intent)));
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor

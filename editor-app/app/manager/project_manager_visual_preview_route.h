@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/manager/project_manager/mock/project_manager_visual_mock_intent_handler.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 
 #include "engine/core/error/result.h"
@@ -21,8 +22,9 @@ namespace duct::editor {
 class EditorChromeController;
 class EditorProductUiHost;
 
-// App-private owner of the protected visual oracle composition. It owns only deterministic
-// preview state and generation-bound font bindings; it never reads project or filesystem data.
+// App-private owner of the protected visual oracle composition. It owns deterministic preview
+// state, generation-bound font bindings, and the mock unavailable intent sink; it never reads
+// project or filesystem data.
 class ProjectManagerVisualPreviewRoute final {
   public:
     [[nodiscard]] static constexpr auto ChromeHeight() noexcept -> float {
@@ -39,6 +41,7 @@ class ProjectManagerVisualPreviewRoute final {
 
   private:
     ProjectManagerVisualPreviewState state_{};
+    ProjectManagerVisualMockIntentHandler intentHandler_{};
     ProjectManagerVisualPreviewFonts fonts_{};
     std::uint64_t fontsGeneration_ = 0;
 };

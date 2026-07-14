@@ -660,8 +660,14 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
             return Result<ProjectManagerVisualProjectToolbarResult>::Err(
                 std::move(button).TakeError());
         }
-        if (index == 0 && button.Unwrap()) {
-            result.firstActionClicked = true;
+        if (button.Unwrap()) {
+            if (index == 0) {
+                result.firstActionClicked = true;
+            } else if (index == 1) {
+                result.importProjectClicked = true;
+            } else if (index == 2) {
+                result.scanFolderClicked = true;
+            }
         }
         x += action.width + 8.0F;
     }
@@ -979,28 +985,35 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
                  dgui::DguiVec2{desc.max.x - 20.0F, desc.min.y + 90.0F}, context.colors.border)
         .Unwrap();
 
+    enum class ActionEffect : std::uint8_t {
+        OpenProject,
+        OpenProjectFolder,
+        DuplicateProject,
+        SaveTemplate,
+        RenameProject,
+        RemoveProject,
+    };
     struct Action {
         const char* stableId;
         const char* label;
         ui_theme::EditorIconRole iconRole;
         ProjectManagerVisualButtonTone tone;
-        bool savesTemplate;
-        bool removesProject;
+        ActionEffect effect;
     };
     constexpr Action kActions[] = {
         {"pm_visual_open", "Open Project", ui_theme::EditorIconRole::ProjectManagerPlay,
-         ProjectManagerVisualButtonTone::Primary, false, false},
+         ProjectManagerVisualButtonTone::Primary, ActionEffect::OpenProject},
         {"pm_visual_folder", "Open Folder", ui_theme::EditorIconRole::ProjectManagerOpenFolder,
-         ProjectManagerVisualButtonTone::Secondary, false, false},
+         ProjectManagerVisualButtonTone::Secondary, ActionEffect::OpenProjectFolder},
         {"pm_visual_duplicate", "Duplicate", ui_theme::EditorIconRole::ProjectManagerDuplicate,
-         ProjectManagerVisualButtonTone::Secondary, false, false},
+         ProjectManagerVisualButtonTone::Secondary, ActionEffect::DuplicateProject},
         {"pm_visual_save_template", "Save as Template",
          ui_theme::EditorIconRole::ProjectManagerSaveAsTemplate,
-         ProjectManagerVisualButtonTone::Secondary, true, false},
+         ProjectManagerVisualButtonTone::Secondary, ActionEffect::SaveTemplate},
         {"pm_visual_rename", "Rename", ui_theme::EditorIconRole::ProjectManagerRename,
-         ProjectManagerVisualButtonTone::Secondary, false, false},
+         ProjectManagerVisualButtonTone::Secondary, ActionEffect::RenameProject},
         {"pm_visual_remove", "Remove from List", ui_theme::EditorIconRole::ProjectManagerRemove,
-         ProjectManagerVisualButtonTone::Danger, false, true},
+         ProjectManagerVisualButtonTone::Danger, ActionEffect::RemoveProject},
     };
     const float buttonGap = (desc.max.y - desc.min.y) < 520.0F ? 4.0F : 10.0F;
     constexpr float kDestructiveSectionGap = 10.0F;
@@ -1033,11 +1046,27 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
             return Result<ProjectManagerVisualProjectDetailResult>::Err(
                 std::move(button).TakeError());
         }
-        if (button.Unwrap() && action.savesTemplate) {
-            result.saveTemplateClicked = true;
-        }
-        if (button.Unwrap() && action.removesProject) {
-            result.removeProjectClicked = true;
+        if (button.Unwrap()) {
+            switch (action.effect) {
+            case ActionEffect::OpenProject:
+                result.openProjectClicked = true;
+                break;
+            case ActionEffect::OpenProjectFolder:
+                result.openProjectFolderClicked = true;
+                break;
+            case ActionEffect::DuplicateProject:
+                result.duplicateProjectClicked = true;
+                break;
+            case ActionEffect::SaveTemplate:
+                result.saveTemplateClicked = true;
+                break;
+            case ActionEffect::RenameProject:
+                result.renameProjectClicked = true;
+                break;
+            case ActionEffect::RemoveProject:
+                result.removeProjectClicked = true;
+                break;
+            }
         }
         y += height;
     }
@@ -1195,6 +1224,7 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
             return Result<ProjectManagerVisualTemplateDetailResult>::Err(
                 std::move(openFolder).TakeError());
         }
+        result.openTemplateFolderClicked = openFolder.Unwrap();
         if (actions.showDelete) {
             auto deleteTemplate = DrawProjectManagerVisualButton(
                 context, ProjectManagerVisualButtonDesc{
@@ -1304,6 +1334,7 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
         return Result<ProjectManagerVisualTemplateDetailResult>::Err(
             std::move(openFolder).TakeError());
     }
+    result.openTemplateFolderClicked = openFolder.Unwrap();
     if (actions.showDelete) {
         auto deleteTemplate = DrawProjectManagerVisualButton(
             context, ProjectManagerVisualButtonDesc{
@@ -1420,7 +1451,8 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
 
 auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& context,
                                        const char* stableId, char* buffer, std::size_t bufferSize,
-                                       dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void> {
+                                       dgui::DguiVec2 min, dgui::DguiVec2 max)
+    -> Result<ProjectManagerVisualPathFieldResult> {
     constexpr float kBrowseWidth = 44.0F;
     constexpr float kControlGap = 8.0F;
     const dgui::DguiVec2 fieldMax{max.x - kBrowseWidth - kControlGap, max.y};
@@ -1428,11 +1460,11 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
     context.canvas.AddRectFilled(min, fieldMax, context.colors.control, 4.0F).Unwrap();
     auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
-        return cursor;
+        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(cursor).TakeError());
     }
     auto itemWidth = dgui::SetNextItemWidth(*context.dgui, fieldMax.x - min.x);
     if (itemWidth.IsErr()) {
-        return itemWidth;
+        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(itemWidth).TakeError());
     }
     auto inputStyleResult = dgui::DguiStyleScope::Begin(
         *context.dgui,
@@ -1444,7 +1476,8 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
             .firstColor = context.colors.transparentOverlay,
         });
     if (inputStyleResult.IsErr()) {
-        return Result<void>::Err(std::move(inputStyleResult).TakeError());
+        return Result<ProjectManagerVisualPathFieldResult>::Err(
+            std::move(inputStyleResult).TakeError());
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
     const std::string fieldId = std::string(stableId) + ".location";
@@ -1455,13 +1488,14 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
                                                     .width = fieldMax.x - min.x,
                                                 });
     if (input.IsErr()) {
-        return Result<void>::Err(std::move(input).TakeError());
+        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(input).TakeError());
     }
     const bool fieldHovered = input.Unwrap().hovered;
     const bool fieldActive = input.Unwrap().active;
     auto inputStyleEnd = inputStyle.End();
     if (inputStyleEnd.IsErr()) {
-        return Result<void>::Err(std::move(inputStyleEnd).TakeError());
+        return Result<ProjectManagerVisualPathFieldResult>::Err(
+            std::move(inputStyleEnd).TakeError());
     }
     context.canvas
         .AddRect(min, fieldMax,
@@ -1477,7 +1511,7 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
         .rect = dgui::DguiRect{.min = browseMin, .max = max},
     });
     if (browse.IsErr()) {
-        return Result<void>::Err(std::move(browse).TakeError());
+        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(browse).TakeError());
     }
     const bool browseHovered = browse.Unwrap().hovered;
     const bool browseActive = browse.Unwrap().active;
@@ -1485,9 +1519,14 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
     constexpr float kIconSize = 20.0F;
     const dgui::DguiVec2 iconMin{browseMin.x + (kBrowseWidth - kIconSize) * 0.5F,
                                  browseMin.y + (max.y - min.y - kIconSize) * 0.5F};
-    return DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerOpenFolder, iconMin,
-                    dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize},
-                    browseHovered ? context.colors.text : context.colors.secondary);
+    auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerOpenFolder, iconMin,
+                         dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize},
+                         browseHovered ? context.colors.text : context.colors.secondary);
+    if (icon.IsErr()) {
+        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(icon).TakeError());
+    }
+    return Result<ProjectManagerVisualPathFieldResult>::Ok(
+        ProjectManagerVisualPathFieldResult{.browseClicked = browse.Unwrap().pressed});
 }
 
 auto DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& context,
