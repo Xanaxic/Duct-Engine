@@ -2622,7 +2622,7 @@ git diff --check
 全部门禁通过后才更新：
 
 * `docs/plans/batch-ui0-editor-ui-foundation-reconstruction-spec.md`
-* `docs/plans/batch-pm2-project-manager-ui-productionization-spec.md`
+* `docs/plans/batch-pm3-project-manager-ui-cutover-spec.md`（原 PM2 已归档，由 PM3 取代）
 * `docs/architecture/CODEBASE_REALITY.md`
 * relevant editor UI architecture module docs
 * generated `MAP.md`
