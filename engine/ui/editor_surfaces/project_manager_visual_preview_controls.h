@@ -4,6 +4,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/project_manager_responsive.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_model.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_runtime.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
@@ -15,14 +16,6 @@
 #include <string_view>
 
 namespace duct::editor {
-
-enum class ProjectManagerVisualTagTone : std::uint8_t {
-    Neutral,
-    Info,
-    Success,
-    Warning,
-    Error,
-};
 
 enum class ProjectManagerVisualButtonTone : std::uint8_t {
     Primary,
@@ -199,6 +192,11 @@ struct ProjectManagerVisualStatusBarDesc {
     ui::ProjectManagerResponsiveClass responsiveClass = ui::ProjectManagerResponsiveClass::Wide;
     float outerMargin = 0.0F;
     int activeTab = 0;
+    std::string_view engineText{};
+    std::string_view projectCountText{};
+    std::string_view lastScanText{};
+    std::string_view updateActionLabel{};
+    std::string_view templateCountText{};
 };
 
 struct ProjectManagerVisualStatusBarResult {

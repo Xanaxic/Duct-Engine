@@ -2,9 +2,6 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
-#include <string_view>
-
 TEST(ProjectManagerVisualPreviewLayout, ResolvesReferenceBaseline) {
     auto result = duct::editor::ResolveProjectManagerVisualPreviewLayout(1360.0F, 916.0F);
 
@@ -63,26 +60,6 @@ TEST(ProjectManagerVisualPreviewLayout, KeepsStatusAnchoredWhenHeightGrows) {
     const auto layout = result.Unwrap();
     EXPECT_FLOAT_EQ(layout.statusBar.y + layout.statusBar.height, 1000.0F);
     EXPECT_FLOAT_EQ(layout.projectList.height, 800.0F);
-}
-
-TEST(ProjectManagerVisualPreviewLayout, UsesProductFacingStatusCopy) {
-    using namespace duct::editor;
-    constexpr std::array statuses{
-        kProjectManagerVisualStatusEngine,
-        kProjectManagerVisualStatusCount,
-        kProjectManagerVisualStatusScan,
-        kProjectManagerVisualStatusUpdate,
-    };
-
-    EXPECT_EQ(kProjectManagerVisualStatusEngine, "Duct Engine 0.1.0-dev");
-    EXPECT_EQ(kProjectManagerVisualStatusCount, "4 projects indexed");
-    EXPECT_EQ(kProjectManagerVisualStatusScan, "Last scan: 14:32");
-    EXPECT_EQ(kProjectManagerVisualStatusUpdate, "Check for Updates");
-    EXPECT_EQ(kProjectManagerVisualTemplateCount, "5 templates available");
-    for (const std::string_view status : statuses) {
-        EXPECT_EQ(status.find("fake"), std::string_view::npos);
-        EXPECT_EQ(status.find("preview"), std::string_view::npos);
-    }
 }
 
 TEST(ProjectManagerVisualPreviewLayout, PlacesWideTemplateSearchAgainstRightMargin) {

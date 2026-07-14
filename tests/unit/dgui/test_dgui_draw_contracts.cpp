@@ -531,7 +531,7 @@ TEST(DguiDrawContracts, ViewportImageReportsTypedHoverActiveAndFocus) {
     EXPECT_TRUE(released.Unwrap().focused);
 }
 
-TEST(DguiDrawContracts, MainWorkAreaPlacementReservesCustomChromeInset) {
+TEST(DguiDrawContracts, MainWorkAreaPlacementSupportsBorderlessCustomChromeRoot) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
     duct::ui_theme::UiThemeRuntimeStore theme;
@@ -540,6 +540,7 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementReservesCustomChromeInset) {
     auto draw = MakeDrawContext(theme, icons, texturePolicy);
     ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
 
+    ImGui::GetStyle().WindowBorderSize = 3.0F;
     ImGui::NewFrame();
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ASSERT_NE(viewport, nullptr);
@@ -560,6 +561,7 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementReservesCustomChromeInset) {
                                    .noBringToFront = true,
                                    .noScrollbar = true,
                                    .noScrollWithMouse = true,
+                                   .noWindowBorder = true,
                                    .menuBar = true});
     ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
     auto window = std::move(windowResult).Unwrap();
@@ -570,6 +572,8 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementReservesCustomChromeInset) {
     EXPECT_FLOAT_EQ(nativeWindow->Pos.y, viewport->WorkPos.y + 32.0F);
     EXPECT_FLOAT_EQ(nativeWindow->Size.x, viewport->WorkSize.x);
     EXPECT_FLOAT_EQ(nativeWindow->Size.y, viewport->WorkSize.y - 32.0F);
+    EXPECT_FLOAT_EQ(nativeWindow->WindowBorderSize, 0.0F);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowBorderSize, 0.0F);
     constexpr ImGuiWindowFlags kRequiredFlags =
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
@@ -578,6 +582,7 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementReservesCustomChromeInset) {
     EXPECT_EQ(nativeWindow->Flags & kRequiredFlags, kRequiredFlags);
 
     EXPECT_TRUE(window.End().IsOk());
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowBorderSize, 3.0F);
     EXPECT_TRUE(frame.End().IsOk());
     ImGui::Render();
 }

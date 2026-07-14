@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/editor_surfaces/project_manager_visual_preview_model.h"
 #include "engine/ui/editor_surfaces/project_manager_visual_preview_runtime.h"
 
 namespace duct::editor {
@@ -65,8 +66,8 @@ struct ProjectManagerVisualChromeResult {
 
 [[nodiscard]] auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                                                    const ProjectManagerVisualPreviewFonts& fonts,
+                                                   const ProjectManagerVisualContentView& content,
                                                    ProjectManagerVisualPreviewState& state,
-                                                   float contentTopInset = 0.0F)
-    -> Result<void>;
+                                                   float contentTopInset = 0.0F) -> Result<void>;
 
 } // namespace duct::editor

@@ -944,6 +944,7 @@ struct ProjectManagerRenderPath::Impl {
                            .noBringToFront = true,
                            .noScrollbar = true,
                            .noScrollWithMouse = true,
+                           .noWindowBorder = true,
                        });
         if (windowResult.IsErr()) {
             return Result<void>::Err(std::move(windowResult).TakeError());

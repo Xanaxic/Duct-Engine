@@ -119,7 +119,9 @@ duct_add_gtest(duct_test_editor_interactive_resize_controller
 )
 
 duct_add_gtest(duct_test_project_manager_preview_data_source
-    SOURCES test_project_manager_preview_data_source.cpp
+    SOURCES
+        test_project_manager_preview_data_source.cpp
+        test_project_manager_visual_mock_catalog.cpp
     LIBS
         duct_editor_app
         duct_editor_project

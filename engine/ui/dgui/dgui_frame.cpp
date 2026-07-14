@@ -34,7 +34,8 @@ namespace {
     std::terminate();
 }
 
-void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, bool nativeWindowPaddingPushed) {
+void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired,
+                     std::uint8_t nativeStyleVarCount) {
     if (nativeEndRequired) {
         switch (static_cast<DguiWindowKind>(kind)) {
         case DguiWindowKind::Normal:
@@ -48,8 +49,8 @@ void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, bool nativeWindo
             break;
         }
     }
-    if (nativeWindowPaddingPushed) {
-        ImGui::PopStyleVar();
+    if (nativeStyleVarCount > 0) {
+        ImGui::PopStyleVar(static_cast<int>(nativeStyleVarCount));
     }
 }
 
@@ -406,7 +407,7 @@ auto DguiFrame::Abort() -> Result<void> {
     }
     while (!windowScopes_.empty()) {
         const WindowScopeRecord record = windowScopes_.back();
-        NativeEndWindow(record.kind, record.nativeEndRequired, record.nativeWindowPaddingPushed);
+        NativeEndWindow(record.kind, record.nativeEndRequired, record.nativeStyleVarCount);
         windowScopes_.pop_back();
     }
     auto aborted = runtime_->AbortFrame(hostToken_.Serial());
@@ -420,30 +421,30 @@ auto DguiFrame::Abort() -> Result<void> {
 }
 
 auto DguiFrame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
-                                    bool nativeWindowPaddingPushed) -> std::uint64_t {
+                                    std::uint8_t nativeStyleVarCount) -> std::uint64_t {
     const std::uint64_t id = nextScopeId_++;
     windowScopes_.push_back(
         WindowScopeRecord{.id = id,
                           .kind = kind,
                           .nativeEndRequired = nativeEndRequired,
-                          .nativeWindowPaddingPushed = nativeWindowPaddingPushed});
+                          .nativeStyleVarCount = nativeStyleVarCount});
     return id;
 }
 
 auto DguiFrame::CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
-                                 bool nativeWindowPaddingPushed) -> Result<void> {
+                                 std::uint8_t nativeStyleVarCount) -> Result<void> {
     if (!active_ || windowScopes_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI window scope stack is empty",
                                  duct::ErrorSubsystem::Editor);
     }
     const WindowScopeRecord record = windowScopes_.back();
     if (record.id != id || record.kind != kind || record.nativeEndRequired != nativeEndRequired ||
-        record.nativeWindowPaddingPushed != nativeWindowPaddingPushed) {
+        record.nativeStyleVarCount != nativeStyleVarCount) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI window scopes must close in reverse order",
                                  duct::ErrorSubsystem::Editor);
     }
-    NativeEndWindow(kind, nativeEndRequired, nativeWindowPaddingPushed);
+    NativeEndWindow(kind, nativeEndRequired, nativeStyleVarCount);
     windowScopes_.pop_back();
     return Result<void>::Ok();
 }
@@ -461,13 +462,13 @@ DguiWindowScope::~DguiWindowScope() {
 DguiWindowScope::DguiWindowScope(DguiWindowScope&& other) noexcept
     : frame_(other.frame_), kind_(other.kind_), active_(other.active_), visible_(other.visible_),
       nativeEndRequired_(other.nativeEndRequired_),
-      nativeWindowPaddingPushed_(other.nativeWindowPaddingPushed_), scopeId_(other.scopeId_) {
+      nativeStyleVarCount_(other.nativeStyleVarCount_), scopeId_(other.scopeId_) {
     other.frame_ = nullptr;
     other.kind_ = DguiWindowKind::Normal;
     other.active_ = false;
     other.visible_ = false;
     other.nativeEndRequired_ = false;
-    other.nativeWindowPaddingPushed_ = false;
+    other.nativeStyleVarCount_ = 0;
     other.scopeId_ = 0;
 }
 
@@ -486,14 +487,14 @@ auto DguiWindowScope::operator=(DguiWindowScope&& other) noexcept -> DguiWindowS
     active_ = other.active_;
     visible_ = other.visible_;
     nativeEndRequired_ = other.nativeEndRequired_;
-    nativeWindowPaddingPushed_ = other.nativeWindowPaddingPushed_;
+    nativeStyleVarCount_ = other.nativeStyleVarCount_;
     scopeId_ = other.scopeId_;
     other.frame_ = nullptr;
     other.kind_ = DguiWindowKind::Normal;
     other.active_ = false;
     other.visible_ = false;
     other.nativeEndRequired_ = false;
-    other.nativeWindowPaddingPushed_ = false;
+    other.nativeStyleVarCount_ = 0;
     other.scopeId_ = 0;
     return *this;
 }
@@ -571,6 +572,9 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
     if (desc.noWindowPadding) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});
     }
+    if (desc.noWindowBorder) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
+    }
 
     DguiWindowScope scope;
     scope.frame_ = &frame;
@@ -586,10 +590,11 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
         scope.visible_ = ImGui::Begin(label.c_str(), desc.open, flags);
         scope.nativeEndRequired_ = true;
     }
-    scope.nativeWindowPaddingPushed_ = desc.noWindowPadding;
+    scope.nativeStyleVarCount_ = static_cast<std::uint8_t>(desc.noWindowPadding) +
+                                 static_cast<std::uint8_t>(desc.noWindowBorder);
     scope.scopeId_ =
         frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_), scope.nativeEndRequired_,
-                                  scope.nativeWindowPaddingPushed_);
+                                  scope.nativeStyleVarCount_);
     return Result<DguiWindowScope>::Ok(std::move(scope));
 }
 
@@ -605,7 +610,7 @@ auto DguiWindowScope::End() -> Result<void> {
                                  duct::ErrorSubsystem::Editor);
     }
     auto closed = frame_->CloseWindowScope(scopeId_, static_cast<std::uint8_t>(kind_),
-                                           nativeEndRequired_, nativeWindowPaddingPushed_);
+                                           nativeEndRequired_, nativeStyleVarCount_);
     if (closed.IsErr()) {
         return closed;
     }
@@ -613,7 +618,7 @@ auto DguiWindowScope::End() -> Result<void> {
     visible_ = false;
     kind_ = DguiWindowKind::Normal;
     nativeEndRequired_ = false;
-    nativeWindowPaddingPushed_ = false;
+    nativeStyleVarCount_ = 0;
     frame_ = nullptr;
     scopeId_ = 0;
     return Result<void>::Ok();

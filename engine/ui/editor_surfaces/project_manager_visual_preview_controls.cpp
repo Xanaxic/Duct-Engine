@@ -841,37 +841,35 @@ auto DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& 
     context.canvas.AddLine(desc.min, dgui::DguiVec2{desc.max.x, desc.min.y}, context.colors.border)
         .Unwrap();
     if (desc.activeTab == 1) {
-        const dgui::DguiVec2 engineSize =
-            TextSize(context.fonts.small, kProjectManagerVisualStatusEngine);
+        const dgui::DguiVec2 engineSize = TextSize(context.fonts.small, desc.engineText);
         DrawText(
             context.canvas, context.fonts.small,
             dgui::DguiVec2{desc.min.x + desc.outerMargin,
                            desc.min.y + (desc.max.y - desc.min.y - engineSize.y) * 0.5F - 1.0F},
-            context.colors.secondary, kProjectManagerVisualStatusEngine);
-        const dgui::DguiVec2 countSize =
-            TextSize(context.fonts.small, kProjectManagerVisualTemplateCount);
+            context.colors.secondary, desc.engineText);
+        const dgui::DguiVec2 countSize = TextSize(context.fonts.small, desc.templateCountText);
         DrawText(context.canvas, context.fonts.small,
                  dgui::DguiVec2{desc.max.x - desc.outerMargin - countSize.x,
                                 desc.min.y + (desc.max.y - desc.min.y - countSize.y) * 0.5F - 1.0F},
-                 context.colors.secondary, kProjectManagerVisualTemplateCount);
+                 context.colors.secondary, desc.templateCountText);
         return Result<ProjectManagerVisualStatusBarResult>::Ok(result);
     }
 
-    constexpr std::array<std::string_view, 3> kStatuses{
-        kProjectManagerVisualStatusEngine,
-        kProjectManagerVisualStatusCount,
-        kProjectManagerVisualStatusScan,
+    const std::array<std::string_view, 3> statuses{
+        desc.engineText,
+        desc.projectCountText,
+        desc.lastScanText,
     };
     float x = desc.min.x + 24.0F;
     const std::size_t statusCount =
         desc.responsiveClass == ui::ProjectManagerResponsiveClass::Wide
-            ? kStatuses.size()
+            ? statuses.size()
             : (desc.responsiveClass == ui::ProjectManagerResponsiveClass::Compact ? 2U : 1U);
     for (std::size_t index = 0; index < statusCount; ++index) {
-        const dgui::DguiVec2 size = TextSize(context.fonts.small, kStatuses[index]);
+        const dgui::DguiVec2 size = TextSize(context.fonts.small, statuses[index]);
         DrawText(context.canvas, context.fonts.small,
                  dgui::DguiVec2{x, desc.min.y + (desc.max.y - desc.min.y - size.y) * 0.5F - 1.0F},
-                 context.colors.secondary, kStatuses[index]);
+                 context.colors.secondary, statuses[index]);
         x += size.x + 18.0F;
         if (index + 1 < statusCount) {
             context.canvas
@@ -882,7 +880,7 @@ auto DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& 
         }
     }
 
-    const dgui::DguiVec2 updateSize = TextSize(context.fonts.ui, kProjectManagerVisualStatusUpdate);
+    const dgui::DguiVec2 updateSize = TextSize(context.fonts.ui, desc.updateActionLabel);
     constexpr float kIconSize = 24.0F;
     const float groupWidth = kIconSize + 10.0F + updateSize.x;
     const dgui::DguiVec2 hitMin{desc.max.x - desc.outerMargin - groupWidth, desc.min.y};
@@ -910,7 +908,7 @@ auto DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& 
     DrawText(context.canvas, context.fonts.ui,
              dgui::DguiVec2{iconMin.x + kIconSize + 10.0F,
                             desc.min.y + (desc.max.y - desc.min.y - updateSize.y) * 0.5F - 1.0F},
-             foreground, kProjectManagerVisualStatusUpdate);
+             foreground, desc.updateActionLabel);
     return Result<ProjectManagerVisualStatusBarResult>::Ok(result);
 }
 

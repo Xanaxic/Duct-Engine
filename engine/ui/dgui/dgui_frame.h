@@ -41,13 +41,13 @@ class DguiFrame final {
         std::uint64_t id = 0;
         std::uint8_t kind = 0;
         bool nativeEndRequired = false;
-        bool nativeWindowPaddingPushed = false;
+        std::uint8_t nativeStyleVarCount = 0;
     };
 
     [[nodiscard]] auto RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
-                                           bool nativeWindowPaddingPushed) -> std::uint64_t;
+                                           std::uint8_t nativeStyleVarCount) -> std::uint64_t;
     [[nodiscard]] auto CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
-                                        bool nativeWindowPaddingPushed) -> Result<void>;
+                                        std::uint8_t nativeStyleVarCount) -> Result<void>;
 
     DguiRuntime* runtime_ = nullptr;
     DguiContext context_{};
@@ -140,6 +140,7 @@ struct DguiWindowDesc {
     bool noScrollbar = false;
     bool noScrollWithMouse = false;
     bool noWindowPadding = false;
+    bool noWindowBorder = false;
     bool autoResize = false;
     bool menuBar = false;
     /// Optional owned state for a closable normal/modal window. DGUI borrows
@@ -170,7 +171,7 @@ class DguiWindowScope final {
     bool active_ = false;
     bool visible_ = false;
     bool nativeEndRequired_ = false;
-    bool nativeWindowPaddingPushed_ = false;
+    std::uint8_t nativeStyleVarCount_ = 0;
     std::uint64_t scopeId_ = 0;
 };
 

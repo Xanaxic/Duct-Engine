@@ -96,11 +96,6 @@ struct ProjectManagerVisualButtonVerticalLayout {
 
 inline constexpr float kProjectManagerVisualPreviewChromeHeight = 64.0F;
 inline constexpr float kProjectManagerTemplatePreviewAspectRatio = 16.0F / 9.0F;
-inline constexpr std::string_view kProjectManagerVisualStatusEngine = "Duct Engine 0.1.0-dev";
-inline constexpr std::string_view kProjectManagerVisualStatusCount = "4 projects indexed";
-inline constexpr std::string_view kProjectManagerVisualStatusScan = "Last scan: 14:32";
-inline constexpr std::string_view kProjectManagerVisualStatusUpdate = "Check for Updates";
-inline constexpr std::string_view kProjectManagerVisualTemplateCount = "5 templates available";
 
 [[nodiscard]] auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
     -> Result<ProjectManagerVisualPreviewLayout>;

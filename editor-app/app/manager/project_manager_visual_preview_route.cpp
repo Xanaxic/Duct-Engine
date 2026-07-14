@@ -1,5 +1,6 @@
 #include "project_manager_visual_preview_route.h"
 
+#include "editor-app/app/manager/project_manager/mock/project_manager_visual_mock_catalog.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 
 #include "engine/application/engine_context.h"
@@ -122,7 +123,8 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
         }
     }
 
-    return DrawProjectManagerVisualPreview(frame, fonts_, state_, chromeHeight);
+    const auto content = ProjectManagerVisualMockContentView();
+    return DrawProjectManagerVisualPreview(frame, fonts_, content, state_, chromeHeight);
 }
 
 } // namespace duct::editor

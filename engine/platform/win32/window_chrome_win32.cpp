@@ -138,7 +138,7 @@ auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& 
     (void)DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, &nonClientRendering,
                                 sizeof(nonClientRendering));
 
-    const COLORREF borderColor = RGB(0x24, 0x24, 0x24);
+    const COLORREF borderColor = DWMWA_COLOR_NONE;
     (void)DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor));
     const COLORREF captionColor = RGB(0x11, 0x11, 0x11);
     (void)DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &captionColor, sizeof(captionColor));

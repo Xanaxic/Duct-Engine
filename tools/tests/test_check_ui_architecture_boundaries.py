@@ -385,7 +385,9 @@ def test_engine_cannot_own_project_manager_preview_mock_data(tmp_path: Path) -> 
     module = _load_module()
     _write(
         tmp_path / "engine/ui/editor_surfaces/illegal_preview_data.cpp",
-        "ProjectManagerMockDataSource source;\n",
+        '#include "editor-app/app/manager/project_manager/mock/'
+        'project_manager_visual_mock_catalog.h"\n'
+        "auto content = ProjectManagerVisualMockContentView();\n",
     )
 
     violations = module.check_root(tmp_path)

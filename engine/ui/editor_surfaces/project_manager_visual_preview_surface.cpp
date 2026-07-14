@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace duct::editor {
 
@@ -32,7 +33,6 @@ using TagTone = ProjectManagerVisualTagTone;
 using ButtonTone = ProjectManagerVisualButtonTone;
 using ButtonContentLayout = ProjectManagerVisualButtonContentLayout;
 using ButtonIconTone = ProjectManagerVisualButtonIconTone;
-enum class TemplateSource : std::uint8_t { BuiltIn, Custom };
 
 constexpr char kSettingsModalId[] = "Settings##pm_visual_settings_modal";
 constexpr char kNewProjectModalId[] = "New Project##pm_visual_new_project_modal";
@@ -43,42 +43,6 @@ constexpr float kProjectManagerChromeWordmarkWidth = 112.0F;
 constexpr float kProjectManagerChromeWordmarkHeight = 20.0F;
 constexpr float kProjectManagerChromeButtonWidth = 46.0F;
 constexpr float kProjectManagerChromeIconSize = 20.0F;
-
-struct FakeTag {
-    const char* label = nullptr;
-    TagTone tone = TagTone::Neutral;
-};
-
-struct FakeProject {
-    const char* stableId = nullptr;
-    const char* name = nullptr;
-    const char* path = nullptr;
-    const char* meta = nullptr;
-    const char* status = nullptr;
-    TagTone statusTone = TagTone::Neutral;
-    bool favorite = false;
-    bool missingPath = false;
-    std::array<FakeTag, 4> tags{};
-    std::size_t tagCount = 0;
-    const char* engineVersion = nullptr;
-    const char* created = nullptr;
-    const char* lastEdited = nullptr;
-    const char* projectType = nullptr;
-};
-
-struct FakeTemplate {
-    const char* stableId = nullptr;
-    const char* name = nullptr;
-    const char* category = nullptr;
-    const char* descriptionLine1 = nullptr;
-    const char* descriptionLine2 = nullptr;
-    const char* engineVersion = nullptr;
-    TemplateSource source = TemplateSource::BuiltIn;
-    std::array<FakeTag, 2> tags{};
-    std::size_t tagCount = 0;
-    std::array<const char*, 4> includes{};
-    std::size_t includeCount = 0;
-};
 
 struct DrawContext {
     const dgui::DguiContext* dgui = nullptr;
@@ -330,131 +294,6 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
                                                                  });
 }
 
-[[nodiscard]] auto Projects() noexcept -> std::span<const FakeProject> {
-    static constexpr FakeProject kProjects[] = {
-        {.stableId = "preview.project.fft_ocean",
-         .name = "FFT Ocean",
-         .path = R"(D:\project\FFT OCEAN)",
-         .meta = "Duct 0.1.0-dev   |   Edited 2026-07-02 11:45",
-         .favorite = true,
-         .tags = {FakeTag{"C++"}, FakeTag{"Vulkan"}, FakeTag{"WIP", TagTone::Warning}},
-         .tagCount = 3,
-         .engineVersion = "0.1.0-dev",
-         .created = "2026-06-18",
-         .lastEdited = "2026-07-02",
-         .projectType = "C++ Project"},
-        {.stableId = "preview.project.material_lab",
-         .name = "Material Lab",
-         .path = R"(D:\duct\samples\material_lab)",
-         .meta = "Duct 0.1.0-dev   |   Edited 2026-07-01 15:28",
-         .tags = {FakeTag{"C++"}, FakeTag{"Vulkan"}, FakeTag{"Sample", TagTone::Info}},
-         .tagCount = 3,
-         .engineVersion = "0.1.0-dev",
-         .created = "2026-06-20",
-         .lastEdited = "2026-07-01",
-         .projectType = "C++ Project"},
-        {.stableId = "preview.project.duct_sandbox",
-         .name = "Duct Sandbox",
-         .path = R"(D:\duct\sandbox)",
-         .meta = "Duct 0.1.0-dev   |   Edited 2026-06-29 18:02",
-         .tags = {FakeTag{"C++"}, FakeTag{"Vulkan"}, FakeTag{"Jolt"},
-                  FakeTag{"WIP", TagTone::Warning}},
-         .tagCount = 4,
-         .engineVersion = "0.1.0-dev",
-         .created = "2026-06-10",
-         .lastEdited = "2026-06-29",
-         .projectType = "C++ Project"},
-        {.stableId = "preview.project.desert_test",
-         .name = "Desert Test",
-         .path = R"(D:\project\Desert Test)",
-         .meta = "Duct 0.0.9   |   Edited 2026-06-20 09:11",
-         .status = "Needs Upgrade",
-         .statusTone = TagTone::Warning,
-         .engineVersion = "0.0.9",
-         .created = "2026-05-30",
-         .lastEdited = "2026-06-20",
-         .projectType = "C++ Project"},
-        {.stableId = "preview.project.old_prototype",
-         .name = "Old Prototype",
-         .path = R"(D:\backup\old_prototype)",
-         .meta = "Duct 0.0.7   |   Edited 2026-05-11 22:17",
-         .status = "Missing Path",
-         .statusTone = TagTone::Error,
-         .missingPath = true,
-         .engineVersion = "0.0.7",
-         .created = "2026-04-01",
-         .lastEdited = "2026-05-11",
-         .projectType = "C++ Project"},
-    };
-    return kProjects;
-}
-
-[[nodiscard]] auto Templates() noexcept -> std::span<const FakeTemplate> {
-    static constexpr FakeTemplate kTemplates[] = {
-        {.stableId = "preview.template.empty_project",
-         .name = "Empty Project",
-         .category = "Built-in Template",
-         .descriptionLine1 = "Clean project with an empty",
-         .descriptionLine2 = "default scene.",
-         .engineVersion = "Duct 0.1+",
-         .source = TemplateSource::BuiltIn,
-         .tags = {FakeTag{"Built-in", TagTone::Warning}, FakeTag{"Duct 0.1+"}},
-         .tagCount = 2,
-         .includes = {"Empty default scene", "Content and Config directories",
-                      "Default engine configuration", "Project manifest"},
-         .includeCount = 4},
-        {.stableId = "preview.template.basic_3d",
-         .name = "Basic 3D",
-         .category = "Built-in Template",
-         .descriptionLine1 = "Starter scene with camera, light,",
-         .descriptionLine2 = "and test geometry.",
-         .engineVersion = "Duct 0.1+",
-         .source = TemplateSource::BuiltIn,
-         .tags = {FakeTag{"Built-in", TagTone::Warning}, FakeTag{"Duct 0.1+"}},
-         .tagCount = 2,
-         .includes = {"Camera and directional light", "Primitive test scene",
-                      "Default input profile", "Project manifest"},
-         .includeCount = 4},
-        {.stableId = "preview.template.material_lab",
-         .name = "Material Lab",
-         .category = "Built-in Template",
-         .descriptionLine1 = "Focused workspace for shader and",
-         .descriptionLine2 = "material iteration.",
-         .engineVersion = "Duct 0.1+",
-         .source = TemplateSource::BuiltIn,
-         .tags = {FakeTag{"Built-in", TagTone::Warning}, FakeTag{"Rendering", TagTone::Info}},
-         .tagCount = 2,
-         .includes = {"Material preview scene", "Lighting presets", "Shader sample assets",
-                      "Project manifest"},
-         .includeCount = 4},
-        {.stableId = "preview.template.first_person",
-         .name = "First Person",
-         .category = "Custom Template",
-         .descriptionLine1 = "Movement, camera, and basic",
-         .descriptionLine2 = "interaction setup.",
-         .engineVersion = "Duct 0.1+",
-         .source = TemplateSource::Custom,
-         .tags = {FakeTag{"Custom"}, FakeTag{"Gameplay", TagTone::Success}},
-         .tagCount = 2,
-         .includes = {"First-person controller", "Input action map", "Interaction sample",
-                      "Project manifest"},
-         .includeCount = 4},
-        {.stableId = "preview.template.physics_sandbox",
-         .name = "Physics Sandbox",
-         .category = "Custom Template",
-         .descriptionLine1 = "Simple testbed for rigid bodies",
-         .descriptionLine2 = "and scene experiments.",
-         .engineVersion = "Duct 0.1+",
-         .source = TemplateSource::Custom,
-         .tags = {FakeTag{"Custom"}, FakeTag{"Jolt", TagTone::Success}},
-         .tagCount = 2,
-         .includes = {"Rigid-body test scene", "Collision layers", "Physics debug setup",
-                      "Project manifest"},
-         .includeCount = 4},
-    };
-    return kTemplates;
-}
-
 void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view source) {
     if (capacity == 0) {
         return;
@@ -464,22 +303,24 @@ void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view
     destination[count] = '\0';
 }
 
-void OpenNewProjectModal(ProjectManagerVisualPreviewState& state, int templateIndex) {
+void OpenNewProjectModal(const ProjectManagerVisualContentView& content,
+                         ProjectManagerVisualPreviewState& state, int templateIndex) {
     if (!state.newProjectInitialized) {
         CopyPreviewBuffer(state.newProjectLocation, sizeof(state.newProjectLocation),
                           state.settingsProjectLocation);
         state.newProjectInitialized = true;
     }
     state.newProjectTemplateIndex =
-        std::clamp(templateIndex, 0, static_cast<int>(Templates().size()) - 1);
+        std::clamp(templateIndex, 0, static_cast<int>(content.templates.size()) - 1);
     state.newProjectOpen = true;
 }
 
-void OpenSaveTemplateModal(ProjectManagerVisualPreviewState& state, int sourceProjectIndex) {
+void OpenSaveTemplateModal(const ProjectManagerVisualContentView& content,
+                           ProjectManagerVisualPreviewState& state, int sourceProjectIndex) {
     state.saveTemplateSourceProjectIndex =
-        std::clamp(sourceProjectIndex, 0, static_cast<int>(Projects().size()) - 1);
-    const FakeProject& source =
-        Projects()[static_cast<std::size_t>(state.saveTemplateSourceProjectIndex)];
+        std::clamp(sourceProjectIndex, 0, static_cast<int>(content.projects.size()) - 1);
+    const ProjectManagerVisualProjectView& source =
+        content.projects[static_cast<std::size_t>(state.saveTemplateSourceProjectIndex)];
     const std::string defaultName = std::string(source.name) + " Template";
     CopyPreviewBuffer(state.saveTemplateName, sizeof(state.saveTemplateName), defaultName);
     state.saveTemplateDescription[0] = '\0';
@@ -541,13 +382,24 @@ void ClearConfirmation(ProjectManagerVisualPreviewState& state) {
                        }) != text.end();
 }
 
-[[nodiscard]] auto TemplateMatches(const FakeTemplate& item, int filter,
+[[nodiscard]] auto TemplateMatches(const ProjectManagerVisualTemplateView& item, int filter,
                                    std::string_view query) noexcept -> bool {
-    const bool sourceMatches = filter == 0 ||
-                               (filter == 1 && item.source == TemplateSource::BuiltIn) ||
-                               (filter == 2 && item.source == TemplateSource::Custom);
+    const bool sourceMatches =
+        filter == 0 ||
+        (filter == 1 && item.source == ProjectManagerVisualTemplateSource::BuiltIn) ||
+        (filter == 2 && item.source == ProjectManagerVisualTemplateSource::Custom);
     return sourceMatches && (ContainsAsciiCaseInsensitive(item.name, query) ||
                              ContainsAsciiCaseInsensitive(item.category, query));
+}
+
+template <typename View>
+[[nodiscard]] auto SelectNames(std::span<const View> items) -> std::vector<const char*> {
+    std::vector<const char*> names;
+    names.reserve(items.size());
+    for (const auto& item : items) {
+        names.push_back(item.name.data());
+    }
+    return names;
 }
 
 void DrawSettingsSectionHeader(const DrawContext& context, std::string_view label,
@@ -841,14 +693,15 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawNewProjectModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                        const dgui::DguiVec2& canvasSize,
+                                       const ProjectManagerVisualContentView& content,
                                        ProjectManagerVisualPreviewState& state) -> Result<void> {
     auto layoutResult = ResolveProjectManagerNewProjectModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
-    state.newProjectTemplateIndex =
-        std::clamp(state.newProjectTemplateIndex, 0, static_cast<int>(Templates().size()) - 1);
+    state.newProjectTemplateIndex = std::clamp(state.newProjectTemplateIndex, 0,
+                                               static_cast<int>(content.templates.size()) - 1);
     const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
         context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
@@ -1020,21 +873,20 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                  dgui::DguiVec2{leftMin.x, pathMax.y + 12.0F}, context.colors.muted,
                  "Project files will be created in this folder.");
 
-            constexpr std::array<const char*, 5> kTemplateNames{
-                "Empty Project", "Basic 3D", "Material Lab", "First Person", "Physics Sandbox"};
+            const auto templateNames = SelectNames(content.templates);
             Text(modalContext.canvas, context.fonts.small, rightMin, context.colors.secondary,
                  "Template");
             const dgui::DguiVec2 templateSelectMin{rightMin.x, rightMin.y + 25.0F};
             const dgui::DguiVec2 templateSelectMax{rightRight, templateSelectMin.y + 44.0F};
             auto selected = DrawSettingsSelect(modalContext, "pm_new_project_template",
-                                               kTemplateNames, state.newProjectTemplateIndex,
+                                               templateNames, state.newProjectTemplateIndex,
                                                templateSelectMin, templateSelectMax);
             if (result.IsOk() && selected.IsErr()) {
                 result = selected;
             }
 
-            const FakeTemplate& currentTemplate =
-                Templates()[static_cast<std::size_t>(state.newProjectTemplateIndex)];
+            const ProjectManagerVisualTemplateView& currentTemplate =
+                content.templates[static_cast<std::size_t>(state.newProjectTemplateIndex)];
             Text(modalContext.canvas, context.fonts.ui,
                  dgui::DguiVec2{rightMin.x, rightMin.y + 92.0F}, context.colors.text,
                  currentTemplate.name);
@@ -1062,7 +914,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             Text(modalContext.canvas, context.fonts.ui,
                  dgui::DguiVec2{rightMin.x, rightMin.y + 253.0F}, context.colors.text, "Includes");
             float includeY = rightMin.y + 282.0F;
-            for (std::size_t index = 0; index < currentTemplate.includeCount; ++index) {
+            for (std::size_t index = 0; index < currentTemplate.includes.size(); ++index) {
                 modalContext.canvas
                     .AddRectFilled(dgui::DguiVec2{rightMin.x, includeY + 6.0F},
                                    dgui::DguiVec2{rightMin.x + 4.0F, includeY + 10.0F},
@@ -1090,9 +942,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         CloseDguiScope(childStyle, result);
 
         DrawProjectManagerVisualModalFooter(Controls(modalContext), footerMin, max);
-        const FakeTemplate& footerTemplate =
-            Templates()[static_cast<std::size_t>(state.newProjectTemplateIndex)];
-        const std::string footerSummary = std::string("Duct 0.1.0-dev  ·  ") + footerTemplate.name;
+        const ProjectManagerVisualTemplateView& footerTemplate =
+            content.templates[static_cast<std::size_t>(state.newProjectTemplateIndex)];
+        const std::string footerSummary = std::string(content.summary.newProjectEngineText) +
+                                          "  ·  " + std::string(footerTemplate.name);
         ClippedText(modalContext.canvas, context.fonts.small,
                     dgui::DguiVec2{min.x + 20.0F, footerMin.y + 24.0F}, context.colors.secondary,
                     footerSummary, dgui::DguiVec2{min.x + 20.0F, footerMin.y},
@@ -1133,14 +986,15 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                          const dgui::DguiVec2& canvasSize,
+                                         const ProjectManagerVisualContentView& content,
                                          ProjectManagerVisualPreviewState& state) -> Result<void> {
     auto layoutResult = ResolveProjectManagerSaveTemplateModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
-    state.saveTemplateSourceProjectIndex = std::clamp(state.saveTemplateSourceProjectIndex, 0,
-                                                      static_cast<int>(Projects().size()) - 1);
+    state.saveTemplateSourceProjectIndex = std::clamp(
+        state.saveTemplateSourceProjectIndex, 0, static_cast<int>(content.projects.size()) - 1);
 
     const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
@@ -1254,20 +1108,19 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                          dgui::DguiVec2{dividerX, footerMin.y - 20.0F}, context.colors.border)
                 .Unwrap();
 
-            constexpr std::array<const char*, 5> kProjectNames{
-                "FFT Ocean", "Material Lab", "Duct Sandbox", "Desert Test", "Old Prototype"};
+            const auto projectNames = SelectNames(content.projects);
             Text(modalContext.canvas, context.fonts.small, leftMin, context.colors.secondary,
                  "Source Project");
             const dgui::DguiVec2 sourceMin{leftMin.x, leftMin.y + 25.0F};
             const dgui::DguiVec2 sourceMax{leftRight, sourceMin.y + 44.0F};
             auto source =
-                DrawSettingsSelect(modalContext, "pm_save_template_source", kProjectNames,
+                DrawSettingsSelect(modalContext, "pm_save_template_source", projectNames,
                                    state.saveTemplateSourceProjectIndex, sourceMin, sourceMax);
             if (source.IsErr()) {
                 result = source;
             }
-            const FakeProject& selectedProject =
-                Projects()[static_cast<std::size_t>(state.saveTemplateSourceProjectIndex)];
+            const ProjectManagerVisualProjectView& selectedProject =
+                content.projects[static_cast<std::size_t>(state.saveTemplateSourceProjectIndex)];
             ClippedText(modalContext.canvas, context.fonts.small,
                         dgui::DguiVec2{leftMin.x, sourceMax.y + 9.0F}, context.colors.muted,
                         selectedProject.path, dgui::DguiVec2{leftMin.x, sourceMax.y},
@@ -1347,10 +1200,11 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             Text(modalContext.canvas, context.fonts.small,
                  dgui::DguiVec2{rightMin.x, detailsY + 32.0F}, context.colors.secondary,
                  "Compatible Engine");
-            const dgui::DguiVec2 engineSize = TextSize(context.fonts.small, "Duct 0.1+");
+            const dgui::DguiVec2 engineSize =
+                TextSize(context.fonts.small, content.summary.customTemplateEngineText);
             Text(modalContext.canvas, context.fonts.small,
                  dgui::DguiVec2{rightRight - engineSize.x, detailsY + 32.0F}, context.colors.text,
-                 "Duct 0.1+");
+                 content.summary.customTemplateEngineText);
             auto scrollCursor =
                 SetCanvasCursor(context, dgui::DguiVec2{childOrigin.x, childOrigin.y + 425.0F});
             if (scrollCursor.IsErr()) {
@@ -1366,9 +1220,11 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         CloseDguiScope(childStyle, result);
 
         DrawProjectManagerVisualModalFooter(Controls(modalContext), footerMin, max);
+        const std::string footerSummary = std::string("Custom Template  ·  ") +
+                                          std::string(content.summary.customTemplateEngineText);
         ClippedText(modalContext.canvas, context.fonts.small,
                     dgui::DguiVec2{min.x + 20.0F, footerMin.y + 24.0F}, context.colors.secondary,
-                    "Custom Template  ·  Duct 0.1+", dgui::DguiVec2{min.x + 20.0F, footerMin.y},
+                    footerSummary, dgui::DguiVec2{min.x + 20.0F, footerMin.y},
                     dgui::DguiVec2{max.x - 260.0F, max.y});
 
         const dgui::DguiVec2 saveMax{max.x - 20.0F, max.y - 11.0F};
@@ -1406,6 +1262,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                          const dgui::DguiVec2& canvasSize,
+                                         const ProjectManagerVisualContentView& content,
                                          ProjectManagerVisualPreviewState& state) -> Result<void> {
     auto layoutResult = ResolveProjectManagerConfirmationModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
@@ -1479,14 +1336,15 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         std::string question;
         if (removeProject) {
             const int index = std::clamp(state.pendingConfirmationIndex, 0,
-                                         static_cast<int>(Projects().size()) - 1);
-            question = std::string("Remove \"") + Projects()[static_cast<std::size_t>(index)].name +
+                                         static_cast<int>(content.projects.size()) - 1);
+            question = std::string("Remove \"") +
+                       std::string(content.projects[static_cast<std::size_t>(index)].name) +
                        "\" from the project list?";
         } else if (deleteTemplate) {
             const int index = std::clamp(state.pendingConfirmationIndex, 0,
-                                         static_cast<int>(Templates().size()) - 1);
+                                         static_cast<int>(content.templates.size()) - 1);
             question = std::string("Delete \"") +
-                       Templates()[static_cast<std::size_t>(index)].name + "\"?";
+                       std::string(content.templates[static_cast<std::size_t>(index)].name) + "\"?";
         }
         Text(modalContext.canvas, context.fonts.ui,
              dgui::DguiVec2{min.x + 20.0F, headerMax.y + 17.0F}, context.colors.text, question);
@@ -1577,6 +1435,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawProjectToolbar(const DrawContext& context, const dgui::DguiVec2& origin,
                                       const ProjectManagerVisualPreviewLayout& layout,
+                                      const ProjectManagerVisualContentView& content,
                                       ProjectManagerVisualPreviewState& state) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.toolbar);
     const dgui::DguiVec2 max = Max(origin, layout.toolbar);
@@ -1604,7 +1463,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     }
     state.sortPreset = toolbar.Unwrap().sortPreset;
     if (toolbar.Unwrap().firstActionClicked) {
-        OpenNewProjectModal(state, 0);
+        OpenNewProjectModal(content, state, 0);
     }
     return Result<void>::Ok();
 }
@@ -1633,29 +1492,25 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 [[nodiscard]] auto DrawProjectRow(const DrawContext& context,
                                   const ProjectManagerVisualPreviewLayout& layout,
                                   const dgui::DguiVec2& min, const dgui::DguiVec2& max,
-                                  std::size_t index, ProjectManagerVisualPreviewState& state)
-    -> Result<void> {
-    const FakeProject& project = Projects()[index];
+                                  const ProjectManagerVisualProjectView& project, std::size_t index,
+                                  ProjectManagerVisualPreviewState& state) -> Result<void> {
     std::array<ProjectManagerVisualTagDesc, 4> tags{};
-    for (std::size_t tagIndex = 0; tagIndex < project.tagCount; ++tagIndex) {
+    for (std::size_t tagIndex = 0; tagIndex < project.tags.size(); ++tagIndex) {
         tags[tagIndex] = ProjectManagerVisualTagDesc{
-            .label = project.tags[tagIndex].label == nullptr
-                         ? std::string_view{}
-                         : std::string_view{project.tags[tagIndex].label},
+            .label = project.tags[tagIndex].label,
             .tone = project.tags[tagIndex].tone,
         };
     }
     auto row = DrawProjectManagerVisualProjectRow(
         Controls(context),
         ProjectManagerVisualProjectRowDesc{
-            .stableId = project.stableId,
-            .name = project.name == nullptr ? std::string_view{} : std::string_view{project.name},
-            .path = project.path == nullptr ? std::string_view{} : std::string_view{project.path},
-            .meta = project.meta == nullptr ? std::string_view{} : std::string_view{project.meta},
-            .status =
-                project.status == nullptr ? std::string_view{} : std::string_view{project.status},
+            .stableId = project.stableId.data(),
+            .name = project.name,
+            .path = project.path,
+            .meta = project.meta,
+            .status = project.status,
             .statusTone = project.statusTone,
-            .tags = std::span<const ProjectManagerVisualTagDesc>{tags.data(), project.tagCount},
+            .tags = std::span<const ProjectManagerVisualTagDesc>{tags.data(), project.tags.size()},
             .min = min,
             .max = max,
             .responsiveClass = layout.responsiveClass,
@@ -1679,6 +1534,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawProjectList(const DrawContext& context, const dgui::DguiVec2& origin,
                                    const ProjectManagerVisualPreviewLayout& layout,
+                                   const ProjectManagerVisualContentView& content,
                                    ProjectManagerVisualPreviewState& state) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.projectList);
     const dgui::DguiVec2 max = Max(origin, layout.projectList);
@@ -1714,11 +1570,11 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
     if (childScope.IsVisible()) {
         const DrawContext& child = context;
 
-        for (std::size_t i = 0; i < Projects().size(); ++i) {
+        for (std::size_t i = 0; i < content.projects.size(); ++i) {
             const dgui::DguiVec2 rowMin = context.canvas.CursorScreenPosition();
             const float width = context.canvas.ContentRegionAvailable().x;
             const dgui::DguiVec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
-            auto row = DrawProjectRow(child, layout, rowMin, rowMax, i, state);
+            auto row = DrawProjectRow(child, layout, rowMin, rowMax, content.projects[i], i, state);
             if (row.IsErr()) {
                 result = Result<void>::Err(std::move(row).TakeError());
                 break;
@@ -1737,35 +1593,31 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawDetailPanel(const DrawContext& context, const dgui::DguiVec2& origin,
                                    const ProjectManagerVisualPreviewLayout& layout,
+                                   const ProjectManagerVisualContentView& content,
                                    ProjectManagerVisualPreviewState& state) -> Result<void> {
     if (layout.detailIsDrawer && !state.detailDrawerOpen) {
         return Result<void>::Ok();
     }
     const int selected =
-        std::clamp(state.selectedIndex, 0, static_cast<int>(Projects().size()) - 1);
-    const FakeProject& project = Projects()[static_cast<std::size_t>(selected)];
+        std::clamp(state.selectedIndex, 0, static_cast<int>(content.projects.size()) - 1);
+    const ProjectManagerVisualProjectView& project =
+        content.projects[static_cast<std::size_t>(selected)];
     const dgui::DguiVec2 min = Min(origin, layout.detailPanel);
     const dgui::DguiVec2 max = Max(origin, layout.detailPanel);
     auto detail = DrawProjectManagerVisualProjectDetail(
-        Controls(context),
-        ProjectManagerVisualProjectDetailDesc{
-            .name = project.name == nullptr ? std::string_view{} : std::string_view{project.name},
-            .path = project.path == nullptr ? std::string_view{} : std::string_view{project.path},
-            .engineVersion = project.engineVersion == nullptr
-                                 ? std::string_view{}
-                                 : std::string_view{project.engineVersion},
-            .created =
-                project.created == nullptr ? std::string_view{} : std::string_view{project.created},
-            .lastEdited = project.lastEdited == nullptr ? std::string_view{}
-                                                        : std::string_view{project.lastEdited},
-            .projectType = project.projectType == nullptr ? std::string_view{}
-                                                          : std::string_view{project.projectType},
-            .min = min,
-            .max = max,
-            .drawerMaskMin = dgui::DguiVec2{origin.x, min.y},
-            .drawerMaskMax = dgui::DguiVec2{min.x, max.y},
-            .drawer = layout.detailIsDrawer,
-        });
+        Controls(context), ProjectManagerVisualProjectDetailDesc{
+                               .name = project.name,
+                               .path = project.path,
+                               .engineVersion = project.engineVersion,
+                               .created = project.created,
+                               .lastEdited = project.lastEdited,
+                               .projectType = project.projectType,
+                               .min = min,
+                               .max = max,
+                               .drawerMaskMin = dgui::DguiVec2{origin.x, min.y},
+                               .drawerMaskMax = dgui::DguiVec2{min.x, max.y},
+                               .drawer = layout.detailIsDrawer,
+                           });
     if (detail.IsErr()) {
         return Result<void>::Err(std::move(detail).TakeError());
     }
@@ -1773,7 +1625,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         state.detailDrawerOpen = false;
     }
     if (detail.Unwrap().saveTemplateClicked) {
-        OpenSaveTemplateModal(state, selected);
+        OpenSaveTemplateModal(content, state, selected);
     }
     if (detail.Unwrap().removeProjectClicked) {
         OpenConfirmationModal(state, ProjectManagerVisualConfirmation::RemoveProject, selected);
@@ -1784,30 +1636,24 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 [[nodiscard]] auto DrawTemplateCard(const DrawContext& context,
                                     const ProjectManagerVisualPreviewLayout& layout,
                                     const dgui::DguiVec2& min, const dgui::DguiVec2& max,
-                                    float previewHeight, std::size_t index,
+                                    float previewHeight,
+                                    const ProjectManagerVisualTemplateView& item, std::size_t index,
                                     ProjectManagerVisualPreviewState& state) -> Result<void> {
-    const FakeTemplate& item = Templates()[index];
     std::array<ProjectManagerVisualTagDesc, 2> tags{};
-    for (std::size_t tagIndex = 0; tagIndex < item.tagCount; ++tagIndex) {
+    for (std::size_t tagIndex = 0; tagIndex < item.tags.size(); ++tagIndex) {
         tags[tagIndex] = ProjectManagerVisualTagDesc{
-            .label = item.tags[tagIndex].label == nullptr
-                         ? std::string_view{}
-                         : std::string_view{item.tags[tagIndex].label},
+            .label = item.tags[tagIndex].label,
             .tone = item.tags[tagIndex].tone,
         };
     }
     auto card = DrawProjectManagerVisualTemplateCard(
         Controls(context),
         ProjectManagerVisualTemplateCardDesc{
-            .stableId = item.stableId,
-            .name = item.name == nullptr ? std::string_view{} : std::string_view{item.name},
-            .descriptionLine1 = item.descriptionLine1 == nullptr
-                                    ? std::string_view{}
-                                    : std::string_view{item.descriptionLine1},
-            .descriptionLine2 = item.descriptionLine2 == nullptr
-                                    ? std::string_view{}
-                                    : std::string_view{item.descriptionLine2},
-            .tags = std::span<const ProjectManagerVisualTagDesc>{tags.data(), item.tagCount},
+            .stableId = item.stableId.data(),
+            .name = item.name,
+            .descriptionLine1 = item.descriptionLine1,
+            .descriptionLine2 = item.descriptionLine2,
+            .tags = std::span<const ProjectManagerVisualTagDesc>{tags.data(), item.tags.size()},
             .min = min,
             .max = max,
             .previewHeight = previewHeight,
@@ -1827,6 +1673,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawTemplateList(const DrawContext& context, const dgui::DguiVec2& origin,
                                     const ProjectManagerVisualPreviewLayout& layout,
+                                    const ProjectManagerVisualContentView& content,
                                     ProjectManagerVisualPreviewState& state,
                                     std::span<const std::size_t> visible) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.projectList);
@@ -1884,8 +1731,10 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                     gridOrigin.x + static_cast<float>(column) * (cardWidth + kCardGap),
                     gridOrigin.y + static_cast<float>(row) * (cardHeight + kCardGap)};
                 const dgui::DguiVec2 cardMax{cardMin.x + cardWidth, cardMin.y + cardHeight};
-                auto card = DrawTemplateCard(child, layout, cardMin, cardMax,
-                                             previewHeight.Unwrap(), visible[visibleIndex], state);
+                const std::size_t itemIndex = visible[visibleIndex];
+                auto card =
+                    DrawTemplateCard(child, layout, cardMin, cardMax, previewHeight.Unwrap(),
+                                     content.templates[itemIndex], itemIndex, state);
                 if (card.IsErr()) {
                     result = Result<void>::Err(std::move(card).TakeError());
                     break;
@@ -1919,47 +1768,31 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawTemplateDetailPanel(const DrawContext& context, const dgui::DguiVec2& origin,
                                            const ProjectManagerVisualPreviewLayout& layout,
+                                           const ProjectManagerVisualContentView& content,
                                            ProjectManagerVisualPreviewState& state,
-                                           const FakeTemplate* item) -> Result<void> {
+                                           const ProjectManagerVisualTemplateView* item)
+    -> Result<void> {
     if (layout.detailIsDrawer && !state.detailDrawerOpen) {
         return Result<void>::Ok();
     }
     const dgui::DguiVec2 min = Min(origin, layout.detailPanel);
     const dgui::DguiVec2 max = Max(origin, layout.detailPanel);
-    std::array<std::string_view, 4> includes{};
-    std::size_t includeCount = 0;
-    if (item != nullptr) {
-        includeCount = std::min(item->includeCount, includes.size());
-        for (std::size_t index = 0; index < includeCount; ++index) {
-            includes[index] = item->includes[index] == nullptr
-                                  ? std::string_view{}
-                                  : std::string_view{item->includes[index]};
-        }
-    }
     auto detail = DrawProjectManagerVisualTemplateDetail(
         Controls(context),
         ProjectManagerVisualTemplateDetailDesc{
-            .name = item == nullptr || item->name == nullptr ? std::string_view{}
-                                                             : std::string_view{item->name},
-            .category = item == nullptr || item->category == nullptr
-                            ? std::string_view{}
-                            : std::string_view{item->category},
-            .descriptionLine1 = item == nullptr || item->descriptionLine1 == nullptr
-                                    ? std::string_view{}
-                                    : std::string_view{item->descriptionLine1},
-            .descriptionLine2 = item == nullptr || item->descriptionLine2 == nullptr
-                                    ? std::string_view{}
-                                    : std::string_view{item->descriptionLine2},
-            .engineVersion = item == nullptr || item->engineVersion == nullptr
-                                 ? std::string_view{}
-                                 : std::string_view{item->engineVersion},
-            .includes = std::span<const std::string_view>{includes.data(), includeCount},
+            .name = item == nullptr ? std::string_view{} : item->name,
+            .category = item == nullptr ? std::string_view{} : item->category,
+            .descriptionLine1 = item == nullptr ? std::string_view{} : item->descriptionLine1,
+            .descriptionLine2 = item == nullptr ? std::string_view{} : item->descriptionLine2,
+            .engineVersion = item == nullptr ? std::string_view{} : item->engineVersion,
+            .includes = item == nullptr ? std::span<const std::string_view>{} : item->includes,
             .min = min,
             .max = max,
             .drawerMaskMin = dgui::DguiVec2{origin.x, min.y},
             .drawerMaskMax = dgui::DguiVec2{min.x, max.y},
             .hasTemplate = item != nullptr,
-            .customTemplate = item != nullptr && item->source == TemplateSource::Custom,
+            .customTemplate =
+                item != nullptr && item->source == ProjectManagerVisualTemplateSource::Custom,
             .drawer = layout.detailIsDrawer,
         });
     if (detail.IsErr()) {
@@ -1969,7 +1802,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         state.detailDrawerOpen = false;
     }
     if (detail.Unwrap().createProjectClicked) {
-        OpenNewProjectModal(state, state.selectedTemplateIndex);
+        OpenNewProjectModal(content, state, state.selectedTemplateIndex);
     }
     if (detail.Unwrap().deleteTemplateClicked) {
         OpenConfirmationModal(state, ProjectManagerVisualConfirmation::DeleteCustomTemplate,
@@ -1980,48 +1813,55 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 
 [[nodiscard]] auto DrawTemplates(const DrawContext& context, const dgui::DguiVec2& origin,
                                  const ProjectManagerVisualPreviewLayout& layout,
+                                 const ProjectManagerVisualContentView& content,
                                  ProjectManagerVisualPreviewState& state) -> Result<void> {
     state.selectedTemplateIndex =
-        std::clamp(state.selectedTemplateIndex, 0, static_cast<int>(Templates().size()) - 1);
-    std::array<std::size_t, 5> visible{};
-    std::size_t visibleCount = 0;
-    for (std::size_t index = 0; index < Templates().size(); ++index) {
-        if (TemplateMatches(Templates()[index], state.templateFilter, state.templateSearchBuffer)) {
-            visible[visibleCount++] = index;
+        std::clamp(state.selectedTemplateIndex, 0, static_cast<int>(content.templates.size()) - 1);
+    std::vector<std::size_t> visible;
+    visible.reserve(content.templates.size());
+    for (std::size_t index = 0; index < content.templates.size(); ++index) {
+        if (TemplateMatches(content.templates[index], state.templateFilter,
+                            state.templateSearchBuffer)) {
+            visible.push_back(index);
         }
     }
 
     const auto selected = static_cast<std::size_t>(state.selectedTemplateIndex);
-    const bool selectedVisible = std::find(visible.begin(), visible.begin() + visibleCount,
-                                           selected) != visible.begin() + visibleCount;
-    if (!selectedVisible && visibleCount > 0) {
-        state.selectedTemplateIndex = static_cast<int>(visible[0]);
+    const bool selectedVisible =
+        std::find(visible.begin(), visible.end(), selected) != visible.end();
+    if (!selectedVisible && !visible.empty()) {
+        state.selectedTemplateIndex = static_cast<int>(visible.front());
     }
-    const FakeTemplate* detail =
-        visibleCount == 0 ? nullptr
-                          : &Templates()[static_cast<std::size_t>(state.selectedTemplateIndex)];
+    const ProjectManagerVisualTemplateView* detail =
+        visible.empty() ? nullptr
+                        : &content.templates[static_cast<std::size_t>(state.selectedTemplateIndex)];
 
-    auto list = DrawTemplateList(context, origin, layout, state,
-                                 std::span<const std::size_t>{visible.data(), visibleCount});
+    auto list = DrawTemplateList(context, origin, layout, content, state, visible);
     if (list.IsErr()) {
         return list;
     }
-    return DrawTemplateDetailPanel(context, origin, layout, state, detail);
+    return DrawTemplateDetailPanel(context, origin, layout, content, state, detail);
 }
 
 [[nodiscard]] auto DrawStatusBar(const DrawContext& context, const dgui::DguiVec2& origin,
                                  const ProjectManagerVisualPreviewLayout& layout,
+                                 const ProjectManagerVisualSummaryView& summary,
                                  const ProjectManagerVisualPreviewState& state) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.statusBar);
     const dgui::DguiVec2 max = Max(origin, layout.statusBar);
-    auto status = DrawProjectManagerVisualStatusBar(Controls(context),
-                                                    ProjectManagerVisualStatusBarDesc{
-                                                        .min = min,
-                                                        .max = max,
-                                                        .responsiveClass = layout.responsiveClass,
-                                                        .outerMargin = layout.outerMargin,
-                                                        .activeTab = state.activeTab,
-                                                    });
+    auto status = DrawProjectManagerVisualStatusBar(
+        Controls(context), ProjectManagerVisualStatusBarDesc{
+                               .min = min,
+                               .max = max,
+                               .responsiveClass = layout.responsiveClass,
+                               .outerMargin = layout.outerMargin,
+                               .activeTab = state.activeTab,
+                               .engineText = summary.statusEngineText,
+                               .projectCountText = summary.projectCountText,
+                               .lastScanText = summary.lastScanText,
+                               .updateActionLabel = summary.updateActionLabel,
+                               .templateCountText = summary.templateCountText,
+                           });
     if (status.IsErr()) {
         return Result<void>::Err(std::move(status).TakeError());
     }
@@ -2109,8 +1949,12 @@ auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
 
 auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
                                      const ProjectManagerVisualPreviewFonts& fonts,
+                                     const ProjectManagerVisualContentView& content,
                                      ProjectManagerVisualPreviewState& state, float contentTopInset)
     -> Result<void> {
+    if (auto validation = ValidateProjectManagerVisualContentView(content); validation.IsErr()) {
+        return validation;
+    }
     auto contextResult = MakeDrawContext(frame, fonts);
     if (contextResult.IsErr()) {
         return Result<void>::Err(std::move(contextResult).TakeError());
@@ -2133,7 +1977,7 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
     const auto layout = layoutResult.Unwrap();
     state.activeTab = std::clamp(state.activeTab, 0, 1);
     state.selectedIndex =
-        std::clamp(state.selectedIndex, 0, static_cast<int>(Projects().size()) - 1);
+        std::clamp(state.selectedIndex, 0, static_cast<int>(content.projects.size()) - 1);
 
     context.canvas
         .AddRectFilled(origin, dgui::DguiVec2{origin.x + size.x, origin.y + size.y},
@@ -2143,27 +1987,28 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
     if (navigation.IsErr()) {
         return navigation;
     }
-    auto toolbar = state.activeTab == 0 ? DrawProjectToolbar(context, origin, layout, state)
-                                        : DrawTemplateToolbar(context, origin, layout, state);
+    auto toolbar = state.activeTab == 0
+                       ? DrawProjectToolbar(context, origin, layout, content, state)
+                       : DrawTemplateToolbar(context, origin, layout, state);
     if (toolbar.IsErr()) {
         return toolbar;
     }
     if (state.activeTab == 0) {
-        auto list = DrawProjectList(context, origin, layout, state);
+        auto list = DrawProjectList(context, origin, layout, content, state);
         if (list.IsErr()) {
             return list;
         }
-        auto detail = DrawDetailPanel(context, origin, layout, state);
+        auto detail = DrawDetailPanel(context, origin, layout, content, state);
         if (detail.IsErr()) {
             return detail;
         }
     } else {
-        auto templates = DrawTemplates(context, origin, layout, state);
+        auto templates = DrawTemplates(context, origin, layout, content, state);
         if (templates.IsErr()) {
             return templates;
         }
     }
-    auto status = DrawStatusBar(context, origin, layout, state);
+    auto status = DrawStatusBar(context, origin, layout, content.summary, state);
     if (status.IsErr()) {
         return status;
     }
@@ -2178,19 +2023,19 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
         }
     }
     if (state.newProjectOpen) {
-        auto newProject = DrawNewProjectModal(context, origin, size, state);
+        auto newProject = DrawNewProjectModal(context, origin, size, content, state);
         if (newProject.IsErr()) {
             return newProject;
         }
     }
     if (state.saveTemplateOpen) {
-        auto saveTemplate = DrawSaveTemplateModal(context, origin, size, state);
+        auto saveTemplate = DrawSaveTemplateModal(context, origin, size, content, state);
         if (saveTemplate.IsErr()) {
             return saveTemplate;
         }
     }
     if (state.confirmationOpen) {
-        return DrawConfirmationModal(context, origin, size, state);
+        return DrawConfirmationModal(context, origin, size, content, state);
     }
     return Result<void>::Ok();
 }

@@ -263,6 +263,10 @@ PROJECT_MANAGER_PREVIEW_ALLOWED_PREFIX = (
 APP_OWNED_PM_MOCK_TOKENS = (
     "ProjectManagerMockDataSource",
     "ProjectManagerPreviewScenario",
+    "ProjectManagerVisualMockContentView",
+    "ProjectManagerVisualMockCatalog",
+    "ProjectManagerVisualPreviewScenario",
+    "project_manager/mock",
     "project_manager/preview",
 )
 R9_LEGACY_SYMBOL_RULES = {
