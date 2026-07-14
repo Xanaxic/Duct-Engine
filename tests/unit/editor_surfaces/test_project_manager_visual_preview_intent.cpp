@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -20,6 +22,29 @@ using ProjectManagerVisualDrawResult = decltype(DrawProjectManagerVisualPreview(
 
 static_assert(std::is_same_v<ProjectManagerVisualDrawResult,
                              duct::Result<ProjectManagerVisualSurfaceResult>>);
+
+constexpr std::array<ProjectManagerVisualProjectView, 2> kModalProjects{{
+    ProjectManagerVisualProjectView{.stableId = "preview.project.alpha"},
+    ProjectManagerVisualProjectView{.stableId = "preview.project.beta"},
+}};
+
+constexpr std::array<ProjectManagerVisualTemplateView, 2> kModalTemplates{{
+    ProjectManagerVisualTemplateView{.stableId = "preview.template.empty-3d"},
+    ProjectManagerVisualTemplateView{.stableId = "preview.template.custom"},
+}};
+
+[[nodiscard]] constexpr auto ModalContent() -> ProjectManagerVisualContentView {
+    return ProjectManagerVisualContentView{
+        .projects = kModalProjects,
+        .templates = kModalTemplates,
+    };
+}
+
+template <std::size_t Capacity>
+void CopyStateText(char (&destination)[Capacity], std::string_view source) {
+    const std::size_t count = source.copy(destination, Capacity - 1);
+    destination[count] = '\0';
+}
 
 TEST(ProjectManagerVisualExternalIntent, StoresEveryNonModalIntentAlternative) {
     ProjectManagerVisualSurfaceResult result{};
@@ -125,7 +150,7 @@ TEST(ProjectManagerVisualExternalIntent, ConvertsOnlyNonModalControlResultsInDra
               ProjectManagerVisualBrowseTarget::NewProjectLocation);
 }
 
-TEST(ProjectManagerVisualExternalIntent, KeepsModalEntryAndCommitActionsLocal) {
+TEST(ProjectManagerVisualExternalIntent, KeepsModalEntryActionsLocal) {
     ProjectManagerVisualSurfaceResult result{};
     detail::AppendProjectManagerVisualToolbarIntents(
         ProjectManagerVisualProjectToolbarResult{.firstActionClicked = true}, result);
@@ -141,6 +166,172 @@ TEST(ProjectManagerVisualExternalIntent, KeepsModalEntryAndCommitActionsLocal) {
             .deleteTemplateClicked = true,
         },
         "template.empty-3d", result);
+
+    EXPECT_TRUE(result.intents.empty());
+}
+
+TEST(ProjectManagerVisualExternalIntent, StoresEveryModalIntentAlternative) {
+    ProjectManagerVisualSurfaceResult result{};
+    result.intents.emplace_back(ProjectManagerVisualCreateProject{
+        .templateId = "preview.template.empty-3d",
+        .projectName = "New Project",
+        .parentLocation = R"(D:\Projects)",
+    });
+    result.intents.emplace_back(ProjectManagerVisualSaveProjectAsTemplate{
+        .sourceProjectId = "preview.project.alpha",
+        .name = "Alpha Template",
+        .description = "Reusable setup",
+        .includeContent = true,
+        .includeConfig = false,
+        .includeDefaultScene = true,
+    });
+    result.intents.emplace_back(
+        ProjectManagerVisualRemoveProject{.projectId = "preview.project.alpha"});
+    result.intents.emplace_back(
+        ProjectManagerVisualDeleteTemplate{.templateId = "preview.template.custom"});
+
+    ASSERT_EQ(result.intents.size(), 4U);
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerVisualCreateProject>(result.intents[0]));
+    EXPECT_TRUE(
+        std::holds_alternative<ProjectManagerVisualSaveProjectAsTemplate>(result.intents[1]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerVisualRemoveProject>(result.intents[2]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerVisualDeleteTemplate>(result.intents[3]));
+}
+
+TEST(ProjectManagerVisualExternalIntent, OwnsModalPayloadAfterDraftStorageChanges) {
+    std::string projectName = "New Project";
+    std::string parentLocation = R"(D:\Projects)";
+    std::string templateName = "Alpha Template";
+    std::string description = "Reusable setup";
+
+    ProjectManagerVisualExternalIntent create = ProjectManagerVisualCreateProject{
+        .templateId = "preview.template.empty-3d",
+        .projectName = projectName,
+        .parentLocation = parentLocation,
+    };
+    ProjectManagerVisualExternalIntent save = ProjectManagerVisualSaveProjectAsTemplate{
+        .sourceProjectId = "preview.project.alpha",
+        .name = templateName,
+        .description = description,
+        .includeContent = true,
+        .includeConfig = true,
+        .includeDefaultScene = false,
+    };
+
+    projectName.assign("changed");
+    parentLocation.assign("changed");
+    templateName.assign("changed");
+    description.assign("changed");
+
+    const auto& createPayload = std::get<ProjectManagerVisualCreateProject>(create);
+    EXPECT_EQ(createPayload.projectName, "New Project");
+    EXPECT_EQ(createPayload.parentLocation, R"(D:\Projects)");
+    const auto& savePayload = std::get<ProjectManagerVisualSaveProjectAsTemplate>(save);
+    EXPECT_EQ(savePayload.name, "Alpha Template");
+    EXPECT_EQ(savePayload.description, "Reusable setup");
+}
+
+TEST(ProjectManagerVisualExternalIntent, AssemblesCreateAndSaveModalCommits) {
+    const auto content = ModalContent();
+    ProjectManagerVisualPreviewState state{};
+    state.newProjectTemplateIndex = 1;
+    CopyStateText(state.newProjectName, "Ocean Project");
+    CopyStateText(state.newProjectLocation, R"(E:\Work)");
+    state.saveTemplateSourceProjectIndex = 1;
+    CopyStateText(state.saveTemplateName, "Ocean Template");
+    CopyStateText(state.saveTemplateDescription, "Water defaults");
+    state.saveTemplateIncludeContent = false;
+    state.saveTemplateIncludeConfig = true;
+    state.saveTemplateIncludeDefaultScene = false;
+    ProjectManagerVisualSurfaceResult result{};
+
+    auto create =
+        detail::AppendProjectManagerVisualCreateProjectIntent(true, content, state, result);
+    ASSERT_TRUE(create.IsOk());
+    auto save = detail::AppendProjectManagerVisualSaveTemplateIntent(true, content, state, result);
+    ASSERT_TRUE(save.IsOk());
+
+    ASSERT_EQ(result.intents.size(), 2U);
+    const auto& createPayload = std::get<ProjectManagerVisualCreateProject>(result.intents[0]);
+    EXPECT_EQ(createPayload.templateId, "preview.template.custom");
+    EXPECT_EQ(createPayload.projectName, "Ocean Project");
+    EXPECT_EQ(createPayload.parentLocation, R"(E:\Work)");
+    const auto& savePayload =
+        std::get<ProjectManagerVisualSaveProjectAsTemplate>(result.intents[1]);
+    EXPECT_EQ(savePayload.sourceProjectId, "preview.project.beta");
+    EXPECT_EQ(savePayload.name, "Ocean Template");
+    EXPECT_EQ(savePayload.description, "Water defaults");
+    EXPECT_FALSE(savePayload.includeContent);
+    EXPECT_TRUE(savePayload.includeConfig);
+    EXPECT_FALSE(savePayload.includeDefaultScene);
+}
+
+TEST(ProjectManagerVisualExternalIntent, AssemblesRemoveAndDeleteConfirmations) {
+    const auto content = ModalContent();
+    ProjectManagerVisualPreviewState state{};
+    ProjectManagerVisualSurfaceResult result{};
+
+    state.pendingConfirmation = ProjectManagerVisualConfirmation::RemoveProject;
+    state.pendingConfirmationIndex = 1;
+    auto remove =
+        detail::AppendProjectManagerVisualConfirmationIntent(true, content, state, result);
+    ASSERT_TRUE(remove.IsOk());
+
+    state.pendingConfirmation = ProjectManagerVisualConfirmation::DeleteCustomTemplate;
+    state.pendingConfirmationIndex = 1;
+    auto removeTemplate =
+        detail::AppendProjectManagerVisualConfirmationIntent(true, content, state, result);
+    ASSERT_TRUE(removeTemplate.IsOk());
+
+    ASSERT_EQ(result.intents.size(), 2U);
+    EXPECT_EQ(std::get<ProjectManagerVisualRemoveProject>(result.intents[0]).projectId,
+              "preview.project.beta");
+    EXPECT_EQ(std::get<ProjectManagerVisualDeleteTemplate>(result.intents[1]).templateId,
+              "preview.template.custom");
+}
+
+TEST(ProjectManagerVisualExternalIntent, RejectsInvalidModalIdentityWithoutEmittingIntent) {
+    const auto content = ModalContent();
+    ProjectManagerVisualPreviewState state{};
+    ProjectManagerVisualSurfaceResult result{};
+
+    state.newProjectTemplateIndex = -1;
+    EXPECT_TRUE(detail::AppendProjectManagerVisualCreateProjectIntent(true, content, state, result)
+                    .IsErr());
+    state.saveTemplateSourceProjectIndex = static_cast<int>(content.projects.size());
+    EXPECT_TRUE(
+        detail::AppendProjectManagerVisualSaveTemplateIntent(true, content, state, result).IsErr());
+    state.pendingConfirmation = ProjectManagerVisualConfirmation::RemoveProject;
+    state.pendingConfirmationIndex = static_cast<int>(content.projects.size());
+    EXPECT_TRUE(
+        detail::AppendProjectManagerVisualConfirmationIntent(true, content, state, result).IsErr());
+    state.pendingConfirmation = ProjectManagerVisualConfirmation::DeleteCustomTemplate;
+    state.pendingConfirmationIndex = -1;
+    EXPECT_TRUE(
+        detail::AppendProjectManagerVisualConfirmationIntent(true, content, state, result).IsErr());
+    state.pendingConfirmation = ProjectManagerVisualConfirmation::None;
+    state.pendingConfirmationIndex = 0;
+    EXPECT_TRUE(
+        detail::AppendProjectManagerVisualConfirmationIntent(true, content, state, result).IsErr());
+
+    EXPECT_TRUE(result.intents.empty());
+}
+
+TEST(ProjectManagerVisualExternalIntent, IgnoresModalActionsThatWereNotCommitted) {
+    const auto content = ModalContent();
+    ProjectManagerVisualPreviewState state{};
+    state.newProjectTemplateIndex = -1;
+    state.saveTemplateSourceProjectIndex = -1;
+    state.pendingConfirmation = ProjectManagerVisualConfirmation::None;
+    state.pendingConfirmationIndex = -1;
+    ProjectManagerVisualSurfaceResult result{};
+
+    EXPECT_TRUE(detail::AppendProjectManagerVisualCreateProjectIntent(false, content, state, result)
+                    .IsOk());
+    EXPECT_TRUE(
+        detail::AppendProjectManagerVisualSaveTemplateIntent(false, content, state, result).IsOk());
+    EXPECT_TRUE(
+        detail::AppendProjectManagerVisualConfirmationIntent(false, content, state, result).IsOk());
 
     EXPECT_TRUE(result.intents.empty());
 }

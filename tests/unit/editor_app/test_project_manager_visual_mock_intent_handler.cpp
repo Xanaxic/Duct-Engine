@@ -40,4 +40,21 @@ TEST(ProjectManagerVisualMockIntentHandler, ReplacesThePreviousOutcomeDeterminis
         ProjectManagerVisualBrowseTarget::NewProjectLocation);
 }
 
+TEST(ProjectManagerVisualMockIntentHandler, RecordsModalCommitAsUnavailable) {
+    ProjectManagerVisualMockIntentHandler handler;
+
+    const auto status = handler.Handle(ProjectManagerVisualDeleteTemplate{
+        .templateId = "preview.template.custom",
+    });
+
+    EXPECT_EQ(status, ProjectManagerVisualMockIntentStatus::Unavailable);
+    ASSERT_TRUE(handler.LastOutcome().has_value());
+    EXPECT_EQ(handler.LastOutcome()->status, ProjectManagerVisualMockIntentStatus::Unavailable);
+    ASSERT_TRUE(
+        std::holds_alternative<ProjectManagerVisualDeleteTemplate>(handler.LastOutcome()->intent));
+    EXPECT_EQ(
+        std::get<ProjectManagerVisualDeleteTemplate>(handler.LastOutcome()->intent).templateId,
+        "preview.template.custom");
+}
+
 } // namespace

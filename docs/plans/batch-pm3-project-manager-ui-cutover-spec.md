@@ -1,6 +1,6 @@
 # Batch PM3 — Project Manager 正式 UI Cutover 可执行规范
 
-状态：Unit 00、Unit 01A、Unit 01B1 已完成并通过用户人工视觉 gate；Unit 01B2 尚未开始
+状态：Unit 00、Unit 01A、Unit 01B1、Unit 01B2 已完成并通过用户人工视觉 gate；Unit 02 尚未开始
 
 Authored against repository baseline: branch `codex/project-manager-chrome-visual-pass`,
 commit `cc18d121 fix(editor): harden product ui host state contracts`
@@ -333,6 +333,13 @@ Gate：定向构建/测试 + intent contract tests + boundary checker；用户�
    不显示成功文案。
 4. Cancel/header-close/Escape 仍是纯本地 transition，不 emit intent。
 5. 不接 Settings persistence；该语义明确 deferred 到 PM5。
+
+执行进度（2026-07-15）：已增加四类 owning modal commit intent，并在 internal assembly seam 中
+对 Create/Save identity 与 Remove/Delete pending identity 做严格验证；surface 只在 commit gesture
+组装 intent，现有 close/clear transition 保持不变。mock handler 继续只记录 `Unavailable`，未接入
+catalog、文件系统、controller、Settings persistence 或成功提示。定向测试、完整 Ninja 构建、
+无 benchmark 全量回归、boundary checker 与用户人工 modal 视觉/交互 gate 均已通过；Unit 01B2 已关闭，
+Unit 02 尚未开始。
 
 Gate：定向构建/测试 + modal intent/invalid-state tests + boundary checker；用户人工确认全部 modal
 视觉与开关行为未变。

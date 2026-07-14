@@ -977,7 +977,14 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             auto& error = cancel.IsErr() ? cancel : create;
             return Result<void>::Err(std::move(error).TakeError());
         }
-        if (cancel.Unwrap() || create.Unwrap()) {
+        const bool cancelClicked = cancel.Unwrap();
+        const bool createClicked = create.Unwrap();
+        auto appended = detail::AppendProjectManagerVisualCreateProjectIntent(
+            createClicked, content, state, surfaceResult);
+        if (appended.IsErr()) {
+            return appended;
+        }
+        if (cancelClicked || createClicked) {
             state.newProjectOpen = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -1000,7 +1007,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 [[nodiscard]] auto DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                          const dgui::DguiVec2& canvasSize,
                                          const ProjectManagerVisualContentView& content,
-                                         ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                         ProjectManagerVisualPreviewState& state,
+                                         ProjectManagerVisualSurfaceResult& surfaceResult)
+    -> Result<void> {
     auto layoutResult = ResolveProjectManagerSaveTemplateModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
@@ -1253,7 +1262,14 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             auto& error = cancel.IsErr() ? cancel : save;
             return Result<void>::Err(std::move(error).TakeError());
         }
-        if (cancel.Unwrap() || save.Unwrap()) {
+        const bool cancelClicked = cancel.Unwrap();
+        const bool saveClicked = save.Unwrap();
+        auto appended = detail::AppendProjectManagerVisualSaveTemplateIntent(saveClicked, content,
+                                                                             state, surfaceResult);
+        if (appended.IsErr()) {
+            return appended;
+        }
+        if (cancelClicked || saveClicked) {
             state.saveTemplateOpen = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -1276,7 +1292,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
 [[nodiscard]] auto DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                          const dgui::DguiVec2& canvasSize,
                                          const ProjectManagerVisualContentView& content,
-                                         ProjectManagerVisualPreviewState& state) -> Result<void> {
+                                         ProjectManagerVisualPreviewState& state,
+                                         ProjectManagerVisualSurfaceResult& surfaceResult)
+    -> Result<void> {
     auto layoutResult = ResolveProjectManagerConfirmationModalLayout(canvasSize.x, canvasSize.y);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
@@ -1398,8 +1416,14 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         if (escape.IsErr()) {
             return Result<void>::Err(std::move(escape).TakeError());
         }
+        const bool confirmClicked = confirm.Unwrap();
+        auto appended = detail::AppendProjectManagerVisualConfirmationIntent(
+            confirmClicked, content, state, surfaceResult);
+        if (appended.IsErr()) {
+            return appended;
+        }
         if (header.Unwrap().closeClicked || escape.Unwrap().pressed || cancel.Unwrap() ||
-            confirm.Unwrap()) {
+            confirmClicked) {
             ClearConfirmation(state);
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -2065,14 +2089,16 @@ auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
         }
     }
     if (state.saveTemplateOpen) {
-        auto saveTemplate = DrawSaveTemplateModal(context, origin, size, content, state);
+        auto saveTemplate =
+            DrawSaveTemplateModal(context, origin, size, content, state, surfaceResult);
         if (saveTemplate.IsErr()) {
             return Result<ProjectManagerVisualSurfaceResult>::Err(
                 std::move(saveTemplate).TakeError());
         }
     }
     if (state.confirmationOpen) {
-        auto confirmation = DrawConfirmationModal(context, origin, size, content, state);
+        auto confirmation =
+            DrawConfirmationModal(context, origin, size, content, state, surfaceResult);
         if (confirmation.IsErr()) {
             return Result<ProjectManagerVisualSurfaceResult>::Err(
                 std::move(confirmation).TakeError());

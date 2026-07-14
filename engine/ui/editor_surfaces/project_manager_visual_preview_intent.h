@@ -64,12 +64,45 @@ struct ProjectManagerVisualBrowseProjectLocation {
         -> bool = default;
 };
 
+struct ProjectManagerVisualCreateProject {
+    std::string templateId;
+    std::string projectName;
+    std::string parentLocation;
+
+    auto operator==(const ProjectManagerVisualCreateProject&) const -> bool = default;
+};
+
+struct ProjectManagerVisualSaveProjectAsTemplate {
+    std::string sourceProjectId;
+    std::string name;
+    std::string description;
+    bool includeContent = false;
+    bool includeConfig = false;
+    bool includeDefaultScene = false;
+
+    auto operator==(const ProjectManagerVisualSaveProjectAsTemplate&) const -> bool = default;
+};
+
+struct ProjectManagerVisualRemoveProject {
+    std::string projectId;
+
+    auto operator==(const ProjectManagerVisualRemoveProject&) const -> bool = default;
+};
+
+struct ProjectManagerVisualDeleteTemplate {
+    std::string templateId;
+
+    auto operator==(const ProjectManagerVisualDeleteTemplate&) const -> bool = default;
+};
+
 using ProjectManagerVisualExternalIntent =
     std::variant<ProjectManagerVisualRequestImportProject, ProjectManagerVisualRequestScanFolder,
                  ProjectManagerVisualOpenProject, ProjectManagerVisualOpenProjectFolder,
                  ProjectManagerVisualRequestDuplicateProject,
                  ProjectManagerVisualRequestRenameProject, ProjectManagerVisualOpenTemplateFolder,
-                 ProjectManagerVisualCheckForUpdates, ProjectManagerVisualBrowseProjectLocation>;
+                 ProjectManagerVisualCheckForUpdates, ProjectManagerVisualBrowseProjectLocation,
+                 ProjectManagerVisualCreateProject, ProjectManagerVisualSaveProjectAsTemplate,
+                 ProjectManagerVisualRemoveProject, ProjectManagerVisualDeleteTemplate>;
 
 struct ProjectManagerVisualSurfaceResult {
     std::vector<ProjectManagerVisualExternalIntent> intents;
