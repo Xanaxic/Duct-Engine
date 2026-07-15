@@ -43,6 +43,7 @@ constexpr char kStartupErrorModalId[] = "Project Error##pm_visual_startup_error_
 constexpr float kProjectManagerChromeLogoSize = 48.0F;
 constexpr float kProjectManagerChromeWordmarkWidth = 112.0F;
 constexpr float kProjectManagerChromeWordmarkHeight = 20.0F;
+constexpr float kProjectManagerChromeBrandInset = 6.0F;
 constexpr float kProjectManagerChromeButtonWidth = 46.0F;
 constexpr float kProjectManagerChromeIconSize = 20.0F;
 
@@ -2118,15 +2119,16 @@ auto DrawProjectManagerChrome(dgui::DguiFrame& frame,
                  dgui::DguiVec2{chromeMax.x, chromeMax.y}, context.colors.border)
         .Unwrap();
 
+    const float brandX = windowOrigin.x + kProjectManagerChromeBrandInset;
     auto logo = Icon(context, ui_theme::EditorIconRole::DuctLogo,
-                     dgui::DguiVec2{windowOrigin.x, windowOrigin.y + 8.0F},
-                     dgui::DguiVec2{windowOrigin.x + kProjectManagerChromeLogoSize,
+                     dgui::DguiVec2{brandX, windowOrigin.y + 8.0F},
+                     dgui::DguiVec2{brandX + kProjectManagerChromeLogoSize,
                                     windowOrigin.y + 8.0F + kProjectManagerChromeLogoSize},
                      0xFFFFFFFFU);
     if (logo.IsErr()) {
         return Result<ProjectManagerChromeResult>::Err(std::move(logo).TakeError());
     }
-    const dgui::DguiVec2 wordmarkMin{windowOrigin.x + 58.0F, windowOrigin.y + 22.0F};
+    const dgui::DguiVec2 wordmarkMin{brandX + 58.0F, windowOrigin.y + 22.0F};
     auto wordmark = Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
                          dgui::DguiVec2{wordmarkMin.x + kProjectManagerChromeWordmarkWidth,
                                         wordmarkMin.y + kProjectManagerChromeWordmarkHeight},
@@ -2135,7 +2137,7 @@ auto DrawProjectManagerChrome(dgui::DguiFrame& frame,
         return Result<ProjectManagerChromeResult>::Err(std::move(wordmark).TakeError());
     }
     Text(context.canvas, context.fonts.ui,
-         dgui::DguiVec2{windowOrigin.x + 192.0F, windowOrigin.y + 22.0F}, context.colors.secondary,
+         dgui::DguiVec2{brandX + 192.0F, windowOrigin.y + 22.0F}, context.colors.secondary,
          "Project Manager");
 
     const float buttonY = windowOrigin.y;

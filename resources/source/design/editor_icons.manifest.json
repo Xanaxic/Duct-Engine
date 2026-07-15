@@ -169,7 +169,7 @@
       "role": "ProjectManagerSaveAsTemplate",
       "displayName": "Project Manager Save As Template",
       "class": "icon",
-      "source": "icons/20/icon-copy-20-regular.svg",
+      "source": "icons/20/icon-save-as-template-20-regular.svg",
       "atlas": "duct_editor_icons"
     },
     {

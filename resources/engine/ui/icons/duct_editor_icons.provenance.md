@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x48` | `a438c3827d5e17e372a9bace8fdc42185b729869bace9cbbb0de07ce5c237a9f` |
 | `duct_editor_brand_2x` | `512x96` | `46c393b09dc77316daee61921872638330916d46db5662bdb0c63971fcf049ab` |
-| `duct_editor_icons` | `512x98` | `076e14af0520bd70b2b04954bd09ee261b929b0d7369d7504d209c50edd9d61c` |
+| `duct_editor_icons` | `512x98` | `df4f9a56eb7d89bf5102790437d109793bcebb18ed7c5bfc9f2ca3cd659d6ebd` |
 
 ## Role Mapping
 
@@ -39,7 +39,7 @@
 | `ProjectManagerPlay` | `1x` | `duct_editor_icons` | Project Manager Play | `icon` | `resources/source/design/icons/20/icon-play-20-regular.svg` | `78378bc92253bf5b427a5af93deb28f31deddfc01344ea886c12d36d5a7fb6ff` | `264,0,20,20` |
 | `ProjectManagerOpenFolder` | `1x` | `duct_editor_icons` | Project Manager Open Folder | `icon` | `resources/source/design/icons/20/icon-folder-20-regular.svg` | `fa8f4620e4355f147ec0983c209e846f8aad07d0abe5d3983e63af763bfb45fd` | `286,0,20,20` |
 | `ProjectManagerDuplicate` | `1x` | `duct_editor_icons` | Project Manager Duplicate | `icon` | `resources/source/design/icons/20/icon-copy-20-regular.svg` | `3e4d5be0aa8397214f6809d25d9b8f1f86ffc19c132717db792bd97070b95352` | `308,0,20,20` |
-| `ProjectManagerSaveAsTemplate` | `1x` | `duct_editor_icons` | Project Manager Save As Template | `icon` | `resources/source/design/icons/20/icon-copy-20-regular.svg` | `3e4d5be0aa8397214f6809d25d9b8f1f86ffc19c132717db792bd97070b95352` | `330,0,20,20` |
+| `ProjectManagerSaveAsTemplate` | `1x` | `duct_editor_icons` | Project Manager Save As Template | `icon` | `resources/source/design/icons/20/icon-save-as-template-20-regular.svg` | `2df47b2da489489334579788cf58c93c742f7b39f4e355ae4c094a921c561bbb` | `330,0,20,20` |
 | `ProjectManagerRename` | `1x` | `duct_editor_icons` | Project Manager Rename | `icon` | `resources/source/design/icons/20/icon-pencil-20-regular.svg` | `80a6257952b15611ebd91a0a3eef629c5a122c87f7d4a5b78feddaf1c47d0558` | `352,0,20,20` |
 | `ProjectManagerRemove` | `1x` | `duct_editor_icons` | Project Manager Remove | `icon` | `resources/source/design/icons/20/icon-trash-20-regular.svg` | `155f03daeb598074a59a67ee7e8c5a8aebbd9abc0a05961039b923a429e48bdd` | `374,0,20,20` |
 | `ProjectManagerMissingPath` | `1x` | `duct_editor_icons` | Project Manager Missing Path | `icon` | `resources/source/design/icons/20/icon-error-circle-20-filled.svg` | `cbb66cf412608df85e5032d6901569b16e46cdada433a97cb22828ffcc776811` | `396,0,20,20` |
