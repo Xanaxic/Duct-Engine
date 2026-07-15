@@ -1,4 +1,4 @@
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_model.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_model.h"
 
 #include "engine/core/error/error.h"
 
@@ -15,19 +15,19 @@ constexpr std::size_t kTemplateIncludeCapacity = 4;
     return Result<void>::Err(ErrorCode::InvalidData, message, ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto HasRequiredProjectText(const ProjectManagerVisualProjectView& project) -> bool {
+[[nodiscard]] auto HasRequiredProjectText(const ProjectManagerProjectView& project) -> bool {
     return !project.stableId.empty() && !project.name.empty() && !project.path.empty() &&
            !project.meta.empty() && !project.engineVersion.empty() && !project.created.empty() &&
            !project.lastEdited.empty() && !project.projectType.empty();
 }
 
-[[nodiscard]] auto HasRequiredTemplateText(const ProjectManagerVisualTemplateView& item) -> bool {
+[[nodiscard]] auto HasRequiredTemplateText(const ProjectManagerTemplateView& item) -> bool {
     return !item.stableId.empty() && !item.name.empty() && !item.category.empty() &&
            !item.descriptionLine1.empty() && !item.descriptionLine2.empty() &&
            !item.engineVersion.empty();
 }
 
-[[nodiscard]] auto HasRequiredSummaryText(const ProjectManagerVisualSummaryView& summary) -> bool {
+[[nodiscard]] auto HasRequiredSummaryText(const ProjectManagerSummaryView& summary) -> bool {
     return !summary.statusEngineText.empty() && !summary.projectCountText.empty() &&
            !summary.lastScanText.empty() && !summary.updateActionLabel.empty() &&
            !summary.templateCountText.empty() && !summary.newProjectEngineText.empty() &&
@@ -44,7 +44,7 @@ template <typename View>
     return false;
 }
 
-[[nodiscard]] auto HasEmptyTag(std::span<const ProjectManagerVisualTagView> tags) -> bool {
+[[nodiscard]] auto HasEmptyTag(std::span<const ProjectManagerTagView> tags) -> bool {
     for (const auto& tag : tags) {
         if (tag.label.empty()) {
             return true;
@@ -55,50 +55,50 @@ template <typename View>
 
 } // namespace
 
-auto ValidateProjectManagerVisualContentView(const ProjectManagerVisualContentView& content)
+auto ValidateProjectManagerContentView(const ProjectManagerContentView& content)
     -> Result<void> {
     if (content.projects.empty() || content.templates.empty()) {
         return InvalidContent(
-            "ProjectManager visual content requires projects and templates collections");
+            "ProjectManager surface content requires projects and templates collections");
     }
     if (!HasRequiredSummaryText(content.summary)) {
-        return InvalidContent("ProjectManager visual content requires all summary text");
+        return InvalidContent("ProjectManager surface content requires all summary text");
     }
 
     for (std::size_t index = 0; index < content.projects.size(); ++index) {
         const auto& project = content.projects[index];
         if (!HasRequiredProjectText(project)) {
-            return InvalidContent("ProjectManager visual project requires all presentation text");
+            return InvalidContent("ProjectManager surface project requires all presentation text");
         }
         if (HasDuplicateStableId(content.projects, index)) {
-            return InvalidContent("ProjectManager visual project stableId values must be unique");
+            return InvalidContent("ProjectManager surface project stableId values must be unique");
         }
         if (project.tags.size() > kProjectTagCapacity || HasEmptyTag(project.tags)) {
             return InvalidContent(
-                "ProjectManager visual project tags exceed presentation contract");
+                "ProjectManager surface project tags exceed presentation contract");
         }
     }
 
     for (std::size_t index = 0; index < content.templates.size(); ++index) {
         const auto& item = content.templates[index];
         if (!HasRequiredTemplateText(item)) {
-            return InvalidContent("ProjectManager visual template requires all presentation text");
+            return InvalidContent("ProjectManager surface template requires all presentation text");
         }
         if (HasDuplicateStableId(content.templates, index)) {
-            return InvalidContent("ProjectManager visual template stableId values must be unique");
+            return InvalidContent("ProjectManager surface template stableId values must be unique");
         }
         if (item.tags.size() > kTemplateTagCapacity || HasEmptyTag(item.tags)) {
             return InvalidContent(
-                "ProjectManager visual template tags exceed presentation contract");
+                "ProjectManager surface template tags exceed presentation contract");
         }
         if (item.includes.size() > kTemplateIncludeCapacity) {
             return InvalidContent(
-                "ProjectManager visual template includes exceed presentation contract");
+                "ProjectManager surface template includes exceed presentation contract");
         }
         for (const auto include : item.includes) {
             if (include.empty()) {
                 return InvalidContent(
-                    "ProjectManager visual template includes require non-empty labels");
+                    "ProjectManager surface template includes require non-empty labels");
             }
         }
     }

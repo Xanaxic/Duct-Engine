@@ -7,20 +7,20 @@
 
 namespace duct::editor {
 
-struct ProjectManagerVisualRect {
+struct ProjectManagerRect {
     float x = 0.0F;
     float y = 0.0F;
     float width = 0.0F;
     float height = 0.0F;
 };
 
-struct ProjectManagerVisualPreviewLayout {
+struct ProjectManagerSurfaceLayout {
     ui::ProjectManagerResponsiveClass responsiveClass = ui::ProjectManagerResponsiveClass::Wide;
-    ProjectManagerVisualRect navigation{};
-    ProjectManagerVisualRect toolbar{};
-    ProjectManagerVisualRect projectList{};
-    ProjectManagerVisualRect detailPanel{};
-    ProjectManagerVisualRect statusBar{};
+    ProjectManagerRect navigation{};
+    ProjectManagerRect toolbar{};
+    ProjectManagerRect projectList{};
+    ProjectManagerRect detailPanel{};
+    ProjectManagerRect statusBar{};
     float outerMargin = 0.0F;
     float panelGap = 0.0F;
     float projectRowHeight = 0.0F;
@@ -31,83 +31,83 @@ struct ProjectManagerVisualPreviewLayout {
 };
 
 struct ProjectManagerTemplateToolbarLayout {
-    ProjectManagerVisualRect allFilter{};
-    ProjectManagerVisualRect builtInFilter{};
-    ProjectManagerVisualRect customFilter{};
-    ProjectManagerVisualRect search{};
+    ProjectManagerRect allFilter{};
+    ProjectManagerRect builtInFilter{};
+    ProjectManagerRect customFilter{};
+    ProjectManagerRect search{};
 };
 
 struct ProjectManagerSettingsModalLayout {
-    ProjectManagerVisualRect modal{};
-    ProjectManagerVisualRect header{};
-    ProjectManagerVisualRect content{};
-    ProjectManagerVisualRect footer{};
+    ProjectManagerRect modal{};
+    ProjectManagerRect header{};
+    ProjectManagerRect content{};
+    ProjectManagerRect footer{};
     float contentPadding = 0.0F;
     float controlWidth = 0.0F;
     float rowHeight = 0.0F;
 };
 
 struct ProjectManagerNewProjectModalLayout {
-    ProjectManagerVisualRect modal{};
-    ProjectManagerVisualRect header{};
-    ProjectManagerVisualRect content{};
-    ProjectManagerVisualRect footer{};
-    ProjectManagerVisualRect leftColumn{};
-    ProjectManagerVisualRect rightColumn{};
+    ProjectManagerRect modal{};
+    ProjectManagerRect header{};
+    ProjectManagerRect content{};
+    ProjectManagerRect footer{};
+    ProjectManagerRect leftColumn{};
+    ProjectManagerRect rightColumn{};
     float dividerX = 0.0F;
     float contentPadding = 0.0F;
 };
 
 struct ProjectManagerSaveTemplateModalLayout {
-    ProjectManagerVisualRect modal{};
-    ProjectManagerVisualRect header{};
-    ProjectManagerVisualRect content{};
-    ProjectManagerVisualRect footer{};
-    ProjectManagerVisualRect leftColumn{};
-    ProjectManagerVisualRect rightColumn{};
+    ProjectManagerRect modal{};
+    ProjectManagerRect header{};
+    ProjectManagerRect content{};
+    ProjectManagerRect footer{};
+    ProjectManagerRect leftColumn{};
+    ProjectManagerRect rightColumn{};
     float dividerX = 0.0F;
     float contentPadding = 0.0F;
 };
 
 struct ProjectManagerConfirmationModalLayout {
-    ProjectManagerVisualRect modal{};
-    ProjectManagerVisualRect header{};
-    ProjectManagerVisualRect content{};
-    ProjectManagerVisualRect footer{};
+    ProjectManagerRect modal{};
+    ProjectManagerRect header{};
+    ProjectManagerRect content{};
+    ProjectManagerRect footer{};
 };
 
 struct ProjectManagerStartupErrorModalLayout {
-    ProjectManagerVisualRect modal{};
-    ProjectManagerVisualRect header{};
-    ProjectManagerVisualRect content{};
-    ProjectManagerVisualRect footer{};
-    ProjectManagerVisualRect summary{};
-    ProjectManagerVisualRect detail{};
+    ProjectManagerRect modal{};
+    ProjectManagerRect header{};
+    ProjectManagerRect content{};
+    ProjectManagerRect footer{};
+    ProjectManagerRect summary{};
+    ProjectManagerRect detail{};
 };
 
 struct ProjectManagerTemplateDetailActionsLayout {
-    ProjectManagerVisualRect create{};
-    ProjectManagerVisualRect openFolder{};
-    ProjectManagerVisualRect deleteTemplate{};
+    ProjectManagerRect create{};
+    ProjectManagerRect openFolder{};
+    ProjectManagerRect deleteTemplate{};
     float compatibleEngineY = 0.0F;
     bool showDelete = false;
 };
 
-struct ProjectManagerVisualActionContentLayout {
+struct ProjectManagerActionContentLayout {
     float iconX = 0.0F;
     float textX = 0.0F;
 };
 
-struct ProjectManagerVisualButtonVerticalLayout {
+struct ProjectManagerButtonVerticalLayout {
     float iconY = 0.0F;
     float textY = 0.0F;
 };
 
-inline constexpr float kProjectManagerVisualPreviewChromeHeight = 64.0F;
+inline constexpr float kProjectManagerChromeHeight = 64.0F;
 inline constexpr float kProjectManagerTemplatePreviewAspectRatio = 16.0F / 9.0F;
 
-[[nodiscard]] auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
-    -> Result<ProjectManagerVisualPreviewLayout>;
+[[nodiscard]] auto ResolveProjectManagerSurfaceLayout(float width, float height)
+    -> Result<ProjectManagerSurfaceLayout>;
 
 [[nodiscard]] auto
 ResolveProjectManagerTemplateToolbarLayout(float width,
@@ -139,17 +139,17 @@ ResolveProjectManagerTemplateToolbarLayout(float width,
 
 [[nodiscard]] auto ResolveProjectManagerTemplatePreviewHeight(float width) -> Result<float>;
 
-[[nodiscard]] auto ResolveProjectManagerVisualActionContentLayout(float buttonWidth)
-    -> Result<ProjectManagerVisualActionContentLayout>;
+[[nodiscard]] auto ResolveProjectManagerActionContentLayout(float buttonWidth)
+    -> Result<ProjectManagerActionContentLayout>;
 
-[[nodiscard]] auto ResolveProjectManagerVisualCenteredContentLayout(float containerWidth,
+[[nodiscard]] auto ResolveProjectManagerCenteredContentLayout(float containerWidth,
                                                                     float iconWidth, float gap,
                                                                     float textWidth)
-    -> Result<ProjectManagerVisualActionContentLayout>;
+    -> Result<ProjectManagerActionContentLayout>;
 
-[[nodiscard]] auto ResolveProjectManagerVisualButtonVerticalLayout(float buttonHeight,
+[[nodiscard]] auto ResolveProjectManagerButtonVerticalLayout(float buttonHeight,
                                                                    float iconHeight,
                                                                    float textHeight)
-    -> Result<ProjectManagerVisualButtonVerticalLayout>;
+    -> Result<ProjectManagerButtonVerticalLayout>;
 
 } // namespace duct::editor

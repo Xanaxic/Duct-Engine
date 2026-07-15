@@ -3,7 +3,7 @@
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
-#include "project_manager_visual_preview_route.h"
+#include "project_manager_surface_route.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -134,10 +134,9 @@ struct ProjectManagerRenderPath::Impl {
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
 
-    std::unique_ptr<ProjectManagerVisualPreviewRoute> visualPreviewRoute;
+    std::unique_ptr<ProjectManagerSurfaceRoute> surfaceRoute;
     bool visualPreviewCaptureSync = false;
-    ProjectManagerVisualPreviewScenario visualPreviewScenario =
-        ProjectManagerVisualPreviewScenario::Projects;
+    ProjectManagerPreviewScenario surfaceScenario = ProjectManagerPreviewScenario::Projects;
     std::uint64_t visualPreviewPresentedFrame = 0;
     std::optional<float> pendingDpiScale;
     EditorChromeController chromeController;
@@ -307,7 +306,7 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto window = std::move(windowResult).Unwrap();
 
-        if (visualPreviewRoute == nullptr) {
+        if (surfaceRoute == nullptr) {
             auto windowEnd = window.End();
             if (windowEnd.IsErr()) {
                 return Result<void>::Err(std::move(windowEnd).TakeError());
@@ -317,7 +316,7 @@ struct ProjectManagerRenderPath::Impl {
                                      duct::ErrorSubsystem::Editor);
         }
         Result<void> contentResult =
-            visualPreviewRoute->Draw(engine, dguiFrame, chromeController, chromeInset);
+            surfaceRoute->Draw(engine, dguiFrame, chromeController, chromeInset);
         if (contentResult.IsErr()) {
             auto windowEnd = window.End();
             if (windowEnd.IsErr()) {
@@ -366,7 +365,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
 
     auto chromeTokens = path->impl_->chromeController.LayoutTokens();
     chromeTokens.titleBarHeight =
-        static_cast<std::int32_t>(ProjectManagerVisualPreviewRoute::ChromeHeight());
+        static_cast<std::int32_t>(ProjectManagerSurfaceRoute::ChromeHeight());
     chromeTokens.buttonWidth = 46;
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
@@ -397,18 +396,18 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->shaderDir = shaderDir;
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
-    const auto visualScenario = desc.visualPreview ? desc.visualPreviewScenario
-                                                   : ProjectManagerVisualPreviewScenario::Projects;
-    path->impl_->visualPreviewScenario = visualScenario;
+    const auto surfaceScenario = desc.visualPreview ? desc.visualPreviewScenario
+                                                    : ProjectManagerPreviewScenario::Projects;
+    path->impl_->surfaceScenario = surfaceScenario;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
     auto route =
-        ProjectManagerVisualPreviewRoute::Create(visualScenario, std::move(desc.startupError));
+        ProjectManagerSurfaceRoute::Create(surfaceScenario, std::move(desc.startupError));
     if (route.IsErr()) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(std::move(route).TakeError());
     }
-    path->impl_->visualPreviewRoute =
-        std::make_unique<ProjectManagerVisualPreviewRoute>(std::move(route).Unwrap());
+    path->impl_->surfaceRoute =
+        std::make_unique<ProjectManagerSurfaceRoute>(std::move(route).Unwrap());
 
     DUCT_LOG_INFO(kLogCategory, desc.visualPreview
                                     ? "Project Manager mock-backed dev scenario created"
@@ -812,7 +811,7 @@ auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
             ++impl_->visualPreviewPresentedFrame;
             std::cout << "DUCT_PM_VISUAL_FRAME_READY version=1 frame="
                       << impl_->visualPreviewPresentedFrame << " scenario="
-                      << ProjectManagerVisualPreviewScenarioId(impl_->visualPreviewScenario) << '\n'
+                      << ProjectManagerPreviewScenarioId(impl_->surfaceScenario) << '\n'
                       << std::flush;
         }
     }

@@ -5,7 +5,7 @@
 
 namespace duct::editor {
 
-struct ProjectManagerVisualPreviewFonts {
+struct ProjectManagerSurfaceFonts {
     ui_theme::UiFontBinding heading{};
     ui_theme::UiFontBinding ui{};
     ui_theme::UiFontBinding small{};
@@ -13,7 +13,7 @@ struct ProjectManagerVisualPreviewFonts {
 };
 
 [[nodiscard]] auto
-ResolveProjectManagerVisualPreviewFonts(const ui_theme::UiThemeRuntimeStore& theme)
-    -> Result<ProjectManagerVisualPreviewFonts>;
+ResolveProjectManagerSurfaceFonts(const ui_theme::UiThemeRuntimeStore& theme)
+    -> Result<ProjectManagerSurfaceFonts>;
 
 } // namespace duct::editor

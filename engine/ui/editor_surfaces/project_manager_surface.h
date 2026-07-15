@@ -2,24 +2,24 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_frame.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_intent.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_model.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_runtime.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_intent.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_model.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_runtime.h"
 
 #include <optional>
 #include <string_view>
 
 namespace duct::editor {
 
-enum class ProjectManagerVisualConfirmation {
+enum class ProjectManagerConfirmation {
     None,
     RemoveProject,
     DeleteCustomTemplate,
 };
 
-// Dev-only Project Manager visual skeleton.
+// Project Manager product surface shared by the formal and dev-preview entries.
 // Fake data + target layout only. No index IO, no workspace handoff.
-struct ProjectManagerVisualPreviewState {
+struct ProjectManagerSurfaceState {
     int activeTab = 0;     // 0 = Projects, 1 = Templates
     int selectedIndex = 0; // selected fake project card
     int selectedTemplateIndex = 0;
@@ -42,7 +42,7 @@ struct ProjectManagerVisualPreviewState {
     bool saveTemplateIncludeContent = true;
     bool saveTemplateIncludeConfig = true;
     bool saveTemplateIncludeDefaultScene = true;
-    ProjectManagerVisualConfirmation pendingConfirmation = ProjectManagerVisualConfirmation::None;
+    ProjectManagerConfirmation pendingConfirmation = ProjectManagerConfirmation::None;
     int pendingConfirmationIndex = 0;
     char searchBuffer[128]{};
     char templateSearchBuffer[128]{};
@@ -53,34 +53,34 @@ struct ProjectManagerVisualPreviewState {
     char saveTemplateDescription[256]{};
 };
 
-struct ProjectManagerVisualChromeDesc {
+struct ProjectManagerChromeDesc {
     float height = 0.0F;
     bool maximized = false;
 };
 
-struct ProjectManagerVisualChromeResult {
+struct ProjectManagerChromeResult {
     bool minimize = false;
     bool maximizeOrRestore = false;
     bool close = false;
 };
 
-struct ProjectManagerVisualStartupErrorView {
+struct ProjectManagerStartupErrorView {
     std::string_view summary;
     std::string_view detail;
 };
 
-[[nodiscard]] auto DrawProjectManagerVisualChrome(dgui::DguiFrame& frame,
-                                                  const ProjectManagerVisualPreviewFonts& fonts,
-                                                  const ProjectManagerVisualChromeDesc& desc)
-    -> Result<ProjectManagerVisualChromeResult>;
+[[nodiscard]] auto DrawProjectManagerChrome(dgui::DguiFrame& frame,
+                                                  const ProjectManagerSurfaceFonts& fonts,
+                                                  const ProjectManagerChromeDesc& desc)
+    -> Result<ProjectManagerChromeResult>;
 
-[[nodiscard]] auto DrawProjectManagerVisualPreview(dgui::DguiFrame& frame,
-                                                   const ProjectManagerVisualPreviewFonts& fonts,
-                                                   const ProjectManagerVisualContentView& content,
-                                                   ProjectManagerVisualPreviewState& state,
-                                                   std::optional<ProjectManagerVisualStartupErrorView>
+[[nodiscard]] auto DrawProjectManagerSurface(dgui::DguiFrame& frame,
+                                                   const ProjectManagerSurfaceFonts& fonts,
+                                                   const ProjectManagerContentView& content,
+                                                   ProjectManagerSurfaceState& state,
+                                                   std::optional<ProjectManagerStartupErrorView>
                                                        startupError,
                                                    float contentTopInset = 0.0F)
-    -> Result<ProjectManagerVisualSurfaceResult>;
+    -> Result<ProjectManagerSurfaceResult>;
 
 } // namespace duct::editor

@@ -1,4 +1,4 @@
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 
 #include "engine/core/error/error_code.h"
 
@@ -68,19 +68,19 @@ constexpr float kStartupErrorDetailHeight = 59.0F;
 
 } // namespace
 
-auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
-    -> Result<ProjectManagerVisualPreviewLayout> {
+auto ResolveProjectManagerSurfaceLayout(float width, float height)
+    -> Result<ProjectManagerSurfaceLayout> {
     if (!std::isfinite(width) || !std::isfinite(height) || width < kMinimumWidth ||
         height < kMinimumHeight) {
-        return Result<ProjectManagerVisualPreviewLayout>::Err(
+        return Result<ProjectManagerSurfaceLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview canvas cannot preserve the reference layout",
+            "ProjectManager surface canvas cannot preserve the reference layout",
             duct::ErrorSubsystem::Editor);
     }
 
     auto responsive = ui::ResolveProjectManagerResponsiveLayout(width);
     if (responsive.IsErr()) {
-        return Result<ProjectManagerVisualPreviewLayout>::Err(std::move(responsive).TakeError());
+        return Result<ProjectManagerSurfaceLayout>::Err(std::move(responsive).TakeError());
     }
     const auto responsiveMetrics = responsive.Unwrap();
     const auto responsiveClass = responsiveMetrics.layoutClass;
@@ -99,44 +99,44 @@ auto ResolveProjectManagerVisualPreviewLayout(float width, float height)
     const float listWidth =
         narrow ? width - outerMargin * 2.0F : width - outerMargin * 2.0F - kPanelGap - detailWidth;
     if (bodyHeight <= 0.0F || listWidth <= 0.0F) {
-        return Result<ProjectManagerVisualPreviewLayout>::Err(
+        return Result<ProjectManagerSurfaceLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview canvas resolved an invalid body region",
+            "ProjectManager surface canvas resolved an invalid body region",
             duct::ErrorSubsystem::Editor);
     }
 
-    return Result<ProjectManagerVisualPreviewLayout>::Ok(ProjectManagerVisualPreviewLayout{
+    return Result<ProjectManagerSurfaceLayout>::Ok(ProjectManagerSurfaceLayout{
         .responsiveClass = responsiveClass,
         .navigation =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = 0.0F,
                 .y = 0.0F,
                 .width = width,
                 .height = kNavigationHeight,
             },
         .toolbar =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = 0.0F,
                 .y = kNavigationHeight,
                 .width = width,
                 .height = toolbarHeight,
             },
         .projectList =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = outerMargin,
                 .y = bodyY,
                 .width = listWidth,
                 .height = bodyHeight,
             },
         .detailPanel =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = narrow ? width - detailWidth : outerMargin + listWidth + kPanelGap,
                 .y = bodyY,
                 .width = detailWidth,
                 .height = bodyHeight,
             },
         .statusBar =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = 0.0F,
                 .y = height - kStatusHeight,
                 .width = width,
@@ -174,28 +174,28 @@ auto ResolveProjectManagerTemplateToolbarLayout(float width,
 
     return Result<ProjectManagerTemplateToolbarLayout>::Ok(ProjectManagerTemplateToolbarLayout{
         .allFilter =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = outerMargin,
                 .y = kTemplateToolbarTop,
                 .width = kTemplateAllFilterWidth,
                 .height = kTemplateToolbarControlHeight,
             },
         .builtInFilter =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = builtInX,
                 .y = kTemplateToolbarTop,
                 .width = kTemplateBuiltInFilterWidth,
                 .height = kTemplateToolbarControlHeight,
             },
         .customFilter =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = customX,
                 .y = kTemplateToolbarTop,
                 .width = kTemplateCustomFilterWidth,
                 .height = kTemplateToolbarControlHeight,
             },
         .search =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = width - outerMargin - searchWidth,
                 .y = searchTop,
                 .width = searchWidth,
@@ -230,28 +230,28 @@ auto ResolveProjectManagerSettingsModalLayout(float canvasWidth, float canvasHei
 
     return Result<ProjectManagerSettingsModalLayout>::Ok(ProjectManagerSettingsModalLayout{
         .modal =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = modalX,
                 .y = modalY,
                 .width = modalWidth,
                 .height = modalHeight,
             },
         .header =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = modalX,
                 .y = modalY,
                 .width = modalWidth,
                 .height = kSettingsHeaderHeight,
             },
         .content =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = modalX,
                 .y = modalY + kSettingsHeaderHeight,
                 .width = modalWidth,
                 .height = contentHeight,
             },
         .footer =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = modalX,
                 .y = modalY + modalHeight - kSettingsFooterHeight,
                 .width = modalWidth,
@@ -294,42 +294,42 @@ auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasH
     const float rightX = leftX + leftColumnWidth + kNewProjectColumnGap;
     return Result<ProjectManagerNewProjectModalLayout>::Ok(ProjectManagerNewProjectModalLayout{
         .modal =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = modalX,
                 .y = modalY,
                 .width = modalWidth,
                 .height = modalHeight,
             },
         .header =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = modalX,
                 .y = modalY,
                 .width = modalWidth,
                 .height = kNewProjectHeaderHeight,
             },
         .content =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = modalX,
                 .y = contentY,
                 .width = modalWidth,
                 .height = contentHeight,
             },
         .footer =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = modalX,
                 .y = modalY + modalHeight - kNewProjectFooterHeight,
                 .width = modalWidth,
                 .height = kNewProjectFooterHeight,
             },
         .leftColumn =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = leftX,
                 .y = contentY + kNewProjectContentPadding,
                 .width = leftColumnWidth,
                 .height = contentHeight - kNewProjectContentPadding * 2.0F,
             },
         .rightColumn =
-            ProjectManagerVisualRect{
+            ProjectManagerRect{
                 .x = rightX,
                 .y = contentY + kNewProjectContentPadding,
                 .width = kNewProjectRightColumnWidth,
@@ -349,18 +349,18 @@ auto ResolveProjectManagerTemplatePreviewHeight(float width) -> Result<float> {
     return Result<float>::Ok(width / kProjectManagerTemplatePreviewAspectRatio);
 }
 
-auto ResolveProjectManagerVisualActionContentLayout(float buttonWidth)
-    -> Result<ProjectManagerVisualActionContentLayout> {
+auto ResolveProjectManagerActionContentLayout(float buttonWidth)
+    -> Result<ProjectManagerActionContentLayout> {
     if (!std::isfinite(buttonWidth) || buttonWidth < kMinimumActionButtonWidth) {
-        return Result<ProjectManagerVisualActionContentLayout>::Err(
+        return Result<ProjectManagerActionContentLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview action button cannot preserve aligned content columns",
+            "ProjectManager surface action button cannot preserve aligned content columns",
             duct::ErrorSubsystem::Editor);
     }
 
     const float iconX = buttonWidth * kActionIconColumnRatio;
-    return Result<ProjectManagerVisualActionContentLayout>::Ok(
-        ProjectManagerVisualActionContentLayout{
+    return Result<ProjectManagerActionContentLayout>::Ok(
+        ProjectManagerActionContentLayout{
             .iconX = iconX,
             .textX = iconX + kActionTextColumnOffset,
         });
@@ -515,48 +515,48 @@ auto ResolveProjectManagerTemplateDetailActionsLayout(float panelWidth, float pa
             .openFolder = {20.0F, startY + height + gap, width, height},
             .deleteTemplate =
                 customTemplate
-                    ? ProjectManagerVisualRect{20.0F, startY + (height + gap) * 2.0F, width, height}
-                    : ProjectManagerVisualRect{},
+                    ? ProjectManagerRect{20.0F, startY + (height + gap) * 2.0F, width, height}
+                    : ProjectManagerRect{},
             .compatibleEngineY = startY - 30.0F,
             .showDelete = customTemplate,
         });
 }
 
-auto ResolveProjectManagerVisualCenteredContentLayout(float containerWidth, float iconWidth,
+auto ResolveProjectManagerCenteredContentLayout(float containerWidth, float iconWidth,
                                                       float gap, float textWidth)
-    -> Result<ProjectManagerVisualActionContentLayout> {
+    -> Result<ProjectManagerActionContentLayout> {
     const float contentWidth = iconWidth + gap + textWidth;
     if (!std::isfinite(containerWidth) || !std::isfinite(iconWidth) || !std::isfinite(gap) ||
         !std::isfinite(textWidth) || containerWidth <= 0.0F || iconWidth <= 0.0F || gap < 0.0F ||
         textWidth < 0.0F || contentWidth > containerWidth) {
-        return Result<ProjectManagerVisualActionContentLayout>::Err(
+        return Result<ProjectManagerActionContentLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview cannot center icon and text content",
+            "ProjectManager surface cannot center icon and text content",
             duct::ErrorSubsystem::Editor);
     }
 
     const float iconX = (containerWidth - contentWidth) * 0.5F;
-    return Result<ProjectManagerVisualActionContentLayout>::Ok(
-        ProjectManagerVisualActionContentLayout{
+    return Result<ProjectManagerActionContentLayout>::Ok(
+        ProjectManagerActionContentLayout{
             .iconX = iconX,
             .textX = iconX + iconWidth + gap,
         });
 }
 
-auto ResolveProjectManagerVisualButtonVerticalLayout(float buttonHeight, float iconHeight,
+auto ResolveProjectManagerButtonVerticalLayout(float buttonHeight, float iconHeight,
                                                      float textHeight)
-    -> Result<ProjectManagerVisualButtonVerticalLayout> {
+    -> Result<ProjectManagerButtonVerticalLayout> {
     if (!std::isfinite(buttonHeight) || !std::isfinite(iconHeight) || !std::isfinite(textHeight) ||
         buttonHeight <= 0.0F || iconHeight <= 0.0F || textHeight <= 0.0F ||
         iconHeight > buttonHeight || textHeight > buttonHeight) {
-        return Result<ProjectManagerVisualButtonVerticalLayout>::Err(
+        return Result<ProjectManagerButtonVerticalLayout>::Err(
             ErrorCode::InvalidData,
-            "ProjectManager visual preview button content cannot be vertically centered",
+            "ProjectManager surface button content cannot be vertically centered",
             duct::ErrorSubsystem::Editor);
     }
 
-    return Result<ProjectManagerVisualButtonVerticalLayout>::Ok(
-        ProjectManagerVisualButtonVerticalLayout{
+    return Result<ProjectManagerButtonVerticalLayout>::Ok(
+        ProjectManagerButtonVerticalLayout{
             .iconY = (buttonHeight - iconHeight) * 0.5F,
             .textY = (buttonHeight - textHeight) * 0.5F,
         });

@@ -1,7 +1,7 @@
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_actions_internal.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h"
+#include "engine/ui/editor_surfaces/project_manager_surface.h"
 
 #include <string>
 
@@ -13,7 +13,7 @@ namespace {
     -> Result<void> {
     if (index < 0 || static_cast<std::size_t>(index) >= count) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager visual " + std::string{label} +
+                                 "ProjectManager surface " + std::string{label} +
                                      " index is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
@@ -22,66 +22,66 @@ namespace {
 
 } // namespace
 
-void AppendProjectManagerVisualToolbarIntents(
-    const ProjectManagerVisualProjectToolbarResult& controls,
-    ProjectManagerVisualSurfaceResult& result) {
+void AppendProjectManagerToolbarIntents(
+    const ProjectManagerProjectToolbarResult& controls,
+    ProjectManagerSurfaceResult& result) {
     if (controls.importProjectClicked) {
-        result.intents.emplace_back(ProjectManagerVisualRequestImportProject{});
+        result.intents.emplace_back(ProjectManagerRequestImportProject{});
     }
     if (controls.scanFolderClicked) {
-        result.intents.emplace_back(ProjectManagerVisualRequestScanFolder{});
+        result.intents.emplace_back(ProjectManagerRequestScanFolder{});
     }
 }
 
-void AppendProjectManagerVisualProjectDetailIntents(
-    const ProjectManagerVisualProjectDetailResult& controls, std::string_view projectId,
-    ProjectManagerVisualSurfaceResult& result) {
+void AppendProjectManagerProjectDetailIntents(
+    const ProjectManagerProjectDetailResult& controls, std::string_view projectId,
+    ProjectManagerSurfaceResult& result) {
     if (controls.openProjectClicked) {
         result.intents.emplace_back(
-            ProjectManagerVisualOpenProject{.projectId = std::string{projectId}});
+            ProjectManagerOpenProject{.projectId = std::string{projectId}});
     }
     if (controls.openProjectFolderClicked) {
         result.intents.emplace_back(
-            ProjectManagerVisualOpenProjectFolder{.projectId = std::string{projectId}});
+            ProjectManagerOpenProjectFolder{.projectId = std::string{projectId}});
     }
     if (controls.duplicateProjectClicked) {
         result.intents.emplace_back(
-            ProjectManagerVisualRequestDuplicateProject{.projectId = std::string{projectId}});
+            ProjectManagerRequestDuplicateProject{.projectId = std::string{projectId}});
     }
     if (controls.renameProjectClicked) {
         result.intents.emplace_back(
-            ProjectManagerVisualRequestRenameProject{.projectId = std::string{projectId}});
+            ProjectManagerRequestRenameProject{.projectId = std::string{projectId}});
     }
 }
 
-void AppendProjectManagerVisualTemplateDetailIntents(
-    const ProjectManagerVisualTemplateDetailResult& controls, std::string_view templateId,
-    ProjectManagerVisualSurfaceResult& result) {
+void AppendProjectManagerTemplateDetailIntents(
+    const ProjectManagerTemplateDetailResult& controls, std::string_view templateId,
+    ProjectManagerSurfaceResult& result) {
     if (controls.openTemplateFolderClicked) {
         result.intents.emplace_back(
-            ProjectManagerVisualOpenTemplateFolder{.templateId = std::string{templateId}});
+            ProjectManagerOpenTemplateFolder{.templateId = std::string{templateId}});
     }
 }
 
-void AppendProjectManagerVisualStatusBarIntents(const ProjectManagerVisualStatusBarResult& controls,
-                                                ProjectManagerVisualSurfaceResult& result) {
+void AppendProjectManagerStatusBarIntents(const ProjectManagerStatusBarResult& controls,
+                                                ProjectManagerSurfaceResult& result) {
     if (controls.updateClicked) {
-        result.intents.emplace_back(ProjectManagerVisualCheckForUpdates{});
+        result.intents.emplace_back(ProjectManagerCheckForUpdates{});
     }
 }
 
-void AppendProjectManagerVisualBrowseIntent(const ProjectManagerVisualPathFieldResult& controls,
-                                            ProjectManagerVisualBrowseTarget target,
-                                            ProjectManagerVisualSurfaceResult& result) {
+void AppendProjectManagerBrowseIntent(const ProjectManagerPathFieldResult& controls,
+                                            ProjectManagerBrowseTarget target,
+                                            ProjectManagerSurfaceResult& result) {
     if (controls.browseClicked) {
-        result.intents.emplace_back(ProjectManagerVisualBrowseProjectLocation{.target = target});
+        result.intents.emplace_back(ProjectManagerBrowseProjectLocation{.target = target});
     }
 }
 
-auto AppendProjectManagerVisualCreateProjectIntent(bool committed,
-                                                   const ProjectManagerVisualContentView& content,
-                                                   const ProjectManagerVisualPreviewState& state,
-                                                   ProjectManagerVisualSurfaceResult& result)
+auto AppendProjectManagerCreateProjectIntent(bool committed,
+                                                   const ProjectManagerContentView& content,
+                                                   const ProjectManagerSurfaceState& state,
+                                                   ProjectManagerSurfaceResult& result)
     -> Result<void> {
     if (!committed) {
         return Result<void>::Ok();
@@ -92,7 +92,7 @@ auto AppendProjectManagerVisualCreateProjectIntent(bool committed,
         return valid;
     }
     const auto index = static_cast<std::size_t>(state.newProjectTemplateIndex);
-    result.intents.emplace_back(ProjectManagerVisualCreateProject{
+    result.intents.emplace_back(ProjectManagerCreateProject{
         .templateId = std::string{content.templates[index].stableId},
         .projectName = state.newProjectName,
         .parentLocation = state.newProjectLocation,
@@ -100,10 +100,10 @@ auto AppendProjectManagerVisualCreateProjectIntent(bool committed,
     return Result<void>::Ok();
 }
 
-auto AppendProjectManagerVisualSaveTemplateIntent(bool committed,
-                                                  const ProjectManagerVisualContentView& content,
-                                                  const ProjectManagerVisualPreviewState& state,
-                                                  ProjectManagerVisualSurfaceResult& result)
+auto AppendProjectManagerSaveTemplateIntent(bool committed,
+                                                  const ProjectManagerContentView& content,
+                                                  const ProjectManagerSurfaceState& state,
+                                                  ProjectManagerSurfaceResult& result)
     -> Result<void> {
     if (!committed) {
         return Result<void>::Ok();
@@ -114,7 +114,7 @@ auto AppendProjectManagerVisualSaveTemplateIntent(bool committed,
         return valid;
     }
     const auto index = static_cast<std::size_t>(state.saveTemplateSourceProjectIndex);
-    result.intents.emplace_back(ProjectManagerVisualSaveProjectAsTemplate{
+    result.intents.emplace_back(ProjectManagerSaveProjectAsTemplate{
         .sourceProjectId = std::string{content.projects[index].stableId},
         .name = state.saveTemplateName,
         .description = state.saveTemplateDescription,
@@ -125,46 +125,46 @@ auto AppendProjectManagerVisualSaveTemplateIntent(bool committed,
     return Result<void>::Ok();
 }
 
-auto AppendProjectManagerVisualConfirmationIntent(bool committed,
-                                                  const ProjectManagerVisualContentView& content,
-                                                  const ProjectManagerVisualPreviewState& state,
-                                                  ProjectManagerVisualSurfaceResult& result)
+auto AppendProjectManagerConfirmationIntent(bool committed,
+                                                  const ProjectManagerContentView& content,
+                                                  const ProjectManagerSurfaceState& state,
+                                                  ProjectManagerSurfaceResult& result)
     -> Result<void> {
     if (!committed) {
         return Result<void>::Ok();
     }
     switch (state.pendingConfirmation) {
-    case ProjectManagerVisualConfirmation::RemoveProject: {
+    case ProjectManagerConfirmation::RemoveProject: {
         auto valid = ValidateModalIdentityIndex(state.pendingConfirmationIndex,
                                                 content.projects.size(), "remove project");
         if (valid.IsErr()) {
             return valid;
         }
         const auto index = static_cast<std::size_t>(state.pendingConfirmationIndex);
-        result.intents.emplace_back(ProjectManagerVisualRemoveProject{
+        result.intents.emplace_back(ProjectManagerRemoveProject{
             .projectId = std::string{content.projects[index].stableId},
         });
         return Result<void>::Ok();
     }
-    case ProjectManagerVisualConfirmation::DeleteCustomTemplate: {
+    case ProjectManagerConfirmation::DeleteCustomTemplate: {
         auto valid = ValidateModalIdentityIndex(state.pendingConfirmationIndex,
                                                 content.templates.size(), "delete template");
         if (valid.IsErr()) {
             return valid;
         }
         const auto index = static_cast<std::size_t>(state.pendingConfirmationIndex);
-        result.intents.emplace_back(ProjectManagerVisualDeleteTemplate{
+        result.intents.emplace_back(ProjectManagerDeleteTemplate{
             .templateId = std::string{content.templates[index].stableId},
         });
         return Result<void>::Ok();
     }
-    case ProjectManagerVisualConfirmation::None:
+    case ProjectManagerConfirmation::None:
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager visual confirmation kind is invalid",
+                                 "ProjectManager surface confirmation kind is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Err(ErrorCode::InvalidData,
-                             "ProjectManager visual confirmation kind is unknown",
+                             "ProjectManager surface confirmation kind is unknown",
                              duct::ErrorSubsystem::Editor);
 }
 

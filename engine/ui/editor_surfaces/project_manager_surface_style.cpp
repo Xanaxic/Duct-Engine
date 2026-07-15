@@ -1,4 +1,4 @@
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_style.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
@@ -10,7 +10,7 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto AssignColor(ProjectManagerVisualColor& target,
+[[nodiscard]] auto AssignColor(ProjectManagerColor& target,
                                const ui_theme::UiThemeRuntimeStore& theme,
                                ui_theme::UiColorRole role) -> Result<void> {
     auto color = ui_theme::TryColor(theme, role);
@@ -23,16 +23,16 @@ namespace {
 
 } // namespace
 
-auto ResolveProjectManagerVisualPreviewColors(const ui_theme::UiThemeRuntimeStore& theme)
-    -> Result<ProjectManagerVisualPreviewColors> {
+auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& theme)
+    -> Result<ProjectManagerSurfaceColors> {
     if (theme.Current() == nullptr) {
-        return Result<ProjectManagerVisualPreviewColors>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual preview requires theme tokens",
+        return Result<ProjectManagerSurfaceColors>::Err(
+            ErrorCode::InvalidData, "ProjectManager surface requires theme tokens",
             duct::ErrorSubsystem::Editor);
     }
 
-    ProjectManagerVisualPreviewColors colors{};
-    auto assign = [&](ProjectManagerVisualColor& target,
+    ProjectManagerSurfaceColors colors{};
+    auto assign = [&](ProjectManagerColor& target,
                       ui_theme::UiColorRole role) -> Result<void> {
         return AssignColor(target, theme, role);
     };
@@ -104,11 +104,11 @@ auto ResolveProjectManagerVisualPreviewColors(const ui_theme::UiThemeRuntimeStor
     };
     for (auto& result : colorResults) {
         if (result.IsErr()) {
-            return Result<ProjectManagerVisualPreviewColors>::Err(std::move(result).TakeError());
+            return Result<ProjectManagerSurfaceColors>::Err(std::move(result).TakeError());
         }
     }
 
-    return Result<ProjectManagerVisualPreviewColors>::Ok(colors);
+    return Result<ProjectManagerSurfaceColors>::Ok(colors);
 }
 
 } // namespace duct::editor

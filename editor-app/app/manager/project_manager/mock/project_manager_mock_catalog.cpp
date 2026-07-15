@@ -1,4 +1,4 @@
-#include "editor-app/app/manager/project_manager/mock/project_manager_visual_mock_catalog.h"
+#include "editor-app/app/manager/project_manager/mock/project_manager_mock_catalog.h"
 
 #include <array>
 #include <string_view>
@@ -6,28 +6,28 @@
 namespace duct::editor {
 namespace {
 
-using TagTone = ProjectManagerVisualTagTone;
-using TemplateSource = ProjectManagerVisualTemplateSource;
+using TagTone = ProjectManagerTagTone;
+using TemplateSource = ProjectManagerTemplateSource;
 
 constexpr std::array kFftOceanTags{
-    ProjectManagerVisualTagView{"C++"},
-    ProjectManagerVisualTagView{"Vulkan"},
-    ProjectManagerVisualTagView{"WIP", TagTone::Warning},
+    ProjectManagerTagView{"C++"},
+    ProjectManagerTagView{"Vulkan"},
+    ProjectManagerTagView{"WIP", TagTone::Warning},
 };
 constexpr std::array kMaterialLabProjectTags{
-    ProjectManagerVisualTagView{"C++"},
-    ProjectManagerVisualTagView{"Vulkan"},
-    ProjectManagerVisualTagView{"Sample", TagTone::Info},
+    ProjectManagerTagView{"C++"},
+    ProjectManagerTagView{"Vulkan"},
+    ProjectManagerTagView{"Sample", TagTone::Info},
 };
 constexpr std::array kDuctSandboxTags{
-    ProjectManagerVisualTagView{"C++"},
-    ProjectManagerVisualTagView{"Vulkan"},
-    ProjectManagerVisualTagView{"Jolt"},
-    ProjectManagerVisualTagView{"WIP", TagTone::Warning},
+    ProjectManagerTagView{"C++"},
+    ProjectManagerTagView{"Vulkan"},
+    ProjectManagerTagView{"Jolt"},
+    ProjectManagerTagView{"WIP", TagTone::Warning},
 };
 
 const std::array kProjects{
-    ProjectManagerVisualProjectView{
+    ProjectManagerProjectView{
         .stableId = "preview.project.fft_ocean",
         .name = "FFT Ocean",
         .path = R"(D:\project\FFT OCEAN)",
@@ -39,7 +39,7 @@ const std::array kProjects{
         .lastEdited = "2026-07-02",
         .projectType = "C++ Project",
     },
-    ProjectManagerVisualProjectView{
+    ProjectManagerProjectView{
         .stableId = "preview.project.material_lab",
         .name = "Material Lab",
         .path = R"(D:\duct\samples\material_lab)",
@@ -50,7 +50,7 @@ const std::array kProjects{
         .lastEdited = "2026-07-01",
         .projectType = "C++ Project",
     },
-    ProjectManagerVisualProjectView{
+    ProjectManagerProjectView{
         .stableId = "preview.project.duct_sandbox",
         .name = "Duct Sandbox",
         .path = R"(D:\duct\sandbox)",
@@ -61,7 +61,7 @@ const std::array kProjects{
         .lastEdited = "2026-06-29",
         .projectType = "C++ Project",
     },
-    ProjectManagerVisualProjectView{
+    ProjectManagerProjectView{
         .stableId = "preview.project.desert_test",
         .name = "Desert Test",
         .path = R"(D:\project\Desert Test)",
@@ -73,7 +73,7 @@ const std::array kProjects{
         .lastEdited = "2026-06-20",
         .projectType = "C++ Project",
     },
-    ProjectManagerVisualProjectView{
+    ProjectManagerProjectView{
         .stableId = "preview.project.old_prototype",
         .name = "Old Prototype",
         .path = R"(D:\backup\old_prototype)",
@@ -89,24 +89,24 @@ const std::array kProjects{
 };
 
 constexpr std::array kEmptyProjectTags{
-    ProjectManagerVisualTagView{"Built-in", TagTone::Warning},
-    ProjectManagerVisualTagView{"Duct 0.1+"},
+    ProjectManagerTagView{"Built-in", TagTone::Warning},
+    ProjectManagerTagView{"Duct 0.1+"},
 };
 constexpr std::array kBasic3dTags{
-    ProjectManagerVisualTagView{"Built-in", TagTone::Warning},
-    ProjectManagerVisualTagView{"Duct 0.1+"},
+    ProjectManagerTagView{"Built-in", TagTone::Warning},
+    ProjectManagerTagView{"Duct 0.1+"},
 };
 constexpr std::array kMaterialLabTemplateTags{
-    ProjectManagerVisualTagView{"Built-in", TagTone::Warning},
-    ProjectManagerVisualTagView{"Rendering", TagTone::Info},
+    ProjectManagerTagView{"Built-in", TagTone::Warning},
+    ProjectManagerTagView{"Rendering", TagTone::Info},
 };
 constexpr std::array kFirstPersonTags{
-    ProjectManagerVisualTagView{"Custom"},
-    ProjectManagerVisualTagView{"Gameplay", TagTone::Success},
+    ProjectManagerTagView{"Custom"},
+    ProjectManagerTagView{"Gameplay", TagTone::Success},
 };
 constexpr std::array kPhysicsSandboxTags{
-    ProjectManagerVisualTagView{"Custom"},
-    ProjectManagerVisualTagView{"Jolt", TagTone::Success},
+    ProjectManagerTagView{"Custom"},
+    ProjectManagerTagView{"Jolt", TagTone::Success},
 };
 
 constexpr std::array<std::string_view, 4> kEmptyProjectIncludes{
@@ -141,7 +141,7 @@ constexpr std::array<std::string_view, 4> kPhysicsSandboxIncludes{
 };
 
 const std::array kTemplates{
-    ProjectManagerVisualTemplateView{
+    ProjectManagerTemplateView{
         .stableId = "preview.template.empty_project",
         .name = "Empty Project",
         .category = "Built-in Template",
@@ -152,7 +152,7 @@ const std::array kTemplates{
         .tags = kEmptyProjectTags,
         .includes = kEmptyProjectIncludes,
     },
-    ProjectManagerVisualTemplateView{
+    ProjectManagerTemplateView{
         .stableId = "preview.template.basic_3d",
         .name = "Basic 3D",
         .category = "Built-in Template",
@@ -163,7 +163,7 @@ const std::array kTemplates{
         .tags = kBasic3dTags,
         .includes = kBasic3dIncludes,
     },
-    ProjectManagerVisualTemplateView{
+    ProjectManagerTemplateView{
         .stableId = "preview.template.material_lab",
         .name = "Material Lab",
         .category = "Built-in Template",
@@ -174,7 +174,7 @@ const std::array kTemplates{
         .tags = kMaterialLabTemplateTags,
         .includes = kMaterialLabIncludes,
     },
-    ProjectManagerVisualTemplateView{
+    ProjectManagerTemplateView{
         .stableId = "preview.template.first_person",
         .name = "First Person",
         .category = "Custom Template",
@@ -185,7 +185,7 @@ const std::array kTemplates{
         .tags = kFirstPersonTags,
         .includes = kFirstPersonIncludes,
     },
-    ProjectManagerVisualTemplateView{
+    ProjectManagerTemplateView{
         .stableId = "preview.template.physics_sandbox",
         .name = "Physics Sandbox",
         .category = "Custom Template",
@@ -198,7 +198,7 @@ const std::array kTemplates{
     },
 };
 
-constexpr ProjectManagerVisualSummaryView kSummary{
+constexpr ProjectManagerSummaryView kSummary{
     .statusEngineText = "Duct Engine 0.1.0-dev",
     .projectCountText = "4 projects indexed",
     .lastScanText = "Last scan: 14:32",
@@ -210,8 +210,8 @@ constexpr ProjectManagerVisualSummaryView kSummary{
 
 } // namespace
 
-auto ProjectManagerVisualMockContentView() noexcept -> ProjectManagerVisualContentView {
-    return ProjectManagerVisualContentView{
+auto ProjectManagerMockContentView() noexcept -> ProjectManagerContentView {
+    return ProjectManagerContentView{
         .projects = kProjects,
         .templates = kTemplates,
         .summary = kSummary,

@@ -3,7 +3,7 @@
 
 This checker protects the editor UI ownership contract:
   - product code must not depend on labs
-  - Project Manager visual drawing lives in editor_surfaces
+  - Project Manager surface drawing lives in editor_surfaces
   - native Dear ImGui remains private to DGUI/backend implementation seams
   - shared surfaces must not own product controller or platform workflow logic
 
@@ -90,7 +90,7 @@ ALLOWED_IMGUI_CMAKE_PATHS = {
     "tests/unit/imgui_backend/CMakeLists.txt",
 }
 PROJECT_MANAGER_SURFACE_INTERNAL_ACTIONS_HEADER = (
-    "engine/ui/editor_surfaces/project_manager_visual_preview_actions_internal.h"
+    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 )
 
 DGUI_INTERNAL_INCLUDE_RE = re.compile(
@@ -194,8 +194,8 @@ class DirectoryPatternRule:
     patterns: tuple[tuple[str, str], ...]
 
 
-PROJECT_MANAGER_VISUAL_PATTERNS = (
-    ("DuctPanelHeader(", "Project Manager visual shell must live in shared surface"),
+PROJECT_MANAGER_SURFACE_PATTERNS = (
+    ("DuctPanelHeader(", "Project Manager surface shell must live in shared surface"),
     ("DuctTextButton(", "Project Manager action buttons must live in shared surface"),
     ("DuctFeedbackBanner(", "Project Manager feedback banners must live in shared surface"),
     ("DuctEmptyState(", "Project Manager empty state must live in shared surface"),
@@ -210,11 +210,11 @@ PROJECT_MANAGER_VISUAL_PATTERNS = (
 DIRECTORY_PATTERN_RULES = (
     DirectoryPatternRule(
         "editor-app/app/manager/",
-        PROJECT_MANAGER_VISUAL_PATTERNS,
+        PROJECT_MANAGER_SURFACE_PATTERNS,
     ),
 )
 
-PROJECT_MANAGER_VISUAL_PATTERN_EXCEPTIONS: dict[str, set[str]] = {}
+PROJECT_MANAGER_SURFACE_PATTERN_EXCEPTIONS: dict[str, set[str]] = {}
 
 FILE_PATTERN_RULES = (
     FilePatternRule(
@@ -222,12 +222,12 @@ FILE_PATTERN_RULES = (
         (
             (
                 "DrawProjectManagerSurface(",
-                "Project Manager formal route must use the visual renderer",
+                "Project Manager render path must delegate through the app-private surface route",
             ),
         ),
     ),
     FilePatternRule(
-        "engine/ui/editor_surfaces/project_manager_visual_preview_surface.cpp",
+        "engine/ui/editor_surfaces/project_manager_surface.cpp",
         (
             (
                 "ProjectManagerController",
@@ -247,29 +247,44 @@ FILE_PATTERN_RULES = (
 )
 
 ALLOWED_PROJECT_MANAGER_SURFACE_PATHS = {
-    "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h",
-    "engine/ui/editor_surfaces/project_manager_visual_preview_surface.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h",
+    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface_controls.h",
+    "engine/ui/editor_surfaces/project_manager_surface_controls.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface_intent.h",
+    "engine/ui/editor_surfaces/project_manager_surface_layout.h",
+    "engine/ui/editor_surfaces/project_manager_surface_layout.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface_model.h",
+    "engine/ui/editor_surfaces/project_manager_surface_model.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface_runtime.h",
+    "engine/ui/editor_surfaces/project_manager_surface_runtime.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface_style.h",
+    "engine/ui/editor_surfaces/project_manager_surface_style.cpp",
+    "engine/ui/editor_surfaces/project_manager_surface.h",
+    "engine/ui/editor_surfaces/project_manager_surface.cpp",
+    "editor-app/app/manager/project_manager_surface_route.h",
+    "editor-app/app/manager/project_manager_surface_route.cpp",
 }
 
-PROJECT_MANAGER_PREVIEW_RENDERER_TOKENS = (
-    "DrawProjectManagerVisualPreview",
-    "ProjectManagerVisualChrome",
-    "ResolveProjectManagerVisualPreview",
+PROJECT_MANAGER_SURFACE_RENDERER_TOKENS = (
+    "DrawProjectManagerSurface",
+    "ProjectManagerChrome",
+    "ResolveProjectManagerSurface",
 )
-PROJECT_MANAGER_PREVIEW_ALLOWED_PATHS = {
-    "editor-app/app/manager/project_manager_visual_preview_route.h",
-    "editor-app/app/manager/project_manager_visual_preview_route.cpp",
+PROJECT_MANAGER_SURFACE_ALLOWED_PATHS = {
+    "editor-app/app/manager/project_manager_surface_route.h",
+    "editor-app/app/manager/project_manager_surface_route.cpp",
 }
-PROJECT_MANAGER_PREVIEW_ALLOWED_PREFIX = (
-    "engine/ui/editor_surfaces/project_manager_visual_preview_"
+PROJECT_MANAGER_SURFACE_ALLOWED_PREFIXES = (
+    "engine/ui/editor_surfaces/project_manager_surface_",
+    "engine/ui/editor_surfaces/project_manager_surface.",
 )
 APP_OWNED_PM_MOCK_TOKENS = (
     "ProjectManagerMockDataSource",
     "ProjectManagerPreviewScenario",
-    "ProjectManagerVisualMockContentView",
-    "ProjectManagerVisualMockCatalog",
-    "ProjectManagerVisualMockIntentHandler",
-    "ProjectManagerVisualPreviewScenario",
+    "ProjectManagerMockContentView",
+    "ProjectManagerMockCatalog",
+    "ProjectManagerMockIntentHandler",
     "project_manager/mock",
     "project_manager/preview",
 )
@@ -536,7 +551,7 @@ def _check_literal_patterns(root: Path) -> list[Violation]:
                 continue
             for line_no, line in enumerate(_read_lines(path), start=1):
                 for pattern, description in rule.patterns:
-                    if pattern in PROJECT_MANAGER_VISUAL_PATTERN_EXCEPTIONS.get(rel, set()):
+                    if pattern in PROJECT_MANAGER_SURFACE_PATTERN_EXCEPTIONS.get(rel, set()):
                         continue
                     if pattern in line:
                         violations.append(Violation(rel, line_no, pattern, description))
@@ -562,10 +577,7 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
         return []
     if rel in ALLOWED_PROJECT_MANAGER_SURFACE_PATHS:
         return []
-    if not any(
-        name in path.stem
-        for name in ("project_manager_surface", "project_manager_visual_preview_surface")
-    ):
+    if not path.stem.startswith("project_manager_surface"):
         return []
     return [
         Violation(
@@ -595,22 +607,22 @@ def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
                     rel,
                     line_no,
                     line.strip(),
-                    "app-owned Project Manager preview data and scenarios must not enter engine targets",
+                    "app-owned Project Manager mock data and dev scenarios must not enter engine targets",
                 )
             )
 
         if (
             any(rel.startswith(prefix) for prefix in ("engine/", "editor-app/", "runtime-app/", "labs/"))
-            and rel not in PROJECT_MANAGER_PREVIEW_ALLOWED_PATHS
-            and not rel.startswith(PROJECT_MANAGER_PREVIEW_ALLOWED_PREFIX)
-            and any(token in line for token in PROJECT_MANAGER_PREVIEW_RENDERER_TOKENS)
+            and rel not in PROJECT_MANAGER_SURFACE_ALLOWED_PATHS
+            and not rel.startswith(PROJECT_MANAGER_SURFACE_ALLOWED_PREFIXES)
+            and any(token in line for token in PROJECT_MANAGER_SURFACE_RENDERER_TOKENS)
         ):
             violations.append(
                 Violation(
                     rel,
                     line_no,
                     line.strip(),
-                    "Project Manager preview rendering is confined to the dedicated preview route",
+                    "Project Manager rendering is confined to the formal surface route",
                 )
             )
 

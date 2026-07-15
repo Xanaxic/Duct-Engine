@@ -1,4 +1,4 @@
-#include "editor-app/app/manager/project_manager_visual_preview_route.h"
+#include "editor-app/app/manager/project_manager_surface_route.h"
 
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 
@@ -83,7 +83,7 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
     EXPECT_EQ(close->rect.height, 26);
 }
 
-TEST(ProjectManagerVisualChrome, KeepsMaximizeHitTestClientOwned) {
+TEST(ProjectManagerChrome, KeepsMaximizeHitTestClientOwned) {
     duct::platform::WindowHitTestProvider provider;
     provider.regions.push_back(duct::platform::WindowHitTestRect{
         .region = duct::platform::WindowHitTestRegion::MaximizeButton,

@@ -1,14 +1,14 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h"
+#include "engine/ui/editor_surfaces/project_manager_surface.h"
 
 #include <cstdint>
 #include <string_view>
 
 namespace duct::editor {
 
-enum class ProjectManagerVisualPreviewScenario : std::uint8_t {
+enum class ProjectManagerPreviewScenario : std::uint8_t {
     Projects,
     TemplatesAll,
     TemplatesBuiltIn,
@@ -20,14 +20,14 @@ enum class ProjectManagerVisualPreviewScenario : std::uint8_t {
     DeleteTemplateConfirmation,
 };
 
-[[nodiscard]] auto ParseProjectManagerVisualPreviewScenario(std::string_view id)
-    -> Result<ProjectManagerVisualPreviewScenario>;
+[[nodiscard]] auto ParseProjectManagerPreviewScenario(std::string_view id)
+    -> Result<ProjectManagerPreviewScenario>;
 [[nodiscard]] auto
-ProjectManagerVisualPreviewScenarioId(ProjectManagerVisualPreviewScenario scenario) noexcept
+ProjectManagerPreviewScenarioId(ProjectManagerPreviewScenario scenario) noexcept
     -> std::string_view;
 [[nodiscard]] auto
-InitializeProjectManagerVisualPreviewScenario(ProjectManagerVisualPreviewScenario scenario,
-                                              ProjectManagerVisualPreviewState& state)
+InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario scenario,
+                                              ProjectManagerSurfaceState& state)
     -> Result<void>;
 
 } // namespace duct::editor

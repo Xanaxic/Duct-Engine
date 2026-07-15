@@ -1,4 +1,4 @@
-#include "editor-app/app/manager/project_manager_visual_preview_route.h"
+#include "editor-app/app/manager/project_manager_surface_route.h"
 
 #include "engine/core/error/error_code.h"
 
@@ -10,16 +10,16 @@ namespace {
 
 using namespace duct::editor;
 
-TEST(ProjectManagerVisualPreviewRoute, AcceptsStartupWithoutError) {
-    auto route = ProjectManagerVisualPreviewRoute::Create(
-        ProjectManagerVisualPreviewScenario::Projects, std::nullopt);
+TEST(ProjectManagerSurfaceRoute, AcceptsStartupWithoutError) {
+    auto route = ProjectManagerSurfaceRoute::Create(
+        ProjectManagerPreviewScenario::Projects, std::nullopt);
 
     EXPECT_TRUE(route.IsOk()) << route.GetError().Message();
 }
 
-TEST(ProjectManagerVisualPreviewRoute, AcceptsStartupErrorWithSummary) {
-    auto route = ProjectManagerVisualPreviewRoute::Create(
-        ProjectManagerVisualPreviewScenario::Projects,
+TEST(ProjectManagerSurfaceRoute, AcceptsStartupErrorWithSummary) {
+    auto route = ProjectManagerSurfaceRoute::Create(
+        ProjectManagerPreviewScenario::Projects,
         ProjectManagerStartupError{
             .summary = "The project file could not be found.",
             .detail = R"(D:\Projects\Missing\project.toml)",
@@ -28,9 +28,9 @@ TEST(ProjectManagerVisualPreviewRoute, AcceptsStartupErrorWithSummary) {
     EXPECT_TRUE(route.IsOk()) << route.GetError().Message();
 }
 
-TEST(ProjectManagerVisualPreviewRoute, RejectsStartupErrorWithoutSummary) {
-    auto route = ProjectManagerVisualPreviewRoute::Create(
-        ProjectManagerVisualPreviewScenario::Projects,
+TEST(ProjectManagerSurfaceRoute, RejectsStartupErrorWithoutSummary) {
+    auto route = ProjectManagerSurfaceRoute::Create(
+        ProjectManagerPreviewScenario::Projects,
         ProjectManagerStartupError{
             .detail = R"(D:\Projects\Missing\project.toml)",
         });

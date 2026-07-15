@@ -1,5 +1,5 @@
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_runtime.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_style.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_runtime.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_style.h"
 
 #include <gtest/gtest.h>
 
@@ -38,21 +38,21 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
 
 } // namespace
 
-TEST(ProjectManagerVisualPreviewStyle, EmptyThemeReturnsErr) {
+TEST(ProjectManagerSurfaceStyle, EmptyThemeReturnsErr) {
     duct::ui_theme::UiThemeRuntimeStore theme;
 
-    auto colors = duct::editor::ResolveProjectManagerVisualPreviewColors(theme);
+    auto colors = duct::editor::ResolveProjectManagerSurfaceColors(theme);
 
     ASSERT_TRUE(colors.IsErr());
     EXPECT_EQ(colors.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
-TEST(ProjectManagerVisualPreviewStyle, ResolvesPreviewGraphiteSemanticColors) {
+TEST(ProjectManagerSurfaceStyle, ResolvesPreviewGraphiteSemanticColors) {
     duct::ui_theme::UiThemeRuntimeStore theme;
     auto applied = ApplyPreviewGraphite(theme);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
-    auto colors = duct::editor::ResolveProjectManagerVisualPreviewColors(theme);
+    auto colors = duct::editor::ResolveProjectManagerSurfaceColors(theme);
 
     ASSERT_TRUE(colors.IsOk()) << colors.GetError().Message();
     EXPECT_NE(colors.Unwrap().canvas, 0U);
@@ -63,21 +63,21 @@ TEST(ProjectManagerVisualPreviewStyle, ResolvesPreviewGraphiteSemanticColors) {
     EXPECT_NE(colors.Unwrap().toggleOnFill, 0U);
 }
 
-TEST(ProjectManagerVisualPreviewRuntime, RejectsEmptyTheme) {
+TEST(ProjectManagerSurfaceRuntime, RejectsEmptyTheme) {
     duct::ui_theme::UiThemeRuntimeStore theme;
 
-    auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(theme);
+    auto resolved = duct::editor::ResolveProjectManagerSurfaceFonts(theme);
 
     ASSERT_TRUE(resolved.IsErr());
     EXPECT_EQ(resolved.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
-TEST(ProjectManagerVisualPreviewRuntime, BorrowsExactThemeRoleBindings) {
+TEST(ProjectManagerSurfaceRuntime, BorrowsExactThemeRoleBindings) {
     duct::ui_theme::UiThemeRuntimeStore theme;
     auto applied = ApplyPreviewGraphite(theme);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
-    auto resolved = duct::editor::ResolveProjectManagerVisualPreviewFonts(theme);
+    auto resolved = duct::editor::ResolveProjectManagerSurfaceFonts(theme);
 
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
     auto heading = duct::ui_theme::TryFont(theme, duct::ui_theme::UiFontRole::Heading);

@@ -39,7 +39,7 @@ auto ParseLaunchArgs(int argc, char** argv, duct::editor::EditorBootstrapDesc& o
                 std::cerr << "--pm-visual-preview-scenario requires an id\n";
                 return false;
             }
-            auto scenario = duct::editor::ParseProjectManagerVisualPreviewScenario(argv[++i]);
+            auto scenario = duct::editor::ParseProjectManagerPreviewScenario(argv[++i]);
             if (scenario.IsErr()) {
                 std::cerr << scenario.GetError().Message() << '\n';
                 return false;

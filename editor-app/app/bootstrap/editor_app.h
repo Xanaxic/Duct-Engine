@@ -36,8 +36,8 @@ struct EditorProjectManagerLaunchDesc {
     // Selects dev-only deterministic fixtures, not a separate renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
-    ProjectManagerVisualPreviewScenario visualPreviewScenario =
-        ProjectManagerVisualPreviewScenario::Projects;
+    ProjectManagerPreviewScenario visualPreviewScenario =
+        ProjectManagerPreviewScenario::Projects;
 };
 
 /// Build and run the editor application: injects EditorRenderPath via

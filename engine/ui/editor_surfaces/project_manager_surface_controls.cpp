@@ -1,7 +1,7 @@
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_controls.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_controls.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -38,34 +38,34 @@ void DrawClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& fo
         .Unwrap();
 }
 
-[[nodiscard]] auto BadgeColors(const ProjectManagerVisualCanvasContext& context,
-                               ProjectManagerVisualTagTone tone) noexcept
+[[nodiscard]] auto BadgeColors(const ProjectManagerCanvasContext& context,
+                               ProjectManagerTagTone tone) noexcept
     -> std::array<dgui::DguiColor, 3> {
     switch (tone) {
-    case ProjectManagerVisualTagTone::Info:
+    case ProjectManagerTagTone::Info:
         return {context.colors.tagInfoFill, context.colors.tagInfoBorder,
                 context.colors.tagInfoText};
-    case ProjectManagerVisualTagTone::Success:
+    case ProjectManagerTagTone::Success:
         return {context.colors.tagSuccessFill, context.colors.tagSuccessBorder,
                 context.colors.tagSuccessText};
-    case ProjectManagerVisualTagTone::Warning:
+    case ProjectManagerTagTone::Warning:
         return {context.colors.tagWarningFill, context.colors.tagWarningBorder,
                 context.colors.accent};
-    case ProjectManagerVisualTagTone::Error:
+    case ProjectManagerTagTone::Error:
         return {context.colors.tagErrorFill, context.colors.tagErrorBorder, context.colors.error};
-    case ProjectManagerVisualTagTone::Neutral:
+    case ProjectManagerTagTone::Neutral:
         break;
     }
     return {context.colors.tagNeutralFill, context.colors.border, context.colors.secondary};
 }
 
-[[nodiscard]] auto DrawIcon(const ProjectManagerVisualCanvasContext& context,
+[[nodiscard]] auto DrawIcon(const ProjectManagerCanvasContext& context,
                             ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
                             const dgui::DguiVec2& max, dgui::DguiColor tint) -> Result<void> {
     auto icon = context.icons.Icon(role);
     if (icon.IsErr()) {
         return duct::PropagateError(std::move(icon).TakeError(),
-                                    "ProjectManager visual preview icon");
+                                    "ProjectManager surface icon");
     }
     const auto desc = icon.Unwrap();
     context.canvas
@@ -77,7 +77,7 @@ void DrawClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& fo
     return Result<void>::Ok();
 }
 
-void DrawControlFrame(const ProjectManagerVisualCanvasContext& context, const dgui::DguiVec2& min,
+void DrawControlFrame(const ProjectManagerCanvasContext& context, const dgui::DguiVec2& min,
                       const dgui::DguiVec2& max, bool hovered, bool active) {
     const dgui::DguiColor fill =
         active ? context.colors.surfaceActive
@@ -91,12 +91,12 @@ void DrawControlFrame(const ProjectManagerVisualCanvasContext& context, const dg
 
 } // namespace
 
-auto ProjectManagerVisualBadgeWidth(const ProjectManagerVisualCanvasContext& context,
+auto ProjectManagerBadgeWidth(const ProjectManagerCanvasContext& context,
                                     std::string_view label) noexcept -> float {
     return TextSize(context.fonts.small, label).x + 20.0F;
 }
 
-void DrawProjectManagerVisualPanelFrame(const ProjectManagerVisualCanvasContext& context,
+void DrawProjectManagerPanelFrame(const ProjectManagerCanvasContext& context,
                                         dgui::DguiVec2 min, dgui::DguiVec2 max,
                                         bool border) noexcept {
     context.canvas.AddRectFilled(min, max, context.colors.panel, 5.0F).Unwrap();
@@ -105,7 +105,7 @@ void DrawProjectManagerVisualPanelFrame(const ProjectManagerVisualCanvasContext&
     }
 }
 
-void DrawProjectManagerVisualCenteredMessage(const ProjectManagerVisualCanvasContext& context,
+void DrawProjectManagerCenteredMessage(const ProjectManagerCanvasContext& context,
                                              std::string_view label, dgui::DguiVec2 min,
                                              dgui::DguiVec2 max) noexcept {
     const dgui::DguiVec2 messageSize = TextSize(context.fonts.ui, label);
@@ -114,11 +114,11 @@ void DrawProjectManagerVisualCenteredMessage(const ProjectManagerVisualCanvasCon
              context.colors.secondary, label);
 }
 
-void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& context,
-                                   std::string_view label, ProjectManagerVisualTagTone tone,
+void DrawProjectManagerBadge(const ProjectManagerCanvasContext& context,
+                                   std::string_view label, ProjectManagerTagTone tone,
                                    dgui::DguiVec2 min) noexcept {
     const auto colors = BadgeColors(context, tone);
-    const float width = ProjectManagerVisualBadgeWidth(context, label);
+    const float width = ProjectManagerBadgeWidth(context, label);
     const dgui::DguiVec2 max{min.x + width, min.y + 28.0F};
     context.canvas.AddRectFilled(min, max, colors[0], 4.0F).Unwrap();
     context.canvas.AddRect(min, max, colors[1], 4.0F).Unwrap();
@@ -129,8 +129,8 @@ void DrawProjectManagerVisualBadge(const ProjectManagerVisualCanvasContext& cont
         colors[2], label);
 }
 
-auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& context,
-                                    const ProjectManagerVisualButtonDesc& desc) -> Result<bool> {
+auto DrawProjectManagerButton(const ProjectManagerCanvasContext& context,
+                                    const ProjectManagerButtonDesc& desc) -> Result<bool> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
         .id = dgui::DguiId{.value = desc.stableId},
         .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
@@ -145,15 +145,15 @@ auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& con
     dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
     dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
     dgui::DguiColor foreground = context.colors.text;
-    if (desc.tone == ProjectManagerVisualButtonTone::Primary) {
+    if (desc.tone == ProjectManagerButtonTone::Primary) {
         fill = hovered ? context.colors.accentHover : context.colors.accent;
         border = fill;
         foreground = context.colors.textOnAccent;
-    } else if (desc.tone == ProjectManagerVisualButtonTone::Danger) {
+    } else if (desc.tone == ProjectManagerButtonTone::Danger) {
         foreground = context.colors.error;
         border = hovered ? context.colors.error : context.colors.border;
     }
-    if (active && desc.tone != ProjectManagerVisualButtonTone::Primary) {
+    if (active && desc.tone != ProjectManagerButtonTone::Primary) {
         fill = context.colors.popup;
     }
     context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
@@ -165,8 +165,8 @@ auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& con
     float textX = 0.0F;
     if (!desc.drawIcon) {
         textX = desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F;
-    } else if (desc.contentLayout == ProjectManagerVisualButtonContentLayout::ActionColumns) {
-        auto content = ResolveProjectManagerVisualActionContentLayout(desc.max.x - desc.min.x);
+    } else if (desc.contentLayout == ProjectManagerButtonContentLayout::ActionColumns) {
+        auto content = ResolveProjectManagerActionContentLayout(desc.max.x - desc.min.x);
         if (content.IsErr()) {
             return Result<bool>::Err(std::move(content).TakeError());
         }
@@ -174,7 +174,7 @@ auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& con
         textX = desc.min.x + content.Unwrap().textX;
     } else {
         constexpr float kIconTextGap = 10.0F;
-        auto content = ResolveProjectManagerVisualCenteredContentLayout(
+        auto content = ResolveProjectManagerCenteredContentLayout(
             desc.max.x - desc.min.x, kIconSize, kIconTextGap, labelSize.x);
         if (content.IsErr()) {
             return Result<bool>::Err(std::move(content).TakeError());
@@ -183,7 +183,7 @@ auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& con
         textX = desc.min.x + content.Unwrap().textX;
     }
 
-    auto vertical = ResolveProjectManagerVisualButtonVerticalLayout(desc.max.y - desc.min.y,
+    auto vertical = ResolveProjectManagerButtonVerticalLayout(desc.max.y - desc.min.y,
                                                                     kIconSize, labelSize.y);
     if (vertical.IsErr()) {
         return Result<bool>::Err(std::move(vertical).TakeError());
@@ -191,7 +191,7 @@ auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& con
     if (desc.drawIcon) {
         const dgui::DguiVec2 iconMin{iconX, desc.min.y + vertical.Unwrap().iconY};
         const dgui::DguiColor iconForeground =
-            desc.iconTone == ProjectManagerVisualButtonIconTone::Accent ? context.colors.accent
+            desc.iconTone == ProjectManagerButtonIconTone::Accent ? context.colors.accent
                                                                         : foreground;
         auto icon =
             DrawIcon(context, desc.iconRole, iconMin,
@@ -205,8 +205,8 @@ auto DrawProjectManagerVisualButton(const ProjectManagerVisualCanvasContext& con
     return Result<bool>::Ok(clicked);
 }
 
-auto DrawProjectManagerVisualTextButton(const ProjectManagerVisualCanvasContext& context,
-                                        const ProjectManagerVisualTextButtonDesc& desc)
+auto DrawProjectManagerTextButton(const ProjectManagerCanvasContext& context,
+                                        const ProjectManagerTextButtonDesc& desc)
     -> Result<bool> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
         .id = dgui::DguiId{.value = desc.stableId},
@@ -223,16 +223,16 @@ auto DrawProjectManagerVisualTextButton(const ProjectManagerVisualCanvasContext&
     dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
     dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
     dgui::DguiColor foreground = desc.enabled ? context.colors.text : context.colors.muted;
-    if (desc.tone == ProjectManagerVisualButtonTone::Primary && desc.enabled) {
+    if (desc.tone == ProjectManagerButtonTone::Primary && desc.enabled) {
         fill = hovered ? context.colors.accentHover : context.colors.accent;
         border = fill;
         foreground = context.colors.textOnAccent;
-    } else if (desc.tone == ProjectManagerVisualButtonTone::Danger && desc.enabled) {
+    } else if (desc.tone == ProjectManagerButtonTone::Danger && desc.enabled) {
         fill = hovered ? context.colors.dangerHover : context.colors.danger;
         border = fill;
         foreground = context.colors.textOnAccent;
     }
-    if (active && desc.tone == ProjectManagerVisualButtonTone::Secondary) {
+    if (active && desc.tone == ProjectManagerButtonTone::Secondary) {
         fill = context.colors.popup;
     }
     context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
@@ -245,8 +245,8 @@ auto DrawProjectManagerVisualTextButton(const ProjectManagerVisualCanvasContext&
     return Result<bool>::Ok(pressed);
 }
 
-auto DrawProjectManagerVisualFilterButton(const ProjectManagerVisualCanvasContext& context,
-                                          const ProjectManagerVisualFilterButtonDesc& desc)
+auto DrawProjectManagerFilterButton(const ProjectManagerCanvasContext& context,
+                                          const ProjectManagerFilterButtonDesc& desc)
     -> Result<bool> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
         .id = dgui::DguiId{.value = desc.stableId},
@@ -272,15 +272,15 @@ auto DrawProjectManagerVisualFilterButton(const ProjectManagerVisualCanvasContex
     return Result<bool>::Ok(clicked);
 }
 
-auto DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext& context,
-                                        const ProjectManagerVisualProjectRowDesc& desc)
-    -> Result<ProjectManagerVisualProjectRowResult> {
+auto DrawProjectManagerProjectRow(const ProjectManagerCanvasContext& context,
+                                        const ProjectManagerProjectRowDesc& desc)
+    -> Result<ProjectManagerProjectRowResult> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
         .id = dgui::DguiId{.value = desc.stableId},
         .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
     });
     if (hit.IsErr()) {
-        return Result<ProjectManagerVisualProjectRowResult>::Err(std::move(hit).TakeError());
+        return Result<ProjectManagerProjectRowResult>::Err(std::move(hit).TakeError());
     }
     const bool clicked = hit.Unwrap().pressed;
     const bool hovered = hit.Unwrap().hovered;
@@ -303,7 +303,7 @@ auto DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext&
                          starMin, dgui::DguiVec2{starMin.x + kStarSize, starMin.y + kStarSize},
                          desc.favorite ? context.colors.accent : context.colors.muted);
     if (star.IsErr()) {
-        return Result<ProjectManagerVisualProjectRowResult>::Err(std::move(star).TakeError());
+        return Result<ProjectManagerProjectRowResult>::Err(std::move(star).TakeError());
     }
 
     const dgui::DguiVec2 thumbMin{
@@ -317,14 +317,14 @@ auto DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext&
                                folderMin, dgui::DguiVec2{folderMin.x + 36.0F, folderMin.y + 36.0F},
                                context.colors.muted);
         if (folder.IsErr()) {
-            return Result<ProjectManagerVisualProjectRowResult>::Err(std::move(folder).TakeError());
+            return Result<ProjectManagerProjectRowResult>::Err(std::move(folder).TakeError());
         }
         auto warning =
             DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerMissingPath,
                      dgui::DguiVec2{thumbMax.x - 28.0F, thumbMax.y - 28.0F},
                      dgui::DguiVec2{thumbMax.x - 4.0F, thumbMax.y - 4.0F}, context.colors.error);
         if (warning.IsErr()) {
-            return Result<ProjectManagerVisualProjectRowResult>::Err(
+            return Result<ProjectManagerProjectRowResult>::Err(
                 std::move(warning).TakeError());
         }
     }
@@ -350,38 +350,38 @@ auto DrawProjectManagerVisualProjectRow(const ProjectManagerVisualCanvasContext&
     if (!desc.tags.empty()) {
         float totalWidth = 0.0F;
         for (std::size_t i = 0; i < desc.tags.size(); ++i) {
-            totalWidth += ProjectManagerVisualBadgeWidth(context, desc.tags[i].label);
+            totalWidth += ProjectManagerBadgeWidth(context, desc.tags[i].label);
             if (i + 1 < desc.tags.size()) {
                 totalWidth += 8.0F;
             }
         }
         float tagX = desc.max.x - 18.0F - totalWidth;
-        for (const ProjectManagerVisualTagDesc& tag : desc.tags) {
-            DrawProjectManagerVisualBadge(
+        for (const ProjectManagerTagDesc& tag : desc.tags) {
+            DrawProjectManagerBadge(
                 context, tag.label, tag.tone,
                 dgui::DguiVec2{tagX, desc.min.y + (wide ? 76.0F : 68.0F)});
-            tagX += ProjectManagerVisualBadgeWidth(context, tag.label) + 8.0F;
+            tagX += ProjectManagerBadgeWidth(context, tag.label) + 8.0F;
         }
     } else if (!desc.status.empty()) {
-        const float width = ProjectManagerVisualBadgeWidth(context, desc.status);
-        DrawProjectManagerVisualBadge(
+        const float width = ProjectManagerBadgeWidth(context, desc.status);
+        DrawProjectManagerBadge(
             context, desc.status, desc.statusTone,
             dgui::DguiVec2{desc.max.x - 18.0F - width, desc.min.y + (wide ? 76.0F : 68.0F)});
     }
 
-    return Result<ProjectManagerVisualProjectRowResult>::Ok(
-        ProjectManagerVisualProjectRowResult{.clicked = clicked});
+    return Result<ProjectManagerProjectRowResult>::Ok(
+        ProjectManagerProjectRowResult{.clicked = clicked});
 }
 
-auto DrawProjectManagerVisualTemplateCard(const ProjectManagerVisualCanvasContext& context,
-                                          const ProjectManagerVisualTemplateCardDesc& desc)
-    -> Result<ProjectManagerVisualTemplateCardResult> {
+auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
+                                          const ProjectManagerTemplateCardDesc& desc)
+    -> Result<ProjectManagerTemplateCardResult> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
         .id = dgui::DguiId{.value = desc.stableId},
         .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
     });
     if (hit.IsErr()) {
-        return Result<ProjectManagerVisualTemplateCardResult>::Err(std::move(hit).TakeError());
+        return Result<ProjectManagerTemplateCardResult>::Err(std::move(hit).TakeError());
     }
     const bool clicked = hit.Unwrap().pressed;
     const bool hovered = hit.Unwrap().hovered;
@@ -414,19 +414,19 @@ auto DrawProjectManagerVisualTemplateCard(const ProjectManagerVisualCanvasContex
                     dgui::DguiVec2{textLeft, desc.min.y}, dgui::DguiVec2{textRight, desc.max.y});
 
     float tagX = textLeft;
-    for (const ProjectManagerVisualTagDesc& tag : desc.tags) {
-        DrawProjectManagerVisualBadge(context, tag.label, tag.tone,
+    for (const ProjectManagerTagDesc& tag : desc.tags) {
+        DrawProjectManagerBadge(context, tag.label, tag.tone,
                                       dgui::DguiVec2{tagX, desc.max.y - 38.0F});
-        tagX += ProjectManagerVisualBadgeWidth(context, tag.label) + 8.0F;
+        tagX += ProjectManagerBadgeWidth(context, tag.label) + 8.0F;
     }
 
-    return Result<ProjectManagerVisualTemplateCardResult>::Ok(
-        ProjectManagerVisualTemplateCardResult{.clicked = clicked});
+    return Result<ProjectManagerTemplateCardResult>::Ok(
+        ProjectManagerTemplateCardResult{.clicked = clicked});
 }
 
-auto DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext& context,
-                                         const ProjectManagerVisualModalHeaderDesc& desc)
-    -> Result<ProjectManagerVisualModalHeaderResult> {
+auto DrawProjectManagerModalHeader(const ProjectManagerCanvasContext& context,
+                                         const ProjectManagerModalHeaderDesc& desc)
+    -> Result<ProjectManagerModalHeaderResult> {
     if (desc.fillBody) {
         context.canvas.AddRectFilled(desc.min, desc.max, context.colors.modal, 6.0F).Unwrap();
     }
@@ -446,7 +446,7 @@ auto DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext
         .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
     });
     if (closeHit.IsErr()) {
-        return Result<ProjectManagerVisualModalHeaderResult>::Err(std::move(closeHit).TakeError());
+        return Result<ProjectManagerModalHeaderResult>::Err(std::move(closeHit).TakeError());
     }
     const bool closeHovered = closeHit.Unwrap().hovered;
     if (closeHovered) {
@@ -460,30 +460,30 @@ auto DrawProjectManagerVisualModalHeader(const ProjectManagerVisualCanvasContext
                  dgui::DguiVec2{closeIconMin.x + kCloseIconSize, closeIconMin.y + kCloseIconSize},
                  closeHovered ? context.colors.text : context.colors.secondary);
     if (closeIcon.IsErr()) {
-        return Result<ProjectManagerVisualModalHeaderResult>::Err(std::move(closeIcon).TakeError());
+        return Result<ProjectManagerModalHeaderResult>::Err(std::move(closeIcon).TakeError());
     }
 
-    return Result<ProjectManagerVisualModalHeaderResult>::Ok(
-        ProjectManagerVisualModalHeaderResult{.closeClicked = closeHit.Unwrap().pressed});
+    return Result<ProjectManagerModalHeaderResult>::Ok(
+        ProjectManagerModalHeaderResult{.closeClicked = closeHit.Unwrap().pressed});
 }
 
-void DrawProjectManagerVisualModalFooter(const ProjectManagerVisualCanvasContext& context,
+void DrawProjectManagerModalFooter(const ProjectManagerCanvasContext& context,
                                          dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept {
     context.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F).Unwrap();
     context.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y}, context.colors.border)
         .Unwrap();
 }
 
-auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext& context,
-                                        const ProjectManagerVisualNavigationDesc& desc)
-    -> Result<ProjectManagerVisualNavigationResult> {
+auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
+                                        const ProjectManagerNavigationDesc& desc)
+    -> Result<ProjectManagerNavigationResult> {
     if (desc.tabs.empty()) {
-        return Result<ProjectManagerVisualNavigationResult>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual navigation requires tabs",
+        return Result<ProjectManagerNavigationResult>::Err(
+            ErrorCode::InvalidData, "ProjectManager surface navigation requires tabs",
             duct::ErrorSubsystem::Editor);
     }
 
-    ProjectManagerVisualNavigationResult result{.activeTab = desc.activeTab};
+    ProjectManagerNavigationResult result{.activeTab = desc.activeTab};
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.navigation).Unwrap();
     context.canvas
         .AddLine(dgui::DguiVec2{desc.min.x, desc.max.y - 1.0F}, desc.max,
@@ -491,10 +491,10 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
         .Unwrap();
 
     float x = desc.min.x;
-    for (const ProjectManagerVisualNavigationTabDesc& tab : desc.tabs) {
+    for (const ProjectManagerNavigationTabDesc& tab : desc.tabs) {
         if (tab.width <= 0.0F) {
-            return Result<ProjectManagerVisualNavigationResult>::Err(
-                ErrorCode::InvalidData, "ProjectManager visual navigation tab width is invalid",
+            return Result<ProjectManagerNavigationResult>::Err(
+                ErrorCode::InvalidData, "ProjectManager surface navigation tab width is invalid",
                 duct::ErrorSubsystem::Editor);
         }
         const dgui::DguiVec2 tabMin{x, desc.min.y};
@@ -504,7 +504,7 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
             .rect = dgui::DguiRect{.min = tabMin, .max = tabMax},
         });
         if (hit.IsErr()) {
-            return Result<ProjectManagerVisualNavigationResult>::Err(std::move(hit).TakeError());
+            return Result<ProjectManagerNavigationResult>::Err(std::move(hit).TakeError());
         }
         if (hit.Unwrap().pressed) {
             result.activeTab = tab.index;
@@ -539,7 +539,7 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
         .rect = dgui::DguiRect{.min = settingsMin, .max = settingsMax},
     });
     if (settings.IsErr()) {
-        return Result<ProjectManagerVisualNavigationResult>::Err(std::move(settings).TakeError());
+        return Result<ProjectManagerNavigationResult>::Err(std::move(settings).TakeError());
     }
     result.settingsClicked = settings.Unwrap().pressed;
     const bool settingsHovered = settings.Unwrap().hovered;
@@ -552,13 +552,13 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
     constexpr float kSettingsIconTextGap = 10.0F;
     constexpr std::string_view kSettingsLabel = "Settings";
     const dgui::DguiVec2 settingsLabelSize = TextSize(context.fonts.ui, kSettingsLabel);
-    auto horizontal = ResolveProjectManagerVisualCenteredContentLayout(
+    auto horizontal = ResolveProjectManagerCenteredContentLayout(
         kSettingsWidth, kSettingsIconSize, kSettingsIconTextGap, settingsLabelSize.x);
-    auto vertical = ResolveProjectManagerVisualButtonVerticalLayout(
+    auto vertical = ResolveProjectManagerButtonVerticalLayout(
         settingsMax.y - settingsMin.y, kSettingsIconSize, settingsLabelSize.y);
     if (horizontal.IsErr() || vertical.IsErr()) {
-        return Result<ProjectManagerVisualNavigationResult>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual navigation settings content is invalid",
+        return Result<ProjectManagerNavigationResult>::Err(
+            ErrorCode::InvalidData, "ProjectManager surface navigation settings content is invalid",
             duct::ErrorSubsystem::Editor);
     }
     const dgui::DguiVec2 iconMin{settingsMin.x + horizontal.Unwrap().iconX,
@@ -568,16 +568,16 @@ auto DrawProjectManagerVisualNavigation(const ProjectManagerVisualCanvasContext&
                  dgui::DguiVec2{iconMin.x + kSettingsIconSize, iconMin.y + kSettingsIconSize},
                  settingsHovered ? context.colors.text : context.colors.secondary);
     if (icon.IsErr()) {
-        return Result<ProjectManagerVisualNavigationResult>::Err(std::move(icon).TakeError());
+        return Result<ProjectManagerNavigationResult>::Err(std::move(icon).TakeError());
     }
     DrawText(context.canvas, context.fonts.ui,
              dgui::DguiVec2{settingsMin.x + horizontal.Unwrap().textX,
                             settingsMin.y + vertical.Unwrap().textY},
              settingsHovered ? context.colors.text : context.colors.secondary, kSettingsLabel);
-    return Result<ProjectManagerVisualNavigationResult>::Ok(result);
+    return Result<ProjectManagerNavigationResult>::Ok(result);
 }
 
-auto DrawProjectManagerVisualSearchField(const ProjectManagerVisualCanvasContext& context,
+auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context,
                                          const char* stableId, const char* hint, char* buffer,
                                          std::size_t bufferSize, dgui::DguiVec2 min,
                                          dgui::DguiVec2 max) -> Result<void> {
@@ -628,15 +628,15 @@ auto DrawProjectManagerVisualSearchField(const ProjectManagerVisualCanvasContext
     return Result<void>::Ok();
 }
 
-auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasContext& context,
-                                            const ProjectManagerVisualProjectToolbarDesc& desc)
-    -> Result<ProjectManagerVisualProjectToolbarResult> {
+auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context,
+                                            const ProjectManagerProjectToolbarDesc& desc)
+    -> Result<ProjectManagerProjectToolbarResult> {
     if (desc.actions.empty()) {
-        return Result<ProjectManagerVisualProjectToolbarResult>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual project toolbar requires actions",
+        return Result<ProjectManagerProjectToolbarResult>::Err(
+            ErrorCode::InvalidData, "ProjectManager surface project toolbar requires actions",
             duct::ErrorSubsystem::Editor);
     }
-    ProjectManagerVisualProjectToolbarResult result{.sortPreset =
+    ProjectManagerProjectToolbarResult result{.sortPreset =
                                                         std::clamp(desc.sortPreset, 0, 2)};
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.toolbar).Unwrap();
 
@@ -644,20 +644,20 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
     constexpr float kHeight = 48.0F;
     float x = desc.min.x + desc.outerMargin;
     for (std::size_t index = 0; index < desc.actions.size(); ++index) {
-        const ProjectManagerVisualToolbarActionDesc& action = desc.actions[index];
-        auto button = DrawProjectManagerVisualButton(
-            context, ProjectManagerVisualButtonDesc{
+        const ProjectManagerToolbarActionDesc& action = desc.actions[index];
+        auto button = DrawProjectManagerButton(
+            context, ProjectManagerButtonDesc{
                          .stableId = action.stableId,
                          .label = action.label,
                          .iconRole = action.iconRole,
                          .min = dgui::DguiVec2{x, desc.min.y + kTop},
                          .max = dgui::DguiVec2{x + action.width, desc.min.y + kTop + kHeight},
-                         .tone = ProjectManagerVisualButtonTone::Secondary,
-                         .contentLayout = ProjectManagerVisualButtonContentLayout::Centered,
+                         .tone = ProjectManagerButtonTone::Secondary,
+                         .contentLayout = ProjectManagerButtonContentLayout::Centered,
                          .iconTone = action.iconTone,
                      });
         if (button.IsErr()) {
-            return Result<ProjectManagerVisualProjectToolbarResult>::Err(
+            return Result<ProjectManagerProjectToolbarResult>::Err(
                 std::move(button).TakeError());
         }
         if (button.Unwrap()) {
@@ -683,11 +683,11 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
     const dgui::DguiVec2 searchMax{sortMin.x - kSortLabelWidth - 12.0F, sortMax.y};
     const dgui::DguiVec2 searchMin{searchMax.x - kSearchWidth, sortMin.y};
 
-    auto search = DrawProjectManagerVisualSearchField(context, "pm.projects.search",
+    auto search = DrawProjectManagerSearchField(context, "pm.projects.search",
                                                       "Search projects...", desc.searchBuffer,
                                                       desc.searchBufferSize, searchMin, searchMax);
     if (search.IsErr()) {
-        return Result<ProjectManagerVisualProjectToolbarResult>::Err(std::move(search).TakeError());
+        return Result<ProjectManagerProjectToolbarResult>::Err(std::move(search).TakeError());
     }
 
     constexpr std::string_view kSortLabel = "Sort by:";
@@ -702,12 +702,12 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
         .rect = dgui::DguiRect{.min = sortMin, .max = sortMax},
     });
     if (sort.IsErr()) {
-        return Result<ProjectManagerVisualProjectToolbarResult>::Err(std::move(sort).TakeError());
+        return Result<ProjectManagerProjectToolbarResult>::Err(std::move(sort).TakeError());
     }
     if (sort.Unwrap().pressed) {
         auto opened = dgui::OpenPopup(*context.dgui, "pm_visual_sort_popup");
         if (opened.IsErr()) {
-            return Result<ProjectManagerVisualProjectToolbarResult>::Err(
+            return Result<ProjectManagerProjectToolbarResult>::Err(
                 std::move(opened).TakeError());
         }
     }
@@ -725,19 +725,19 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
                  dgui::DguiVec2{sortMax.x - 32.0F, sortMin.y + 13.0F},
                  dgui::DguiVec2{sortMax.x - 10.0F, sortMin.y + 35.0F}, context.colors.secondary);
     if (chevron.IsErr()) {
-        return Result<ProjectManagerVisualProjectToolbarResult>::Err(
+        return Result<ProjectManagerProjectToolbarResult>::Err(
             std::move(chevron).TakeError());
     }
 
     auto popupPlacement =
         dgui::SetNextWindowPosition(*context.dgui, dgui::DguiVec2{sortMin.x, sortMax.y + 4.0F});
     if (popupPlacement.IsErr()) {
-        return Result<ProjectManagerVisualProjectToolbarResult>::Err(
+        return Result<ProjectManagerProjectToolbarResult>::Err(
             std::move(popupPlacement).TakeError());
     }
     auto popupSize = dgui::SetNextWindowSize(*context.dgui, dgui::DguiVec2{kSortWidth, 0.0F});
     if (popupSize.IsErr()) {
-        return Result<ProjectManagerVisualProjectToolbarResult>::Err(
+        return Result<ProjectManagerProjectToolbarResult>::Err(
             std::move(popupSize).TakeError());
     }
     auto popupStyleResult =
@@ -748,14 +748,14 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
                                                        .secondColor = context.colors.popupBorder,
                                                    });
     if (popupStyleResult.IsErr()) {
-        return Result<ProjectManagerVisualProjectToolbarResult>::Err(
+        return Result<ProjectManagerProjectToolbarResult>::Err(
             std::move(popupStyleResult).TakeError());
     }
     auto popupStyle = std::move(popupStyleResult).Unwrap();
     auto popupScopeResult = dgui::DguiPopupScope::Begin(
         *context.dgui, dgui::DguiPopupDesc{.stableId = "pm_visual_sort_popup"});
     if (popupScopeResult.IsErr()) {
-        return Result<ProjectManagerVisualProjectToolbarResult>::Err(
+        return Result<ProjectManagerProjectToolbarResult>::Err(
             std::move(popupScopeResult).TakeError());
     }
     auto popupScope = std::move(popupScopeResult).Unwrap();
@@ -769,7 +769,7 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
                                    .selected = result.sortPreset == index,
                                });
             if (option.IsErr()) {
-                return Result<ProjectManagerVisualProjectToolbarResult>::Err(
+                return Result<ProjectManagerProjectToolbarResult>::Err(
                     std::move(option).TakeError());
             }
             if (option.Unwrap().interaction.pressed) {
@@ -777,26 +777,26 @@ auto DrawProjectManagerVisualProjectToolbar(const ProjectManagerVisualCanvasCont
             }
         }
     }
-    return Result<ProjectManagerVisualProjectToolbarResult>::Ok(result);
+    return Result<ProjectManagerProjectToolbarResult>::Ok(result);
 }
 
-auto DrawProjectManagerVisualTemplateToolbar(const ProjectManagerVisualCanvasContext& context,
-                                             const ProjectManagerVisualTemplateToolbarDesc& desc)
-    -> Result<ProjectManagerVisualTemplateToolbarResult> {
-    ProjectManagerVisualTemplateToolbarResult result{.filter = std::clamp(desc.filter, 0, 2)};
+auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& context,
+                                             const ProjectManagerTemplateToolbarDesc& desc)
+    -> Result<ProjectManagerTemplateToolbarResult> {
+    ProjectManagerTemplateToolbarResult result{.filter = std::clamp(desc.filter, 0, 2)};
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.toolbar).Unwrap();
 
     auto toolbar =
         ResolveProjectManagerTemplateToolbarLayout(desc.max.x - desc.min.x, desc.responsiveClass);
     if (toolbar.IsErr()) {
-        return Result<ProjectManagerVisualTemplateToolbarResult>::Err(
+        return Result<ProjectManagerTemplateToolbarResult>::Err(
             std::move(toolbar).TakeError());
     }
     const auto controls = toolbar.Unwrap();
-    const auto controlMin = [desc](const ProjectManagerVisualRect& rect) {
+    const auto controlMin = [desc](const ProjectManagerRect& rect) {
         return dgui::DguiVec2{desc.min.x + rect.x, desc.min.y + rect.y};
     };
-    const auto controlMax = [desc](const ProjectManagerVisualRect& rect) {
+    const auto controlMax = [desc](const ProjectManagerRect& rect) {
         return dgui::DguiVec2{desc.min.x + rect.x + rect.width, desc.min.y + rect.y + rect.height};
     };
 
@@ -804,7 +804,7 @@ auto DrawProjectManagerVisualTemplateToolbar(const ProjectManagerVisualCanvasCon
         const char* stableId;
         const char* label;
         int value;
-        ProjectManagerVisualRect rect;
+        ProjectManagerRect rect;
     };
     const Filter filters[] = {
         {"pm_template_filter_all", "All", 0, controls.allFilter},
@@ -812,8 +812,8 @@ auto DrawProjectManagerVisualTemplateToolbar(const ProjectManagerVisualCanvasCon
         {"pm_template_filter_custom", "Custom", 2, controls.customFilter},
     };
     for (const Filter& filter : filters) {
-        auto clicked = DrawProjectManagerVisualFilterButton(
-            context, ProjectManagerVisualFilterButtonDesc{
+        auto clicked = DrawProjectManagerFilterButton(
+            context, ProjectManagerFilterButtonDesc{
                          .stableId = filter.stableId,
                          .label = filter.label,
                          .selected = result.filter == filter.value,
@@ -821,7 +821,7 @@ auto DrawProjectManagerVisualTemplateToolbar(const ProjectManagerVisualCanvasCon
                          .max = controlMax(filter.rect),
                      });
         if (clicked.IsErr()) {
-            return Result<ProjectManagerVisualTemplateToolbarResult>::Err(
+            return Result<ProjectManagerTemplateToolbarResult>::Err(
                 std::move(clicked).TakeError());
         }
         if (clicked.Unwrap()) {
@@ -829,20 +829,20 @@ auto DrawProjectManagerVisualTemplateToolbar(const ProjectManagerVisualCanvasCon
         }
     }
 
-    auto search = DrawProjectManagerVisualSearchField(
+    auto search = DrawProjectManagerSearchField(
         context, "pm.templates.search", "Search templates...", desc.searchBuffer,
         desc.searchBufferSize, controlMin(controls.search), controlMax(controls.search));
     if (search.IsErr()) {
-        return Result<ProjectManagerVisualTemplateToolbarResult>::Err(
+        return Result<ProjectManagerTemplateToolbarResult>::Err(
             std::move(search).TakeError());
     }
-    return Result<ProjectManagerVisualTemplateToolbarResult>::Ok(result);
+    return Result<ProjectManagerTemplateToolbarResult>::Ok(result);
 }
 
-auto DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& context,
-                                       const ProjectManagerVisualStatusBarDesc& desc)
-    -> Result<ProjectManagerVisualStatusBarResult> {
-    ProjectManagerVisualStatusBarResult result{};
+auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
+                                       const ProjectManagerStatusBarDesc& desc)
+    -> Result<ProjectManagerStatusBarResult> {
+    ProjectManagerStatusBarResult result{};
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.statusBar).Unwrap();
     context.canvas.AddLine(desc.min, dgui::DguiVec2{desc.max.x, desc.min.y}, context.colors.border)
         .Unwrap();
@@ -858,7 +858,7 @@ auto DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& 
                  dgui::DguiVec2{desc.max.x - desc.outerMargin - countSize.x,
                                 desc.min.y + (desc.max.y - desc.min.y - countSize.y) * 0.5F - 1.0F},
                  context.colors.secondary, desc.templateCountText);
-        return Result<ProjectManagerVisualStatusBarResult>::Ok(result);
+        return Result<ProjectManagerStatusBarResult>::Ok(result);
     }
 
     const std::array<std::string_view, 3> statuses{
@@ -899,7 +899,7 @@ auto DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& 
             },
     });
     if (updateHit.IsErr()) {
-        return Result<ProjectManagerVisualStatusBarResult>::Err(std::move(updateHit).TakeError());
+        return Result<ProjectManagerStatusBarResult>::Err(std::move(updateHit).TakeError());
     }
     result.updateClicked = updateHit.Unwrap().pressed;
     const bool hovered = updateHit.Unwrap().hovered;
@@ -909,19 +909,19 @@ auto DrawProjectManagerVisualStatusBar(const ProjectManagerVisualCanvasContext& 
     auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerUpdate, iconMin,
                          dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize}, foreground);
     if (icon.IsErr()) {
-        return Result<ProjectManagerVisualStatusBarResult>::Err(std::move(icon).TakeError());
+        return Result<ProjectManagerStatusBarResult>::Err(std::move(icon).TakeError());
     }
     DrawText(context.canvas, context.fonts.ui,
              dgui::DguiVec2{iconMin.x + kIconSize + 10.0F,
                             desc.min.y + (desc.max.y - desc.min.y - updateSize.y) * 0.5F - 1.0F},
              foreground, desc.updateActionLabel);
-    return Result<ProjectManagerVisualStatusBarResult>::Ok(result);
+    return Result<ProjectManagerStatusBarResult>::Ok(result);
 }
 
-auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasContext& context,
-                                           const ProjectManagerVisualProjectDetailDesc& desc)
-    -> Result<ProjectManagerVisualProjectDetailResult> {
-    ProjectManagerVisualProjectDetailResult result{};
+auto DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
+                                           const ProjectManagerProjectDetailDesc& desc)
+    -> Result<ProjectManagerProjectDetailResult> {
+    ProjectManagerProjectDetailResult result{};
     if (desc.drawer) {
         context.canvas
             .AddRectFilled(desc.drawerMaskMin, desc.drawerMaskMax, context.colors.dimOverlay)
@@ -931,12 +931,12 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
             .rect = dgui::DguiRect{.min = desc.drawerMaskMin, .max = desc.drawerMaskMax},
         });
         if (maskHit.IsErr()) {
-            return Result<ProjectManagerVisualProjectDetailResult>::Err(
+            return Result<ProjectManagerProjectDetailResult>::Err(
                 std::move(maskHit).TakeError());
         }
         if (maskHit.Unwrap().pressed) {
             result.closeDrawer = true;
-            return Result<ProjectManagerVisualProjectDetailResult>::Ok(result);
+            return Result<ProjectManagerProjectDetailResult>::Ok(result);
         }
     }
 
@@ -950,7 +950,7 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
             .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
         });
         if (closeHit.IsErr()) {
-            return Result<ProjectManagerVisualProjectDetailResult>::Err(
+            return Result<ProjectManagerProjectDetailResult>::Err(
                 std::move(closeHit).TakeError());
         }
         if (closeHit.Unwrap().hovered) {
@@ -963,12 +963,12 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
                      dgui::DguiVec2{closeMax.x - 4.0F, closeMax.y - 4.0F},
                      closeHit.Unwrap().hovered ? context.colors.text : context.colors.secondary);
         if (closeIcon.IsErr()) {
-            return Result<ProjectManagerVisualProjectDetailResult>::Err(
+            return Result<ProjectManagerProjectDetailResult>::Err(
                 std::move(closeIcon).TakeError());
         }
         if (closeHit.Unwrap().pressed) {
             result.closeDrawer = true;
-            return Result<ProjectManagerVisualProjectDetailResult>::Ok(result);
+            return Result<ProjectManagerProjectDetailResult>::Ok(result);
         }
     }
 
@@ -997,23 +997,23 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
         const char* stableId;
         const char* label;
         ui_theme::EditorIconRole iconRole;
-        ProjectManagerVisualButtonTone tone;
+        ProjectManagerButtonTone tone;
         ActionEffect effect;
     };
     constexpr Action kActions[] = {
         {"pm_visual_open", "Open Project", ui_theme::EditorIconRole::ProjectManagerPlay,
-         ProjectManagerVisualButtonTone::Primary, ActionEffect::OpenProject},
+         ProjectManagerButtonTone::Primary, ActionEffect::OpenProject},
         {"pm_visual_folder", "Open Folder", ui_theme::EditorIconRole::ProjectManagerOpenFolder,
-         ProjectManagerVisualButtonTone::Secondary, ActionEffect::OpenProjectFolder},
+         ProjectManagerButtonTone::Secondary, ActionEffect::OpenProjectFolder},
         {"pm_visual_duplicate", "Duplicate", ui_theme::EditorIconRole::ProjectManagerDuplicate,
-         ProjectManagerVisualButtonTone::Secondary, ActionEffect::DuplicateProject},
+         ProjectManagerButtonTone::Secondary, ActionEffect::DuplicateProject},
         {"pm_visual_save_template", "Save as Template",
          ui_theme::EditorIconRole::ProjectManagerSaveAsTemplate,
-         ProjectManagerVisualButtonTone::Secondary, ActionEffect::SaveTemplate},
+         ProjectManagerButtonTone::Secondary, ActionEffect::SaveTemplate},
         {"pm_visual_rename", "Rename", ui_theme::EditorIconRole::ProjectManagerRename,
-         ProjectManagerVisualButtonTone::Secondary, ActionEffect::RenameProject},
+         ProjectManagerButtonTone::Secondary, ActionEffect::RenameProject},
         {"pm_visual_remove", "Remove from List", ui_theme::EditorIconRole::ProjectManagerRemove,
-         ProjectManagerVisualButtonTone::Danger, ActionEffect::RemoveProject},
+         ProjectManagerButtonTone::Danger, ActionEffect::RemoveProject},
     };
     const float buttonGap = (desc.max.y - desc.min.y) < 520.0F ? 4.0F : 10.0F;
     constexpr float kDestructiveSectionGap = 10.0F;
@@ -1029,21 +1029,21 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
         if (actionIndex > 0) {
             y += buttonGap;
         }
-        if (action.tone == ProjectManagerVisualButtonTone::Danger) {
+        if (action.tone == ProjectManagerButtonTone::Danger) {
             y += kDestructiveSectionGap;
         }
-        auto button = DrawProjectManagerVisualButton(
-            context, ProjectManagerVisualButtonDesc{
+        auto button = DrawProjectManagerButton(
+            context, ProjectManagerButtonDesc{
                          .stableId = action.stableId,
                          .label = action.label,
                          .iconRole = action.iconRole,
                          .min = dgui::DguiVec2{desc.min.x + 20.0F, y},
                          .max = dgui::DguiVec2{desc.max.x - 20.0F, y + height},
                          .tone = action.tone,
-                         .contentLayout = ProjectManagerVisualButtonContentLayout::ActionColumns,
+                         .contentLayout = ProjectManagerButtonContentLayout::ActionColumns,
                      });
         if (button.IsErr()) {
-            return Result<ProjectManagerVisualProjectDetailResult>::Err(
+            return Result<ProjectManagerProjectDetailResult>::Err(
                 std::move(button).TakeError());
         }
         if (button.Unwrap()) {
@@ -1093,13 +1093,13 @@ auto DrawProjectManagerVisualProjectDetail(const ProjectManagerVisualCanvasConte
             rowY += 34.0F;
         }
     }
-    return Result<ProjectManagerVisualProjectDetailResult>::Ok(result);
+    return Result<ProjectManagerProjectDetailResult>::Ok(result);
 }
 
-auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasContext& context,
-                                            const ProjectManagerVisualTemplateDetailDesc& desc)
-    -> Result<ProjectManagerVisualTemplateDetailResult> {
-    ProjectManagerVisualTemplateDetailResult result{};
+auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context,
+                                            const ProjectManagerTemplateDetailDesc& desc)
+    -> Result<ProjectManagerTemplateDetailResult> {
+    ProjectManagerTemplateDetailResult result{};
     if (desc.drawer) {
         context.canvas
             .AddRectFilled(desc.drawerMaskMin, desc.drawerMaskMax, context.colors.dimOverlay)
@@ -1109,12 +1109,12 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
             .rect = dgui::DguiRect{.min = desc.drawerMaskMin, .max = desc.drawerMaskMax},
         });
         if (maskHit.IsErr()) {
-            return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+            return Result<ProjectManagerTemplateDetailResult>::Err(
                 std::move(maskHit).TakeError());
         }
         if (maskHit.Unwrap().pressed) {
             result.closeDrawer = true;
-            return Result<ProjectManagerVisualTemplateDetailResult>::Ok(result);
+            return Result<ProjectManagerTemplateDetailResult>::Ok(result);
         }
     }
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.panel, 5.0F).Unwrap();
@@ -1127,7 +1127,7 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
             .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
         });
         if (closeHit.IsErr()) {
-            return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+            return Result<ProjectManagerTemplateDetailResult>::Err(
                 std::move(closeHit).TakeError());
         }
         if (closeHit.Unwrap().hovered) {
@@ -1140,32 +1140,32 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
                      dgui::DguiVec2{closeMax.x - 4.0F, closeMax.y - 4.0F},
                      closeHit.Unwrap().hovered ? context.colors.text : context.colors.secondary);
         if (closeIcon.IsErr()) {
-            return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+            return Result<ProjectManagerTemplateDetailResult>::Err(
                 std::move(closeIcon).TakeError());
         }
         if (closeHit.Unwrap().pressed) {
             result.closeDrawer = true;
-            return Result<ProjectManagerVisualTemplateDetailResult>::Ok(result);
+            return Result<ProjectManagerTemplateDetailResult>::Ok(result);
         }
     }
     if (!desc.hasTemplate) {
         DrawText(context.canvas, context.fonts.ui,
                  dgui::DguiVec2{desc.min.x + 20.0F, desc.min.y + 24.0F}, context.colors.secondary,
                  "No template selected");
-        return Result<ProjectManagerVisualTemplateDetailResult>::Ok(result);
+        return Result<ProjectManagerTemplateDetailResult>::Ok(result);
     }
 
     auto actionsResult = ResolveProjectManagerTemplateDetailActionsLayout(
         desc.max.x - desc.min.x, desc.max.y - desc.min.y, desc.customTemplate);
     if (actionsResult.IsErr()) {
-        return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+        return Result<ProjectManagerTemplateDetailResult>::Err(
             std::move(actionsResult).TakeError());
     }
     const auto actions = actionsResult.Unwrap();
-    const auto actionMin = [desc](const ProjectManagerVisualRect& rect) {
+    const auto actionMin = [desc](const ProjectManagerRect& rect) {
         return dgui::DguiVec2{desc.min.x + rect.x, desc.min.y + rect.y};
     };
-    const auto actionMax = [desc](const ProjectManagerVisualRect& rect) {
+    const auto actionMax = [desc](const ProjectManagerRect& rect) {
         return dgui::DguiVec2{desc.min.x + rect.x + rect.width, desc.min.y + rect.y + rect.height};
     };
 
@@ -1197,51 +1197,51 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
         DrawText(context.canvas, context.fonts.small,
                  dgui::DguiVec2{desc.max.x - 20.0F - versionSize.x, compatibleY},
                  context.colors.secondary, desc.engineVersion);
-        auto create = DrawProjectManagerVisualButton(
-            context, ProjectManagerVisualButtonDesc{
+        auto create = DrawProjectManagerButton(
+            context, ProjectManagerButtonDesc{
                          .stableId = "pm_template_create_compact",
                          .label = "Create Project",
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
                          .min = actionMin(actions.create),
                          .max = actionMax(actions.create),
-                         .tone = ProjectManagerVisualButtonTone::Primary,
+                         .tone = ProjectManagerButtonTone::Primary,
                      });
         if (create.IsErr()) {
-            return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+            return Result<ProjectManagerTemplateDetailResult>::Err(
                 std::move(create).TakeError());
         }
         result.createProjectClicked = create.Unwrap();
-        auto openFolder = DrawProjectManagerVisualButton(
-            context, ProjectManagerVisualButtonDesc{
+        auto openFolder = DrawProjectManagerButton(
+            context, ProjectManagerButtonDesc{
                          .stableId = "pm_template_open_folder_compact",
                          .label = "Open Template Folder",
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerOpenFolder,
                          .min = actionMin(actions.openFolder),
                          .max = actionMax(actions.openFolder),
-                         .tone = ProjectManagerVisualButtonTone::Secondary,
+                         .tone = ProjectManagerButtonTone::Secondary,
                      });
         if (openFolder.IsErr()) {
-            return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+            return Result<ProjectManagerTemplateDetailResult>::Err(
                 std::move(openFolder).TakeError());
         }
         result.openTemplateFolderClicked = openFolder.Unwrap();
         if (actions.showDelete) {
-            auto deleteTemplate = DrawProjectManagerVisualButton(
-                context, ProjectManagerVisualButtonDesc{
+            auto deleteTemplate = DrawProjectManagerButton(
+                context, ProjectManagerButtonDesc{
                              .stableId = "pm_template_delete_compact",
                              .label = "Delete Template",
                              .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
                              .min = actionMin(actions.deleteTemplate),
                              .max = actionMax(actions.deleteTemplate),
-                             .tone = ProjectManagerVisualButtonTone::Danger,
+                             .tone = ProjectManagerButtonTone::Danger,
                          });
             if (deleteTemplate.IsErr()) {
-                return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+                return Result<ProjectManagerTemplateDetailResult>::Err(
                     std::move(deleteTemplate).TakeError());
             }
             result.deleteTemplateClicked = deleteTemplate.Unwrap();
         }
-        return Result<ProjectManagerVisualTemplateDetailResult>::Ok(result);
+        return Result<ProjectManagerTemplateDetailResult>::Ok(result);
     }
 
     DrawClippedText(context.canvas, context.fonts.heading,
@@ -1257,7 +1257,7 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
     const float previewWidth = desc.max.x - desc.min.x - 40.0F;
     auto previewHeight = ResolveProjectManagerTemplatePreviewHeight(previewWidth);
     if (previewHeight.IsErr()) {
-        return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+        return Result<ProjectManagerTemplateDetailResult>::Err(
             std::move(previewHeight).TakeError());
     }
     const dgui::DguiVec2 previewMax{desc.max.x - 20.0F, previewMin.y + previewHeight.Unwrap()};
@@ -1291,7 +1291,7 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
             context, kIncludeIcons[iconIndex], dgui::DguiVec2{rowMin.x + 10.0F, rowMin.y + 9.0F},
             dgui::DguiVec2{rowMin.x + 28.0F, rowMin.y + 27.0F}, context.colors.secondary);
         if (includeIcon.IsErr()) {
-            return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+            return Result<ProjectManagerTemplateDetailResult>::Err(
                 std::move(includeIcon).TakeError());
         }
         DrawClippedText(context.canvas, context.fonts.small,
@@ -1308,59 +1308,59 @@ auto DrawProjectManagerVisualTemplateDetail(const ProjectManagerVisualCanvasCont
     DrawText(context.canvas, context.fonts.small,
              dgui::DguiVec2{desc.max.x - 20.0F - versionSize.x, compatibleY},
              context.colors.secondary, desc.engineVersion);
-    auto create = DrawProjectManagerVisualButton(
-        context, ProjectManagerVisualButtonDesc{
+    auto create = DrawProjectManagerButton(
+        context, ProjectManagerButtonDesc{
                      .stableId = "pm_template_create",
                      .label = "Create Project",
                      .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
                      .min = actionMin(actions.create),
                      .max = actionMax(actions.create),
-                     .tone = ProjectManagerVisualButtonTone::Primary,
+                     .tone = ProjectManagerButtonTone::Primary,
                  });
     if (create.IsErr()) {
-        return Result<ProjectManagerVisualTemplateDetailResult>::Err(std::move(create).TakeError());
+        return Result<ProjectManagerTemplateDetailResult>::Err(std::move(create).TakeError());
     }
     result.createProjectClicked = create.Unwrap();
-    auto openFolder = DrawProjectManagerVisualButton(
-        context, ProjectManagerVisualButtonDesc{
+    auto openFolder = DrawProjectManagerButton(
+        context, ProjectManagerButtonDesc{
                      .stableId = "pm_template_open_folder",
                      .label = "Open Template Folder",
                      .iconRole = ui_theme::EditorIconRole::ProjectManagerOpenFolder,
                      .min = actionMin(actions.openFolder),
                      .max = actionMax(actions.openFolder),
-                     .tone = ProjectManagerVisualButtonTone::Secondary,
+                     .tone = ProjectManagerButtonTone::Secondary,
                  });
     if (openFolder.IsErr()) {
-        return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+        return Result<ProjectManagerTemplateDetailResult>::Err(
             std::move(openFolder).TakeError());
     }
     result.openTemplateFolderClicked = openFolder.Unwrap();
     if (actions.showDelete) {
-        auto deleteTemplate = DrawProjectManagerVisualButton(
-            context, ProjectManagerVisualButtonDesc{
+        auto deleteTemplate = DrawProjectManagerButton(
+            context, ProjectManagerButtonDesc{
                          .stableId = "pm_template_delete",
                          .label = "Delete Template",
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
                          .min = actionMin(actions.deleteTemplate),
                          .max = actionMax(actions.deleteTemplate),
-                         .tone = ProjectManagerVisualButtonTone::Danger,
+                         .tone = ProjectManagerButtonTone::Danger,
                      });
         if (deleteTemplate.IsErr()) {
-            return Result<ProjectManagerVisualTemplateDetailResult>::Err(
+            return Result<ProjectManagerTemplateDetailResult>::Err(
                 std::move(deleteTemplate).TakeError());
         }
         result.deleteTemplateClicked = deleteTemplate.Unwrap();
     }
-    return Result<ProjectManagerVisualTemplateDetailResult>::Ok(result);
+    return Result<ProjectManagerTemplateDetailResult>::Ok(result);
 }
 
-auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& context,
+auto DrawProjectManagerSelect(const ProjectManagerCanvasContext& context,
                                     const char* stableId, std::span<const char* const> items,
                                     int& selectedIndex, dgui::DguiVec2 min, dgui::DguiVec2 max)
     -> Result<void> {
     if (items.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager visual select requires options",
+                                 "ProjectManager surface select requires options",
                                  duct::ErrorSubsystem::Editor);
     }
     selectedIndex = std::clamp(selectedIndex, 0, static_cast<int>(items.size()) - 1);
@@ -1449,10 +1449,10 @@ auto DrawProjectManagerVisualSelect(const ProjectManagerVisualCanvasContext& con
     return Result<void>::Ok();
 }
 
-auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& context,
+auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context,
                                        const char* stableId, char* buffer, std::size_t bufferSize,
                                        dgui::DguiVec2 min, dgui::DguiVec2 max)
-    -> Result<ProjectManagerVisualPathFieldResult> {
+    -> Result<ProjectManagerPathFieldResult> {
     constexpr float kBrowseWidth = 44.0F;
     constexpr float kControlGap = 8.0F;
     const dgui::DguiVec2 fieldMax{max.x - kBrowseWidth - kControlGap, max.y};
@@ -1460,11 +1460,11 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
     context.canvas.AddRectFilled(min, fieldMax, context.colors.control, 4.0F).Unwrap();
     auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
-        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(cursor).TakeError());
+        return Result<ProjectManagerPathFieldResult>::Err(std::move(cursor).TakeError());
     }
     auto itemWidth = dgui::SetNextItemWidth(*context.dgui, fieldMax.x - min.x);
     if (itemWidth.IsErr()) {
-        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(itemWidth).TakeError());
+        return Result<ProjectManagerPathFieldResult>::Err(std::move(itemWidth).TakeError());
     }
     auto inputStyleResult = dgui::DguiStyleScope::Begin(
         *context.dgui,
@@ -1476,7 +1476,7 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
             .firstColor = context.colors.transparentOverlay,
         });
     if (inputStyleResult.IsErr()) {
-        return Result<ProjectManagerVisualPathFieldResult>::Err(
+        return Result<ProjectManagerPathFieldResult>::Err(
             std::move(inputStyleResult).TakeError());
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
@@ -1488,13 +1488,13 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
                                                     .width = fieldMax.x - min.x,
                                                 });
     if (input.IsErr()) {
-        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(input).TakeError());
+        return Result<ProjectManagerPathFieldResult>::Err(std::move(input).TakeError());
     }
     const bool fieldHovered = input.Unwrap().hovered;
     const bool fieldActive = input.Unwrap().active;
     auto inputStyleEnd = inputStyle.End();
     if (inputStyleEnd.IsErr()) {
-        return Result<ProjectManagerVisualPathFieldResult>::Err(
+        return Result<ProjectManagerPathFieldResult>::Err(
             std::move(inputStyleEnd).TakeError());
     }
     context.canvas
@@ -1511,7 +1511,7 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
         .rect = dgui::DguiRect{.min = browseMin, .max = max},
     });
     if (browse.IsErr()) {
-        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(browse).TakeError());
+        return Result<ProjectManagerPathFieldResult>::Err(std::move(browse).TakeError());
     }
     const bool browseHovered = browse.Unwrap().hovered;
     const bool browseActive = browse.Unwrap().active;
@@ -1523,13 +1523,13 @@ auto DrawProjectManagerVisualPathField(const ProjectManagerVisualCanvasContext& 
                          dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize},
                          browseHovered ? context.colors.text : context.colors.secondary);
     if (icon.IsErr()) {
-        return Result<ProjectManagerVisualPathFieldResult>::Err(std::move(icon).TakeError());
+        return Result<ProjectManagerPathFieldResult>::Err(std::move(icon).TakeError());
     }
-    return Result<ProjectManagerVisualPathFieldResult>::Ok(
-        ProjectManagerVisualPathFieldResult{.browseClicked = browse.Unwrap().pressed});
+    return Result<ProjectManagerPathFieldResult>::Ok(
+        ProjectManagerPathFieldResult{.browseClicked = browse.Unwrap().pressed});
 }
 
-auto DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& context,
+auto DrawProjectManagerTextField(const ProjectManagerCanvasContext& context,
                                        const char* stableId, char* buffer, std::size_t bufferSize,
                                        dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void> {
     context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F).Unwrap();
@@ -1578,7 +1578,7 @@ auto DrawProjectManagerVisualTextField(const ProjectManagerVisualCanvasContext& 
     return Result<void>::Ok();
 }
 
-auto DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasContext& context,
+auto DrawProjectManagerMultilineField(const ProjectManagerCanvasContext& context,
                                             const char* stableId, char* buffer,
                                             std::size_t bufferSize, dgui::DguiVec2 min,
                                             dgui::DguiVec2 max) -> Result<void> {
@@ -1623,7 +1623,7 @@ auto DrawProjectManagerVisualMultilineField(const ProjectManagerVisualCanvasCont
     return Result<void>::Ok();
 }
 
-auto DrawProjectManagerVisualCheckboxRow(const ProjectManagerVisualCanvasContext& context,
+auto DrawProjectManagerCheckboxRow(const ProjectManagerCanvasContext& context,
                                          const char* stableId, std::string_view label, bool& value,
                                          bool required, dgui::DguiVec2 min, dgui::DguiVec2 max)
     -> Result<void> {
@@ -1684,7 +1684,7 @@ auto DrawProjectManagerVisualCheckboxRow(const ProjectManagerVisualCanvasContext
     return Result<void>::Ok();
 }
 
-auto DrawProjectManagerVisualToggle(const ProjectManagerVisualCanvasContext& context,
+auto DrawProjectManagerToggle(const ProjectManagerCanvasContext& context,
                                     const char* stableId, bool& value, dgui::DguiVec2 min,
                                     dgui::DguiVec2 max) -> Result<void> {
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
@@ -1730,7 +1730,7 @@ auto DrawProjectManagerVisualToggle(const ProjectManagerVisualCanvasContext& con
     return Result<void>::Ok();
 }
 
-void DrawProjectManagerVisualSectionHeader(const ProjectManagerVisualCanvasContext& context,
+void DrawProjectManagerSectionHeader(const ProjectManagerCanvasContext& context,
                                            std::string_view label, dgui::DguiVec2 min,
                                            float width) noexcept {
     constexpr float kAccentWidth = 3.0F;
@@ -1749,7 +1749,7 @@ void DrawProjectManagerVisualSectionHeader(const ProjectManagerVisualCanvasConte
         .Unwrap();
 }
 
-void DrawProjectManagerVisualRowLabel(const ProjectManagerVisualCanvasContext& context,
+void DrawProjectManagerRowLabel(const ProjectManagerCanvasContext& context,
                                       std::string_view label, dgui::DguiVec2 min,
                                       dgui::DguiVec2 max, float controlLeft) noexcept {
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);

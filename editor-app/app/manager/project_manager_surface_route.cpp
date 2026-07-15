@@ -1,14 +1,14 @@
-#include "project_manager_visual_preview_route.h"
+#include "project_manager_surface_route.h"
 
-#include "editor-app/app/manager/project_manager/mock/project_manager_visual_mock_catalog.h"
+#include "editor-app/app/manager/project_manager/mock/project_manager_mock_catalog.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
 #include "engine/platform/window.h"
 #include "engine/platform/window_chrome.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
+#include "engine/ui/editor_surfaces/project_manager_surface.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include <string>
@@ -25,39 +25,39 @@ void detail::MakeProjectManagerMaximizeClientOwned(
     }
 }
 
-auto ProjectManagerVisualPreviewRoute::Create(
-    ProjectManagerVisualPreviewScenario scenario,
+auto ProjectManagerSurfaceRoute::Create(
+    ProjectManagerPreviewScenario scenario,
     std::optional<ProjectManagerStartupError> startupError)
-    -> Result<ProjectManagerVisualPreviewRoute> {
+    -> Result<ProjectManagerSurfaceRoute> {
     if (startupError.has_value() && startupError->summary.empty()) {
-        return Result<ProjectManagerVisualPreviewRoute>::Err(
-            ErrorCode::InvalidData, "ProjectManager visual route startup error requires a summary",
+        return Result<ProjectManagerSurfaceRoute>::Err(
+            ErrorCode::InvalidData, "ProjectManager surface route startup error requires a summary",
             duct::ErrorSubsystem::Editor);
     }
 
-    ProjectManagerVisualPreviewRoute route;
-    auto initialized = InitializeProjectManagerVisualPreviewScenario(scenario, route.state_);
+    ProjectManagerSurfaceRoute route;
+    auto initialized = InitializeProjectManagerPreviewScenario(scenario, route.state_);
     if (initialized.IsErr()) {
-        return Result<ProjectManagerVisualPreviewRoute>::Err(std::move(initialized).TakeError());
+        return Result<ProjectManagerSurfaceRoute>::Err(std::move(initialized).TakeError());
     }
     route.startupError_ = std::move(startupError);
     route.state_.startupErrorOpen = route.startupError_.has_value();
-    return Result<ProjectManagerVisualPreviewRoute>::Ok(std::move(route));
+    return Result<ProjectManagerSurfaceRoute>::Ok(std::move(route));
 }
 
-auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
+auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
                                             EditorChromeController& chromeController,
                                             float chromeHeight) -> Result<void> {
     const auto* ui = frame.Context().Ui();
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager visual route requires an active theme",
+                                 "ProjectManager surface route requires an active theme",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto fontsResult = ResolveProjectManagerVisualPreviewFonts(*ui->theme);
+    auto fontsResult = ResolveProjectManagerSurfaceFonts(*ui->theme);
     if (fontsResult.IsErr()) {
         return duct::PropagateError(std::move(fontsResult).TakeError(),
-                                    "ProjectManager visual route fonts");
+                                    "ProjectManager surface route fonts");
     }
     const auto fonts = fontsResult.Unwrap();
 
@@ -66,18 +66,18 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
         auto logicalSize = engine.window->GetLogicalSize();
         if (logicalSize.IsErr()) {
             return duct::PropagateError(std::move(logicalSize).TakeError(),
-                                        "ProjectManager visual chrome logical size");
+                                        "ProjectManager surface chrome logical size");
         }
         const auto [width, height] = logicalSize.Unwrap();
         if (width == 0 || height == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager visual chrome requires a non-zero window",
+                                     "ProjectManager surface chrome requires a non-zero window",
                                      duct::ErrorSubsystem::Editor);
         }
         auto maximized = engine.window->IsMaximized();
         if (maximized.IsErr()) {
             return duct::PropagateError(std::move(maximized).TakeError(),
-                                        "ProjectManager visual chrome maximized state");
+                                        "ProjectManager surface chrome maximized state");
         }
 
         const auto& tokens = chromeController.LayoutTokens();
@@ -90,12 +90,12 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
             });
         if (strip.IsErr()) {
             return duct::PropagateError(std::move(strip).TakeError(),
-                                        "ProjectManager visual chrome button strip");
+                                        "ProjectManager surface chrome button strip");
         }
         auto provider = chromeController.BuildHitTestProvider(width, strip.Unwrap());
         if (provider.IsErr()) {
             return duct::PropagateError(std::move(provider).TakeError(),
-                                        "ProjectManager visual chrome hit testing");
+                                        "ProjectManager surface chrome hit testing");
         }
         auto hitTestProvider = std::move(provider).Unwrap();
         // HTMAXBUTTON lets Windows draw native caption visuals over this product-owned DGUI
@@ -107,9 +107,9 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
             return submitted;
         }
 
-        auto chrome = DrawProjectManagerVisualChrome(
+        auto chrome = DrawProjectManagerChrome(
             frame, fonts,
-            ProjectManagerVisualChromeDesc{.height = chromeHeight,
+            ProjectManagerChromeDesc{.height = chromeHeight,
                                            .maximized = maximized.Unwrap()});
         if (chrome.IsErr()) {
             return Result<void>::Err(std::move(chrome).TakeError());
@@ -128,15 +128,15 @@ auto ProjectManagerVisualPreviewRoute::Draw(app::EngineContext& engine, dgui::Dg
         }
     }
 
-    const auto content = ProjectManagerVisualMockContentView();
-    std::optional<ProjectManagerVisualStartupErrorView> startupErrorView;
+    const auto content = ProjectManagerMockContentView();
+    std::optional<ProjectManagerStartupErrorView> startupErrorView;
     if (startupError_.has_value()) {
-        startupErrorView = ProjectManagerVisualStartupErrorView{
+        startupErrorView = ProjectManagerStartupErrorView{
             .summary = startupError_->summary,
             .detail = startupError_->detail,
         };
     }
-    auto surface = DrawProjectManagerVisualPreview(frame, fonts, content, state_, startupErrorView,
+    auto surface = DrawProjectManagerSurface(frame, fonts, content, state_, startupErrorView,
                                                    chromeHeight);
     if (surface.IsErr()) {
         return Result<void>::Err(std::move(surface).TakeError());

@@ -35,7 +35,7 @@ def test_product_include_of_labs_header_is_rejected(tmp_path: Path) -> None:
     assert any("must not include labs" in violation.description for violation in violations)
 
 
-def test_project_manager_render_path_visual_duplication_is_rejected(tmp_path: Path) -> None:
+def test_project_manager_render_path_surface_duplication_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
@@ -60,7 +60,7 @@ def test_project_manager_render_path_widget_family_duplication_is_rejected(
 
     violations = module.check_root(tmp_path)
 
-    assert any("visual shell" in violation.description for violation in violations)
+    assert any("surface shell" in violation.description for violation in violations)
     assert any("action buttons" in violation.description for violation in violations)
     assert any("feedback banners" in violation.description for violation in violations)
     assert any("empty state" in violation.description for violation in violations)
@@ -77,28 +77,28 @@ def test_project_manager_render_path_generic_renderer_call_is_rejected(tmp_path:
     violations = module.check_root(tmp_path)
 
     assert any(
-        "formal route must use the visual renderer" in violation.description
+        "must delegate through the app-private surface route" in violation.description
         for violation in violations
     )
 
 
-def test_legacy_app_preview_renderer_owner_is_rejected(tmp_path: Path) -> None:
+def test_app_surface_renderer_owner_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "editor-app/app/manager/project_manager_visual_preview.cpp",
-        "void DrawSettingsPreview() { DrawProjectManagerVisualPreview(); }\n",
+        tmp_path / "editor-app/app/manager/project_manager_surface.cpp",
+        "void DrawSettingsPreview() { DrawProjectManagerSurface(); }\n",
     )
 
     violations = module.check_root(tmp_path)
 
-    assert any("dedicated preview route" in violation.description for violation in violations)
+    assert any("one shared implementation" in violation.description for violation in violations)
 
 
-def test_duplicate_project_manager_visual_surface_file_is_rejected(tmp_path: Path) -> None:
+def test_duplicate_project_manager_surface_file_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "labs/ui/dgui_lab/windows/project_manager_visual_preview_surface.cpp",
-        "void DrawProjectManagerVisualSurfaceCopy() {}\n",
+        tmp_path / "labs/ui/dgui_lab/windows/project_manager_surface.cpp",
+        "void DrawProjectManagerSurfaceCopy() {}\n",
     )
 
     violations = module.check_root(tmp_path)
@@ -109,14 +109,14 @@ def test_duplicate_project_manager_visual_surface_file_is_rejected(tmp_path: Pat
 def test_project_manager_surface_named_tests_are_allowed(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "tests/unit/editor_surfaces/test_project_manager_visual_preview_style.cpp",
+        tmp_path / "tests/unit/editor_surfaces/test_project_manager_surface_style.cpp",
         "void Test() {}\n",
     )
 
     assert module.check_root(tmp_path) == []
 
 
-def test_product_and_lab_include_of_project_manager_visual_internal_actions_is_rejected(
+def test_product_and_lab_include_of_project_manager_internal_actions_is_rejected(
     tmp_path: Path,
 ) -> None:
     module = _load_module()
@@ -127,7 +127,7 @@ def test_product_and_lab_include_of_project_manager_visual_internal_actions_is_r
         _write(
             tmp_path / rel,
             '#include "engine/ui/editor_surfaces/'
-            'project_manager_visual_preview_actions_internal.h"\n',
+            'project_manager_surface_actions_internal.h"\n',
         )
 
     violations = module.check_root(tmp_path)
@@ -135,12 +135,12 @@ def test_product_and_lab_include_of_project_manager_visual_internal_actions_is_r
     assert sum("internal action seam" in violation.description for violation in violations) == 2
 
 
-def test_project_manager_visual_internal_actions_tests_are_allowed(tmp_path: Path) -> None:
+def test_project_manager_internal_actions_tests_are_allowed(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "tests/unit/editor_surfaces/test_project_manager_visual_preview_intent.cpp",
+        tmp_path / "tests/unit/editor_surfaces/test_project_manager_surface_intent.cpp",
         '#include "engine/ui/editor_surfaces/'
-        'project_manager_visual_preview_actions_internal.h"\n',
+        'project_manager_surface_actions_internal.h"\n',
     )
 
     assert module.check_root(tmp_path) == []
@@ -149,7 +149,7 @@ def test_project_manager_visual_internal_actions_tests_are_allowed(tmp_path: Pat
 def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_visual_preview_surface.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
         "void Draw() { ProjectManagerController controller; RequestQuit(); }\n",
     )
 
@@ -163,16 +163,16 @@ def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
-        '#include "editor-app/app/manager/project_manager_visual_preview_route.h"\n',
+        '#include "editor-app/app/manager/project_manager_surface_route.h"\n',
     )
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_visual_preview_surface.cpp",
-        "void DrawProjectManagerVisualSurface() {}\n",
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        "void DrawProjectManagerSurface() {}\n",
     )
     _write(
         tmp_path
-        / "engine/ui/editor_surfaces/project_manager_visual_preview_actions_internal.cpp",
-        "void ApplyProjectManagerVisualIntent() {}\n",
+        / "engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp",
+        "void ApplyProjectManagerIntent() {}\n",
     )
 
     assert module.check_root(tmp_path) == []
@@ -390,61 +390,60 @@ def test_engine_cannot_own_project_manager_preview_mock_data(tmp_path: Path) -> 
     _write(
         tmp_path / "engine/ui/editor_surfaces/illegal_preview_data.cpp",
         '#include "editor-app/app/manager/project_manager/mock/'
-        'project_manager_visual_mock_catalog.h"\n'
-        "auto content = ProjectManagerVisualMockContentView();\n",
+        'project_manager_mock_catalog.h"\n'
+        "auto content = ProjectManagerMockContentView();\n",
     )
 
     violations = module.check_root(tmp_path)
 
-    assert any("app-owned Project Manager preview" in violation.description for violation in violations)
+    assert any("app-owned Project Manager mock data" in violation.description for violation in violations)
 
 
-def test_engine_cannot_own_project_manager_visual_mock_intent_handler(tmp_path: Path) -> None:
+def test_engine_cannot_own_project_manager_mock_intent_handler(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "engine/ui/editor_surfaces/illegal_mock_handler.cpp",
-        "class ProjectManagerVisualMockIntentHandler;\n",
+        "class ProjectManagerMockIntentHandler;\n",
     )
 
     violations = module.check_root(tmp_path)
 
-    assert any("app-owned Project Manager preview" in violation.description for violation in violations)
+    assert any("app-owned Project Manager mock data" in violation.description for violation in violations)
 
 
-def test_render_paths_cannot_reclaim_backend_or_preview_ownership(tmp_path: Path) -> None:
+def test_render_paths_cannot_reclaim_backend_or_surface_ownership(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
-        "ImGuiBackend backend;\nDrawProjectManagerVisualPreview();\n"
+        "ImGuiBackend backend;\nDrawProjectManagerSurface();\n"
         "UiBackendFinalizedFrameToken finalized;\n",
     )
 
     violations = module.check_root(tmp_path)
 
     assert sum("finalized-frame ownership" in violation.description for violation in violations) == 2
-    assert any("dedicated preview route" in violation.description for violation in violations)
+    assert any("formal surface route" in violation.description for violation in violations)
 
 
-def test_preview_renderer_symbols_are_confined_to_dedicated_route(tmp_path: Path) -> None:
+def test_project_manager_surface_symbols_are_confined_to_formal_route(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "editor-app/app/manager/project_manager_visual_preview_route.cpp",
-        "DrawProjectManagerVisualPreview();\nProjectManagerVisualPreviewState state;\n",
+        tmp_path / "editor-app/app/manager/project_manager_surface_route.cpp",
+        "DrawProjectManagerSurface();\nProjectManagerSurfaceState state;\n",
     )
     _write(
-        tmp_path / "editor-app/app/manager/illegal_preview_owner.cpp",
-        "DrawProjectManagerVisualPreview();\n",
+        tmp_path / "editor-app/app/manager/illegal_surface_owner.cpp",
+        "DrawProjectManagerSurface();\n",
     )
 
     violations = module.check_root(tmp_path)
 
     assert not any(
-        violation.file.endswith("project_manager_visual_preview_route.cpp")
-        for violation in violations
+        violation.file.endswith("project_manager_surface_route.cpp") for violation in violations
     )
     assert any(
-        violation.file.endswith("illegal_preview_owner.cpp")
-        and "dedicated preview route" in violation.description
+        violation.file.endswith("illegal_surface_owner.cpp")
+        and "formal surface route" in violation.description
         for violation in violations
     )
 

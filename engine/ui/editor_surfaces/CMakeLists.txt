@@ -1,6 +1,6 @@
 # engine/ui/editor_surfaces — Shared stateless editor surface drawing
 #
-# Layer ~L8. Provides the stateless Project Manager visual surface consumed by
+# Layer ~L8. Provides the stateless Project Manager surface consumed by
 # the product path (editor-app). Holds zero persistent business state; callers
 # build a view model and handle returned action intents.
 #
@@ -10,21 +10,21 @@
 add_library(duct_editor_surfaces STATIC
     project_manager_responsive.h
     project_manager_responsive.cpp
-    project_manager_visual_preview_actions_internal.h
-    project_manager_visual_preview_actions_internal.cpp
-    project_manager_visual_preview_intent.h
-    project_manager_visual_preview_model.h
-    project_manager_visual_preview_model.cpp
-    project_manager_visual_preview_layout.h
-    project_manager_visual_preview_layout.cpp
-    project_manager_visual_preview_style.h
-    project_manager_visual_preview_style.cpp
-    project_manager_visual_preview_runtime.h
-    project_manager_visual_preview_runtime.cpp
-    project_manager_visual_preview_controls.h
-    project_manager_visual_preview_controls.cpp
-    project_manager_visual_preview_surface.h
-    project_manager_visual_preview_surface.cpp
+    project_manager_surface_actions_internal.h
+    project_manager_surface_actions_internal.cpp
+    project_manager_surface_intent.h
+    project_manager_surface_model.h
+    project_manager_surface_model.cpp
+    project_manager_surface_layout.h
+    project_manager_surface_layout.cpp
+    project_manager_surface_style.h
+    project_manager_surface_style.cpp
+    project_manager_surface_runtime.h
+    project_manager_surface_runtime.cpp
+    project_manager_surface_controls.h
+    project_manager_surface_controls.cpp
+    project_manager_surface.h
+    project_manager_surface.cpp
 )
 
 target_include_directories(duct_editor_surfaces PUBLIC

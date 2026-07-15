@@ -6,7 +6,7 @@ namespace {
 
 using namespace duct::editor;
 
-TEST(ProjectManagerVisualPreviewScenario, ParsesEverySupportedScenario) {
+TEST(ProjectManagerPreviewScenario, ParsesEverySupportedScenario) {
     constexpr const char* kScenarioIds[] = {
         "projects",
         "templates-all",
@@ -20,32 +20,32 @@ TEST(ProjectManagerVisualPreviewScenario, ParsesEverySupportedScenario) {
     };
 
     for (const char* id : kScenarioIds) {
-        auto parsed = ParseProjectManagerVisualPreviewScenario(id);
+        auto parsed = ParseProjectManagerPreviewScenario(id);
         EXPECT_TRUE(parsed.IsOk()) << id << ": " << parsed.GetError().Message();
     }
-    EXPECT_TRUE(ParseProjectManagerVisualPreviewScenario("unknown").IsErr());
+    EXPECT_TRUE(ParseProjectManagerPreviewScenario("unknown").IsErr());
 }
 
-TEST(ProjectManagerVisualPreviewScenario, InitializesDeterministicVisualStateOnly) {
-    ProjectManagerVisualPreviewState state;
-    auto initialized = InitializeProjectManagerVisualPreviewScenario(
-        ProjectManagerVisualPreviewScenario::DeleteTemplateConfirmation, state);
+TEST(ProjectManagerPreviewScenario, InitializesDeterministicSurfaceStateOnly) {
+    ProjectManagerSurfaceState state;
+    auto initialized = InitializeProjectManagerPreviewScenario(
+        ProjectManagerPreviewScenario::DeleteTemplateConfirmation, state);
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 1);
     EXPECT_EQ(state.templateFilter, 2);
     EXPECT_TRUE(state.confirmationOpen);
-    EXPECT_EQ(state.pendingConfirmation, ProjectManagerVisualConfirmation::DeleteCustomTemplate);
+    EXPECT_EQ(state.pendingConfirmation, ProjectManagerConfirmation::DeleteCustomTemplate);
 }
 
-TEST(ProjectManagerVisualPreviewScenario, ProjectsPreservesApprovedDefaultState) {
-    ProjectManagerVisualPreviewState state;
+TEST(ProjectManagerPreviewScenario, ProjectsPreservesApprovedDefaultState) {
+    ProjectManagerSurfaceState state;
     state.activeTab = 1;
     state.settingsOpen = true;
     state.startupErrorOpen = true;
 
-    auto initialized = InitializeProjectManagerVisualPreviewScenario(
-        ProjectManagerVisualPreviewScenario::Projects, state);
+    auto initialized = InitializeProjectManagerPreviewScenario(
+        ProjectManagerPreviewScenario::Projects, state);
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 0);

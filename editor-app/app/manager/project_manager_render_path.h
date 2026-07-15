@@ -16,8 +16,8 @@ struct ProjectManagerRenderPathDesc {
     // Dev-only deterministic scenario selection. Both false and true use the same renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
-    ProjectManagerVisualPreviewScenario visualPreviewScenario =
-        ProjectManagerVisualPreviewScenario::Projects;
+    ProjectManagerPreviewScenario visualPreviewScenario =
+        ProjectManagerPreviewScenario::Projects;
 };
 
 class ProjectManagerRenderPath final : public app::IRenderPath,

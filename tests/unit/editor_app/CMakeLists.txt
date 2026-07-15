@@ -110,11 +110,11 @@ duct_add_gtest(duct_test_editor_interactive_resize_controller
     LABELS "unit;editor_app"
 )
 
-duct_add_gtest(duct_test_project_manager_preview_data_source
+duct_add_gtest(duct_test_project_manager_mock
     SOURCES
-        test_project_manager_preview_data_source.cpp
-        test_project_manager_visual_mock_catalog.cpp
-        test_project_manager_visual_mock_intent_handler.cpp
+        test_project_manager_preview_scenarios.cpp
+        test_project_manager_mock_catalog.cpp
+        test_project_manager_mock_intent_handler.cpp
     LIBS
         duct_editor_app
         duct_editor_project
@@ -122,8 +122,8 @@ duct_add_gtest(duct_test_project_manager_preview_data_source
     LABELS "unit;editor_app"
 )
 
-duct_add_gtest(duct_test_project_manager_visual_preview_route
-    SOURCES test_project_manager_visual_preview_route.cpp
+duct_add_gtest(duct_test_project_manager_surface_route
+    SOURCES test_project_manager_surface_route.cpp
     LIBS
         duct_editor_app
         duct_core

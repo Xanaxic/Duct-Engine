@@ -1,7 +1,7 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_controls.h"
-#include "engine/ui/editor_surfaces/project_manager_visual_preview_layout.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_controls.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
@@ -52,8 +52,8 @@ struct ControlsFixture {
     duct::ui_runtime::UiIconRegistry icons{};
     duct::ui_runtime::UiTexturePolicy texturePolicy{};
     duct::ui_runtime::UiDrawContext ui{};
-    duct::editor::ProjectManagerVisualPreviewColors colors{};
-    duct::editor::ProjectManagerVisualPreviewFonts fonts{};
+    duct::editor::ProjectManagerSurfaceColors colors{};
+    duct::editor::ProjectManagerSurfaceFonts fonts{};
 
     ControlsFixture() {
         FontResolver resolver;
@@ -80,10 +80,10 @@ struct ControlsFixture {
             .icons = &icons,
             .texturePolicy = &texturePolicy,
         };
-        auto resolvedColors = duct::editor::ResolveProjectManagerVisualPreviewColors(theme);
+        auto resolvedColors = duct::editor::ResolveProjectManagerSurfaceColors(theme);
         EXPECT_TRUE(resolvedColors.IsOk()) << resolvedColors.GetError().Message();
         colors = resolvedColors.Unwrap();
-        auto resolvedFonts = duct::editor::ResolveProjectManagerVisualPreviewFonts(theme);
+        auto resolvedFonts = duct::editor::ResolveProjectManagerSurfaceFonts(theme);
         EXPECT_TRUE(resolvedFonts.IsOk()) << resolvedFonts.GetError().Message();
         fonts = resolvedFonts.Unwrap();
     }
@@ -92,7 +92,7 @@ struct ControlsFixture {
 template <typename ResultType, typename Draw>
 [[nodiscard]] auto DrawControlFrame(duct::dgui::DguiRuntime& runtime, ControlsFixture& fixture,
                                     Draw&& draw) -> duct::Result<ResultType> {
-    duct::dgui::test::ImGuiWindowScope window{"project manager visual controls", 760.0F, 720.0F};
+    duct::dgui::test::ImGuiWindowScope window{"project manager surface controls", 760.0F, 720.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
         return duct::Result<ResultType>::Err(std::move(frameResult).TakeError());
@@ -104,7 +104,7 @@ template <typename ResultType, typename Draw>
         return duct::Result<ResultType>::Err(std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    const duct::editor::ProjectManagerVisualCanvasContext context{
+    const duct::editor::ProjectManagerCanvasContext context{
         .dgui = &frame.Context(),
         .canvas = canvas,
         .icons = fixture.icons,
@@ -142,22 +142,22 @@ template <typename ResultType, typename Draw>
 
 } // namespace
 
-TEST(ProjectManagerVisualControls, ProjectToolbarReturnsImportAndScanClicks) {
+TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
     duct::dgui::DguiRuntime runtime;
     char search[128]{};
     constexpr std::array actions{
-        duct::editor::ProjectManagerVisualToolbarActionDesc{
+        duct::editor::ProjectManagerToolbarActionDesc{
             .stableId = "new", .label = "New", .width = 100.0F},
-        duct::editor::ProjectManagerVisualToolbarActionDesc{
+        duct::editor::ProjectManagerToolbarActionDesc{
             .stableId = "import", .label = "Import", .width = 100.0F},
-        duct::editor::ProjectManagerVisualToolbarActionDesc{
+        duct::editor::ProjectManagerToolbarActionDesc{
             .stableId = "scan", .label = "Scan", .width = 100.0F},
     };
-    const auto draw = [&](const duct::editor::ProjectManagerVisualCanvasContext& context) {
-        return duct::editor::DrawProjectManagerVisualProjectToolbar(
-            context, duct::editor::ProjectManagerVisualProjectToolbarDesc{
+    const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
+        return duct::editor::DrawProjectManagerProjectToolbar(
+            context, duct::editor::ProjectManagerProjectToolbarDesc{
                          .min = duct::dgui::DguiVec2{0.0F, 0.0F},
                          .max = duct::dgui::DguiVec2{700.0F, 100.0F},
                          .actions = actions,
@@ -167,24 +167,24 @@ TEST(ProjectManagerVisualControls, ProjectToolbarReturnsImportAndScanClicks) {
                      });
     };
 
-    auto import = ClickControl<duct::editor::ProjectManagerVisualProjectToolbarResult>(
+    auto import = ClickControl<duct::editor::ProjectManagerProjectToolbarResult>(
         runtime, fixture, 168.0F, 38.0F, draw);
     ASSERT_TRUE(import.IsOk()) << import.GetError().Message();
     EXPECT_TRUE(import.Unwrap().importProjectClicked);
 
-    auto scan = ClickControl<duct::editor::ProjectManagerVisualProjectToolbarResult>(
+    auto scan = ClickControl<duct::editor::ProjectManagerProjectToolbarResult>(
         runtime, fixture, 276.0F, 38.0F, draw);
     ASSERT_TRUE(scan.IsOk()) << scan.GetError().Message();
     EXPECT_TRUE(scan.Unwrap().scanFolderClicked);
 }
 
-TEST(ProjectManagerVisualControls, ProjectDetailReturnsEveryNonModalActionClick) {
+TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
     duct::dgui::DguiRuntime runtime;
-    const auto draw = [](const duct::editor::ProjectManagerVisualCanvasContext& context) {
-        return duct::editor::DrawProjectManagerVisualProjectDetail(
-            context, duct::editor::ProjectManagerVisualProjectDetailDesc{
+    const auto draw = [](const duct::editor::ProjectManagerCanvasContext& context) {
+        return duct::editor::DrawProjectManagerProjectDetail(
+            context, duct::editor::ProjectManagerProjectDetailDesc{
                          .name = "Project",
                          .path = "D:/project",
                          .engineVersion = "Duct",
@@ -196,34 +196,34 @@ TEST(ProjectManagerVisualControls, ProjectDetailReturnsEveryNonModalActionClick)
                      });
     };
 
-    auto open = ClickControl<duct::editor::ProjectManagerVisualProjectDetailResult>(
+    auto open = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
         runtime, fixture, 180.0F, 135.0F, draw);
     ASSERT_TRUE(open.IsOk()) << open.GetError().Message();
     EXPECT_TRUE(open.Unwrap().openProjectClicked);
-    auto folder = ClickControl<duct::editor::ProjectManagerVisualProjectDetailResult>(
+    auto folder = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
         runtime, fixture, 180.0F, 195.0F, draw);
     ASSERT_TRUE(folder.IsOk()) << folder.GetError().Message();
     EXPECT_TRUE(folder.Unwrap().openProjectFolderClicked);
-    auto duplicate = ClickControl<duct::editor::ProjectManagerVisualProjectDetailResult>(
+    auto duplicate = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
         runtime, fixture, 180.0F, 255.0F, draw);
     ASSERT_TRUE(duplicate.IsOk()) << duplicate.GetError().Message();
     EXPECT_TRUE(duplicate.Unwrap().duplicateProjectClicked);
-    auto rename = ClickControl<duct::editor::ProjectManagerVisualProjectDetailResult>(
+    auto rename = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
         runtime, fixture, 180.0F, 375.0F, draw);
     ASSERT_TRUE(rename.IsOk()) << rename.GetError().Message();
     EXPECT_TRUE(rename.Unwrap().renameProjectClicked);
 }
 
-TEST(ProjectManagerVisualControls, TemplateDetailReturnsOpenFolderClick) {
+TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
     duct::dgui::DguiRuntime runtime;
     auto layout =
         duct::editor::ResolveProjectManagerTemplateDetailActionsLayout(360.0F, 600.0F, false);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
-    const auto draw = [](const duct::editor::ProjectManagerVisualCanvasContext& context) {
-        return duct::editor::DrawProjectManagerVisualTemplateDetail(
-            context, duct::editor::ProjectManagerVisualTemplateDetailDesc{
+    const auto draw = [](const duct::editor::ProjectManagerCanvasContext& context) {
+        return duct::editor::DrawProjectManagerTemplateDetail(
+            context, duct::editor::ProjectManagerTemplateDetailDesc{
                          .name = "Template",
                          .category = "Core",
                          .descriptionLine1 = "Description",
@@ -235,7 +235,7 @@ TEST(ProjectManagerVisualControls, TemplateDetailReturnsOpenFolderClick) {
                      });
     };
     const auto& openFolder = layout.Unwrap().openFolder;
-    auto result = ClickControl<duct::editor::ProjectManagerVisualTemplateDetailResult>(
+    auto result = ClickControl<duct::editor::ProjectManagerTemplateDetailResult>(
         runtime, fixture, openFolder.x + openFolder.width * 0.5F,
         openFolder.y + openFolder.height * 0.5F, draw);
 
@@ -243,18 +243,18 @@ TEST(ProjectManagerVisualControls, TemplateDetailReturnsOpenFolderClick) {
     EXPECT_TRUE(result.Unwrap().openTemplateFolderClicked);
 }
 
-TEST(ProjectManagerVisualControls, PathFieldReturnsBrowseClickWithoutChangingText) {
+TEST(ProjectManagerControls, PathFieldReturnsBrowseClickWithoutChangingText) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
     duct::dgui::DguiRuntime runtime;
     char path[64] = "D:/projects";
-    const auto draw = [&](const duct::editor::ProjectManagerVisualCanvasContext& context) {
-        return duct::editor::DrawProjectManagerVisualPathField(context, "path", path, sizeof(path),
+    const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
+        return duct::editor::DrawProjectManagerPathField(context, "path", path, sizeof(path),
                                                                duct::dgui::DguiVec2{10.0F, 10.0F},
                                                                duct::dgui::DguiVec2{310.0F, 54.0F});
     };
 
-    auto result = ClickControl<duct::editor::ProjectManagerVisualPathFieldResult>(
+    auto result = ClickControl<duct::editor::ProjectManagerPathFieldResult>(
         runtime, fixture, 288.0F, 32.0F, draw);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
