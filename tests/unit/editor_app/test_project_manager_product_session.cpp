@@ -1,3 +1,4 @@
+#include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/manager/project_manager/product/project_manager_product_session.h"
 
 #include "engine/core/core.h"
@@ -45,7 +46,8 @@ TEST(ProjectManagerProductSession, CorruptIndexExposesRecoveryWithoutWritableAct
     out << "not a project index";
     out.close();
 
-    auto session = duct::editor::ProjectManagerProductSession::Create(indexPath);
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(indexPath, launchSink);
 
     ASSERT_TRUE(session.IsOk()) << session.GetError().Message();
     EXPECT_EQ(session.Unwrap().IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
@@ -68,7 +70,9 @@ TEST(ProjectManagerProductSession, ResetRecentIndexRepairsCorruptIndexAndRebuild
     std::ofstream out(indexPath, std::ios::binary | std::ios::trunc);
     out << "not a project index";
     out.close();
-    auto session = duct::editor::ProjectManagerProductSession::Create(indexPath).Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        duct::editor::ProjectManagerProductSession::Create(indexPath, launchSink).Unwrap();
 
     auto effect =
         session.HandleFinalizedIntent(duct::editor::ProjectManagerRequestResetRecentIndex{},
@@ -86,7 +90,9 @@ TEST(ProjectManagerProductSession, RemoveRecentUsesStableProjectIdAndRebuildsCon
     auto temp = duct::tests::TempDir::Create("project_manager_product_session_remove").Unwrap();
     const auto indexPath = temp.Path() / "recent_projects.toml";
     const auto project = CreateIndexedProject(temp, indexPath);
-    auto session = duct::editor::ProjectManagerProductSession::Create(indexPath).Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        duct::editor::ProjectManagerProductSession::Create(indexPath, launchSink).Unwrap();
     ASSERT_EQ(session.ContentView().projects.size(), 1U);
 
     auto effect = session.HandleFinalizedIntent(
@@ -101,12 +107,16 @@ TEST(ProjectManagerProductSession, RemoveRecentUsesStableProjectIdAndRebuildsCon
     EXPECT_TRUE(session.ContentView().projects.empty());
 }
 
-TEST(ProjectManagerProductSession, OpenRemainsUnavailableWithoutWorkspaceHandoff) {
-    auto temp =
-        duct::tests::TempDir::Create("project_manager_product_session_open_disabled").Unwrap();
+TEST(ProjectManagerProductSession, OpenStagesOwnedWorkspaceLaunch) {
+    auto temp = duct::tests::TempDir::Create("project_manager_product_session_open").Unwrap();
     const auto indexPath = temp.Path() / "recent_projects.toml";
     const auto project = CreateIndexedProject(temp, indexPath);
-    auto session = duct::editor::ProjectManagerProductSession::Create(indexPath).Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        duct::editor::ProjectManagerProductSession::Create(indexPath, launchSink).Unwrap();
+
+    EXPECT_TRUE(session.ContentView().capabilities.openProject);
+    EXPECT_TRUE(session.ContentView().capabilities.createProject);
 
     auto effect = session.HandleFinalizedIntent(
         duct::editor::ProjectManagerOpenProject{
@@ -115,11 +125,12 @@ TEST(ProjectManagerProductSession, OpenRemainsUnavailableWithoutWorkspaceHandoff
         duct::editor::ProjectManagerActionContext{});
 
     ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
-    EXPECT_TRUE(std::holds_alternative<std::monostate>(effect.Unwrap()));
-    const auto feedback = session.OperationFeedbackView();
-    ASSERT_TRUE(feedback.has_value());
-    EXPECT_EQ(feedback->title, "Action Unavailable");
-    EXPECT_EQ(session.ContentView().projects.size(), 1U);
+    EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerWorkspaceLaunchRequested>(
+        effect.Unwrap()));
+    auto runResult = launchSink.TakeRunResult();
+    const auto* workspace = std::get_if<duct::editor::ProjectManagerOpenWorkspace>(&runResult);
+    ASSERT_NE(workspace, nullptr);
+    EXPECT_EQ(workspace->projectPath, project.projectPath);
 }
 
 TEST(ProjectManagerProductSession, DialogBeginDecisionRejectsConcurrentRequest) {
@@ -132,9 +143,10 @@ TEST(ProjectManagerProductSession, DialogBeginDecisionRejectsConcurrentRequest) 
 TEST(ProjectManagerProductSession, PendingAndCancelledDialogResultsDoNotMutateSession) {
     auto temp =
         duct::tests::TempDir::Create("project_manager_product_session_dialog_cancel").Unwrap();
-    auto session =
-        duct::editor::ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml")
-            .Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
 
     auto pending = session.HandleDialogResult(
         duct::editor::ProjectManagerPendingDialogKind::BrowseDefaultLocation,
@@ -158,9 +170,10 @@ TEST(ProjectManagerProductSession, PendingAndCancelledDialogResultsDoNotMutateSe
 
 TEST(ProjectManagerProductSession, BrowseDialogReturnsOwnedLocationEffect) {
     auto temp = duct::tests::TempDir::Create("project_manager_product_session_browse").Unwrap();
-    auto session =
-        duct::editor::ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml")
-            .Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
     const auto selected = temp.Path() / "Selected";
 
     auto effect = session.HandleDialogResult(
@@ -186,9 +199,10 @@ TEST(ProjectManagerProductSession, ImportDialogCompletionRebuildsContentWithoutS
             .targetParentDir = temp.Path(),
         });
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-    auto session =
-        duct::editor::ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml")
-            .Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
 
     auto effect = session.HandleDialogResult(
         duct::editor::ProjectManagerPendingDialogKind::ImportProject,
@@ -218,7 +232,9 @@ TEST(ProjectManagerProductSession, ImportIndexSaveWarningRemainsVisible) {
     const auto indexDirectory = temp.Path() / "index";
     const auto indexPath = indexDirectory / "recent_projects.toml";
     std::filesystem::create_directories(indexDirectory);
-    auto session = duct::editor::ProjectManagerProductSession::Create(indexPath).Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        duct::editor::ProjectManagerProductSession::Create(indexPath, launchSink).Unwrap();
     std::filesystem::remove_all(indexDirectory);
     std::ofstream blocker(indexDirectory, std::ios::binary | std::ios::trunc);
     blocker << "blocks index directory recreation";
@@ -251,9 +267,10 @@ TEST(ProjectManagerProductSession, ScanDialogCompletionReportsPartialDiagnostics
     std::ofstream corrupt(temp.Path() / "Broken.ductproj", std::ios::binary | std::ios::trunc);
     corrupt << "[project]\nversion = 1\n";
     corrupt.close();
-    auto session =
-        duct::editor::ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml")
-            .Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
 
     auto effect = session.HandleDialogResult(
         duct::editor::ProjectManagerPendingDialogKind::ScanFolder,
@@ -282,9 +299,10 @@ TEST(ProjectManagerProductSession, SuccessfulScanUsesStatusSummaryWithoutModal) 
             .targetParentDir = temp.Path(),
         });
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-    auto session =
-        duct::editor::ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml")
-            .Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
 
     auto effect = session.HandleDialogResult(
         duct::editor::ProjectManagerPendingDialogKind::ScanFolder,
@@ -305,9 +323,10 @@ TEST(ProjectManagerProductSession, SuccessfulScanUsesStatusSummaryWithoutModal) 
 TEST(ProjectManagerProductSession, ForgedRevealIntentProducesVisibleFailure) {
     auto temp =
         duct::tests::TempDir::Create("project_manager_product_session_reveal_invalid").Unwrap();
-    auto session =
-        duct::editor::ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml")
-            .Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
 
     auto effect = session.HandleFinalizedIntent(
         duct::editor::ProjectManagerOpenProjectFolder{.projectId = "not-a-project-id"},
@@ -328,7 +347,9 @@ TEST(ProjectManagerProductSession, CorruptIndexRejectsForgedImportBeforeDialogSt
     std::ofstream out(indexPath, std::ios::binary | std::ios::trunc);
     out << kCorruptIndex;
     out.close();
-    auto session = duct::editor::ProjectManagerProductSession::Create(indexPath).Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        duct::editor::ProjectManagerProductSession::Create(indexPath, launchSink).Unwrap();
 
     auto effect = session.HandleFinalizedIntent(duct::editor::ProjectManagerRequestImportProject{},
                                                 duct::editor::ProjectManagerActionContext{});
@@ -342,4 +363,114 @@ TEST(ProjectManagerProductSession, CorruptIndexRejectsForgedImportBeforeDialogSt
     const std::string persisted((std::istreambuf_iterator<char>(input)),
                                 std::istreambuf_iterator<char>());
     EXPECT_EQ(persisted, kCorruptIndex);
+}
+
+TEST(ProjectManagerProductSession, MissingOpenUpdatesRecentStateWithoutLaunch) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_product_session_open_missing").Unwrap();
+    const auto indexPath = temp.Path() / "recent_projects.toml";
+    const auto project = CreateIndexedProject(temp, indexPath);
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        duct::editor::ProjectManagerProductSession::Create(indexPath, launchSink).Unwrap();
+    ASSERT_TRUE(std::filesystem::remove(project.projectPath));
+
+    auto effect = session.HandleFinalizedIntent(
+        duct::editor::ProjectManagerOpenProject{
+            .projectId = duct::core::FormatGuid(project.id),
+        },
+        duct::editor::ProjectManagerActionContext{});
+
+    ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
+    EXPECT_TRUE(
+        std::holds_alternative<duct::editor::ProjectManagerContentChanged>(effect.Unwrap()));
+    ASSERT_EQ(session.ContentView().projects.size(), 1U);
+    EXPECT_TRUE(session.ContentView().projects.front().missingPath);
+    const auto feedback = session.OperationFeedbackView();
+    ASSERT_TRUE(feedback.has_value());
+    EXPECT_EQ(feedback->title, "Open Project Failed");
+    EXPECT_TRUE(
+        std::holds_alternative<duct::editor::ProjectManagerUserExit>(launchSink.TakeRunResult()));
+}
+
+TEST(ProjectManagerProductSession, EmptyProjectCreateStagesWorkspaceLaunch) {
+    auto temp = duct::tests::TempDir::Create("project_manager_product_session_create").Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+
+    auto effect = session.HandleFinalizedIntent(
+        duct::editor::ProjectManagerCreateProject{
+            .templateId = "empty-project",
+            .projectName = "CreatedViaManager",
+            .parentLocation = temp.Path().string(),
+        },
+        duct::editor::ProjectManagerActionContext{});
+
+    ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerWorkspaceLaunchRequested>(
+        effect.Unwrap()));
+    auto runResult = launchSink.TakeRunResult();
+    const auto* workspace = std::get_if<duct::editor::ProjectManagerOpenWorkspace>(&runResult);
+    ASSERT_NE(workspace, nullptr);
+    EXPECT_TRUE(std::filesystem::is_regular_file(workspace->projectPath));
+    EXPECT_EQ(workspace->projectPath.filename(), "CreatedViaManager.ductproj");
+}
+
+TEST(ProjectManagerProductSession, CreateIndexSaveWarningDoesNotBlockWorkspaceLaunch) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_product_session_create_warning").Unwrap();
+    const auto indexDirectory = temp.Path() / "index";
+    const auto indexPath = indexDirectory / "recent_projects.toml";
+    ASSERT_TRUE(std::filesystem::create_directories(indexDirectory));
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        duct::editor::ProjectManagerProductSession::Create(indexPath, launchSink).Unwrap();
+    ASSERT_TRUE(std::filesystem::remove_all(indexDirectory) > 0);
+    std::ofstream blocker(indexDirectory, std::ios::binary | std::ios::trunc);
+    blocker << "blocks index directory recreation";
+    blocker.close();
+
+    auto effect = session.HandleFinalizedIntent(
+        duct::editor::ProjectManagerCreateProject{
+            .templateId = "empty-project",
+            .projectName = "CreatedDespiteIndexWarning",
+            .parentLocation = temp.Path().string(),
+        },
+        duct::editor::ProjectManagerActionContext{});
+
+    ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerWorkspaceLaunchRequested>(
+        effect.Unwrap()));
+    auto runResult = launchSink.TakeRunResult();
+    const auto* workspace = std::get_if<duct::editor::ProjectManagerOpenWorkspace>(&runResult);
+    ASSERT_NE(workspace, nullptr);
+    EXPECT_TRUE(std::filesystem::is_regular_file(workspace->projectPath));
+}
+
+TEST(ProjectManagerProductSession, UnsupportedTemplateCannotLaunchWorkspace) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_product_session_create_guard").Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+
+    auto effect = session.HandleFinalizedIntent(
+        duct::editor::ProjectManagerCreateProject{
+            .templateId = "forged-template",
+            .projectName = "MustNotExist",
+            .parentLocation = temp.Path().string(),
+        },
+        duct::editor::ProjectManagerActionContext{});
+
+    ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<std::monostate>(effect.Unwrap()));
+    EXPECT_FALSE(std::filesystem::exists(temp.Path() / "MustNotExist"));
+    const auto feedback = session.OperationFeedbackView();
+    ASSERT_TRUE(feedback.has_value());
+    EXPECT_EQ(feedback->title, "Action Unavailable");
+    EXPECT_TRUE(
+        std::holds_alternative<duct::editor::ProjectManagerUserExit>(launchSink.TakeRunResult()));
 }

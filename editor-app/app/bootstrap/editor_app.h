@@ -21,9 +21,39 @@
 
 #include "engine/core/error/result.h"
 
+#include <filesystem>
 #include <optional>
+#include <variant>
 
 namespace duct::editor {
+
+struct ProjectManagerUserExit {
+    constexpr auto operator==(const ProjectManagerUserExit&) const noexcept -> bool = default;
+};
+
+struct ProjectManagerOpenWorkspace {
+    std::filesystem::path projectPath;
+
+    auto operator==(const ProjectManagerOpenWorkspace&) const -> bool = default;
+};
+
+using ProjectManagerRunResult = std::variant<ProjectManagerUserExit, ProjectManagerOpenWorkspace>;
+
+class ProjectManagerLaunchRequestSink final {
+  public:
+    [[nodiscard]] auto RequestWorkspace(std::filesystem::path projectPath) -> Result<void>;
+    [[nodiscard]] auto TakeRunResult() -> ProjectManagerRunResult;
+
+  private:
+    std::optional<std::filesystem::path> requestedProjectPath_;
+};
+
+/// Resolve the editor product's engine-owned resource root before launching either product
+/// surface. An explicit root takes precedence; otherwise the product config is authoritative.
+[[nodiscard]] auto
+ResolveEditorProductResourceRoot(const char* explicitRoot = nullptr,
+                                 std::filesystem::path productConfigPath = std::filesystem::path{
+                                     "config/engine.toml"}) -> Result<std::filesystem::path>;
 
 struct EditorLaunchDesc {
     const char* projectPath = nullptr;
@@ -36,8 +66,7 @@ struct EditorProjectManagerLaunchDesc {
     // Selects dev-only deterministic fixtures, not a separate renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
-    ProjectManagerPreviewScenario visualPreviewScenario =
-        ProjectManagerPreviewScenario::Projects;
+    ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
 };
 
 /// Build and run the editor application: injects EditorRenderPath via
@@ -46,6 +75,6 @@ struct EditorProjectManagerLaunchDesc {
 [[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc = {}) -> duct::Result<void>;
 
 [[nodiscard]] auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
-    -> duct::Result<void>;
+    -> duct::Result<ProjectManagerRunResult>;
 
 } // namespace duct::editor

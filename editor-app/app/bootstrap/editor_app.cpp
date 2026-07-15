@@ -4,7 +4,10 @@
 #include "editor-app/app/render/editor_render_path.h"
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"
+#include "engine/application/engine_resources.h"
 #include "engine/application/render_path.h"
+#include "engine/core/config/engine_config.h"
+#include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/window_chrome.h"
 
@@ -13,6 +16,49 @@
 #include <utility>
 
 namespace duct::editor {
+
+auto ProjectManagerLaunchRequestSink::RequestWorkspace(std::filesystem::path projectPath)
+    -> Result<void> {
+    if (projectPath.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "Project Manager workspace launch path is empty",
+                                 ErrorSubsystem::Editor);
+    }
+    if (requestedProjectPath_.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Project Manager workspace launch was already requested",
+                                 ErrorSubsystem::Editor);
+    }
+    requestedProjectPath_ = std::move(projectPath);
+    return Result<void>::Ok();
+}
+
+auto ProjectManagerLaunchRequestSink::TakeRunResult() -> ProjectManagerRunResult {
+    if (!requestedProjectPath_.has_value()) {
+        return ProjectManagerUserExit{};
+    }
+    auto projectPath = std::move(*requestedProjectPath_);
+    requestedProjectPath_.reset();
+    return ProjectManagerOpenWorkspace{.projectPath = std::move(projectPath)};
+}
+
+auto ResolveEditorProductResourceRoot(const char* explicitRoot,
+                                      std::filesystem::path productConfigPath)
+    -> Result<std::filesystem::path> {
+    config::EngineConfig productConfig;
+    if (explicitRoot == nullptr) {
+        auto configResult = config::LoadEngineConfig(productConfigPath.string().c_str());
+        if (configResult.IsErr()) {
+            return duct::PropagateError(std::move(configResult).TakeError(),
+                                        "Editor product engine resource config");
+        }
+        productConfig = std::move(configResult).Unwrap();
+    }
+
+    app::ApplicationDesc resourceDesc;
+    resourceDesc.engineResourceRoot = explicitRoot;
+    return app::ResolveEngineResourceRoot(resourceDesc, productConfig, productConfigPath);
+}
 
 namespace {
 constexpr log::Category kLogCategory{"EditorApp"};
@@ -60,45 +106,57 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
     return application.Run();
 }
 
-auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc) -> duct::Result<void> {
-    app::ApplicationDesc desc;
-    desc.configPath = "config/project_manager.toml";
-    desc.projectPath = nullptr;
-    desc.engineResourceRoot = launchDesc.engineResourceRoot;
-    desc.renderPathRequiresEngineResources = true;
-    desc.windowChromeMode = DefaultEditorWindowChromeMode();
-    desc.windowSizeConstraints = platform::WindowSizeConstraints{
-        .minimumWidth = 760,
-        .minimumHeight = 624,
-        .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
-        .accessibleTitleBarHeight = 64,
-        .accessibleHorizontalSpan = 64,
-    };
-    desc.renderPathFactory =
-        [launchDesc](app::EngineContext& context,
-                     const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
-        ProjectManagerRenderPathDesc pathDesc{
-            .startupError = launchDesc.startupError,
-            .visualPreview = launchDesc.visualPreview,
-            .visualPreviewCaptureSync = launchDesc.visualPreviewCaptureSync,
-            .visualPreviewScenario = launchDesc.visualPreviewScenario,
+auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
+    -> duct::Result<ProjectManagerRunResult> {
+    ProjectManagerLaunchRequestSink launchRequestSink;
+    {
+        app::ApplicationDesc desc;
+        desc.configPath = "config/project_manager.toml";
+        desc.projectPath = nullptr;
+        desc.engineResourceRoot = launchDesc.engineResourceRoot;
+        desc.renderPathRequiresEngineResources = true;
+        desc.windowChromeMode = DefaultEditorWindowChromeMode();
+        desc.windowSizeConstraints = platform::WindowSizeConstraints{
+            .minimumWidth = 760,
+            .minimumHeight = 624,
+            .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
+            .accessibleTitleBarHeight = 64,
+            .accessibleHorizontalSpan = 64,
         };
-        auto pathResult = ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));
-        if (pathResult.IsErr()) {
-            return Result<std::unique_ptr<app::IRenderPath>>::Err(
-                std::move(pathResult).TakeError());
+        desc.renderPathFactory =
+            [launchDesc, &launchRequestSink](
+                app::EngineContext& context,
+                const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
+            ProjectManagerRenderPathDesc pathDesc{
+                .startupError = launchDesc.startupError,
+                .visualPreview = launchDesc.visualPreview,
+                .visualPreviewCaptureSync = launchDesc.visualPreviewCaptureSync,
+                .visualPreviewScenario = launchDesc.visualPreviewScenario,
+                .launchRequestSink = launchDesc.visualPreview ? nullptr : &launchRequestSink,
+            };
+            auto pathResult =
+                ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));
+            if (pathResult.IsErr()) {
+                return Result<std::unique_ptr<app::IRenderPath>>::Err(
+                    std::move(pathResult).TakeError());
+            }
+            return Result<std::unique_ptr<app::IRenderPath>>::Ok(std::move(pathResult).Unwrap());
+        };
+
+        DUCT_LOG_INFO(kLogCategory, "Creating project manager application");
+
+        auto appResult = app::Application::Create(desc);
+        if (appResult.IsErr()) {
+            return Result<ProjectManagerRunResult>::Err(std::move(appResult).TakeError());
         }
-        return Result<std::unique_ptr<app::IRenderPath>>::Ok(std::move(pathResult).Unwrap());
-    };
-
-    DUCT_LOG_INFO(kLogCategory, "Creating project manager application");
-
-    auto appResult = app::Application::Create(desc);
-    if (appResult.IsErr()) {
-        return Result<void>::Err(std::move(appResult).TakeError());
+        auto application = std::move(appResult).Unwrap();
+        auto runResult = application.Run();
+        if (runResult.IsErr()) {
+            return Result<ProjectManagerRunResult>::Err(std::move(runResult).TakeError());
+        }
     }
-    auto application = std::move(appResult).Unwrap();
-    return application.Run();
+
+    return Result<ProjectManagerRunResult>::Ok(launchRequestSink.TakeRunResult());
 }
 
 } // namespace duct::editor

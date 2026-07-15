@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 #include "editor-app/app/manager/project_manager_startup_error.h"
 
@@ -7,6 +8,7 @@
 #include "engine/core/error/result.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -40,8 +42,7 @@ struct EditorBootstrapDesc {
     bool pmVisualPreview = false;
     // App-private synchronization for the visual capture harness.
     bool pmVisualPreviewCaptureSync = false;
-    ProjectManagerPreviewScenario pmVisualPreviewScenario =
-        ProjectManagerPreviewScenario::Projects;
+    ProjectManagerPreviewScenario pmVisualPreviewScenario = ProjectManagerPreviewScenario::Projects;
     EditorBuildKind buildKind = DefaultEditorBuildKind();
 };
 
@@ -53,6 +54,20 @@ struct EditorBootstrapPlan {
 
 [[nodiscard]] auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc)
     -> Result<EditorBootstrapPlan>;
+
+namespace detail {
+
+struct EditorBootstrapOperations {
+    std::function<Result<ProjectManagerRunResult>(const EditorProjectManagerLaunchDesc&)>
+        runProjectManager;
+    std::function<Result<void>(const EditorLaunchDesc&)> runEditor;
+};
+
+[[nodiscard]] auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
+                                                 const EditorBootstrapOperations& operations)
+    -> Result<void>;
+
+} // namespace detail
 
 [[nodiscard]] auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void>;
 

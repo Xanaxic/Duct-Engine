@@ -8,6 +8,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_intent.h"
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,6 +19,8 @@ class Window;
 }
 
 namespace duct::editor {
+
+class ProjectManagerLaunchRequestSink;
 
 struct ProjectManagerActionContext {
     platform::Window* ownerWindow = nullptr;
@@ -34,8 +37,14 @@ struct ProjectManagerLocationSelected {
     std::filesystem::path path;
 };
 
+struct ProjectManagerWorkspaceLaunchRequested {
+    constexpr auto operator==(const ProjectManagerWorkspaceLaunchRequested&) const noexcept
+        -> bool = default;
+};
+
 using ProjectManagerProductEffect =
-    std::variant<std::monostate, ProjectManagerContentChanged, ProjectManagerLocationSelected>;
+    std::variant<std::monostate, ProjectManagerContentChanged, ProjectManagerLocationSelected,
+                 ProjectManagerWorkspaceLaunchRequested>;
 
 enum class ProjectManagerPendingDialogKind : std::uint8_t {
     ImportProject,
@@ -54,7 +63,8 @@ enum class ProjectManagerDialogBeginDecision : std::uint8_t {
 
 class ProjectManagerProductSession {
   public:
-    [[nodiscard]] static auto Create(std::filesystem::path indexPath)
+    [[nodiscard]] static auto Create(std::filesystem::path indexPath,
+                                     ProjectManagerLaunchRequestSink& launchRequestSink)
         -> Result<ProjectManagerProductSession>;
 
     [[nodiscard]] auto ContentView() -> ProjectManagerContentView;
@@ -73,6 +83,9 @@ class ProjectManagerProductSession {
     void RecordUnavailable(ProjectManagerExternalIntent intent);
 
   private:
+    explicit ProjectManagerProductSession(ProjectManagerLaunchRequestSink& launchRequestSink)
+        : launchRequestSink_(launchRequestSink) {}
+
     struct PendingDialog {
         ProjectManagerPendingDialogKind kind = ProjectManagerPendingDialogKind::ImportProject;
         platform::NativeDialogOperation operation;
@@ -98,6 +111,7 @@ class ProjectManagerProductSession {
     std::string feedbackDetail_;
     ProjectManagerRecoveryAction feedbackRecovery_ = ProjectManagerRecoveryAction::None;
     std::optional<PendingDialog> pendingDialog_;
+    std::reference_wrapper<ProjectManagerLaunchRequestSink> launchRequestSink_;
 };
 
 } // namespace duct::editor

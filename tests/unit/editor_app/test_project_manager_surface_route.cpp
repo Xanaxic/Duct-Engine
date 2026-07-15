@@ -1,3 +1,4 @@
+#include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/manager/project_manager_surface_route.h"
 
 #include "engine/application/engine_context.h"
@@ -13,6 +14,13 @@
 namespace {
 
 using namespace duct::editor;
+
+class RecordingApplicationControl final : public duct::app::IApplicationControl {
+  public:
+    void RequestQuit() override { ++requestCount; }
+
+    int requestCount = 0;
+};
 
 TEST(ProjectManagerSurfaceRoute, AcceptsStartupWithoutError) {
     auto route = ProjectManagerSurfaceRoute::CreatePreview(ProjectManagerPreviewScenario::Projects,
@@ -44,7 +52,8 @@ TEST(ProjectManagerSurfaceRoute, RejectsStartupErrorWithoutSummary) {
 }
 
 TEST(ProjectManagerSurfaceRoute, FormalRouteRejectsEmptyIndexPath) {
-    auto route = ProjectManagerSurfaceRoute::CreateFormal({}, std::nullopt);
+    ProjectManagerLaunchRequestSink launchSink;
+    auto route = ProjectManagerSurfaceRoute::CreateFormal({}, launchSink, std::nullopt);
 
     ASSERT_TRUE(route.IsErr());
     EXPECT_EQ(route.GetError().Code(), duct::ErrorCode::InvalidPath);
@@ -52,9 +61,10 @@ TEST(ProjectManagerSurfaceRoute, FormalRouteRejectsEmptyIndexPath) {
 
 TEST(ProjectManagerSurfaceRoute, FormalRouteAcceptsMissingIndexAsEmptyProductState) {
     auto temp = duct::tests::TempDir::Create("project_manager_formal_route_empty").Unwrap();
+    ProjectManagerLaunchRequestSink launchSink;
 
     auto route = ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
-                                                          std::nullopt);
+                                                          launchSink, std::nullopt);
 
     EXPECT_TRUE(route.IsOk()) << route.GetError().Message();
 }
@@ -132,9 +142,10 @@ TEST(ProjectManagerSurfaceRoute, NewOperationFeedbackRequestsOneScrollReset) {
 
 TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
     auto temp = duct::tests::TempDir::Create("project_manager_route_action_commit").Unwrap();
-    auto route =
-        ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml", std::nullopt)
-            .Unwrap();
+    ProjectManagerLaunchRequestSink launchSink;
+    auto route = ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
+                                                          launchSink, std::nullopt)
+                     .Unwrap();
     duct::app::EngineContext engine;
 
     ASSERT_TRUE(route.BeginActionFrame().IsOk());
@@ -145,14 +156,49 @@ TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
 
 TEST(ProjectManagerSurfaceRoute, AbortedActionFrameCannotCommit) {
     auto temp = duct::tests::TempDir::Create("project_manager_route_action_abort").Unwrap();
-    auto route =
-        ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml", std::nullopt)
-            .Unwrap();
+    ProjectManagerLaunchRequestSink launchSink;
+    auto route = ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml",
+                                                          launchSink, std::nullopt)
+                     .Unwrap();
     duct::app::EngineContext engine;
 
     ASSERT_TRUE(route.BeginActionFrame().IsOk());
     ASSERT_TRUE(route.AbortActionFrame().IsOk());
     EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsErr());
+}
+
+TEST(ProjectManagerSurfaceRoute, WorkspaceLaunchRequestsQuitAndStopsRemainingActions) {
+    auto temp = duct::tests::TempDir::Create("project_manager_route_workspace_launch").Unwrap();
+    ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml", launchSink)
+            .Unwrap();
+    ProjectManagerSurfaceState state;
+    RecordingApplicationControl applicationControl;
+    duct::app::EngineContext engine{.applicationControl = &applicationControl};
+    std::vector<ProjectManagerExternalIntent> actions;
+    actions.emplace_back(ProjectManagerCreateProject{
+        .templateId = "empty-project",
+        .projectName = "FirstProject",
+        .parentLocation = temp.Path().string(),
+    });
+    actions.emplace_back(ProjectManagerCreateProject{
+        .templateId = "empty-project",
+        .projectName = "MustNotRun",
+        .parentLocation = temp.Path().string(),
+    });
+
+    auto committed =
+        detail::CommitProjectManagerProductActions(state, session, std::move(actions), engine);
+
+    ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+    EXPECT_EQ(applicationControl.requestCount, 1);
+    EXPECT_TRUE(std::filesystem::exists(temp.Path() / "FirstProject"));
+    EXPECT_FALSE(std::filesystem::exists(temp.Path() / "MustNotRun"));
+    auto runResult = launchSink.TakeRunResult();
+    const auto* workspace = std::get_if<ProjectManagerOpenWorkspace>(&runResult);
+    ASSERT_NE(workspace, nullptr);
+    EXPECT_EQ(workspace->projectPath.filename(), "FirstProject.ductproj");
 }
 
 } // namespace

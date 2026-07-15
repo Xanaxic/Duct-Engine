@@ -411,8 +411,14 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
         if (indexPath.IsErr()) {
             return Result<ProjectManagerSurfaceRoute>::Err(std::move(indexPath).TakeError());
         }
-        return ProjectManagerSurfaceRoute::CreateFormal(std::move(indexPath).Unwrap(),
-                                                        std::move(desc.startupError));
+        if (desc.launchRequestSink == nullptr) {
+            return Result<ProjectManagerSurfaceRoute>::Err(
+                ErrorCode::InvalidData,
+                "Formal Project Manager render path requires a workspace launch sink",
+                ErrorSubsystem::Editor);
+        }
+        return ProjectManagerSurfaceRoute::CreateFormal(
+            std::move(indexPath).Unwrap(), *desc.launchRequestSink, std::move(desc.startupError));
     }();
     if (route.IsErr()) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(std::move(route).TakeError());

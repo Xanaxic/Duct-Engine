@@ -15,6 +15,7 @@
 #include <span>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace duct::app {
 struct EngineContext;
@@ -32,6 +33,7 @@ namespace duct::editor {
 
 class EditorChromeController;
 class EditorProductUiHost;
+class ProjectManagerLaunchRequestSink;
 
 namespace detail {
 
@@ -45,6 +47,9 @@ void SyncProjectManagerOperationFeedbackPresentation(ProjectManagerSurfaceState&
 ApplyProjectManagerLocationSelection(ProjectManagerSurfaceState& state,
                                      const ProjectManagerLocationSelected& selection)
     -> Result<void>;
+[[nodiscard]] auto CommitProjectManagerProductActions(
+    ProjectManagerSurfaceState& state, ProjectManagerProductSession& session,
+    std::vector<ProjectManagerExternalIntent> actions, app::EngineContext& engine) -> Result<void>;
 
 } // namespace detail
 
@@ -59,6 +64,7 @@ class ProjectManagerSurfaceRoute final {
                                             std::optional<ProjectManagerStartupError> startupError)
         -> Result<ProjectManagerSurfaceRoute>;
     [[nodiscard]] static auto CreateFormal(std::filesystem::path indexPath,
+                                           ProjectManagerLaunchRequestSink& launchRequestSink,
                                            std::optional<ProjectManagerStartupError> startupError)
         -> Result<ProjectManagerSurfaceRoute>;
 

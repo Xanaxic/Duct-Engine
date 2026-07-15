@@ -11,13 +11,15 @@
 
 namespace duct::editor {
 
+class ProjectManagerLaunchRequestSink;
+
 struct ProjectManagerRenderPathDesc {
     std::optional<ProjectManagerStartupError> startupError;
     // Dev-only deterministic scenario selection. Both false and true use the same renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
-    ProjectManagerPreviewScenario visualPreviewScenario =
-        ProjectManagerPreviewScenario::Projects;
+    ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
+    ProjectManagerLaunchRequestSink* launchRequestSink = nullptr;
 };
 
 class ProjectManagerRenderPath final : public app::IRenderPath,

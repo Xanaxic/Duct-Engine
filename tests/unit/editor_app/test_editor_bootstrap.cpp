@@ -1,3 +1,4 @@
+#include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/bootstrap/editor_bootstrap.h"
 
 #include "engine/tools/editor_project/project_template.h"
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace {
 
@@ -21,7 +23,28 @@ auto CreateValidProject(duct::tests::TempDir& temp) -> std::filesystem::path {
     EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     return result.Unwrap().projectPath;
 }
+
+void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    ASSERT_TRUE(output.good()) << path;
+    output << text;
+}
 } // namespace
+
+TEST(EditorProductResourceRoot, ResolvesDefaultProductConfigBeforeApplicationHandoff) {
+    auto temp = duct::tests::TempDir::Create("editor_product_resource_root").Unwrap();
+    const auto configPath = temp.Subpath("config/engine.toml");
+    const auto resourceRoot = temp.Subpath("resources/engine");
+    ASSERT_TRUE(std::filesystem::create_directories(resourceRoot));
+    WriteTextFile(configPath, "[resources]\n"
+                              "engine_resource_dir = \"../resources/engine\"\n");
+
+    auto result = duct::editor::ResolveEditorProductResourceRoot(nullptr, configPath);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap(), std::filesystem::weakly_canonical(resourceRoot));
+}
 
 TEST(EditorBootstrap, NoProjectOpensProjectManager) {
     const duct::editor::EditorBootstrapDesc desc{};
@@ -118,4 +141,133 @@ TEST(EditorBootstrap, CaptureSyncRequiresProtectedVisualPreview) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ProjectManagerLaunchRequestSink, EmptySinkProducesUserExit) {
+    duct::editor::ProjectManagerLaunchRequestSink sink;
+
+    auto result = sink.TakeRunResult();
+
+    EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerUserExit>(result));
+}
+
+TEST(ProjectManagerLaunchRequestSink, OwnsRequestedWorkspacePath) {
+    auto temp = duct::tests::TempDir::Create("project_manager_launch_sink_owned_path").Unwrap();
+    const auto projectPath = temp.Subpath("OwnedProject.ductproj");
+    duct::editor::ProjectManagerLaunchRequestSink sink;
+
+    ASSERT_TRUE(sink.RequestWorkspace(projectPath).IsOk());
+    std::filesystem::remove_all(temp.Path());
+    auto result = sink.TakeRunResult();
+
+    const auto* workspace = std::get_if<duct::editor::ProjectManagerOpenWorkspace>(&result);
+    ASSERT_NE(workspace, nullptr);
+    EXPECT_EQ(workspace->projectPath, projectPath);
+}
+
+TEST(ProjectManagerLaunchRequestSink, RejectsEmptyAndSecondRequests) {
+    duct::editor::ProjectManagerLaunchRequestSink sink;
+
+    auto empty = sink.RequestWorkspace({});
+    ASSERT_TRUE(empty.IsErr());
+    EXPECT_EQ(empty.GetError().Code(), duct::ErrorCode::InvalidPath);
+
+    ASSERT_TRUE(sink.RequestWorkspace("D:/Projects/First.ductproj").IsOk());
+    auto duplicate = sink.RequestWorkspace("D:/Projects/Second.ductproj");
+    ASSERT_TRUE(duplicate.IsErr());
+    EXPECT_EQ(duplicate.GetError().Code(), duct::ErrorCode::InvalidState);
+}
+
+TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorkspace) {
+    auto temp = duct::tests::TempDir::Create("editor_bootstrap_handoff_valid").Unwrap();
+    const auto projectPath = CreateValidProject(temp);
+    bool managerReturned = false;
+    std::filesystem::path startedWorkspacePath;
+    int managerCalls = 0;
+    int workspaceCalls = 0;
+    duct::editor::detail::EditorBootstrapOperations operations{
+        .runProjectManager =
+            [&](const auto&) {
+                ++managerCalls;
+                managerReturned = true;
+                return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                    duct::editor::ProjectManagerOpenWorkspace{.projectPath = projectPath});
+            },
+        .runEditor =
+            [&](const duct::editor::EditorLaunchDesc& desc) {
+                ++workspaceCalls;
+                EXPECT_TRUE(managerReturned);
+                startedWorkspacePath = desc.projectPath;
+                return duct::Result<void>::Ok();
+            },
+    };
+
+    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(managerCalls, 1);
+    EXPECT_EQ(workspaceCalls, 1);
+    EXPECT_EQ(startedWorkspacePath, std::filesystem::weakly_canonical(projectPath));
+}
+
+TEST(EditorBootstrapCoordinator, InvalidatedHandoffReturnsToManagerWithStartupError) {
+    auto temp = duct::tests::TempDir::Create("editor_bootstrap_handoff_invalidated").Unwrap();
+    const auto projectPath = CreateValidProject(temp);
+    int managerCalls = 0;
+    int workspaceCalls = 0;
+    duct::editor::detail::EditorBootstrapOperations operations{
+        .runProjectManager =
+            [&](const duct::editor::EditorProjectManagerLaunchDesc& desc) {
+                ++managerCalls;
+                if (managerCalls == 1) {
+                    EXPECT_FALSE(desc.startupError.has_value());
+                    EXPECT_TRUE(std::filesystem::remove(projectPath));
+                    return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                        duct::editor::ProjectManagerOpenWorkspace{.projectPath = projectPath});
+                }
+                EXPECT_TRUE(desc.startupError.has_value());
+                if (desc.startupError.has_value()) {
+                    EXPECT_EQ(desc.startupError->summary, "The project file could not be found.");
+                }
+                return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                    duct::editor::ProjectManagerUserExit{});
+            },
+        .runEditor =
+            [&](const auto&) {
+                ++workspaceCalls;
+                return duct::Result<void>::Ok();
+            },
+    };
+
+    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(managerCalls, 2);
+    EXPECT_EQ(workspaceCalls, 0);
+}
+
+TEST(EditorBootstrapCoordinator, WorkspaceFatalErrorPropagatesWithoutManagerFallback) {
+    auto temp = duct::tests::TempDir::Create("editor_bootstrap_handoff_workspace_fatal").Unwrap();
+    const auto projectPath = CreateValidProject(temp);
+    int managerCalls = 0;
+    duct::editor::detail::EditorBootstrapOperations operations{
+        .runProjectManager =
+            [&](const auto&) {
+                ++managerCalls;
+                return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                    duct::editor::ProjectManagerOpenWorkspace{.projectPath = projectPath});
+            },
+        .runEditor =
+            [&](const auto&) {
+                return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                               "workspace runtime failed",
+                                               duct::ErrorSubsystem::Editor);
+            },
+    };
+
+    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::BackendFailure);
+    EXPECT_EQ(managerCalls, 1);
 }

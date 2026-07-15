@@ -692,15 +692,6 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                       "disabled for this harness");
     }
 
-    auto services = next->BuildServices(engine.window);
-    if (services.IsErr()) {
-        return Result<void>::Err(std::move(services).TakeError());
-    }
-    auto serviceResult = ValidateRequiredServices(services.Unwrap());
-    if (serviceResult.IsErr()) {
-        return serviceResult;
-    }
-
     next->initialized = true;
     impl_ = std::move(next);
     DUCT_LOG_INFO(kLogCategory, "editor workbench initialized");

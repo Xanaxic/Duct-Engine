@@ -1,10 +1,12 @@
 #include "project_manager_product_session.h"
 
+#include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/manager/project_manager_dialogs.h"
 
 #include "engine/core/identity/project_id.h"
 #include "engine/platform/file_manager.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <sstream>
 #include <type_traits>
@@ -18,9 +20,10 @@ auto DecideProjectManagerDialogBegin(bool hasPending) noexcept
                       : ProjectManagerDialogBeginDecision::Start;
 }
 
-auto ProjectManagerProductSession::Create(std::filesystem::path indexPath)
+auto ProjectManagerProductSession::Create(std::filesystem::path indexPath,
+                                          ProjectManagerLaunchRequestSink& launchRequestSink)
     -> Result<ProjectManagerProductSession> {
-    ProjectManagerProductSession session;
+    ProjectManagerProductSession session(launchRequestSink);
     auto initialized =
         session.controller_.Initialize(ProjectManagerDesc{.indexPath = std::move(indexPath)});
     if (initialized.IsErr()) {
@@ -44,7 +47,12 @@ auto ProjectManagerProductSession::Create(std::filesystem::path indexPath)
 }
 
 auto ProjectManagerProductSession::ContentView() -> ProjectManagerContentView {
-    return content_.View();
+    auto content = content_.View();
+    const bool workspaceLaunchAvailable =
+        controller_.IndexState() != ProjectManagerIndexState::IndexError;
+    content.capabilities.openProject = workspaceLaunchAvailable;
+    content.capabilities.createProject = workspaceLaunchAvailable;
+    return content;
 }
 
 auto ProjectManagerProductSession::IndexState() const noexcept -> ProjectManagerIndexState {
@@ -95,6 +103,79 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                                       ? ProjectManagerPendingDialogKind::BrowseDefaultLocation
                                       : ProjectManagerPendingDialogKind::BrowseNewProjectLocation;
                 return BeginNativeDialog(kind, context);
+            } else if constexpr (std::is_same_v<Action, ProjectManagerOpenProject>) {
+                if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+                    RecordIndexRecoveryRequired();
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                auto projectId = core::ParseProjectId(action.projectId);
+                if (projectId.IsErr()) {
+                    RecordFailure("Open Project Failed", projectId.GetError());
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                const auto& entries = controller_.Index().entries;
+                const auto entry =
+                    std::find_if(entries.begin(), entries.end(), [&](const auto& item) {
+                        return item.projectId == projectId.Unwrap();
+                    });
+                if (entry == entries.end()) {
+                    RecordFailure("Open Project Failed",
+                                  Error(ErrorCode::FileNotFound,
+                                        "ProjectId is not present in Recent Projects",
+                                        ErrorSubsystem::Editor));
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                const auto projectPath = entry->projectFilePath;
+                auto opened = controller_.OpenProjectPath(projectPath);
+                if (opened.IsErr()) {
+                    auto openError = std::move(opened).TakeError();
+                    auto recorded =
+                        controller_.RecordRecentOpenFailure(projectId.Unwrap(), openError);
+                    if (recorded.IsErr()) {
+                        openError = std::move(openError).WithRelated(
+                            std::move(recorded).TakeError().WithContext(
+                                "Recent project failure state update failed"));
+                    }
+                    RecordFailure("Open Project Failed", openError);
+                    return RebuildContent();
+                }
+                auto result = std::move(opened).Unwrap();
+                LogProjectManagerIndexWarning("Open project", result.indexWarning);
+                auto requested =
+                    launchRequestSink_.get().RequestWorkspace(result.project.projectPath);
+                if (requested.IsErr()) {
+                    return Result<ProjectManagerProductEffect>::Err(
+                        std::move(requested).TakeError());
+                }
+                ClearFeedback();
+                return Result<ProjectManagerProductEffect>::Ok(
+                    ProjectManagerWorkspaceLaunchRequested{});
+            } else if constexpr (std::is_same_v<Action, ProjectManagerCreateProject>) {
+                if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+                    RecordIndexRecoveryRequired();
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                if (action.templateId != "empty-project") {
+                    RecordUnavailable(ProjectManagerExternalIntent{std::move(action)});
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                auto created = controller_.CreateProject(
+                    std::move(action.projectName), std::filesystem::path{action.parentLocation});
+                if (created.IsErr()) {
+                    RecordFailure("Create Project Failed", created.GetError());
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                auto result = std::move(created).Unwrap();
+                LogProjectManagerIndexWarning("Create project", result.indexWarning);
+                auto requested =
+                    launchRequestSink_.get().RequestWorkspace(result.project.projectPath);
+                if (requested.IsErr()) {
+                    return Result<ProjectManagerProductEffect>::Err(
+                        std::move(requested).TakeError());
+                }
+                ClearFeedback();
+                return Result<ProjectManagerProductEffect>::Ok(
+                    ProjectManagerWorkspaceLaunchRequested{});
             } else if constexpr (std::is_same_v<Action, ProjectManagerOpenProjectFolder>) {
                 auto projectId = core::ParseProjectId(action.projectId);
                 if (projectId.IsErr()) {

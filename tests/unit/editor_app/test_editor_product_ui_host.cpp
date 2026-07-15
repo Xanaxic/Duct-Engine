@@ -1,8 +1,11 @@
 #include "editor-app/app/render/editor_product_ui_host.h"
+#include "editor-app/app/workbench/editor_workbench.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
+#include "engine/ecs/world.h"
 #include "engine/platform/window.h"
+#include "engine/scene/scene_world.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
@@ -104,6 +107,21 @@ TEST(EditorProductUiHost, CleanColdHostCanShutdownAndDestructWithoutGpuServices)
     auto capture = host.InputCaptureState();
     ASSERT_TRUE(capture.IsErr());
     EXPECT_EQ(capture.GetError().Code(), duct::ErrorCode::InvalidState);
+}
+
+TEST(EditorWorkbenchInitialization, DoesNotRequireFrameScopedTheme) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::app::EngineContext engine{
+        .world = &world,
+        .sceneWorld = &sceneWorld,
+    };
+    duct::editor::EditorWorkbench workbench;
+
+    auto initialized = workbench.Initialize(engine, {});
+
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    workbench.Shutdown(engine);
 }
 
 } // namespace

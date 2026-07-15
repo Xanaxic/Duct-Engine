@@ -118,6 +118,43 @@ ValidateStartupError(const std::optional<ProjectManagerStartupError>& startupErr
 
 } // namespace
 
+auto detail::CommitProjectManagerProductActions(ProjectManagerSurfaceState& state,
+                                                ProjectManagerProductSession& session,
+                                                std::vector<ProjectManagerExternalIntent> actions,
+                                                app::EngineContext& engine) -> Result<void> {
+    for (auto& intent : actions) {
+        const auto previousProjectId = SelectedProjectId(state, session);
+        auto effect = session.HandleFinalizedIntent(
+            std::move(intent), ProjectManagerActionContext{
+                                   .ownerWindow = engine.window,
+                                   .defaultLocation = state.settingsProjectLocation,
+                                   .newProjectLocation = state.newProjectLocation,
+                               });
+        if (effect.IsErr()) {
+            return Result<void>::Err(std::move(effect).TakeError());
+        }
+        if (std::holds_alternative<ProjectManagerWorkspaceLaunchRequested>(effect.Unwrap())) {
+            if (engine.applicationControl == nullptr) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Project Manager workspace launch requires application control",
+                    ErrorSubsystem::Editor);
+            }
+            SyncProjectManagerOperationFeedbackPresentation(
+                state, session.OperationFeedbackView().has_value());
+            engine.applicationControl->RequestQuit();
+            return Result<void>::Ok();
+        }
+        auto applied = ApplyProductEffect(state, session, effect.Unwrap(), previousProjectId);
+        if (applied.IsErr()) {
+            return applied;
+        }
+        SyncProjectManagerOperationFeedbackPresentation(
+            state, session.OperationFeedbackView().has_value());
+    }
+    return Result<void>::Ok();
+}
+
 auto ProjectManagerSurfaceRoute::CreatePreview(
     ProjectManagerPreviewScenario scenario, std::optional<ProjectManagerStartupError> startupError)
     -> Result<ProjectManagerSurfaceRoute> {
@@ -137,12 +174,12 @@ auto ProjectManagerSurfaceRoute::CreatePreview(
 }
 
 auto ProjectManagerSurfaceRoute::CreateFormal(
-    std::filesystem::path indexPath, std::optional<ProjectManagerStartupError> startupError)
-    -> Result<ProjectManagerSurfaceRoute> {
+    std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
+    std::optional<ProjectManagerStartupError> startupError) -> Result<ProjectManagerSurfaceRoute> {
     if (auto valid = ValidateStartupError(startupError); valid.IsErr()) {
         return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
     }
-    auto session = ProjectManagerProductSession::Create(std::move(indexPath));
+    auto session = ProjectManagerProductSession::Create(std::move(indexPath), launchRequestSink);
     if (session.IsErr()) {
         return Result<ProjectManagerSurfaceRoute>::Err(std::move(session).TakeError());
     }
@@ -327,33 +364,17 @@ auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext&
         return Result<void>::Err(std::move(actions).TakeError());
     }
     auto* preview = std::get_if<PreviewMode>(&mode_);
+    auto finalizedActions = std::move(actions).Unwrap();
     if (preview != nullptr) {
-        for (auto& intent : actions.Unwrap()) {
+        for (auto& intent : finalizedActions) {
             static_cast<void>(preview->intentHandler.Handle(std::move(intent)));
         }
         return Result<void>::Ok();
     }
 
     auto& formal = std::get<ProjectManagerProductSession>(mode_);
-    for (auto& intent : actions.Unwrap()) {
-        const auto previousProjectId = SelectedProjectId(state_, formal);
-        auto effect = formal.HandleFinalizedIntent(
-            std::move(intent), ProjectManagerActionContext{
-                                   .ownerWindow = engine.window,
-                                   .defaultLocation = state_.settingsProjectLocation,
-                                   .newProjectLocation = state_.newProjectLocation,
-                               });
-        if (effect.IsErr()) {
-            return Result<void>::Err(std::move(effect).TakeError());
-        }
-        auto applied = ApplyProductEffect(state_, formal, effect.Unwrap(), previousProjectId);
-        if (applied.IsErr()) {
-            return applied;
-        }
-        detail::SyncProjectManagerOperationFeedbackPresentation(
-            state_, formal.OperationFeedbackView().has_value());
-    }
-    return Result<void>::Ok();
+    return detail::CommitProjectManagerProductActions(state_, formal, std::move(finalizedActions),
+                                                      engine);
 }
 
 } // namespace duct::editor

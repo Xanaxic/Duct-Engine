@@ -104,12 +104,12 @@ TEST(ApplicationCreateResourceRoot, RenderingDisabledDoesNotRequireEngineResourc
     desc.enableRendering = false;
 
     auto app = duct::app::Application::Create(desc);
-    if (app.IsErr() &&
-        std::string(app.GetError().Message()).find("Failed to create platform") != std::string::npos) {
+    if (app.IsErr() && std::string(app.GetError().Message()).find("Failed to create platform") !=
+                           std::string::npos) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
-    if (app.IsErr() &&
-        std::string(app.GetError().Message()).find("Failed to create window") != std::string::npos) {
+    if (app.IsErr() && std::string(app.GetError().Message()).find("Failed to create window") !=
+                           std::string::npos) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
     ASSERT_TRUE(app.IsOk()) << app.GetError().Message();
@@ -130,7 +130,8 @@ TEST(ApplicationControl, RequestQuitBeforeRunExitsCleanly) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
     if (appResult.IsErr() &&
-        std::string(appResult.GetError().Message()).find("Failed to create window") != std::string::npos) {
+        std::string(appResult.GetError().Message()).find("Failed to create window") !=
+            std::string::npos) {
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
     ASSERT_TRUE(appResult.IsOk()) << appResult.GetError().Message();
@@ -140,6 +141,34 @@ TEST(ApplicationControl, RequestQuitBeforeRunExitsCleanly) {
 
     auto run = app.Run();
     EXPECT_TRUE(run.IsOk()) << run.GetError().Message();
+}
+
+TEST(ApplicationLifecycle, SequentialApplicationsCanCreateRunAndDestroyInOneProcess) {
+    auto temp = MakeTempDir("app_lifecycle_sequential_instances");
+    const std::string missingConfig = temp.Subpath("missing.toml").string();
+
+    for (int instance = 0; instance < 2; ++instance) {
+        duct::app::ApplicationDesc desc;
+        desc.configPath = missingConfig.c_str();
+        desc.enableRendering = false;
+
+        auto appResult = duct::app::Application::Create(desc);
+        if (appResult.IsErr() &&
+            (std::string(appResult.GetError().Message()).find("Failed to create platform") !=
+                 std::string::npos ||
+             std::string(appResult.GetError().Message()).find("Failed to create window") !=
+                 std::string::npos)) {
+            GTEST_SKIP() << "No display server; cannot create the Application window.";
+        }
+        ASSERT_TRUE(appResult.IsOk())
+            << "instance " << instance << ": " << appResult.GetError().Message();
+
+        auto application = std::move(appResult).Unwrap();
+        application.RequestQuit();
+        auto runResult = application.Run();
+        ASSERT_TRUE(runResult.IsOk())
+            << "instance " << instance << ": " << runResult.GetError().Message();
+    }
 }
 
 TEST(ApplicationCreateResourceRoot,

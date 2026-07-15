@@ -103,41 +103,98 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
     return Result<EditorBootstrapPlan>::Ok(std::move(plan));
 }
 
-auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
+namespace detail {
+
+auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
+                                   const EditorBootstrapOperations& operations) -> Result<void> {
+    if (!operations.runProjectManager || !operations.runEditor) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor bootstrap operations are incomplete",
+                                 duct::ErrorSubsystem::Editor);
+    }
+
     auto planResult = ResolveEditorBootstrap(desc);
     if (planResult.IsErr()) {
         return Result<void>::Err(std::move(planResult).TakeError());
     }
 
     auto plan = std::move(planResult).Unwrap();
-    switch (plan.mode) {
-    case EditorBootstrapMode::ProjectManager: {
-        const bool visualPreview =
-            desc.pmVisualPreview && desc.buildKind != EditorBuildKind::Release;
-        return RunProjectManager(EditorProjectManagerLaunchDesc{
-            .startupError = std::move(plan.managerStartupError),
-            .engineResourceRoot = desc.engineResourceRoot,
-            .visualPreview = visualPreview,
-            .visualPreviewCaptureSync = visualPreview && desc.pmVisualPreviewCaptureSync,
-            .visualPreviewScenario = desc.pmVisualPreviewScenario,
-        });
-    }
-    case EditorBootstrapMode::Workspace: {
-        if (!plan.project.has_value()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Workspace bootstrap requires a validated project",
+    bool initialManagerLaunch = true;
+    while (true) {
+        switch (plan.mode) {
+        case EditorBootstrapMode::ProjectManager: {
+            const bool visualPreview = initialManagerLaunch && desc.pmVisualPreview &&
+                                       desc.buildKind != EditorBuildKind::Release;
+            initialManagerLaunch = false;
+            auto managerResult = operations.runProjectManager(EditorProjectManagerLaunchDesc{
+                .startupError = std::move(plan.managerStartupError),
+                .engineResourceRoot = desc.engineResourceRoot,
+                .visualPreview = visualPreview,
+                .visualPreviewCaptureSync = visualPreview && desc.pmVisualPreviewCaptureSync,
+                .visualPreviewScenario = desc.pmVisualPreviewScenario,
+            });
+            if (managerResult.IsErr()) {
+                return Result<void>::Err(std::move(managerResult).TakeError());
+            }
+
+            auto outcome = std::move(managerResult).Unwrap();
+            if (std::holds_alternative<ProjectManagerUserExit>(outcome)) {
+                return Result<void>::Ok();
+            }
+
+            auto selectedProject =
+                std::move(std::get<ProjectManagerOpenWorkspace>(outcome).projectPath);
+            const auto selectedProjectText = selectedProject.string();
+            auto handoffPlan = ResolveEditorBootstrap(EditorBootstrapDesc{
+                .projectPath = selectedProjectText.c_str(),
+                .engineResourceRoot = desc.engineResourceRoot,
+                .buildKind = desc.buildKind,
+            });
+            if (handoffPlan.IsErr()) {
+                return Result<void>::Err(std::move(handoffPlan).TakeError());
+            }
+            plan = std::move(handoffPlan).Unwrap();
+            break;
+        }
+        case EditorBootstrapMode::Workspace: {
+            if (!plan.project.has_value()) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Workspace bootstrap requires a validated project",
+                                         duct::ErrorSubsystem::Editor);
+            }
+            const auto projectPathText = plan.project->projectPath.string();
+            return operations.runEditor(EditorLaunchDesc{
+                .projectPath = projectPathText.c_str(),
+                .engineResourceRoot = desc.engineResourceRoot,
+            });
+        }
+        default:
+            return Result<void>::Err(ErrorCode::InvalidData, "Unknown editor bootstrap mode",
                                      duct::ErrorSubsystem::Editor);
         }
-        const auto projectPathText = plan.project->projectPath.string();
-        return RunEditor(EditorLaunchDesc{
-            .projectPath = projectPathText.c_str(),
-            .engineResourceRoot = desc.engineResourceRoot,
-        });
     }
-    }
+}
 
-    return Result<void>::Err(ErrorCode::InvalidData, "Unknown editor bootstrap mode",
-                             duct::ErrorSubsystem::Editor);
+} // namespace detail
+
+auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
+    auto resourceRoot = ResolveEditorProductResourceRoot(desc.engineResourceRoot);
+    if (resourceRoot.IsErr()) {
+        return Result<void>::Err(std::move(resourceRoot).TakeError());
+    }
+    const auto resourceRootText = std::move(resourceRoot).Unwrap().string();
+    auto resolvedDesc = desc;
+    resolvedDesc.engineResourceRoot = resourceRootText.c_str();
+
+    return detail::RunEditorBootstrapCoordinator(
+        resolvedDesc,
+        detail::EditorBootstrapOperations{
+            .runProjectManager =
+                [](const EditorProjectManagerLaunchDesc& launchDesc) {
+                    return RunProjectManager(launchDesc);
+                },
+            .runEditor = [](const EditorLaunchDesc& launchDesc) { return RunEditor(launchDesc); },
+        });
 }
 
 } // namespace duct::editor
