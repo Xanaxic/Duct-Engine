@@ -60,10 +60,7 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
     return application.Run();
 }
 
-auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
-    -> duct::Result<EditorProjectManagerLaunchResult> {
-    ProjectManagerResult managerResult;
-
+auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc) -> duct::Result<void> {
     app::ApplicationDesc desc;
     desc.configPath = "config/project_manager.toml";
     desc.projectPath = nullptr;
@@ -78,16 +75,10 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
         .accessibleHorizontalSpan = 64,
     };
     desc.renderPathFactory =
-        [launchDesc, &managerResult](
-            app::EngineContext& context,
-            const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
+        [launchDesc](app::EngineContext& context,
+                     const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
         ProjectManagerRenderPathDesc pathDesc{
-            .manager =
-                ProjectManagerDesc{
-                    .indexPath = launchDesc.indexPath,
-                },
             .startupError = launchDesc.startupError,
-            .result = &managerResult,
             .visualPreview = launchDesc.visualPreview,
             .visualPreviewCaptureSync = launchDesc.visualPreviewCaptureSync,
             .visualPreviewScenario = launchDesc.visualPreviewScenario,
@@ -104,19 +95,10 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        return Result<EditorProjectManagerLaunchResult>::Err(std::move(appResult).TakeError());
+        return Result<void>::Err(std::move(appResult).TakeError());
     }
     auto application = std::move(appResult).Unwrap();
-    auto run = application.Run();
-    if (run.IsErr()) {
-        return Result<EditorProjectManagerLaunchResult>::Err(std::move(run).TakeError());
-    }
-
-    EditorProjectManagerLaunchResult result;
-    if (managerResult.selectedProject.has_value()) {
-        result.selectedProjectPath = managerResult.selectedProject->projectPath;
-    }
-    return Result<EditorProjectManagerLaunchResult>::Ok(std::move(result));
+    return application.Run();
 }
 
 } // namespace duct::editor

@@ -1,6 +1,6 @@
 # Batch PM3 — Project Manager 正式 UI Cutover 可执行规范
 
-状态：Unit 00、Unit 01A、Unit 01B1、Unit 01B2 已完成并通过用户人工视觉 gate；Unit 02 已完成代码、自动验证与用户人工视觉 gate，等待提交
+状态：Unit 00、Unit 01A、Unit 01B1、Unit 01B2、Unit 02、Unit 03 已完成；Unit 04 尚未开始
 
 Authored against repository baseline: branch `codex/project-manager-chrome-visual-pass`,
 commit `cc18d121 fix(editor): harden product ui host state contracts`
@@ -390,7 +390,8 @@ bootstrap 贯穿正式 renderer，原始诊断写日志；modal 调整为 `560×
 13px Mono detail region 分层，正常路径完整自动换行，极端长度在 detail region 内垂直滚动，单一动作
 仍为 `Back to Projects`。typed bootstrap、layout 与无空格长路径换行均有回归测试；route 构造边界
 在首帧前拒绝空 summary，bootstrap mapping 与 route lifecycle 均有定向覆盖。普通正式入口、chrome
-修复与 startup-error modal 已于 2026-07-15 通过用户人工视觉 gate。Unit 02 尚未提交、尚未进入 Unit 03。
+修复与 startup-error modal 已于 2026-07-15 通过用户人工视觉 gate，并以 commit `d860752d`
+提交。Unit 02 已关闭。
 
 ### Unit 03 — 删除旧 generic Project Manager 路径
 
@@ -406,6 +407,14 @@ bootstrap 贯穿正式 renderer，原始诊断写日志；modal 调整为 `560×
 6. 更新/删除只验证旧 generic renderer 的测试；保留并强化新 model/intent/layout/style tests。
 
 Gate：全量构建/测试 + include/UI boundary checkers + `git diff --check`；用户人工复验正式入口。
+
+执行进度（2026-07-15）：旧 generic surface/model/internal actions、app adapter、result handoff 与
+render-path controller/dialog 接线已删除；controller/index/dialog 基础与 responsive layout 保留。
+single-surface checker 已转向当前唯一 renderer，并增加 duplicate renderer、internal seam 与 renderer
+不得拥有 product workflow 的负向覆盖。MSVC + Ninja 全量构建通过；无 benchmark CTest 2361/2361、
+Python tools 128/128、UI checker 31/31 通过，include/UI/error/build-graph/ArchMap 审计与
+`git diff --check` 均 clean。正式无参数入口已通过用户人工视觉 gate；Unit 03 完成，Unit 04
+尚未开始。
 
 ### Unit 04 — 转正命名与文档收口
 

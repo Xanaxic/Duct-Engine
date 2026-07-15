@@ -1,23 +1,17 @@
 #include "project_manager_render_path.h"
 
 #include "editor-app/app/render/editor_product_ui_host.h"
-#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
-#include "engine/ui/editor_surfaces/project_manager_surface.h"
-#include "project_manager_dialogs.h"
-#include "project_manager_surface_adapter.h"
 #include "project_manager_visual_preview_route.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
-#include "engine/core/identity/project_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
-#include "engine/platform/file_manager.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -27,14 +21,11 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 
-#include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -49,8 +40,6 @@ namespace duct::editor {
 namespace {
 
 constexpr log::Category kLogCategory{"ProjectManager"};
-constexpr std::size_t kPathBufferSize = 1024;
-constexpr std::size_t kNameBufferSize = 128;
 constexpr render::OwnerThreadToken kProjectManagerRenderOwner{1};
 constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
 
@@ -130,56 +119,9 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     return Result<render::RenderSetupDesc>::Ok(std::move(desc));
 }
 
-[[nodiscard]] auto FormatScanResult(const ProjectManagerScanResult& result) -> std::string {
-    std::string message = "Scan completed: ";
-    message += std::to_string(result.importedProjects);
-    message += " imported, ";
-    message += std::to_string(result.failedProjects);
-    message += " failed, ";
-    message += std::to_string(result.scannedProjectFiles);
-    message += " .ductproj file(s) found.";
-    if (!result.indexWarning.empty()) {
-        message += " ";
-        message += result.indexWarning;
-    }
-    if (!result.diagnostics.empty()) {
-        message += " First diagnostic: ";
-        message += result.diagnostics.front().projectPath.string();
-        message += " - ";
-        message += FormatError(result.diagnostics.front().error);
-    }
-    return message;
-}
-
-template <std::size_t Size>
-void CopyTextToBuffer(std::string_view text, std::array<char, Size>& buffer) {
-    std::fill(buffer.begin(), buffer.end(), '\0');
-    if constexpr (Size > 0) {
-        const std::size_t copyCount = std::min(text.size(), Size - 1);
-        std::copy_n(text.begin(), copyCount, buffer.begin());
-    }
-}
-
-template <std::size_t Size>
-void CopyBufferToText(const std::array<char, Size>& buffer, std::string& text) {
-    text = buffer.data();
-}
-
 } // namespace
 
 struct ProjectManagerRenderPath::Impl {
-    enum class PendingDialogKind : std::uint8_t {
-        OpenProject,
-        CreateParent,
-        ImportProject,
-        ScanFolder,
-    };
-
-    struct PendingDialog {
-        PendingDialogKind kind = PendingDialogKind::OpenProject;
-        platform::NativeDialogOperation operation;
-    };
-
     std::string shaderDir;
     std::unique_ptr<EditorProductUiHost> uiHost;
     bool uiHostRetirementSubscriberRegistered = false;
@@ -192,53 +134,15 @@ struct ProjectManagerRenderPath::Impl {
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
 
-    ProjectManagerController controller;
     std::unique_ptr<ProjectManagerVisualPreviewRoute> visualPreviewRoute;
-    bool mockBackedSurface = true;
     bool visualPreviewCaptureSync = false;
     ProjectManagerVisualPreviewScenario visualPreviewScenario =
         ProjectManagerVisualPreviewScenario::Projects;
     std::uint64_t visualPreviewPresentedFrame = 0;
-    ProjectManagerResult* result = nullptr;
     std::optional<float> pendingDpiScale;
     EditorChromeController chromeController;
-    std::string openProjectPathText;
-    std::string importProjectPathText;
-    std::string scanFolderPathText;
-    std::string createParentPathText;
-    std::string createProjectNameText;
-    std::string searchText;
-    std::string selectedProjectGuid;
-    bool detailDrawerOpen = false;
-    std::array<char, kPathBufferSize> openProjectPath{};
-    std::array<char, kPathBufferSize> importProjectPath{};
-    std::array<char, kPathBufferSize> scanFolderPath{};
-    std::array<char, kPathBufferSize> createParentPath{};
-    std::array<char, kNameBufferSize> createProjectName{};
-    std::array<char, 256> searchBuffer{};
-    std::optional<PendingDialog> pendingDialog;
-    std::string actionError;
-    std::string actionMessage;
-
-    ProjectManagerSurfaceAdapterStorage surfaceAdapterStorage;
-    editor::ui::ProjectManagerDialogKind pendingModalKind =
-        editor::ui::ProjectManagerDialogKind::None;
 
     void ResetProductUiState() noexcept { haveLastTime = false; }
-
-    [[nodiscard]] auto UsesMockProvider() const noexcept -> bool { return mockBackedSurface; }
-
-    [[nodiscard]] auto CurrentIndexState() const noexcept -> ProjectManagerIndexState {
-        return controller.IndexState();
-    }
-
-    [[nodiscard]] auto CurrentIndex() const noexcept -> const editor_project::EditorProjectIndex& {
-        return controller.Index();
-    }
-
-    [[nodiscard]] auto CurrentLastError() const noexcept -> const std::string& {
-        return controller.LastError();
-    }
 
     [[nodiscard]] auto EnsureProductUiHostInitialized(app::EngineContext& engine) -> Result<void> {
         if (uiHost != nullptr && uiHost->IsInitialized()) {
@@ -270,167 +174,6 @@ struct ProjectManagerRenderPath::Impl {
                       "Project Manager Product UI Host initialized (%u frames in flight)",
                       setupDesc.framesInFlight.maxFramesInFlight);
         return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto BrowseOpenProject(app::EngineContext& engine) -> Result<void> {
-        if (UsesMockProvider()) {
-            actionError = "Preview mode does not open native file dialogs.";
-            return Result<void>::Ok();
-        }
-        if (pendingDialog.has_value()) {
-            actionError = "Another native dialog is already open.";
-            return Result<void>::Ok();
-        }
-        auto operation = platform::BeginOpenFileDialog(
-            BuildOpenProjectDialogDesc(engine.window, std::filesystem::path{openProjectPathText}));
-        if (operation.IsErr()) {
-            actionError =
-                "Open project Browse failed: " + std::string(operation.GetError().Message());
-            return Result<void>::Ok();
-        }
-        pendingDialog = PendingDialog{
-            .kind = PendingDialogKind::OpenProject,
-            .operation = operation.Unwrap(),
-        };
-        actionError.clear();
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto BrowseCreateParent(app::EngineContext& engine) -> Result<void> {
-        if (UsesMockProvider()) {
-            actionError = "Preview mode does not open native file dialogs.";
-            return Result<void>::Ok();
-        }
-        if (pendingDialog.has_value()) {
-            actionError = "Another native dialog is already open.";
-            return Result<void>::Ok();
-        }
-        auto operation = platform::BeginSelectFolderDialog(BuildCreateProjectParentDialogDesc(
-            engine.window, std::filesystem::path{createParentPathText}));
-        if (operation.IsErr()) {
-            actionError =
-                "Create project Browse failed: " + std::string(operation.GetError().Message());
-            return Result<void>::Ok();
-        }
-        pendingDialog = PendingDialog{
-            .kind = PendingDialogKind::CreateParent,
-            .operation = operation.Unwrap(),
-        };
-        actionError.clear();
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto BrowseImportProject(app::EngineContext& engine) -> Result<void> {
-        if (UsesMockProvider()) {
-            actionError = "Preview mode does not open native file dialogs.";
-            return Result<void>::Ok();
-        }
-        if (pendingDialog.has_value()) {
-            actionError = "Another native dialog is already open.";
-            return Result<void>::Ok();
-        }
-        auto operation = platform::BeginOpenFileDialog(BuildOpenProjectDialogDesc(
-            engine.window, std::filesystem::path{importProjectPathText}));
-        if (operation.IsErr()) {
-            actionError =
-                "Import project Browse failed: " + std::string(operation.GetError().Message());
-            return Result<void>::Ok();
-        }
-        pendingDialog = PendingDialog{
-            .kind = PendingDialogKind::ImportProject,
-            .operation = operation.Unwrap(),
-        };
-        actionError.clear();
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto BrowseScanFolder(app::EngineContext& engine) -> Result<void> {
-        if (UsesMockProvider()) {
-            actionError = "Preview mode does not open native file dialogs.";
-            return Result<void>::Ok();
-        }
-        if (pendingDialog.has_value()) {
-            actionError = "Another native dialog is already open.";
-            return Result<void>::Ok();
-        }
-        auto operation = platform::BeginSelectFolderDialog(BuildScanProjectFolderDialogDesc(
-            engine.window, std::filesystem::path{scanFolderPathText}));
-        if (operation.IsErr()) {
-            actionError =
-                "Scan folder Browse failed: " + std::string(operation.GetError().Message());
-            return Result<void>::Ok();
-        }
-        pendingDialog = PendingDialog{
-            .kind = PendingDialogKind::ScanFolder,
-            .operation = operation.Unwrap(),
-        };
-        actionError.clear();
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto AdvancePendingDialog() -> Result<void> {
-        if (!pendingDialog.has_value()) {
-            return Result<void>::Ok();
-        }
-
-        auto polled = pendingDialog->operation.Poll();
-        if (polled.IsErr()) {
-            const char* operationName = "Native Browse";
-            switch (pendingDialog->kind) {
-            case PendingDialogKind::OpenProject:
-                operationName = "Open project Browse";
-                break;
-            case PendingDialogKind::CreateParent:
-                operationName = "Create project Browse";
-                break;
-            case PendingDialogKind::ImportProject:
-                operationName = "Import project Browse";
-                break;
-            case PendingDialogKind::ScanFolder:
-                operationName = "Scan folder Browse";
-                break;
-            }
-            actionError =
-                std::string(operationName) + " failed: " + std::string(polled.GetError().Message());
-            pendingDialog.reset();
-            return Result<void>::Ok();
-        }
-
-        auto value = polled.Unwrap();
-        if (value.status == platform::NativeDialogOperationStatus::Pending) {
-            return Result<void>::Ok();
-        }
-
-        const auto kind = pendingDialog->kind;
-        pendingDialog.reset();
-        if (!value.path.has_value()) {
-            return Result<void>::Ok();
-        }
-
-        const std::string text = value.path->string();
-        if (kind == PendingDialogKind::OpenProject) {
-            openProjectPathText = text;
-            CopyTextToBuffer(openProjectPathText, openProjectPath);
-        } else if (kind == PendingDialogKind::CreateParent) {
-            createParentPathText = text;
-            CopyTextToBuffer(createParentPathText, createParentPath);
-        } else if (kind == PendingDialogKind::ImportProject) {
-            importProjectPathText = text;
-            CopyTextToBuffer(importProjectPathText, importProjectPath);
-        } else {
-            scanFolderPathText = text;
-            CopyTextToBuffer(scanFolderPathText, scanFolderPath);
-        }
-        actionError.clear();
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine, dgui::DguiFrame& dguiFrame)
-        -> Result<void> {
-        if (!chromeController.IsInitialized() || engine.window == nullptr) {
-            return Result<void>::Ok();
-        }
-        return chromeController.SubmitCustomChromeFrame(dguiFrame, *engine.window);
     }
 
     [[nodiscard]] auto EnsureUiHostRetirementSubscription() -> Result<void> {
@@ -531,374 +274,8 @@ struct ProjectManagerRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    // Open a recent project and launch the editor. On failure the error is recorded against the
-    // recent entry (so its row can surface the failure) instead of being thrown away.
-    [[nodiscard]] auto OpenRecentEntry(app::EngineContext& engine,
-                                       const editor_project::EditorProjectIndexEntry& entry)
-        -> Result<void> {
-        actionError.clear();
-        actionMessage.clear();
-        if (UsesMockProvider()) {
-            actionError = "Preview mode does not open projects.";
-            return Result<void>::Ok();
-        }
-        auto opened = controller.OpenProjectPath(entry.projectFilePath);
-        if (opened.IsOk()) {
-            auto action = std::move(opened).Unwrap();
-            LogProjectManagerIndexWarning("Recent project open", action.indexWarning);
-            result->selectedProject = std::move(action.project);
-            engine.applicationControl->RequestQuit();
-            return Result<void>::Ok();
-        }
-        const std::string message(opened.GetError().Message());
-        if (auto recorded = controller.RecordRecentOpenFailure(entry.projectId,
-                                                               opened.GetError().Code(), message);
-            recorded.IsErr()) {
-            return Result<void>::Err(std::move(recorded).TakeError());
-        }
-        actionError = message;
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto FindEntryByGuid(std::string_view guid) const
-        -> const editor_project::EditorProjectIndexEntry* {
-        if (guid.empty()) {
-            return nullptr;
-        }
-        for (const auto& entry : CurrentIndex().entries) {
-            if (core::FormatGuid(entry.projectId) == guid) {
-                return &entry;
-            }
-        }
-        return nullptr;
-    }
-
-    void ReportUnknownRecentAction(std::string_view actionName, std::string_view stableId) {
-        actionMessage.clear();
-        actionError = "Project Manager action failed: ";
-        actionError += actionName;
-        actionError += " referenced an unknown recent project";
-        if (!stableId.empty()) {
-            actionError += " (";
-            actionError += stableId;
-            actionError += ")";
-        }
-        actionError += ".";
-    }
-
-    [[nodiscard]] auto BuildSurfaceViewModel() -> editor::ui::ProjectManagerSurfaceViewModel {
-        return BuildProjectManagerSurfaceViewModel(
-            ProjectManagerSurfaceAdapterDesc{
-                .indexState = CurrentIndexState(),
-                .index = CurrentIndex(),
-                .lastError = CurrentLastError(),
-                .actionError = actionError,
-                .actionMessage = actionMessage,
-                .selectedProjectGuid = selectedProjectGuid,
-                .pendingModalKind = pendingModalKind,
-                .searchText = searchText.c_str(),
-                .searchBuffer = searchBuffer.data(),
-                .searchBufferSize = searchBuffer.size(),
-                .projectNameBuffer = createProjectName.data(),
-                .projectNameBufferSize = createProjectName.size(),
-                .parentFolderBuffer = createParentPath.data(),
-                .parentFolderBufferSize = createParentPath.size(),
-                .importProjectPathBuffer = importProjectPath.data(),
-                .importProjectPathBufferSize = importProjectPath.size(),
-                .scanFolderPathBuffer = scanFolderPath.data(),
-                .scanFolderPathBufferSize = scanFolderPath.size(),
-                .openProjectPathBuffer = openProjectPath.data(),
-                .openProjectPathBufferSize = openProjectPath.size(),
-                .detailDrawerOpen = &detailDrawerOpen,
-            },
-            surfaceAdapterStorage);
-    }
-
-    [[nodiscard]] auto RequestModal(editor::ui::ProjectManagerDialogKind kind) -> Result<void> {
-        if (kind == editor::ui::ProjectManagerDialogKind::None) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Project Manager cannot request an empty modal intent",
-                                     duct::ErrorSubsystem::Editor);
-        }
-        if (pendingModalKind == kind) {
-            return Result<void>::Ok();
-        }
-        if (pendingModalKind != editor::ui::ProjectManagerDialogKind::None) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Project Manager modal replacement requires closing the active modal first",
-                duct::ErrorSubsystem::Editor);
-        }
-        pendingModalKind = kind;
-        actionError.clear();
-        actionMessage.clear();
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto CloseModal(const dgui::DguiContext& context) -> Result<void> {
-        auto closed = dgui::CloseCurrentPopup(context);
-        if (closed.IsErr()) {
-            return duct::PropagateError(std::move(closed).TakeError(),
-                                        "Project Manager modal close");
-        }
-        pendingModalKind = editor::ui::ProjectManagerDialogKind::None;
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto HandleSurfaceAction(app::EngineContext& engine,
-                                           const dgui::DguiContext& dguiContext,
-                                           const editor::ui::ProjectManagerAction& action)
-        -> Result<void> {
-        using AK = editor::ui::ProjectManagerActionKind;
-        switch (action.kind) {
-        case AK::None:
-            return Result<void>::Ok();
-        case AK::SearchChanged:
-            searchText = action.text;
-            CopyTextToBuffer(searchText, searchBuffer);
-            return Result<void>::Ok();
-        case AK::SelectRecent:
-            if (FindEntryByGuid(action.stableId) == nullptr) {
-                ReportUnknownRecentAction("select recent", action.stableId);
-                return Result<void>::Ok();
-            }
-            selectedProjectGuid = action.stableId;
-            actionError.clear();
-            return Result<void>::Ok();
-        case AK::OpenRecent: {
-            const auto* entry = FindEntryByGuid(action.stableId);
-            if (entry != nullptr) {
-                return OpenRecentEntry(engine, *entry);
-            }
-            ReportUnknownRecentAction("open recent", action.stableId);
-            return Result<void>::Ok();
-        }
-        case AK::ToggleFavorite: {
-            const auto* entry = FindEntryByGuid(action.stableId);
-            if (entry != nullptr) {
-                if (UsesMockProvider()) {
-                    actionError = "Preview mode does not mutate project data.";
-                    return Result<void>::Ok();
-                }
-                auto fav = controller.ToggleFavorite(entry->projectId);
-                if (fav.IsErr()) {
-                    return Result<void>::Err(std::move(fav).TakeError());
-                }
-                actionError.clear();
-                actionMessage.clear();
-                return Result<void>::Ok();
-            }
-            ReportUnknownRecentAction("toggle favorite", action.stableId);
-            return Result<void>::Ok();
-        }
-        case AK::NewProjectRequested:
-            return RequestModal(editor::ui::ProjectManagerDialogKind::NewProject);
-        case AK::ImportProjectRequested:
-            return RequestModal(editor::ui::ProjectManagerDialogKind::ImportProject);
-        case AK::ScanFolderRequested:
-            return RequestModal(editor::ui::ProjectManagerDialogKind::ScanFolder);
-        case AK::OpenPathRequested:
-            return RequestModal(editor::ui::ProjectManagerDialogKind::OpenProjectPath);
-        case AK::BrowseCreateParent:
-            return BrowseCreateParent(engine);
-        case AK::BrowseImportProject:
-            return BrowseImportProject(engine);
-        case AK::BrowseScanFolder:
-            return BrowseScanFolder(engine);
-        case AK::BrowseOpenProject:
-            return BrowseOpenProject(engine);
-        case AK::CreateProjectConfirmed: {
-            CopyBufferToText(createProjectName, createProjectNameText);
-            CopyBufferToText(createParentPath, createParentPathText);
-            actionError.clear();
-            actionMessage.clear();
-            if (UsesMockProvider()) {
-                actionError = "Preview mode cannot create a project.";
-                return Result<void>::Ok();
-            }
-            auto created = controller.CreateProject(createProjectNameText,
-                                                    std::filesystem::path{createParentPathText});
-            if (created.IsOk()) {
-                auto createdAction = std::move(created).Unwrap();
-                LogProjectManagerIndexWarning("Project create", createdAction.indexWarning);
-                result->selectedProject = std::move(createdAction.project);
-                auto closed = CloseModal(dguiContext);
-                if (closed.IsErr()) {
-                    return closed;
-                }
-                engine.applicationControl->RequestQuit();
-            } else {
-                actionError = std::string(created.GetError().Message());
-            }
-            return Result<void>::Ok();
-        }
-        case AK::ImportProjectConfirmed: {
-            CopyBufferToText(importProjectPath, importProjectPathText);
-            actionError.clear();
-            actionMessage.clear();
-            if (UsesMockProvider()) {
-                actionError = "Preview mode cannot import a project.";
-                return Result<void>::Ok();
-            }
-            auto imported =
-                controller.ImportProjectPath(std::filesystem::path{importProjectPathText});
-            if (imported.IsOk()) {
-                auto importAction = std::move(imported).Unwrap();
-                LogProjectManagerIndexWarning("Project import", importAction.indexWarning);
-                actionMessage = "Project imported: " + importAction.project.name;
-                if (!importAction.indexWarning.empty()) {
-                    actionMessage += ". ";
-                    actionMessage += importAction.indexWarning;
-                }
-                auto closed = CloseModal(dguiContext);
-                if (closed.IsErr()) {
-                    return closed;
-                }
-            } else {
-                actionError = std::string(imported.GetError().Message());
-            }
-            return Result<void>::Ok();
-        }
-        case AK::ScanFolderConfirmed: {
-            CopyBufferToText(scanFolderPath, scanFolderPathText);
-            actionError.clear();
-            actionMessage.clear();
-            if (UsesMockProvider()) {
-                actionError = "Preview mode cannot scan folders.";
-                return Result<void>::Ok();
-            }
-            auto scanned = controller.ScanProjectFolder(std::filesystem::path{scanFolderPathText});
-            if (scanned.IsOk()) {
-                actionMessage = FormatScanResult(std::move(scanned).Unwrap());
-                auto closed = CloseModal(dguiContext);
-                if (closed.IsErr()) {
-                    return closed;
-                }
-            } else {
-                actionError = std::string(scanned.GetError().Message());
-            }
-            return Result<void>::Ok();
-        }
-        case AK::OpenPathConfirmed: {
-            CopyBufferToText(openProjectPath, openProjectPathText);
-            actionError.clear();
-            actionMessage.clear();
-            if (UsesMockProvider()) {
-                actionError = "Preview mode cannot open a project path.";
-                return Result<void>::Ok();
-            }
-            auto opened = controller.OpenProjectPath(std::filesystem::path{openProjectPathText});
-            if (opened.IsOk()) {
-                auto openAction = std::move(opened).Unwrap();
-                LogProjectManagerIndexWarning("Project path open", openAction.indexWarning);
-                result->selectedProject = std::move(openAction.project);
-                auto closed = CloseModal(dguiContext);
-                if (closed.IsErr()) {
-                    return closed;
-                }
-                engine.applicationControl->RequestQuit();
-            } else {
-                actionError = std::string(opened.GetError().Message());
-            }
-            return Result<void>::Ok();
-        }
-        case AK::EditSelected: {
-            const auto* entry = FindEntryByGuid(action.stableId);
-            if (entry != nullptr) {
-                return OpenRecentEntry(engine, *entry);
-            }
-            ReportUnknownRecentAction("edit selected", action.stableId);
-            return Result<void>::Ok();
-        }
-        case AK::RevealSelected: {
-            const auto* entry = FindEntryByGuid(action.stableId);
-            if (entry == nullptr) {
-                ReportUnknownRecentAction("reveal selected", action.stableId);
-                return Result<void>::Ok();
-            }
-            if (UsesMockProvider()) {
-                actionError = "Preview mode does not reveal filesystem paths.";
-                return Result<void>::Ok();
-            }
-            auto root = controller.ProjectRootForReveal(entry->projectId);
-            if (root.IsErr()) {
-                actionError = std::string(root.GetError().Message());
-            } else if (auto revealed = platform::RevealPathInFileManager(root.Unwrap());
-                       revealed.IsErr()) {
-                actionError = std::string(revealed.GetError().Message());
-            } else {
-                actionError.clear();
-                actionMessage = "Project location opened.";
-            }
-            return Result<void>::Ok();
-        }
-        case AK::RefreshSelected: {
-            const auto* entry = FindEntryByGuid(action.stableId);
-            if (entry == nullptr) {
-                ReportUnknownRecentAction("refresh selected", action.stableId);
-                return Result<void>::Ok();
-            }
-            if (UsesMockProvider()) {
-                actionError.clear();
-                actionMessage = "Preview project status is static.";
-                return Result<void>::Ok();
-            }
-            if (auto refreshed = controller.RefreshProjectStatus(entry->projectId);
-                refreshed.IsErr()) {
-                actionError = std::string(refreshed.GetError().Message());
-            } else {
-                actionError.clear();
-                actionMessage = "Project status refreshed.";
-            }
-            return Result<void>::Ok();
-        }
-        case AK::RemoveSelected: {
-            const auto* entry = FindEntryByGuid(action.stableId);
-            if (entry == nullptr) {
-                ReportUnknownRecentAction("remove selected", action.stableId);
-                return Result<void>::Ok();
-            }
-            if (UsesMockProvider()) {
-                actionError = "Preview mode does not mutate project data.";
-                return Result<void>::Ok();
-            }
-            auto removed = controller.RemoveRecent(entry->projectId);
-            if (removed.IsErr()) {
-                return Result<void>::Err(std::move(removed).TakeError());
-            }
-            selectedProjectGuid.clear();
-            actionError.clear();
-            actionMessage = "Project removed from the manager.";
-            return Result<void>::Ok();
-        }
-        case AK::ResetIndex:
-            if (UsesMockProvider()) {
-                actionError = "Preview mode does not mutate project data.";
-            } else if (auto reset = controller.ResetRecentIndex(); reset.IsErr()) {
-                actionError = std::string(reset.GetError().Message());
-            } else {
-                actionError.clear();
-                actionMessage = "Recent project index reset.";
-            }
-            return Result<void>::Ok();
-        case AK::CloseDialog:
-            return CloseModal(dguiContext);
-        }
-        return Result<void>::Ok();
-    }
-
     [[nodiscard]] auto DrawManager(app::EngineContext& engine, EditorUiFrameSession& uiSession)
         -> Result<void> {
-        if (engine.applicationControl == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager frame requires application control",
-                                     duct::ErrorSubsystem::Editor);
-        }
-        auto advancedDialog = AdvancePendingDialog();
-        if (advancedDialog.IsErr()) {
-            return Result<void>::Err(std::move(advancedDialog).TakeError());
-        }
-
         const bool customChrome =
             chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
         const float chromeInset =
@@ -967,11 +344,6 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             std::move(validate).TakeError());
     }
-    if (desc.result == nullptr) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            ErrorCode::InvalidData, "ProjectManager result sink is null",
-            duct::ErrorSubsystem::Editor);
-    }
     if (desc.visualPreviewCaptureSync && !desc.visualPreview) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
             ErrorCode::InvalidData,
@@ -1024,15 +396,14 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
 
     path->impl_->shaderDir = shaderDir;
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
-    path->impl_->result = desc.result;
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
     const auto visualScenario = desc.visualPreview ? desc.visualPreviewScenario
                                                    : ProjectManagerVisualPreviewScenario::Projects;
     path->impl_->visualPreviewScenario = visualScenario;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
-    auto route = ProjectManagerVisualPreviewRoute::Create(visualScenario,
-                                                          std::move(desc.startupError));
+    auto route =
+        ProjectManagerVisualPreviewRoute::Create(visualScenario, std::move(desc.startupError));
     if (route.IsErr()) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(std::move(route).TakeError());
     }

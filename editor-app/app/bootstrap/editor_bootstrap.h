@@ -1,7 +1,7 @@
 #pragma once
 
-#include "editor-app/app/manager/project_manager_startup_error.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
+#include "editor-app/app/manager/project_manager_startup_error.h"
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/result.h"
@@ -36,7 +36,6 @@ enum class EditorBuildKind : std::uint8_t {
 struct EditorBootstrapDesc {
     const char* projectPath = nullptr;
     const char* engineResourceRoot = nullptr;
-    const char* projectIndexPath = nullptr;
     // Dev-only deterministic Project Manager scenario. The formal entry uses the same renderer.
     bool pmVisualPreview = false;
     // App-private synchronization for the visual capture harness.

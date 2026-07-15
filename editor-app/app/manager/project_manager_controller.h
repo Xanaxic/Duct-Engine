@@ -6,7 +6,6 @@
 #include "engine/tools/editor_project/project_index.h"
 
 #include <filesystem>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,11 +20,6 @@ enum class ProjectManagerIndexState {
 
 struct ProjectManagerDesc {
     std::filesystem::path indexPath;
-    std::string initialError{};
-};
-
-struct ProjectManagerResult {
-    std::optional<config::Project> selectedProject;
 };
 
 struct ProjectManagerActionResult {

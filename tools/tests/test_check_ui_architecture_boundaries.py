@@ -94,11 +94,11 @@ def test_legacy_app_preview_renderer_owner_is_rejected(tmp_path: Path) -> None:
     assert any("dedicated preview route" in violation.description for violation in violations)
 
 
-def test_duplicate_project_manager_surface_file_is_rejected(tmp_path: Path) -> None:
+def test_duplicate_project_manager_visual_surface_file_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "labs/ui/dgui_lab/windows/project_manager_surface.cpp",
-        "void DrawProjectManagerSurfaceCopy() {}\n",
+        tmp_path / "labs/ui/dgui_lab/windows/project_manager_visual_preview_surface.cpp",
+        "void DrawProjectManagerVisualSurfaceCopy() {}\n",
     )
 
     violations = module.check_root(tmp_path)
@@ -109,14 +109,14 @@ def test_duplicate_project_manager_surface_file_is_rejected(tmp_path: Path) -> N
 def test_project_manager_surface_named_tests_are_allowed(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "tests/unit/editor_app/test_project_manager_surface_adapter.cpp",
+        tmp_path / "tests/unit/editor_surfaces/test_project_manager_visual_preview_style.cpp",
         "void Test() {}\n",
     )
 
     assert module.check_root(tmp_path) == []
 
 
-def test_product_and_lab_include_of_project_manager_surface_internal_actions_is_rejected(
+def test_product_and_lab_include_of_project_manager_visual_internal_actions_is_rejected(
     tmp_path: Path,
 ) -> None:
     module = _load_module()
@@ -126,7 +126,8 @@ def test_product_and_lab_include_of_project_manager_surface_internal_actions_is_
     ):
         _write(
             tmp_path / rel,
-            '#include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"\n',
+            '#include "engine/ui/editor_surfaces/'
+            'project_manager_visual_preview_actions_internal.h"\n',
         )
 
     violations = module.check_root(tmp_path)
@@ -134,11 +135,12 @@ def test_product_and_lab_include_of_project_manager_surface_internal_actions_is_
     assert sum("internal action seam" in violation.description for violation in violations) == 2
 
 
-def test_project_manager_surface_internal_actions_tests_are_allowed(tmp_path: Path) -> None:
+def test_project_manager_visual_internal_actions_tests_are_allowed(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "tests/unit/editor_surfaces/test_project_manager_surface.cpp",
-        '#include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"\n',
+        tmp_path / "tests/unit/editor_surfaces/test_project_manager_visual_preview_intent.cpp",
+        '#include "engine/ui/editor_surfaces/'
+        'project_manager_visual_preview_actions_internal.h"\n',
     )
 
     assert module.check_root(tmp_path) == []
@@ -147,7 +149,7 @@ def test_project_manager_surface_internal_actions_tests_are_allowed(tmp_path: Pa
 def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        tmp_path / "engine/ui/editor_surfaces/project_manager_visual_preview_surface.cpp",
         "void Draw() { ProjectManagerController controller; RequestQuit(); }\n",
     )
 
@@ -157,33 +159,20 @@ def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:
     assert any("application lifetime" in violation.description for violation in violations)
 
 
-def test_project_manager_empty_state_logo_placeholder_is_rejected(tmp_path: Path) -> None:
-    module = _load_module()
-    _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
-        "void Draw() { DuctEmptyStateDesc{.iconRole = imgui_theme::EditorIconRole::DuctLogo, "
-        ".hasIcon = true, .title = \"No recent projects\"}; }\n",
-    )
-
-    violations = module.check_root(tmp_path)
-
-    assert any("empty state" in violation.description for violation in violations)
-    assert any("logo placeholder" in violation.description for violation in violations)
-
-
 def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
-        '#include "engine/ui/editor_surfaces/project_manager_surface.h"\n',
+        '#include "editor-app/app/manager/project_manager_visual_preview_route.h"\n',
     )
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
-        "void DrawProjectManagerSurface() {}\n",
+        tmp_path / "engine/ui/editor_surfaces/project_manager_visual_preview_surface.cpp",
+        "void DrawProjectManagerVisualSurface() {}\n",
     )
     _write(
-        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp",
-        "void AppendActionColumnActions() {}\n",
+        tmp_path
+        / "engine/ui/editor_surfaces/project_manager_visual_preview_actions_internal.cpp",
+        "void ApplyProjectManagerVisualIntent() {}\n",
     )
 
     assert module.check_root(tmp_path) == []

@@ -90,7 +90,7 @@ ALLOWED_IMGUI_CMAKE_PATHS = {
     "tests/unit/imgui_backend/CMakeLists.txt",
 }
 PROJECT_MANAGER_SURFACE_INTERNAL_ACTIONS_HEADER = (
-    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
+    "engine/ui/editor_surfaces/project_manager_visual_preview_actions_internal.h"
 )
 
 DGUI_INTERNAL_INCLUDE_RE = re.compile(
@@ -227,34 +227,28 @@ FILE_PATTERN_RULES = (
         ),
     ),
     FilePatternRule(
-        "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        "engine/ui/editor_surfaces/project_manager_visual_preview_surface.cpp",
         (
             (
                 "ProjectManagerController",
-                "shared ProjectManagerSurface must not depend on product controller logic",
+                "shared Project Manager renderer must not depend on product controller logic",
             ),
             (
                 "BeginOpenFileDialog",
-                "shared ProjectManagerSurface must not start platform file dialogs",
+                "shared Project Manager renderer must not start platform file dialogs",
             ),
             (
                 "BeginSelectFolderDialog",
-                "shared ProjectManagerSurface must not start platform folder dialogs",
+                "shared Project Manager renderer must not start platform folder dialogs",
             ),
-            ("RequestQuit", "shared ProjectManagerSurface must not control application lifetime"),
+            ("RequestQuit", "shared Project Manager renderer must not control application lifetime"),
         ),
     ),
 )
 
 ALLOWED_PROJECT_MANAGER_SURFACE_PATHS = {
-    "engine/ui/editor_surfaces/project_manager_surface.h",
-    "engine/ui/editor_surfaces/project_manager_surface.cpp",
-    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h",
-    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.cpp",
-    "engine/ui/editor_surfaces/project_manager_surface_model.h",
-    "engine/ui/editor_surfaces/project_manager_surface_model.cpp",
-    "editor-app/app/manager/project_manager_surface_adapter.h",
-    "editor-app/app/manager/project_manager_surface_adapter.cpp",
+    "engine/ui/editor_surfaces/project_manager_visual_preview_surface.h",
+    "engine/ui/editor_surfaces/project_manager_visual_preview_surface.cpp",
 }
 
 PROJECT_MANAGER_PREVIEW_RENDERER_TOKENS = (
@@ -568,7 +562,10 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
         return []
     if rel in ALLOWED_PROJECT_MANAGER_SURFACE_PATHS:
         return []
-    if "project_manager_surface" not in path.stem:
+    if not any(
+        name in path.stem
+        for name in ("project_manager_surface", "project_manager_visual_preview_surface")
+    ):
         return []
     return [
         Violation(
@@ -578,44 +575,6 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
             "ProjectManagerSurface must have one shared implementation in engine/ui/editor_surfaces",
         )
     ]
-
-
-def _check_project_manager_empty_state_icon_placeholder(root: Path) -> list[Violation]:
-    rel = "engine/ui/editor_surfaces/project_manager_surface.cpp"
-    path = root / rel
-    if not path.exists():
-        return []
-
-    violations: list[Violation] = []
-    in_empty_state_desc = False
-    for line_no, line in enumerate(_read_lines(path), start=1):
-        if "DuctEmptyStateDesc{" in line:
-            in_empty_state_desc = True
-
-        if in_empty_state_desc:
-            if "EditorIconRole::DuctLogo" in line:
-                violations.append(
-                    Violation(
-                        rel,
-                        line_no,
-                        "EditorIconRole::DuctLogo",
-                        "Project Manager empty state must not use the logo placeholder icon",
-                    )
-                )
-            if ".hasIcon = true" in line:
-                violations.append(
-                    Violation(
-                        rel,
-                        line_no,
-                        ".hasIcon = true",
-                        "Project Manager empty state must remain text-only until an approved semantic icon exists",
-                    )
-                )
-
-        if in_empty_state_desc and ("};" in line or "});" in line):
-            in_empty_state_desc = False
-
-    return violations
 
 
 def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
@@ -721,7 +680,6 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
         violations.extend(_check_ui_remediation_contracts(path, root))
     violations.extend(_check_literal_patterns(root))
-    violations.extend(_check_project_manager_empty_state_icon_placeholder(root))
     return violations
 
 

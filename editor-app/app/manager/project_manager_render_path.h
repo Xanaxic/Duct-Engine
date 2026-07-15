@@ -1,7 +1,6 @@
 #pragma once
 
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
-#include "editor-app/app/manager/project_manager_controller.h"
 #include "editor-app/app/manager/project_manager_startup_error.h"
 
 #include "engine/application/render_path.h"
@@ -13,9 +12,7 @@
 namespace duct::editor {
 
 struct ProjectManagerRenderPathDesc {
-    ProjectManagerDesc manager;
     std::optional<ProjectManagerStartupError> startupError;
-    ProjectManagerResult* result = nullptr;
     // Dev-only deterministic scenario selection. Both false and true use the same renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;

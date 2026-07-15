@@ -1,6 +1,5 @@
 duct_add_gtest(duct_test_editor_surfaces
     SOURCES
-        test_project_manager_surface.cpp
         test_project_manager_visual_preview_controls.cpp
         test_project_manager_visual_preview_intent.cpp
         test_project_manager_visual_preview_model.cpp

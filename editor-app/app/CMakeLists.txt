@@ -15,8 +15,6 @@ set(DUCT_EDITOR_APP_SOURCES
     manager/project_manager/mock/project_manager_visual_mock_catalog.cpp
     manager/project_manager/mock/project_manager_visual_mock_intent_handler.h
     manager/project_manager/mock/project_manager_visual_mock_intent_handler.cpp
-    manager/project_manager_surface_adapter.h
-    manager/project_manager_surface_adapter.cpp
     manager/project_manager_render_path.h
     manager/project_manager_render_path.cpp
     manager/project_manager_visual_preview_route.h

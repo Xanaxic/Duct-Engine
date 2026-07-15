@@ -1,7 +1,7 @@
 #pragma once
 
-#include "editor-app/app/manager/project_manager_startup_error.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
+#include "editor-app/app/manager/project_manager_startup_error.h"
 
 // duct_editor_app — editor application entry point.
 //
@@ -21,9 +21,7 @@
 
 #include "engine/core/error/result.h"
 
-#include <filesystem>
 #include <optional>
-#include <string>
 
 namespace duct::editor {
 
@@ -33,7 +31,6 @@ struct EditorLaunchDesc {
 };
 
 struct EditorProjectManagerLaunchDesc {
-    std::filesystem::path indexPath;
     std::optional<ProjectManagerStartupError> startupError;
     const char* engineResourceRoot = nullptr;
     // Selects dev-only deterministic fixtures, not a separate renderer.
@@ -43,16 +40,12 @@ struct EditorProjectManagerLaunchDesc {
         ProjectManagerVisualPreviewScenario::Projects;
 };
 
-struct EditorProjectManagerLaunchResult {
-    std::optional<std::filesystem::path> selectedProjectPath;
-};
-
 /// Build and run the editor application: injects EditorRenderPath via
 /// ApplicationDesc::renderPathFactory and runs the app loop.
 /// Returns the application's run result.
 [[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc = {}) -> duct::Result<void>;
 
 [[nodiscard]] auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
-    -> duct::Result<EditorProjectManagerLaunchResult>;
+    -> duct::Result<void>;
 
 } // namespace duct::editor

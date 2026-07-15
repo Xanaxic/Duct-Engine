@@ -72,7 +72,7 @@ auto ProjectManagerController::Initialize(ProjectManagerDesc desc) -> Result<voi
     }
 
     indexPath_ = std::move(desc.indexPath);
-    lastError_ = std::move(desc.initialError);
+    lastError_.clear();
 
     auto loaded = editor_project::LoadProjectIndex(indexPath_);
     if (loaded.IsErr()) {

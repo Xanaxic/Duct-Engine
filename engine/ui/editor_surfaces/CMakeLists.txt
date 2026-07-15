@@ -1,19 +1,13 @@
 # engine/ui/editor_surfaces — Shared stateless editor surface drawing
 #
-# Layer ~L8 (sibling of duct_editor_widgets). Provides stateless, reusable
-# editor screen drawing (header + banners + list + action column + modals)
-# consumed by the product path (editor-app). Holds zero persistent business
-# state; callers build a view
-# model and handle returned action intents.
+# Layer ~L8. Provides the stateless Project Manager visual surface consumed by
+# the product path (editor-app). Holds zero persistent business state; callers
+# build a view model and handle returned action intents.
 #
-# Depends downward on: duct_editor_widgets, duct_ui_runtime, duct_dgui,
-# duct_ui_theme, duct_core. No application/platform/controller deps.
+# Depends downward on: duct_ui_runtime, duct_dgui, duct_ui_theme, duct_core.
+# No application/platform/controller deps.
 
 add_library(duct_editor_surfaces STATIC
-    project_manager_surface_model.h
-    project_manager_surface_model.cpp
-    project_manager_surface_actions_internal.h
-    project_manager_surface_actions_internal.cpp
     project_manager_responsive.h
     project_manager_responsive.cpp
     project_manager_visual_preview_actions_internal.h
@@ -31,8 +25,6 @@ add_library(duct_editor_surfaces STATIC
     project_manager_visual_preview_controls.cpp
     project_manager_visual_preview_surface.h
     project_manager_visual_preview_surface.cpp
-    project_manager_surface.h
-    project_manager_surface.cpp
 )
 
 target_include_directories(duct_editor_surfaces PUBLIC
@@ -42,8 +34,7 @@ target_include_directories(duct_editor_surfaces PUBLIC
 target_compile_features(duct_editor_surfaces PUBLIC cxx_std_20)
 
 target_link_libraries(duct_editor_surfaces
-    PUBLIC  duct_editor_widgets
-            duct_ui_runtime
+    PUBLIC  duct_ui_runtime
             duct_dgui
             duct_ui_theme
     PRIVATE duct_core

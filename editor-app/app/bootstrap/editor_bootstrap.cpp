@@ -1,7 +1,6 @@
 #include "editor_bootstrap.h"
 
 #include "editor_app.h"
-#include "editor_project_paths.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
@@ -20,8 +19,7 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
     return desc.projectPath != nullptr;
 }
 
-[[nodiscard]] auto BuildProjectManagerStartupError(const Error& error,
-                                                   std::string_view projectPath)
+[[nodiscard]] auto BuildProjectManagerStartupError(const Error& error, std::string_view projectPath)
     -> ProjectManagerStartupError {
     ProjectManagerStartupError startupError;
     switch (error.Code()) {
@@ -114,38 +112,14 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     auto plan = std::move(planResult).Unwrap();
     switch (plan.mode) {
     case EditorBootstrapMode::ProjectManager: {
-        std::filesystem::path indexPath;
-        if (desc.projectIndexPath != nullptr) {
-            indexPath = desc.projectIndexPath;
-        } else {
-            auto resolved = ResolveEditorRecentProjectsPath();
-            if (resolved.IsErr()) {
-                return duct::PropagateError(std::move(resolved).TakeError(),
-                                            "Project Manager recent projects path");
-            }
-            indexPath = std::move(resolved).Unwrap();
-        }
         const bool visualPreview =
             desc.pmVisualPreview && desc.buildKind != EditorBuildKind::Release;
-        auto manager = RunProjectManager(EditorProjectManagerLaunchDesc{
-            .indexPath = std::move(indexPath),
+        return RunProjectManager(EditorProjectManagerLaunchDesc{
             .startupError = std::move(plan.managerStartupError),
             .engineResourceRoot = desc.engineResourceRoot,
             .visualPreview = visualPreview,
             .visualPreviewCaptureSync = visualPreview && desc.pmVisualPreviewCaptureSync,
             .visualPreviewScenario = desc.pmVisualPreviewScenario,
-        });
-        if (manager.IsErr()) {
-            return Result<void>::Err(std::move(manager).TakeError());
-        }
-        auto managerResult = std::move(manager).Unwrap();
-        if (!managerResult.selectedProjectPath.has_value()) {
-            return Result<void>::Ok();
-        }
-        const auto projectPathText = managerResult.selectedProjectPath->string();
-        return RunEditor(EditorLaunchDesc{
-            .projectPath = projectPathText.c_str(),
-            .engineResourceRoot = desc.engineResourceRoot,
         });
     }
     case EditorBootstrapMode::Workspace: {
