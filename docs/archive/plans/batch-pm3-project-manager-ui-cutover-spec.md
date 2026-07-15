@@ -1,6 +1,6 @@
 # Batch PM3 — Project Manager 正式 UI Cutover 可执行规范
 
-状态：Unit 00、Unit 01A、Unit 01B1、Unit 01B2、Unit 02、Unit 03 已完成；Unit 04 尚未开始
+状态：已完成并通过用户最终人工视觉批准（2026-07-15）
 
 Authored against repository baseline: branch `codex/project-manager-chrome-visual-pass`,
 commit `cc18d121 fix(editor): harden product ui host state contracts`
@@ -430,6 +430,15 @@ Python tools 128/128、UI checker 31/31 通过，include/UI/error/build-graph/Ar
 
 Gate：全量构建/测试 + boundary checkers + archmap applicable gates + `git diff --check`；用户最终
 人工批准。
+
+Unit 04 自动门禁记录：正式 product symbols/files 已机械转为 `ProjectManagerSurface*` /
+`project_manager_surface*`，app-private route 与 mock support 同步转正；`--pm-visual-preview`、scenario、
+capture/matrix 工具继续保留 dev-only preview 语义。检查器 RED→GREEN 后 31/31，受保护 renderer 的
+15 个文件通过归一化精确 mechanical-rename equivalence；MSVC + Ninja 全量构建通过，非 benchmark
+CTest 2361/2361、Python tools 128/128 通过，include/UI/error/build-graph/icon/ArchMap 审计与
+`git diff --check` 均 clean。用户于 2026-07-15 批准最终人工视觉 gate；机械命名迁移以 commit
+`68803a6a refactor(editor): graduate project manager surface naming` 提交。Unit 04 与 PM3 全部关闭，
+本计划转入归档。
 
 ## 6. 验证命令
 

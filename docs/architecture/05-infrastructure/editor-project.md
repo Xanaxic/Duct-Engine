@@ -58,14 +58,16 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 
 - **ProjectId 铸造在此模块**：调 `GenerateProjectIdV4()`，不下沉到 core config（core 只校验非空）。
 - **ProjectIndex identity 是 ProjectId**：路径只是位置字段；不使用 path hash 作为项目身份。
-- **ProjectIndex 是可恢复缓存，不是项目启动真源**：损坏 index load 返回 `Err` 并由
-  Project Manager 显示 `IndexError`；后续项目 Open/Create 成功也不能自动覆盖损坏文件，必须保留给
-  显式 repair/reset 流程。项目是否可进入 workspace 由 `.ductproj` load/create 成功决定。
+- **ProjectIndex 是可恢复缓存，不是项目启动真源**：损坏 index load 返回 `Err`；当前正式
+  Project Manager surface 仍 mock-backed，尚未加载该 index。后续真实 workflow 接线必须把错误映射为
+  `IndexError`，且 Open/Create 成功也不能自动覆盖损坏文件，必须保留给显式 repair/reset 流程。
+  项目是否可进入 workspace 由 `.ductproj` load/create 成功决定。
 - **manifest 是最后一步**：manifest 写成功前 project dir 视为"未识别"；写成功后 project 才算合法落盘。
-- **ProjectIndex 是项目入口数据/IO 基础**：Project Manager 已接线 Create/Open/Import/Scan、
-  recent rows、Favorite、Remove、Refresh、Reveal 和 corrupt-index explicit reset。Scan 只能把成功
-  `LoadProject()` 且拥有稳定 `ProjectId` 的 `.ductproj` 写入 index；坏 manifest 进入 scan diagnostics，
-  不允许用路径或临时 id 伪造项目身份。
+- **ProjectIndex 是项目入口数据/IO 基础**：Create/Open/Import/Scan、recent rows、Favorite、
+  Remove、Refresh、Reveal 和 corrupt-index explicit reset 的 controller/action 基础已实现并有测试，
+  但尚未进入当前正式 Project Manager runtime path。后续接线时，Scan 只能把成功 `LoadProject()`
+  且拥有稳定 `ProjectId` 的 `.ductproj` 写入 index；坏 manifest 进入 scan diagnostics，不允许用路径
+  或临时 id 伪造项目身份。
 - **default_layout.ini 不由模板服务生成**：避免用 transient ImGui context 序列化空/错误布局。
   默认布局属于 Workspace Shell 的运行时 layout path。
 - **不修改 core**：writer 在 PR 6a（core config），本模块只调用。

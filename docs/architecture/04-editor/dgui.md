@@ -75,12 +75,13 @@ backend.BeginFrame
   -> backend.EndFrame / Render
 ```
 
-engine unit tests 覆盖 DGUI frame/layout/style/draw/widget contracts；`editor-app` 的 fake
-Project Manager preview 是视觉基准，boundary checker 强制 production editor 不得直接调用
-native UI。
+engine unit tests 覆盖 DGUI frame/layout/style/draw/widget contracts；正式 Project Manager surface
+与 dev-only preview scenario 共用受保护视觉基准，boundary checker 强制 production editor 不得
+直接调用 native UI。
 
 ## 设计决策
 
-DGUI 是“谁能画 native UI”的唯一答案，而不是又一套页面状态层。`DguiCanvas` 允许 fake
-preview 保留精确布局，同时把 draw list、popup、text input、font atlas 和 texture conversion
-锁在 DGUI 内部；这让后续替换 native substrate 不需要重写 Project Manager workflow。
+DGUI 是“谁能画 native UI”的唯一答案，而不是又一套页面状态层。`DguiCanvas` 允许正式
+Project Manager surface 保留经 preview oracle 批准的精确布局，同时把 draw list、popup、
+text input、font atlas 和 texture conversion 锁在 DGUI 内部；这让后续替换 native substrate
+不需要重写 Project Manager workflow。

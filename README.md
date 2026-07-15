@@ -6,7 +6,8 @@
 > project-mode 默认场景保存、Open Scene / Save As、Undo/Redo、认证 caption/menu/toolbar/status chrome 和 gizmo tools；
 > SimulationDomain、Project manifest seam、Networking N0+N1 地基、N2 replication pilot、
 > DGUI Foundation 已完成 UI0 架构重建；旧 UI Lab、旧 visual effects/budget 和临时 editor
-> 空 workspace 入口已删除，批准的 fake Project Manager preview 作为新 UI 地基的视觉 oracle。
+> 空 workspace 入口已删除；批准的 Project Manager renderer 已切为正式产品 surface，dev-only
+> preview 参数仅保留 scenario/capture 视觉 oracle。当前正式 Manager 仍由 mock 数据支撑。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
 Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 41 个 `engine/` 静态库 target、
@@ -61,10 +62,11 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_editor_widgets` 已认证 button、toolbar、status pill、shell bar、viewport/gizmo
     相关 primitive；button/status/shell chrome 当前内部组合 DGUI primitives，editor product
     chrome 已接回 caption/menu/toolbar/status。
-  - Project Manager v0 是真实产品入口：无参数 `duct_editor` 打开 Manager，invalid `--project`
-    打开 Manager 并显示错误；recent rows 以稳定 `ProjectId` 为身份，Create/Open 成功后尝试更新
-    recent index 并进入现有 workspace path。若 recent index 损坏或写入失败，Manager 显示诊断但
-    不覆盖损坏 index，也不阻断已验证/已创建项目进入 workspace。
+  - Project Manager renderer 已切入真实产品入口：无参数 `duct_editor` 与 invalid `--project`
+    startup-error 都进入 app-private `ProjectManagerSurfaceRoute` 和唯一正式 surface；
+    `--pm-visual-preview` 只覆盖 dev-only scenario/capture。当前内容仍由 app-owned mock catalog
+    提供，交互由 mock handler 显式记录为 unavailable；ProjectIndex、Create/Open、native Browse
+    和 workspace handoff 尚未接入这条正式 Manager 路径。
   - `EditorCommandStack`、EditorSceneDocument/SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
     已接入 document-scoped transaction。
 - ✅ Project manifest seam
@@ -84,7 +86,8 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - ✅ Labs / UI0 cleanup
   - 旧 `dgui_lab` 与 `ui_tool_shell_reference` 已删除；它们的 gallery、theme、visual budget
     和工具壳视觉 brief 不属于新编辑器地基。
-  - 新 DGUI 将由 engine 单测、fake Project Manager preview 和 boundary checker 验证。
+  - 新 DGUI 由 engine 单测、正式 Project Manager surface、dev-only visual oracle 和 boundary
+    checker 验证。
   - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
     Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。
 
@@ -321,9 +324,9 @@ docs/          架构与实施文档
 
 当前下一阶段有三条并行主线：
 
-1. Editor UI UI0 架构重建：以 fake Project Manager preview 为视觉 oracle，重新建立纯 Duct
-   theme、DGUI、widgets、surfaces 和 editor-app 的单一绘制边界；正式 Project Manager 数据/
-   工作流迁移在 UI0 完成后重新审定。
+1. Project Manager workflow closure：在已转正且受视觉 oracle 保护的单一 surface 上，接入真实
+   ProjectIndex/data source、typed intent execution、native Browse、failure UX 与 workspace handoff；
+   不重新引入第二套 renderer 或 native UI 绕行路径。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
    environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；
    GPU texture readback/golden 基础已经落地；analytic editor grid 已毕业到产品 overlay pass；

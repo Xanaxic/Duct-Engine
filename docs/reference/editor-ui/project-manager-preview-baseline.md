@@ -1,24 +1,23 @@
 # Project Manager Visual Preview Oracle
 
-Status: protected renderer retained; full exact-RGBA matrix awaits explicit visual approval
+Status: formal surface cut over; Unit 04 manual gate approved; full exact-RGBA matrix remains separate
 
-The approved Project Manager preview is a protected visual truth. This batch does not graduate it
-into the normal Project Manager component tree and does not delete or restyle its renderer, fonts,
-layout, custom chrome, dialogs, or interactions.
+The approved Project Manager preview remains the protected visual truth after its renderer graduated
+to the formal product surface. The cutover does not delete or restyle its fonts, layout, custom
+chrome, dialogs, or interactions.
 
 ## Composition truth
 
 ```text
 ProjectManagerRenderPath
-  -> normal route: DrawProjectManagerSurface
-  -> preview route: ProjectManagerVisualPreviewRoute
-       -> protected project_manager_visual_preview_* renderer
+  -> ProjectManagerSurfaceRoute
+       -> DrawProjectManagerSurface
 ```
 
-Both routes share the same `EditorProductUiHost`, DGUI runtime/native boundary, render-frame
-lifecycle, RHI device, and swapchain. They do not share a composition tree in this batch. Preview
-state is deterministic app-owned visual state, not a production data source, and it performs no
-project or filesystem IO.
+The formal no-argument entry, startup-error entry and dev-only preview scenarios share the same
+`EditorProductUiHost`, DGUI runtime/native boundary, render-frame lifecycle, RHI device, swapchain,
+route and composition tree. Preview arguments only select deterministic app-owned scenario/capture
+state. The formal surface remains mock-backed and performs no project or filesystem IO.
 
 ## Dev-only entry points
 
@@ -82,9 +81,9 @@ the new client-area matrix baselines.
 
 ## Protected source ledger
 
-- Route owner: `editor-app/app/manager/project_manager_visual_preview_route.*`
+- Route owner: `editor-app/app/manager/project_manager_surface_route.*`
 - Deterministic scenarios:
   `editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.*`
-- Approved visual renderer: `engine/ui/editor_surfaces/project_manager_visual_preview_*`
+- Approved formal renderer: `engine/ui/editor_surfaces/project_manager_surface*`
 - Architecture checker: `tools/check_ui_architecture_boundaries.py`
 - Matrix/capture/verification tools: `tools/ui_visual/`

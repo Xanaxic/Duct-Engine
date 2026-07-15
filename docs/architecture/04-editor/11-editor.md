@@ -52,13 +52,15 @@ filesystem/platform/application operations.
 
 - `duct_editor` 无参数进入真实 Project Manager；`--project` 先校验项目再进入 workspace。
 - `--pm-visual-preview` 是 dev-only visual oracle；`--pm-visual-preview-scenario <id>` 只初始化
-  确定性 visual state。两者都不读取真实项目 IO、不 fallback、不替代正式 PM。
-- PM visual preview 的 graphite runtime bindings、layout/style 和按钮、徽章、search、select、
+  确定性 scenario/capture state。它与无参数入口、startup-error 共用正式 renderer，不选择另一套
+  composition tree。
+- 正式 Project Manager surface 的 graphite runtime bindings、layout/style 和按钮、徽章、search、select、
   text field、toggle、form label、project row、template card、modal shell、navigation、
   project/template toolbar、status bar、project/template detail panel、panel frame、empty
   message 等可复用绘制控件
-  位于 `duct_editor_surfaces`；`editor-app` 的 app-private preview route 只拥有 visual state、
-  generation font binding、自绘 chrome 装配和产品入口，不拥有 production data source。
+  位于 `duct_editor_surfaces`；`editor-app` 的 app-private `ProjectManagerSurfaceRoute` 拥有 transient
+  surface state、mock catalog/handler、自绘 chrome 装配和产品入口。当前正式入口仍 mock-backed，
+  不读取 ProjectIndex、不执行项目 IO/native dialog，也不进入 workspace。
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque
   `ui_runtime::UiTextureHandle`。
@@ -71,5 +73,5 @@ filesystem/platform/application operations.
   framework、panels 和 tools 没有 native UI include/call/type。
 - backend/DGUI native tests 位于显式 allowlist；其余高层测试只验证纯模型、intent、document
   和 workflow contract。
-- fake preview baseline 位于 `docs/reference/editor-ui/`，用于后续正式 Project Manager
-  迁移的视觉验收。
+- 受保护 preview baseline 位于 `docs/reference/editor-ui/`，作为同一正式 Project Manager surface
+  的视觉回归 oracle。

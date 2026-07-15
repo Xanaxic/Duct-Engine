@@ -153,9 +153,9 @@ L0 平台
 | **editor-panels** | 🔵 | 455 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | Console/Asset Browser/Play Mode 等产品面等待新的产品 owner / certified widgets 路线后再接回 |
 | **editor-tools** | 🔵 | 480 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
 | **editor-widgets** | 🔵 | current | `unit/editor_widgets` | Duct-owned button/status/panel/header/card/row/toolbar/chrome primitives；组件只消费 `DguiContext` / `DguiFrame` 和 DGUI contracts，返回本帧 typed interaction result；EditorGizmo/EditorViewGizmo 只保留 Duct-owned transform/result seam，不暴露 native gizmo types | 组件不拥有 controller、filesystem、dialog、page state；完整 property field、资产浏览器等产品面仍待后续 |
-| **editor-surfaces** | 🔵 | current | `unit/editor_surfaces` | Shared stateless editor surface drawing for product paths；正式 Project Manager surface 接收 view model 并返回 typed action intents；受保护 PM visual preview 的 graphite runtime bindings、layout/style、button/badge/search/select/text/toggle/form-label/project-row/template-card/modal-shell/navigation/project-template-toolbar/status-bar/project-template-detail/panel-frame/empty-message canvas controls 位于这里 | Zero persistent business state；deterministic visual state/generation fonts/custom chrome 由 app-private `ProjectManagerVisualPreviewRoute` 拥有；controller IO、filesystem/dialog/action execution 不属于 shared surface layer |
+| **editor-surfaces** | 🔵 | current | `unit/editor_surfaces` | Shared stateless editor surface drawing for product paths；唯一正式 `ProjectManagerSurface` 接收 borrowed content/state 并返回 owning typed action intents；受保护 renderer 的 graphite runtime bindings、layout/style、button/badge/search/select/text/toggle/form-label/project-row/template-card/modal-shell/navigation/project-template-toolbar/status-bar/project-template-detail/panel-frame/empty-message canvas controls 位于这里 | Zero persistent business state；transient state/mock catalog/mock handler/custom chrome 由 app-private `ProjectManagerSurfaceRoute` 拥有；controller IO、filesystem/dialog/action execution 不属于 shared surface layer |
 | **dgui** | 🔵 | current | `unit/dgui` | 唯一 Duct-owned native drawing facade：frame/window scope、stable ID、布局/命中/focus/disabled、popup/modal、canvas rect/line/text/icon/image、font/texture handle resolution、transform/orientation gizmo、input capture 和 Result/error contract；native calls 仅存在 private implementation | 不拥有 Project Manager/Content Browser/Console workflow；旧 gallery、visual budget、effect atlas contract 已删除 |
-| **editor-project** | 🔵 | 840 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/set-state，缺失 index 返回空、损坏格式返回 Err，remove/set-state 对不存在 ProjectId 返回 `FileNotFound`，save 拒绝无效 entry state | 模板服务 + Project Manager 数据/IO 基础，非 runtime document；Create/Open/Import/Scan/Favorite/Remove/Refresh/Reveal/recent rows 已接产品入口；损坏 recent index 需要显式 repair/reset，不由 Open/Create/Import/Scan 静默覆盖；Scan 对坏 `.ductproj` 只给 diagnostics，不伪造 ProjectId；运行时 workspace 内项目热切换仍未实现 |
+| **editor-project** | 🔵 | 840 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/set-state，缺失 index 返回空、损坏格式返回 Err，remove/set-state 对不存在 ProjectId 返回 `FileNotFound`，save 拒绝无效 entry state | 模板服务与 Project Manager 数据/IO 基础已实现，但当前正式 Project Manager surface 尚未消费它；Create/Open/Import/Scan/Favorite/Remove/Refresh/Reveal/recent-index repair 与 workspace handoff 仍待后续产品接线；运行时 workspace 内项目热切换仍未实现 |
 
 **工具与入口（非 engine/LOC 表）**：
 
@@ -165,12 +165,12 @@ L0 平台
   组合并拆成 Document/Command/Viewport/Chrome/Settings sub-owner（theme/reflection/editContext/panels/menus/commands/input/tools/projectSession/documents 仍通过 `EditorServices` 暴露）。
   支持 `--project <path>` / `--engine-resource-root <path>` / `--pm-visual-preview` / `--pm-visual-preview-scenario <id>`（后两者 dev-only）；
   `EditorBootstrap` 决策启动模式：`--project` 先校验项目再进入 workspace；无参数启动进入 Project
- Manager；项目校验失败进入 Project Manager 并显示错误。Manager 使用同一产品 backend/DGUI/UI
-  runtime 路径（PreviewGraphite fonts、raster icon atlas、opaque texture handles），
-  加载/保存 ProjectIndex，Create/Open 成功后尝试更新 stable ProjectId recent row 并通过正常 quit 边界
-  进入既有 workspace path；recent index 损坏或写入失败会显示 warning/IndexError，但不阻断已验证项目
-  进入 workspace，也不会静默覆盖损坏 index。workspace/manager 在 DPI scale 变化时要求 backend/runtime
-  显式重建，不能复用失效 font/texture handle。
+  Manager；项目校验失败进入 Project Manager 并显示 startup error。无参数、startup-error 与 dev-only
+  preview scenario 都经 app-private `ProjectManagerSurfaceRoute` 调用唯一 `DrawProjectManagerSurface`，
+  共用产品 backend/DGUI/UI runtime 路径（PreviewGraphite fonts、raster icon atlas、opaque texture
+  handles）。当前 route 使用 app-owned mock catalog 与 mock intent handler；不加载/保存 ProjectIndex、
+  不执行 Create/Open/native Browse，也不 handoff 到 workspace。workspace/manager 在 DPI scale 变化时要求
+  backend/runtime 显式重建，不能复用失效 font/texture handle。
   UI0 已删除旧的 `--dev-empty-workspace` 空 workspace 试跑入口；project workspace 启动加载/创建项目默认场景，
   Save 到达 document/source 边界后显式要求 SaveAs，不静默写默认路径；
   File -> Save 项目默认场景 atomic replace 写出；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`；
@@ -181,13 +181,12 @@ L0 平台
   InputSystem 接线；`EditorViewportController` 拥有 preview runtime policy、editor camera、viewport size 与 analytic grid overlay config，`EditorRenderPath` 只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`EditorChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；`EditorSettingsController` 接线；
   EditorToolManager + Duct-owned gizmo/result seam 接线（document-scoped transaction）；
   未认证占位产品面已移除；Content Browser/Console/Profiler/Graph/Sequencer 尚未接入。
-  Project Manager 是真实产品入口，使用 certified project rows、feedback/empty widgets、DGUI search、
-  DGUI text fields，以及 owner-window async native Browse：Open Project 用 native file dialog 选择 `.ductproj`，
-  Create Project 用 native folder dialog 选择 parent folder；dialog cancel 是非错误状态，dialog/backend
-  失败作为可恢复诊断显示，不绕过 `ProjectManagerController`。ProjectIndex 数据模型与 atomic IO
-  仍在 `duct_editor_project` 工具层实现；recent row 打开失败会把 missing 与 corrupt project 区分成不同
-  row state，权限/IO 等其它错误只显示诊断不改 row state；损坏 index 需要用户显式 reset 才会被空 index
-  原子替换；Import/Scan/Reveal/Refresh/Favorite/Remove 等 Project Manager actions 已接线，Reveal 通过 platform file-manager seam。File -> Open Scene / Save As 使用 owner-window async native file dialog
+  Project Manager 是正式产品入口并使用 certified project rows、feedback/empty widgets、DGUI search、
+  DGUI text fields、typed intents 与自绘 chrome，但当前 presentation content 是确定性 mock，所有 intent
+  由 mock handler 显式记录为 unavailable。`ProjectManagerController`、ProjectIndex atomic IO、
+  CreateProjectFromTemplate、owner-window native dialogs 与 file-manager seam 仍是已编译/已测试的基础，
+  尚未处于当前 Manager runtime entry path；真实 recent rows、Create/Open/Import/Scan/Reveal/Refresh/
+  Favorite/Remove、index repair 和 workspace handoff 属于后续产品批次。File -> Open Scene / Save As 使用 owner-window async native file dialog
   和 `EditorSceneDocumentController`；dirty Open Scene 会先进入 document controller 的 dirty decision state 并由 Workbench surface 显示，用户确认
   Save/Discard 后才替换 active document，Save As 会 rekey active
   document source/binding 并支持 project-relative 与 external absolute source。若后续新增第三个 standalone editor 产品入口，需要先抽 app-side
@@ -195,7 +194,7 @@ L0 平台
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
 - UI0 已删除旧 `dgui_lab` 与 `ui_tool_shell_reference`。它们的 gallery、theme、visual budget、
   effect diagnostics 和 tool-shell brief 不再是当前代码库入口或新 DGUI 的兼容来源；新 DGUI
-  将由 engine 单测、fake Project Manager preview 和 boundary checker 验证。
+  由 engine 单测、正式 Project Manager surface、dev-only visual oracle 和 boundary checker 验证。
 - `native_chrome_lab`（`labs/native_chrome_lab/`，需 `DUCT_BUILD_LABS=ON`）：真实 OS/native window
   chrome validation lab，独立 `ApplicationDesc::renderPathFactory` 注入 `NativeChromeLabRenderPath`。
   支持 `--mode native`、`--mode custom`、`--dirty`、`--dpi-warning`，使用 engine-side
@@ -251,7 +250,7 @@ L0 平台
 | **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、`SimulationDomain` 均已落地；game loop fixed-step 循环通过 `SimulationDomain::Step(fixedDt,tick)` 驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 时通过 `SimulationDomain::RegisterSystem` 接入，不再往 Application runtime state 硬塞 scheduler 特例 |
 | **ECS Scheduler 并行化** | 顺序 scheduler 已落地，access metadata 和 buckets 已有；不调用 JobSystem | 系统数量/成本上来，或 worker-backed ECS execution 成为需求时 |
 | **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetTrivialReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 trivial property 子集；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回先 preflight dirty 条件再写值并标 dirty；Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，命令合并必须带显式 `EditorCommandMergeKey`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 0 实体 initial-save `ProjectSceneFile` document 并把保存目标设为项目 default scene；Save 使用 `Project.defaultScene` 相对 content root atomic replace 写出（非断电级 durability）；Open Scene / Save As 通过 `EditorDocumentController` 与 owner-window async native file dialogs 工作，dirty Open Scene 先进入 Workbench Save/Discard/Cancel modal guard，Save As 成功会 rekey source/binding；dirty document close 进入 `EditorPendingCloseState` 并在 Draw 中显示 modal dirty decision surface，pending 期间阻断背景命令输入，SaveAndClose 失败保留 pending close 并阻止 quit；UI0 已删除 `--dev-empty-workspace` 临时入口；Save 不静默写默认路径而是显式 SaveAsRequired；正常无参数启动进入 Project Manager | 多场景 tab、dirty document switch UX 和非 trivial editor value model 仍需后续扩展 |
-| **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` / `--engine-resource-root`、Project Manager create/open/import/scan/async native Browse/recent index/corrupt-index explicit reset/Reveal 和 editor defaultScene open/save/save-as | 需要 workspace 内项目切换、per-project registry 隔离和更完整 project settings/templates 时 |
+| **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` / `--engine-resource-root` 和 editor defaultScene open/save/save-as；Project Manager controller/index/create/import/scan/dialog/reveal 基础已编译并有测试，但当前正式 Manager runtime entry 仍 mock-backed、尚未接入这些 workflow | 先完成真实 Manager data source、intent execution、failure UX 与 workspace handoff，再扩展 workspace 内项目切换、per-project registry 隔离和更完整 project settings/templates |
 | **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
 | **Environment lighting / SP-B+C** | ✅ 已实现可见 v0：RHI/Resource/Vulkan foundation 支持 HDR texture formats、TextureCube、mip/layer copy 和显式格式 texture upload；Resource/Scene 已有 `.ductenv` 与 `EnvironmentComponent`；Scene Renderer 已有 `RenderEnvironmentSystem` 和 environment bind group set=2，typed environment residency record 由 `duct_render_residency::RenderResidencyManager` 拥有 cubemap/irradiance/prefilter/BRDF LUT GPU 资源；内置 BRDF LUT、Poly Haven demo environment、CPU IBL baker provenance、skybox pass 和 scene shader IBL 分支已接入；texture readback 公共合同与 golden 基础已落地（RHI `ReadBuffer`/`CopyTextureToBuffer` + deterministic 逐字节 readback + clear-to-color golden smoke）；`test_gpu_real_model_e2e` 已把 spec §10 环境 golden 接入真实 DamagedHelmet，覆盖 skybox readback、IBL 开关、roughness/prefilter LOD sweep 和最终 presentation smoke；`duct_test_d3d12_real_model_e2e` 覆盖 D3D12 真实模型产品路径 | 继续推进时先补 project-level environment import/cook UI；depth/compressed readback、更完整的 image-diff golden 仍是独立后续批次 |
 | **Frame Graph 图编译器** | RF-09 foundation 已让 compile plan 拥有 lifetime/state/barrier/queue/conservative-alias/culling/debug/history/AS-scratch contract，并按 live execution plan 执行；RF-11.2 后 transient physical allocation、physical aliasing、aliasing barrier 和持久化 transient pool 已实现：`BuildPhysicalizationPlan` + `Physicalize` 通过 RHI placed resource 分配真实物理内存，Forward concrete pipeline 拥有 `TransientResourcePool` 并跨帧复用，`Execute` 发出真实 aliasing barrier；forward/post pass 使用 `RenderingTransitionPolicy::External`，当前 backed texture/backbuffer 和有物理 handle 的 buffer/scratch/transient barriers 由 FrameGraph 通过 RHI `TransitionResources` 执行；`duct_test_d3d12_frame_graph_barriers` 覆盖 D3D12 barrier path | AS native backing/barrier execution 和 async queue waits/signals 仍未完成；Forward 产品路径当前零 transient 资源（所有 scene targets 仍为 imported），physicalize hook 已接线但为 no-op 直到 Forward pass 迁移到 transient 声明 |

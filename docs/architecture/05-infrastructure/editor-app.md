@@ -42,10 +42,13 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 
 - 无参数启动进入 Project Manager；`--project` 先经 bootstrap 校验，成功才进入 workspace。
   旧 `--dev-empty-workspace` 已删除。
-- `ProjectManagerRenderPath` 创建 DGUI frame/window，并在 normal surface 与 app-private
-  `ProjectManagerVisualPreviewRoute` 之间严格二选一。两条 composition route 共用同一 Product
-  UI Host、DGUI runtime/backend 和 GPU lifecycle；preview 是受保护视觉 oracle，不是另一套
-  native/GPU renderer，也不读取真实项目 IO。
+- `ProjectManagerRenderPath` 创建 DGUI frame/window，并固定委托 app-private
+  `ProjectManagerSurfaceRoute` 进入唯一 `DrawProjectManagerSurface` renderer。无参数正式入口、
+  startup-error 与 `--pm-visual-preview` 共用同一 Product UI Host、DGUI runtime/backend、GPU
+  lifecycle 和 composition tree；dev-only preview 参数只覆盖确定性 scenario/capture 行为。
+- 当前正式 Project Manager surface 仍由 app-owned mock catalog 与 mock intent handler 支撑，
+  不读取 ProjectIndex、不执行项目 IO/native dialog，也不进入 workspace；这些 production workflow
+  接线属于后续批次。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
 - shell/panels/widgets/surfaces 只返回 `Result` 与 action intent；controller/document/app
@@ -65,13 +68,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
    `InvalidData`，尚未建立 backend 服务返回 `NotInitialized`。
 6. framebuffer resize 在 `Ready` / `FrameActive` 转发 resize controller；`Cold` / `Destroyed` /
    `RebuildPending` 保持 inactive/frozen no-op，`Failed` 显式返回 `InvalidState`。
-7. Product UI Host 的 font resolver 是 private generation-bound borrow，只授予 app-private
-   `ProjectManagerVisualPreviewRoute`；非法状态或缺失 backend 是 fatal invariant violation，不能
-   通过空 resolver 或默认字体继续。
+7. `ProjectManagerSurfaceRoute` 只从活动 DGUI frame/theme runtime 借用 generation-bound font
+   binding；非法状态或缺失 backend 是 fatal invariant violation，不能通过空 resolver 或默认字体继续。
 
 ## 验证
 
-`duct_editor.exe --pm-visual-preview` 与 `--pm-visual-preview-scenario <id>` 是 dev-only visual
-oracle 入口；`docs/reference/editor-ui/` 保存
-基准截图/颜色 ledger。全量 CMake/CTest、include-boundary checker、UI architecture checker
-和 icon-role generator check 必须通过。PM2 project-manager spec 不属于 UI0 修改范围。
+`duct_editor.exe --pm-visual-preview` 与 `--pm-visual-preview-scenario <id>` 是同一正式 surface 的
+dev-only visual oracle/scenario 入口；`docs/reference/editor-ui/` 保存基准截图/颜色 ledger。全量
+CMake/CTest、include-boundary checker、UI architecture checker 和 icon-role generator check
+必须通过。

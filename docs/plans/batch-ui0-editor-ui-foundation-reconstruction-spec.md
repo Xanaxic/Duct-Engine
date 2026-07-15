@@ -11,7 +11,8 @@ Baseline commit: `38fddeea139be2152ae9165e89b6b355340f31f7`
 
 Scope: 全编辑器 DGUI 单一绘制边界、preview-derived 主题、旧 UI 原型清理；不执行正式 Project Manager 产品迁移
 
-Protected local change: 原 `batch-pm2-project-manager-ui-productionization-spec.md` 的保护条款已失效——该文件于 2026-07-14 归档至 `docs/archive/plans/`，由 `docs/plans/batch-pm3-project-manager-ui-cutover-spec.md` 取代
+Historical note: 原 PM2 计划于 2026-07-14 归档，后继 PM3 Project Manager UI cutover 已于
+2026-07-15 完成并归档；当前实现与架构文档是产品事实来源。
 
 ## 1. 执行结论
 
@@ -36,7 +37,8 @@ Protected local change: 原 `batch-pm2-project-manager-ui-productionization-spec
 4. 当前实现，仅用于确认真实入口和待删除范围，不作为新设计的兼容约束。
 5. 旧 UI 计划、旧 DGUI 文档和旧 Lab 行为，不得反向约束本批次。
 
-原 `batch-pm2-project-manager-ui-productionization-spec.md` 已废弃归档（2026-07-14）；UI0 之后的 Project Manager 产品迁移以 `docs/plans/batch-pm3-project-manager-ui-cutover-spec.md` 为准。
+原 PM2 计划已废弃归档（2026-07-14）；后继 PM3 Project Manager UI cutover 已完成并归档
+（2026-07-15）。后续 workflow 接线以当前代码、`CODEBASE_REALITY.md` 和相关模块架构文档为准。
 
 ## 3. 目标
 
