@@ -15,7 +15,9 @@
     "new-project",
     "save-template",
     "remove-project-confirmation",
-    "delete-template-confirmation"
+    "delete-template-confirmation",
+    "projects-empty",
+    "recent-index-error"
   ],
   "interactionCases": [
     {

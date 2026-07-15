@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager Workflow Closure 可执行规范
 
-状态：执行中（Unit 0 已审查通过，Unit 1 待执行）
+状态：执行中（Unit 0 已审查通过，Unit 1 已完成并通过人工验收，Unit 2 执行中）
 
 Authored against repository baseline: branch `codex/project-manager-workflow-closure`,
 commit `8ca86011 fix(editor): refine project manager chrome visuals`

@@ -18,16 +18,16 @@ enum class ProjectManagerPreviewScenario : std::uint8_t {
     SaveTemplate,
     RemoveProjectConfirmation,
     DeleteTemplateConfirmation,
+    ProjectsEmpty,
+    RecentIndexError,
 };
 
 [[nodiscard]] auto ParseProjectManagerPreviewScenario(std::string_view id)
     -> Result<ProjectManagerPreviewScenario>;
-[[nodiscard]] auto
-ProjectManagerPreviewScenarioId(ProjectManagerPreviewScenario scenario) noexcept
+[[nodiscard]] auto ProjectManagerPreviewScenarioId(ProjectManagerPreviewScenario scenario) noexcept
     -> std::string_view;
-[[nodiscard]] auto
-InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario scenario,
-                                              ProjectManagerSurfaceState& state)
+[[nodiscard]] auto InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario scenario,
+                                                           ProjectManagerSurfaceState& state)
     -> Result<void>;
 
 } // namespace duct::editor

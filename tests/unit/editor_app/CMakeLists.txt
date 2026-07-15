@@ -24,6 +24,26 @@ duct_add_gtest(duct_test_project_manager
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_project_manager_product_content
+    SOURCES test_project_manager_product_content.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_project
+        duct_core
+        duct_test_shared
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_project_manager_product_session
+    SOURCES test_project_manager_product_session.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_project
+        duct_core
+        duct_test_shared
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_project_manager_dialogs
     SOURCES test_project_manager_dialogs.cpp
     LIBS
@@ -127,6 +147,7 @@ duct_add_gtest(duct_test_project_manager_surface_route
     LIBS
         duct_editor_app
         duct_core
+        duct_test_shared
     LABELS "unit;editor_app"
 )
 

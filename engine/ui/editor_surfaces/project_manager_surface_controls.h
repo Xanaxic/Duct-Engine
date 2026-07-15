@@ -48,10 +48,10 @@ struct ProjectManagerButtonDesc {
     dgui::DguiVec2 min{};
     dgui::DguiVec2 max{};
     ProjectManagerButtonTone tone = ProjectManagerButtonTone::Secondary;
-    ProjectManagerButtonContentLayout contentLayout =
-        ProjectManagerButtonContentLayout::Centered;
+    ProjectManagerButtonContentLayout contentLayout = ProjectManagerButtonContentLayout::Centered;
     ProjectManagerButtonIconTone iconTone = ProjectManagerButtonIconTone::Inherit;
     bool drawIcon = true;
+    bool enabled = true;
 };
 
 struct ProjectManagerTextButtonDesc {
@@ -155,6 +155,7 @@ struct ProjectManagerToolbarActionDesc {
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     float width = 0.0F;
     ProjectManagerButtonIconTone iconTone = ProjectManagerButtonIconTone::Inherit;
+    bool enabled = true;
 };
 
 struct ProjectManagerProjectToolbarDesc {
@@ -166,6 +167,7 @@ struct ProjectManagerProjectToolbarDesc {
     char* searchBuffer = nullptr;
     std::size_t searchBufferSize = 0;
     int sortPreset = 0;
+    std::span<const char* const> sortItems{};
 };
 
 struct ProjectManagerProjectToolbarResult {
@@ -199,6 +201,7 @@ struct ProjectManagerStatusBarDesc {
     std::string_view lastScanText{};
     std::string_view updateActionLabel{};
     std::string_view templateCountText{};
+    bool updateActionEnabled = true;
 };
 
 struct ProjectManagerStatusBarResult {
@@ -217,6 +220,12 @@ struct ProjectManagerProjectDetailDesc {
     dgui::DguiVec2 drawerMaskMin{};
     dgui::DguiVec2 drawerMaskMax{};
     bool drawer = false;
+    bool openProjectEnabled = true;
+    bool openProjectFolderEnabled = true;
+    bool duplicateProjectEnabled = true;
+    bool saveTemplateEnabled = true;
+    bool renameProjectEnabled = true;
+    bool removeProjectEnabled = true;
 };
 
 struct ProjectManagerProjectDetailResult {
@@ -243,6 +252,9 @@ struct ProjectManagerTemplateDetailDesc {
     bool hasTemplate = false;
     bool customTemplate = false;
     bool drawer = false;
+    bool createProjectEnabled = true;
+    bool openTemplateFolderEnabled = true;
+    bool deleteTemplateEnabled = true;
 };
 
 struct ProjectManagerTemplateDetailResult {
@@ -257,122 +269,109 @@ struct ProjectManagerPathFieldResult {
 };
 
 [[nodiscard]] auto ProjectManagerBadgeWidth(const ProjectManagerCanvasContext& context,
-                                                  std::string_view label) noexcept -> float;
+                                            std::string_view label) noexcept -> float;
 
-void DrawProjectManagerPanelFrame(const ProjectManagerCanvasContext& context,
-                                        dgui::DguiVec2 min, dgui::DguiVec2 max,
-                                        bool border = true) noexcept;
+void DrawProjectManagerPanelFrame(const ProjectManagerCanvasContext& context, dgui::DguiVec2 min,
+                                  dgui::DguiVec2 max, bool border = true) noexcept;
 
 void DrawProjectManagerCenteredMessage(const ProjectManagerCanvasContext& context,
-                                             std::string_view label, dgui::DguiVec2 min,
-                                             dgui::DguiVec2 max) noexcept;
+                                       std::string_view label, dgui::DguiVec2 min,
+                                       dgui::DguiVec2 max) noexcept;
 
-void DrawProjectManagerBadge(const ProjectManagerCanvasContext& context,
-                                   std::string_view label, ProjectManagerTagTone tone,
-                                   dgui::DguiVec2 min) noexcept;
+void DrawProjectManagerBadge(const ProjectManagerCanvasContext& context, std::string_view label,
+                             ProjectManagerTagTone tone, dgui::DguiVec2 min) noexcept;
 
 [[nodiscard]] auto DrawProjectManagerButton(const ProjectManagerCanvasContext& context,
-                                                  const ProjectManagerButtonDesc& desc)
+                                            const ProjectManagerButtonDesc& desc) -> Result<bool>;
+
+[[nodiscard]] auto DrawProjectManagerTextButton(const ProjectManagerCanvasContext& context,
+                                                const ProjectManagerTextButtonDesc& desc)
     -> Result<bool>;
 
-[[nodiscard]] auto
-DrawProjectManagerTextButton(const ProjectManagerCanvasContext& context,
-                                   const ProjectManagerTextButtonDesc& desc) -> Result<bool>;
-
-[[nodiscard]] auto
-DrawProjectManagerFilterButton(const ProjectManagerCanvasContext& context,
-                                     const ProjectManagerFilterButtonDesc& desc)
+[[nodiscard]] auto DrawProjectManagerFilterButton(const ProjectManagerCanvasContext& context,
+                                                  const ProjectManagerFilterButtonDesc& desc)
     -> Result<bool>;
 
-[[nodiscard]] auto
-DrawProjectManagerProjectRow(const ProjectManagerCanvasContext& context,
-                                   const ProjectManagerProjectRowDesc& desc)
+[[nodiscard]] auto DrawProjectManagerProjectRow(const ProjectManagerCanvasContext& context,
+                                                const ProjectManagerProjectRowDesc& desc)
     -> Result<ProjectManagerProjectRowResult>;
 
-[[nodiscard]] auto
-DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
-                                     const ProjectManagerTemplateCardDesc& desc)
+[[nodiscard]] auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
+                                                  const ProjectManagerTemplateCardDesc& desc)
     -> Result<ProjectManagerTemplateCardResult>;
 
-[[nodiscard]] auto
-DrawProjectManagerModalHeader(const ProjectManagerCanvasContext& context,
-                                    const ProjectManagerModalHeaderDesc& desc)
+[[nodiscard]] auto DrawProjectManagerModalHeader(const ProjectManagerCanvasContext& context,
+                                                 const ProjectManagerModalHeaderDesc& desc)
     -> Result<ProjectManagerModalHeaderResult>;
 
 void DrawProjectManagerModalFooter(const ProjectManagerCanvasContext& context,
-                                         dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept;
+                                   dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept;
 
-[[nodiscard]] auto
-DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
-                                   const ProjectManagerNavigationDesc& desc)
+[[nodiscard]] auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
+                                                const ProjectManagerNavigationDesc& desc)
     -> Result<ProjectManagerNavigationResult>;
 
-[[nodiscard]] auto
-DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context,
-                                       const ProjectManagerProjectToolbarDesc& desc)
+[[nodiscard]] auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context,
+                                                    const ProjectManagerProjectToolbarDesc& desc)
     -> Result<ProjectManagerProjectToolbarResult>;
 
-[[nodiscard]] auto
-DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& context,
-                                        const ProjectManagerTemplateToolbarDesc& desc)
+[[nodiscard]] auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& context,
+                                                     const ProjectManagerTemplateToolbarDesc& desc)
     -> Result<ProjectManagerTemplateToolbarResult>;
 
-[[nodiscard]] auto
-DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
-                                  const ProjectManagerStatusBarDesc& desc)
+[[nodiscard]] auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
+                                               const ProjectManagerStatusBarDesc& desc)
     -> Result<ProjectManagerStatusBarResult>;
 
-[[nodiscard]] auto
-DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
-                                      const ProjectManagerProjectDetailDesc& desc)
+[[nodiscard]] auto DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
+                                                   const ProjectManagerProjectDetailDesc& desc)
     -> Result<ProjectManagerProjectDetailResult>;
 
-[[nodiscard]] auto
-DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context,
-                                       const ProjectManagerTemplateDetailDesc& desc)
+[[nodiscard]] auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context,
+                                                    const ProjectManagerTemplateDetailDesc& desc)
     -> Result<ProjectManagerTemplateDetailResult>;
 
-[[nodiscard]] auto DrawProjectManagerSearchField(
-    const ProjectManagerCanvasContext& context, const char* stableId, const char* hint,
-    char* buffer, std::size_t bufferSize, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
-
-[[nodiscard]] auto DrawProjectManagerSelect(const ProjectManagerCanvasContext& context,
-                                                  const char* stableId,
-                                                  std::span<const char* const> items,
-                                                  int& selectedIndex, dgui::DguiVec2 min,
-                                                  dgui::DguiVec2 max) -> Result<void>;
-
-[[nodiscard]] auto
-DrawProjectManagerPathField(const ProjectManagerCanvasContext& context,
-                                  const char* stableId, char* buffer, std::size_t bufferSize,
-                                  dgui::DguiVec2 min, dgui::DguiVec2 max)
-    -> Result<ProjectManagerPathFieldResult>;
-
-[[nodiscard]] auto
-DrawProjectManagerTextField(const ProjectManagerCanvasContext& context,
-                                  const char* stableId, char* buffer, std::size_t bufferSize,
-                                  dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
-
-[[nodiscard]] auto
-DrawProjectManagerMultilineField(const ProjectManagerCanvasContext& context,
-                                       const char* stableId, char* buffer, std::size_t bufferSize,
-                                       dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
-
-[[nodiscard]] auto DrawProjectManagerCheckboxRow(
-    const ProjectManagerCanvasContext& context, const char* stableId, std::string_view label,
-    bool& value, bool required, dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
-
-[[nodiscard]] auto DrawProjectManagerToggle(const ProjectManagerCanvasContext& context,
-                                                  const char* stableId, bool& value,
-                                                  dgui::DguiVec2 min, dgui::DguiVec2 max)
+[[nodiscard]] auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context,
+                                                 const char* stableId, const char* hint,
+                                                 char* buffer, std::size_t bufferSize,
+                                                 dgui::DguiVec2 min, dgui::DguiVec2 max)
     -> Result<void>;
 
-void DrawProjectManagerSectionHeader(const ProjectManagerCanvasContext& context,
-                                           std::string_view label, dgui::DguiVec2 min,
-                                           float width) noexcept;
+[[nodiscard]] auto DrawProjectManagerSelect(const ProjectManagerCanvasContext& context,
+                                            const char* stableId,
+                                            std::span<const char* const> items, int& selectedIndex,
+                                            dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
-void DrawProjectManagerRowLabel(const ProjectManagerCanvasContext& context,
-                                      std::string_view label, dgui::DguiVec2 min,
-                                      dgui::DguiVec2 max, float controlLeft) noexcept;
+[[nodiscard]] auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context,
+                                               const char* stableId, char* buffer,
+                                               std::size_t bufferSize, dgui::DguiVec2 min,
+                                               dgui::DguiVec2 max)
+    -> Result<ProjectManagerPathFieldResult>;
+
+[[nodiscard]] auto DrawProjectManagerTextField(const ProjectManagerCanvasContext& context,
+                                               const char* stableId, char* buffer,
+                                               std::size_t bufferSize, dgui::DguiVec2 min,
+                                               dgui::DguiVec2 max) -> Result<void>;
+
+[[nodiscard]] auto DrawProjectManagerMultilineField(const ProjectManagerCanvasContext& context,
+                                                    const char* stableId, char* buffer,
+                                                    std::size_t bufferSize, dgui::DguiVec2 min,
+                                                    dgui::DguiVec2 max) -> Result<void>;
+
+[[nodiscard]] auto DrawProjectManagerCheckboxRow(const ProjectManagerCanvasContext& context,
+                                                 const char* stableId, std::string_view label,
+                                                 bool& value, bool required, dgui::DguiVec2 min,
+                                                 dgui::DguiVec2 max) -> Result<void>;
+
+[[nodiscard]] auto DrawProjectManagerToggle(const ProjectManagerCanvasContext& context,
+                                            const char* stableId, bool& value, dgui::DguiVec2 min,
+                                            dgui::DguiVec2 max) -> Result<void>;
+
+void DrawProjectManagerSectionHeader(const ProjectManagerCanvasContext& context,
+                                     std::string_view label, dgui::DguiVec2 min,
+                                     float width) noexcept;
+
+void DrawProjectManagerRowLabel(const ProjectManagerCanvasContext& context, std::string_view label,
+                                dgui::DguiVec2 min, dgui::DguiVec2 max, float controlLeft) noexcept;
 
 } // namespace duct::editor

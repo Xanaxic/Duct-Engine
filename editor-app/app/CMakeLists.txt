@@ -9,6 +9,10 @@ set(DUCT_EDITOR_APP_SOURCES
     manager/project_manager_controller.cpp
     manager/project_manager_dialogs.h
     manager/project_manager_dialogs.cpp
+    manager/project_manager/product/project_manager_product_content.h
+    manager/project_manager/product/project_manager_product_content.cpp
+    manager/project_manager/product/project_manager_product_session.h
+    manager/project_manager/product/project_manager_product_session.cpp
     manager/project_manager/preview/project_manager_preview_scenarios.h
     manager/project_manager/preview/project_manager_preview_scenarios.cpp
     manager/project_manager/mock/project_manager_mock_catalog.h

@@ -55,11 +55,21 @@ template <typename View>
 
 } // namespace
 
-auto ValidateProjectManagerContentView(const ProjectManagerContentView& content)
-    -> Result<void> {
-    if (content.projects.empty() || content.templates.empty()) {
-        return InvalidContent(
-            "ProjectManager surface content requires projects and templates collections");
+auto ValidateProjectManagerContentView(const ProjectManagerContentView& content) -> Result<void> {
+    if (content.templates.empty()) {
+        return InvalidContent("ProjectManager surface content requires templates collection");
+    }
+    if (!content.projectSortItems.empty()) {
+        if (content.projectSortItems.size() != 3) {
+            return InvalidContent(
+                "ProjectManager surface sort catalog requires exactly three labels");
+        }
+        for (const char* label : content.projectSortItems) {
+            if (label == nullptr || label[0] == '\0') {
+                return InvalidContent(
+                    "ProjectManager surface sort catalog requires non-empty labels");
+            }
+        }
     }
     if (!HasRequiredSummaryText(content.summary)) {
         return InvalidContent("ProjectManager surface content requires all summary text");

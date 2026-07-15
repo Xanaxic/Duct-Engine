@@ -1,5 +1,6 @@
 #include "project_manager_render_path.h"
 
+#include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
@@ -396,13 +397,23 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->shaderDir = shaderDir;
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
-    const auto surfaceScenario = desc.visualPreview ? desc.visualPreviewScenario
-                                                    : ProjectManagerPreviewScenario::Projects;
+    const auto surfaceScenario =
+        desc.visualPreview ? desc.visualPreviewScenario : ProjectManagerPreviewScenario::Projects;
     path->impl_->surfaceScenario = surfaceScenario;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
-    auto route =
-        ProjectManagerSurfaceRoute::Create(surfaceScenario, std::move(desc.startupError));
+    Result<ProjectManagerSurfaceRoute> route = [&desc, surfaceScenario]() {
+        if (desc.visualPreview) {
+            return ProjectManagerSurfaceRoute::CreatePreview(surfaceScenario,
+                                                             std::move(desc.startupError));
+        }
+        auto indexPath = ResolveEditorRecentProjectsPath();
+        if (indexPath.IsErr()) {
+            return Result<ProjectManagerSurfaceRoute>::Err(std::move(indexPath).TakeError());
+        }
+        return ProjectManagerSurfaceRoute::CreateFormal(std::move(indexPath).Unwrap(),
+                                                        std::move(desc.startupError));
+    }();
     if (route.IsErr()) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(std::move(route).TakeError());
     }
@@ -411,7 +422,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
 
     DUCT_LOG_INFO(kLogCategory, desc.visualPreview
                                     ? "Project Manager mock-backed dev scenario created"
-                                    : "Project Manager mock-backed formal surface created");
+                                    : "Project Manager ProjectIndex-backed formal surface created");
     return Result<std::unique_ptr<ProjectManagerRenderPath>>::Ok(std::move(path));
 }
 
@@ -810,8 +821,9 @@ auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
         if (impl_->visualPreviewCaptureSync) {
             ++impl_->visualPreviewPresentedFrame;
             std::cout << "DUCT_PM_VISUAL_FRAME_READY version=1 frame="
-                      << impl_->visualPreviewPresentedFrame << " scenario="
-                      << ProjectManagerPreviewScenarioId(impl_->surfaceScenario) << '\n'
+                      << impl_->visualPreviewPresentedFrame
+                      << " scenario=" << ProjectManagerPreviewScenarioId(impl_->surfaceScenario)
+                      << '\n'
                       << std::flush;
         }
     }

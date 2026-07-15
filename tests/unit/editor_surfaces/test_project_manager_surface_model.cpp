@@ -77,10 +77,10 @@ TEST(ProjectManagerSurfaceModel, AcceptsBorrowedValidContent) {
     EXPECT_EQ(content.templates.front().includes.data(), kTemplateIncludes.data());
 }
 
-TEST(ProjectManagerSurfaceModel, RejectsEmptyCollectionsAndRequiredText) {
+TEST(ProjectManagerSurfaceModel, AcceptsEmptyProjectsButRequiresTemplatesAndSummaryText) {
     auto content = ValidContent();
     content.projects = {};
-    EXPECT_TRUE(ValidateProjectManagerContentView(content).IsErr());
+    EXPECT_TRUE(ValidateProjectManagerContentView(content).IsOk());
 
     content = ValidContent();
     content.templates = {};
@@ -95,6 +95,17 @@ TEST(ProjectManagerSurfaceModel, RejectsEmptyCollectionsAndRequiredText) {
     content = ValidContent();
     content.summary.projectCountText = {};
     EXPECT_TRUE(ValidateProjectManagerContentView(content).IsErr());
+}
+
+TEST(ProjectManagerSurfaceModel, FormalSortCatalogRequiresThreeNonEmptyLabels) {
+    auto content = ValidContent();
+    constexpr std::array<const char*, 2> kInvalidSortItems{"Recently Opened", nullptr};
+    content.projectSortItems = kInvalidSortItems;
+
+    auto result = ValidateProjectManagerContentView(content);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ProjectManagerSurfaceModel, RejectsMissingOrDuplicateStableIds) {

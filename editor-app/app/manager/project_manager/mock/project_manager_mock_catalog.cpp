@@ -208,6 +208,16 @@ constexpr ProjectManagerSummaryView kSummary{
     .customTemplateEngineText = "Duct 0.1+",
 };
 
+constexpr ProjectManagerSummaryView kEmptySummary{
+    .statusEngineText = "Duct Engine 0.1.0-dev",
+    .projectCountText = "0 projects indexed",
+    .lastScanText = "Recent projects index",
+    .updateActionLabel = "Check for Updates",
+    .templateCountText = "5 templates available",
+    .newProjectEngineText = "Duct 0.1.0-dev",
+    .customTemplateEngineText = "Duct 0.1+",
+};
+
 } // namespace
 
 auto ProjectManagerMockContentView() noexcept -> ProjectManagerContentView {
@@ -216,6 +226,32 @@ auto ProjectManagerMockContentView() noexcept -> ProjectManagerContentView {
         .templates = kTemplates,
         .summary = kSummary,
     };
+}
+
+auto ProjectManagerPreviewContentView(ProjectManagerPreviewScenario scenario)
+    -> Result<ProjectManagerContentView> {
+    switch (scenario) {
+    case ProjectManagerPreviewScenario::ProjectsEmpty:
+    case ProjectManagerPreviewScenario::RecentIndexError:
+        return Result<ProjectManagerContentView>::Ok(ProjectManagerContentView{
+            .projects = {},
+            .templates = kTemplates,
+            .summary = kEmptySummary,
+        });
+    case ProjectManagerPreviewScenario::Projects:
+    case ProjectManagerPreviewScenario::TemplatesAll:
+    case ProjectManagerPreviewScenario::TemplatesBuiltIn:
+    case ProjectManagerPreviewScenario::TemplatesCustom:
+    case ProjectManagerPreviewScenario::Settings:
+    case ProjectManagerPreviewScenario::NewProject:
+    case ProjectManagerPreviewScenario::SaveTemplate:
+    case ProjectManagerPreviewScenario::RemoveProjectConfirmation:
+    case ProjectManagerPreviewScenario::DeleteTemplateConfirmation:
+        return Result<ProjectManagerContentView>::Ok(ProjectManagerMockContentView());
+    }
+    return Result<ProjectManagerContentView>::Err(
+        ErrorCode::InvalidData, "Unknown Project Manager preview content scenario",
+        duct::ErrorSubsystem::Editor);
 }
 
 } // namespace duct::editor

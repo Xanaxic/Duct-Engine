@@ -1,4 +1,5 @@
 #include "editor-app/app/manager/project_manager/mock/project_manager_mock_catalog.h"
+#include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 
 #include <gtest/gtest.h>
 
@@ -103,6 +104,21 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedProjectFixture) {
     EXPECT_EQ(old.created, "2026-04-01");
     EXPECT_EQ(old.lastEdited, "2026-05-11");
     EXPECT_EQ(old.projectType, "C++ Project");
+}
+
+TEST(ProjectManagerMockCatalog, EmptyAndIndexErrorScenariosDoNotSynthesizeProjectRows) {
+    const auto empty =
+        ProjectManagerPreviewContentView(ProjectManagerPreviewScenario::ProjectsEmpty);
+    const auto indexError =
+        ProjectManagerPreviewContentView(ProjectManagerPreviewScenario::RecentIndexError);
+
+    ASSERT_TRUE(empty.IsOk()) << empty.GetError().Message();
+    ASSERT_TRUE(indexError.IsOk()) << indexError.GetError().Message();
+    EXPECT_TRUE(empty.Unwrap().projects.empty());
+    EXPECT_TRUE(indexError.Unwrap().projects.empty());
+    EXPECT_EQ(empty.Unwrap().templates.size(), ProjectManagerMockContentView().templates.size());
+    EXPECT_EQ(indexError.Unwrap().templates.size(),
+              ProjectManagerMockContentView().templates.size());
 }
 
 TEST(ProjectManagerMockCatalog, PreservesExactApprovedTemplateFixture) {

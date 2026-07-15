@@ -17,6 +17,8 @@ TEST(ProjectManagerPreviewScenario, ParsesEverySupportedScenario) {
         "save-template",
         "remove-project-confirmation",
         "delete-template-confirmation",
+        "projects-empty",
+        "recent-index-error",
     };
 
     for (const char* id : kScenarioIds) {
@@ -24,6 +26,17 @@ TEST(ProjectManagerPreviewScenario, ParsesEverySupportedScenario) {
         EXPECT_TRUE(parsed.IsOk()) << id << ": " << parsed.GetError().Message();
     }
     EXPECT_TRUE(ParseProjectManagerPreviewScenario("unknown").IsErr());
+}
+
+TEST(ProjectManagerPreviewScenario, RecentIndexErrorOpensOperationFeedback) {
+    ProjectManagerSurfaceState state;
+
+    auto initialized = InitializeProjectManagerPreviewScenario(
+        ProjectManagerPreviewScenario::RecentIndexError, state);
+
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    EXPECT_TRUE(state.operationFeedbackOpen);
+    EXPECT_FALSE(state.startupErrorOpen);
 }
 
 TEST(ProjectManagerPreviewScenario, InitializesDeterministicSurfaceStateOnly) {
@@ -44,8 +57,8 @@ TEST(ProjectManagerPreviewScenario, ProjectsPreservesApprovedDefaultState) {
     state.settingsOpen = true;
     state.startupErrorOpen = true;
 
-    auto initialized = InitializeProjectManagerPreviewScenario(
-        ProjectManagerPreviewScenario::Projects, state);
+    auto initialized =
+        InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario::Projects, state);
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_EQ(state.activeTab, 0);

@@ -26,6 +26,8 @@ def test_project_manager_visual_matrix_covers_required_oracle_states() -> None:
         "save-template",
         "remove-project-confirmation",
         "delete-template-confirmation",
+        "projects-empty",
+        "recent-index-error",
     }
     assert manifest["version"] == 2
     interactions = {
@@ -52,7 +54,7 @@ def test_project_manager_visual_matrix_covers_required_oracle_states() -> None:
         len(manifest["scenarios"])
         + sum(len(case["states"]) for case in manifest["interactionCases"])
     )
-    assert len(manifest["dpiPercents"]) * cases_per_dpi == 60
+    assert len(manifest["dpiPercents"]) * cases_per_dpi == 68
 
 
 def test_visual_tools_have_no_baseline_update_or_tolerance_escape_hatch() -> None:

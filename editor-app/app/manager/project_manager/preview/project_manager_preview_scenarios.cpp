@@ -18,6 +18,8 @@ auto ParseProjectManagerPreviewScenario(std::string_view id)
         ProjectManagerPreviewScenario::SaveTemplate,
         ProjectManagerPreviewScenario::RemoveProjectConfirmation,
         ProjectManagerPreviewScenario::DeleteTemplateConfirmation,
+        ProjectManagerPreviewScenario::ProjectsEmpty,
+        ProjectManagerPreviewScenario::RecentIndexError,
     };
     for (const auto scenario : kScenarios) {
         if (ProjectManagerPreviewScenarioId(scenario) == id) {
@@ -51,13 +53,16 @@ auto ProjectManagerPreviewScenarioId(ProjectManagerPreviewScenario scenario) noe
         return "remove-project-confirmation";
     case ProjectManagerPreviewScenario::DeleteTemplateConfirmation:
         return "delete-template-confirmation";
+    case ProjectManagerPreviewScenario::ProjectsEmpty:
+        return "projects-empty";
+    case ProjectManagerPreviewScenario::RecentIndexError:
+        return "recent-index-error";
     }
     return "unknown";
 }
 
 auto InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario scenario,
-                                                   ProjectManagerSurfaceState& state)
-    -> Result<void> {
+                                             ProjectManagerSurfaceState& state) -> Result<void> {
     state = ProjectManagerSurfaceState{};
     switch (scenario) {
     case ProjectManagerPreviewScenario::Projects:
@@ -91,6 +96,11 @@ auto InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario scena
         state.templateFilter = 2;
         state.confirmationOpen = true;
         state.pendingConfirmation = ProjectManagerConfirmation::DeleteCustomTemplate;
+        break;
+    case ProjectManagerPreviewScenario::ProjectsEmpty:
+        break;
+    case ProjectManagerPreviewScenario::RecentIndexError:
+        state.operationFeedbackOpen = true;
         break;
     }
     return Result<void>::Ok();

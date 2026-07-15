@@ -30,6 +30,8 @@ struct ProjectManagerProjectView {
     std::string_view stableId{};
     std::string_view name{};
     std::string_view path{};
+    std::string_view searchText{};
+    std::string_view diagnostic{};
     std::string_view meta{};
     std::string_view status{};
     ProjectManagerTagTone statusTone = ProjectManagerTagTone::Neutral;
@@ -64,16 +66,45 @@ struct ProjectManagerSummaryView {
     std::string_view customTemplateEngineText{};
 };
 
+enum class ProjectManagerRecoveryAction : std::uint8_t {
+    None,
+    ResetRecentProjects,
+};
+
+struct ProjectManagerOperationFeedbackView {
+    std::string_view title{};
+    std::string_view summary{};
+    std::string_view detail{};
+    ProjectManagerRecoveryAction recovery = ProjectManagerRecoveryAction::None;
+};
+
+struct ProjectManagerCapabilityView {
+    bool newProject = true;
+    bool importProject = true;
+    bool scanFolder = true;
+    bool openProject = true;
+    bool openProjectFolder = true;
+    bool duplicateProject = true;
+    bool renameProject = true;
+    bool saveProjectAsTemplate = true;
+    bool removeProject = true;
+    bool createProject = true;
+    bool openTemplateFolder = true;
+    bool deleteTemplate = true;
+    bool checkForUpdates = true;
+};
+
 // All text and nested spans are borrowed for one draw call. Any text projected to an existing
 // DGUI const-char select API must be backed by NUL-terminated catalog storage.
 struct ProjectManagerContentView {
     std::span<const ProjectManagerProjectView> projects{};
     std::span<const ProjectManagerTemplateView> templates{};
+    std::span<const char* const> projectSortItems{};
     ProjectManagerSummaryView summary{};
+    ProjectManagerCapabilityView capabilities{};
 };
 
-[[nodiscard]] auto
-ValidateProjectManagerContentView(const ProjectManagerContentView& content)
+[[nodiscard]] auto ValidateProjectManagerContentView(const ProjectManagerContentView& content)
     -> Result<void>;
 
 } // namespace duct::editor

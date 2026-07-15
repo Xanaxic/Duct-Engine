@@ -15,6 +15,8 @@ add_library(duct_editor_surfaces STATIC
     project_manager_surface_intent.h
     project_manager_surface_model.h
     project_manager_surface_model.cpp
+    project_list_projection_internal.h
+    project_list_projection_internal.cpp
     project_manager_surface_layout.h
     project_manager_surface_layout.cpp
     project_manager_surface_style.h

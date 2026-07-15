@@ -1,5 +1,6 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include "engine/ui/editor_surfaces/project_manager_surface.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_controls.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 
@@ -10,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -172,8 +174,8 @@ TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
     ASSERT_TRUE(import.IsOk()) << import.GetError().Message();
     EXPECT_TRUE(import.Unwrap().importProjectClicked);
 
-    auto scan = ClickControl<duct::editor::ProjectManagerProjectToolbarResult>(
-        runtime, fixture, 276.0F, 38.0F, draw);
+    auto scan = ClickControl<duct::editor::ProjectManagerProjectToolbarResult>(runtime, fixture,
+                                                                               276.0F, 38.0F, draw);
     ASSERT_TRUE(scan.IsOk()) << scan.GetError().Message();
     EXPECT_TRUE(scan.Unwrap().scanFolderClicked);
 }
@@ -196,8 +198,8 @@ TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
                      });
     };
 
-    auto open = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
-        runtime, fixture, 180.0F, 135.0F, draw);
+    auto open = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(runtime, fixture,
+                                                                              180.0F, 135.0F, draw);
     ASSERT_TRUE(open.IsOk()) << open.GetError().Message();
     EXPECT_TRUE(open.Unwrap().openProjectClicked);
     auto folder = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
@@ -212,6 +214,32 @@ TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
         runtime, fixture, 180.0F, 375.0F, draw);
     ASSERT_TRUE(rename.IsOk()) << rename.GetError().Message();
     EXPECT_TRUE(rename.Unwrap().renameProjectClicked);
+}
+
+TEST(ProjectManagerControls, DisabledProjectDetailActionDoesNotReturnClick) {
+    duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
+    ControlsFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const auto draw = [](const duct::editor::ProjectManagerCanvasContext& context) {
+        return duct::editor::DrawProjectManagerProjectDetail(
+            context, duct::editor::ProjectManagerProjectDetailDesc{
+                         .name = "Project",
+                         .path = "D:/project",
+                         .engineVersion = "Duct",
+                         .created = "—",
+                         .lastEdited = "—",
+                         .projectType = "—",
+                         .min = duct::dgui::DguiVec2{0.0F, 0.0F},
+                         .max = duct::dgui::DguiVec2{360.0F, 600.0F},
+                         .duplicateProjectEnabled = false,
+                     });
+    };
+
+    auto duplicate = ClickControl<duct::editor::ProjectManagerProjectDetailResult>(
+        runtime, fixture, 180.0F, 255.0F, draw);
+
+    ASSERT_TRUE(duplicate.IsOk()) << duplicate.GetError().Message();
+    EXPECT_FALSE(duplicate.Unwrap().duplicateProjectClicked);
 }
 
 TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
@@ -250,14 +278,126 @@ TEST(ProjectManagerControls, PathFieldReturnsBrowseClickWithoutChangingText) {
     char path[64] = "D:/projects";
     const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
         return duct::editor::DrawProjectManagerPathField(context, "path", path, sizeof(path),
-                                                               duct::dgui::DguiVec2{10.0F, 10.0F},
-                                                               duct::dgui::DguiVec2{310.0F, 54.0F});
+                                                         duct::dgui::DguiVec2{10.0F, 10.0F},
+                                                         duct::dgui::DguiVec2{310.0F, 54.0F});
     };
 
-    auto result = ClickControl<duct::editor::ProjectManagerPathFieldResult>(
-        runtime, fixture, 288.0F, 32.0F, draw);
+    auto result = ClickControl<duct::editor::ProjectManagerPathFieldResult>(runtime, fixture,
+                                                                            288.0F, 32.0F, draw);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(result.Unwrap().browseClicked);
     EXPECT_STREQ(path, "D:/projects");
+}
+
+TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) {
+    duct::dgui::test::ImGuiContextGuard guard{1200.0F, 800.0F};
+    duct::dgui::test::ImGuiWindowScope window{"project manager empty", 1200.0F, 800.0F};
+    ControlsFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    const std::array<std::string_view, 1> kIncludes{{"Default Scene"}};
+    const std::array<duct::editor::ProjectManagerTemplateView, 1> kTemplates{{
+        duct::editor::ProjectManagerTemplateView{
+            .stableId = "empty-project",
+            .name = "Empty Project",
+            .category = "Built-in",
+            .descriptionLine1 = "A clean project.",
+            .descriptionLine2 = "Start with the foundation.",
+            .engineVersion = "Duct 0.1.0-dev",
+            .includes = kIncludes,
+        },
+    }};
+    const duct::editor::ProjectManagerContentView content{
+        .projects = {},
+        .templates = kTemplates,
+        .summary =
+            duct::editor::ProjectManagerSummaryView{
+                .statusEngineText = "Duct 0.1.0-dev",
+                .projectCountText = "0 projects",
+                .lastScanText = "Recent projects index",
+                .updateActionLabel = "Check for Updates",
+                .templateCountText = "1 built-in template",
+                .newProjectEngineText = "Duct 0.1.0-dev",
+                .customTemplateEngineText = "Duct 0.1.0-dev",
+            },
+    };
+    duct::editor::ProjectManagerSurfaceState state{};
+    state.operationFeedbackOpen = true;
+    const duct::editor::ProjectManagerOperationFeedbackView feedback{
+        .title = "Recent Projects List Is Unavailable",
+        .summary = "Duct couldn't read the recent projects list.",
+        .detail = "D:/Config/recent_projects.toml",
+        .recovery = duct::editor::ProjectManagerRecoveryAction::ResetRecentProjects,
+    };
+
+    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
+                                                         std::nullopt, 0.0F, feedback);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_TRUE(drawn.Unwrap().intents.empty());
+    EXPECT_EQ(state.selectedIndex, -1);
+    EXPECT_TRUE(state.operationFeedbackOpen);
+    EXPECT_TRUE(frame.End().IsOk());
+}
+
+TEST(ProjectManagerSurface, NoSearchMatchClearsSourceSelectionWithoutEmittingIntent) {
+    duct::dgui::test::ImGuiContextGuard guard{1200.0F, 800.0F};
+    duct::dgui::test::ImGuiWindowScope window{"project manager no match", 1200.0F, 800.0F};
+    ControlsFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    const std::array<duct::editor::ProjectManagerProjectView, 1> projects{{
+        duct::editor::ProjectManagerProjectView{
+            .stableId = "project.alpha",
+            .name = "Alpha",
+            .path = "D:/Alpha",
+            .meta = "Last opened 2026-07-15 00:00 UTC",
+            .engineVersion = "0.1.0-dev",
+            .created = "—",
+            .lastEdited = "—",
+            .projectType = "—",
+        },
+    }};
+    const std::array<duct::editor::ProjectManagerTemplateView, 1> templates{{
+        duct::editor::ProjectManagerTemplateView{
+            .stableId = "empty-project",
+            .name = "Empty Project",
+            .category = "Built-in",
+            .descriptionLine1 = "A clean project.",
+            .descriptionLine2 = "Start with the foundation.",
+            .engineVersion = "Duct 0.1.0-dev",
+        },
+    }};
+    const duct::editor::ProjectManagerContentView content{
+        .projects = projects,
+        .templates = templates,
+        .summary =
+            duct::editor::ProjectManagerSummaryView{
+                .statusEngineText = "Duct 0.1.0-dev",
+                .projectCountText = "1 project",
+                .lastScanText = "Recent projects index",
+                .updateActionLabel = "Check for Updates",
+                .templateCountText = "1 built-in template",
+                .newProjectEngineText = "Duct 0.1.0-dev",
+                .customTemplateEngineText = "Duct 0.1.0-dev",
+            },
+    };
+    duct::editor::ProjectManagerSurfaceState state{};
+    constexpr std::string_view kSearch = "not-present";
+    kSearch.copy(state.searchBuffer, kSearch.size());
+
+    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
+                                                         std::nullopt, 0.0F);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_TRUE(drawn.Unwrap().intents.empty());
+    EXPECT_EQ(state.selectedIndex, -1);
+    EXPECT_TRUE(frame.End().IsOk());
 }

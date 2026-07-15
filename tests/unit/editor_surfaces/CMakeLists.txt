@@ -3,6 +3,7 @@ duct_add_gtest(duct_test_editor_surfaces
         test_project_manager_surface_controls.cpp
         test_project_manager_surface_intent.cpp
         test_project_manager_surface_model.cpp
+        test_project_manager_surface_projection.cpp
         test_project_manager_surface_style.cpp
     LIBS
         duct_core

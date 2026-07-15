@@ -22,9 +22,8 @@ namespace {
 
 } // namespace
 
-void AppendProjectManagerToolbarIntents(
-    const ProjectManagerProjectToolbarResult& controls,
-    ProjectManagerSurfaceResult& result) {
+void AppendProjectManagerToolbarIntents(const ProjectManagerProjectToolbarResult& controls,
+                                        ProjectManagerSurfaceResult& result) {
     if (controls.importProjectClicked) {
         result.intents.emplace_back(ProjectManagerRequestImportProject{});
     }
@@ -33,12 +32,11 @@ void AppendProjectManagerToolbarIntents(
     }
 }
 
-void AppendProjectManagerProjectDetailIntents(
-    const ProjectManagerProjectDetailResult& controls, std::string_view projectId,
-    ProjectManagerSurfaceResult& result) {
+void AppendProjectManagerProjectDetailIntents(const ProjectManagerProjectDetailResult& controls,
+                                              std::string_view projectId,
+                                              ProjectManagerSurfaceResult& result) {
     if (controls.openProjectClicked) {
-        result.intents.emplace_back(
-            ProjectManagerOpenProject{.projectId = std::string{projectId}});
+        result.intents.emplace_back(ProjectManagerOpenProject{.projectId = std::string{projectId}});
     }
     if (controls.openProjectFolderClicked) {
         result.intents.emplace_back(
@@ -54,9 +52,9 @@ void AppendProjectManagerProjectDetailIntents(
     }
 }
 
-void AppendProjectManagerTemplateDetailIntents(
-    const ProjectManagerTemplateDetailResult& controls, std::string_view templateId,
-    ProjectManagerSurfaceResult& result) {
+void AppendProjectManagerTemplateDetailIntents(const ProjectManagerTemplateDetailResult& controls,
+                                               std::string_view templateId,
+                                               ProjectManagerSurfaceResult& result) {
     if (controls.openTemplateFolderClicked) {
         result.intents.emplace_back(
             ProjectManagerOpenTemplateFolder{.templateId = std::string{templateId}});
@@ -64,25 +62,24 @@ void AppendProjectManagerTemplateDetailIntents(
 }
 
 void AppendProjectManagerStatusBarIntents(const ProjectManagerStatusBarResult& controls,
-                                                ProjectManagerSurfaceResult& result) {
+                                          ProjectManagerSurfaceResult& result) {
     if (controls.updateClicked) {
         result.intents.emplace_back(ProjectManagerCheckForUpdates{});
     }
 }
 
 void AppendProjectManagerBrowseIntent(const ProjectManagerPathFieldResult& controls,
-                                            ProjectManagerBrowseTarget target,
-                                            ProjectManagerSurfaceResult& result) {
+                                      ProjectManagerBrowseTarget target,
+                                      ProjectManagerSurfaceResult& result) {
     if (controls.browseClicked) {
         result.intents.emplace_back(ProjectManagerBrowseProjectLocation{.target = target});
     }
 }
 
 auto AppendProjectManagerCreateProjectIntent(bool committed,
-                                                   const ProjectManagerContentView& content,
-                                                   const ProjectManagerSurfaceState& state,
-                                                   ProjectManagerSurfaceResult& result)
-    -> Result<void> {
+                                             const ProjectManagerContentView& content,
+                                             const ProjectManagerSurfaceState& state,
+                                             ProjectManagerSurfaceResult& result) -> Result<void> {
     if (!committed) {
         return Result<void>::Ok();
     }
@@ -101,10 +98,9 @@ auto AppendProjectManagerCreateProjectIntent(bool committed,
 }
 
 auto AppendProjectManagerSaveTemplateIntent(bool committed,
-                                                  const ProjectManagerContentView& content,
-                                                  const ProjectManagerSurfaceState& state,
-                                                  ProjectManagerSurfaceResult& result)
-    -> Result<void> {
+                                            const ProjectManagerContentView& content,
+                                            const ProjectManagerSurfaceState& state,
+                                            ProjectManagerSurfaceResult& result) -> Result<void> {
     if (!committed) {
         return Result<void>::Ok();
     }
@@ -126,14 +122,16 @@ auto AppendProjectManagerSaveTemplateIntent(bool committed,
 }
 
 auto AppendProjectManagerConfirmationIntent(bool committed,
-                                                  const ProjectManagerContentView& content,
-                                                  const ProjectManagerSurfaceState& state,
-                                                  ProjectManagerSurfaceResult& result)
-    -> Result<void> {
+                                            const ProjectManagerContentView& content,
+                                            const ProjectManagerSurfaceState& state,
+                                            ProjectManagerSurfaceResult& result) -> Result<void> {
     if (!committed) {
         return Result<void>::Ok();
     }
     switch (state.pendingConfirmation) {
+    case ProjectManagerConfirmation::ResetRecentProjects:
+        result.intents.emplace_back(ProjectManagerRequestResetRecentIndex{});
+        return Result<void>::Ok();
     case ProjectManagerConfirmation::RemoveProject: {
         auto valid = ValidateModalIdentityIndex(state.pendingConfirmationIndex,
                                                 content.projects.size(), "remove project");

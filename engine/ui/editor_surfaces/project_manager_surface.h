@@ -15,13 +15,14 @@ enum class ProjectManagerConfirmation {
     None,
     RemoveProject,
     DeleteCustomTemplate,
+    ResetRecentProjects,
 };
 
 // Project Manager product surface shared by the formal and dev-preview entries.
-// Fake data + target layout only. No index IO, no workspace handoff.
+// Transient presentation state only. No index IO, native dialogs, or workspace handoff.
 struct ProjectManagerSurfaceState {
     int activeTab = 0;     // 0 = Projects, 1 = Templates
-    int selectedIndex = 0; // selected fake project card
+    int selectedIndex = 0; // source collection index; -1 means no visible project
     int selectedTemplateIndex = 0;
     int templateFilter = 0; // 0 = All, 1 = Built-in, 2 = Custom
     bool detailDrawerOpen = false;
@@ -30,7 +31,8 @@ struct ProjectManagerSurfaceState {
     bool saveTemplateOpen = false;
     bool confirmationOpen = false;
     bool startupErrorOpen = false;
-    int sortPreset = 0; // display-only
+    bool operationFeedbackOpen = false;
+    int sortPreset = 0;
     int settingsLanguage = 0;
     int settingsDisplayScale = 0;
     int settingsStartupBehavior = 0;
@@ -46,6 +48,7 @@ struct ProjectManagerSurfaceState {
     int pendingConfirmationIndex = 0;
     char searchBuffer[128]{};
     char templateSearchBuffer[128]{};
+    // Preview fixture defaults. Formal route construction clears both location buffers.
     char settingsProjectLocation[260] = R"(D:\Projects)";
     char newProjectName[128] = "My Project";
     char newProjectLocation[260] = R"(D:\Projects)";
@@ -70,17 +73,15 @@ struct ProjectManagerStartupErrorView {
 };
 
 [[nodiscard]] auto DrawProjectManagerChrome(dgui::DguiFrame& frame,
-                                                  const ProjectManagerSurfaceFonts& fonts,
-                                                  const ProjectManagerChromeDesc& desc)
+                                            const ProjectManagerSurfaceFonts& fonts,
+                                            const ProjectManagerChromeDesc& desc)
     -> Result<ProjectManagerChromeResult>;
 
-[[nodiscard]] auto DrawProjectManagerSurface(dgui::DguiFrame& frame,
-                                                   const ProjectManagerSurfaceFonts& fonts,
-                                                   const ProjectManagerContentView& content,
-                                                   ProjectManagerSurfaceState& state,
-                                                   std::optional<ProjectManagerStartupErrorView>
-                                                       startupError,
-                                                   float contentTopInset = 0.0F)
+[[nodiscard]] auto DrawProjectManagerSurface(
+    dgui::DguiFrame& frame, const ProjectManagerSurfaceFonts& fonts,
+    const ProjectManagerContentView& content, ProjectManagerSurfaceState& state,
+    std::optional<ProjectManagerStartupErrorView> startupError, float contentTopInset = 0.0F,
+    std::optional<ProjectManagerOperationFeedbackView> operationFeedback = std::nullopt)
     -> Result<ProjectManagerSurfaceResult>;
 
 } // namespace duct::editor

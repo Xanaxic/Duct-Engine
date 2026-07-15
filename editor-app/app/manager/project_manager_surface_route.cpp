@@ -7,8 +7,8 @@
 #include "engine/platform/window.h"
 #include "engine/platform/window_chrome.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
-#include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
+#include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include <string>
@@ -25,14 +25,26 @@ void detail::MakeProjectManagerMaximizeClientOwned(
     }
 }
 
-auto ProjectManagerSurfaceRoute::Create(
-    ProjectManagerPreviewScenario scenario,
-    std::optional<ProjectManagerStartupError> startupError)
-    -> Result<ProjectManagerSurfaceRoute> {
+namespace {
+
+[[nodiscard]] auto
+ValidateStartupError(const std::optional<ProjectManagerStartupError>& startupError)
+    -> Result<void> {
     if (startupError.has_value() && startupError->summary.empty()) {
-        return Result<ProjectManagerSurfaceRoute>::Err(
-            ErrorCode::InvalidData, "ProjectManager surface route startup error requires a summary",
-            duct::ErrorSubsystem::Editor);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager surface route startup error requires a summary",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+auto ProjectManagerSurfaceRoute::CreatePreview(
+    ProjectManagerPreviewScenario scenario, std::optional<ProjectManagerStartupError> startupError)
+    -> Result<ProjectManagerSurfaceRoute> {
+    if (auto valid = ValidateStartupError(startupError); valid.IsErr()) {
+        return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
     }
 
     ProjectManagerSurfaceRoute route;
@@ -40,14 +52,37 @@ auto ProjectManagerSurfaceRoute::Create(
     if (initialized.IsErr()) {
         return Result<ProjectManagerSurfaceRoute>::Err(std::move(initialized).TakeError());
     }
+    route.mode_ = PreviewMode{.scenario = scenario};
+    route.startupError_ = std::move(startupError);
+    route.state_.startupErrorOpen = route.startupError_.has_value();
+    return Result<ProjectManagerSurfaceRoute>::Ok(std::move(route));
+}
+
+auto ProjectManagerSurfaceRoute::CreateFormal(
+    std::filesystem::path indexPath, std::optional<ProjectManagerStartupError> startupError)
+    -> Result<ProjectManagerSurfaceRoute> {
+    if (auto valid = ValidateStartupError(startupError); valid.IsErr()) {
+        return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
+    }
+    auto session = ProjectManagerProductSession::Create(std::move(indexPath));
+    if (session.IsErr()) {
+        return Result<ProjectManagerSurfaceRoute>::Err(std::move(session).TakeError());
+    }
+
+    ProjectManagerSurfaceRoute route;
+    route.state_.settingsProjectLocation[0] = '\0';
+    route.state_.newProjectLocation[0] = '\0';
+    auto productSession = std::move(session).Unwrap();
+    route.state_.operationFeedbackOpen = productSession.OperationFeedbackView().has_value();
+    route.mode_ = std::move(productSession);
     route.startupError_ = std::move(startupError);
     route.state_.startupErrorOpen = route.startupError_.has_value();
     return Result<ProjectManagerSurfaceRoute>::Ok(std::move(route));
 }
 
 auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
-                                            EditorChromeController& chromeController,
-                                            float chromeHeight) -> Result<void> {
+                                      EditorChromeController& chromeController, float chromeHeight)
+    -> Result<void> {
     const auto* ui = frame.Context().Ui();
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -109,8 +144,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
 
         auto chrome = DrawProjectManagerChrome(
             frame, fonts,
-            ProjectManagerChromeDesc{.height = chromeHeight,
-                                           .maximized = maximized.Unwrap()});
+            ProjectManagerChromeDesc{.height = chromeHeight, .maximized = maximized.Unwrap()});
         if (chrome.IsErr()) {
             return Result<void>::Err(std::move(chrome).TakeError());
         }
@@ -128,7 +162,18 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
         }
     }
 
-    const auto content = ProjectManagerMockContentView();
+    auto* preview = std::get_if<PreviewMode>(&mode_);
+    auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
+    ProjectManagerContentView content;
+    if (preview != nullptr) {
+        auto previewContent = ProjectManagerPreviewContentView(preview->scenario);
+        if (previewContent.IsErr()) {
+            return Result<void>::Err(std::move(previewContent).TakeError());
+        }
+        content = std::move(previewContent).Unwrap();
+    } else {
+        content = formal->ContentView();
+    }
     std::optional<ProjectManagerStartupErrorView> startupErrorView;
     if (startupError_.has_value()) {
         startupErrorView = ProjectManagerStartupErrorView{
@@ -136,14 +181,31 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
             .detail = startupError_->detail,
         };
     }
+    std::optional<ProjectManagerOperationFeedbackView> operationFeedbackView;
+    if (preview != nullptr &&
+        preview->scenario == ProjectManagerPreviewScenario::RecentIndexError) {
+        operationFeedbackView = ProjectManagerOperationFeedbackView{
+            .title = "Recent Projects List Is Unavailable",
+            .summary = "Duct couldn't read the recent projects list.",
+            .detail = "recent_projects.toml\nThe file contains invalid data.",
+            .recovery = ProjectManagerRecoveryAction::ResetRecentProjects,
+        };
+    } else if (formal != nullptr) {
+        operationFeedbackView = formal->OperationFeedbackView();
+    }
     auto surface = DrawProjectManagerSurface(frame, fonts, content, state_, startupErrorView,
-                                                   chromeHeight);
+                                             chromeHeight, operationFeedbackView);
     if (surface.IsErr()) {
         return Result<void>::Err(std::move(surface).TakeError());
     }
     auto surfaceResult = std::move(surface).Unwrap();
     for (auto& intent : surfaceResult.intents) {
-        static_cast<void>(intentHandler_.Handle(std::move(intent)));
+        if (preview != nullptr) {
+            static_cast<void>(preview->intentHandler.Handle(std::move(intent)));
+        } else {
+            formal->RecordUnavailable(std::move(intent));
+            state_.operationFeedbackOpen = formal->OperationFeedbackView().has_value();
+        }
     }
     return Result<void>::Ok();
 }
