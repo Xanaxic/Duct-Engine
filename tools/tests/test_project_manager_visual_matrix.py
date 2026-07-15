@@ -29,7 +29,7 @@ def test_project_manager_visual_matrix_covers_required_oracle_states() -> None:
         "projects-empty",
         "recent-index-error",
     }
-    assert manifest["version"] == 2
+    assert manifest["version"] == 3
     interactions = {
         state["id"]
         for case in manifest["interactionCases"]
@@ -45,10 +45,10 @@ def test_project_manager_visual_matrix_covers_required_oracle_states() -> None:
     } <= interactions
     for case in manifest["interactionCases"]:
         for state in case["states"]:
-            assert set(state) == {"id", "action", "anchor", "logicalOffset"}
+            assert set(state) == {"id", "action", "anchor", "clientOffset"}
             assert state["action"] in {"hover", "press", "click"}
             assert state["anchor"] in {"top-left", "top-right", "center"}
-            assert set(state["logicalOffset"]) == {"x", "y"}
+            assert set(state["clientOffset"]) == {"x", "y"}
 
     cases_per_dpi = len(manifest["windowStates"]) * (
         len(manifest["scenarios"])
@@ -89,6 +89,24 @@ def test_visual_matrix_runner_can_capture_evidence_without_promoting_baselines()
     assert "$LASTEXITCODE" not in runner
 
 
+def test_capture_accepts_every_manifest_scenario() -> None:
+    manifest = json.loads(
+        (REPO_ROOT / "tools/ui_visual/project_manager_visual_matrix.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+    validate_set_start = capture.index("[ValidateSet(")
+    validate_set_end = capture.index(")]", validate_set_start)
+    scenario_validate_set = capture[validate_set_start:validate_set_end]
+
+    for scenario in manifest["scenarios"]:
+        assert f'"{scenario}"' in scenario_validate_set
+
+
 def test_capture_waits_for_presented_frames_and_three_exact_client_frames() -> None:
     capture = (
         REPO_ROOT
@@ -105,6 +123,51 @@ def test_capture_waits_for_presented_frames_and_three_exact_client_frames() -> N
     assert "Start-Sleep -Milliseconds 750" not in capture
 
 
+def test_capture_uses_one_physical_coordinate_space_at_high_dpi() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+
+    awareness = capture.index("SetProcessDpiAwarenessContext")
+    drawing = capture.index("Add-Type -AssemblyName System.Drawing")
+    capture_pixels = capture.index("CaptureScreenRectAndHash")
+    assert awareness < drawing < capture_pixels
+    assert "GetAwarenessFromDpiAwarenessContext" in capture
+    assert "[IntPtr]::new(-4)" in capture
+    assert "DwmFlush" in capture
+
+
+def test_capture_applies_target_window_geometry_before_first_present() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+    main = capture[capture.index("$process = Start-Process") :]
+
+    assert main.index("GetDpiForWindow") < main.index("Wait-PresentedFrame")
+    assert main.index("Set-RestoredLogicalClientSize") < main.index(
+        "Wait-PresentedFrame"
+    )
+    assert "while ($settledMatches -lt $StableFrameCount)" in main
+    assert main.index("CaptureScreenRectAndHash") < main.index('if ($Action -ne "none")')
+
+
+def test_capture_converges_on_exact_restored_client_size() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+    resize = capture[
+        capture.index("function Set-RestoredLogicalClientSize") :
+        capture.index("function Get-LatestPresentedFrame")
+    ]
+
+    assert "for ($attempt = 0; $attempt -lt 4; $attempt++)" in resize
+    assert resize.index("Get-ClientGeometry") < resize.index("MoveWindow")
+    assert "$client.Width -eq $targetClientWidth" in resize
+
+
 def test_capture_coordinates_are_manifest_driven() -> None:
     capture = (
         REPO_ROOT
@@ -117,8 +180,34 @@ def test_capture_coordinates_are_manifest_driven() -> None:
     assert "switch ($Interaction)" not in capture
     assert "-Action $case.Action" in runner
     assert "-Anchor $case.Anchor" in runner
-    assert "-LogicalOffsetX $case.LogicalOffsetX" in runner
-    assert "-LogicalOffsetY $case.LogicalOffsetY" in runner
+    assert "-ClientOffsetX $case.ClientOffsetX" in runner
+    assert "-ClientOffsetY $case.ClientOffsetY" in runner
+    point = capture[
+        capture.index("function Resolve-ClientPoint") :
+        capture.index("$repoRoot =")
+    ]
+    assert "$Client.Width / $Scale" not in point
+    assert "$ClientX * $Scale" not in point
+    assert "SendMessage" in point
+    assert "PostMessage" not in capture
+    assert "Send-ClientMouseMove $window $point.X $point.Y" in capture
+    assert "SendInput" not in capture
+    assert "mouse_event" not in capture
+
+
+def test_capture_click_spans_presented_frames() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+    click = capture[
+        capture.index('"click" {') : capture.index("default {", capture.index('"click" {'))
+    ]
+
+    mouse_down = click.index("Send-ClientMouseButton $window $point.X $point.Y $true")
+    presented = click.index("Wait-PresentedFrame")
+    mouse_up = click.index("Send-ClientMouseButton $window $point.X $point.Y $false")
+    assert mouse_down < presented < mouse_up
 
 
 def test_preview_capture_marker_is_app_private_and_present_gated() -> None:
@@ -126,8 +215,13 @@ def test_preview_capture_marker_is_app_private_and_present_gated() -> None:
     render_path = (
         REPO_ROOT / "editor-app/app/manager/project_manager_render_path.cpp"
     ).read_text(encoding="utf-8")
+    surface_route = (
+        REPO_ROOT / "editor-app/app/manager/project_manager_surface_route.cpp"
+    ).read_text(encoding="utf-8")
 
     assert "--pm-visual-preview-capture-sync" in main
+    assert "chromeInset, !visualPreviewCaptureSync" in render_path
+    assert "if (executeWindowChromeCommands)" in surface_route
     assert "DUCT_PM_VISUAL_FRAME_READY version=1 frame=" in render_path
     present = render_path[render_path.index("ProjectManagerRenderPath::PresentRenderFrame") :]
     assert present.index("present.IsOk()") < present.index("DUCT_PM_VISUAL_FRAME_READY")

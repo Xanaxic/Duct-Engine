@@ -69,7 +69,8 @@ class ProjectManagerSurfaceRoute final {
         -> Result<ProjectManagerSurfaceRoute>;
 
     [[nodiscard]] auto Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
-                            EditorChromeController& chromeController, float chromeHeight)
+                            EditorChromeController& chromeController, float chromeHeight,
+                            bool executeWindowChromeCommands)
         -> Result<void>;
     [[nodiscard]] auto AdvancePendingNativeDialog() -> Result<void>;
     [[nodiscard]] auto BeginActionFrame() -> Result<void>;

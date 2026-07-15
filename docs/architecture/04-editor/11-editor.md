@@ -59,8 +59,10 @@ filesystem/platform/application operations.
   project/template toolbar、status bar、project/template detail panel、panel frame、empty
   message 等可复用绘制控件
   位于 `duct_editor_surfaces`；`editor-app` 的 app-private `ProjectManagerSurfaceRoute` 拥有 transient
-  surface state、mock catalog/handler、自绘 chrome 装配和产品入口。当前正式入口仍 mock-backed，
-  不读取 ProjectIndex、不执行项目 IO/native dialog，也不进入 workspace。
+  surface state、自绘 chrome 和 formal/preview 装配。正式 route 使用真实 ProjectIndex-backed product
+  session，在 finalized frame 后执行 project IO、owner-window async dialog 和 recovery action；dev-only
+  preview route 才使用 deterministic mock catalog/handler。Open/Create 经 Manager 完整 teardown 和
+  bootstrap revalidation 后顺序进入 workspace，不是 workspace 内运行时项目热切换。
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque
   `ui_runtime::UiTextureHandle`。

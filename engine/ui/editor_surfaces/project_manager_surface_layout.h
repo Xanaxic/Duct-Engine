@@ -105,6 +105,8 @@ struct ProjectManagerButtonVerticalLayout {
 
 inline constexpr float kProjectManagerChromeHeight = 64.0F;
 inline constexpr float kProjectManagerTemplatePreviewAspectRatio = 16.0F / 9.0F;
+inline constexpr float kProjectManagerNewProjectRightColumnWidth = 244.0F;
+inline constexpr float kProjectManagerConfirmationModalWidth = 480.0F;
 
 [[nodiscard]] auto ResolveProjectManagerSurfaceLayout(float width, float height)
     -> Result<ProjectManagerSurfaceLayout>;
@@ -117,15 +119,18 @@ ResolveProjectManagerTemplateToolbarLayout(float width,
 [[nodiscard]] auto ResolveProjectManagerSettingsModalLayout(float canvasWidth, float canvasHeight)
     -> Result<ProjectManagerSettingsModalLayout>;
 
-[[nodiscard]] auto ResolveProjectManagerNewProjectModalLayout(float canvasWidth, float canvasHeight)
+[[nodiscard]] auto ResolveProjectManagerNewProjectModalLayout(
+    float canvasWidth, float canvasHeight,
+    float preferredRightColumnWidth = kProjectManagerNewProjectRightColumnWidth)
     -> Result<ProjectManagerNewProjectModalLayout>;
 
 [[nodiscard]] auto ResolveProjectManagerSaveTemplateModalLayout(float canvasWidth,
                                                                 float canvasHeight)
     -> Result<ProjectManagerSaveTemplateModalLayout>;
 
-[[nodiscard]] auto ResolveProjectManagerConfirmationModalLayout(float canvasWidth,
-                                                                float canvasHeight)
+[[nodiscard]] auto ResolveProjectManagerConfirmationModalLayout(
+    float canvasWidth, float canvasHeight,
+    float preferredModalWidth = kProjectManagerConfirmationModalWidth)
     -> Result<ProjectManagerConfirmationModalLayout>;
 
 [[nodiscard]] auto ResolveProjectManagerStartupErrorModalLayout(float canvasWidth,
@@ -142,14 +147,20 @@ ResolveProjectManagerTemplateToolbarLayout(float width,
 [[nodiscard]] auto ResolveProjectManagerActionContentLayout(float buttonWidth)
     -> Result<ProjectManagerActionContentLayout>;
 
-[[nodiscard]] auto ResolveProjectManagerCenteredContentLayout(float containerWidth,
-                                                                    float iconWidth, float gap,
-                                                                    float textWidth)
+[[nodiscard]] auto
+ResolveProjectManagerAdaptiveActionContentLayout(float buttonWidth, float iconWidth, float gap,
+                                                 float textWidth, float horizontalInset)
     -> Result<ProjectManagerActionContentLayout>;
 
-[[nodiscard]] auto ResolveProjectManagerButtonVerticalLayout(float buttonHeight,
-                                                                   float iconHeight,
-                                                                   float textHeight)
+[[nodiscard]] auto ResolveProjectManagerCenteredContentLayout(float containerWidth, float iconWidth,
+                                                              float gap, float textWidth)
+    -> Result<ProjectManagerActionContentLayout>;
+
+[[nodiscard]] auto ResolveProjectManagerButtonVerticalLayout(float buttonHeight, float iconHeight,
+                                                             float textHeight)
     -> Result<ProjectManagerButtonVerticalLayout>;
+
+[[nodiscard]] auto ResolveProjectManagerTextButtonWidth(float minimumWidth, float labelWidth,
+                                                        float horizontalPadding) -> Result<float>;
 
 } // namespace duct::editor

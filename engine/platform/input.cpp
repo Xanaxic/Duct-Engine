@@ -56,6 +56,8 @@ void Input::ApplyEvent(const Event& event) {
         mouseDeltaY_ += event.data.mouseMove.dy;
         break;
     case EventType::MouseButtonDown: {
+        mouseX_ = event.data.mouseButton.x;
+        mouseY_ = event.data.mouseButton.y;
         auto btn = event.data.mouseButton.button;
         if (btn > 0 && btn < kMouseButtonCount) {
             if (!mouseButtonsDown_[btn]) {
@@ -66,6 +68,8 @@ void Input::ApplyEvent(const Event& event) {
         break;
     }
     case EventType::MouseButtonUp: {
+        mouseX_ = event.data.mouseButton.x;
+        mouseY_ = event.data.mouseButton.y;
         auto btn = event.data.mouseButton.button;
         if (btn > 0 && btn < kMouseButtonCount) {
             if (mouseButtonsDown_[btn]) {

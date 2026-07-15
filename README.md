@@ -7,7 +7,8 @@
 > SimulationDomain、Project manifest seam、Networking N0+N1 地基、N2 replication pilot、
 > DGUI Foundation 已完成 UI0 架构重建；旧 UI Lab、旧 visual effects/budget 和临时 editor
 > 空 workspace 入口已删除；批准的 Project Manager renderer 已切为正式产品 surface，dev-only
-> preview 参数仅保留 scenario/capture 视觉 oracle。当前正式 Manager 仍由 mock 数据支撑。
+> preview 参数仅保留 scenario/capture 视觉 oracle。正式 Manager 已接入真实 ProjectIndex、项目
+> 操作与有序 Workspace handoff。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
 Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 41 个 `engine/` 静态库 target、
@@ -64,9 +65,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     chrome 已接回 caption/menu/toolbar/status。
   - Project Manager renderer 已切入真实产品入口：无参数 `duct_editor` 与 invalid `--project`
     startup-error 都进入 app-private `ProjectManagerSurfaceRoute` 和唯一正式 surface；
-    `--pm-visual-preview` 只覆盖 dev-only scenario/capture。当前内容仍由 app-owned mock catalog
-    提供，交互由 mock handler 显式记录为 unavailable；ProjectIndex、Create/Open、native Browse
-    和 workspace handoff 尚未接入这条正式 Manager 路径。
+    `--pm-visual-preview` 只覆盖 dev-only scenario/capture。正式 route 读取真实 ProjectIndex，支持
+    Create/Open/Import/Scan Folder/Browse/Reveal/Remove/显式 reset；Create/Open 成功后先完整销毁
+    Manager Application，再由 bootstrap 重新校验项目并启动 Workspace。
   - `EditorCommandStack`、EditorSceneDocument/SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
     已接入 document-scoped transaction。
 - ✅ Project manifest seam
@@ -96,10 +97,10 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - ⚪ 物理（Jolt Physics 集成）、音频、Lua 脚本、runtime UI、save system。
 - ⚪ Content Browser、Console、Profiler、Graph、Sequencer、Play Mode。
 - ⚪ 多场景 tab、mouse picking / box selection、keymap IO。
-- 🟡 Project Manager 后续缺口：`ProjectManagerController`、ProjectIndex atomic IO、损坏 index
-  保护和 owner-window async native dialog 基础已有单测，但当前正式 surface 仍是 mock-backed；
-  真实 recent rows、Open/Create、Browse、显式 reset UX 与 workspace handoff 尚未接入产品路径。
-  运行时项目热切换和 per-project registry 隔离也仍未实现。
+- 🟡 Project Manager 后续缺口：正式模板目录当前只有 `empty-project`；Duplicate、Rename、
+  Save as Template、Template Folder、Delete Template 和 Custom Template persistence 尚未实现，
+  Favorite/Refresh 尚未进入 surface intent contract，Check for Updates 仍不可用。Workspace 内运行时
+  项目热切换和 per-project registry 隔离也仍未实现。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
 - ⚪ Skybox / IBL 后续硬化：当前已接可见 skybox pass、environment bind group set=2、BRDF LUT、
@@ -164,9 +165,10 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
-- Project manifest 是最小 v0 seam：Project Manager v0 已支持最近项目、文本路径 Open、文本目录
-  Create、owner-window async native Browse、recent index 损坏保护和显式 reset UI；暂无完整
-  project manager、运行时切换项目或 per-project registry 隔离。
+- Project manifest / Manager workflow 已形成 v0 闭环：Project Manager 支持真实最近项目、
+  Open/Create/Import/Scan Folder、owner-window async Browse、Reveal/Remove、recent index 损坏保护、
+  显式 reset 和 Manager teardown 后的 Workspace handoff；仍不支持 Workspace 内运行时项目热切换、
+  per-project registry 隔离或完整模板管理。
 - Editor workspace / Project Manager 的 UI 通过 DGUI frame/canvas 绘制；DPI 变化仍要求 backend/runtime
   显式重建，不能绕过 DGUI 或静默复用失效的 font/texture handle。
 - Editor 当前仍是单活动 scene document；底层 Open Scene 默认拒绝覆盖 dirty active document，产品路径先进入
@@ -325,9 +327,9 @@ docs/          架构与实施文档
 
 当前下一阶段有三条并行主线：
 
-1. Project Manager workflow closure：在已转正且受视觉 oracle 保护的单一 surface 上，接入真实
-   ProjectIndex/data source、typed intent execution、native Browse、failure UX 与 workspace handoff；
-   不重新引入第二套 renderer 或 native UI 绕行路径。
+1. Project Manager 后续演进：在已闭合的真实 ProjectIndex/workspace handoff 上补完整模板管理、
+   Favorite/Refresh surface contract、项目设置持久化，并在有明确产品需求时单独设计 Workspace 内
+   项目热切换与 per-project registry 隔离；继续保持唯一 renderer 和 DGUI/native dialog 边界。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
    environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；
    GPU texture readback/golden 基础已经落地；analytic editor grid 已毕业到产品 overlay pass；

@@ -197,7 +197,8 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
 }
 
 auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
-                                      EditorChromeController& chromeController, float chromeHeight)
+                                      EditorChromeController& chromeController, float chromeHeight,
+                                      bool executeWindowChromeCommands)
     -> Result<void> {
     const auto* ui = frame.Context().Ui();
     if (ui == nullptr || ui->theme == nullptr) {
@@ -265,16 +266,18 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
             return Result<void>::Err(std::move(chrome).TakeError());
         }
         const auto actions = chrome.Unwrap();
-        Result<void> chromeAction = Result<void>::Ok();
-        if (actions.minimize) {
-            chromeAction = chromeController.Minimize(*engine.window);
-        } else if (actions.maximizeOrRestore) {
-            chromeAction = chromeController.MaximizeOrRestore(*engine.window);
-        } else if (actions.close) {
-            chromeAction = chromeController.RequestClose(*engine.window);
-        }
-        if (chromeAction.IsErr()) {
-            return chromeAction;
+        if (executeWindowChromeCommands) {
+            Result<void> chromeAction = Result<void>::Ok();
+            if (actions.minimize) {
+                chromeAction = chromeController.Minimize(*engine.window);
+            } else if (actions.maximizeOrRestore) {
+                chromeAction = chromeController.MaximizeOrRestore(*engine.window);
+            } else if (actions.close) {
+                chromeAction = chromeController.RequestClose(*engine.window);
+            }
+            if (chromeAction.IsErr()) {
+                return chromeAction;
+            }
         }
     }
 

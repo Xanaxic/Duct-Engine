@@ -376,13 +376,9 @@ LRESULT CALLBACK Window::Impl::InteractiveResizeOverlayWndProc(HWND hwnd, UINT m
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-auto Window::Impl::FallbackHitTest(int xLogical, int yLogical) const noexcept -> LRESULT {
-    return win32::FallbackHitTest(hwnd_, chromeCapabilities_, hitTestProvider_, xLogical, yLogical);
-}
-
-auto Window::Impl::HitTestFromProvider(int xLogical, int yLogical) const noexcept -> LRESULT {
-    return win32::HitTestFromProvider(hwnd_, chromeCapabilities_, hitTestProvider_, xLogical,
-                                      yLogical);
+auto Window::Impl::HitTestFromProvider(SIZE providerExtent, int xProvider,
+                                       int yProvider) const noexcept -> LRESULT {
+    return win32::HitTestFromProvider(hitTestProvider_, providerExtent, xProvider, yProvider);
 }
 
 LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam,
@@ -397,11 +393,21 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         if (!ScreenToClient(hwnd, &point)) {
             return HTCLIENT;
         }
-        const UINT dpi = impl->chromeCapabilities_.dpi == 0 ? win32::DpiForWindowOrDefault(hwnd)
-                                                            : impl->chromeCapabilities_.dpi;
-        const LRESULT hitTest =
-            impl->HitTestFromProvider(win32::ScalePhysicalToLogical(point.x, dpi),
-                                      win32::ScalePhysicalToLogical(point.y, dpi));
+        RECT client{};
+        int providerWidth = 0;
+        int providerHeight = 0;
+        if (!GetClientRect(hwnd, &client) ||
+            !SDL_GetWindowSize(impl->window_, &providerWidth, &providerHeight)) {
+            return HTCLIENT;
+        }
+        const auto providerPoint = win32::MapClientPointToProviderCoordinates(
+            point, SIZE{.cx = client.right - client.left, .cy = client.bottom - client.top},
+            SIZE{.cx = providerWidth, .cy = providerHeight});
+        if (!providerPoint.has_value()) {
+            return HTCLIENT;
+        }
+        const LRESULT hitTest = impl->HitTestFromProvider(
+            SIZE{.cx = providerWidth, .cy = providerHeight}, providerPoint->x, providerPoint->y);
         if (impl->customChromePseudoMaximized_ && IsResizeHitTest(hitTest)) {
             return HTCLIENT;
         }

@@ -101,6 +101,8 @@ struct MouseMoveData {
 
 struct MouseButtonData {
     std::uint8_t button = 0;
+    float x = 0.0F;
+    float y = 0.0F;
 };
 
 struct MouseWheelData {

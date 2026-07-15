@@ -46,9 +46,18 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `ProjectManagerSurfaceRoute` 进入唯一 `DrawProjectManagerSurface` renderer。无参数正式入口、
   startup-error 与 `--pm-visual-preview` 共用同一 Product UI Host、DGUI runtime/backend、GPU
   lifecycle 和 composition tree；dev-only preview 参数只覆盖确定性 scenario/capture 行为。
-- 当前正式 Project Manager surface 仍由 app-owned mock catalog 与 mock intent handler 支撑，
-  不读取 ProjectIndex、不执行项目 IO/native dialog，也不进入 workspace；这些 production workflow
-  接线属于后续批次。
+- 正式 `ProjectManagerSurfaceRoute` 拥有 app-private product session，读取 global-user
+  `recent_projects.toml`，把真实 ProjectIndex/empty/index-error 映射到唯一 surface，并在 finalized
+  DGUI frame 后执行 project IO、owner-window async native dialog、recovery 和 filesystem action。
+  dev-only preview route 才拥有 deterministic mock catalog/handler；formal 初始化失败不会回退 mock。
+- Open/Create 只有 formal route 获得 required one-shot launch sink 时才启用。成功 action 写入 owned
+  project path 并调用 `IApplicationControl::RequestQuit()`；`RunProjectManager()` 在 local Manager
+  Application 完整析构后才返回 `OpenWorkspace`。bootstrap 随后重新 `ResolveEditorBootstrap()`，
+  校验成功才创建 Workspace Application；revalidation failure 回到 startup-error Manager，runtime
+  fatal error直接向上传播。
+- `RunEditorBootstrap()` 在进入 Manager/Workspace coordinator 前解析一次产品 engine resource root，
+  并把同一 resolved root 显式传入两种 Application。Project Manager 不依赖 frame-scoped theme 来完成
+  Workspace 初始化，也不通过 cwd、默认路径或 silent fallback 猜测资源根。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
 - shell/panels/widgets/surfaces 只返回 `Result` 与 action intent；controller/document/app
@@ -70,6 +79,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
    `RebuildPending` 保持 inactive/frozen no-op，`Failed` 显式返回 `InvalidState`。
 7. `ProjectManagerSurfaceRoute` 只从活动 DGUI frame/theme runtime 借用 generation-bound font
    binding；非法状态或缺失 backend 是 fatal invariant violation，不能通过空 resolver 或默认字体继续。
+8. Project Manager typed intents 只有在 `FinalizeFrame()` 成功后才能提交；abort/finalize failure 必须
+   丢弃 staged intents，禁止在 Draw 阶段执行真实 IO、dialog、quit 或 index mutation。
+9. launch sink stack-owned、one-shot 且拥有 project path；空路径或第二次 launch 返回显式错误。
+10. Manager/Workspace 是同一进程中的顺序 Application lifetime，不是 Workspace 内项目热切换；
+    两个 Application 不得重叠、泄漏 singleton 或跳过 shutdown。
 
 ## 验证
 

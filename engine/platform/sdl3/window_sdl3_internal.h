@@ -85,8 +85,8 @@ struct Window::Impl {
     void DestroyWin32InteractiveResizeOverlay() noexcept;
     void PaintWin32InteractiveResizeOverlay(HWND overlayHwnd) noexcept;
     [[nodiscard]] static auto RegisterInteractiveResizeOverlayClass() noexcept -> bool;
-    [[nodiscard]] auto FallbackHitTest(int xLogical, int yLogical) const noexcept -> LRESULT;
-    [[nodiscard]] auto HitTestFromProvider(int xLogical, int yLogical) const noexcept -> LRESULT;
+    [[nodiscard]] auto HitTestFromProvider(SIZE providerExtent, int xProvider,
+                                           int yProvider) const noexcept -> LRESULT;
     static LRESULT CALLBACK InteractiveResizeOverlayWndProc(HWND hwnd, UINT message, WPARAM wParam,
                                                             LPARAM lParam);
     static LRESULT CALLBACK ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);

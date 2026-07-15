@@ -57,11 +57,11 @@ struct ControlsFixture {
     duct::editor::ProjectManagerSurfaceColors colors{};
     duct::editor::ProjectManagerSurfaceFonts fonts{};
 
-    ControlsFixture() {
+    explicit ControlsFixture(float dpiScale = 1.0F) {
         FontResolver resolver;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F);
+        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, dpiScale);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
 
@@ -178,6 +178,33 @@ TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
                                                                                276.0F, 38.0F, draw);
     ASSERT_TRUE(scan.IsOk()) << scan.GetError().Message();
     EXPECT_TRUE(scan.Unwrap().scanFolderClicked);
+}
+
+TEST(ProjectManagerControls, ProjectToolbarExpandsMinimumWidthForDpiScaledLabel) {
+    duct::dgui::test::ImGuiContextGuard guard{1360.0F, 980.0F};
+    ControlsFixture fixture{1.5F};
+    duct::dgui::DguiRuntime runtime;
+    char search[128]{};
+    constexpr std::array actions{
+        duct::editor::ProjectManagerToolbarActionDesc{
+            .stableId = "new", .label = "New Project", .width = 164.0F},
+    };
+    const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
+        return duct::editor::DrawProjectManagerProjectToolbar(
+            context, duct::editor::ProjectManagerProjectToolbarDesc{
+                         .min = duct::dgui::DguiVec2{0.0F, 0.0F},
+                         .max = duct::dgui::DguiVec2{1360.0F, 100.0F},
+                         .actions = actions,
+                         .outerMargin = 32.0F,
+                         .searchBuffer = search,
+                         .searchBufferSize = sizeof(search),
+                     });
+    };
+
+    auto result = DrawControlFrame<duct::editor::ProjectManagerProjectToolbarResult>(
+        runtime, fixture, draw);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 }
 
 TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {

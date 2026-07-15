@@ -35,6 +35,12 @@ inline constexpr int kDefaultCustomChromeResizeBorder = 6;
 [[nodiscard]] auto DpiForWindowOrDefault(HWND hwnd) noexcept -> UINT;
 [[nodiscard]] auto ScaleLogicalToPhysical(int value, UINT dpi) noexcept -> int;
 [[nodiscard]] auto ScalePhysicalToLogical(int value, UINT dpi) noexcept -> int;
+[[nodiscard]] auto MapClientPointToProviderCoordinates(POINT clientPoint, SIZE clientExtent,
+                                                       SIZE providerExtent) noexcept
+    -> std::optional<POINT>;
+[[nodiscard]] auto ResolveFallbackHitTest(SIZE providerExtent, int xProvider, int yProvider,
+                                          int resizeBorder, int titleBarHeight) noexcept
+    -> LRESULT;
 [[nodiscard]] auto RequiredOverlappedStylePresent(HWND hwnd) noexcept -> bool;
 [[nodiscard]] auto ResolveWindowHwnd(SDL_Window* window) -> Result<HWND>;
 
@@ -44,13 +50,13 @@ void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noe
                                        const std::optional<WindowHitTestProvider>& provider,
                                        WindowChromeCapabilities& capabilities) -> Result<void>;
 
-[[nodiscard]] auto FallbackHitTest(HWND hwnd, const WindowChromeCapabilities& capabilities,
-                                   const std::optional<WindowHitTestProvider>& provider,
-                                   int xLogical, int yLogical) noexcept -> LRESULT;
+[[nodiscard]] auto FallbackHitTest(const std::optional<WindowHitTestProvider>& provider,
+                                   SIZE providerExtent, int xProvider,
+                                   int yProvider) noexcept -> LRESULT;
 
-[[nodiscard]] auto HitTestFromProvider(HWND hwnd, const WindowChromeCapabilities& capabilities,
-                                       const std::optional<WindowHitTestProvider>& provider,
-                                       int xLogical, int yLogical) noexcept -> LRESULT;
+[[nodiscard]] auto HitTestFromProvider(const std::optional<WindowHitTestProvider>& provider,
+                                       SIZE providerExtent, int xProvider,
+                                       int yProvider) noexcept -> LRESULT;
 
 } // namespace duct::platform::win32
 

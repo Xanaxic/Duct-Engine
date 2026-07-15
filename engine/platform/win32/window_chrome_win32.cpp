@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <cmath>
 #include <string>
 
 namespace duct::platform::win32 {
@@ -40,6 +41,62 @@ auto ScaleLogicalToPhysical(int value, UINT dpi) noexcept -> int {
 
 auto ScalePhysicalToLogical(int value, UINT dpi) noexcept -> int {
     return MulDiv(value, 96, static_cast<int>(dpi));
+}
+
+auto MapClientPointToProviderCoordinates(POINT clientPoint, SIZE clientExtent,
+                                         SIZE providerExtent) noexcept -> std::optional<POINT> {
+    if (clientExtent.cx <= 0 || clientExtent.cy <= 0 || providerExtent.cx <= 0 ||
+        providerExtent.cy <= 0) {
+        return std::nullopt;
+    }
+    const auto mapAxis = [](LONG value, LONG sourceExtent, LONG destinationExtent) {
+        return static_cast<LONG>(std::floor(static_cast<double>(value) *
+                                            static_cast<double>(destinationExtent) /
+                                            static_cast<double>(sourceExtent)));
+    };
+    return POINT{.x = mapAxis(clientPoint.x, clientExtent.cx, providerExtent.cx),
+                 .y = mapAxis(clientPoint.y, clientExtent.cy, providerExtent.cy)};
+}
+
+auto ResolveFallbackHitTest(SIZE providerExtent, int xProvider, int yProvider,
+                            int resizeBorder, int titleBarHeight) noexcept -> LRESULT {
+    if (providerExtent.cx <= 0 || providerExtent.cy <= 0 || resizeBorder < 0 ||
+        titleBarHeight < 0) {
+        return HTCLIENT;
+    }
+
+    const bool left = xProvider < resizeBorder;
+    const bool right = xProvider >= providerExtent.cx - resizeBorder;
+    const bool top = yProvider < resizeBorder;
+    const bool bottom = yProvider >= providerExtent.cy - resizeBorder;
+    if (top && left) {
+        return HTTOPLEFT;
+    }
+    if (top && right) {
+        return HTTOPRIGHT;
+    }
+    if (bottom && left) {
+        return HTBOTTOMLEFT;
+    }
+    if (bottom && right) {
+        return HTBOTTOMRIGHT;
+    }
+    if (left) {
+        return HTLEFT;
+    }
+    if (right) {
+        return HTRIGHT;
+    }
+    if (top) {
+        return HTTOP;
+    }
+    if (bottom) {
+        return HTBOTTOM;
+    }
+    if (yProvider < titleBarHeight) {
+        return HTCAPTION;
+    }
+    return HTCLIENT;
 }
 
 namespace {
@@ -168,67 +225,26 @@ auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& 
     return Result<void>::Ok();
 }
 
-auto FallbackHitTest(HWND hwnd, const WindowChromeCapabilities& capabilities,
-                     const std::optional<WindowHitTestProvider>& provider, int xLogical,
-                     int yLogical) noexcept -> LRESULT {
-    RECT client{};
-    if (!GetClientRect(hwnd, &client)) {
-        return HTCLIENT;
-    }
-
-    const UINT dpi = capabilities.dpi == 0 ? DpiForWindowOrDefault(hwnd) : capabilities.dpi;
-    const int widthLogical = ScalePhysicalToLogical(client.right - client.left, dpi);
-    const int heightLogical = ScalePhysicalToLogical(client.bottom - client.top, dpi);
+auto FallbackHitTest(const std::optional<WindowHitTestProvider>& provider, SIZE providerExtent,
+                     int xProvider, int yProvider) noexcept -> LRESULT {
     const int resizeBorder =
         provider.has_value() ? provider->fallbackResizeBorder : kDefaultCustomChromeResizeBorder;
     const int titlebarHeight = provider.has_value() ? provider->fallbackTitleBarHeight
                                                     : kDefaultCustomChromeTitleBarHeight;
-
-    const bool left = xLogical < resizeBorder;
-    const bool right = xLogical >= widthLogical - resizeBorder;
-    const bool top = yLogical < resizeBorder;
-    const bool bottom = yLogical >= heightLogical - resizeBorder;
-    if (top && left) {
-        return HTTOPLEFT;
-    }
-    if (top && right) {
-        return HTTOPRIGHT;
-    }
-    if (bottom && left) {
-        return HTBOTTOMLEFT;
-    }
-    if (bottom && right) {
-        return HTBOTTOMRIGHT;
-    }
-    if (left) {
-        return HTLEFT;
-    }
-    if (right) {
-        return HTRIGHT;
-    }
-    if (top) {
-        return HTTOP;
-    }
-    if (bottom) {
-        return HTBOTTOM;
-    }
-    if (yLogical < titlebarHeight) {
-        return HTCAPTION;
-    }
-    return HTCLIENT;
+    return ResolveFallbackHitTest(providerExtent, xProvider, yProvider, resizeBorder,
+                                  titlebarHeight);
 }
 
-auto HitTestFromProvider(HWND hwnd, const WindowChromeCapabilities& capabilities,
-                         const std::optional<WindowHitTestProvider>& provider, int xLogical,
-                         int yLogical) noexcept -> LRESULT {
+auto HitTestFromProvider(const std::optional<WindowHitTestProvider>& provider,
+                         SIZE providerExtent, int xProvider, int yProvider) noexcept -> LRESULT {
     if (provider.has_value()) {
         for (const auto& region : provider->regions) {
-            if (RectContains(region.rect, xLogical, yLogical)) {
+            if (RectContains(region.rect, xProvider, yProvider)) {
                 return ToWin32HitTest(region.region);
             }
         }
     }
-    return FallbackHitTest(hwnd, capabilities, provider, xLogical, yLogical);
+    return FallbackHitTest(provider, providerExtent, xProvider, yProvider);
 }
 
 } // namespace duct::platform::win32

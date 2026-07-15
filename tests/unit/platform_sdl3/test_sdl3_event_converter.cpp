@@ -38,6 +38,24 @@ static SDL_Event MakeSdlQuitEvent() {
     return e;
 }
 
+TEST(Sdl3EventConverter, MouseButtonPreservesClickCoordinates) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    sdl.button.windowID = 7;
+    sdl.button.button = SDL_BUTTON_LEFT;
+    sdl.button.x = 321.5F;
+    sdl.button.y = 147.25F;
+
+    std::vector<Event> out;
+    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_EQ(out.size(), 1U);
+    EXPECT_EQ(out[0].type, EventType::MouseButtonDown);
+    EXPECT_EQ(out[0].windowId, 7U);
+    EXPECT_EQ(out[0].data.mouseButton.button, SDL_BUTTON_LEFT);
+    EXPECT_FLOAT_EQ(out[0].data.mouseButton.x, 321.5F);
+    EXPECT_FLOAT_EQ(out[0].data.mouseButton.y, 147.25F);
+}
+
 // ── TextInput basic ───────────────────────────────────────────────────────────
 
 TEST(Sdl3EventConverter, TextInput_SimpleAscii) {

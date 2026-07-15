@@ -235,6 +235,8 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
         ev.type = EventType::MouseButtonDown;
         ev.windowId = sdlEvent.button.windowID;
         ev.data.mouseButton.button = sdlEvent.button.button;
+        ev.data.mouseButton.x = sdlEvent.button.x;
+        ev.data.mouseButton.y = sdlEvent.button.y;
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }
@@ -244,6 +246,8 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
         ev.type = EventType::MouseButtonUp;
         ev.windowId = sdlEvent.button.windowID;
         ev.data.mouseButton.button = sdlEvent.button.button;
+        ev.data.mouseButton.x = sdlEvent.button.x;
+        ev.data.mouseButton.y = sdlEvent.button.y;
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }

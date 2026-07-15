@@ -14,6 +14,11 @@ namespace duct::editor {
 
 namespace {
 
+constexpr float kProjectManagerButtonIconSize = 24.0F;
+constexpr float kProjectManagerButtonIconTextGap = 10.0F;
+constexpr float kProjectManagerButtonHorizontalInset = 8.0F;
+constexpr float kProjectManagerToolbarActionHorizontalPadding = 12.0F;
+
 [[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept
     -> dgui::DguiVec2 {
     auto measured = dgui::MeasureText(font, text);
@@ -157,23 +162,24 @@ auto DrawProjectManagerButton(const ProjectManagerCanvasContext& context,
     context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
     context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
 
-    constexpr float kIconSize = 24.0F;
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
     float iconX = 0.0F;
     float textX = 0.0F;
     if (!desc.drawIcon) {
         textX = desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F;
     } else if (desc.contentLayout == ProjectManagerButtonContentLayout::ActionColumns) {
-        auto content = ResolveProjectManagerActionContentLayout(desc.max.x - desc.min.x);
+        auto content = ResolveProjectManagerAdaptiveActionContentLayout(
+            desc.max.x - desc.min.x, kProjectManagerButtonIconSize,
+            kProjectManagerButtonIconTextGap, labelSize.x, kProjectManagerButtonHorizontalInset);
         if (content.IsErr()) {
             return Result<bool>::Err(std::move(content).TakeError());
         }
         iconX = desc.min.x + content.Unwrap().iconX;
         textX = desc.min.x + content.Unwrap().textX;
     } else {
-        constexpr float kIconTextGap = 10.0F;
         auto content = ResolveProjectManagerCenteredContentLayout(
-            desc.max.x - desc.min.x, kIconSize, kIconTextGap, labelSize.x);
+            desc.max.x - desc.min.x, kProjectManagerButtonIconSize,
+            kProjectManagerButtonIconTextGap, labelSize.x);
         if (content.IsErr()) {
             return Result<bool>::Err(std::move(content).TakeError());
         }
@@ -181,8 +187,8 @@ auto DrawProjectManagerButton(const ProjectManagerCanvasContext& context,
         textX = desc.min.x + content.Unwrap().textX;
     }
 
-    auto vertical =
-        ResolveProjectManagerButtonVerticalLayout(desc.max.y - desc.min.y, kIconSize, labelSize.y);
+    auto vertical = ResolveProjectManagerButtonVerticalLayout(
+        desc.max.y - desc.min.y, kProjectManagerButtonIconSize, labelSize.y);
     if (vertical.IsErr()) {
         return Result<bool>::Err(std::move(vertical).TakeError());
     }
@@ -191,15 +197,19 @@ auto DrawProjectManagerButton(const ProjectManagerCanvasContext& context,
         const dgui::DguiColor iconForeground = desc.iconTone == ProjectManagerButtonIconTone::Accent
                                                    ? context.colors.accent
                                                    : foreground;
-        auto icon =
-            DrawIcon(context, desc.iconRole, iconMin,
-                     dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize}, iconForeground);
+        auto icon = DrawIcon(context, desc.iconRole, iconMin,
+                             dgui::DguiVec2{iconMin.x + kProjectManagerButtonIconSize,
+                                            iconMin.y + kProjectManagerButtonIconSize},
+                             iconForeground);
         if (icon.IsErr()) {
             return Result<bool>::Err(std::move(icon).TakeError());
         }
     }
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{textX, desc.min.y + vertical.Unwrap().textY}, foreground, desc.label);
+    DrawClippedText(context.canvas, context.fonts.ui,
+                    dgui::DguiVec2{textX, desc.min.y + vertical.Unwrap().textY}, foreground,
+                    desc.label,
+                    dgui::DguiVec2{desc.min.x + kProjectManagerButtonHorizontalInset, desc.min.y},
+                    dgui::DguiVec2{desc.max.x - kProjectManagerButtonHorizontalInset, desc.max.y});
     return Result<bool>::Ok(clicked);
 }
 
@@ -645,13 +655,18 @@ auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context
     float x = desc.min.x + desc.outerMargin;
     for (std::size_t index = 0; index < desc.actions.size(); ++index) {
         const ProjectManagerToolbarActionDesc& action = desc.actions[index];
+        const float contentWidth = kProjectManagerButtonIconSize +
+                                   kProjectManagerButtonIconTextGap +
+                                   TextSize(context.fonts.ui, action.label).x;
+        const float buttonWidth = std::max(
+            action.width, contentWidth + kProjectManagerToolbarActionHorizontalPadding * 2.0F);
         auto button = DrawProjectManagerButton(
             context, ProjectManagerButtonDesc{
                          .stableId = action.stableId,
                          .label = action.label,
                          .iconRole = action.iconRole,
                          .min = dgui::DguiVec2{x, desc.min.y + kTop},
-                         .max = dgui::DguiVec2{x + action.width, desc.min.y + kTop + kHeight},
+                         .max = dgui::DguiVec2{x + buttonWidth, desc.min.y + kTop + kHeight},
                          .tone = ProjectManagerButtonTone::Secondary,
                          .contentLayout = ProjectManagerButtonContentLayout::Centered,
                          .iconTone = action.iconTone,
@@ -669,18 +684,34 @@ auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context
                 result.scanFolderClicked = true;
             }
         }
-        x += action.width + 8.0F;
+        x += buttonWidth + 8.0F;
     }
 
-    constexpr float kSortWidth = 204.0F;
+    constexpr float kSortMinimumWidth = 204.0F;
+    constexpr float kSortNonLabelWidth = 60.0F;
     constexpr float kSearchWidth = 334.0F;
-    constexpr float kSortLabelWidth = 68.0F;
+    float maximumSortLabelWidth = 0.0F;
+    for (const char* sortItem : sortItems) {
+        maximumSortLabelWidth =
+            std::max(maximumSortLabelWidth, TextSize(context.fonts.ui, sortItem).x);
+    }
+    auto sortWidthResult = ResolveProjectManagerTextButtonWidth(
+        kSortMinimumWidth, maximumSortLabelWidth, kSortNonLabelWidth * 0.5F);
+    if (sortWidthResult.IsErr()) {
+        return Result<ProjectManagerProjectToolbarResult>::Err(
+            std::move(sortWidthResult).TakeError());
+    }
+    const float sortWidth = sortWidthResult.Unwrap();
     const float right = desc.max.x - desc.outerMargin;
     const float filterTop =
         desc.responsiveClass == ui::ProjectManagerResponsiveClass::Wide ? kTop : 70.0F;
-    const dgui::DguiVec2 sortMin{right - kSortWidth, desc.min.y + filterTop};
+    const dgui::DguiVec2 sortMin{right - sortWidth, desc.min.y + filterTop};
     const dgui::DguiVec2 sortMax{right, sortMin.y + kHeight};
-    const dgui::DguiVec2 searchMax{sortMin.x - kSortLabelWidth - 12.0F, sortMax.y};
+    constexpr float kSortLabelControlGap = 12.0F;
+    constexpr std::string_view kSortLabel = "Sort by:";
+    const dgui::DguiVec2 sortLabelSize = TextSize(context.fonts.ui, kSortLabel);
+    const float sortLabelX = sortMin.x - kSortLabelControlGap - sortLabelSize.x;
+    const dgui::DguiVec2 searchMax{sortLabelX - kSortLabelControlGap, sortMax.y};
     const dgui::DguiVec2 searchMin{searchMax.x - kSearchWidth, sortMin.y};
 
     auto search = DrawProjectManagerSearchField(context, "pm.projects.search", "Search projects...",
@@ -690,11 +721,8 @@ auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context
         return Result<ProjectManagerProjectToolbarResult>::Err(std::move(search).TakeError());
     }
 
-    constexpr std::string_view kSortLabel = "Sort by:";
-    const dgui::DguiVec2 sortLabelSize = TextSize(context.fonts.ui, kSortLabel);
     DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{sortMin.x - kSortLabelWidth,
-                            sortMin.y + (kHeight - sortLabelSize.y) * 0.5F - 1.0F},
+             dgui::DguiVec2{sortLabelX, sortMin.y + (kHeight - sortLabelSize.y) * 0.5F - 1.0F},
              context.colors.secondary, kSortLabel);
 
     auto sort = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
@@ -716,8 +744,10 @@ auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context
                        sortHovered ? context.colors.controlHover : context.colors.control, 4.0F)
         .Unwrap();
     context.canvas.AddRect(sortMin, sortMax, context.colors.border, 4.0F).Unwrap();
-    DrawText(context.canvas, context.fonts.ui, dgui::DguiVec2{sortMin.x + 16.0F, sortMin.y + 14.0F},
-             context.colors.text, sortItems[static_cast<std::size_t>(result.sortPreset)]);
+    DrawClippedText(
+        context.canvas, context.fonts.ui, dgui::DguiVec2{sortMin.x + 16.0F, sortMin.y + 14.0F},
+        context.colors.text, sortItems[static_cast<std::size_t>(result.sortPreset)],
+        dgui::DguiVec2{sortMin.x + 16.0F, sortMin.y}, dgui::DguiVec2{sortMax.x - 42.0F, sortMax.y});
     auto chevron =
         DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSortChevron,
                  dgui::DguiVec2{sortMax.x - 32.0F, sortMin.y + 13.0F},
@@ -732,7 +762,7 @@ auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context
         return Result<ProjectManagerProjectToolbarResult>::Err(
             std::move(popupPlacement).TakeError());
     }
-    auto popupSize = dgui::SetNextWindowSize(*context.dgui, dgui::DguiVec2{kSortWidth, 0.0F});
+    auto popupSize = dgui::SetNextWindowSize(*context.dgui, dgui::DguiVec2{sortWidth, 0.0F});
     if (popupSize.IsErr()) {
         return Result<ProjectManagerProjectToolbarResult>::Err(std::move(popupSize).TakeError());
     }
@@ -1188,12 +1218,16 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                         context.colors.secondary, desc.category,
                         dgui::DguiVec2{compactTextLeft, desc.min.y},
                         dgui::DguiVec2{desc.max.x - 20.0F, desc.max.y});
-        DrawText(context.canvas, context.fonts.small,
-                 dgui::DguiVec2{desc.min.x + 20.0F, desc.min.y + 82.0F}, context.colors.secondary,
-                 desc.descriptionLine1);
-        DrawText(context.canvas, context.fonts.small,
-                 dgui::DguiVec2{desc.min.x + 20.0F, desc.min.y + 102.0F}, context.colors.secondary,
-                 desc.descriptionLine2);
+        DrawClippedText(context.canvas, context.fonts.small,
+                        dgui::DguiVec2{desc.min.x + 20.0F, desc.min.y + 82.0F},
+                        context.colors.secondary, desc.descriptionLine1,
+                        dgui::DguiVec2{desc.min.x + 20.0F, desc.min.y + 82.0F},
+                        dgui::DguiVec2{desc.max.x - 20.0F, desc.min.y + 102.0F});
+        DrawClippedText(context.canvas, context.fonts.small,
+                        dgui::DguiVec2{desc.min.x + 20.0F, desc.min.y + 102.0F},
+                        context.colors.secondary, desc.descriptionLine2,
+                        dgui::DguiVec2{desc.min.x + 20.0F, desc.min.y + 102.0F},
+                        dgui::DguiVec2{desc.max.x - 20.0F, desc.min.y + 122.0F});
         DrawText(context.canvas, context.fonts.small,
                  dgui::DguiVec2{desc.min.x + 20.0F, desc.min.y + 132.0F}, context.colors.secondary,
                  "Includes 4 configured items");
@@ -1275,11 +1309,15 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     context.canvas.AddRect(previewMin, previewMax, context.colors.border, 4.0F).Unwrap();
 
     const float descriptionY = previewMax.y + 18.0F;
-    DrawText(context.canvas, context.fonts.small, dgui::DguiVec2{desc.min.x + 20.0F, descriptionY},
-             context.colors.secondary, desc.descriptionLine1);
-    DrawText(context.canvas, context.fonts.small,
-             dgui::DguiVec2{desc.min.x + 20.0F, descriptionY + 20.0F}, context.colors.secondary,
-             desc.descriptionLine2);
+    DrawClippedText(context.canvas, context.fonts.small,
+                    dgui::DguiVec2{desc.min.x + 20.0F, descriptionY}, context.colors.secondary,
+                    desc.descriptionLine1, dgui::DguiVec2{desc.min.x + 20.0F, descriptionY},
+                    dgui::DguiVec2{desc.max.x - 20.0F, descriptionY + 20.0F});
+    DrawClippedText(context.canvas, context.fonts.small,
+                    dgui::DguiVec2{desc.min.x + 20.0F, descriptionY + 20.0F},
+                    context.colors.secondary, desc.descriptionLine2,
+                    dgui::DguiVec2{desc.min.x + 20.0F, descriptionY + 20.0F},
+                    dgui::DguiVec2{desc.max.x - 20.0F, descriptionY + 40.0F});
     const float includesTitleY = descriptionY + 56.0F;
     DrawText(context.canvas, context.fonts.ui, dgui::DguiVec2{desc.min.x + 20.0F, includesTitleY},
              context.colors.text, "Includes");

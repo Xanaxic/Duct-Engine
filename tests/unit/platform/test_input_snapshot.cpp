@@ -291,6 +291,19 @@ TEST(InputSnapshot, MouseButtonEdgesAreVisibleInTheEventFrame) {
     EXPECT_TRUE(input.WasMouseButtonReleased(MouseButton::Left));
 }
 
+TEST(InputSnapshot, MouseButtonCoordinatesUpdatePositionWithoutMotionEvent) {
+    duct::platform::Input input;
+    auto pressed = MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left));
+    pressed.data.mouseButton.x = 219.0F;
+    pressed.data.mouseButton.y = 87.0F;
+
+    input.ApplyEvent(pressed);
+
+    const auto [x, y] = input.GetMousePosition();
+    EXPECT_FLOAT_EQ(x, 219.0F);
+    EXPECT_FLOAT_EQ(y, 87.0F);
+}
+
 TEST(InputSnapshot, UnknownKeyEventsNeverSetKeyState) {
     Input input;
 

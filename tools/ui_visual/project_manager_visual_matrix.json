@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "logicalClientSize": {
     "width": 1360,
     "height": 980
@@ -27,25 +27,25 @@
           "id": "chrome-minimize-hover",
           "action": "hover",
           "anchor": "top-right",
-          "logicalOffset": { "x": -115, "y": 32 }
+          "clientOffset": { "x": -115, "y": 32 }
         },
         {
           "id": "chrome-maximize-hover",
           "action": "hover",
           "anchor": "top-right",
-          "logicalOffset": { "x": -69, "y": 32 }
+          "clientOffset": { "x": -69, "y": 32 }
         },
         {
           "id": "chrome-close-hover",
           "action": "hover",
           "anchor": "top-right",
-          "logicalOffset": { "x": -23, "y": 32 }
+          "clientOffset": { "x": -23, "y": 32 }
         },
         {
           "id": "chrome-maximize-pressed",
           "action": "press",
           "anchor": "top-right",
-          "logicalOffset": { "x": -69, "y": 32 }
+          "clientOffset": { "x": -69, "y": 32 }
         }
       ]
     },
@@ -56,7 +56,7 @@
           "id": "language-dropdown-open",
           "action": "click",
           "anchor": "center",
-          "logicalOffset": { "x": 134, "y": -134 }
+          "clientOffset": { "x": 5, "y": -134 }
         }
       ]
     },
@@ -67,7 +67,7 @@
           "id": "modal-scrollbar-hover",
           "action": "hover",
           "anchor": "center",
-          "logicalOffset": { "x": 350, "y": 110 }
+          "clientOffset": { "x": 350, "y": 110 }
         }
       ]
     }

@@ -728,13 +728,27 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                        const ProjectManagerContentView& content,
                                        ProjectManagerSurfaceState& state,
                                        ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
-    auto layoutResult = ResolveProjectManagerNewProjectModalLayout(canvasSize.x, canvasSize.y);
+    state.newProjectTemplateIndex = std::clamp(state.newProjectTemplateIndex, 0,
+                                               static_cast<int>(content.templates.size()) - 1);
+    const ProjectManagerTemplateView& selectedTemplate =
+        content.templates[static_cast<std::size_t>(state.newProjectTemplateIndex)];
+    float preferredRightColumnWidth = kProjectManagerNewProjectRightColumnWidth;
+    preferredRightColumnWidth =
+        std::max(preferredRightColumnWidth,
+                 TextSize(context.fonts.small, selectedTemplate.descriptionLine1).x + 8.0F);
+    preferredRightColumnWidth =
+        std::max(preferredRightColumnWidth,
+                 TextSize(context.fonts.small, selectedTemplate.descriptionLine2).x + 8.0F);
+    for (const std::string_view include : selectedTemplate.includes) {
+        preferredRightColumnWidth =
+            std::max(preferredRightColumnWidth, TextSize(context.fonts.small, include).x + 21.0F);
+    }
+    auto layoutResult = ResolveProjectManagerNewProjectModalLayout(canvasSize.x, canvasSize.y,
+                                                                   preferredRightColumnWidth);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = layoutResult.Unwrap();
-    state.newProjectTemplateIndex = std::clamp(state.newProjectTemplateIndex, 0,
-                                               static_cast<int>(content.templates.size()) - 1);
     const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
         context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
@@ -930,12 +944,16 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             Text(modalContext.canvas, context.fonts.small,
                  dgui::DguiVec2{rightMin.x, rightMin.y + 119.0F}, context.colors.accent,
                  currentTemplate.category);
-            Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{rightMin.x, rightMin.y + 151.0F}, context.colors.secondary,
-                 currentTemplate.descriptionLine1);
-            Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{rightMin.x, rightMin.y + 171.0F}, context.colors.secondary,
-                 currentTemplate.descriptionLine2);
+            ClippedText(modalContext.canvas, context.fonts.small,
+                        dgui::DguiVec2{rightMin.x, rightMin.y + 151.0F}, context.colors.secondary,
+                        currentTemplate.descriptionLine1,
+                        dgui::DguiVec2{rightMin.x, rightMin.y + 151.0F},
+                        dgui::DguiVec2{rightRight, rightMin.y + 170.0F});
+            ClippedText(modalContext.canvas, context.fonts.small,
+                        dgui::DguiVec2{rightMin.x, rightMin.y + 171.0F}, context.colors.secondary,
+                        currentTemplate.descriptionLine2,
+                        dgui::DguiVec2{rightMin.x, rightMin.y + 171.0F},
+                        dgui::DguiVec2{rightRight, rightMin.y + 190.0F});
             Text(modalContext.canvas, context.fonts.small,
                  dgui::DguiVec2{rightMin.x, rightMin.y + 207.0F}, context.colors.secondary,
                  "Compatible Engine");
@@ -1317,11 +1335,6 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                       const dgui::DguiVec2& canvasSize, const ProjectManagerContentView& content,
                       ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& surfaceResult)
     -> Result<void> {
-    auto layoutResult = ResolveProjectManagerConfirmationModalLayout(canvasSize.x, canvasSize.y);
-    if (layoutResult.IsErr()) {
-        return Result<void>::Err(std::move(layoutResult).TakeError());
-    }
-    const auto layout = layoutResult.Unwrap();
     const bool removeProject =
         state.pendingConfirmation == ProjectManagerConfirmation::RemoveProject;
     const bool deleteTemplate =
@@ -1339,6 +1352,32 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
     const char* dangerLabel = removeProject    ? "Remove"
                               : deleteTemplate ? "Delete Template"
                                                : "Reset";
+
+    std::string question;
+    if (removeProject) {
+        const int index = std::clamp(state.pendingConfirmationIndex, 0,
+                                     static_cast<int>(content.projects.size()) - 1);
+        question = std::string("Remove \"") +
+                   std::string(content.projects[static_cast<std::size_t>(index)].name) +
+                   "\" from the project list?";
+    } else if (deleteTemplate) {
+        const int index = std::clamp(state.pendingConfirmationIndex, 0,
+                                     static_cast<int>(content.templates.size()) - 1);
+        question = std::string("Delete \"") +
+                   std::string(content.templates[static_cast<std::size_t>(index)].name) + "\"?";
+    } else {
+        question = "Reset the recent projects list?";
+    }
+
+    constexpr float kConfirmationHorizontalPadding = 20.0F;
+    const float preferredModalWidth =
+        TextSize(context.fonts.ui, question).x + kConfirmationHorizontalPadding * 2.0F;
+    auto layoutResult = ResolveProjectManagerConfirmationModalLayout(canvasSize.x, canvasSize.y,
+                                                                     preferredModalWidth);
+    if (layoutResult.IsErr()) {
+        return Result<void>::Err(std::move(layoutResult).TakeError());
+    }
+    const auto layout = layoutResult.Unwrap();
 
     const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
@@ -1397,23 +1436,11 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
             return Result<void>::Err(std::move(header).TakeError());
         }
 
-        std::string question;
-        if (removeProject) {
-            const int index = std::clamp(state.pendingConfirmationIndex, 0,
-                                         static_cast<int>(content.projects.size()) - 1);
-            question = std::string("Remove \"") +
-                       std::string(content.projects[static_cast<std::size_t>(index)].name) +
-                       "\" from the project list?";
-        } else if (deleteTemplate) {
-            const int index = std::clamp(state.pendingConfirmationIndex, 0,
-                                         static_cast<int>(content.templates.size()) - 1);
-            question = std::string("Delete \"") +
-                       std::string(content.templates[static_cast<std::size_t>(index)].name) + "\"?";
-        } else {
-            question = "Reset the recent projects list?";
-        }
-        Text(modalContext.canvas, context.fonts.ui,
-             dgui::DguiVec2{min.x + 20.0F, headerMax.y + 17.0F}, context.colors.text, question);
+        ClippedText(modalContext.canvas, context.fonts.ui,
+                    dgui::DguiVec2{min.x + kConfirmationHorizontalPadding, headerMax.y + 17.0F},
+                    context.colors.text, question,
+                    dgui::DguiVec2{min.x + kConfirmationHorizontalPadding, headerMax.y},
+                    dgui::DguiVec2{max.x - kConfirmationHorizontalPadding, footerMin.y});
         if (removeProject) {
             Text(modalContext.canvas, context.fonts.small,
                  dgui::DguiVec2{min.x + 20.0F, headerMax.y + 49.0F}, context.colors.secondary,
@@ -1628,19 +1655,33 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
         const dgui::DguiVec2 continueMax{max.x - 20.0F, max.y - 11.0F};
         const bool canReset =
             feedback.recovery == ProjectManagerRecoveryAction::ResetRecentProjects;
-        const float continueWidth = startup ? 168.0F : (canReset ? 184.0F : 96.0F);
+        const std::string_view continueLabel =
+            startup ? "Back to Projects" : (canReset ? "Reset Recent List" : "Dismiss");
+        constexpr float kTextButtonHorizontalPadding = 12.0F;
+        auto continueWidthResult = ResolveProjectManagerTextButtonWidth(
+            startup ? 168.0F : (canReset ? 184.0F : 96.0F),
+            TextSize(context.fonts.ui, continueLabel).x, kTextButtonHorizontalPadding);
+        if (continueWidthResult.IsErr()) {
+            return Result<void>::Err(std::move(continueWidthResult).TakeError());
+        }
+        const float continueWidth = continueWidthResult.Unwrap();
         const dgui::DguiVec2 continueMin{continueMax.x - continueWidth, continueMax.y - 42.0F};
         auto continueButton = TextButton(
             context, startup ? "pm_startup_error_continue" : "pm_operation_feedback_primary",
-            startup ? "Back to Projects" : (canReset ? "Reset Recent List" : "Dismiss"),
-            continueMin, continueMax, ButtonTone::Primary);
+            continueLabel, continueMin, continueMax, ButtonTone::Primary);
         if (continueButton.IsErr()) {
             return Result<void>::Err(std::move(continueButton).TakeError());
         }
         bool dismissClicked = false;
         if (!startup && canReset) {
             const dgui::DguiVec2 dismissMax{continueMin.x - 8.0F, continueMax.y};
-            const dgui::DguiVec2 dismissMin{dismissMax.x - 88.0F, continueMin.y};
+            auto dismissWidthResult = ResolveProjectManagerTextButtonWidth(
+                88.0F, TextSize(context.fonts.ui, "Dismiss").x, kTextButtonHorizontalPadding);
+            if (dismissWidthResult.IsErr()) {
+                return Result<void>::Err(std::move(dismissWidthResult).TakeError());
+            }
+            const dgui::DguiVec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(),
+                                            continueMin.y};
             auto dismiss = TextButton(context, "pm_operation_feedback_dismiss", "Dismiss",
                                       dismissMin, dismissMax, ButtonTone::Secondary);
             if (dismiss.IsErr()) {

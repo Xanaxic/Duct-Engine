@@ -316,8 +316,8 @@ struct ProjectManagerRenderPath::Impl {
                                      "ProjectManager visual route is not initialized",
                                      duct::ErrorSubsystem::Editor);
         }
-        Result<void> contentResult =
-            surfaceRoute->Draw(engine, dguiFrame, chromeController, chromeInset);
+        Result<void> contentResult = surfaceRoute->Draw(
+            engine, dguiFrame, chromeController, chromeInset, !visualPreviewCaptureSync);
         if (contentResult.IsErr()) {
             auto windowEnd = window.End();
             if (windowEnd.IsErr()) {

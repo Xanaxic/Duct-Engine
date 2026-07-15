@@ -9,7 +9,9 @@ param(
         "new-project",
         "save-template",
         "remove-project-confirmation",
-        "delete-template-confirmation"
+        "delete-template-confirmation",
+        "projects-empty",
+        "recent-index-error"
     )]
     [string]$Scenario,
 
@@ -27,8 +29,8 @@ param(
     [ValidateSet("top-left", "top-right", "center")]
     [string]$Anchor = "top-left",
 
-    [double]$LogicalOffsetX = 0.0,
-    [double]$LogicalOffsetY = 0.0,
+    [double]$ClientOffsetX = 0.0,
+    [double]$ClientOffsetY = 0.0,
     [int]$LogicalClientWidth = 1360,
     [int]$LogicalClientHeight = 980,
 
@@ -43,6 +45,32 @@ Set-StrictMode -Version Latest
 
 if (-not $IsWindows) {
     throw "Project Manager visual capture is Windows-only."
+}
+
+if (-not ("DuctVisualCaptureDpiNative" -as [type])) {
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+public static class DuctVisualCaptureDpiNative {
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetThreadDpiAwarenessContext();
+
+    [DllImport("user32.dll")]
+    public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr value);
+}
+"@
+}
+
+$dpiAwareness = [DuctVisualCaptureDpiNative]::GetAwarenessFromDpiAwarenessContext(
+    [DuctVisualCaptureDpiNative]::GetThreadDpiAwarenessContext())
+if ($dpiAwareness -ne 2 -and
+    -not [DuctVisualCaptureDpiNative]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))) {
+    $errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    throw "Failed to enable per-monitor DPI awareness for visual capture: Win32 error $errorCode."
 }
 
 Add-Type -AssemblyName System.Drawing
@@ -98,8 +126,8 @@ public static class DuctVisualCaptureNative
     public static extern bool SetCursorPos(int x, int y);
 
     [DllImport("user32.dll")]
-    public static extern void mouse_event(uint flags, uint dx, uint dy, uint data,
-                                          UIntPtr extraInfo);
+    public static extern IntPtr SendMessage(IntPtr window, uint message, UIntPtr wParam,
+                                            IntPtr lParam);
 
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
@@ -112,6 +140,16 @@ public static class DuctVisualCaptureNative
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr window, StringBuilder text, int capacity);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
+
+    private static void FlushDesktopComposition()
+    {
+        int result = DwmFlush();
+        if (result != 0)
+            Marshal.ThrowExceptionForHR(result);
+    }
 
     public static IntPtr FindTopLevelWindow(uint processId, string expectedTitle)
     {
@@ -134,6 +172,7 @@ public static class DuctVisualCaptureNative
 
     public static void CaptureScreenRect(int x, int y, int width, int height, string path)
     {
+        FlushDesktopComposition();
         using (var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb))
         using (var graphics = Graphics.FromImage(bitmap))
         {
@@ -146,6 +185,7 @@ public static class DuctVisualCaptureNative
     public static string CaptureScreenRectAndHash(int x, int y, int width, int height,
                                                    string path)
     {
+        FlushDesktopComposition();
         using (var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb))
         using (var graphics = Graphics.FromImage(bitmap))
         {
@@ -194,18 +234,24 @@ function Get-ClientGeometry([IntPtr]$Window) {
 
 function Set-RestoredLogicalClientSize([IntPtr]$Window, [int]$Dpi,
                                        [int]$LogicalWidth, [int]$LogicalHeight) {
-    $client = Get-ClientGeometry $Window
-    $outer = New-Object DuctVisualCaptureNative+Rect
-    if (-not [DuctVisualCaptureNative]::GetWindowRect($Window, [ref]$outer)) {
-        throw "GetWindowRect failed."
-    }
     $targetClientWidth = [Math]::Round($LogicalWidth * $Dpi / 96.0)
     $targetClientHeight = [Math]::Round($LogicalHeight * $Dpi / 96.0)
-    $outerWidth = ($outer.Right - $outer.Left) + $targetClientWidth - $client.Width
-    $outerHeight = ($outer.Bottom - $outer.Top) + $targetClientHeight - $client.Height
-    if (-not [DuctVisualCaptureNative]::MoveWindow(
-            $Window, $outer.Left, $outer.Top, $outerWidth, $outerHeight, $true)) {
-        throw "MoveWindow failed."
+
+    for ($attempt = 0; $attempt -lt 4; $attempt++) {
+        $client = Get-ClientGeometry $Window
+        if ($client.Width -eq $targetClientWidth -and $client.Height -eq $targetClientHeight) {
+            return
+        }
+        $outer = New-Object DuctVisualCaptureNative+Rect
+        if (-not [DuctVisualCaptureNative]::GetWindowRect($Window, [ref]$outer)) {
+            throw "GetWindowRect failed."
+        }
+        $outerWidth = ($outer.Right - $outer.Left) + $targetClientWidth - $client.Width
+        $outerHeight = ($outer.Bottom - $outer.Top) + $targetClientHeight - $client.Height
+        if (-not [DuctVisualCaptureNative]::MoveWindow(
+                $Window, $outer.Left, $outer.Top, $outerWidth, $outerHeight, $true)) {
+            throw "MoveWindow failed."
+        }
     }
 }
 
@@ -268,34 +314,49 @@ function Assert-CaptureWindowState([IntPtr]$Window, [string]$ExpectedState,
     return $client
 }
 
-function Resolve-ClientLogicalPoint([object]$Client, [double]$Scale,
-                                    [string]$PointAnchor, [double]$OffsetX,
-                                    [double]$OffsetY) {
-    $logicalWidth = $Client.Width / $Scale
-    $logicalHeight = $Client.Height / $Scale
+function Resolve-ClientPoint([object]$Client, [string]$PointAnchor,
+                             [double]$OffsetX, [double]$OffsetY) {
     switch ($PointAnchor) {
         "top-left" { $baseX = 0.0; $baseY = 0.0 }
-        "top-right" { $baseX = $logicalWidth; $baseY = 0.0 }
-        "center" { $baseX = $logicalWidth / 2.0; $baseY = $logicalHeight / 2.0 }
+        "top-right" { $baseX = $Client.Width; $baseY = 0.0 }
+        "center" { $baseX = $Client.Width / 2.0; $baseY = $Client.Height / 2.0 }
         default { throw "Unsupported client-relative anchor: $PointAnchor" }
     }
-    $logicalX = $baseX + $OffsetX
-    $logicalY = $baseY + $OffsetY
-    if ($logicalX -lt 0.0 -or $logicalX -ge $logicalWidth -or
-        $logicalY -lt 0.0 -or $logicalY -ge $logicalHeight) {
-        throw "Interaction point is outside the client area: ($logicalX, $logicalY) in ${logicalWidth}x${logicalHeight}."
+    $clientX = $baseX + $OffsetX
+    $clientY = $baseY + $OffsetY
+    if ($clientX -lt 0.0 -or $clientX -ge $Client.Width -or
+        $clientY -lt 0.0 -or $clientY -ge $Client.Height) {
+        throw "Interaction point is outside the client area: ($clientX, $clientY) in $($Client.Width)x$($Client.Height)."
     }
-    return [pscustomobject]@{ X = $logicalX; Y = $logicalY }
+    return [pscustomobject]@{ X = $clientX; Y = $clientY }
 }
 
-function Set-ClientCursor([IntPtr]$Window, [double]$LogicalX, [double]$LogicalY,
-                          [double]$Scale) {
+function Set-ClientCursor([IntPtr]$Window, [double]$ClientX, [double]$ClientY) {
     $client = Get-ClientGeometry $Window
-    $screenX = $client.X + [Math]::Round($LogicalX * $Scale)
-    $screenY = $client.Y + [Math]::Round($LogicalY * $Scale)
+    $screenX = $client.X + [Math]::Round($ClientX)
+    $screenY = $client.Y + [Math]::Round($ClientY)
     if (-not [DuctVisualCaptureNative]::SetCursorPos($screenX, $screenY)) {
         throw "SetCursorPos failed."
     }
+}
+
+function Send-ClientMouseButton([IntPtr]$Window, [double]$ClientX, [double]$ClientY,
+                                [bool]$Pressed) {
+    $x = [int][Math]::Round($ClientX)
+    $y = [int][Math]::Round($ClientY)
+    $packedPoint = (($y -band 0xFFFF) -shl 16) -bor ($x -band 0xFFFF)
+    $message = $Pressed ? 0x0201 : 0x0202
+    $buttonState = $Pressed ? [UIntPtr]::new(1) : [UIntPtr]::Zero
+    [DuctVisualCaptureNative]::SendMessage(
+        $Window, $message, $buttonState, [IntPtr]::new($packedPoint)) | Out-Null
+}
+
+function Send-ClientMouseMove([IntPtr]$Window, [double]$ClientX, [double]$ClientY) {
+    $x = [int][Math]::Round($ClientX)
+    $y = [int][Math]::Round($ClientY)
+    $packedPoint = (($y -band 0xFFFF) -shl 16) -bor ($x -band 0xFFFF)
+    [DuctVisualCaptureNative]::SendMessage(
+        $Window, 0x0200, [UIntPtr]::Zero, [IntPtr]::new($packedPoint)) | Out-Null
 }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
@@ -342,9 +403,6 @@ try {
         throw "Timed out waiting for the Project Manager window."
     }
 
-    $presentedFrame = Wait-PresentedFrame $process $stdoutPath $Scenario 0 `
-        $StartupTimeoutSeconds
-
     $dpi = [DuctVisualCaptureNative]::GetDpiForWindow($window)
     $actualDpiPercent = [Math]::Round($dpi * 100.0 / 96.0)
     if ($actualDpiPercent -ne $DpiPercent) {
@@ -353,37 +411,56 @@ try {
     $scale = $dpi / 96.0
 
     if ($WindowState -eq "maximized") {
-        $beforeWindowStateFrame = $presentedFrame
         [DuctVisualCaptureNative]::ShowWindow($window, 3) | Out-Null
-        $presentedFrame = Wait-PresentedFrame $process $stdoutPath $Scenario `
-            $beforeWindowStateFrame $StartupTimeoutSeconds
     } else {
-        $beforeRestoreFrame = $presentedFrame
         [DuctVisualCaptureNative]::ShowWindow($window, 9) | Out-Null
-        $presentedFrame = Wait-PresentedFrame $process $stdoutPath $Scenario `
-            $beforeRestoreFrame $StartupTimeoutSeconds
-        $beforeResizeFrame = $presentedFrame
         Set-RestoredLogicalClientSize $window $dpi $LogicalClientWidth $LogicalClientHeight
-        $presentedFrame = Wait-PresentedFrame $process $stdoutPath $Scenario `
-            $beforeResizeFrame $StartupTimeoutSeconds
     }
+
+    $presentedFrame = Wait-PresentedFrame $process $stdoutPath $Scenario 0 `
+        $StartupTimeoutSeconds
 
     $client = Assert-CaptureWindowState $window $WindowState $dpi `
         $LogicalClientWidth $LogicalClientHeight
+    $settledHash = ""
+    $settledMatches = 0
+    $settlePaths = [System.Collections.Generic.List[string]]::new()
+    while ($settledMatches -lt $StableFrameCount) {
+        $presentedFrame = Wait-PresentedFrame $process $stdoutPath $Scenario `
+            $presentedFrame $StartupTimeoutSeconds
+        $client = Assert-CaptureWindowState $window $WindowState $dpi `
+            $LogicalClientWidth $LogicalClientHeight
+        $settlePath = Join-Path $resolvedOutput "$stem-settle-$presentedFrame.png"
+        $settlePaths.Add($settlePath)
+        $hash = [DuctVisualCaptureNative]::CaptureScreenRectAndHash(
+            $client.X, $client.Y, $client.Width, $client.Height, $settlePath)
+        if ($hash -eq $settledHash) {
+            ++$settledMatches
+        } else {
+            $settledHash = $hash
+            $settledMatches = 1
+        }
+    }
+    foreach ($path in $settlePaths) {
+        Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    }
     if ($Action -ne "none") {
-        $point = Resolve-ClientLogicalPoint $client $scale $Anchor `
-            $LogicalOffsetX $LogicalOffsetY
+        $point = Resolve-ClientPoint $client $Anchor $ClientOffsetX $ClientOffsetY
         $beforeInteractionFrame = $presentedFrame
-        Set-ClientCursor $window $point.X $point.Y $scale
+        Set-ClientCursor $window $point.X $point.Y
+        Send-ClientMouseMove $window $point.X $point.Y
         switch ($Action) {
         "hover" {}
         "press" {
-            [DuctVisualCaptureNative]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+            Send-ClientMouseButton $window $point.X $point.Y $true
             $mouseDown = $true
         }
         "click" {
-            [DuctVisualCaptureNative]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-            [DuctVisualCaptureNative]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+            Send-ClientMouseButton $window $point.X $point.Y $true
+            $beforeInteractionFrame = Wait-PresentedFrame $process $stdoutPath $Scenario `
+                $beforeInteractionFrame $StartupTimeoutSeconds
+            Send-ClientMouseButton $window $point.X $point.Y $false
+            Send-ClientMouseMove $window $point.X $point.Y
         }
         default {
             throw "Unsupported interaction action: $Action"
@@ -437,7 +514,7 @@ try {
         Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
     }
     if ($mouseDown) {
-        [DuctVisualCaptureNative]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        Send-ClientMouseButton $window $point.X $point.Y $false
     }
     if (-not $process.HasExited) {
         $process.CloseMainWindow() | Out-Null

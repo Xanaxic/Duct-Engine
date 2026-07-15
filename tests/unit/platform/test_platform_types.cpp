@@ -29,6 +29,40 @@ TEST(PlatformNativeError, Win32AndHResultFactoriesPreserveNativeMetadata) {
     EXPECT_EQ(hresultError.NativeCode()->domain, duct::NativeErrorDomain::HResult);
     EXPECT_EQ(hresultError.NativeCode()->value, static_cast<std::int64_t>(kFailure));
 }
+
+TEST(PlatformWindowChrome, MapsClientPointUsingProviderAndClientExtents) {
+    const auto dpiVirtualized = duct::platform::win32::MapClientPointToProviderCoordinates(
+        POINT{.x = 1268, .y = 20}, SIZE{.cx = 1360, .cy = 980},
+        SIZE{.cx = 1360, .cy = 980});
+    ASSERT_TRUE(dpiVirtualized.has_value());
+    EXPECT_EQ(dpiVirtualized->x, 1268);
+    EXPECT_EQ(dpiVirtualized->y, 20);
+
+    const auto highDensity = duct::platform::win32::MapClientPointToProviderCoordinates(
+        POINT{.x = 1902, .y = 30}, SIZE{.cx = 2040, .cy = 1470},
+        SIZE{.cx = 1360, .cy = 980});
+    ASSERT_TRUE(highDensity.has_value());
+    EXPECT_EQ(highDensity->x, 1268);
+    EXPECT_EQ(highDensity->y, 20);
+}
+
+TEST(PlatformWindowChrome, RejectsInvalidProviderCoordinateExtents) {
+    EXPECT_FALSE(duct::platform::win32::MapClientPointToProviderCoordinates(
+                     POINT{.x = 1, .y = 1}, SIZE{.cx = 0, .cy = 980},
+                     SIZE{.cx = 1360, .cy = 980})
+                     .has_value());
+}
+
+TEST(PlatformWindowChrome, FallbackHitTestUsesProviderExtentWithoutSecondDpiConversion) {
+    constexpr SIZE kProviderExtent{.cx = 2040, .cy = 1470};
+
+    EXPECT_EQ(duct::platform::win32::ResolveFallbackHitTest(
+                  kProviderExtent, 1945, 90, 6, 64),
+              HTCLIENT);
+    EXPECT_EQ(duct::platform::win32::ResolveFallbackHitTest(
+                  kProviderExtent, 2039, 90, 6, 64),
+              HTRIGHT);
+}
 #endif
 
 TEST(PlatformTypes, MigratedCases) {
