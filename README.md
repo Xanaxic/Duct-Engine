@@ -96,9 +96,10 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - ⚪ 物理（Jolt Physics 集成）、音频、Lua 脚本、runtime UI、save system。
 - ⚪ Content Browser、Console、Profiler、Graph、Sequencer、Play Mode。
 - ⚪ 多场景 tab、mouse picking / box selection、keymap IO。
-- 🟡 Project Manager 后续缺口：recent project rows、文本路径 Open、文本目录 Create、owner-window
-  async native Browse、recent index atomic IO、损坏 index 保护和显式 reset UI 已接入；完整
-  project manager、运行时切换项目、per-project registry 隔离仍未实现。
+- 🟡 Project Manager 后续缺口：`ProjectManagerController`、ProjectIndex atomic IO、损坏 index
+  保护和 owner-window async native dialog 基础已有单测，但当前正式 surface 仍是 mock-backed；
+  真实 recent rows、Open/Create、Browse、显式 reset UX 与 workspace handoff 尚未接入产品路径。
+  运行时项目热切换和 per-project registry 隔离也仍未实现。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
 - ⚪ Skybox / IBL 后续硬化：当前已接可见 skybox pass、environment bind group set=2、BRDF LUT、
