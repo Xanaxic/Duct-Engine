@@ -141,7 +141,10 @@ engine/ui/editor_surfaces
 
 `ProjectManagerSurfaceRoute` 必须用显式 formal/preview construction，而不是“formal 失败就回退 mock”：
 
-- `CreateFormal(...)`：要求有效 recent-index path、launch sink 和 startup-error presentation。
+- `CreateFormal(...)`：Unit 1/2 要求有效 recent-index path 和 startup-error presentation；
+  Unit 2 只有在提供完整 finalized-action executor 时才呈现可执行的 Manager-local capability。
+  Unit 3 引入必需 launch sink 后，formal construction 才额外要求 handoff dependency 并启用
+  Open/Create。
 - `CreatePreview(...)`：要求 dev-only scenario，使用现有 mock catalog/handler。
 - formal 初始化失败返回 `Err` 或进入明确 recovery state；禁止 silent fallback 到 preview data。
 - 两种 mode 都调用同一个 `DrawProjectManagerSurface()`。
@@ -158,7 +161,8 @@ engine/ui/editor_surfaces
 3. Draw abort 或 `EditorProductUiHost::FinalizeFrame()` 失败时丢弃 staged intents。
 4. 只有 FinalizeFrame 成功后，`ProjectManagerRenderPath::Tick()` 才调用
    `CommitFinalizedFrameActions(engine)`。
-5. 同一批 intents 按 surface draw order 执行；遇到 launch request 后不再执行后续 filesystem intent。
+5. 同一批 intents 按 surface draw order 执行；Unit 3 接入 launch request 后，遇到 launch
+   request 不再执行后续 filesystem intent。
 6. commit 失败转换为 session operation feedback；只有破坏 lifecycle/owner invariant 的错误才让
    render path 返回 fatal `Err`。
 
@@ -219,6 +223,11 @@ pattern，但新增独立 confirmation kind，不能使用 project index 或 cla
 
 ### 3.5 Intent execution table
 
+下表是 PM4 最终闭环合同，但分 Unit 接入：Unit 2 只执行成功后留在 Manager 的动作；
+`ProjectManagerOpenProject` 和 `ProjectManagerCreateProject` 必须等 Unit 3 同时提供 required
+launch sink、`RequestQuit()` 和 bootstrap revalidation 后才能启用。禁止在 Unit 2 先修改
+ProjectIndex/创建项目却无法完成 workspace transition。
+
 | intent | formal execution | success | failure/cancel |
 |---|---|---|---|
 | `ProjectManagerOpenProject` | Parse ProjectId → locate index entry → `OpenProjectPath()` | stage workspace launch | classify recent failure + visible feedback |
@@ -237,9 +246,10 @@ hidden gesture 发明新行为。
 
 Capability 是 app-private presentation policy，不进入 ProjectIndex/manifest persistence：
 
-- Project row：Open、Reveal Folder、Remove from List enabled；Duplicate、Rename、Save as Template
-  disabled。
-- `empty-project` template：Create enabled；Template Folder、Delete Template disabled。
+- Unit 2 Project row：Reveal Folder、Remove from List enabled；Open、Duplicate、Rename、
+  Save as Template disabled。Unit 3 只在 required launch sink 存在时启用 Open。
+- Unit 2 `empty-project` template：Create、Template Folder、Delete Template disabled。Unit 3 只在
+  required launch sink 存在时启用 Create。
 - New、Import、Scan Folder enabled；IndexError 状态下会写 index 的 action 全部 disabled，仅保留
   recovery/reset 流程。
 - Check for Updates disabled；Settings 中未获批准的 Save/Apply 继续没有 domain effect。
@@ -357,9 +367,10 @@ surface 内直接调用 native UI。
 Unit 1 manual gate：启动 `projects-empty`、`recent-index-error` 和既有 `projects` preview，让用户确认新增
 状态仍在批准 geometry 内且旧 baseline 未漂移；通过后才进入 Unit 2。
 
-### Unit 2 — Finalized intents + async platform actions
+### Unit 2 — Finalized Manager-local intents + async platform actions
 
-目标：接通 intent execution、dialog polling、controller mutation和显式 feedback。
+目标：接通 finalized intent execution、dialog polling、Manager-local controller mutation 和显式
+feedback。Open/Create 保持 disabled，不在本 Unit 制造无法 handoff 的半完成工作流。
 
 拟新增/修改文件：
 
@@ -377,10 +388,12 @@ Unit 1 manual gate：启动 `projects-empty`、`recent-index-error` 和既有 `p
 
 1. route 加 staged-intent transaction；render path 只在 FinalizeFrame success 后 commit。
 2. abort/finalize failure显式 discard staged intents并测试 exactly-once。
-3. 执行 intent table 中的 supported actions。
+3. 执行 intent table 中能留在 Manager 内闭环的 supported actions：Import、Scan Folder、
+   Reveal Folder、Remove from List、Browse Location、Reset Recent List。
 4. 实现 single-pending async dialog state machine和 typed completion。
 5. controller mutation 后 rebuild content；错误进入 feedback/recovery，不 silent log-only。
-6. unsupported controls增加 disabled presentation；defensive handler仍返回 explicit unavailable。
+6. Open/Create 与其他 unsupported controls 增加 disabled presentation；defensive handler 仍返回
+   explicit unavailable，capability 由 required executor dependency 决定，不用 milestone bool。
 
 Unit 2 stop gate：若 native dialog backend不能在现有 frame loop安全 poll，停止并修 platform contract；
 不得调用 blocking wrapper或自建 detached thread。
@@ -405,7 +418,8 @@ busy 行为；用户通过后才进入 handoff。
 
 步骤：
 
-1. 引入强类型 `ProjectManagerRunResult` 和 borrowed launch sink lifetime contract。
+1. 引入强类型 `ProjectManagerRunResult` 和 borrowed launch sink lifetime contract；formal route 只在
+   required sink 存在时启用 Open/Create capability。
 2. successful Open/Create 在 finalized commit后写 sink并 RequestQuit。
 3. `RunProjectManager()` 在 Application析构后返回 owned outcome。
 4. bootstrap coordinator重新 Resolve selected path并启动 Workspace；revalidation failure回 Manager。
