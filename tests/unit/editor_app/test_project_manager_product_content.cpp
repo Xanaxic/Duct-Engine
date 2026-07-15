@@ -66,7 +66,7 @@ TEST(ProjectManagerProductContent, ProjectsUseStableIdsAndDeterministicProductOr
     EXPECT_EQ(view.projects[0].created, "—");
     EXPECT_EQ(view.projects[0].lastEdited, "—");
     EXPECT_EQ(view.projects[0].projectType, "—");
-    EXPECT_TRUE(view.capabilities.openProject);
+    EXPECT_FALSE(view.capabilities.openProject);
     EXPECT_TRUE(view.capabilities.removeProject);
     EXPECT_FALSE(view.capabilities.duplicateProject);
     EXPECT_FALSE(view.capabilities.renameProject);
@@ -92,7 +92,7 @@ TEST(ProjectManagerProductContent, EmptyIndexHasNoSyntheticProjectAndOneSupporte
     EXPECT_TRUE(view.projects.empty());
     ASSERT_EQ(view.templates.size(), 1U);
     EXPECT_EQ(view.templates.front().stableId, "empty-project");
-    EXPECT_TRUE(view.capabilities.createProject);
+    EXPECT_FALSE(view.capabilities.createProject);
     EXPECT_FALSE(view.capabilities.openTemplateFolder);
     EXPECT_FALSE(view.capabilities.deleteTemplate);
 }

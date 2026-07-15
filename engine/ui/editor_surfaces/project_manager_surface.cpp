@@ -1604,9 +1604,13 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                     .size = dgui::DguiVec2{layout.detail.width - kDetailPadding * 2.0F,
                                            layout.detail.height - kDetailPadding * 2.0F},
                     .border = false,
+                    .resetScrollToTop = !startup && state.operationFeedbackDetailScrollResetPending,
                 });
             if (detailScopeResult.IsErr()) {
                 return Result<void>::Err(std::move(detailScopeResult).TakeError());
+            }
+            if (!startup) {
+                state.operationFeedbackDetailScrollResetPending = false;
             }
             auto detailScope = std::move(detailScopeResult).Unwrap();
             if (detailScope.IsVisible()) {

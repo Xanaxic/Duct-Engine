@@ -16,6 +16,7 @@ class ProjectManagerProductContent {
   public:
     [[nodiscard]] auto Rebuild(const ProjectManagerController& controller) -> Result<void>;
     [[nodiscard]] auto View() -> ProjectManagerContentView;
+    void SetLastScanSummary(std::string summary);
 
   private:
     struct OwnedProject {
@@ -54,7 +55,7 @@ class ProjectManagerProductContent {
     std::vector<std::vector<std::string_view>> templateIncludeViews_;
     std::string statusEngineText_;
     std::string projectCountText_;
-    std::string lastScanText_;
+    std::string lastScanText_ = "Recent projects index";
     std::string updateActionLabel_;
     std::string templateCountText_;
     std::string newProjectEngineText_;

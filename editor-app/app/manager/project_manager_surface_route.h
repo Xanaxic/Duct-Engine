@@ -3,6 +3,7 @@
 #include "editor-app/app/manager/project_manager/mock/project_manager_mock_intent_handler.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 #include "editor-app/app/manager/project_manager/product/project_manager_product_session.h"
+#include "editor-app/app/manager/project_manager/project_manager_finalized_action_queue.h"
 #include "editor-app/app/manager/project_manager_startup_error.h"
 
 #include "engine/core/error/result.h"
@@ -11,6 +12,8 @@
 
 #include <filesystem>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <variant>
 
 namespace duct::app {
@@ -33,6 +36,15 @@ class EditorProductUiHost;
 namespace detail {
 
 void MakeProjectManagerMaximizeClientOwned(platform::WindowHitTestProvider& provider) noexcept;
+void RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
+                                  std::span<const ProjectManagerProjectView> projects,
+                                  std::string_view previousProjectId) noexcept;
+void SyncProjectManagerOperationFeedbackPresentation(ProjectManagerSurfaceState& state,
+                                                     bool hasFeedback) noexcept;
+[[nodiscard]] auto
+ApplyProjectManagerLocationSelection(ProjectManagerSurfaceState& state,
+                                     const ProjectManagerLocationSelected& selection)
+    -> Result<void>;
 
 } // namespace detail
 
@@ -53,6 +65,11 @@ class ProjectManagerSurfaceRoute final {
     [[nodiscard]] auto Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
                             EditorChromeController& chromeController, float chromeHeight)
         -> Result<void>;
+    [[nodiscard]] auto AdvancePendingNativeDialog() -> Result<void>;
+    [[nodiscard]] auto BeginActionFrame() -> Result<void>;
+    [[nodiscard]] auto AbortActionFrame() -> Result<void>;
+    [[nodiscard]] auto FinalizeActionFrame() -> Result<void>;
+    [[nodiscard]] auto CommitFinalizedFrameActions(app::EngineContext& engine) -> Result<void>;
 
   private:
     struct PreviewMode {
@@ -61,6 +78,7 @@ class ProjectManagerSurfaceRoute final {
     };
 
     ProjectManagerSurfaceState state_{};
+    ProjectManagerFinalizedActionQueue actionQueue_{};
     std::variant<PreviewMode, ProjectManagerProductSession> mode_{};
     std::optional<ProjectManagerStartupError> startupError_;
 };

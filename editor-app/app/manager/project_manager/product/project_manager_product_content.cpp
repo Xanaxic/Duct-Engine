@@ -125,13 +125,16 @@ auto ProjectManagerProductContent::Rebuild(const ProjectManagerController& contr
     statusEngineText_ += core::VersionString();
     projectCountText_ =
         std::to_string(projects_.size()) + (projects_.size() == 1 ? " project" : " projects");
-    lastScanText_ = "Recent projects index";
     updateActionLabel_ = "Check for Updates";
     templateCountText_ = "1 built-in template";
     newProjectEngineText_ = statusEngineText_;
     customTemplateEngineText_ = statusEngineText_;
     projectSortItems_ = {"Recently Opened", "Name", "Path"};
     return Result<void>::Ok();
+}
+
+void ProjectManagerProductContent::SetLastScanSummary(std::string summary) {
+    lastScanText_ = std::move(summary);
 }
 
 auto ProjectManagerProductContent::View() -> ProjectManagerContentView {
@@ -200,13 +203,13 @@ auto ProjectManagerProductContent::View() -> ProjectManagerContentView {
                 .newProject = controllerIndexState_ != ProjectManagerIndexState::IndexError,
                 .importProject = controllerIndexState_ != ProjectManagerIndexState::IndexError,
                 .scanFolder = controllerIndexState_ != ProjectManagerIndexState::IndexError,
-                .openProject = controllerIndexState_ != ProjectManagerIndexState::IndexError,
+                .openProject = false,
                 .openProjectFolder = true,
                 .duplicateProject = false,
                 .renameProject = false,
                 .saveProjectAsTemplate = false,
                 .removeProject = controllerIndexState_ != ProjectManagerIndexState::IndexError,
-                .createProject = controllerIndexState_ != ProjectManagerIndexState::IndexError,
+                .createProject = false,
                 .openTemplateFolder = false,
                 .deleteTemplate = false,
                 .checkForUpdates = false,

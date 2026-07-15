@@ -32,6 +32,7 @@ struct ProjectManagerSurfaceState {
     bool confirmationOpen = false;
     bool startupErrorOpen = false;
     bool operationFeedbackOpen = false;
+    bool operationFeedbackDetailScrollResetPending = false;
     int sortPreset = 0;
     int settingsLanguage = 0;
     int settingsDisplayScale = 0;

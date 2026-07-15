@@ -1,11 +1,14 @@
 #include "editor-app/app/manager/project_manager_surface_route.h"
 
+#include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
 #include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
 
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -54,6 +57,102 @@ TEST(ProjectManagerSurfaceRoute, FormalRouteAcceptsMissingIndexAsEmptyProductSta
                                                           std::nullopt);
 
     EXPECT_TRUE(route.IsOk()) << route.GetError().Message();
+}
+
+TEST(ProjectManagerSurfaceRoute, SelectionRemapsByStableProjectIdAfterContentRebuild) {
+    ProjectManagerSurfaceState state;
+    state.selectedIndex = 0;
+    const std::vector<ProjectManagerProjectView> projects = {
+        ProjectManagerProjectView{.stableId = "project-b"},
+        ProjectManagerProjectView{.stableId = "project-a"},
+    };
+
+    detail::RemapProjectManagerSelection(state, projects, "project-a");
+
+    EXPECT_EQ(state.selectedIndex, 1);
+}
+
+TEST(ProjectManagerSurfaceRoute, RemovedSelectionFallsBackToFirstOrEmpty) {
+    ProjectManagerSurfaceState state;
+    state.selectedIndex = 1;
+    const std::vector<ProjectManagerProjectView> projects = {
+        ProjectManagerProjectView{.stableId = "project-b"},
+    };
+
+    detail::RemapProjectManagerSelection(state, projects, "removed-project");
+    EXPECT_EQ(state.selectedIndex, 0);
+
+    detail::RemapProjectManagerSelection(state, {}, "project-b");
+    EXPECT_EQ(state.selectedIndex, -1);
+}
+
+TEST(ProjectManagerSurfaceRoute, LocationEffectCopiesOwnedPathWithoutTruncation) {
+    ProjectManagerSurfaceState state;
+    const auto effect = ProjectManagerLocationSelected{
+        .target = ProjectManagerBrowseTarget::NewProjectLocation,
+        .path = "D:/Projects/Selected",
+    };
+
+    auto applied = detail::ApplyProjectManagerLocationSelection(state, effect);
+
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_STREQ(state.newProjectLocation, "D:/Projects/Selected");
+}
+
+TEST(ProjectManagerSurfaceRoute, LocationEffectRejectsPathBeyondSurfaceBuffer) {
+    ProjectManagerSurfaceState state;
+    const auto effect = ProjectManagerLocationSelected{
+        .target = ProjectManagerBrowseTarget::DefaultLocation,
+        .path = std::string(300, 'x'),
+    };
+
+    auto applied = detail::ApplyProjectManagerLocationSelection(state, effect);
+
+    ASSERT_TRUE(applied.IsErr());
+    EXPECT_EQ(applied.GetError().Code(), duct::ErrorCode::InvalidPath);
+    EXPECT_STREQ(state.settingsProjectLocation, R"(D:\Projects)");
+}
+
+TEST(ProjectManagerSurfaceRoute, NewOperationFeedbackRequestsOneScrollReset) {
+    ProjectManagerSurfaceState state;
+
+    detail::SyncProjectManagerOperationFeedbackPresentation(state, true);
+    EXPECT_TRUE(state.operationFeedbackOpen);
+    EXPECT_TRUE(state.operationFeedbackDetailScrollResetPending);
+
+    state.operationFeedbackDetailScrollResetPending = false;
+    detail::SyncProjectManagerOperationFeedbackPresentation(state, true);
+    EXPECT_TRUE(state.operationFeedbackOpen);
+    EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
+
+    detail::SyncProjectManagerOperationFeedbackPresentation(state, false);
+    EXPECT_FALSE(state.operationFeedbackOpen);
+    EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
+}
+
+TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
+    auto temp = duct::tests::TempDir::Create("project_manager_route_action_commit").Unwrap();
+    auto route =
+        ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml", std::nullopt)
+            .Unwrap();
+    duct::app::EngineContext engine;
+
+    ASSERT_TRUE(route.BeginActionFrame().IsOk());
+    ASSERT_TRUE(route.FinalizeActionFrame().IsOk());
+    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsOk());
+    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsErr());
+}
+
+TEST(ProjectManagerSurfaceRoute, AbortedActionFrameCannotCommit) {
+    auto temp = duct::tests::TempDir::Create("project_manager_route_action_abort").Unwrap();
+    auto route =
+        ProjectManagerSurfaceRoute::CreateFormal(temp.Path() / "recent_projects.toml", std::nullopt)
+            .Unwrap();
+    duct::app::EngineContext engine;
+
+    ASSERT_TRUE(route.BeginActionFrame().IsOk());
+    ASSERT_TRUE(route.AbortActionFrame().IsOk());
+    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsErr());
 }
 
 } // namespace

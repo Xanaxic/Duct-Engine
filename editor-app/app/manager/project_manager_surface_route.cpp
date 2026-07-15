@@ -11,6 +11,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -25,6 +26,53 @@ void detail::MakeProjectManagerMaximizeClientOwned(
     }
 }
 
+void detail::RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
+                                          std::span<const ProjectManagerProjectView> projects,
+                                          std::string_view previousProjectId) noexcept {
+    if (projects.empty()) {
+        state.selectedIndex = -1;
+        return;
+    }
+    const auto selected =
+        std::find_if(projects.begin(), projects.end(), [previousProjectId](const auto& project) {
+            return project.stableId == previousProjectId;
+        });
+    state.selectedIndex = selected == projects.end()
+                              ? 0
+                              : static_cast<int>(std::distance(projects.begin(), selected));
+}
+
+void detail::SyncProjectManagerOperationFeedbackPresentation(ProjectManagerSurfaceState& state,
+                                                             bool hasFeedback) noexcept {
+    const bool opening = hasFeedback && !state.operationFeedbackOpen;
+    state.operationFeedbackOpen = hasFeedback;
+    if (!hasFeedback) {
+        state.operationFeedbackDetailScrollResetPending = false;
+    } else if (opening) {
+        state.operationFeedbackDetailScrollResetPending = true;
+    }
+}
+
+auto detail::ApplyProjectManagerLocationSelection(ProjectManagerSurfaceState& state,
+                                                  const ProjectManagerLocationSelected& selection)
+    -> Result<void> {
+    char* destination = state.settingsProjectLocation;
+    std::size_t capacity = sizeof(state.settingsProjectLocation);
+    if (selection.target == ProjectManagerBrowseTarget::NewProjectLocation) {
+        destination = state.newProjectLocation;
+        capacity = sizeof(state.newProjectLocation);
+    }
+    const auto text = selection.path.string();
+    if (text.size() >= capacity) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "Selected project location exceeds the surface path capacity",
+                                 ErrorSubsystem::Editor);
+    }
+    std::copy(text.begin(), text.end(), destination);
+    destination[text.size()] = '\0';
+    return Result<void>::Ok();
+}
+
 namespace {
 
 [[nodiscard]] auto
@@ -34,6 +82,36 @@ ValidateStartupError(const std::optional<ProjectManagerStartupError>& startupErr
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager surface route startup error requires a summary",
                                  duct::ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto SelectedProjectId(ProjectManagerSurfaceState& state,
+                                     ProjectManagerProductSession& session) -> std::string {
+    const auto content = session.ContentView();
+    if (state.selectedIndex < 0 ||
+        state.selectedIndex >= static_cast<int>(content.projects.size())) {
+        return {};
+    }
+    return std::string(content.projects[static_cast<std::size_t>(state.selectedIndex)].stableId);
+}
+
+[[nodiscard]] auto ApplyProductEffect(ProjectManagerSurfaceState& state,
+                                      ProjectManagerProductSession& session,
+                                      const ProjectManagerProductEffect& effect,
+                                      std::string_view previousProjectId) -> Result<void> {
+    if (std::holds_alternative<ProjectManagerContentChanged>(effect)) {
+        detail::RemapProjectManagerSelection(state, session.ContentView().projects,
+                                             previousProjectId);
+        return Result<void>::Ok();
+    }
+    const auto* location = std::get_if<ProjectManagerLocationSelected>(&effect);
+    if (location == nullptr) {
+        return Result<void>::Ok();
+    }
+    auto applied = detail::ApplyProjectManagerLocationSelection(state, *location);
+    if (applied.IsErr()) {
+        session.RecordOperationFailure("Project Location Not Updated", applied.GetError());
     }
     return Result<void>::Ok();
 }
@@ -73,7 +151,8 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
     route.state_.settingsProjectLocation[0] = '\0';
     route.state_.newProjectLocation[0] = '\0';
     auto productSession = std::move(session).Unwrap();
-    route.state_.operationFeedbackOpen = productSession.OperationFeedbackView().has_value();
+    detail::SyncProjectManagerOperationFeedbackPresentation(
+        route.state_, productSession.OperationFeedbackView().has_value());
     route.mode_ = std::move(productSession);
     route.startupError_ = std::move(startupError);
     route.state_.startupErrorOpen = route.startupError_.has_value();
@@ -200,12 +279,79 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
     }
     auto surfaceResult = std::move(surface).Unwrap();
     for (auto& intent : surfaceResult.intents) {
-        if (preview != nullptr) {
-            static_cast<void>(preview->intentHandler.Handle(std::move(intent)));
-        } else {
-            formal->RecordUnavailable(std::move(intent));
-            state_.operationFeedbackOpen = formal->OperationFeedbackView().has_value();
+        auto staged = actionQueue_.Stage(std::move(intent));
+        if (staged.IsErr()) {
+            return staged;
         }
+    }
+    return Result<void>::Ok();
+}
+
+auto ProjectManagerSurfaceRoute::AdvancePendingNativeDialog() -> Result<void> {
+    auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
+    if (formal == nullptr || !formal->HasPendingNativeDialog()) {
+        return Result<void>::Ok();
+    }
+    const auto previousProjectId = SelectedProjectId(state_, *formal);
+    auto effect = formal->AdvancePendingNativeDialog();
+    if (effect.IsErr()) {
+        return Result<void>::Err(std::move(effect).TakeError());
+    }
+    auto applied = ApplyProductEffect(state_, *formal, effect.Unwrap(), previousProjectId);
+    if (applied.IsErr()) {
+        return applied;
+    }
+    if (!formal->HasPendingNativeDialog()) {
+        detail::SyncProjectManagerOperationFeedbackPresentation(
+            state_, formal->OperationFeedbackView().has_value());
+    }
+    return Result<void>::Ok();
+}
+
+auto ProjectManagerSurfaceRoute::BeginActionFrame() -> Result<void> {
+    return actionQueue_.BeginFrame();
+}
+
+auto ProjectManagerSurfaceRoute::AbortActionFrame() -> Result<void> {
+    return actionQueue_.AbortFrame();
+}
+
+auto ProjectManagerSurfaceRoute::FinalizeActionFrame() -> Result<void> {
+    return actionQueue_.FinalizeFrame();
+}
+
+auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext& engine)
+    -> Result<void> {
+    auto actions = actionQueue_.ConsumeFinalized();
+    if (actions.IsErr()) {
+        return Result<void>::Err(std::move(actions).TakeError());
+    }
+    auto* preview = std::get_if<PreviewMode>(&mode_);
+    if (preview != nullptr) {
+        for (auto& intent : actions.Unwrap()) {
+            static_cast<void>(preview->intentHandler.Handle(std::move(intent)));
+        }
+        return Result<void>::Ok();
+    }
+
+    auto& formal = std::get<ProjectManagerProductSession>(mode_);
+    for (auto& intent : actions.Unwrap()) {
+        const auto previousProjectId = SelectedProjectId(state_, formal);
+        auto effect = formal.HandleFinalizedIntent(
+            std::move(intent), ProjectManagerActionContext{
+                                   .ownerWindow = engine.window,
+                                   .defaultLocation = state_.settingsProjectLocation,
+                                   .newProjectLocation = state_.newProjectLocation,
+                               });
+        if (effect.IsErr()) {
+            return Result<void>::Err(std::move(effect).TakeError());
+        }
+        auto applied = ApplyProductEffect(state_, formal, effect.Unwrap(), previousProjectId);
+        if (applied.IsErr()) {
+            return applied;
+        }
+        detail::SyncProjectManagerOperationFeedbackPresentation(
+            state_, formal.OperationFeedbackView().has_value());
     }
     return Result<void>::Ok();
 }

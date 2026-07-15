@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager Workflow Closure 可执行规范
 
-状态：执行中（Unit 0 已审查通过，Unit 1 已完成并通过人工验收，Unit 2 执行中）
+状态：执行中（Unit 0/1/2 已完成并通过人工验收，下一步 Unit 3）
 
 Authored against repository baseline: branch `codex/project-manager-workflow-closure`,
 commit `8ca86011 fix(editor): refine project manager chrome visuals`
@@ -239,6 +239,17 @@ ProjectIndex/创建项目却无法完成 workspace transition。
 | `ProjectManagerBrowseProjectLocation` | owner-window folder dialog for typed target | update correct transient path buffer | cancel preserves buffer；Err visible |
 | unsupported variants | no domain call | none | disabled where possible；defensive handler returns explicit unavailable feedback |
 
+Unit 2 feedback presentation follows severity rather than displaying every completed operation as
+a modal. Successful Import rebuilds the list without a success modal. A fully successful Scan
+rebuilds the list and publishes its summary through the existing status-bar field without a modal.
+Browse success only updates the target path buffer, and dialog cancel remains a no-op. Import/Scan
+domain errors remain modal; Scan diagnostics or index-save warnings use `Folder Scan Completed with
+Issues`; Import manifest validation followed by an index-save warning remains visibly
+warning-bearing. Feedback detail scroll resets once when a new feedback instance opens and must not
+reset continuously while the user reads or scrolls it. Because controller index commit is
+transactional, an Import index-save warning must state that the selected manifest is valid but was
+not added to Recent Projects; it must not claim an in-memory import that did not occur.
+
 Favorite/Refresh controller APIs 不在当前 surface intent contract 中，PM4 不用 decorative icon click 或
 hidden gesture 发明新行为。
 
@@ -391,7 +402,8 @@ feedback。Open/Create 保持 disabled，不在本 Unit 制造无法 handoff 的
 3. 执行 intent table 中能留在 Manager 内闭环的 supported actions：Import、Scan Folder、
    Reveal Folder、Remove from List、Browse Location、Reset Recent List。
 4. 实现 single-pending async dialog state machine和 typed completion。
-5. controller mutation 后 rebuild content；错误进入 feedback/recovery，不 silent log-only。
+5. controller mutation 后 rebuild content；成功使用 list/status-bar in-place feedback，错误或
+   persistence warning 进入 feedback/recovery，不 silent log-only。
 6. Open/Create 与其他 unsupported controls 增加 disabled presentation；defensive handler 仍返回
    explicit unavailable，capability 由 required executor dependency 决定，不用 milestone bool。
 

@@ -42,6 +42,13 @@ auto BuildOpenProjectDialogDesc(platform::Window* owner, const std::filesystem::
     return desc;
 }
 
+auto BuildImportProjectDialogDesc(platform::Window* owner, const std::filesystem::path& currentPath)
+    -> platform::NativeFileDialogDesc {
+    auto desc = BuildOpenProjectDialogDesc(owner, currentPath);
+    desc.title = "Import Project";
+    return desc;
+}
+
 auto BuildCreateProjectParentDialogDesc(platform::Window* owner,
                                         const std::filesystem::path& currentPath)
     -> platform::NativeFolderDialogDesc {
@@ -58,6 +65,16 @@ auto BuildScanProjectFolderDialogDesc(platform::Window* owner,
     platform::NativeFolderDialogDesc desc;
     desc.owner = owner;
     desc.title = "Scan Project Folder";
+    desc.initialDirectory = currentPath;
+    return desc;
+}
+
+auto BuildBrowseProjectLocationDialogDesc(platform::Window* owner,
+                                          const std::filesystem::path& currentPath)
+    -> platform::NativeFolderDialogDesc {
+    platform::NativeFolderDialogDesc desc;
+    desc.owner = owner;
+    desc.title = "Select Project Location";
     desc.initialDirectory = currentPath;
     return desc;
 }

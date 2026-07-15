@@ -407,10 +407,9 @@ TEST(DguiDrawContracts, TextWrappedBreaksLongUnspacedMonoDetailWithinAvailableWi
     auto frame = std::move(frameResult).Unwrap();
     constexpr std::string_view kLongPath =
         R"(D:\Projects\Duct-Engine\a_very_long_directory_name_without_spaces\another_very_long_directory_name\project.toml)";
-    auto line = duct::dgui::MeasureText(frame.Context(), "Duct",
-                                        duct::ui_theme::UiFontRole::Mono);
-    auto wrapped = duct::dgui::TextWrapped(frame.Context(), kLongPath,
-                                           duct::ui_theme::UiFontRole::Mono);
+    auto line = duct::dgui::MeasureText(frame.Context(), "Duct", duct::ui_theme::UiFontRole::Mono);
+    auto wrapped =
+        duct::dgui::TextWrapped(frame.Context(), kLongPath, duct::ui_theme::UiFontRole::Mono);
     auto wrappedRect = duct::dgui::LastItemRect(frame.Context());
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
@@ -677,6 +676,50 @@ TEST(DguiDrawContracts, ControlScopesRejectMissingStableId) {
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, ChildScopeCanResetReusedScrollStateToTop) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto firstFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(firstFrameResult.IsOk()) << firstFrameResult.GetError().Message();
+    auto firstFrame = std::move(firstFrameResult).Unwrap();
+    auto firstChildResult = duct::dgui::DguiChildScope::Begin(
+        firstFrame.Context(), duct::dgui::DguiChildDesc{
+                                  .stableId = "duct.test.child.scroll.reset",
+                                  .size = duct::dgui::DguiVec2{80.0F, 40.0F},
+                              });
+    ASSERT_TRUE(firstChildResult.IsOk()) << firstChildResult.GetError().Message();
+    auto firstChild = std::move(firstChildResult).Unwrap();
+    ImGui::Dummy(ImVec2{1.0F, 200.0F});
+    ImGui::SetScrollY(50.0F);
+    EXPECT_TRUE(firstChild.End().IsOk());
+    EXPECT_TRUE(firstFrame.End().IsOk());
+    EndTestWindow();
+
+    BeginTestWindow();
+    auto secondFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(secondFrameResult.IsOk()) << secondFrameResult.GetError().Message();
+    auto secondFrame = std::move(secondFrameResult).Unwrap();
+    auto secondChildResult = duct::dgui::DguiChildScope::Begin(
+        secondFrame.Context(), duct::dgui::DguiChildDesc{
+                                   .stableId = "duct.test.child.scroll.reset",
+                                   .size = duct::dgui::DguiVec2{80.0F, 40.0F},
+                                   .resetScrollToTop = true,
+                               });
+    ASSERT_TRUE(secondChildResult.IsOk()) << secondChildResult.GetError().Message();
+    auto secondChild = std::move(secondChildResult).Unwrap();
+    EXPECT_FLOAT_EQ(ImGui::GetScrollY(), 0.0F);
+    EXPECT_TRUE(secondChild.End().IsOk());
+    EXPECT_TRUE(secondFrame.End().IsOk());
     EndTestWindow();
 }
 

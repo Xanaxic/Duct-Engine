@@ -327,6 +327,7 @@ TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) 
     };
     duct::editor::ProjectManagerSurfaceState state{};
     state.operationFeedbackOpen = true;
+    state.operationFeedbackDetailScrollResetPending = true;
     const duct::editor::ProjectManagerOperationFeedbackView feedback{
         .title = "Recent Projects List Is Unavailable",
         .summary = "Duct couldn't read the recent projects list.",
@@ -341,6 +342,7 @@ TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) 
     EXPECT_TRUE(drawn.Unwrap().intents.empty());
     EXPECT_EQ(state.selectedIndex, -1);
     EXPECT_TRUE(state.operationFeedbackOpen);
+    EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
     EXPECT_TRUE(frame.End().IsOk());
 }
 

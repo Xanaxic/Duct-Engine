@@ -128,6 +128,8 @@ struct DguiChildDesc {
     DguiVec2 size{};
     bool border = false;
     bool noScrollbar = false;
+    /// Resets vertical scroll before this child begins; callers own one-shot request state.
+    bool resetScrollToTop = false;
 };
 
 struct DguiTreeNodeDesc {

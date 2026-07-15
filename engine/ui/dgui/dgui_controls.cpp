@@ -923,6 +923,9 @@ auto DguiChildScope::Begin(const DguiContext& context, const DguiChildDesc& desc
     }
     ImGuiWindowFlags flags =
         desc.noScrollbar ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
+    if (desc.resetScrollToTop) {
+        ImGui::SetNextWindowScroll(ImVec2{-1.0F, 0.0F});
+    }
     DguiChildScope scope;
     scope.context_ = &context;
     scope.scopeId_ = scopeId.Unwrap();

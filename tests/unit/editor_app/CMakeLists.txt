@@ -44,6 +44,14 @@ duct_add_gtest(duct_test_project_manager_product_session
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_project_manager_finalized_action_queue
+    SOURCES test_project_manager_finalized_action_queue.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_project_manager_dialogs
     SOURCES test_project_manager_dialogs.cpp
     LIBS

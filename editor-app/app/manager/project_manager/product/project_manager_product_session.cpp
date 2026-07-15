@@ -1,8 +1,22 @@
 #include "project_manager_product_session.h"
 
+#include "editor-app/app/manager/project_manager_dialogs.h"
+
+#include "engine/core/identity/project_id.h"
+#include "engine/platform/file_manager.h"
+
+#include <filesystem>
+#include <sstream>
+#include <type_traits>
 #include <utility>
 
 namespace duct::editor {
+
+auto DecideProjectManagerDialogBegin(bool hasPending) noexcept
+    -> ProjectManagerDialogBeginDecision {
+    return hasPending ? ProjectManagerDialogBeginDecision::Busy
+                      : ProjectManagerDialogBeginDecision::Start;
+}
 
 auto ProjectManagerProductSession::Create(std::filesystem::path indexPath)
     -> Result<ProjectManagerProductSession> {
@@ -48,6 +62,277 @@ auto ProjectManagerProductSession::OperationFeedbackView() const
         .detail = feedbackDetail_,
         .recovery = feedbackRecovery_,
     };
+}
+
+auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalIntent intent,
+                                                         const ProjectManagerActionContext& context)
+    -> Result<ProjectManagerProductEffect> {
+    return std::visit(
+        [this, &context](auto&& action) -> Result<ProjectManagerProductEffect> {
+            using Action = std::remove_cvref_t<decltype(action)>;
+            if constexpr (std::is_same_v<Action, ProjectManagerRequestResetRecentIndex>) {
+                auto reset = controller_.ResetRecentIndex();
+                if (reset.IsErr()) {
+                    RecordFailure("Reset Recent List Failed", reset.GetError());
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                ClearFeedback();
+                return RebuildContent();
+            } else if constexpr (std::is_same_v<Action, ProjectManagerRequestImportProject>) {
+                if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+                    RecordIndexRecoveryRequired();
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                return BeginNativeDialog(ProjectManagerPendingDialogKind::ImportProject, context);
+            } else if constexpr (std::is_same_v<Action, ProjectManagerRequestScanFolder>) {
+                if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+                    RecordIndexRecoveryRequired();
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                return BeginNativeDialog(ProjectManagerPendingDialogKind::ScanFolder, context);
+            } else if constexpr (std::is_same_v<Action, ProjectManagerBrowseProjectLocation>) {
+                const auto kind = action.target == ProjectManagerBrowseTarget::DefaultLocation
+                                      ? ProjectManagerPendingDialogKind::BrowseDefaultLocation
+                                      : ProjectManagerPendingDialogKind::BrowseNewProjectLocation;
+                return BeginNativeDialog(kind, context);
+            } else if constexpr (std::is_same_v<Action, ProjectManagerOpenProjectFolder>) {
+                auto projectId = core::ParseProjectId(action.projectId);
+                if (projectId.IsErr()) {
+                    RecordFailure("Reveal Project Folder Failed", projectId.GetError());
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                auto projectRoot = controller_.ProjectRootForReveal(projectId.Unwrap());
+                if (projectRoot.IsErr()) {
+                    RecordFailure("Reveal Project Folder Failed", projectRoot.GetError());
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                auto revealed = platform::RevealPathInFileManager(projectRoot.Unwrap());
+                if (revealed.IsErr()) {
+                    RecordFailure("Reveal Project Folder Failed", revealed.GetError());
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                ClearFeedback();
+                return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+            } else if constexpr (std::is_same_v<Action, ProjectManagerRemoveProject>) {
+                if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
+                    RecordIndexRecoveryRequired();
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                auto projectId = core::ParseProjectId(action.projectId);
+                if (projectId.IsErr()) {
+                    RecordFailure("Remove Project Failed", projectId.GetError());
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                auto removed = controller_.RemoveRecent(projectId.Unwrap());
+                if (removed.IsErr()) {
+                    RecordFailure("Remove Project Failed", removed.GetError());
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                ClearFeedback();
+                return RebuildContent();
+            } else {
+                RecordUnavailable(
+                    ProjectManagerExternalIntent{std::forward<decltype(action)>(action)});
+                return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+            }
+        },
+        std::move(intent));
+}
+
+auto ProjectManagerProductSession::BeginNativeDialog(ProjectManagerPendingDialogKind kind,
+                                                     const ProjectManagerActionContext& context)
+    -> Result<ProjectManagerProductEffect> {
+    if (DecideProjectManagerDialogBegin(pendingDialog_.has_value()) ==
+        ProjectManagerDialogBeginDecision::Busy) {
+        RecordFeedback("Dialog Already Open", "Finish or cancel the current dialog first.", {});
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    if (context.ownerWindow == nullptr) {
+        return Result<ProjectManagerProductEffect>::Err(
+            ErrorCode::InvalidData, "ProjectManager native dialog requires an owner window",
+            ErrorSubsystem::Editor);
+    }
+
+    Result<platform::NativeDialogOperation> operation = [&]() {
+        switch (kind) {
+        case ProjectManagerPendingDialogKind::ImportProject:
+            return platform::BeginOpenFileDialog(BuildImportProjectDialogDesc(
+                context.ownerWindow, std::filesystem::path{context.defaultLocation}));
+        case ProjectManagerPendingDialogKind::ScanFolder:
+            return platform::BeginSelectFolderDialog(BuildScanProjectFolderDialogDesc(
+                context.ownerWindow, std::filesystem::path{context.defaultLocation}));
+        case ProjectManagerPendingDialogKind::BrowseDefaultLocation:
+            return platform::BeginSelectFolderDialog(BuildBrowseProjectLocationDialogDesc(
+                context.ownerWindow, std::filesystem::path{context.defaultLocation}));
+        case ProjectManagerPendingDialogKind::BrowseNewProjectLocation:
+            return platform::BeginSelectFolderDialog(BuildBrowseProjectLocationDialogDesc(
+                context.ownerWindow, std::filesystem::path{context.newProjectLocation}));
+        }
+        return Result<platform::NativeDialogOperation>::Err(
+            ErrorCode::InvalidData, "ProjectManager native dialog kind is invalid",
+            ErrorSubsystem::Editor);
+    }();
+    if (operation.IsErr()) {
+        RecordFailure("Project Dialog Failed", operation.GetError());
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    ClearFeedback();
+    pendingDialog_ = PendingDialog{.kind = kind, .operation = std::move(operation).Unwrap()};
+    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+}
+
+auto ProjectManagerProductSession::HandleDialogResult(ProjectManagerPendingDialogKind kind,
+                                                      platform::NativeDialogOperationResult result)
+    -> Result<ProjectManagerProductEffect> {
+    if (result.status == platform::NativeDialogOperationStatus::Pending) {
+        if (result.path.has_value()) {
+            return Result<ProjectManagerProductEffect>::Err(
+                ErrorCode::InvalidData, "Pending ProjectManager dialog cannot contain a path",
+                ErrorSubsystem::Editor);
+        }
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    if (!result.path.has_value()) {
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    if (result.path->empty()) {
+        return Result<ProjectManagerProductEffect>::Err(
+            ErrorCode::InvalidPath, "Completed ProjectManager dialog selected an empty path",
+            ErrorSubsystem::Editor);
+    }
+    return CompleteSelectedDialog(kind, std::move(*result.path));
+}
+
+auto ProjectManagerProductSession::AdvancePendingNativeDialog()
+    -> Result<ProjectManagerProductEffect> {
+    if (!pendingDialog_.has_value()) {
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    auto polled = pendingDialog_->operation.Poll();
+    if (polled.IsErr()) {
+        const auto error = polled.GetError();
+        pendingDialog_.reset();
+        RecordFailure("Project Dialog Failed", error);
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    if (polled.Unwrap().status == platform::NativeDialogOperationStatus::Pending) {
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    const auto kind = pendingDialog_->kind;
+    pendingDialog_.reset();
+    return HandleDialogResult(kind, std::move(polled).Unwrap());
+}
+
+auto ProjectManagerProductSession::HasPendingNativeDialog() const noexcept -> bool {
+    return pendingDialog_.has_value();
+}
+
+void ProjectManagerProductSession::RecordOperationFailure(std::string title, const Error& error) {
+    RecordFailure(std::move(title), error);
+}
+
+auto ProjectManagerProductSession::CompleteSelectedDialog(ProjectManagerPendingDialogKind kind,
+                                                          std::filesystem::path path)
+    -> Result<ProjectManagerProductEffect> {
+    switch (kind) {
+    case ProjectManagerPendingDialogKind::ImportProject: {
+        auto imported = controller_.ImportProjectPath(path);
+        if (imported.IsErr()) {
+            RecordFailure("Import Project Failed", imported.GetError());
+            return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        }
+        const auto result = std::move(imported).Unwrap();
+        LogProjectManagerIndexWarning("Import project", result.indexWarning);
+        if (result.indexWarning.empty()) {
+            ClearFeedback();
+        } else {
+            RecordFeedback("Project Was Not Added to Recent Projects",
+                           "The selected project is valid, but Duct could not add it to Recent "
+                           "Projects.",
+                           result.indexWarning);
+        }
+        return RebuildContent();
+    }
+    case ProjectManagerPendingDialogKind::ScanFolder: {
+        auto scanned = controller_.ScanProjectFolder(path);
+        if (scanned.IsErr()) {
+            RecordFailure("Folder Scan Failed", scanned.GetError());
+            return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+        }
+        const auto result = std::move(scanned).Unwrap();
+        LogProjectManagerIndexWarning("Scan project folder", result.indexWarning);
+        std::ostringstream summary;
+        summary << result.importedProjects << " imported, " << result.failedProjects
+                << " failed from " << result.scannedProjectFiles << " project files.";
+        const std::string summaryText = summary.str();
+        content_.SetLastScanSummary(summaryText);
+        std::string detail = result.indexWarning;
+        for (const auto& diagnostic : result.diagnostics) {
+            if (!detail.empty()) {
+                detail += '\n';
+            }
+            detail += diagnostic.projectPath.string();
+            detail += ": ";
+            detail += diagnostic.error.Message();
+        }
+        if (result.failedProjects == 0 && result.indexWarning.empty()) {
+            ClearFeedback();
+        } else {
+            RecordFeedback("Folder Scan Completed with Issues", summaryText, std::move(detail));
+        }
+        return RebuildContent();
+    }
+    case ProjectManagerPendingDialogKind::BrowseDefaultLocation:
+        return Result<ProjectManagerProductEffect>::Ok(ProjectManagerLocationSelected{
+            .target = ProjectManagerBrowseTarget::DefaultLocation,
+            .path = std::move(path),
+        });
+    case ProjectManagerPendingDialogKind::BrowseNewProjectLocation:
+        return Result<ProjectManagerProductEffect>::Ok(ProjectManagerLocationSelected{
+            .target = ProjectManagerBrowseTarget::NewProjectLocation,
+            .path = std::move(path),
+        });
+    }
+    return Result<ProjectManagerProductEffect>::Err(ErrorCode::InvalidData,
+                                                    "ProjectManager native dialog kind is invalid",
+                                                    ErrorSubsystem::Editor);
+}
+
+auto ProjectManagerProductSession::RebuildContent() -> Result<ProjectManagerProductEffect> {
+    auto rebuilt = content_.Rebuild(controller_);
+    if (rebuilt.IsErr()) {
+        return Result<ProjectManagerProductEffect>::Err(std::move(rebuilt).TakeError());
+    }
+    return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+}
+
+void ProjectManagerProductSession::RecordFailure(std::string title, const Error& error) {
+    feedbackTitle_ = std::move(title);
+    feedbackSummary_ = error.Message();
+    feedbackDetail_ = FormatError(error);
+    feedbackRecovery_ = ProjectManagerRecoveryAction::None;
+}
+
+void ProjectManagerProductSession::RecordFeedback(std::string title, std::string summary,
+                                                  std::string detail) {
+    feedbackTitle_ = std::move(title);
+    feedbackSummary_ = std::move(summary);
+    feedbackDetail_ = std::move(detail);
+    feedbackRecovery_ = ProjectManagerRecoveryAction::None;
+}
+
+void ProjectManagerProductSession::RecordIndexRecoveryRequired() {
+    RecordFeedback("Reset Recent List Required",
+                   "Reset the unreadable recent projects list before using this action.",
+                   controller_.LastError());
+    feedbackRecovery_ = ProjectManagerRecoveryAction::ResetRecentProjects;
+}
+
+void ProjectManagerProductSession::ClearFeedback() {
+    feedbackTitle_.clear();
+    feedbackSummary_.clear();
+    feedbackDetail_.clear();
+    feedbackRecovery_ = ProjectManagerRecoveryAction::None;
 }
 
 void ProjectManagerProductSession::RecordUnavailable(ProjectManagerExternalIntent intent) {

@@ -435,6 +435,10 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     if (init.IsErr()) {
         return init;
     }
+    auto advancedDialog = impl_->surfaceRoute->AdvancePendingNativeDialog();
+    if (advancedDialog.IsErr()) {
+        return advancedDialog;
+    }
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
     if (impl_->haveLastTime) {
@@ -452,9 +456,22 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     }
     auto uiSession = std::move(sessionResult).Unwrap();
 
+    auto actionFrame = impl_->surfaceRoute->BeginActionFrame();
+    if (actionFrame.IsErr()) {
+        auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
+        if (aborted.IsErr()) {
+            return aborted;
+        }
+        return actionFrame;
+    }
+
     auto draw = impl_->DrawManager(engine, uiSession);
     if (draw.IsErr()) {
+        auto actionsAborted = impl_->surfaceRoute->AbortActionFrame();
         auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
+        if (actionsAborted.IsErr()) {
+            return actionsAborted;
+        }
         if (aborted.IsErr()) {
             return aborted;
         }
@@ -463,9 +480,17 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
 
     auto end = impl_->uiHost->FinalizeFrame(std::move(uiSession));
     if (end.IsErr()) {
+        auto actionsAborted = impl_->surfaceRoute->AbortActionFrame();
+        if (actionsAborted.IsErr()) {
+            return actionsAborted;
+        }
         return Result<void>::Err(std::move(end).TakeError());
     }
-    return Result<void>::Ok();
+    auto actionsFinalized = impl_->surfaceRoute->FinalizeActionFrame();
+    if (actionsFinalized.IsErr()) {
+        return actionsFinalized;
+    }
+    return impl_->surfaceRoute->CommitFinalizedFrameActions(engine);
 }
 
 auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
