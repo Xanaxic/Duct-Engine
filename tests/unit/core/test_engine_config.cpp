@@ -223,3 +223,24 @@ TEST(EngineConfig, TickRateAboveAccumulatorRangeReturnsError) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
+
+TEST(EngineConfig, NativeUnicodeConfigPathLoadsWithoutNarrowRoundTrip) {
+    const auto path = std::filesystem::temp_directory_path() /
+                      std::filesystem::path{std::u8string{u8"引擎配置🛠.toml"}};
+    WriteFile(path, "[window]\ntitle = \"Unicode Config\"\n");
+
+    auto result = LoadEngineConfig(path);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().window.title, "Unicode Config");
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, Utf8AdapterRejectsInvalidPathTextExplicitly) {
+    const std::string invalidUtf8{"\xF0\x28\x8C\x28", 4};
+
+    auto result = LoadEngineConfig(invalidUtf8.c_str());
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
+}

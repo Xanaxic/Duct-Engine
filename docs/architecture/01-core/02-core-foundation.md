@@ -45,7 +45,7 @@ execution are split into dedicated docs so this file stays readable.
 | Hash | Stable type hash, runtime string-id interning, SHA-256, and CRC helpers. |
 | Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code, with stable type-name cross-checks, property collection invariants, property accessor get/set semantics, enforced `ReadOnly`/`Hidden`/`Transient` hints, and enum metadata lookup. |
 | Time | `duct::time` owns pure game-time and fixed-step contracts: `GameClock`, `FrameDelta`, and `FixedStepAccumulator`. Platform remains the physical steady-clock source. |
-| I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步，默认只读。 |
+| I/O | VFS path/mount/read helpers plus the fallible UTF-8/native filesystem path codec used at persistence, CLI, and platform boundaries. 当前 VFS 是 owner-thread v0，无内部同步，默认只读。 |
 | Logging | Explicit `Result<void>` lifecycle (`Init` / `AddSink` / `Flush` / `Shutdown`), non-throwing file sink factory, observable health counters, emergency console-only pre-init writes, fixed-size ring buffer, and owned-worker async sink. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
 | Config | Shared hand-written key/value parser helpers, EngineConfig, versioned `.ductproj` Project manifests, owner-thread live CVar registry, immutable CVar snapshots, and publish/acquire snapshot store. |
@@ -94,6 +94,7 @@ users must either honor that alignment or reject unsupported storage at their ow
 | `duct::core` reflection | `TypeRegistry`, type/property metadata. |
 | `duct::time` | `FrameDelta`, `GameClock`, `FixedStepAccumulator`. |
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
+| `duct::io` | `PathFromUtf8`, `PathToUtf8`, `PathToGenericUtf8`, atomic file/directory operations, and VFS support. |
 | `duct::log` | Category/level/sink basics, `LogConfig`, `LogHealth`, `LogRingBuffer`, `AsyncLogSink`, emergency flush. |
 | `duct::profiler` | Profiling init/shutdown/frame/scope wrapper API. |
 | `duct::config` | Engine config, `.ductproj` Project manifests and path resolvers, CVar primitives, `CVarSnapshot`, and `CVarSnapshotStore`. |
@@ -227,6 +228,13 @@ key/value format. Version `1` is the only accepted format. The manifest must pro
 relative to the project root. Missing required keys, duplicate keys, unknown keys/sections, absolute
 paths, root-relative paths, traversal, missing content roots, and missing project-owned engine
 configs return `Err`; there is no path-hash identity or generated GUID fallback.
+
+`LoadProject(const std::filesystem::path&)` is the authoritative native-path entry. The retained
+`const char*` overload is a UTF-8 compatibility adapter and delegates through `duct::io::PathFromUtf8`;
+invalid UTF-8 is an explicit `InvalidPath`. Manifest v1 path fields are decoded from UTF-8 and written
+with `PathToGenericUtf8` so persisted separators remain forward slashes without changing the v1 schema.
+`LoadEngineConfig(const std::filesystem::path&)` follows the same native-path ownership rule; its
+narrow overload is also a UTF-8 compatibility adapter.
 
 The `.ductproj` grammar is intentionally **not full TOML**. V1 accepts exactly one `[project]`
 section, `key = value` assignments, quoted string values for text/path fields, integer `version`,

@@ -2,6 +2,7 @@
 
 #include "engine/core/config/config_parse.h"
 #include "engine/core/io/atomic_file.h"
+#include "engine/core/io/path_codec.h"
 
 #include <algorithm>
 #include <charconv>
@@ -393,14 +394,22 @@ auto LoadProjectIndex(const std::filesystem::path& path) -> Result<EditorProject
             if (parsedValue.IsErr()) {
                 return ParseError(lineNumber, "invalid project_file_path");
             }
-            parsed.entry.projectFilePath = parsedValue.Unwrap();
+            auto parsedPath = io::PathFromUtf8(parsedValue.Unwrap());
+            if (parsedPath.IsErr()) {
+                return ParseError(lineNumber, "project_file_path is not valid UTF-8");
+            }
+            parsed.entry.projectFilePath = std::move(parsedPath).Unwrap();
             parsed.hasProjectFilePath = true;
         } else if (key == "project_root_path") {
             auto parsedValue = ParseQuotedString(value);
             if (parsedValue.IsErr()) {
                 return ParseError(lineNumber, "invalid project_root_path");
             }
-            parsed.entry.projectRootPath = parsedValue.Unwrap();
+            auto parsedPath = io::PathFromUtf8(parsedValue.Unwrap());
+            if (parsedPath.IsErr()) {
+                return ParseError(lineNumber, "project_root_path is not valid UTF-8");
+            }
+            parsed.entry.projectRootPath = std::move(parsedPath).Unwrap();
             parsed.hasProjectRootPath = true;
         } else if (key == "engine_version") {
             auto parsedValue = ParseQuotedString(value);
@@ -484,11 +493,22 @@ auto SaveProjectIndexAtomic(const EditorProjectIndex& index, const std::filesyst
             return valid;
         }
 
+        auto projectFilePath = io::PathToGenericUtf8(entry.projectFilePath);
+        if (projectFilePath.IsErr()) {
+            return duct::PropagateError(std::move(projectFilePath).TakeError(),
+                                        "ProjectIndex project_file_path");
+        }
+        auto projectRootPath = io::PathToGenericUtf8(entry.projectRootPath);
+        if (projectRootPath.IsErr()) {
+            return duct::PropagateError(std::move(projectRootPath).TakeError(),
+                                        "ProjectIndex project_root_path");
+        }
+
         out << "\n[[project]]\n";
         out << "id = " << Quote(core::FormatGuid(entry.projectId)) << "\n";
         out << "display_name = " << Quote(entry.displayName) << "\n";
-        out << "project_file_path = " << Quote(entry.projectFilePath.generic_string()) << "\n";
-        out << "project_root_path = " << Quote(entry.projectRootPath.generic_string()) << "\n";
+        out << "project_file_path = " << Quote(projectFilePath.Unwrap()) << "\n";
+        out << "project_root_path = " << Quote(projectRootPath.Unwrap()) << "\n";
         out << "engine_version = " << Quote(entry.engineVersion) << "\n";
         out << "last_opened_unix_seconds = " << entry.lastOpenedUnixSeconds << "\n";
         out << "last_seen_unix_seconds = " << entry.lastSeenUnixSeconds << "\n";

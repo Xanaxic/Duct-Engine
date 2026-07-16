@@ -57,6 +57,10 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   Application 完整析构后才返回 `OpenWorkspace`。bootstrap 随后重新 `ResolveEditorBootstrap()`，
   校验成功才创建 Workspace Application；revalidation failure 回到 startup-error Manager，runtime
   fatal error直接向上传播。
+- `EditorBootstrapDesc`、`EditorLaunchDesc`、`ApplicationDesc` 的 project/resource-root handoff 均拥有
+  `optional<filesystem::path>`。Windows executable 从 `wmain` 直接取得 native wide path；Linux argv
+  按 UTF-8 经 Core codec 解码。Manager selection、bootstrap revalidation 和 Application creation 之间
+  不再通过 `string()`/`const char*` 降级，也不进入 Workspace UI 才能验证该接口。
 - `RunEditorBootstrap()` 在进入 Manager/Workspace coordinator 前解析一次产品 engine resource root，
   并把同一 resolved root 显式传入两种 Application。Project Manager 不依赖 frame-scoped theme 来完成
   Workspace 初始化，也不通过 cwd、默认路径或 silent fallback 猜测资源根。

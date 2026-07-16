@@ -8,6 +8,7 @@
 #include "engine/core/config/engine_config.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"
@@ -155,7 +156,7 @@ auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& asset
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolvePathAgainstConfig(const std::string& configPath,
+[[nodiscard]] auto ResolvePathAgainstConfig(const std::filesystem::path& configPath,
                                             std::filesystem::path path)
     -> Result<std::filesystem::path> {
     if (path.is_absolute()) {
@@ -165,10 +166,9 @@ auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& asset
         std::error_code ec;
         const auto configAbsolute = std::filesystem::absolute(configPath, ec);
         if (ec) {
-            return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
-                                                      "Failed to resolve engine config path '" +
-                                                          configPath + "': " + ec.message(),
-                                                      duct::ErrorSubsystem::Application);
+            return Result<std::filesystem::path>::Err(
+                ErrorCode::InvalidPath, "Failed to resolve engine config path: " + ec.message(),
+                duct::ErrorSubsystem::Application);
         }
         return Result<std::filesystem::path>::Ok(configAbsolute.parent_path() / path);
     }
@@ -205,13 +205,13 @@ auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& asset
 auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::EngineConfig& config,
                                const std::filesystem::path& configPath)
     -> Result<std::filesystem::path> {
-    if (desc.engineResourceRoot != nullptr && std::string_view(desc.engineResourceRoot).empty()) {
+    if (desc.engineResourceRoot.has_value() && desc.engineResourceRoot->empty()) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
                                                   "ApplicationDesc::engineResourceRoot is empty",
                                                   duct::ErrorSubsystem::Application);
     }
-    if (desc.engineResourceRoot != nullptr) {
-        return ValidateEngineResourceRoot(std::filesystem::path{desc.engineResourceRoot});
+    if (desc.engineResourceRoot.has_value()) {
+        return ValidateEngineResourceRoot(*desc.engineResourceRoot);
     }
 
     if (config.resources.engineResourceDir.empty()) {
@@ -222,8 +222,12 @@ auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::Engine
             duct::ErrorSubsystem::Application);
     }
 
-    auto resolvedPathResult = ResolvePathAgainstConfig(
-        configPath.string(), std::filesystem::path{config.resources.engineResourceDir});
+    auto configuredRoot = io::PathFromUtf8(config.resources.engineResourceDir);
+    if (configuredRoot.IsErr()) {
+        return Result<std::filesystem::path>::Err(std::move(configuredRoot).TakeError());
+    }
+    auto resolvedPathResult =
+        ResolvePathAgainstConfig(configPath, std::move(configuredRoot).Unwrap());
     if (resolvedPathResult.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(resolvedPathResult).TakeError());
     }
@@ -295,32 +299,51 @@ auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builti
 
 auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     std::optional<config::Project> project;
-    std::string configPath;
-    if (desc.projectPath != nullptr) {
-        auto projectResult = config::LoadProject(desc.projectPath);
+    std::filesystem::path configPath;
+    if (desc.projectPath.has_value()) {
+        auto projectResult = config::LoadProject(*desc.projectPath);
         if (projectResult.IsErr()) {
             return duct::PropagateError(std::move(projectResult).TakeError(),
                                         "Failed to load project");
         }
         project = std::move(projectResult).Unwrap();
-        configPath = project->engineConfigPath.string();
-        DUCT_LOG_INFO(kLogCategory, "Creating application (project: %s, config: %s)",
-                      project->projectPath.string().c_str(), configPath.c_str());
+        configPath = project->engineConfigPath;
     } else {
-        configPath = desc.configPath != nullptr ? desc.configPath : "";
-        DUCT_LOG_INFO(kLogCategory, "Creating application (config: %s)", configPath.c_str());
+        auto decodedConfigPath =
+            io::PathFromUtf8(desc.configPath != nullptr ? desc.configPath : "");
+        if (decodedConfigPath.IsErr()) {
+            return Result<Application>::Err(std::move(decodedConfigPath).TakeError());
+        }
+        configPath = std::move(decodedConfigPath).Unwrap();
+    }
+
+    auto configPathText = io::PathToUtf8(configPath);
+    if (configPathText.IsErr()) {
+        return Result<Application>::Err(std::move(configPathText).TakeError());
+    }
+    if (project.has_value()) {
+        auto projectPathText = io::PathToUtf8(project->projectPath);
+        if (projectPathText.IsErr()) {
+            return Result<Application>::Err(std::move(projectPathText).TakeError());
+        }
+        DUCT_LOG_INFO(kLogCategory, "Creating application (project: %s, config: %s)",
+                      projectPathText.Unwrap().c_str(), configPathText.Unwrap().c_str());
+    } else {
+        DUCT_LOG_INFO(kLogCategory, "Creating application (config: %s)",
+                      configPathText.Unwrap().c_str());
     }
 
     // 1. Load config. Missing files return defaults from LoadEngineConfig(); malformed files are
     // fatal. Project mode validates engine_config during LoadProject(), so it cannot silently
     // fall back to defaults.
-    auto configResult = config::LoadEngineConfig(configPath.c_str());
+    auto configResult = config::LoadEngineConfig(configPath);
     config::EngineConfig config;
     if (configResult.IsOk()) {
         config = std::move(configResult).Unwrap();
-        DUCT_LOG_INFO(kLogCategory, "Config loaded from %s", configPath.c_str());
+        DUCT_LOG_INFO(kLogCategory, "Config loaded from %s", configPathText.Unwrap().c_str());
     } else {
-        DUCT_LOG_ERROR(kLogCategory, "Failed to load config from %s: %s", configPath.c_str(),
+        DUCT_LOG_ERROR(kLogCategory, "Failed to load config from %s: %s",
+                       configPathText.Unwrap().c_str(),
                        std::string(configResult.GetError().Message()).c_str());
         return duct::PropagateError(std::move(configResult).TakeError(),
                                     "Failed to load engine config");

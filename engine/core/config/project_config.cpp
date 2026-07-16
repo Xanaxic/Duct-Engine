@@ -2,6 +2,7 @@
 
 #include "engine/core/config/config_parse.h"
 #include "engine/core/io/atomic_file.h"
+#include "engine/core/io/path_codec.h"
 
 #include <array>
 #include <cstdint>
@@ -73,7 +74,11 @@ struct ProjectFields {
                                                   duct::ErrorSubsystem::Core);
     }
 
-    std::filesystem::path path{std::string(text)};
+    auto decodedPath = io::PathFromUtf8(text);
+    if (decodedPath.IsErr()) {
+        return Result<std::filesystem::path>::Err(std::move(decodedPath).TakeError());
+    }
+    auto path = std::move(decodedPath).Unwrap();
     if (path.has_root_name() || path.has_root_directory()) {
         return Result<std::filesystem::path>::Err(
             ErrorCode::InvalidPath, std::string(key) + " must be relative to the project",
@@ -494,13 +499,11 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
         return Result<Project>::Err(ErrorCode::InvalidPath, "Project path must not be empty",
                                     duct::ErrorSubsystem::Core);
     }
-    const std::string_view pathBytes{projectPathText};
-    std::u8string utf8Path;
-    utf8Path.reserve(pathBytes.size());
-    for (const unsigned char byte : pathBytes) {
-        utf8Path.push_back(static_cast<char8_t>(byte));
+    auto nativePath = io::PathFromUtf8(projectPathText);
+    if (nativePath.IsErr()) {
+        return Result<Project>::Err(std::move(nativePath).TakeError());
     }
-    return LoadProject(std::filesystem::path{utf8Path});
+    return LoadProject(nativePath.Unwrap());
 }
 
 auto ResolveProjectContentPath(const Project& project, std::string_view relativePath)
@@ -527,11 +530,10 @@ namespace {
                                  duct::ErrorSubsystem::Core);
     }
     if (path.has_root_name() || path.has_root_directory()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidPath,
-            std::string(key) +
-                " must be relative to the project (got absolute path: " + path.string() + ")",
-            duct::ErrorSubsystem::Core);
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 std::string(key) +
+                                     " must be relative to the project (got absolute path)",
+                                 duct::ErrorSubsystem::Core);
     }
     if (ContainsTraversalSegment(path)) {
         return Result<void>::Err(ErrorCode::InvalidPath,
@@ -589,13 +591,17 @@ namespace {
 
 /// Quote a path value: convert path to its generic string (forward slashes)
 /// then wrap in quotes.
-[[nodiscard]] auto QuotePath(const std::filesystem::path& path) -> std::string {
-    return Quote(path.generic_string());
+[[nodiscard]] auto QuotePath(const std::filesystem::path& path) -> Result<std::string> {
+    auto text = io::PathToGenericUtf8(path);
+    if (text.IsErr()) {
+        return Result<std::string>::Err(std::move(text).TakeError());
+    }
+    return Result<std::string>::Ok(Quote(text.Unwrap()));
 }
 
 /// Serialize a Project to .ductproj v1 text. Assumes the project has already
 /// been validated (id non-Null, paths relative + safe).
-[[nodiscard]] auto SerializeProjectManifest(const Project& project) -> std::string {
+[[nodiscard]] auto SerializeProjectManifest(const Project& project) -> Result<std::string> {
     std::ostringstream out;
     out << "[project]\n";
     out << "version = " << kProjectFormatVersion << "\n";
@@ -619,10 +625,22 @@ namespace {
         return rel;
     };
 
-    out << "content_root = " << QuotePath(toRelative(project.contentRoot)) << "\n";
-    out << "default_scene = " << QuotePath(project.defaultScene) << "\n";
-    out << "engine_config = " << QuotePath(toRelative(project.engineConfigPath)) << "\n";
-    return out.str();
+    auto contentRoot = QuotePath(toRelative(project.contentRoot));
+    if (contentRoot.IsErr()) {
+        return Result<std::string>::Err(std::move(contentRoot).TakeError());
+    }
+    auto defaultScene = QuotePath(project.defaultScene);
+    if (defaultScene.IsErr()) {
+        return Result<std::string>::Err(std::move(defaultScene).TakeError());
+    }
+    auto engineConfig = QuotePath(toRelative(project.engineConfigPath));
+    if (engineConfig.IsErr()) {
+        return Result<std::string>::Err(std::move(engineConfig).TakeError());
+    }
+    out << "content_root = " << contentRoot.Unwrap() << "\n";
+    out << "default_scene = " << defaultScene.Unwrap() << "\n";
+    out << "engine_config = " << engineConfig.Unwrap() << "\n";
+    return Result<std::string>::Ok(out.str());
 }
 
 [[nodiscard]] auto ValidateProjectForSave(const Project& project) -> Result<void> {
@@ -679,9 +697,12 @@ auto SaveProjectManifest(const Project& project, const std::filesystem::path& ma
         return valid;
     }
 
-    const auto content = SerializeProjectManifest(project);
+    auto content = SerializeProjectManifest(project);
+    if (content.IsErr()) {
+        return Result<void>::Err(std::move(content).TakeError());
+    }
 
-    return io::WriteTextFileAtomic(manifestPath, content, "SaveProjectManifest");
+    return io::WriteTextFileAtomic(manifestPath, content.Unwrap(), "SaveProjectManifest");
 }
 
 auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::path& manifestPath)
@@ -697,9 +718,12 @@ auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::p
         return valid;
     }
 
-    const auto content = SerializeProjectManifest(project);
+    auto content = SerializeProjectManifest(project);
+    if (content.IsErr()) {
+        return Result<void>::Err(std::move(content).TakeError());
+    }
 
-    return io::WriteTextFileAtomic(manifestPath, content, "WriteProjectManifestAtomic");
+    return io::WriteTextFileAtomic(manifestPath, content.Unwrap(), "WriteProjectManifestAtomic");
 }
 
 } // namespace duct::config

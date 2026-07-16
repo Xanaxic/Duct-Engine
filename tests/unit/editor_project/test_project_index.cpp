@@ -6,6 +6,9 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <sstream>
+#include <string>
+#include <string_view>
 
 namespace {
 
@@ -19,6 +22,21 @@ using duct::editor_project::RemoveProjectIndexEntry;
 using duct::editor_project::SaveProjectIndexAtomic;
 using duct::editor_project::SetProjectIndexEntryState;
 using duct::editor_project::UpsertProjectIndexEntry;
+
+[[nodiscard]] auto Utf8(std::u8string_view text) -> std::string {
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
+[[nodiscard]] auto NativePath(std::u8string_view text) -> std::filesystem::path {
+    return std::filesystem::path{std::u8string{text}};
+}
+
+[[nodiscard]] auto ReadFile(const std::filesystem::path& path) -> std::string {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
 
 [[nodiscard]] auto ProjectIdA() -> ProjectId {
     return duct::core::ParseProjectId("8f657739-57db-4fc8-b0a8-46fd018ae5e8").Unwrap();
@@ -85,6 +103,59 @@ TEST(EditorProjectIndex, RoundTripSaveLoadPreservesFields) {
     EXPECT_EQ(entry.lastSeenUnixSeconds, 200u);
     EXPECT_TRUE(entry.favorite);
     EXPECT_EQ(entry.state, EditorProjectIndexEntryState::Valid);
+}
+
+TEST(EditorProjectIndex, UnicodePathsPersistAsUtf8AndKeepProjectIdentity) {
+    auto temp = duct::tests::TempDir::Create("editor_project_index_unicode").Unwrap();
+    const auto projectPath = temp.Path() / NativePath(u8"项目🚀") / NativePath(u8"游戏🎮.ductproj");
+    WriteFile(projectPath, "project");
+
+    EditorProjectIndex index;
+    auto entry = MakeEntry(projectPath);
+    entry.displayName = Utf8(u8"项目🚀");
+    ASSERT_TRUE(UpsertProjectIndexEntry(index, std::move(entry)).IsOk());
+
+    const auto indexPath = temp.Path() / "index" / "projects.toml";
+    auto saved = SaveProjectIndexAtomic(index, indexPath);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    const auto bytes = ReadFile(indexPath);
+    EXPECT_NE(bytes.find(Utf8(u8"项目🚀")), std::string::npos);
+    EXPECT_NE(bytes.find(Utf8(u8"游戏🎮.ductproj")), std::string::npos);
+
+    auto loaded = LoadProjectIndex(indexPath);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    ASSERT_EQ(loaded.Unwrap().entries.size(), 1U);
+    EXPECT_EQ(loaded.Unwrap().entries.front().projectId, ProjectIdA());
+    EXPECT_EQ(loaded.Unwrap().entries.front().projectFilePath,
+              std::filesystem::weakly_canonical(projectPath));
+    EXPECT_EQ(loaded.Unwrap().entries.front().displayName, Utf8(u8"项目🚀"));
+}
+
+TEST(EditorProjectIndex, InvalidUtf8PathFieldIsRejectedAsCorruptV1Data) {
+    auto temp = duct::tests::TempDir::Create("editor_project_index_invalid_utf8").Unwrap();
+    const auto indexPath = temp.Path() / "projects.toml";
+    std::string text = "[project_index]\nversion = 1\n\n[[project]]\n"
+                       "id = \"8f657739-57db-4fc8-b0a8-46fd018ae5e8\"\n"
+                       "display_name = \"Invalid UTF-8\"\n"
+                       "project_file_path = \"";
+    text.append("\xF0\x28\x8C\x28", 4);
+    text += "\"\n"
+            "project_root_path = \"C:/Projects\"\n"
+            "engine_version = \"0.1-test\"\n"
+            "last_opened_unix_seconds = 100\n"
+            "last_seen_unix_seconds = 200\n"
+            "favorite = false\n"
+            "state = \"valid\"\n"
+            "diagnostic = \"\"\n";
+    std::filesystem::create_directories(indexPath.parent_path());
+    std::ofstream out(indexPath, std::ios::binary | std::ios::trunc);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    out.close();
+
+    auto loaded = LoadProjectIndex(indexPath);
+
+    ASSERT_TRUE(loaded.IsErr());
+    EXPECT_EQ(loaded.GetError().Code(), duct::ErrorCode::FileCorrupted);
 }
 
 TEST(EditorProjectIndex, UpsertStableProjectIdDoesNotDuplicate) {

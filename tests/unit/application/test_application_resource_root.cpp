@@ -58,9 +58,8 @@ TEST(ApplicationResourceRootPolicy, ExplicitEngineResourceRootTakesPrecedence) {
     duct::config::EngineConfig config;
     config.resources.engineResourceDir = "from_config";
 
-    const std::string overrideRootString = overrideRoot.string();
     duct::app::ApplicationDesc desc;
-    desc.engineResourceRoot = overrideRootString.c_str();
+    desc.engineResourceRoot = overrideRoot;
 
     auto result = duct::app::ResolveEngineResourceRoot(desc, config, temp.Subpath("engine.toml"));
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();

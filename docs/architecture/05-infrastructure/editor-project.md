@@ -49,6 +49,9 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
   `RemoveProjectIndexEntry` 只移除 index entry，不触碰磁盘 project 文件，且 ProjectId 不存在时返回
   `FileNotFound` 而不是 no-op success。save path 会拒绝无效 entry state，不能把未知 enum 值序列化成
   fallback 文本。
+- ProjectIndex v1 的 project file/root 字段保持原 schema，但文本编码明确为 UTF-8：load 通过
+  `PathFromUtf8` 进入 native path，save 通过 `PathToGenericUtf8` 输出 forward-slash UTF-8；无效 UTF-8
+  作为 corrupt v1 data 返回显式错误，ProjectId identity 不受路径编码影响。
 - 不再离线生成 `.duct/editor/default_layout.ini`。Workspace 首次打开时由真实
   `EditorShell` / `EditorLayoutManager` 在真实 dockspace 上应用内置默认布局。
 - 严格事务策略 `RequireMissingTarget` 以 rename 为唯一 commit point；commit 前失败只清理本调用拥有的
@@ -84,4 +87,5 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
   默认布局属于 Workspace Shell 的运行时 layout path。
 - **跨平台提交原语属于 core IO**：`RenameDirectoryNoReplace` 在 Windows/Linux 提供原子且不覆盖目标的
   目录 rename；不允许退化成存在性检查加普通 rename。`LoadProject(filesystem::path)` 是内部 native-path
-  主入口，窄字符 overload 仅为 UTF-8 兼容 adapter。
+  主入口，窄字符 overload 仅为 UTF-8 兼容 adapter；Manager 的 Open/Import/Scan/Refresh 均直接传递
+  native path，不再执行 path → narrow string → path round-trip。

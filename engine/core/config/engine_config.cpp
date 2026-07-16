@@ -1,6 +1,7 @@
 #include "engine/core/config/engine_config.h"
 
 #include "engine/core/config/config_parse.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 
 #include <fstream>
@@ -31,15 +32,21 @@ auto ParseVsync(std::string_view value) -> Result<std::string> {
 
 } // anonymous namespace
 
-auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
-    if (filePath == nullptr || std::string_view(filePath).empty()) {
+auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineConfig> {
+    if (filePath.empty()) {
         return Result<EngineConfig>::Err(ErrorCode::InvalidPath, "Config path must not be empty",
                                          duct::ErrorSubsystem::Core);
     }
 
+    auto filePathText = io::PathToUtf8(filePath);
+    if (filePathText.IsErr()) {
+        return Result<EngineConfig>::Err(std::move(filePathText).TakeError());
+    }
+
     std::ifstream file(filePath);
     if (!file.is_open()) {
-        DUCT_LOG_WARN(kLogCat, "Failed to open config file: %s - using defaults", filePath);
+        DUCT_LOG_WARN(kLogCat, "Failed to open config file: %s - using defaults",
+                      filePathText.Unwrap().c_str());
         return Result<EngineConfig>::Ok(EngineConfig{});
     }
 
@@ -230,6 +237,18 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
     }
 
     return Result<EngineConfig>::Ok(std::move(config));
+}
+
+auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
+    if (filePath == nullptr || std::string_view(filePath).empty()) {
+        return Result<EngineConfig>::Err(ErrorCode::InvalidPath, "Config path must not be empty",
+                                         duct::ErrorSubsystem::Core);
+    }
+    auto nativePath = io::PathFromUtf8(filePath);
+    if (nativePath.IsErr()) {
+        return Result<EngineConfig>::Err(std::move(nativePath).TakeError());
+    }
+    return LoadEngineConfig(nativePath.Unwrap());
 }
 
 } // namespace duct::config

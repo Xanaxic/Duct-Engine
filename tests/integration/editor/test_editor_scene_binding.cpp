@@ -44,7 +44,7 @@ auto MakeProject(duct::tests::TempDir& temp) -> duct::config::Project {
                            "name = \"Sample\"\n"
                            "content_root = \"content\"\n"
                            "default_scene = \"scenes/editor_default.scene\"\n");
-    return duct::config::LoadProject(projectPath.string().c_str()).Unwrap();
+    return duct::config::LoadProject(projectPath).Unwrap();
 }
 
 auto MountProjectVfs(const duct::config::Project& project) -> duct::io::VFS {

@@ -3,6 +3,7 @@
 #include "window.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/platform/native_dialog_backend_internal.h"
 
 #include <SDL3/SDL_dialog.h>
@@ -95,8 +96,14 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
     } else if (filelist[0] == nullptr) {
         result.state = detail::NativeDialogBackendState::Cancelled;
     } else {
-        result.state = detail::NativeDialogBackendState::Selected;
-        result.path = std::filesystem::path(filelist[0]);
+        auto selectedPath = io::PathFromUtf8(filelist[0]);
+        if (selectedPath.IsErr()) {
+            result.state = detail::NativeDialogBackendState::Error;
+            result.message = std::string(selectedPath.GetError().Message());
+        } else {
+            result.state = detail::NativeDialogBackendState::Selected;
+            result.path = std::move(selectedPath).Unwrap();
+        }
     }
 
     {
@@ -122,18 +129,29 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto BuildInitialLocation(const NativeFileDialogDesc& desc) -> std::string {
+[[nodiscard]] auto BuildInitialLocation(const NativeFileDialogDesc& desc) -> Result<std::string> {
     if (desc.initialDirectory.empty()) {
-        return desc.defaultFileName;
+        if (desc.defaultFileName.empty()) {
+            return Result<std::string>::Ok({});
+        }
+        auto defaultFileName = io::PathFromUtf8(desc.defaultFileName);
+        if (defaultFileName.IsErr()) {
+            return Result<std::string>::Err(std::move(defaultFileName).TakeError());
+        }
+        return io::PathToUtf8(defaultFileName.Unwrap());
     }
     if (desc.defaultFileName.empty()) {
-        return desc.initialDirectory.string();
+        return io::PathToUtf8(desc.initialDirectory);
     }
-    return (desc.initialDirectory / desc.defaultFileName).string();
+    auto defaultFileName = io::PathFromUtf8(desc.defaultFileName);
+    if (defaultFileName.IsErr()) {
+        return Result<std::string>::Err(std::move(defaultFileName).TakeError());
+    }
+    return io::PathToUtf8(desc.initialDirectory / defaultFileName.Unwrap());
 }
 
-[[nodiscard]] auto BuildInitialLocation(const NativeFolderDialogDesc& desc) -> std::string {
-    return desc.initialDirectory.string();
+[[nodiscard]] auto BuildInitialLocation(const NativeFolderDialogDesc& desc) -> Result<std::string> {
+    return io::PathToUtf8(desc.initialDirectory);
 }
 
 [[nodiscard]] auto SetStringPropertyIfPresent(SDL_PropertiesID props, const char* name,
@@ -197,7 +215,10 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
 
     auto state = std::make_shared<NativeDialogOperation::State>(desc.filters);
 
-    const auto initialLocation = BuildInitialLocation(desc);
+    auto initialLocation = BuildInitialLocation(desc);
+    if (initialLocation.IsErr()) {
+        return Result<NativeDialogOperation>::Err(std::move(initialLocation).TakeError());
+    }
     state->properties = SDL_CreateProperties();
     if (state->properties == 0) {
         return Result<NativeDialogOperation>::Err(ErrorCode::PlatformFailure,
@@ -223,7 +244,7 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
         }
     }
     if (auto set = SetStringPropertyIfPresent(
-            state->properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, initialLocation);
+            state->properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, initialLocation.Unwrap());
         set.IsErr()) {
         return Result<NativeDialogOperation>::Err(std::move(set).TakeError());
     }
@@ -255,7 +276,10 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
         return Result<NativeDialogOperation>::Err(std::move(nativeHandle).TakeError());
     }
 
-    const auto initialLocation = BuildInitialLocation(desc);
+    auto initialLocation = BuildInitialLocation(desc);
+    if (initialLocation.IsErr()) {
+        return Result<NativeDialogOperation>::Err(std::move(initialLocation).TakeError());
+    }
     auto state = std::make_shared<NativeDialogOperation::State>();
     state->properties = SDL_CreateProperties();
     if (state->properties == 0) {
@@ -270,7 +294,7 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
         return Result<NativeDialogOperation>::Err(std::move(set).TakeError());
     }
     if (auto set = SetStringPropertyIfPresent(
-            state->properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, initialLocation);
+            state->properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, initialLocation.Unwrap());
         set.IsErr()) {
         return Result<NativeDialogOperation>::Err(std::move(set).TakeError());
     }

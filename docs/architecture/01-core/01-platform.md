@@ -233,6 +233,9 @@ Result<std::optional<std::filesystem::path>> SelectFolderDialog(const NativeFold
 - cancel = `Ok(std::nullopt)`，不是失败，也不是 silent success。
 - selected path = `Ok(path)`；backend 返回空 path 是 `InvalidPath`。
 - backend/SDL failure = `Err`，保留 SDL error message。
+- SDL3 dialog location/result strings are UTF-8 by contract. `native_dialog.cpp` converts them only
+  through the Core path codec; invalid UTF-8 returns an explicit path/backend error, while the public
+  descriptor/result continues to own `std::filesystem::path` and has no `MAX_PATH` business limit.
 - Duct API 要求 owner window 非空，即使底层 SDL 允许 `NULL` parent；这是为 custom chrome / modal
   parenting 留下不可绕过的产品约束。
 - SDL3 dialog 是 asynchronous callback API；产品路径必须优先使用 `Begin*Dialog()` 得到

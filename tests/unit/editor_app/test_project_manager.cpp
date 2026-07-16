@@ -508,3 +508,49 @@ TEST(ProjectManagerController, FavoriteRemoveAndMissingUseStableProjectId) {
     ASSERT_EQ(controller.Index().entries.size(), 1U);
     EXPECT_EQ(controller.Index().entries[0].projectId, second.id);
 }
+
+TEST(ProjectManagerController, UnicodeNativePathWorksForOpenImportAndScan) {
+    auto temp = duct::tests::TempDir::Create("project_manager_unicode_native_path").Unwrap();
+    const auto unicodeParent = temp.Path() / std::filesystem::path{std::u8string{u8"中文项目🚀"}};
+    ASSERT_TRUE(std::filesystem::create_directories(unicodeParent));
+    auto created = duct::editor_project::CreateProjectFromTemplate(
+        duct::editor_project::CreateProjectTemplateDesc{
+            .projectName = "NativePathProject",
+            .targetParentDir = unicodeParent,
+        });
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto project = created.Unwrap();
+
+    duct::editor::ProjectManagerController openController;
+    ASSERT_TRUE(openController
+                    .Initialize(duct::editor::ProjectManagerDesc{
+                        .indexPath = temp.Path() / "open_index.toml",
+                    })
+                    .IsOk());
+    auto opened = openController.OpenProjectPath(project.projectPath);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    EXPECT_EQ(opened.Unwrap().project.projectPath,
+              std::filesystem::weakly_canonical(project.projectPath));
+
+    duct::editor::ProjectManagerController importController;
+    ASSERT_TRUE(importController
+                    .Initialize(duct::editor::ProjectManagerDesc{
+                        .indexPath = temp.Path() / "import_index.toml",
+                    })
+                    .IsOk());
+    auto imported = importController.ImportProjectPath(project.projectPath);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    EXPECT_EQ(imported.Unwrap().project.id, project.id);
+
+    duct::editor::ProjectManagerController scanController;
+    ASSERT_TRUE(scanController
+                    .Initialize(duct::editor::ProjectManagerDesc{
+                        .indexPath = temp.Path() / "scan_index.toml",
+                    })
+                    .IsOk());
+    auto scanned = scanController.ScanProjectFolder(unicodeParent);
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    EXPECT_EQ(scanned.Unwrap().importedProjects, 1U);
+    ASSERT_EQ(scanController.Index().entries.size(), 1U);
+    EXPECT_EQ(scanController.Index().entries.front().projectId, project.id);
+}

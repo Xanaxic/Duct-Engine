@@ -3,8 +3,10 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/window_chrome.h"
 
+#include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace duct::app {
@@ -32,8 +34,8 @@ using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
 /// Descriptor for Application creation.
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
-    const char* projectPath = nullptr;
-    const char* engineResourceRoot = nullptr;
+    std::optional<std::filesystem::path> projectPath;
+    std::optional<std::filesystem::path> engineResourceRoot;
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;

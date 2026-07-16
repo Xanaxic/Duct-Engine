@@ -60,8 +60,10 @@ Unit 2 当前产品行为：
 
 - `duct_editor` 和相关测试 targets 使用 `debug-msvc-vcpkg-ninja` 构建成功。
 - Project Manager + DGUI 相关集合排除已知顺序依赖用例后：`206/206` 通过。
-- `DguiDockLayoutService.HandleCannotCrossNativeContextGeneration` 在组合运行中仍可能失败；该未改动
-  用例单独重跑 `1/1` 通过。不要把它误判为 PM4 回归，也不要在 Unit 3 顺手修改。
+- `DguiDockLayoutService.HandleCannotCrossNativeContextGeneration` 的组合失败属于现有 Editor
+  docking/layout 生命周期，不属于 Project Manager 或 Manager → Workspace 的 launch/revalidation
+  接口。2026-07-16 已将 PM4-R07 移交 Editor 重做阶段；当前整改不得修改 DGUI dock、Editor
+  Framework/Shell，也不得用进入 Workspace 或 Reset Layout 作为 PM4 人工门禁。
 - Python 工具测试：`128/128` 通过。
 - include boundary、UI architecture boundary、icon atlas `--check`、`git diff --check` 通过。
 - 2026-07-15 人工门禁通过：Browse、Import、Scan 成功、Scan 部分损坏、反馈 modal 与滚动初始位置。
@@ -70,8 +72,10 @@ Unit 2 当前产品行为：
 
 ## 4. Unit 3 唯一目标
 
-让真实 Open/Create 从 Project Manager 有序进入 Workspace，同时保证 Manager Application 完整退出、
-selected project path 重新校验、错误不被 fallback 掩盖。
+让真实 Open/Create 从 Project Manager 有序交付 Workspace launch request，同时保证 Manager
+Application 完整退出、selected project path 重新校验、错误不被 fallback 掩盖。这里的 Workspace
+只表示 bootstrap/application 创建接口；现有 Workspace/Editor UI、Workbench、dock/layout/panel 不在
+本 Unit 的实现或验收范围。
 
 真实端到端路径必须闭合为：
 
@@ -86,7 +90,7 @@ RunEditorBootstrap
   -> Manager Application fully destructs
   -> RunProjectManager returns ProjectManagerRunResult::OpenWorkspace
   -> bootstrap re-runs ResolveEditorBootstrap on the owned path
-  -> RunEditor workspace
+  -> invoke Workspace Application creation boundary
 ```
 
 状态机：
@@ -98,7 +102,7 @@ ManagerRunning
        -> RequestQuit
        -> Manager Application returns and destructs
        -> Revalidate
-            -> WorkspaceRunning
+            -> WorkspaceLaunchAccepted
             -> Manager startup-error presentation
 ```
 
@@ -140,13 +144,15 @@ ManagerRunning
 4. 接 Open finalized continuation：controller load → sink → `RequestQuit()`。
 5. 接 empty-project Create finalized continuation：创建成功 → sink → `RequestQuit()`；不发明其他模板。
 6. bootstrap coordinator 重新 resolve owned path；覆盖 revalidation failure 与 runtime fatal propagation。
-7. 自动验证后启动真实 Create/Open 手工门禁；用户通过前不提交 Unit 3。
+7. 自动验证后启动真实 Create/Open 手工门禁；门禁验证 Manager 行为和 launch/revalidation 接口，
+   不进入或操作现有 Workspace UI。用户通过前不提交 Unit 3。
 
 ## 7. Stop gate
 
-如果同一进程顺序执行 Manager Application create/run/destroy，再执行 Workspace Application
-create/run 暴露 platform/RHI 全局生命周期不支持，立即停止 Unit 3。不得用静态状态、泄漏 singleton、
-隐藏窗口、跳过 shutdown 或第二进程捷径修补；应另立 Application transition foundation。
+如果同一进程顺序执行 Manager Application create/run/destroy，再调用 Workspace Application 创建接口
+暴露 platform/RHI 全局生命周期不支持，立即停止 Unit 3。不得用静态状态、泄漏 singleton、隐藏窗口、
+跳过 shutdown 或第二进程捷径修补；应另立 Application transition foundation。不得为通过该门禁修改
+Workspace/Editor UI 内部实现。
 
 任何未能从代码确认的产品语义、持久化语义或 public contract 也必须停止并询问用户。
 
@@ -162,8 +168,9 @@ create/run 暴露 platform/RHI 全局生命周期不支持，立即停止 Unit 3
 - targeted Project Manager/editor bootstrap/application tests、相关 build、boundary check、Python tools、
   `git diff --check`。
 
-人工门禁必须从无参数正式入口完成真实 Open/Create：Manager 关闭后 Workspace 启动；还要验证 handoff
-期间项目被删除/损坏时回到 startup-error Manager。人工通过后再提交 Unit 3。
+人工门禁必须从无参数正式入口完成真实 Open/Create：确认 Manager 关闭并产生有效 launch outcome；
+Workspace bootstrap/revalidation 由自动化和日志证据验证，不要求进入或操作现有 Workspace UI。还要验证
+handoff 期间项目被删除/损坏时回到 startup-error Manager。人工通过后再提交 Unit 3。
 
 ## 9. 新会话可直接粘贴的指令
 

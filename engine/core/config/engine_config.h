@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec4.h"
 
+#include <filesystem>
 #include <string>
 
 namespace duct::config {
@@ -60,6 +61,10 @@ struct EngineConfig {
 /// Load EngineConfig from the TOML-compatible config file.
 /// Missing files return default config; malformed supported keys return Err.
 /// Unknown sections and keys are ignored for forward compatibility.
+[[nodiscard]] auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineConfig>;
+
+/// Deprecated compatibility adapter retained for one migration cycle. filePath is UTF-8 text;
+/// native filesystem paths should use the std::filesystem::path overload.
 [[nodiscard]] auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig>;
 
 } // namespace duct::config

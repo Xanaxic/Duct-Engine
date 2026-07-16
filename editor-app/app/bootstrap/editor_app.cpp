@@ -42,12 +42,12 @@ auto ProjectManagerLaunchRequestSink::TakeRunResult() -> ProjectManagerRunResult
     return ProjectManagerOpenWorkspace{.projectPath = std::move(projectPath)};
 }
 
-auto ResolveEditorProductResourceRoot(const char* explicitRoot,
+auto ResolveEditorProductResourceRoot(std::optional<std::filesystem::path> explicitRoot,
                                       std::filesystem::path productConfigPath)
     -> Result<std::filesystem::path> {
     config::EngineConfig productConfig;
-    if (explicitRoot == nullptr) {
-        auto configResult = config::LoadEngineConfig(productConfigPath.string().c_str());
+    if (!explicitRoot.has_value()) {
+        auto configResult = config::LoadEngineConfig(productConfigPath);
         if (configResult.IsErr()) {
             return duct::PropagateError(std::move(configResult).TakeError(),
                                         "Editor product engine resource config");
@@ -56,7 +56,7 @@ auto ResolveEditorProductResourceRoot(const char* explicitRoot,
     }
 
     app::ApplicationDesc resourceDesc;
-    resourceDesc.engineResourceRoot = explicitRoot;
+    resourceDesc.engineResourceRoot = std::move(explicitRoot);
     return app::ResolveEngineResourceRoot(resourceDesc, productConfig, productConfigPath);
 }
 
@@ -112,7 +112,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     {
         app::ApplicationDesc desc;
         desc.configPath = "config/project_manager.toml";
-        desc.projectPath = nullptr;
+        desc.projectPath.reset();
         desc.engineResourceRoot = launchDesc.engineResourceRoot;
         desc.renderPathRequiresEngineResources = true;
         desc.windowChromeMode = DefaultEditorWindowChromeMode();

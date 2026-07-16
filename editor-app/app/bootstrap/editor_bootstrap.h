@@ -8,6 +8,7 @@
 #include "engine/core/error/result.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -36,8 +37,8 @@ enum class EditorBuildKind : std::uint8_t {
 }
 
 struct EditorBootstrapDesc {
-    const char* projectPath = nullptr;
-    const char* engineResourceRoot = nullptr;
+    std::optional<std::filesystem::path> projectPath;
+    std::optional<std::filesystem::path> engineResourceRoot;
     // Dev-only deterministic Project Manager scenario. The formal entry uses the same renderer.
     bool pmVisualPreview = false;
     // App-private synchronization for the visual capture harness.

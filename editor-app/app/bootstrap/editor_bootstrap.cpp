@@ -3,6 +3,7 @@
 #include "editor_app.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 
 #include <string>
@@ -16,11 +17,12 @@ namespace {
 constexpr log::Category kLogCategory{"EditorBootstrap"};
 
 [[nodiscard]] auto HasProjectPath(const EditorBootstrapDesc& desc) -> bool {
-    return desc.projectPath != nullptr;
+    return desc.projectPath.has_value();
 }
 
-[[nodiscard]] auto BuildProjectManagerStartupError(const Error& error, std::string_view projectPath)
-    -> ProjectManagerStartupError {
+[[nodiscard]] auto BuildProjectManagerStartupError(const Error& error,
+                                                   const std::filesystem::path& projectPath)
+    -> Result<ProjectManagerStartupError> {
     ProjectManagerStartupError startupError;
     switch (error.Code()) {
     case ErrorCode::FileNotFound:
@@ -42,16 +44,20 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
         break;
     }
 
-    startupError.detail = std::string(projectPath);
+    auto projectPathText = io::PathToUtf8(projectPath);
+    if (projectPathText.IsErr()) {
+        return Result<ProjectManagerStartupError>::Err(std::move(projectPathText).TakeError());
+    }
+    startupError.detail = projectPathText.Unwrap();
     if (error.Code() != ErrorCode::FileNotFound && error.Code() != ErrorCode::PermissionDenied &&
         error.Code() != ErrorCode::InvalidPath) {
         startupError.detail = std::string(error.Message());
         if (!projectPath.empty()) {
             startupError.detail += "\n";
-            startupError.detail += projectPath;
+            startupError.detail += projectPathText.Unwrap();
         }
     }
-    return startupError;
+    return Result<ProjectManagerStartupError>::Ok(std::move(startupError));
 }
 
 } // namespace
@@ -74,6 +80,7 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
         if (desc.buildKind == EditorBuildKind::Release) {
             plan.managerStartupError = ProjectManagerStartupError{
                 .summary = "Visual preview is unavailable in release editor builds.",
+                .detail = {},
             };
         }
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
@@ -85,15 +92,18 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
-    auto project = config::LoadProject(desc.projectPath);
+    auto project = config::LoadProject(*desc.projectPath);
     if (project.IsErr()) {
         EditorBootstrapPlan plan;
         plan.mode = EditorBootstrapMode::ProjectManager;
         const auto diagnostic = FormatError(project.GetError());
         DUCT_LOG_WARN(kLogCategory, "Project launch returned to Project Manager: %s",
                       diagnostic.c_str());
-        plan.managerStartupError =
-            BuildProjectManagerStartupError(project.GetError(), desc.projectPath);
+        auto startupError = BuildProjectManagerStartupError(project.GetError(), *desc.projectPath);
+        if (startupError.IsErr()) {
+            return Result<EditorBootstrapPlan>::Err(std::move(startupError).TakeError());
+        }
+        plan.managerStartupError = std::move(startupError).Unwrap();
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
@@ -144,9 +154,8 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
 
             auto selectedProject =
                 std::move(std::get<ProjectManagerOpenWorkspace>(outcome).projectPath);
-            const auto selectedProjectText = selectedProject.string();
             auto handoffPlan = ResolveEditorBootstrap(EditorBootstrapDesc{
-                .projectPath = selectedProjectText.c_str(),
+                .projectPath = std::move(selectedProject),
                 .engineResourceRoot = desc.engineResourceRoot,
                 .buildKind = desc.buildKind,
             });
@@ -162,9 +171,8 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                                          "Workspace bootstrap requires a validated project",
                                          duct::ErrorSubsystem::Editor);
             }
-            const auto projectPathText = plan.project->projectPath.string();
             return operations.runEditor(EditorLaunchDesc{
-                .projectPath = projectPathText.c_str(),
+                .projectPath = plan.project->projectPath,
                 .engineResourceRoot = desc.engineResourceRoot,
             });
         }
@@ -182,9 +190,8 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     if (resourceRoot.IsErr()) {
         return Result<void>::Err(std::move(resourceRoot).TakeError());
     }
-    const auto resourceRootText = std::move(resourceRoot).Unwrap().string();
     auto resolvedDesc = desc;
-    resolvedDesc.engineResourceRoot = resourceRootText.c_str();
+    resolvedDesc.engineResourceRoot = std::move(resourceRoot).Unwrap();
 
     return detail::RunEditorBootstrapCoordinator(
         resolvedDesc,

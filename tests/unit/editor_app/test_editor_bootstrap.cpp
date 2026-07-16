@@ -40,7 +40,7 @@ TEST(EditorProductResourceRoot, ResolvesDefaultProductConfigBeforeApplicationHan
     WriteTextFile(configPath, "[resources]\n"
                               "engine_resource_dir = \"../resources/engine\"\n");
 
-    auto result = duct::editor::ResolveEditorProductResourceRoot(nullptr, configPath);
+    auto result = duct::editor::ResolveEditorProductResourceRoot(std::nullopt, configPath);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap(), std::filesystem::weakly_canonical(resourceRoot));
@@ -63,8 +63,7 @@ TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
     const auto projectPath = CreateValidProject(temp);
 
     duct::editor::EditorBootstrapDesc desc;
-    const auto projectPathText = projectPath.string();
-    desc.projectPath = projectPathText.c_str();
+    desc.projectPath = projectPath;
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
@@ -81,7 +80,7 @@ TEST(EditorBootstrap, InvalidProjectOpensManagerWithVisibleError) {
 
     duct::editor::EditorBootstrapDesc desc;
     const auto missingPathText = missingPath.string();
-    desc.projectPath = missingPathText.c_str();
+    desc.projectPath = missingPath;
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
@@ -105,7 +104,7 @@ TEST(EditorBootstrap, CorruptedProjectPreservesDiagnosticAndPathInTypedError) {
 
     duct::editor::EditorBootstrapDesc desc;
     const auto projectPathText = projectPath.string();
-    desc.projectPath = projectPathText.c_str();
+    desc.projectPath = projectPath;
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
@@ -197,7 +196,10 @@ TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorksp
             [&](const duct::editor::EditorLaunchDesc& desc) {
                 ++workspaceCalls;
                 EXPECT_TRUE(managerReturned);
-                startedWorkspacePath = desc.projectPath;
+                EXPECT_TRUE(desc.projectPath.has_value());
+                if (desc.projectPath.has_value()) {
+                    startedWorkspacePath = *desc.projectPath;
+                }
                 return duct::Result<void>::Ok();
             },
     };
@@ -270,4 +272,39 @@ TEST(EditorBootstrapCoordinator, WorkspaceFatalErrorPropagatesWithoutManagerFall
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::BackendFailure);
     EXPECT_EQ(managerCalls, 1);
+}
+
+TEST(EditorBootstrapCoordinator, UnicodeNativePathSurvivesManagerToApplicationHandoff) {
+    auto temp = duct::tests::TempDir::Create("editor_bootstrap_unicode_handoff").Unwrap();
+    const auto unicodeParent = temp.Path() / std::filesystem::path{std::u8string{u8"项目🚀"}};
+    ASSERT_TRUE(std::filesystem::create_directories(unicodeParent));
+    duct::editor_project::CreateProjectTemplateDesc createDesc{
+        .projectName = "UnicodeHandoff",
+        .targetParentDir = unicodeParent,
+    };
+    auto created = duct::editor_project::CreateProjectFromTemplate(createDesc);
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto projectPath = created.Unwrap().projectPath;
+    std::filesystem::path applicationPath;
+
+    duct::editor::detail::EditorBootstrapOperations operations{
+        .runProjectManager =
+            [&](const auto&) {
+                return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                    duct::editor::ProjectManagerOpenWorkspace{.projectPath = projectPath});
+            },
+        .runEditor =
+            [&](const duct::editor::EditorLaunchDesc& desc) {
+                EXPECT_TRUE(desc.projectPath.has_value());
+                if (desc.projectPath.has_value()) {
+                    applicationPath = *desc.projectPath;
+                }
+                return duct::Result<void>::Ok();
+            },
+    };
+
+    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(applicationPath, std::filesystem::weakly_canonical(projectPath));
 }

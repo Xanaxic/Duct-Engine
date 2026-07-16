@@ -89,7 +89,7 @@ TEST(EditorProjectTemplate, CreateRoundTripsThroughLoadProject) {
     const auto& created = createResult.Unwrap();
 
     // Load the created project back.
-    auto loaded = LoadProject(created.projectPath.string().c_str());
+    auto loaded = LoadProject(created.projectPath);
     ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     const auto& loaded2 = loaded.Unwrap();
 

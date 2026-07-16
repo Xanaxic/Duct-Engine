@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：待执行（审查完成，当前结论为 **Request Changes / 不建议合并**）
+状态：执行中（A1/A2 已完成；Editor UI 项已移交重做阶段，当前仍为 **Request Changes / 不建议合并**）
 
 - 审查日期：2026-07-16
 - 审查分支：`codex/project-manager-chrome-visual-pass`
@@ -14,15 +14,16 @@ PM4 的主方向应当保留：正式入口和 preview 共用唯一 renderer，�
 frame 之后执行，ProjectId 作为 recent identity，Manager 完整析构后再启动 Workspace，并在 handoff
 后重新校验 project manifest。这些不是需要推倒重来的部分。
 
-但当前分支仍不满足工业化合并标准。审查确认了 7 个 P1 合并阻断项、9 个 P2 收口项和 2 个
-P3 清理项。风险不只是 UI 观感，而是：
+但当前分支仍不满足工业化合并标准。按 2026-07-16 的范围复核，当前整改保留 6 个 P1 合并阻断项、
+9 个 P2 收口项和 1 个 P3 清理项；另有 1 个 P1（R07）和 1 个 P3（R18）只属于现有 Editor UI/
+Workbench，移交 Editor 重做阶段，不再阻断 Project Manager 与 Workspace 交接接口收口。风险不只是
+UI 观感，而是：
 
 - 异步 native dialog filter 存在悬空指针风险；
 - Create 的磁盘写入不是可靠事务，失败可能留下不可重试半成品；
 - Project Manager 为解决点击/视觉问题降级了 Windows `HTMAXBUTTON`，破坏 Snap Layout 语义；
 - 150% DPI 交互矩阵可能点击错误控件，当前视觉证据不能证明交互正确；
 - Windows Unicode/长路径仍穿过窄字符串和固定 260 字节缓冲区；
-- DGUI context generation 依赖可复用指针，已通过重复测试复现 ABA 型失效；
 - 任意目录递归扫描在 UI tick 同步执行，可冻结产品窗口。
 
 本规范只记录问题、目标合同、修复顺序和验收证据。本次审查不修改生产代码，也不把 PM4 spec
@@ -44,6 +45,12 @@ P3 清理项。风险不只是 UI 观感，而是：
 - 不实现 Duplicate、Rename、Save as Template、Custom Template 或热切换；
 - 不引入第二套 Project Manager renderer；
 - 不借整改重做全部 editor UI 或全仓路径系统；
+- 不修改或验收现有 Workspace/Editor UI、Workbench、dock/layout、panel、viewport、
+  `editor_framework` 或 `EditorShell`。本规范中的 Workspace 只指 Manager teardown 后的 owned launch
+  request、ProjectId/path 交接、manifest revalidation 和 Application lifetime 接口；验收必须停在该
+  接口边界，不得要求进入或操作现有 Workspace UI；
+- 仅在现有 Editor UI/Workbench 内成立的问题直接移交 Editor 重做阶段，不得为了当前 PM4 整改向
+  Editor UI 传播 API 或补临时适配；
 - 不修改 ProjectIndex v1 和 `.ductproj` v1 的持久化语义；
 - 不用 detached thread、全局 singleton、静态 flag、重试判绿或 silent fallback 绕过问题。
 
@@ -105,7 +112,7 @@ main.cpp
 | PM4-R04 | P1 | 高 | 测试可信度 | 视觉矩阵没有可执行的批准 baseline 来源 |
 | PM4-R05 | P1 | 高 | DPI/交互 | 150% 坐标把 logical offset 当 physical offset |
 | PM4-R06 | P1 | 高 | 兼容性 | Unicode/长路径经过窄字符串和 260 字节缓冲 |
-| PM4-R07 | P1 | 高 | 身份/测试 | DGUI generation 存在指针复用 ABA，重复测试可复现 |
+| PM4-R07 | 移交 | 高 | Editor UI 身份/测试 | DGUI dock generation ABA；归入 Editor 重做阶段 |
 | PM4-R08 | P2 | 高 | 响应性 | Scan Folder 在 UI tick 无界递归扫描 |
 | PM4-R09 | P2 | 中 | 兼容性 | MouseButton 新坐标字段破坏旧事件生产者语义 |
 | PM4-R10 | P2 | 中 | 恢复语义 | handoff 丢失 ProjectId，重验证失败无法更新 recent 状态 |
@@ -116,7 +123,7 @@ main.cpp
 | PM4-R15 | P2 | 中 | 兼容测试 | v1 持久化缺少 pre-PM4 golden fixture 与迁移门禁 |
 | PM4-R16 | P2 | 中 | 文档治理 | 活跃 spec/handoff 陈旧且 branch-range diff check 失败 |
 | PM4-R17 | P3 | 低 | YAGNI/废旧状态 | `lastUnavailableIntent_` 只写不读，存在未接生产 helper |
-| PM4-R18 | P3 | 低 | 变更纪律 | Workbench 相邻修复缺少独立回归与提交说明 |
+| PM4-R18 | 移交 | 低 | Editor Workbench | 相邻 Workbench lifecycle 问题归入 Editor 重做阶段 |
 
 ## 4. P1 合并阻断项
 
@@ -180,9 +187,10 @@ main.cpp
   cleanup failure 进入 related error。预存在空目录由带 warning 的 legacy policy 兼容，回滚不删除调用方
   根目录或陌生内容。directory/scene/config/manifest/verify/rename/cleanup、提交竞态、可重试和产品错误反馈
   回归已加入；MSVC 完整 non-benchmark suite 2449/2449 通过，clang-cl 的 R02 core/template 48/48 通过。
-  真实 Project Manager 人工门禁已通过：正常 Create 进入 Workspace；预存在空目录被拒绝且保持为空，
-  不进入 Workspace；错误摘要完整显示，详情保留用户相关错误码/路径而不暴露 `.cpp`、行号、函数签名或
-  internal context；失败后使用新的缺失目标重试可正常进入 Workspace。
+  真实 Project Manager 人工门禁已通过：正常 Create 产生有效 handoff，且 bootstrap revalidation
+  接受该项目；预存在空目录被拒绝且保持为空，不产生 launch request；错误摘要完整显示，详情保留
+  用户相关错误码/路径而不暴露 `.cpp`、行号、函数签名或 internal context；失败后使用新的缺失目标
+  重试可再次产生有效 handoff。
 
 ### PM4-R03 — Project Manager 破坏 Windows 原生 maximize/Snap 语义
 
@@ -207,6 +215,9 @@ main.cpp
   4. 增加 Win32 integration/manual gate：hover、单击、maximize/restore、Snap flyout、拖拽、双击标题栏；
   5. 删除 `KeepsMaximizeHitTestClientOwned`，改为断言 Project Manager 也保留 `MaximizeButton`。
 - **兼容要求**：恢复 PM4 前已存在的 Windows Snap 行为，不改变 Linux 的 client-drawn 路径。
+- **Editor 边界**：该项只允许删除 Project Manager route 的错误 rewrite，或在 platform chrome adapter
+  修正 Manager 所需合同；不得修改 `editor_framework`/Editor UI 行为。若无法在 Manager/platform
+  边界闭合，整项移交 Editor 重做阶段，不得向现有 Workspace UI 传播改动。
 
 ### PM4-R04 — 视觉矩阵存在 runner，但没有可消费的批准 baseline 来源
 
@@ -278,8 +289,14 @@ main.cpp
   6. Windows 中文、emoji、260+ 路径和 Linux round-trip 进入自动化测试。
 - **兼容要求**：不改变 ProjectIndex v1/manifest v1 字段；旧窄字符 API 至少保留一个迁移周期，禁止
   自动重写用户文件。
+- **B1 执行状态（2026-07-16）**：已完成 native path / UTF-8 codec 与 Manager → bootstrap →
+  Application 交接接口迁移。`LoadProject(path)`/`LoadEngineConfig(path)` 为 authoritative entry，旧窄字符
+  overload 保留为 UTF-8 adapter；manifest v1、ProjectIndex v1 和 SDL dialog 边界均显式使用 codec，
+  Windows CLI 使用 `wmain`，Linux argv 按 UTF-8 解码。中文/emoji、invalid UTF-8、260+ codec、manifest/
+  index round-trip、Manager Open/Import/Scan 和 owned handoff callback 回归已加入。B2 的 surface 动态
+  路径状态与 260 字节 UI buffer 尚未执行，且本批没有进入或修改 Workspace/Editor UI。
 
-### PM4-R07 — DGUI generation 以可复用地址作为身份，测试失败不是普通 flake
+### PM4-R07 — [移交 Editor] DGUI generation 以可复用地址作为身份
 
 - **原则**：稳定身份、无效状态不可表示、测试门禁。
 - **位置**：
@@ -301,6 +318,11 @@ main.cpp
   4. 测试通过注入/可观测 generation 确定性覆盖地址复用，不依赖 allocator 运气；
   5. full suite 不允许排除、失败后重跑判绿或在 handoff 中豁免。
 - **兼容要求**：DGUI handle 是 runtime-only，不需要持久化迁移；外部 public API 可保持不变。
+- **范围处置（2026-07-16）**：该问题只作用于现有 Editor docking/layout 生命周期，不属于 Project
+  Manager 自身或 Manager → Workspace 的 launch/revalidation 接口。A3 的未提交实现已全部撤回；R07
+  移交 Editor 重做阶段，本规范不修改 DGUI dock、Editor Framework/Shell，也不以进入 Workspace 或
+  Reset Layout 作为人工门禁。该既有测试不得被描述成 PM4 产品回归；Editor 重做阶段仍需独立解决，
+  不能把单独重跑通过当作缺陷消失。
 
 ## 5. P2 工业化收口项
 
@@ -444,14 +466,15 @@ main.cpp
   public-ish API。`RefreshProjectStatus/ToggleFavorite/MarkMissing` 属于已有 domain seam，应先核对架构计划，
   不能仅因当前 UI 未调用就盲删。
 
-### PM4-R18 — Workbench 相邻修复需要独立回归证据
+### PM4-R18 — Workbench 相邻修复移交 Editor 重做阶段
 
 - **原则**：任务聚焦、可追踪性。
 - **位置**：`editor-app/app/workbench/editor_workbench.cpp:665-724` 附近的 PM4 range diff。
 - **问题**：Unit 3 handoff commit 同时移除了 Initialize 阶段的 service validation。该修复可能是 Workspace
   handoff 能启动的必要条件，但不属于 Project Manager surface，且没有专门测试解释为何 validation 必须延后。
-- **修复**：不要机械回退；补一个 Workbench lifecycle 测试，证明 Initialize 时 theme/frame services 尚未
-  就绪，首个合法 frame 构建后才校验。最终提交说明单独记录该 contract。
+- **范围处置（2026-07-16）**：不在当前整改中修改或补测 Workbench UI 生命周期。当前只保留
+  Manager-owned launch request、Manager 完整 teardown、manifest revalidation 和 Workspace Application
+  创建请求之间的接口合同；`EditorWorkbench` 内部 service/theme/frame 初始化顺序移交 Editor 重做阶段。
 
 ## 7. Clean Code 七维审查
 
@@ -505,40 +528,40 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 1. [x] A1：NativeDialog 完整拥有 filters/strings/properties/callback lifetime；补 descriptor-death
    测试，并为 Project Manager pending dialog 建立 close-defer/input guard。
-2. A2：Create staging + verify + atomic commit；补故障注入和 cleanup related-error。
-3. A3：DGUI 显式 generation identity；删除 flake 豁免，重复测试稳定。
+2. [x] A2：Create staging + verify + atomic commit；补故障注入和 cleanup related-error。
+3. [移交] A3：DGUI dock generation identity 属于 Editor UI 重做阶段，不在当前批实现或验收。
 
 建议提交：
 
 - `fix(platform): own async native dialog filter storage`
 - `fix(editor-project): make project creation transactional`
-- `fix(dgui): bind dock handles to explicit context generation`
 
 ### Batch B — 路径与兼容合同
 
-1. B1：建立 native path / UTF-8 codec 和 `LoadProject(path)` 主入口；保留旧 adapter。
+1. B1（已完成）：建立 native path / UTF-8 codec 和 `LoadProject(path)` 主入口；保留旧 adapter。
 2. B2：surface 动态路径状态，移除 260 字节限制；非 ASCII/长路径测试。
 3. B3：MouseButton position validity；旧 producer 兼容测试；更新 platform 架构文档。
 4. B4：typed launch request 带 ProjectId/recovery context。
 
 建议提交：
 
-- `fix(core): preserve native project paths across editor workflows`
+- `fix(core): preserve native project paths across project handoff`
 - `fix(platform): preserve button-only event compatibility`
-- `fix(editor): carry project identity across workspace handoff`
+- `fix(editor-app): carry project identity across workspace handoff`
 
 ### Batch C — Windows 交互与视觉证据
 
-1. C1：恢复 `HTMAXBUTTON`，在 platform adapter 解决视觉/hover 协作。
+1. C1：恢复 Project Manager 的 `HTMAXBUTTON`，在 platform adapter 解决视觉/hover 协作；不得修改
+   `editor_framework` 或现有 Editor UI。
 2. C2：visual manifest 使用 logical/semantic anchor，验证真实命中结果。
 3. C3：建立可由 clean clone 消费的批准 baseline source 和 completeness checker。
 4. C4：100%/150%、restored/maximized 的自动 + 人工交互门禁。
 
 建议提交：
 
-- `fix(editor): preserve native maximize and snap semantics`
-- `test(editor): make project manager dpi interactions semantic`
-- `test(editor): establish approved project manager visual baselines`
+- `fix(project-manager): preserve native maximize and snap semantics`
+- `test(project-manager): make dpi interactions semantic`
+- `test(project-manager): establish approved visual baselines`
 
 ### Batch D — 响应性与产品语义
 
@@ -548,14 +571,14 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 建议提交：
 
-- `refactor(editor): make project discovery cancellable`
-- `refactor(editor): centralize project creation validation`
-- `fix(editor): fail closed on unavailable project capabilities`
+- `refactor(project-manager): make project discovery cancellable`
+- `refactor(project-manager): centralize project creation validation`
+- `fix(project-manager): fail closed on unavailable project capabilities`
 
 ### Batch E — 维护性重构与最终收口
 
 1. E1：先有可信视觉/交互门禁，再按 feature 拆 session/surface TU。
-2. E2：删除已确认废旧状态/helper；补 Workbench lifecycle test。
+2. E2：删除 Project Manager 内已确认废旧状态/helper；不处理 Workbench lifecycle。
 3. E3：运行完整验证、更新 truth docs、形成 closure record。
 4. E4：归档 PM4 spec/handoff 和本整改 spec，重接引用。
 
@@ -607,7 +630,8 @@ git diff --check 8ca86011..HEAD
 6. 中文路径、长路径 Create/Open/Import/Scan/Reopen 成功；
 7. Scan 中窗口持续响应，可取消，关闭窗口不产生迟到回调；
 8. Create 故障后磁盘无半成品，重试语义明确；
-9. Open/Create 进入 Workspace 后，Manager 已完整 teardown；handoff 中项目损坏时回到可恢复 Manager；
+9. Open/Create 产生 owned one-shot launch request，Manager 完整 teardown 后 bootstrap 才重新校验项目；
+   验收止于 Workspace Application 创建接口，不进入或操作现有 Workspace UI；
 10. visual harness 记录的 semantic target 与真实 hit region 一致，再进行截图比较。
 
 ### 11.3 当前审查证据

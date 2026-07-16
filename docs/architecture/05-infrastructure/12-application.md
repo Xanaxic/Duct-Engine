@@ -105,8 +105,8 @@ using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
 
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
-    const char* projectPath = nullptr;
-    const char* engineResourceRoot = nullptr;
+    std::optional<std::filesystem::path> projectPath;
+    std::optional<std::filesystem::path> engineResourceRoot;
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;
 
@@ -116,9 +116,9 @@ struct ApplicationDesc {
 };
 ```
 
-- `configPath`: Legacy TOML config path used only when `projectPath == nullptr`. Missing files use config defaults. The default render mode is `"scene"`, so rendering-enabled default startup requires a valid `/engine` resource root.
-- `projectPath`: Optional `.ductproj` manifest path. When set, `Application::Create()` loads the project, then loads the project-owned `engine_config` path. Project mode does not silently fall back to default config when the manifest or its engine config is missing.
-- `engineResourceRoot`: Optional explicit physical root for built-in engine resources. When the selected render path requires `/engine`, this takes precedence over `[resources] engine_resource_dir`; missing or non-directory paths return `Err(InvalidPath)` and no alternate path is tried. When the selected render path does not require `/engine`, Application does not mount or validate engine resources.
+- `configPath`: Legacy UTF-8 TOML config adapter used only when `projectPath` is empty. Missing files use config defaults. The default render mode is `"scene"`, so rendering-enabled default startup requires a valid `/engine` resource root.
+- `projectPath`: Optional owned native `.ductproj` manifest path. When set, `Application::Create()` loads the project, then loads the project-owned native `engine_config` path. Project mode does not silently fall back to default config when the manifest or its engine config is missing.
+- `engineResourceRoot`: Optional owned native physical root for built-in engine resources. When the selected render path requires `/engine`, this takes precedence over the UTF-8 `[resources] engine_resource_dir`; missing, invalid, or non-directory paths return `Err(InvalidPath)` and no alternate path is tried. When the selected render path does not require `/engine`, Application does not mount or validate engine resources.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
 - `renderPathRequiresEngineResources`: requirement declaration for custom `renderPathFactory`. Built-in product mode `"scene"` requires `/engine`. `duct_editor_app` sets this field to true because `EditorRenderPath` embeds the render-runtime forward scene owner.
 - `renderPathFactory`: optional injection point for a custom render path. See **RenderPathFactory contract** below.

@@ -175,8 +175,7 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
         }
 
         ++result.scannedProjectFiles;
-        const auto projectPathText = entry.path().string();
-        auto project = config::LoadProject(projectPathText.c_str());
+        auto project = config::LoadProject(entry.path());
         if (project.IsErr()) {
             ++result.failedProjects;
             result.diagnostics.push_back(ProjectManagerScanDiagnostic{
@@ -221,8 +220,7 @@ auto ProjectManagerController::ScanProjectFolder(const std::filesystem::path& ro
 auto ProjectManagerController::LoadProjectForManager(const std::filesystem::path& projectPath,
                                                      std::string_view operation)
     -> Result<ProjectManagerActionResult> {
-    const auto projectPathText = projectPath.string();
-    auto project = config::LoadProject(projectPathText.c_str());
+    auto project = config::LoadProject(projectPath);
     if (project.IsErr()) {
         lastError_ =
             std::string(operation) + " failed: " + std::string(project.GetError().Message());
@@ -307,7 +305,7 @@ auto ProjectManagerController::RefreshProjectStatus(core::ProjectId projectId) -
         return Result<void>::Err(ErrorCode::FileNotFound, lastError_, duct::ErrorSubsystem::Editor);
     }
 
-    auto project = config::LoadProject(entry->projectFilePath.string().c_str());
+    auto project = config::LoadProject(entry->projectFilePath);
     if (project.IsOk()) {
         auto saved = UpsertAndSave(project.Unwrap());
         if (saved.IsErr()) {

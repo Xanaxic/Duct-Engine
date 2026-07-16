@@ -104,6 +104,8 @@ add_library(duct_core STATIC
     io/atomic_file.cpp
     io/atomic_directory.h
     io/atomic_directory.cpp
+    io/path_codec.h
+    io/path_codec.cpp
     io/vfs.h
     io/vfs.cpp
     reflection/type_registry.h
@@ -252,6 +254,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     io/atomic_file.cpp
     io/atomic_directory.h
     io/atomic_directory.cpp
+    io/path_codec.h
+    io/path_codec.cpp
     io/vfs.h
     io/vfs.cpp
     reflection/type_registry.h

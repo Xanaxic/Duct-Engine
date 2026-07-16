@@ -51,18 +51,18 @@ class ProjectManagerLaunchRequestSink final {
 /// Resolve the editor product's engine-owned resource root before launching either product
 /// surface. An explicit root takes precedence; otherwise the product config is authoritative.
 [[nodiscard]] auto
-ResolveEditorProductResourceRoot(const char* explicitRoot = nullptr,
+ResolveEditorProductResourceRoot(std::optional<std::filesystem::path> explicitRoot = std::nullopt,
                                  std::filesystem::path productConfigPath = std::filesystem::path{
                                      "config/engine.toml"}) -> Result<std::filesystem::path>;
 
 struct EditorLaunchDesc {
-    const char* projectPath = nullptr;
-    const char* engineResourceRoot = nullptr;
+    std::optional<std::filesystem::path> projectPath;
+    std::optional<std::filesystem::path> engineResourceRoot;
 };
 
 struct EditorProjectManagerLaunchDesc {
     std::optional<ProjectManagerStartupError> startupError;
-    const char* engineResourceRoot = nullptr;
+    std::optional<std::filesystem::path> engineResourceRoot;
     // Selects dev-only deterministic fixtures, not a separate renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
