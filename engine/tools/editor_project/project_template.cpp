@@ -3,11 +3,14 @@
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/core/io/atomic_directory.h"
 #include "engine/core/io/atomic_file.h"
+#include "engine/core/log/log.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/tools/editor_project/project_template_transaction_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -16,10 +19,14 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace duct::editor_project {
 
 namespace {
+
+constexpr log::Category kLogCategory{"EditorProject"};
 
 constexpr std::string_view kDefaultEngineConfig = R"(# Duct Engine — Project Configuration
 [window]
@@ -33,6 +40,13 @@ high_dpi = true
 mode = "scene"
 shader_dir = "shaders"
 )";
+
+struct ProjectTemplatePreflight {
+    std::filesystem::path canonicalParent;
+    config::Project project;
+    std::vector<std::byte> sceneBlob;
+    bool targetExists = false;
+};
 
 [[nodiscard]] auto ToUpperAscii(std::string_view value) -> std::string {
     std::string out(value);
@@ -48,46 +62,40 @@ shader_dir = "shaders"
     if (std::find(kReservedNames.begin(), kReservedNames.end(), stem) != kReservedNames.end()) {
         return true;
     }
-    if (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
-        stem[3] >= '1' && stem[3] <= '9') {
-        return true;
-    }
-    return false;
+    return stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
+           stem[3] >= '1' && stem[3] <= '9';
 }
 
 [[nodiscard]] auto ValidateProjectName(std::string_view projectName) -> Result<void> {
     if (projectName.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "projectName must not be empty",
-                                 duct::ErrorSubsystem::Editor);
+                                 ErrorSubsystem::Editor);
     }
     if (projectName == "." || projectName == "..") {
         return Result<void>::Err(ErrorCode::InvalidPath, "projectName must not be '.' or '..'",
-                                 duct::ErrorSubsystem::Editor);
+                                 ErrorSubsystem::Editor);
     }
     if (projectName.front() == ' ' || projectName.back() == ' ' || projectName.back() == '.') {
         return Result<void>::Err(ErrorCode::InvalidPath,
                                  "projectName must not start or end with whitespace or dot",
-                                 duct::ErrorSubsystem::Editor);
+                                 ErrorSubsystem::Editor);
     }
     constexpr std::string_view kInvalidChars{"<>:\"/\\|?*"};
-    for (unsigned char ch : projectName) {
-        if (ch < 0x20 || kInvalidChars.find(static_cast<char>(ch)) != std::string_view::npos) {
+    for (const unsigned char ch : projectName) {
+        if (ch < 0x20U || kInvalidChars.find(static_cast<char>(ch)) != std::string_view::npos) {
             return Result<void>::Err(ErrorCode::InvalidPath,
                                      "projectName contains characters that are invalid in paths",
-                                     duct::ErrorSubsystem::Editor);
+                                     ErrorSubsystem::Editor);
         }
     }
     if (IsReservedWindowsName(projectName)) {
         return Result<void>::Err(ErrorCode::InvalidPath,
                                  "projectName is reserved by Windows device names",
-                                 duct::ErrorSubsystem::Editor);
+                                 ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
-/// Default scene content — an empty serialized scene. We create a temporary
-/// SceneWorld + TypeRegistry + SceneSerializer and save it to get a valid
-/// .ductscene blob. An empty scene is a valid default.
 [[nodiscard]] auto BuildDefaultSceneBlob() -> Result<std::vector<std::byte>> {
     core::TypeRegistry typeRegistry;
     ecs::World ecsWorld;
@@ -100,189 +108,394 @@ shader_dir = "shaders"
     return Result<std::vector<std::byte>>::Ok(std::move(bytes).Unwrap());
 }
 
-/// Best-effort recursive removal of a directory, ignoring errors (used for
-/// cleanup; failures are reported separately).
-void RemoveDirBestEffort(const std::filesystem::path& path) {
-    std::error_code ec;
-    std::filesystem::remove_all(path, ec);
-}
-
-[[nodiscard]] auto CanonicalizeCreatedPath(const std::filesystem::path& path,
-                                           std::string_view label)
-    -> Result<std::filesystem::path> {
-    std::error_code ec;
-    auto canonical = std::filesystem::weakly_canonical(path, ec);
-    if (ec) {
-        return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidPath,
-            "CreateProjectFromTemplate: cannot canonicalize " + std::string(label) + " " +
-                path.string() + ": " + ec.message(),
-            duct::ErrorSubsystem::Editor);
+[[nodiscard]] auto ValidateOutputPath(const std::filesystem::path& projectRoot,
+                                      const std::filesystem::path& output, std::string_view label)
+    -> Result<void> {
+    const auto relative = output.lexically_relative(projectRoot);
+    if (relative.empty() || relative.is_absolute()) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "CreateProjectFromTemplate: invalid " + std::string(label),
+                                 ErrorSubsystem::Editor);
     }
-    return Result<std::filesystem::path>::Ok(std::move(canonical));
+    for (const auto& component : relative) {
+        if (component == "..") {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "CreateProjectFromTemplate: " + std::string(label) +
+                                         " escapes project root",
+                                     ErrorSubsystem::Editor);
+        }
+    }
+    return Result<void>::Ok();
 }
 
-} // namespace
+[[nodiscard]] auto BuildProject(std::string_view name, core::ProjectId id,
+                                const std::filesystem::path& projectRoot) -> config::Project {
+    config::Project project;
+    project.id = id;
+    project.name = name;
+    project.projectRoot = projectRoot;
+    project.projectPath = projectRoot / (std::string(name) + ".ductproj");
+    project.contentRoot = projectRoot / "Content";
+    project.defaultScene = "Scenes/Main.ductscene";
+    project.engineConfigPath = projectRoot / "Config" / "engine.toml";
+    return project;
+}
 
-auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<config::Project> {
+[[nodiscard]] auto PreflightProjectTemplate(const CreateProjectTemplateDesc& desc)
+    -> Result<ProjectTemplatePreflight> {
     if (auto validName = ValidateProjectName(desc.projectName); validName.IsErr()) {
         return duct::PropagateError(std::move(validName).TakeError(), "CreateProjectFromTemplate");
     }
     if (desc.targetParentDir.empty()) {
-        return Result<config::Project>::Err(
+        return Result<ProjectTemplatePreflight>::Err(
             ErrorCode::InvalidPath, "CreateProjectFromTemplate: targetParentDir must not be empty",
-            duct::ErrorSubsystem::Editor);
+            ErrorSubsystem::Editor);
     }
 
-    const auto projectDir = desc.targetParentDir / desc.projectName;
     std::error_code ec;
+    const auto parentStatus = std::filesystem::status(desc.targetParentDir, ec);
+    if (ec || !std::filesystem::exists(parentStatus)) {
+        return Result<ProjectTemplatePreflight>::Err(
+            ErrorCode::FileNotFound,
+            "CreateProjectFromTemplate: target parent directory does not exist: " +
+                desc.targetParentDir.string(),
+            ErrorSubsystem::Editor);
+    }
+    if (!std::filesystem::is_directory(parentStatus)) {
+        return Result<ProjectTemplatePreflight>::Err(
+            ErrorCode::InvalidPath,
+            "CreateProjectFromTemplate: target parent path is not a directory: " +
+                desc.targetParentDir.string(),
+            ErrorSubsystem::Editor);
+    }
 
-    // Pre-existing non-empty project directories are never overwritten.
-    if (std::filesystem::exists(projectDir, ec)) {
-        auto it = std::filesystem::directory_iterator(projectDir, ec);
-        if (!ec && it != std::filesystem::directory_iterator{}) {
-            return Result<config::Project>::Err(
+    auto canonicalParent = std::filesystem::canonical(desc.targetParentDir, ec);
+    if (ec) {
+        return Result<ProjectTemplatePreflight>::Err(
+            ErrorCode::InvalidPath,
+            "CreateProjectFromTemplate: cannot resolve target parent directory: " + ec.message(),
+            ErrorSubsystem::Editor);
+    }
+    const auto projectRoot = canonicalParent / desc.projectName;
+    const bool targetExists = std::filesystem::exists(projectRoot, ec);
+    if (ec) {
+        return Result<ProjectTemplatePreflight>::Err(
+            ErrorCode::InvalidPath,
+            "CreateProjectFromTemplate: cannot inspect target directory: " + ec.message(),
+            ErrorSubsystem::Editor);
+    }
+    if (targetExists && desc.targetPolicy == CreateProjectTargetPolicy::RequireMissingTarget) {
+        return Result<ProjectTemplatePreflight>::Err(
+            ErrorCode::AlreadyExists,
+            "CreateProjectFromTemplate: target directory already exists: " + projectRoot.string(),
+            ErrorSubsystem::Editor);
+    }
+    if (targetExists) {
+        const auto targetStatus = std::filesystem::symlink_status(projectRoot, ec);
+        if (ec || !std::filesystem::is_directory(targetStatus)) {
+            return Result<ProjectTemplatePreflight>::Err(
+                ErrorCode::AlreadyExists,
+                "CreateProjectFromTemplate: target path already exists and is not a directory: " +
+                    projectRoot.string(),
+                ErrorSubsystem::Editor);
+        }
+        auto it = std::filesystem::directory_iterator(projectRoot, ec);
+        if (ec) {
+            return Result<ProjectTemplatePreflight>::Err(
+                ErrorCode::PermissionDenied,
+                "CreateProjectFromTemplate: cannot inspect target directory contents: " +
+                    ec.message(),
+                ErrorSubsystem::Editor);
+        }
+        if (it != std::filesystem::directory_iterator{}) {
+            return Result<ProjectTemplatePreflight>::Err(
                 ErrorCode::AlreadyExists,
                 "CreateProjectFromTemplate: target directory exists and is non-empty: " +
-                    projectDir.string(),
-                duct::ErrorSubsystem::Editor);
+                    projectRoot.string(),
+                ErrorSubsystem::Editor);
         }
     }
 
-    // Track whether we created the project dir (for cleanup on failure).
-    bool createdProjectDir = !std::filesystem::exists(projectDir, ec);
-
-    // 1. Cast ProjectId.
     const auto projectId = core::GenerateProjectIdV4();
     if (projectId.IsNull()) {
-        if (createdProjectDir) {
-            RemoveDirBestEffort(projectDir);
-        }
-        return Result<config::Project>::Err(
+        return Result<ProjectTemplatePreflight>::Err(
             ErrorCode::BackendFailure,
-            "CreateProjectFromTemplate: GenerateProjectIdV4 returned Null",
-            duct::ErrorSubsystem::Editor);
+            "CreateProjectFromTemplate: GenerateProjectIdV4 returned Null", ErrorSubsystem::Editor);
+    }
+    auto project = BuildProject(desc.projectName, projectId, projectRoot);
+    constexpr std::array<std::string_view, 5> kOutputLabels{
+        "manifest", "content root", "default scene", "engine config", "editor state directory"};
+    const std::array outputPaths{
+        project.projectPath, project.contentRoot, project.contentRoot / project.defaultScene,
+        project.engineConfigPath, project.projectRoot / ".duct" / "editor"};
+    for (std::size_t index = 0; index < outputPaths.size(); ++index) {
+        auto valid = ValidateOutputPath(projectRoot, outputPaths[index], kOutputLabels[index]);
+        if (valid.IsErr()) {
+            return Result<ProjectTemplatePreflight>::Err(std::move(valid).TakeError());
+        }
     }
 
-    // 2. Construct config::Project with relative paths (manifest format).
-    config::Project project;
-    project.id = projectId;
-    project.name = desc.projectName;
-    project.projectPath = projectDir / (desc.projectName + ".ductproj");
-    project.projectRoot = projectDir;
-    // Manifest stores relative paths; the writer converts absolute->relative.
-    project.contentRoot = projectDir / "Content";
-    project.defaultScene = "Scenes/Main.ductscene";
-    project.engineConfigPath = projectDir / "Config" / "engine.toml";
+    auto sceneBlob = BuildDefaultSceneBlob();
+    if (sceneBlob.IsErr()) {
+        return duct::PropagateError(std::move(sceneBlob).TakeError(), "CreateProjectFromTemplate");
+    }
+    return Result<ProjectTemplatePreflight>::Ok(ProjectTemplatePreflight{
+        .canonicalParent = std::move(canonicalParent),
+        .project = std::move(project),
+        .sceneBlob = std::move(sceneBlob).Unwrap(),
+        .targetExists = targetExists,
+    });
+}
 
-    // 3. Create directory tree.
-    const auto contentScenesDir = projectDir / "Content" / "Scenes";
-    const auto configDir = projectDir / "Config";
-    const auto ductEditorDir = projectDir / ".duct" / "editor";
+[[nodiscard]] auto RunPhase(const detail::CreateProjectTemplateFaultInjector& injector,
+                            detail::CreateProjectTemplatePhase phase) -> Result<void> {
+    if (!injector) {
+        return Result<void>::Ok();
+    }
+    return injector(phase);
+}
 
-    auto cleanupOnFailure = [&]() {
-        if (createdProjectDir) {
-            RemoveDirBestEffort(projectDir);
-        }
+[[nodiscard]] auto VerifyStagedProject(const config::Project& expected,
+                                       const std::filesystem::path& workingRoot,
+                                       const std::filesystem::path& manifestPath) -> Result<void> {
+    auto loaded = config::LoadProject(manifestPath);
+    if (loaded.IsErr()) {
+        return duct::PropagateError(std::move(loaded).TakeError(),
+                                    "CreateProjectFromTemplate: staged LoadProject verification");
+    }
+    const auto& value = loaded.Unwrap();
+    if (value.id != expected.id || value.name != expected.name ||
+        value.defaultScene != expected.defaultScene || value.projectRoot != workingRoot ||
+        value.contentRoot != workingRoot / "Content" ||
+        value.engineConfigPath != workingRoot / "Config" / "engine.toml") {
+        return Result<void>::Err(
+            ErrorCode::FileCorrupted,
+            "CreateProjectFromTemplate: staged project verification did not match expected state",
+            ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto GenerateProjectFiles(const config::Project& project,
+                                        const std::filesystem::path& workingRoot,
+                                        const std::vector<std::byte>& sceneBlob,
+                                        const detail::CreateProjectTemplateFaultInjector& injector)
+    -> Result<void> {
+    auto phase = RunPhase(injector, detail::CreateProjectTemplatePhase::DirectoryTree);
+    if (phase.IsErr()) {
+        return phase;
+    }
+
+    std::error_code ec;
+    std::filesystem::create_directories(workingRoot / "Content" / "Scenes", ec);
+    if (ec) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "CreateProjectFromTemplate: cannot create Content/Scenes: " +
+                                     ec.message(),
+                                 ErrorSubsystem::Editor);
+    }
+    std::filesystem::create_directories(workingRoot / "Config", ec);
+    if (ec) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "CreateProjectFromTemplate: cannot create Config: " + ec.message(),
+                                 ErrorSubsystem::Editor);
+    }
+    std::filesystem::create_directories(workingRoot / ".duct" / "editor", ec);
+    if (ec) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "CreateProjectFromTemplate: cannot create .duct/editor: " +
+                                     ec.message(),
+                                 ErrorSubsystem::Editor);
+    }
+
+    phase = RunPhase(injector, detail::CreateProjectTemplatePhase::SceneWrite);
+    if (phase.IsErr()) {
+        return phase;
+    }
+    auto sceneWrite =
+        io::WriteBinaryFileAtomic(workingRoot / "Content" / "Scenes" / "Main.ductscene", sceneBlob,
+                                  "CreateProjectFromTemplate scene");
+    if (sceneWrite.IsErr()) {
+        return duct::PropagateError(std::move(sceneWrite).TakeError(),
+                                    "CreateProjectFromTemplate: scene write");
+    }
+
+    phase = RunPhase(injector, detail::CreateProjectTemplatePhase::EngineConfigWrite);
+    if (phase.IsErr()) {
+        return phase;
+    }
+    auto configWrite =
+        io::WriteTextFileAtomic(workingRoot / "Config" / "engine.toml", kDefaultEngineConfig,
+                                "CreateProjectFromTemplate engine.toml");
+    if (configWrite.IsErr()) {
+        return duct::PropagateError(std::move(configWrite).TakeError(),
+                                    "CreateProjectFromTemplate: engine.toml write");
+    }
+
+    phase = RunPhase(injector, detail::CreateProjectTemplatePhase::ManifestWrite);
+    if (phase.IsErr()) {
+        return phase;
+    }
+    const auto manifestPath = workingRoot / project.projectPath.filename();
+    auto manifestWrite = config::WriteProjectManifestAtomic(project, manifestPath);
+    if (manifestWrite.IsErr()) {
+        return duct::PropagateError(std::move(manifestWrite).TakeError(),
+                                    "CreateProjectFromTemplate: manifest write");
+    }
+
+    phase = RunPhase(injector, detail::CreateProjectTemplatePhase::Verify);
+    if (phase.IsErr()) {
+        return phase;
+    }
+    return VerifyStagedProject(project, workingRoot, manifestPath);
+}
+
+[[nodiscard]] auto CleanupOwnedStaging(const std::filesystem::path& staging,
+                                       const detail::CreateProjectTemplateFaultInjector& injector)
+    -> Result<void> {
+    auto phase = RunPhase(injector, detail::CreateProjectTemplatePhase::Cleanup);
+    if (phase.IsErr()) {
+        return phase;
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(staging, ec);
+    if (ec) {
+        return Result<void>::Err(ErrorCode::PermissionDenied,
+                                 "CreateProjectFromTemplate: cannot remove owned staging " +
+                                     staging.string() + ": " + ec.message(),
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto CleanupLegacyEntries(const config::Project& project,
+                                        const detail::CreateProjectTemplateFaultInjector& injector)
+    -> Result<void> {
+    auto phase = RunPhase(injector, detail::CreateProjectTemplatePhase::Cleanup);
+    if (phase.IsErr()) {
+        return phase;
+    }
+    const std::array paths{
+        project.projectPath,
+        project.engineConfigPath,
+        project.contentRoot / project.defaultScene,
+        project.projectRoot / ".duct" / "editor",
+        project.projectRoot / ".duct",
+        project.projectRoot / "Config",
+        project.projectRoot / "Content" / "Scenes",
+        project.projectRoot / "Content",
     };
+    for (const auto& path : paths) {
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        if (ec) {
+            return Result<void>::Err(
+                ErrorCode::PermissionDenied,
+                "CreateProjectFromTemplate: cannot remove legacy-owned entry " + path.string() +
+                    ": " + ec.message(),
+                ErrorSubsystem::Editor);
+        }
+    }
+    return Result<void>::Ok();
+}
 
-    std::filesystem::create_directories(contentScenesDir, ec);
-    if (ec) {
-        cleanupOnFailure();
+[[nodiscard]] auto AttachCleanupError(Error primary, Result<void> cleanup, std::string context)
+    -> Error {
+    if (cleanup.IsErr()) {
+        primary = std::move(primary).WithRelated(
+            std::move(cleanup).TakeError().WithContext(std::move(context)));
+    }
+    return primary;
+}
+
+[[nodiscard]] auto
+CreateUsingOwnedStaging(ProjectTemplatePreflight preflight,
+                        const detail::CreateProjectTemplateFaultInjector& injector)
+    -> Result<config::Project> {
+    const auto staging =
+        preflight.canonicalParent / (std::string(detail::kProjectTemplateStagingPrefix) +
+                                     core::FormatGuid(preflight.project.id));
+    std::error_code ec;
+    const bool created = std::filesystem::create_directory(staging, ec);
+    if (ec || !created) {
         return Result<config::Project>::Err(
-            ErrorCode::InvalidPath,
-            "CreateProjectFromTemplate: cannot create directory tree: " + ec.message(),
-            duct::ErrorSubsystem::Editor);
+            ec ? ErrorCode::InvalidPath : ErrorCode::AlreadyExists,
+            "CreateProjectFromTemplate: cannot create unique staging directory: " +
+                (ec ? ec.message() : staging.string()),
+            ErrorSubsystem::Editor);
     }
-    std::filesystem::create_directories(configDir, ec);
-    if (ec) {
-        cleanupOnFailure();
+
+    auto generated =
+        GenerateProjectFiles(preflight.project, staging, preflight.sceneBlob, injector);
+    if (generated.IsErr()) {
+        auto primary = std::move(generated).TakeError();
         return Result<config::Project>::Err(
-            ErrorCode::InvalidPath,
-            "CreateProjectFromTemplate: cannot create Config dir: " + ec.message(),
-            duct::ErrorSubsystem::Editor);
+            AttachCleanupError(std::move(primary), CleanupOwnedStaging(staging, injector),
+                               "CreateProjectFromTemplate: staging cleanup"));
     }
-    std::filesystem::create_directories(ductEditorDir, ec);
-    if (ec) {
-        cleanupOnFailure();
+
+    auto commitPhase = RunPhase(injector, detail::CreateProjectTemplatePhase::CommitRename);
+    if (commitPhase.IsErr()) {
+        auto primary = std::move(commitPhase).TakeError();
         return Result<config::Project>::Err(
-            ErrorCode::InvalidPath,
-            "CreateProjectFromTemplate: cannot create .duct/editor dir: " + ec.message(),
-            duct::ErrorSubsystem::Editor);
+            AttachCleanupError(std::move(primary), CleanupOwnedStaging(staging, injector),
+                               "CreateProjectFromTemplate: staging cleanup"));
+    }
+    auto committed = io::RenameDirectoryNoReplace(staging, preflight.project.projectRoot);
+    if (committed.IsErr()) {
+        auto primary = std::move(committed).TakeError().WithContext(
+            "CreateProjectFromTemplate: atomic directory commit");
+        return Result<config::Project>::Err(
+            AttachCleanupError(std::move(primary), CleanupOwnedStaging(staging, injector),
+                               "CreateProjectFromTemplate: staging cleanup"));
     }
 
-    // 4. Write default scene.
-    {
-        auto sceneBlob = BuildDefaultSceneBlob();
-        if (sceneBlob.IsErr()) {
-            if (createdProjectDir) {
-                RemoveDirBestEffort(projectDir);
-            }
-            return duct::PropagateError(std::move(sceneBlob).TakeError(),
-                                        "CreateProjectFromTemplate");
-        }
-        auto sceneWrite =
-            io::WriteBinaryFileAtomic(contentScenesDir / "Main.ductscene", sceneBlob.Unwrap(),
-                                      "CreateProjectFromTemplate scene");
-        if (sceneWrite.IsErr()) {
-            if (createdProjectDir) {
-                RemoveDirBestEffort(projectDir);
-            }
-            return duct::PropagateError(std::move(sceneWrite).TakeError(),
-                                        "CreateProjectFromTemplate: scene write");
-        }
-    }
+    // The rename above is the only commit point. No fallible filesystem operation may follow it.
+    return Result<config::Project>::Ok(std::move(preflight.project));
+}
 
-    // 5. Write engine.toml.
-    {
-        auto cfgWrite =
-            io::WriteTextFileAtomic(projectDir / "Config" / "engine.toml", kDefaultEngineConfig,
-                                    "CreateProjectFromTemplate engine.toml");
-        if (cfgWrite.IsErr()) {
-            if (createdProjectDir) {
-                RemoveDirBestEffort(projectDir);
-            }
-            return duct::PropagateError(std::move(cfgWrite).TakeError(),
-                                        "CreateProjectFromTemplate: engine.toml write");
-        }
+[[nodiscard]] auto
+CreateInExistingEmptyLegacyDirectory(ProjectTemplatePreflight preflight,
+                                     const detail::CreateProjectTemplateFaultInjector& injector)
+    -> Result<config::Project> {
+    const auto rootText = preflight.project.projectRoot.string();
+    DUCT_LOG_WARN(kLogCategory,
+                  "Creating inside a pre-existing empty directory uses the legacy non-atomic "
+                  "policy: %s",
+                  rootText.c_str());
+    auto generated = GenerateProjectFiles(preflight.project, preflight.project.projectRoot,
+                                          preflight.sceneBlob, injector);
+    if (generated.IsErr()) {
+        auto primary = std::move(generated).TakeError();
+        return Result<config::Project>::Err(AttachCleanupError(
+            std::move(primary), CleanupLegacyEntries(preflight.project, injector),
+            "CreateProjectFromTemplate: legacy cleanup"));
     }
+    return Result<config::Project>::Ok(std::move(preflight.project));
+}
 
-    // 6. Write .ductproj manifest (last step — manifest success = project valid).
-    {
-        auto manifestWrite = config::WriteProjectManifestAtomic(project, project.projectPath);
-        if (manifestWrite.IsErr()) {
-            if (createdProjectDir) {
-                RemoveDirBestEffort(projectDir);
-            }
-            return duct::PropagateError(std::move(manifestWrite).TakeError(),
-                                        "CreateProjectFromTemplate: manifest write");
-        }
-    }
+} // namespace
 
-    // 7. Return the constructed project with absolute resolved paths like LoadProject.
-    auto contentRoot = CanonicalizeCreatedPath(project.contentRoot, "contentRoot");
-    if (contentRoot.IsErr()) {
-        return Result<config::Project>::Err(std::move(contentRoot).TakeError());
-    }
-    auto engineConfigPath = CanonicalizeCreatedPath(project.engineConfigPath, "engineConfigPath");
-    if (engineConfigPath.IsErr()) {
-        return Result<config::Project>::Err(std::move(engineConfigPath).TakeError());
-    }
-    auto projectRoot = CanonicalizeCreatedPath(project.projectRoot, "projectRoot");
-    if (projectRoot.IsErr()) {
-        return Result<config::Project>::Err(std::move(projectRoot).TakeError());
-    }
-    auto projectPath = CanonicalizeCreatedPath(project.projectPath, "projectPath");
-    if (projectPath.IsErr()) {
-        return Result<config::Project>::Err(std::move(projectPath).TakeError());
-    }
+namespace detail {
 
-    project.contentRoot = std::move(contentRoot).Unwrap();
-    project.engineConfigPath = std::move(engineConfigPath).Unwrap();
-    project.projectRoot = std::move(projectRoot).Unwrap();
-    project.projectPath = std::move(projectPath).Unwrap();
+auto CreateProjectFromTemplateWithFaultInjection(
+    const CreateProjectTemplateDesc& desc, const CreateProjectTemplateFaultInjector& faultInjector)
+    -> Result<config::Project> {
+    auto preflight = PreflightProjectTemplate(desc);
+    if (preflight.IsErr()) {
+        return Result<config::Project>::Err(std::move(preflight).TakeError());
+    }
+    auto value = std::move(preflight).Unwrap();
+    if (value.targetExists) {
+        return CreateInExistingEmptyLegacyDirectory(std::move(value), faultInjector);
+    }
+    return CreateUsingOwnedStaging(std::move(value), faultInjector);
+}
 
-    return Result<config::Project>::Ok(std::move(project));
+} // namespace detail
+
+auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<config::Project> {
+    return detail::CreateProjectFromTemplateWithFaultInjection(desc, {});
 }
 
 } // namespace duct::editor_project

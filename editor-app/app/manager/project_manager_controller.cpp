@@ -252,11 +252,13 @@ auto ProjectManagerController::CreateProject(std::string projectName,
         editor_project::CreateProjectFromTemplate(editor_project::CreateProjectTemplateDesc{
             .projectName = std::move(projectName),
             .targetParentDir = targetParentDir,
+            .targetPolicy = editor_project::CreateProjectTargetPolicy::RequireMissingTarget,
         });
     if (created.IsErr()) {
-        lastError_ = "Create project failed: " + std::string(created.GetError().Message());
-        return Result<ProjectManagerActionResult>::Err(std::move(created).TakeError().Code(),
-                                                       lastError_, duct::ErrorSubsystem::Editor);
+        auto error =
+            std::move(created).TakeError().WithContext("ProjectManagerController::CreateProject");
+        lastError_ = "Create project failed: " + FormatError(error);
+        return Result<ProjectManagerActionResult>::Err(std::move(error));
     }
 
     auto value = std::move(created).Unwrap();

@@ -2,6 +2,8 @@
 #include "editor-app/app/manager/project_manager/product/project_manager_product_session.h"
 
 #include "engine/core/core.h"
+#include "engine/core/log/log.h"
+#include "engine/core/log/log_sinks.h"
 #include "engine/tools/editor_project/project_index.h"
 #include "engine/tools/editor_project/project_template.h"
 #include "tests/shared/temp_dir.h"
@@ -10,11 +12,34 @@
 
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace {
+
+class LogSessionGuard {
+  public:
+    LogSessionGuard() { (void)duct::log::Shutdown(); }
+    ~LogSessionGuard() { (void)duct::log::Shutdown(); }
+
+    LogSessionGuard(const LogSessionGuard&) = delete;
+    auto operator=(const LogSessionGuard&) -> LogSessionGuard& = delete;
+};
+
+class CapturingLogSink final : public duct::log::LogSink {
+  public:
+    auto Write(const duct::log::LogEntry& entry) -> duct::Result<void> override {
+        entries.push_back(duct::log::OwnedLogEntry::From(entry));
+        return duct::Result<void>::Ok();
+    }
+
+    auto Flush() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+
+    std::vector<duct::log::OwnedLogEntry> entries;
+};
 
 auto CreateIndexedProject(duct::tests::TempDir& temp, const std::filesystem::path& indexPath)
     -> duct::config::Project {
@@ -339,6 +364,69 @@ TEST(ProjectManagerProductSession, ForgedRevealIntentProducesVisibleFailure) {
     EXPECT_EQ(feedback->title, "Reveal Project Folder Failed");
 }
 
+TEST(ProjectManagerProductSession, OperationFailureSeparatesUserDetailFromSourceDiagnostics) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_product_session_error_detail").Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+    duct::Error related{
+        duct::ErrorCode::PermissionDenied,
+        "Access is denied.",
+        duct::ErrorSubsystem::IO,
+        duct::NativeErrorCode{.domain = duct::NativeErrorDomain::Win32, .value = 5},
+    };
+    auto error = duct::Error{duct::ErrorCode::InvalidData, "Could not update the project location.",
+                             duct::ErrorSubsystem::Editor}
+                     .WithContext("ProjectManagerSurfaceRoute::ApplyLocation")
+                     .WithRelated(std::move(related));
+
+    session.RecordOperationFailure("Project Location Not Updated", error);
+
+    const auto feedback = session.OperationFeedbackView();
+    ASSERT_TRUE(feedback.has_value());
+    EXPECT_EQ(feedback->summary, "Could not update the project location.");
+    EXPECT_EQ(feedback->detail, "[Editor/InvalidData] Could not update the project location.\n"
+                                "  related:\n"
+                                "    [IO/PermissionDenied] Access is denied. [native=Win32:5]");
+    EXPECT_EQ(feedback->detail.find(".cpp:"), std::string_view::npos);
+    EXPECT_EQ(feedback->detail.find("ProjectManagerSurfaceRoute::ApplyLocation"),
+              std::string_view::npos);
+    EXPECT_EQ(feedback->detail.find(" @ "), std::string_view::npos);
+}
+
+TEST(ProjectManagerProductSession, OperationFailureWritesFullSourceDiagnosticToLog) {
+    const LogSessionGuard logSession;
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = false,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
+    duct::log::SetLevel(duct::log::Level::Verbose);
+    auto sink = std::make_unique<CapturingLogSink>();
+    const auto* capture = sink.get();
+    ASSERT_TRUE(duct::log::AddSink(std::move(sink)).IsOk());
+    auto temp = duct::tests::TempDir::Create("project_manager_product_session_error_log").Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+    auto error = duct::Error{duct::ErrorCode::InvalidData, "Could not update the project location.",
+                             duct::ErrorSubsystem::Editor}
+                     .WithContext("ProjectManagerSurfaceRoute::ApplyLocation");
+
+    session.RecordOperationFailure("Project Location Not Updated", error);
+    ASSERT_TRUE(duct::log::Flush().IsOk());
+
+    ASSERT_EQ(capture->entries.size(), 1U);
+    EXPECT_EQ(capture->entries.front().level, duct::log::Level::Error);
+    EXPECT_EQ(capture->entries.front().category, "ProjectManager");
+    EXPECT_NE(capture->entries.front().message.find(".cpp:"), std::string::npos);
+    EXPECT_NE(capture->entries.front().message.find("ProjectManagerSurfaceRoute::ApplyLocation"),
+              std::string::npos);
+}
+
 TEST(ProjectManagerProductSession, CorruptIndexRejectsForgedImportBeforeDialogStart) {
     auto temp =
         duct::tests::TempDir::Create("project_manager_product_session_import_guard").Unwrap();
@@ -416,6 +504,40 @@ TEST(ProjectManagerProductSession, EmptyProjectCreateStagesWorkspaceLaunch) {
     ASSERT_NE(workspace, nullptr);
     EXPECT_TRUE(std::filesystem::is_regular_file(workspace->projectPath));
     EXPECT_EQ(workspace->projectPath.filename(), "CreatedViaManager.ductproj");
+}
+
+TEST(ProjectManagerProductSession, ExistingEmptyCreateTargetShowsFailureAndDoesNotLaunch) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_product_session_create_existing").Unwrap();
+    std::filesystem::create_directories(temp.Path() / "ExistingEmpty");
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+
+    auto effect = session.HandleFinalizedIntent(
+        duct::editor::ProjectManagerCreateProject{
+            .templateId = "empty-project",
+            .projectName = "ExistingEmpty",
+            .parentLocation = temp.Path().string(),
+        },
+        duct::editor::ProjectManagerActionContext{});
+
+    ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<std::monostate>(effect.Unwrap()));
+    const auto feedback = session.OperationFeedbackView();
+    ASSERT_TRUE(feedback.has_value());
+    EXPECT_EQ(feedback->title, "Create Project Failed");
+    EXPECT_EQ(feedback->summary,
+              "That project folder already exists. Choose another name or location.");
+    EXPECT_EQ(feedback->detail.find("ProjectManagerController::CreateProject"),
+              std::string_view::npos);
+    EXPECT_EQ(feedback->detail.find(".cpp:"), std::string_view::npos);
+    EXPECT_NE(feedback->detail.find((temp.Path() / "ExistingEmpty").string()),
+              std::string_view::npos);
+    EXPECT_TRUE(
+        std::holds_alternative<duct::editor::ProjectManagerUserExit>(launchSink.TakeRunResult()));
+    EXPECT_TRUE(std::filesystem::is_empty(temp.Path() / "ExistingEmpty"));
 }
 
 TEST(ProjectManagerProductSession, CreateIndexSaveWarningDoesNotBlockWorkspaceLaunch) {

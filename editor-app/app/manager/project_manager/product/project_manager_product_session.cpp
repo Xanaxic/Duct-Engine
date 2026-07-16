@@ -4,15 +4,43 @@
 #include "editor-app/app/manager/project_manager_dialogs.h"
 
 #include "engine/core/identity/project_id.h"
+#include "engine/core/log/log.h"
 #include "engine/platform/file_manager.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <sstream>
 #include <type_traits>
 #include <utility>
 
 namespace duct::editor {
+
+namespace {
+
+constexpr log::Category kLogCategory{"ProjectManager"};
+
+void AppendUserErrorDetail(std::ostringstream& stream, const Error& error, std::size_t indent) {
+    const std::string padding(indent, ' ');
+    stream << padding << '[' << ErrorSubsystemName(error.Subsystem()) << '/'
+           << ErrorCodeName(error.Code()) << "] " << error.Message();
+    if (const auto nativeCode = error.NativeCode(); nativeCode.has_value()) {
+        stream << " [native=" << NativeErrorDomainName(nativeCode->domain) << ':'
+               << nativeCode->value << ']';
+    }
+    for (const Error& related : error.RelatedErrors()) {
+        stream << '\n' << padding << "  related:\n";
+        AppendUserErrorDetail(stream, related, indent + 4);
+    }
+}
+
+[[nodiscard]] auto FormatUserErrorDetail(const Error& error) -> std::string {
+    std::ostringstream stream;
+    AppendUserErrorDetail(stream, error, 0);
+    return stream.str();
+}
+
+} // namespace
 
 auto DecideProjectManagerDialogBegin(bool hasPending) noexcept
     -> ProjectManagerDialogBeginDecision {
@@ -162,7 +190,15 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                 auto created = controller_.CreateProject(
                     std::move(action.projectName), std::filesystem::path{action.parentLocation});
                 if (created.IsErr()) {
-                    RecordFailure("Create Project Failed", created.GetError());
+                    const auto& error = created.GetError();
+                    if (error.Code() == ErrorCode::AlreadyExists) {
+                        RecordFailure(
+                            "Create Project Failed",
+                            "That project folder already exists. Choose another name or location.",
+                            error);
+                    } else {
+                        RecordFailure("Create Project Failed", error);
+                    }
                     return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
                 }
                 auto result = std::move(created).Unwrap();
@@ -388,9 +424,15 @@ auto ProjectManagerProductSession::RebuildContent() -> Result<ProjectManagerProd
 }
 
 void ProjectManagerProductSession::RecordFailure(std::string title, const Error& error) {
+    RecordFailure(std::move(title), std::string(error.Message()), error);
+}
+
+void ProjectManagerProductSession::RecordFailure(std::string title, std::string summary,
+                                                 const Error& error) {
+    DUCT_LOG_ERROR_OBJECT(kLogCategory, error);
     feedbackTitle_ = std::move(title);
-    feedbackSummary_ = error.Message();
-    feedbackDetail_ = FormatError(error);
+    feedbackSummary_ = std::move(summary);
+    feedbackDetail_ = FormatUserErrorDetail(error);
     feedbackRecovery_ = ProjectManagerRecoveryAction::None;
 }
 

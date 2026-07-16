@@ -359,18 +359,18 @@ struct ProjectFields {
 
 } // namespace
 
-auto LoadProject(const char* projectPathText) -> Result<Project> {
-    if (projectPathText == nullptr || std::string_view(projectPathText).empty()) {
+auto LoadProject(const std::filesystem::path& projectPathInput) -> Result<Project> {
+    if (projectPathInput.empty()) {
         return Result<Project>::Err(ErrorCode::InvalidPath, "Project path must not be empty",
                                     duct::ErrorSubsystem::Core);
     }
 
-    std::filesystem::path projectPath{projectPathText};
+    auto projectPath = projectPathInput;
     std::error_code ec;
     projectPath = std::filesystem::weakly_canonical(projectPath, ec);
     if (ec) {
         return Result<Project>::Err(ErrorCode::FileNotFound,
-                                    "Project file does not exist: " + std::string(projectPathText),
+                                    "Project file does not exist: " + projectPathInput.string(),
                                     duct::ErrorSubsystem::Core);
     }
     auto projectStatus = std::filesystem::status(projectPath, ec);
@@ -487,6 +487,20 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
     project.defaultScene = std::move(*fields.defaultScene);
     project.engineConfigPath = std::move(engineConfig).Unwrap();
     return Result<Project>::Ok(std::move(project));
+}
+
+auto LoadProject(const char* projectPathText) -> Result<Project> {
+    if (projectPathText == nullptr || std::string_view(projectPathText).empty()) {
+        return Result<Project>::Err(ErrorCode::InvalidPath, "Project path must not be empty",
+                                    duct::ErrorSubsystem::Core);
+    }
+    const std::string_view pathBytes{projectPathText};
+    std::u8string utf8Path;
+    utf8Path.reserve(pathBytes.size());
+    for (const unsigned char byte : pathBytes) {
+        utf8Path.push_back(static_cast<char8_t>(byte));
+    }
+    return LoadProject(std::filesystem::path{utf8Path});
 }
 
 auto ResolveProjectContentPath(const Project& project, std::string_view relativePath)

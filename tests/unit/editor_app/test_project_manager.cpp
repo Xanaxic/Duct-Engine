@@ -162,6 +162,27 @@ TEST(ProjectManagerController, CreateProjectUpdatesIndexAndReturnsValidatedProje
     EXPECT_EQ(reloaded.Index().entries[0].projectId, project.id);
 }
 
+TEST(ProjectManagerController, CreateProjectRequiresMissingTargetAndPreservesStructuredError) {
+    auto temp = duct::tests::TempDir::Create("project_manager_create_existing_empty").Unwrap();
+    std::filesystem::create_directories(temp.Path() / "ExistingEmpty");
+    duct::editor::ProjectManagerController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::ProjectManagerDesc{
+                        .indexPath = temp.Path() / "recent_projects.toml",
+                    })
+                    .IsOk());
+
+    auto created = controller.CreateProject("ExistingEmpty", temp.Path());
+
+    ASSERT_TRUE(created.IsErr());
+    EXPECT_EQ(created.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_NE(created.GetError().Message().find("target directory already exists"),
+              std::string_view::npos);
+    ASSERT_EQ(created.GetError().Contexts().size(), 1U);
+    EXPECT_EQ(created.GetError().Contexts()[0].message, "ProjectManagerController::CreateProject");
+    EXPECT_TRUE(std::filesystem::is_empty(temp.Path() / "ExistingEmpty"));
+}
+
 TEST(ProjectManagerController, ScanFolderImportsValidProjectsAndReportsCorruptFiles) {
     auto temp = duct::tests::TempDir::Create("project_manager_scan_folder").Unwrap();
     const auto first = CreateProject(temp, "ScanFirst");
@@ -250,8 +271,7 @@ TEST(ProjectManagerController, CorruptIndexOpenDoesNotOverwriteRecoverableFile) 
 }
 
 TEST(ProjectManagerController, CorruptIndexCreateDoesNotOverwriteRecoverableFile) {
-    auto temp =
-        duct::tests::TempDir::Create("project_manager_corrupt_index_create_guard").Unwrap();
+    auto temp = duct::tests::TempDir::Create("project_manager_corrupt_index_create_guard").Unwrap();
     const auto indexPath = temp.Path() / "recent_projects.toml";
     constexpr std::string_view kCorruptText = "still not a project index\n";
     WriteText(indexPath, kCorruptText);
@@ -381,16 +401,12 @@ TEST(ProjectManagerController, RecentOpenFailureClassifiesMissingAndCorruptProje
     std::filesystem::remove(missingProject.projectPath);
     auto missing = controller.OpenProjectPath(missingProject.projectPath);
     ASSERT_TRUE(missing.IsErr());
-    ASSERT_TRUE(controller
-                    .RecordRecentOpenFailure(missingProject.id, missing.GetError())
-                    .IsOk());
+    ASSERT_TRUE(controller.RecordRecentOpenFailure(missingProject.id, missing.GetError()).IsOk());
 
     WriteText(corruptProject.projectPath, "[project]\nversion = 1\n");
     auto corrupt = controller.OpenProjectPath(corruptProject.projectPath);
     ASSERT_TRUE(corrupt.IsErr());
-    ASSERT_TRUE(controller
-                    .RecordRecentOpenFailure(corruptProject.id, corrupt.GetError())
-                    .IsOk());
+    ASSERT_TRUE(controller.RecordRecentOpenFailure(corruptProject.id, corrupt.GetError()).IsOk());
 
     const auto missingIt =
         std::find_if(controller.Index().entries.begin(), controller.Index().entries.end(),

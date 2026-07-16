@@ -101,6 +101,7 @@ class ProjectManagerProductSession {
     void RecordFeedback(std::string title, std::string summary, std::string detail);
     void RecordIndexRecoveryRequired();
     void RecordFailure(std::string title, const Error& error);
+    void RecordFailure(std::string title, std::string summary, const Error& error);
     void ClearFeedback();
 
     ProjectManagerController controller_{};

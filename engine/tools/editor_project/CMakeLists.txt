@@ -2,6 +2,7 @@ add_library(duct_editor_project STATIC
     project_index.h
     project_index.cpp
     project_template.h
+    project_template_transaction_internal.h
     project_template.cpp
 )
 
@@ -25,5 +26,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     project_index.h
     project_index.cpp
     project_template.h
+    project_template_transaction_internal.h
     project_template.cpp
 )

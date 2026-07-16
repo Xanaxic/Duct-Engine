@@ -16,30 +16,29 @@
 
 namespace duct::editor_project {
 
+enum class CreateProjectTargetPolicy {
+    AllowExistingEmptyLegacy,
+    RequireMissingTarget,
+};
+
 struct CreateProjectTemplateDesc {
     std::string projectName;               // user-supplied project name
     std::filesystem::path targetParentDir; // parent of the project directory
+    CreateProjectTargetPolicy targetPolicy = CreateProjectTargetPolicy::AllowExistingEmptyLegacy;
 };
 
 /// Create a new project from the default template.
 ///
-/// Steps (spec §2.1):
-///   1. Cast ProjectId via GenerateProjectIdV4.
-///   2. Construct config::Project.
-///   3. Create directory tree (Content/Scenes, Config, .duct/editor).
-///   4. Write default scene (empty SceneWorld serialized).
-///   5. Write engine.toml (default config).
-///   6. Write .ductproj via WriteProjectManifestAtomic (last step —
-///      manifest success = project is valid on disk).
-///   7. Return the constructed config::Project.
+/// Missing targets are generated in an owned sibling staging directory, fully
+/// verified through LoadProject, then atomically renamed without replacement.
+/// That rename is the only commit point. Pre-commit failures remove only owned
+/// staging; cleanup failures are attached to the primary Error as related errors.
 ///
-/// Transactional best-effort cleanup (spec §2.2): if the manifest has not been
-/// successfully written and the target project dir was created by this call,
-/// the created files/dirs are removed on failure. If cleanup itself fails, the
-/// Err carries a partial-path diagnostic.
-///
-/// If the target directory pre-exists and is non-empty, returns Err without
-/// writing.
+/// AllowExistingEmptyLegacy preserves the v0 source contract for callers that
+/// provide an existing empty directory. That compatibility path is explicitly
+/// non-atomic, emits a diagnostic, never removes the caller-owned root, and only
+/// removes known entries created by this invocation on failure. New product
+/// paths should use RequireMissingTarget.
 [[nodiscard]] auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc)
     -> Result<config::Project>;
 

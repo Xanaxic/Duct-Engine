@@ -19,6 +19,10 @@ struct Project {
     std::filesystem::path engineConfigPath;
 };
 
+[[nodiscard]] auto LoadProject(const std::filesystem::path& projectPath) -> Result<Project>;
+
+/// Compatibility adapter. projectPath is UTF-8 text; native filesystem paths
+/// should use the std::filesystem::path overload.
 [[nodiscard]] auto LoadProject(const char* projectPath) -> Result<Project>;
 
 /// Save a .ductproj v1 manifest with the same atomic-replace policy as

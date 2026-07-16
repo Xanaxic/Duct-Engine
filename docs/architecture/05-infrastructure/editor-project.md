@@ -27,16 +27,17 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 ## 依赖
 
 - `duct_core`：`config::Project`、`ProjectId`、`GenerateProjectIdV4`、
-  `SaveProjectManifest`/`WriteProjectManifestAtomic`、`WriteTextFileAtomic`。
+  `LoadProject(path)`、`SaveProjectManifest`/`WriteProjectManifestAtomic`、
+  `WriteTextFileAtomic`、`RenameDirectoryNoReplace`。
 - `duct_scene`：`SceneSerializer`、`SceneWorld`（生成默认空 scene）。
 - `duct_serialization`：scene 序列化传递依赖。
 不依赖 `duct_editor_documents`（模板服务创建磁盘 scene 文件，不是运行时 Document）。
 
 ## 当前 v0
 
-- `CreateProjectFromTemplate(desc)`：铸造 ProjectId → 构造 config::Project → 生成目录树
-  （Content/Scenes、Config、.duct/editor）→ 写空 scene → 写 engine.toml →
-  调 WriteProjectManifestAtomic（最后一步）。
+- `CreateProjectFromTemplate(desc)`：先校验父目录、目标策略和全部最终输出路径；目标不存在时，在同父目录
+  的 owned sibling staging 内生成 Content/Scenes、Config、.duct/editor、空 scene、engine.toml 和
+  `.ductproj`，完整 `LoadProject(path)` 验证后通过 atomic no-replace directory rename 一次提交。
 - `EditorProjectIndex` / `EditorProjectIndexEntry`：以稳定 `ProjectId` 为 key 保存 Project Manager recent
   project 数据，包含显示名、project file/root path、engine version、last opened/last seen、
   favorite、valid/missing/corrupt 状态和 diagnostic。
@@ -50,8 +51,11 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
   fallback 文本。
 - 不再离线生成 `.duct/editor/default_layout.ini`。Workspace 首次打开时由真实
   `EditorShell` / `EditorLayoutManager` 在真实 dockspace 上应用内置默认布局。
-- Transactional best-effort cleanup：manifest 未写成功时删除本调用创建的文件/目录；
-  目标目录预先存在且非空时返回 Err 不写入。
+- 严格事务策略 `RequireMissingTarget` 以 rename 为唯一 commit point；commit 前失败只清理本调用拥有的
+  staging，cleanup 失败作为 primary error 的 related error 返回。正式 Project Manager Create 显式使用
+  该策略。
+- `AllowExistingEmptyLegacy` 暂时兼容预存在空目录：发出 legacy non-atomic diagnostic，不删除调用方根目录
+  或 ACL；失败时只删除本调用的已知文件和空目录。预存在非空目录仍返回 Err，不写入。
 - 返回的 config::Project 可被 `LoadProject` 读回（round-trip 等价）。
 
 ## 设计决策
@@ -62,7 +66,9 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
   Project Manager product session 将其映射为 `IndexError`，并只允许用户确认后的显式 reset 覆盖
   损坏文件。Open/Create 不会借成功路径自动修复损坏 index。项目是否可进入 workspace 仍由
   `.ductproj` load/create 与 bootstrap revalidation 决定。
-- **manifest 是最后一步**：manifest 写成功前 project dir 视为"未识别"；写成功后 project 才算合法落盘。
+- **rename 是唯一提交点**：manifest 在 owned staging 内最后写入，且必须通过完整 `LoadProject()` 验证；
+  只有同文件系统 atomic no-replace directory rename 成功后，最终项目目录才对产品路径可见。提交后不再
+  执行 fallible filesystem 操作。
 - **ProjectIndex 已进入正式项目入口**：正式 Project Manager 已接入 Create/Open/Import/Scan、
   recent rows、Remove、Reveal 和 corrupt-index explicit reset。Scan 只能把成功 `LoadProject()` 且拥有
   稳定 `ProjectId` 的 `.ductproj` 写入 index；坏 manifest 进入 scan diagnostics，不允许用路径或临时
@@ -76,4 +82,6 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
   不支持 Workspace 内热切换或 per-project registry 隔离。
 - **default_layout.ini 不由模板服务生成**：避免用 transient ImGui context 序列化空/错误布局。
   默认布局属于 Workspace Shell 的运行时 layout path。
-- **不修改 core**：writer 在 PR 6a（core config），本模块只调用。
+- **跨平台提交原语属于 core IO**：`RenameDirectoryNoReplace` 在 Windows/Linux 提供原子且不覆盖目标的
+  目录 rename；不允许退化成存在性检查加普通 rename。`LoadProject(filesystem::path)` 是内部 native-path
+  主入口，窄字符 overload 仅为 UTF-8 兼容 adapter。

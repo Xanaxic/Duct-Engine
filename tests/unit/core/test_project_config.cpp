@@ -72,6 +72,16 @@ TEST(ProjectConfig, LoadProjectParsesV1ManifestAndResolvesPaths) {
                                          .lexically_normal());
 }
 
+TEST(ProjectConfig, LoadProjectAcceptsNativeFilesystemPath) {
+    auto temp = duct::tests::TempDir::Create("project_config_native_path").Unwrap();
+    const auto projectPath = WriteValidProject(temp);
+
+    auto result = duct::config::LoadProject(projectPath);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().projectPath, std::filesystem::weakly_canonical(projectPath));
+}
+
 TEST(ProjectConfig, EngineConfigMayUseExplicitRelativePath) {
     auto temp = duct::tests::TempDir::Create("project_config_engine_path").Unwrap();
     std::filesystem::create_directories(temp.Subpath("config"));

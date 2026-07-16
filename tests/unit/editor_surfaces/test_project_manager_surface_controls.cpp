@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <string_view>
 #include <utility>
 
@@ -370,6 +371,81 @@ TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) 
     EXPECT_EQ(state.selectedIndex, -1);
     EXPECT_TRUE(state.operationFeedbackOpen);
     EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
+    EXPECT_TRUE(frame.End().IsOk());
+}
+
+TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion) {
+    constexpr float kCanvasWidth = 1200.0F;
+    constexpr float kCanvasHeight = 800.0F;
+    duct::dgui::test::ImGuiContextGuard guard{kCanvasWidth, kCanvasHeight};
+    duct::dgui::test::ImGuiWindowScope window{"project manager long feedback", kCanvasWidth,
+                                              kCanvasHeight};
+    ControlsFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    const std::array<duct::editor::ProjectManagerTemplateView, 1> kTemplates{{
+        duct::editor::ProjectManagerTemplateView{
+            .stableId = "empty-project",
+            .name = "Empty Project",
+            .category = "Built-in",
+            .descriptionLine1 = "A clean project.",
+            .descriptionLine2 = "Start with the foundation.",
+            .engineVersion = "Duct 0.1.0-dev",
+        },
+    }};
+    const duct::editor::ProjectManagerContentView content{
+        .projects = {},
+        .templates = kTemplates,
+        .summary =
+            duct::editor::ProjectManagerSummaryView{
+                .statusEngineText = "Duct 0.1.0-dev",
+                .projectCountText = "0 projects",
+                .lastScanText = "Recent projects index",
+                .updateActionLabel = "Check for Updates",
+                .templateCountText = "1 built-in template",
+                .newProjectEngineText = "Duct 0.1.0-dev",
+                .customTemplateEngineText = "Duct 0.1.0-dev",
+            },
+    };
+    duct::editor::ProjectManagerSurfaceState state{};
+    state.operationFeedbackOpen = true;
+    const duct::editor::ProjectManagerOperationFeedbackView feedback{
+        .title = "Create Project Failed",
+        .summary = "CreateProjectFromTemplate: target directory already exists: "
+                   "C:/Users/Administrator/AppData/Local/Temp/duct-r02/R02ExistingEmpty",
+        .detail = "[Editor/AlreadyExists] CreateProjectFromTemplate: target directory already "
+                  "exists",
+    };
+
+    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
+                                                         std::nullopt, 0.0F, feedback);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    const auto layoutResult =
+        duct::editor::ResolveProjectManagerStartupErrorModalLayout(kCanvasWidth, kCanvasHeight);
+    ASSERT_TRUE(layoutResult.IsOk()) << layoutResult.GetError().Message();
+    const auto summary = layoutResult.Unwrap().summary;
+    const ImGuiWindow* feedbackWindow =
+        ImGui::FindWindowByName("Project Manager Feedback##pm_operation_feedback_modal");
+    ASSERT_NE(feedbackWindow, nullptr);
+    const ImVec4 expectedClip{summary.x, summary.y, summary.x + summary.width,
+                              summary.y + summary.height};
+    bool foundSummaryClip = false;
+    for (const ImDrawCmd& command : feedbackWindow->DrawList->CmdBuffer) {
+        constexpr float kTolerance = 0.01F;
+        if (std::fabs(command.ClipRect.x - expectedClip.x) <= kTolerance &&
+            std::fabs(command.ClipRect.y - expectedClip.y) <= kTolerance &&
+            std::fabs(command.ClipRect.z - expectedClip.z) <= kTolerance &&
+            std::fabs(command.ClipRect.w - expectedClip.w) <= kTolerance) {
+            foundSummaryClip = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(foundSummaryClip)
+        << "operation feedback summary draw command must be clipped to its layout region";
     EXPECT_TRUE(frame.End().IsOk());
 }
 

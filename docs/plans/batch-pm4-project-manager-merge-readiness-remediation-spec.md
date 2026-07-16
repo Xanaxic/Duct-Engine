@@ -174,6 +174,15 @@ main.cpp
   7. 加入 directory/scene/config/manifest/verify/rename/cleanup 故障注入测试。
 - **兼容要求**：`.ductproj` v1 内容不变；已创建项目不重写；API 行为变化必须通过显式 policy 和
   一个弃用周期完成。
+- **执行状态（2026-07-16）**：代码与自动化验证已完成，正式 Project Manager Create 显式使用
+  `RequireMissingTarget`。缺失目标在同父目录 owned staging 内生成并经 `LoadProject(path)` 验证，
+  Windows/Linux atomic no-replace directory rename 是唯一 commit point；失败只清理 owned staging，
+  cleanup failure 进入 related error。预存在空目录由带 warning 的 legacy policy 兼容，回滚不删除调用方
+  根目录或陌生内容。directory/scene/config/manifest/verify/rename/cleanup、提交竞态、可重试和产品错误反馈
+  回归已加入；MSVC 完整 non-benchmark suite 2449/2449 通过，clang-cl 的 R02 core/template 48/48 通过。
+  真实 Project Manager 人工门禁已通过：正常 Create 进入 Workspace；预存在空目录被拒绝且保持为空，
+  不进入 Workspace；错误摘要完整显示，详情保留用户相关错误码/路径而不暴露 `.cpp`、行号、函数签名或
+  internal context；失败后使用新的缺失目标重试可正常进入 Workspace。
 
 ### PM4-R03 — Project Manager 破坏 Windows 原生 maximize/Snap 语义
 

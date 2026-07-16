@@ -60,6 +60,10 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - `RunEditorBootstrap()` 在进入 Manager/Workspace coordinator 前解析一次产品 engine resource root，
   并把同一 resolved root 显式传入两种 Application。Project Manager 不依赖 frame-scoped theme 来完成
   Workspace 初始化，也不通过 cwd、默认路径或 silent fallback 猜测资源根。
+- Project Manager product session 是错误展示边界：反馈摘要与详情只呈现用户可行动的消息、
+  subsystem/code、native code 和 related error，不显示 `source_location` 的 `.cpp`、行号、函数签名或
+  内部 context；完整 `FormatError()` 诊断写入 `ProjectManager` 日志，不得通过删减 core `Error` 合同来
+  清理产品 UI。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
 - shell/panels/widgets/surfaces 只返回 `Result` 与 action intent；controller/document/app

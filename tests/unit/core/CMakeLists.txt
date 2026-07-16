@@ -154,6 +154,13 @@ duct_add_gtest(duct_test_project_config
     LABELS "unit;core"
 )
 
+duct_add_gtest(duct_test_atomic_directory
+    SOURCES test_atomic_directory.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core"
+)
+
 duct_add_gtest(duct_test_entity_handle
     SOURCES test_entity_handle.cpp
     LIBS

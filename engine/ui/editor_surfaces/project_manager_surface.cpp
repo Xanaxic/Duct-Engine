@@ -1588,7 +1588,10 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
             feedback.detail.empty() ? headerMax.y + 27.0F
                                     : min.y + layout.summary.y - layout.modal.y,
         };
-        Text(context.canvas, context.fonts.ui, summaryPos, context.colors.text, feedback.summary);
+        const dgui::DguiVec2 summaryMax{summaryPos.x + layout.summary.width,
+                                        summaryPos.y + layout.summary.height};
+        ClippedText(context.canvas, context.fonts.ui, summaryPos, context.colors.text,
+                    feedback.summary, summaryPos, summaryMax);
         if (!feedback.detail.empty()) {
             const dgui::DguiVec2 detailMin{min.x + layout.detail.x - layout.modal.x,
                                            min.y + layout.detail.y - layout.modal.y};
