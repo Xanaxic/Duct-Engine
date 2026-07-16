@@ -51,6 +51,7 @@ struct EditorBootstrapPlan {
     EditorBootstrapMode mode = EditorBootstrapMode::ProjectManager;
     std::optional<config::Project> project;
     std::optional<ProjectManagerStartupError> managerStartupError;
+    std::optional<ProjectManagerWorkspaceLaunchRecovery> managerWorkspaceRecovery;
 };
 
 [[nodiscard]] auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc)

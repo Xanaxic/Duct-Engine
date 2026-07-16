@@ -60,6 +60,56 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
     return Result<ProjectManagerStartupError>::Ok(std::move(startupError));
 }
 
+[[nodiscard]] auto
+BuildWorkspaceHandoffFailurePlan(const ProjectManagerWorkspaceLaunchRequest& request, Error failure)
+    -> Result<EditorBootstrapPlan> {
+    const auto diagnostic = FormatError(failure);
+    DUCT_LOG_WARN(kLogCategory, "Project launch returned to Project Manager: %s",
+                  diagnostic.c_str());
+    auto startupError = BuildProjectManagerStartupError(failure, request.canonicalProjectPath);
+    if (startupError.IsErr()) {
+        return Result<EditorBootstrapPlan>::Err(std::move(startupError).TakeError());
+    }
+
+    EditorBootstrapPlan plan;
+    plan.mode = EditorBootstrapMode::ProjectManager;
+    plan.managerStartupError = std::move(startupError).Unwrap();
+    plan.managerWorkspaceRecovery = ProjectManagerWorkspaceLaunchRecovery{
+        .projectId = request.projectId,
+        .origin = request.origin,
+        .failure = std::move(failure),
+    };
+    return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+}
+
+[[nodiscard]] auto ResolveWorkspaceHandoff(const ProjectManagerWorkspaceLaunchRequest& request)
+    -> Result<EditorBootstrapPlan> {
+    auto valid = ValidateProjectManagerWorkspaceLaunchRequest(request);
+    if (valid.IsErr()) {
+        return Result<EditorBootstrapPlan>::Err(std::move(valid).TakeError());
+    }
+
+    auto project = config::LoadProject(request.canonicalProjectPath);
+    if (project.IsErr()) {
+        return BuildWorkspaceHandoffFailurePlan(request, std::move(project).TakeError());
+    }
+
+    auto loadedProject = std::move(project).Unwrap();
+    if (loadedProject.id != request.projectId) {
+        std::string message = "Workspace handoff ProjectId mismatch: requested ";
+        message += core::FormatGuid(request.projectId);
+        message += ", loaded ";
+        message += core::FormatGuid(loadedProject.id);
+        return BuildWorkspaceHandoffFailurePlan(
+            request, Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor));
+    }
+
+    EditorBootstrapPlan plan;
+    plan.mode = EditorBootstrapMode::Workspace;
+    plan.project = std::move(loadedProject);
+    return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+}
+
 } // namespace
 
 auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBootstrapPlan> {
@@ -138,6 +188,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             initialManagerLaunch = false;
             auto managerResult = operations.runProjectManager(EditorProjectManagerLaunchDesc{
                 .startupError = std::move(plan.managerStartupError),
+                .workspaceRecovery = std::move(plan.managerWorkspaceRecovery),
                 .engineResourceRoot = desc.engineResourceRoot,
                 .visualPreview = visualPreview,
                 .visualPreviewCaptureSync = visualPreview && desc.pmVisualPreviewCaptureSync,
@@ -152,13 +203,19 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 return Result<void>::Ok();
             }
 
-            auto selectedProject =
-                std::move(std::get<ProjectManagerOpenWorkspace>(outcome).projectPath);
-            auto handoffPlan = ResolveEditorBootstrap(EditorBootstrapDesc{
-                .projectPath = std::move(selectedProject),
-                .engineResourceRoot = desc.engineResourceRoot,
-                .buildKind = desc.buildKind,
-            });
+            Result<EditorBootstrapPlan> handoffPlan = [&]() {
+                if (const auto* request =
+                        std::get_if<ProjectManagerWorkspaceLaunchRequest>(&outcome)) {
+                    return ResolveWorkspaceHandoff(*request);
+                }
+                auto selectedProject =
+                    std::move(std::get<ProjectManagerOpenWorkspace>(outcome).projectPath);
+                return ResolveEditorBootstrap(EditorBootstrapDesc{
+                    .projectPath = std::move(selectedProject),
+                    .engineResourceRoot = desc.engineResourceRoot,
+                    .buildKind = desc.buildKind,
+                });
+            }();
             if (handoffPlan.IsErr()) {
                 return Result<void>::Err(std::move(handoffPlan).TakeError());
             }

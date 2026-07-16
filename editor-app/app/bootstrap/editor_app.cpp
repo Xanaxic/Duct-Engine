@@ -17,6 +17,62 @@
 
 namespace duct::editor {
 
+namespace {
+
+[[nodiscard]] auto ValidateWorkspaceLaunchOrigin(ProjectManagerWorkspaceLaunchOrigin origin)
+    -> Result<void> {
+    switch (origin) {
+    case ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen:
+    case ProjectManagerWorkspaceLaunchOrigin::ProjectCreation:
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "Project Manager workspace launch origin is invalid",
+                             ErrorSubsystem::Editor);
+}
+
+} // namespace
+
+auto ValidateProjectManagerWorkspaceLaunchRequest(
+    const ProjectManagerWorkspaceLaunchRequest& request) -> Result<void> {
+    if (request.projectId.IsNull()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Project Manager workspace launch requires ProjectId",
+                                 ErrorSubsystem::Editor);
+    }
+    if (request.canonicalProjectPath.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "Project Manager workspace launch path is empty",
+                                 ErrorSubsystem::Editor);
+    }
+    return ValidateWorkspaceLaunchOrigin(request.origin);
+}
+
+auto ValidateProjectManagerWorkspaceLaunchRecovery(
+    const ProjectManagerWorkspaceLaunchRecovery& recovery) -> Result<void> {
+    if (recovery.projectId.IsNull()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Project Manager workspace recovery requires ProjectId",
+                                 ErrorSubsystem::Editor);
+    }
+    return ValidateWorkspaceLaunchOrigin(recovery.origin);
+}
+
+auto ProjectManagerLaunchRequestSink::RequestWorkspace(ProjectManagerWorkspaceLaunchRequest request)
+    -> Result<void> {
+    auto valid = ValidateProjectManagerWorkspaceLaunchRequest(request);
+    if (valid.IsErr()) {
+        return valid;
+    }
+    if (requestedWorkspace_.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Project Manager workspace launch was already requested",
+                                 ErrorSubsystem::Editor);
+    }
+    requestedWorkspace_ = std::move(request);
+    return Result<void>::Ok();
+}
+
 auto ProjectManagerLaunchRequestSink::RequestWorkspace(std::filesystem::path projectPath)
     -> Result<void> {
     if (projectPath.empty()) {
@@ -24,22 +80,26 @@ auto ProjectManagerLaunchRequestSink::RequestWorkspace(std::filesystem::path pro
                                  "Project Manager workspace launch path is empty",
                                  ErrorSubsystem::Editor);
     }
-    if (requestedProjectPath_.has_value()) {
+    if (requestedWorkspace_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Project Manager workspace launch was already requested",
                                  ErrorSubsystem::Editor);
     }
-    requestedProjectPath_ = std::move(projectPath);
+    requestedWorkspace_ = ProjectManagerOpenWorkspace{.projectPath = std::move(projectPath)};
     return Result<void>::Ok();
 }
 
 auto ProjectManagerLaunchRequestSink::TakeRunResult() -> ProjectManagerRunResult {
-    if (!requestedProjectPath_.has_value()) {
+    if (!requestedWorkspace_.has_value()) {
         return ProjectManagerUserExit{};
     }
-    auto projectPath = std::move(*requestedProjectPath_);
-    requestedProjectPath_.reset();
-    return ProjectManagerOpenWorkspace{.projectPath = std::move(projectPath)};
+    auto request = std::move(*requestedWorkspace_);
+    requestedWorkspace_.reset();
+    return std::visit(
+        [](auto&& value) -> ProjectManagerRunResult {
+            return ProjectManagerRunResult{std::forward<decltype(value)>(value)};
+        },
+        std::move(request));
 }
 
 auto ResolveEditorProductResourceRoot(std::optional<std::filesystem::path> explicitRoot,
@@ -129,6 +189,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
                 const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
             ProjectManagerRenderPathDesc pathDesc{
                 .startupError = launchDesc.startupError,
+                .workspaceRecovery = launchDesc.workspaceRecovery,
                 .visualPreview = launchDesc.visualPreview,
                 .visualPreviewCaptureSync = launchDesc.visualPreviewCaptureSync,
                 .visualPreviewScenario = launchDesc.visualPreviewScenario,

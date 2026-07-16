@@ -20,7 +20,9 @@
 //   engine/application/internal/application_internal.h
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/project_id.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <variant>
@@ -37,15 +39,47 @@ struct ProjectManagerOpenWorkspace {
     auto operator==(const ProjectManagerOpenWorkspace&) const -> bool = default;
 };
 
-using ProjectManagerRunResult = std::variant<ProjectManagerUserExit, ProjectManagerOpenWorkspace>;
+enum class ProjectManagerWorkspaceLaunchOrigin : std::uint8_t {
+    RecentProjectOpen,
+    ProjectCreation,
+};
+
+struct ProjectManagerWorkspaceLaunchRequest {
+    core::ProjectId projectId = core::ProjectId::Null();
+    std::filesystem::path canonicalProjectPath;
+    ProjectManagerWorkspaceLaunchOrigin origin =
+        ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen;
+};
+
+struct ProjectManagerWorkspaceLaunchRecovery {
+    core::ProjectId projectId = core::ProjectId::Null();
+    ProjectManagerWorkspaceLaunchOrigin origin =
+        ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen;
+    Error failure;
+};
+
+[[nodiscard]] auto
+ValidateProjectManagerWorkspaceLaunchRequest(const ProjectManagerWorkspaceLaunchRequest& request)
+    -> Result<void>;
+[[nodiscard]] auto
+ValidateProjectManagerWorkspaceLaunchRecovery(const ProjectManagerWorkspaceLaunchRecovery& recovery)
+    -> Result<void>;
+
+using ProjectManagerRunResult =
+    std::variant<ProjectManagerUserExit, ProjectManagerWorkspaceLaunchRequest,
+                 ProjectManagerOpenWorkspace>;
 
 class ProjectManagerLaunchRequestSink final {
   public:
+    [[nodiscard]] auto RequestWorkspace(ProjectManagerWorkspaceLaunchRequest request)
+        -> Result<void>;
     [[nodiscard]] auto RequestWorkspace(std::filesystem::path projectPath) -> Result<void>;
     [[nodiscard]] auto TakeRunResult() -> ProjectManagerRunResult;
 
   private:
-    std::optional<std::filesystem::path> requestedProjectPath_;
+    using PendingRequest =
+        std::variant<ProjectManagerWorkspaceLaunchRequest, ProjectManagerOpenWorkspace>;
+    std::optional<PendingRequest> requestedWorkspace_;
 };
 
 /// Resolve the editor product's engine-owned resource root before launching either product
@@ -62,6 +96,7 @@ struct EditorLaunchDesc {
 
 struct EditorProjectManagerLaunchDesc {
     std::optional<ProjectManagerStartupError> startupError;
+    std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery;
     std::optional<std::filesystem::path> engineResourceRoot;
     // Selects dev-only deterministic fixtures, not a separate renderer.
     bool visualPreview = false;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 #include "editor-app/app/manager/project_manager_startup_error.h"
 
@@ -10,8 +11,6 @@
 #include <string>
 
 namespace duct::editor {
-
-class ProjectManagerLaunchRequestSink;
 
 namespace detail {
 
@@ -32,6 +31,7 @@ ShouldConsumeProjectManagerEventWhileNativeDialogPending(platform::EventType eve
 
 struct ProjectManagerRenderPathDesc {
     std::optional<ProjectManagerStartupError> startupError;
+    std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery;
     // Dev-only deterministic scenario selection. Both false and true use the same renderer.
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;

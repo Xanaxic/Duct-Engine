@@ -49,14 +49,41 @@ auto DecideProjectManagerDialogBegin(bool hasPending) noexcept
                       : ProjectManagerDialogBeginDecision::Start;
 }
 
-auto ProjectManagerProductSession::Create(std::filesystem::path indexPath,
-                                          ProjectManagerLaunchRequestSink& launchRequestSink)
+auto detail::ApplyProjectManagerWorkspaceLaunchRecovery(
+    ProjectManagerController& controller, ProjectManagerWorkspaceLaunchRecovery recovery)
+    -> Result<void> {
+    auto valid = ValidateProjectManagerWorkspaceLaunchRecovery(recovery);
+    if (valid.IsErr()) {
+        return valid;
+    }
+
+    auto failure = std::move(recovery.failure);
+    auto recorded = controller.RecordRecentOpenFailure(recovery.projectId, failure);
+    if (recorded.IsErr()) {
+        failure = std::move(failure).WithRelated(
+            std::move(recorded).TakeError().WithContext("Recent project state update failed"));
+        return Result<void>::Err(std::move(failure));
+    }
+    return Result<void>::Ok();
+}
+
+auto ProjectManagerProductSession::Create(
+    std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
+    std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery)
     -> Result<ProjectManagerProductSession> {
     ProjectManagerProductSession session(launchRequestSink);
     auto initialized =
         session.controller_.Initialize(ProjectManagerDesc{.indexPath = std::move(indexPath)});
     if (initialized.IsErr()) {
         return Result<ProjectManagerProductSession>::Err(std::move(initialized).TakeError());
+    }
+    std::optional<Error> recoveryUpdateFailure;
+    if (workspaceRecovery.has_value()) {
+        auto applied = detail::ApplyProjectManagerWorkspaceLaunchRecovery(
+            session.controller_, std::move(*workspaceRecovery));
+        if (applied.IsErr()) {
+            recoveryUpdateFailure = std::move(applied).TakeError();
+        }
     }
     auto rebuilt = session.content_.Rebuild(session.controller_);
     if (rebuilt.IsErr()) {
@@ -71,6 +98,8 @@ auto ProjectManagerProductSession::Create(std::filesystem::path indexPath,
         }
         session.feedbackDetail_ += session.controller_.IndexPath().string();
         session.feedbackRecovery_ = ProjectManagerRecoveryAction::ResetRecentProjects;
+    } else if (recoveryUpdateFailure.has_value()) {
+        session.RecordFailure("Recent Project State Not Updated", *recoveryUpdateFailure);
     }
     return Result<ProjectManagerProductSession>::Ok(std::move(session));
 }
@@ -171,7 +200,11 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                 auto result = std::move(opened).Unwrap();
                 LogProjectManagerIndexWarning("Open project", result.indexWarning);
                 auto requested =
-                    launchRequestSink_.get().RequestWorkspace(result.project.projectPath);
+                    launchRequestSink_.get().RequestWorkspace(ProjectManagerWorkspaceLaunchRequest{
+                        .projectId = result.project.id,
+                        .canonicalProjectPath = result.project.projectPath,
+                        .origin = ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen,
+                    });
                 if (requested.IsErr()) {
                     return Result<ProjectManagerProductEffect>::Err(
                         std::move(requested).TakeError());
@@ -210,7 +243,11 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                 auto result = std::move(created).Unwrap();
                 LogProjectManagerIndexWarning("Create project", result.indexWarning);
                 auto requested =
-                    launchRequestSink_.get().RequestWorkspace(result.project.projectPath);
+                    launchRequestSink_.get().RequestWorkspace(ProjectManagerWorkspaceLaunchRequest{
+                        .projectId = result.project.id,
+                        .canonicalProjectPath = result.project.projectPath,
+                        .origin = ProjectManagerWorkspaceLaunchOrigin::ProjectCreation,
+                    });
                 if (requested.IsErr()) {
                     return Result<ProjectManagerProductEffect>::Err(
                         std::move(requested).TakeError());

@@ -63,9 +63,10 @@ class ProjectManagerSurfaceRoute final {
     [[nodiscard]] static auto CreatePreview(ProjectManagerPreviewScenario scenario,
                                             std::optional<ProjectManagerStartupError> startupError)
         -> Result<ProjectManagerSurfaceRoute>;
-    [[nodiscard]] static auto CreateFormal(std::filesystem::path indexPath,
-                                           ProjectManagerLaunchRequestSink& launchRequestSink,
-                                           std::optional<ProjectManagerStartupError> startupError)
+    [[nodiscard]] static auto CreateFormal(
+        std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
+        std::optional<ProjectManagerStartupError> startupError,
+        std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery = std::nullopt)
         -> Result<ProjectManagerSurfaceRoute>;
 
     [[nodiscard]] auto Draw(app::EngineContext& engine, dgui::DguiFrame& frame,

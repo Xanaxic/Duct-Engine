@@ -424,6 +424,26 @@ TEST(ProjectManagerController, RecentOpenFailureClassifiesMissingAndCorruptProje
     EXPECT_EQ(corruptIt->state, duct::editor_project::EditorProjectIndexEntryState::Corrupt);
 }
 
+TEST(ProjectManagerController, InvalidManifestPathFailureClassifiesProjectAsCorrupt) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_invalid_path_classification").Unwrap();
+    const auto project = CreateProject(temp, "InvalidPathRecentProject");
+    const auto indexPath = temp.Path() / "recent_projects.toml";
+    duct::editor::ProjectManagerController controller;
+    ASSERT_TRUE(
+        controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath}).IsOk());
+    ASSERT_TRUE(controller.OpenProjectPath(project.projectPath).IsOk());
+
+    auto recorded = controller.RecordRecentOpenFailure(
+        project.id, duct::ErrorCode::InvalidPath,
+        "Project content_root became invalid during workspace handoff");
+
+    ASSERT_TRUE(recorded.IsOk()) << recorded.GetError().Message();
+    ASSERT_EQ(controller.Index().entries.size(), 1U);
+    EXPECT_EQ(controller.Index().entries.front().state,
+              duct::editor_project::EditorProjectIndexEntryState::Corrupt);
+}
+
 TEST(ProjectManagerController, RefreshProjectStatusUpdatesRecentRowState) {
     auto temp = duct::tests::TempDir::Create("project_manager_refresh_status").Unwrap();
     const auto project = CreateProject(temp, "RefreshMe");

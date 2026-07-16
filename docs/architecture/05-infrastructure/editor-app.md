@@ -53,10 +53,13 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   的 close 才转换成一次 application quit。dev-only preview route 才拥有 deterministic mock
   catalog/handler；formal 初始化失败不会回退 mock。
 - Open/Create 只有 formal route 获得 required one-shot launch sink 时才启用。成功 action 写入 owned
-  project path 并调用 `IApplicationControl::RequestQuit()`；`RunProjectManager()` 在 local Manager
-  Application 完整析构后才返回 `OpenWorkspace`。bootstrap 随后重新 `ResolveEditorBootstrap()`，
-  校验成功才创建 Workspace Application；revalidation failure 回到 startup-error Manager，runtime
-  fatal error直接向上传播。
+  typed request `{ProjectId, canonicalProjectPath, origin}` 并调用 `IApplicationControl::RequestQuit()`；
+  `RunProjectManager()` 在 local Manager Application 完整析构后才返回该 request。bootstrap 随后重新
+  `LoadProject(path)`，并要求 manifest 中的 ProjectId 与 request identity 一致，校验成功才创建
+  Workspace Application。revalidation failure 携带原 ProjectId/error recovery context 回到新的
+  startup-error Manager；新 product session 在首次 content rebuild 前由 controller 将对应 recent entry
+  更新为 Missing/Corrupt。index save 失败作为原 handoff error 的 related error 保留，runtime fatal error
+  仍直接向上传播。旧 path-only request overload 仅保留为短期 source adapter，不代表正式产品合同。
 - `EditorBootstrapDesc`、`EditorLaunchDesc`、`ApplicationDesc` 的 project/resource-root handoff 均拥有
   `optional<filesystem::path>`。Windows executable 从 `wmain` 直接取得 native wide path；Linux argv
   按 UTF-8 经 Core codec 解码。Manager selection、bootstrap revalidation 和 Application creation 之间
@@ -94,7 +97,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
    binding；非法状态或缺失 backend 是 fatal invariant violation，不能通过空 resolver 或默认字体继续。
 8. Project Manager typed intents 只有在 `FinalizeFrame()` 成功后才能提交；abort/finalize failure 必须
    丢弃 staged intents，禁止在 Draw 阶段执行真实 IO、dialog、quit 或 index mutation。
-9. launch sink stack-owned、one-shot 且拥有 project path；空路径或第二次 launch 返回显式错误。
+9. launch sink stack-owned、one-shot 且正式产品请求同时拥有非空 ProjectId、canonical native path 和
+   origin；空 identity/path、非法 origin 或第二次 launch 返回显式错误。path-only overload 只服务短期
+   source compatibility，不得回流到 formal Open/Create owner。
 10. Manager/Workspace 是同一进程中的顺序 Application lifetime，不是 Workspace 内项目热切换；
     两个 Application 不得重叠、泄漏 singleton 或跳过 shutdown。
 

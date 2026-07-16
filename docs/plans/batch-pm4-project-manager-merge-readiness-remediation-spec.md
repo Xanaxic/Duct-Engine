@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1/B2/B3 已完成；Editor UI 项已移交重做阶段，当前仍为 **Request Changes / 不建议合并**）
+状态：执行中（A1/A2、B1/B2/B3/B4 已完成；Editor UI 项已移交重做阶段，当前仍为 **Request Changes / 不建议合并**）
 
 - 审查日期：2026-07-16
 - 审查分支：`codex/project-manager-chrome-visual-pass`
@@ -412,6 +412,19 @@ main.cpp
 - **修复**：引入 typed request `{ProjectId, canonicalProjectPath, origin}`；revalidation failure 将 recovery
   context 交给新 Manager session，由 controller 按 ProjectId 更新状态并保留 related index-save error。
   Create 的新 ProjectId 同样随 outcome 传递。保留 path-only overload 作为短期 source adapter。
+- **B4 执行状态（2026-07-16）**：已完成。正式 Open/Create 只生成 owned typed request，bootstrap 在
+  Manager Application 完整析构后重新加载 manifest，并同时校验 canonical path 对应内容与 request
+  ProjectId；身份不一致不会进入 Workspace。revalidation failure 将原 ProjectId、origin 和 typed error
+  交给新的 Manager session，在首次 content rebuild 前由 controller 将对应 recent entry 更新为
+  Missing/Corrupt；index-save failure 作为原 handoff error 的 related error 保留。path-only overload 继续
+  作为短期 source adapter，未回流到 formal owner。自动化覆盖 typed sink ownership/invalid identity、
+  Open/Create origin、manifest 消失、同路径身份替换、首次内容状态回写及 related save failure；未进入或
+  修改 Workspace UI。MSVC 全量 non-benchmark suite 的 2478/2478 个启用测试通过（57 个 GPU 测试按
+  preset disabled），clang-cl B4 聚焦测试 58/58 通过，Python 工具测试 133/133 通过；include boundary、
+  error policy、ArchMap/generated ArchMap 和 diff check 通过。UI boundary checker 仍只报告 B2 已登记的
+  两处测试内 native ImGui 访问，本批未新增。WSL 双编译器门禁已尝试，但本机 WSL 在启动 g++ 前因
+  `execvpe(bash) failed: No such file or directory` 终止，属于 host environment blocker，不能据此声明
+  Linux 通过或代码失败。
 
 ### PM4-R11 — 项目名和路径预览在 surface 重复 domain 规则
 
@@ -588,7 +601,7 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 1. B1（已完成）：建立 native path / UTF-8 codec 和 `LoadProject(path)` 主入口；保留旧 adapter。
 2. B2（已完成）：surface 动态路径状态，移除 260 字节限制；非 ASCII/长路径测试。
 3. B3（已完成）：MouseButton position validity；旧 producer 兼容测试；更新 platform 架构文档。
-4. B4：typed launch request 带 ProjectId/recovery context。
+4. B4（已完成）：typed launch request 带 ProjectId/recovery context。
 
 建议提交：
 

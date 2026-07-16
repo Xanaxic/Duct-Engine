@@ -72,6 +72,24 @@ TEST(ProjectManagerSurfaceRoute, FormalRouteAcceptsMissingIndexAsEmptyProductSta
     EXPECT_TRUE(route.IsOk()) << route.GetError().Message();
 }
 
+TEST(ProjectManagerSurfaceRoute, FormalRouteRejectsRecoveryWithoutStartupError) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_formal_route_recovery_guard").Unwrap();
+    ProjectManagerLaunchRequestSink launchSink;
+
+    auto route = ProjectManagerSurfaceRoute::CreateFormal(
+        temp.Path() / "recent_projects.toml", launchSink, std::nullopt,
+        ProjectManagerWorkspaceLaunchRecovery{
+            .projectId = duct::core::GenerateProjectIdV4(),
+            .origin = ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen,
+            .failure = duct::Error(duct::ErrorCode::FileNotFound, "handoff failed",
+                                   duct::ErrorSubsystem::Core),
+        });
+
+    ASSERT_TRUE(route.IsErr());
+    EXPECT_EQ(route.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 TEST(ProjectManagerSurfaceRoute, SelectionRemapsByStableProjectIdAfterContentRebuild) {
     ProjectManagerSurfaceState state;
     state.selectedIndex = 0;
@@ -202,9 +220,10 @@ TEST(ProjectManagerSurfaceRoute, WorkspaceLaunchRequestsQuitAndStopsRemainingAct
     EXPECT_TRUE(std::filesystem::exists(temp.Path() / "FirstProject"));
     EXPECT_FALSE(std::filesystem::exists(temp.Path() / "MustNotRun"));
     auto runResult = launchSink.TakeRunResult();
-    const auto* workspace = std::get_if<ProjectManagerOpenWorkspace>(&runResult);
-    ASSERT_NE(workspace, nullptr);
-    EXPECT_EQ(workspace->projectPath.filename(), "FirstProject.ductproj");
+    const auto* request = std::get_if<ProjectManagerWorkspaceLaunchRequest>(&runResult);
+    ASSERT_NE(request, nullptr);
+    EXPECT_EQ(request->canonicalProjectPath.filename(), "FirstProject.ductproj");
+    EXPECT_EQ(request->origin, ProjectManagerWorkspaceLaunchOrigin::ProjectCreation);
 }
 
 TEST(ProjectManagerSurfaceRoute, PendingNativeDialogDefersCloseUntilOperationCompletes) {

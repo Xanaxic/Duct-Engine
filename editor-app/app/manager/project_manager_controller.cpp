@@ -285,7 +285,8 @@ auto ProjectManagerController::RecordRecentOpenFailure(core::ProjectId projectId
         return SetRecentStateAndSave(
             projectId, editor_project::EditorProjectIndexEntryState::Missing, lastError_, true);
     }
-    if (error == ErrorCode::FileCorrupted || error == ErrorCode::InvalidData) {
+    if (error == ErrorCode::FileCorrupted || error == ErrorCode::InvalidData ||
+        error == ErrorCode::InvalidPath || error == ErrorCode::SchemaVersionMismatch) {
         return SetRecentStateAndSave(
             projectId, editor_project::EditorProjectIndexEntryState::Corrupt, lastError_, true);
     }

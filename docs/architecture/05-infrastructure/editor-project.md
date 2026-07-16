@@ -69,6 +69,10 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
   Project Manager product session 将其映射为 `IndexError`，并只允许用户确认后的显式 reset 覆盖
   损坏文件。Open/Create 不会借成功路径自动修复损坏 index。项目是否可进入 workspace 仍由
   `.ductproj` load/create 与 bootstrap revalidation 决定。
+- **Handoff 恢复按 ProjectId 回写**：bootstrap revalidation 失败时，新的 Manager session 在首次内容
+  投影前将 Missing/Corrupt 状态写回原 recent entry；FileNotFound 映射 Missing，InvalidPath、
+  FileCorrupted、InvalidData 和 SchemaVersionMismatch 映射 Corrupt。ProjectId 而不是失败路径决定更新
+  哪条 entry；index save 失败作为原 handoff error 的 related error 保留。
 - **rename 是唯一提交点**：manifest 在 owned staging 内最后写入，且必须通过完整 `LoadProject()` 验证；
   只有同文件系统 atomic no-replace directory rename 成功后，最终项目目录才对产品路径可见。提交后不再
   执行 fallible filesystem 操作。

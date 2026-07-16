@@ -463,7 +463,8 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
                 ErrorSubsystem::Editor);
         }
         return ProjectManagerSurfaceRoute::CreateFormal(
-            std::move(indexPath).Unwrap(), *desc.launchRequestSink, std::move(desc.startupError));
+            std::move(indexPath).Unwrap(), *desc.launchRequestSink, std::move(desc.startupError),
+            std::move(desc.workspaceRecovery));
     }();
     if (route.IsErr()) {
         return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(std::move(route).TakeError());

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/manager/project_manager/product/project_manager_product_content.h"
 #include "editor-app/app/manager/project_manager_controller.h"
 
@@ -20,7 +21,14 @@ class Window;
 
 namespace duct::editor {
 
-class ProjectManagerLaunchRequestSink;
+namespace detail {
+
+[[nodiscard]] auto
+ApplyProjectManagerWorkspaceLaunchRecovery(ProjectManagerController& controller,
+                                           ProjectManagerWorkspaceLaunchRecovery recovery)
+    -> Result<void>;
+
+} // namespace detail
 
 struct ProjectManagerActionContext {
     platform::Window* ownerWindow = nullptr;
@@ -64,8 +72,9 @@ enum class ProjectManagerDialogBeginDecision : std::uint8_t {
 
 class ProjectManagerProductSession {
   public:
-    [[nodiscard]] static auto Create(std::filesystem::path indexPath,
-                                     ProjectManagerLaunchRequestSink& launchRequestSink)
+    [[nodiscard]] static auto
+    Create(std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
+           std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery = std::nullopt)
         -> Result<ProjectManagerProductSession>;
 
     [[nodiscard]] auto ContentView() -> ProjectManagerContentView;

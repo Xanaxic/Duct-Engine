@@ -154,9 +154,13 @@ TEST(ProjectManagerProductSession, OpenStagesOwnedWorkspaceLaunch) {
     EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerWorkspaceLaunchRequested>(
         effect.Unwrap()));
     auto runResult = launchSink.TakeRunResult();
-    const auto* workspace = std::get_if<duct::editor::ProjectManagerOpenWorkspace>(&runResult);
-    ASSERT_NE(workspace, nullptr);
-    EXPECT_EQ(workspace->projectPath, project.projectPath);
+    const auto* request =
+        std::get_if<duct::editor::ProjectManagerWorkspaceLaunchRequest>(&runResult);
+    ASSERT_NE(request, nullptr);
+    EXPECT_EQ(request->projectId, project.id);
+    EXPECT_EQ(request->canonicalProjectPath, project.projectPath);
+    EXPECT_EQ(request->origin,
+              duct::editor::ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen);
 }
 
 TEST(ProjectManagerProductSession, DialogBeginDecisionRejectsConcurrentRequest) {
@@ -483,6 +487,67 @@ TEST(ProjectManagerProductSession, MissingOpenUpdatesRecentStateWithoutLaunch) {
         std::holds_alternative<duct::editor::ProjectManagerUserExit>(launchSink.TakeRunResult()));
 }
 
+TEST(ProjectManagerProductSession, StartupRecoveryMarksMissingBeforeFirstContentView) {
+    auto temp = duct::tests::TempDir::Create("project_manager_startup_recovery_missing").Unwrap();
+    const auto indexPath = temp.Path() / "recent_projects.toml";
+    const auto project = CreateIndexedProject(temp, indexPath);
+    ASSERT_TRUE(std::filesystem::remove(project.projectPath));
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+        indexPath, launchSink,
+        duct::editor::ProjectManagerWorkspaceLaunchRecovery{
+            .projectId = project.id,
+            .origin = duct::editor::ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen,
+            .failure = duct::Error(duct::ErrorCode::FileNotFound,
+                                   "Project disappeared during workspace handoff",
+                                   duct::ErrorSubsystem::Core),
+        });
+
+    ASSERT_TRUE(session.IsOk()) << session.GetError().Message();
+    const auto content = session.Unwrap().ContentView();
+    ASSERT_EQ(content.projects.size(), 1U);
+    EXPECT_TRUE(content.projects.front().missingPath);
+    auto persisted = duct::editor_project::LoadProjectIndex(indexPath);
+    ASSERT_TRUE(persisted.IsOk()) << persisted.GetError().Message();
+    ASSERT_EQ(persisted.Unwrap().entries.size(), 1U);
+    EXPECT_EQ(persisted.Unwrap().entries.front().projectId, project.id);
+    EXPECT_EQ(persisted.Unwrap().entries.front().state,
+              duct::editor_project::EditorProjectIndexEntryState::Missing);
+}
+
+TEST(ProjectManagerWorkspaceLaunchRecovery, IndexSaveFailureRemainsRelatedToHandoffFailure) {
+    auto temp = duct::tests::TempDir::Create("project_manager_recovery_related_error").Unwrap();
+    const auto indexDirectory = temp.Path() / "index";
+    const auto indexPath = indexDirectory / "recent_projects.toml";
+    ASSERT_TRUE(std::filesystem::create_directories(indexDirectory));
+    const auto project = CreateIndexedProject(temp, indexPath);
+    duct::editor::ProjectManagerController controller;
+    ASSERT_TRUE(
+        controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath}).IsOk());
+    ASSERT_TRUE(std::filesystem::remove_all(indexDirectory) > 0);
+    std::ofstream blocker(indexDirectory, std::ios::binary | std::ios::trunc);
+    blocker << "blocks index directory recreation";
+    blocker.close();
+
+    auto result = duct::editor::detail::ApplyProjectManagerWorkspaceLaunchRecovery(
+        controller,
+        duct::editor::ProjectManagerWorkspaceLaunchRecovery{
+            .projectId = project.id,
+            .origin = duct::editor::ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen,
+            .failure = duct::Error(duct::ErrorCode::FileNotFound,
+                                   "Project disappeared during workspace handoff",
+                                   duct::ErrorSubsystem::Core),
+        });
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
+    ASSERT_EQ(result.GetError().RelatedErrors().size(), 1U);
+    EXPECT_NE(result.GetError().RelatedErrors().front().Message().find(
+                  "Recent project state update failed"),
+              std::string_view::npos);
+}
+
 TEST(ProjectManagerProductSession, EmptyProjectCreateStagesWorkspaceLaunch) {
     auto temp = duct::tests::TempDir::Create("project_manager_product_session_create").Unwrap();
     duct::editor::ProjectManagerLaunchRequestSink launchSink;
@@ -502,10 +567,13 @@ TEST(ProjectManagerProductSession, EmptyProjectCreateStagesWorkspaceLaunch) {
     EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerWorkspaceLaunchRequested>(
         effect.Unwrap()));
     auto runResult = launchSink.TakeRunResult();
-    const auto* workspace = std::get_if<duct::editor::ProjectManagerOpenWorkspace>(&runResult);
-    ASSERT_NE(workspace, nullptr);
-    EXPECT_TRUE(std::filesystem::is_regular_file(workspace->projectPath));
-    EXPECT_EQ(workspace->projectPath.filename(), "CreatedViaManager.ductproj");
+    const auto* request =
+        std::get_if<duct::editor::ProjectManagerWorkspaceLaunchRequest>(&runResult);
+    ASSERT_NE(request, nullptr);
+    EXPECT_FALSE(request->projectId.IsNull());
+    EXPECT_TRUE(std::filesystem::is_regular_file(request->canonicalProjectPath));
+    EXPECT_EQ(request->canonicalProjectPath.filename(), "CreatedViaManager.ductproj");
+    EXPECT_EQ(request->origin, duct::editor::ProjectManagerWorkspaceLaunchOrigin::ProjectCreation);
 }
 
 TEST(ProjectManagerProductSession, UnicodeUtf8CreateLocationReachesNativeControllerPath) {
@@ -533,9 +601,11 @@ TEST(ProjectManagerProductSession, UnicodeUtf8CreateLocationReachesNativeControl
     EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerWorkspaceLaunchRequested>(
         effect.Unwrap()));
     auto runResult = launchSink.TakeRunResult();
-    const auto* workspace = std::get_if<duct::editor::ProjectManagerOpenWorkspace>(&runResult);
-    ASSERT_NE(workspace, nullptr);
-    EXPECT_EQ(workspace->projectPath.parent_path(), parent / "UnicodeProject");
+    const auto* request =
+        std::get_if<duct::editor::ProjectManagerWorkspaceLaunchRequest>(&runResult);
+    ASSERT_NE(request, nullptr);
+    EXPECT_EQ(request->canonicalProjectPath.parent_path(),
+              std::filesystem::weakly_canonical(parent / "UnicodeProject"));
 }
 
 TEST(ProjectManagerProductSession, ExistingEmptyCreateTargetShowsFailureAndDoesNotLaunch) {
@@ -565,8 +635,8 @@ TEST(ProjectManagerProductSession, ExistingEmptyCreateTargetShowsFailureAndDoesN
     EXPECT_EQ(feedback->detail.find("ProjectManagerController::CreateProject"),
               std::string_view::npos);
     EXPECT_EQ(feedback->detail.find(".cpp:"), std::string_view::npos);
-    EXPECT_NE(feedback->detail.find((temp.Path() / "ExistingEmpty").string()),
-              std::string_view::npos);
+    const auto canonicalTarget = std::filesystem::weakly_canonical(temp.Path() / "ExistingEmpty");
+    EXPECT_NE(feedback->detail.find(canonicalTarget.string()), std::string_view::npos);
     EXPECT_TRUE(
         std::holds_alternative<duct::editor::ProjectManagerUserExit>(launchSink.TakeRunResult()));
     EXPECT_TRUE(std::filesystem::is_empty(temp.Path() / "ExistingEmpty"));
@@ -624,9 +694,10 @@ TEST(ProjectManagerProductSession, CreateIndexSaveWarningDoesNotBlockWorkspaceLa
     EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerWorkspaceLaunchRequested>(
         effect.Unwrap()));
     auto runResult = launchSink.TakeRunResult();
-    const auto* workspace = std::get_if<duct::editor::ProjectManagerOpenWorkspace>(&runResult);
-    ASSERT_NE(workspace, nullptr);
-    EXPECT_TRUE(std::filesystem::is_regular_file(workspace->projectPath));
+    const auto* request =
+        std::get_if<duct::editor::ProjectManagerWorkspaceLaunchRequest>(&runResult);
+    ASSERT_NE(request, nullptr);
+    EXPECT_TRUE(std::filesystem::is_regular_file(request->canonicalProjectPath));
 }
 
 TEST(ProjectManagerProductSession, UnsupportedTemplateCannotLaunchWorkspace) {

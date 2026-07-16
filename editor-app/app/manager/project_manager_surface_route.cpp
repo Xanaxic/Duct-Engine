@@ -170,11 +170,26 @@ auto ProjectManagerSurfaceRoute::CreatePreview(
 
 auto ProjectManagerSurfaceRoute::CreateFormal(
     std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
-    std::optional<ProjectManagerStartupError> startupError) -> Result<ProjectManagerSurfaceRoute> {
+    std::optional<ProjectManagerStartupError> startupError,
+    std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery)
+    -> Result<ProjectManagerSurfaceRoute> {
     if (auto valid = ValidateStartupError(startupError); valid.IsErr()) {
         return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
     }
-    auto session = ProjectManagerProductSession::Create(std::move(indexPath), launchRequestSink);
+    if (workspaceRecovery.has_value() && !startupError.has_value()) {
+        return Result<ProjectManagerSurfaceRoute>::Err(
+            ErrorCode::InvalidData,
+            "Project Manager workspace recovery requires a startup error presentation",
+            ErrorSubsystem::Editor);
+    }
+    if (workspaceRecovery.has_value()) {
+        auto valid = ValidateProjectManagerWorkspaceLaunchRecovery(*workspaceRecovery);
+        if (valid.IsErr()) {
+            return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
+        }
+    }
+    auto session = ProjectManagerProductSession::Create(std::move(indexPath), launchRequestSink,
+                                                        std::move(workspaceRecovery));
     if (session.IsErr()) {
         return Result<ProjectManagerSurfaceRoute>::Err(std::move(session).TakeError());
     }
