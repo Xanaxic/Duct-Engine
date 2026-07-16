@@ -29,7 +29,7 @@
     {
       "name": "imgui",
       "default-features": false,
-      "features": ["freetype", "docking-experimental"]
+      "features": ["freetype", "docking-experimental", "wchar32"]
     },
     "assimp",
     "stb",

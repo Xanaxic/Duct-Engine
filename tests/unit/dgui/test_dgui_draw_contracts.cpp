@@ -888,6 +888,10 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
         duct::dgui::TextInput(frame.Context(), duct::dgui::DguiTextInputDesc{
                                                    .id = duct::dgui::DguiId{.value = "test.input"},
                                                });
+    auto missingDynamicValue = duct::dgui::TextInput(
+        frame.Context(), duct::dgui::DguiDynamicTextInputDesc{
+                             .id = duct::dgui::DguiId{.value = "test.dynamic_input"},
+                         });
     auto missingId = duct::dgui::SelectOption(frame.Context(), duct::dgui::DguiSelectOptionDesc{
                                                                    .label = "Option",
                                                                });
@@ -909,6 +913,7 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
                          });
 
     EXPECT_TRUE(missingBuffer.IsErr());
+    EXPECT_TRUE(missingDynamicValue.IsErr());
     EXPECT_TRUE(missingId.IsErr());
     EXPECT_TRUE(missingLabel.IsErr());
     EXPECT_TRUE(invalidFont.IsErr());
@@ -918,6 +923,108 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
+}
+
+TEST(DguiDrawContracts, DynamicTextInputPreservesOwnedTextBeyondLegacyPathCapacity) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+    const std::string expected =
+        "D:/Projects/\xE9\xA1\xB9\xE7\x9B\xAE/\xF0\x9F\x98\x80/" + std::string(300, 'x');
+    std::string value = expected;
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto input = duct::dgui::TextInput(frame.Context(),
+                                       duct::dgui::DguiDynamicTextInputDesc{
+                                           .id = duct::dgui::DguiId{.value = "test.dynamic_input"},
+                                           .value = &value,
+                                       });
+
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    EXPECT_EQ(value, expected);
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, DynamicTextInputGrowsOwnedStringThroughResizeCallback) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+    std::string value = "x";
+    value.shrink_to_fit();
+
+    BeginTestWindow();
+    auto baselineFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(baselineFrameResult.IsOk()) << baselineFrameResult.GetError().Message();
+    auto baselineFrame = std::move(baselineFrameResult).Unwrap();
+    auto baseline = duct::dgui::TextInput(
+        baselineFrame.Context(), duct::dgui::DguiDynamicTextInputDesc{
+                                     .id = duct::dgui::DguiId{.value = "test.dynamic_input.resize"},
+                                     .value = &value,
+                                 });
+    ASSERT_TRUE(baseline.IsOk()) << baseline.GetError().Message();
+    EXPECT_TRUE(baselineFrame.End().IsOk());
+    EndTestWindow();
+
+    duct::dgui::test::QueueMousePosition(20.0F, 35.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    BeginTestWindow();
+    auto pressedFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(pressedFrameResult.IsOk()) << pressedFrameResult.GetError().Message();
+    auto pressedFrame = std::move(pressedFrameResult).Unwrap();
+    auto pressed = duct::dgui::TextInput(
+        pressedFrame.Context(), duct::dgui::DguiDynamicTextInputDesc{
+                                    .id = duct::dgui::DguiId{.value = "test.dynamic_input.resize"},
+                                    .value = &value,
+                                });
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+    EXPECT_TRUE(pressed.Unwrap().active);
+    EXPECT_TRUE(pressedFrame.End().IsOk());
+    EndTestWindow();
+
+    const std::string appended = "\xF0\x9F\x98\x80" + std::string(300, 'z');
+    duct::dgui::test::QueueMousePosition(20.0F, 35.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    BeginTestWindow();
+    auto releaseFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(releaseFrameResult.IsOk()) << releaseFrameResult.GetError().Message();
+    auto releaseFrame = std::move(releaseFrameResult).Unwrap();
+    auto released = duct::dgui::TextInput(
+        releaseFrame.Context(), duct::dgui::DguiDynamicTextInputDesc{
+                                    .id = duct::dgui::DguiId{.value = "test.dynamic_input.resize"},
+                                    .value = &value,
+                                });
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+    EXPECT_TRUE(released.Unwrap().active);
+    EXPECT_TRUE(releaseFrame.End().IsOk());
+    EndTestWindow();
+
+    ImGui::GetIO().AddInputCharactersUTF8(appended.c_str());
+    BeginTestWindow();
+    auto editFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(editFrameResult.IsOk()) << editFrameResult.GetError().Message();
+    auto editFrame = std::move(editFrameResult).Unwrap();
+    auto edited = duct::dgui::TextInput(
+        editFrame.Context(), duct::dgui::DguiDynamicTextInputDesc{
+                                 .id = duct::dgui::DguiId{.value = "test.dynamic_input.resize"},
+                                 .value = &value,
+                             });
+    ASSERT_TRUE(edited.IsOk()) << edited.GetError().Message();
+    EXPECT_TRUE(editFrame.End().IsOk());
+    EndTestWindow();
+
+    EXPECT_EQ(value, "x" + appended);
 }
 
 TEST(DguiDrawContracts, FrameEndRejectsOpenSemanticScope) {

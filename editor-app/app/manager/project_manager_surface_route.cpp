@@ -4,6 +4,7 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/platform/window.h"
 #include "engine/platform/window_chrome.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
@@ -56,20 +57,14 @@ void detail::SyncProjectManagerOperationFeedbackPresentation(ProjectManagerSurfa
 auto detail::ApplyProjectManagerLocationSelection(ProjectManagerSurfaceState& state,
                                                   const ProjectManagerLocationSelected& selection)
     -> Result<void> {
-    char* destination = state.settingsProjectLocation;
-    std::size_t capacity = sizeof(state.settingsProjectLocation);
-    if (selection.target == ProjectManagerBrowseTarget::NewProjectLocation) {
-        destination = state.newProjectLocation;
-        capacity = sizeof(state.newProjectLocation);
+    auto text = io::PathToUtf8(selection.path);
+    if (text.IsErr()) {
+        return Result<void>::Err(std::move(text).TakeError());
     }
-    const auto text = selection.path.string();
-    if (text.size() >= capacity) {
-        return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "Selected project location exceeds the surface path capacity",
-                                 ErrorSubsystem::Editor);
-    }
-    std::copy(text.begin(), text.end(), destination);
-    destination[text.size()] = '\0';
+    std::string& destination = selection.target == ProjectManagerBrowseTarget::NewProjectLocation
+                                   ? state.newProjectLocation
+                                   : state.settingsProjectLocation;
+    destination = std::move(text).Unwrap();
     return Result<void>::Ok();
 }
 
@@ -185,8 +180,8 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
     }
 
     ProjectManagerSurfaceRoute route;
-    route.state_.settingsProjectLocation[0] = '\0';
-    route.state_.newProjectLocation[0] = '\0';
+    route.state_.settingsProjectLocation.clear();
+    route.state_.newProjectLocation.clear();
     auto productSession = std::move(session).Unwrap();
     detail::SyncProjectManagerOperationFeedbackPresentation(
         route.state_, productSession.OperationFeedbackView().has_value());

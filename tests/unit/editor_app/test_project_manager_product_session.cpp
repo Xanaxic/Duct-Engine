@@ -2,6 +2,7 @@
 #include "editor-app/app/manager/project_manager/product/project_manager_product_session.h"
 
 #include "engine/core/core.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_sinks.h"
 #include "engine/tools/editor_project/project_index.h"
@@ -177,6 +178,7 @@ TEST(ProjectManagerProductSession, PendingAndCancelledDialogResultsDoNotMutateSe
         duct::editor::ProjectManagerPendingDialogKind::BrowseDefaultLocation,
         duct::platform::NativeDialogOperationResult{
             .status = duct::platform::NativeDialogOperationStatus::Pending,
+            .path = std::nullopt,
         });
     ASSERT_TRUE(pending.IsOk()) << pending.GetError().Message();
     EXPECT_TRUE(std::holds_alternative<std::monostate>(pending.Unwrap()));
@@ -506,6 +508,36 @@ TEST(ProjectManagerProductSession, EmptyProjectCreateStagesWorkspaceLaunch) {
     EXPECT_EQ(workspace->projectPath.filename(), "CreatedViaManager.ductproj");
 }
 
+TEST(ProjectManagerProductSession, UnicodeUtf8CreateLocationReachesNativeControllerPath) {
+    auto temp = duct::tests::TempDir::Create("project_manager_unicode_create_location").Unwrap();
+    auto unicodeSegment = duct::io::PathFromUtf8("\xE9\xA1\xB9\xE7\x9B\xAE\xF0\x9F\x98\x80");
+    ASSERT_TRUE(unicodeSegment.IsOk()) << unicodeSegment.GetError().Message();
+    const std::filesystem::path parent = temp.Path() / std::move(unicodeSegment).Unwrap();
+    ASSERT_TRUE(std::filesystem::create_directories(parent));
+    auto parentText = duct::io::PathToUtf8(parent);
+    ASSERT_TRUE(parentText.IsOk()) << parentText.GetError().Message();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+
+    auto effect = session.HandleFinalizedIntent(
+        duct::editor::ProjectManagerCreateProject{
+            .templateId = "empty-project",
+            .projectName = "UnicodeProject",
+            .parentLocation = std::move(parentText).Unwrap(),
+        },
+        duct::editor::ProjectManagerActionContext{});
+
+    ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerWorkspaceLaunchRequested>(
+        effect.Unwrap()));
+    auto runResult = launchSink.TakeRunResult();
+    const auto* workspace = std::get_if<duct::editor::ProjectManagerOpenWorkspace>(&runResult);
+    ASSERT_NE(workspace, nullptr);
+    EXPECT_EQ(workspace->projectPath.parent_path(), parent / "UnicodeProject");
+}
+
 TEST(ProjectManagerProductSession, ExistingEmptyCreateTargetShowsFailureAndDoesNotLaunch) {
     auto temp =
         duct::tests::TempDir::Create("project_manager_product_session_create_existing").Unwrap();
@@ -538,6 +570,32 @@ TEST(ProjectManagerProductSession, ExistingEmptyCreateTargetShowsFailureAndDoesN
     EXPECT_TRUE(
         std::holds_alternative<duct::editor::ProjectManagerUserExit>(launchSink.TakeRunResult()));
     EXPECT_TRUE(std::filesystem::is_empty(temp.Path() / "ExistingEmpty"));
+}
+
+TEST(ProjectManagerProductSession, InvalidUtf8CreateLocationProducesVisibleFailure) {
+    auto temp = duct::tests::TempDir::Create("project_manager_invalid_utf8_location").Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+    const std::string invalidUtf8{"\xC3\x28", 2};
+
+    auto effect = session.HandleFinalizedIntent(
+        duct::editor::ProjectManagerCreateProject{
+            .templateId = "empty-project",
+            .projectName = "MustNotExist",
+            .parentLocation = invalidUtf8,
+        },
+        duct::editor::ProjectManagerActionContext{});
+
+    ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<std::monostate>(effect.Unwrap()));
+    const auto feedback = session.OperationFeedbackView();
+    ASSERT_TRUE(feedback.has_value());
+    EXPECT_EQ(feedback->title, "Create Project Failed");
+    EXPECT_NE(feedback->detail.find("InvalidPath"), std::string_view::npos);
+    EXPECT_TRUE(
+        std::holds_alternative<duct::editor::ProjectManagerUserExit>(launchSink.TakeRunResult()));
 }
 
 TEST(ProjectManagerProductSession, CreateIndexSaveWarningDoesNotBlockWorkspaceLaunch) {

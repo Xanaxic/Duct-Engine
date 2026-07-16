@@ -4,6 +4,7 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/path_codec.h"
 #include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
@@ -45,6 +46,7 @@ TEST(ProjectManagerSurfaceRoute, RejectsStartupErrorWithoutSummary) {
     auto route = ProjectManagerSurfaceRoute::CreatePreview(
         ProjectManagerPreviewScenario::Projects,
         ProjectManagerStartupError{
+            .summary = {},
             .detail = R"(D:\Projects\Missing\project.toml)",
         });
 
@@ -107,21 +109,24 @@ TEST(ProjectManagerSurfaceRoute, LocationEffectCopiesOwnedPathWithoutTruncation)
     auto applied = detail::ApplyProjectManagerLocationSelection(state, effect);
 
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
-    EXPECT_STREQ(state.newProjectLocation, "D:/Projects/Selected");
+    EXPECT_EQ(state.newProjectLocation, "D:/Projects/Selected");
 }
 
-TEST(ProjectManagerSurfaceRoute, LocationEffectRejectsPathBeyondSurfaceBuffer) {
+TEST(ProjectManagerSurfaceRoute, LocationEffectPreservesLongUnicodePathWithoutCapacityLimit) {
     ProjectManagerSurfaceState state;
+    const std::string pathText =
+        "D:/Projects/\xE9\xA1\xB9\xE7\x9B\xAE/\xF0\x9F\x98\x80/" + std::string(300, 'x');
+    auto path = duct::io::PathFromUtf8(pathText);
+    ASSERT_TRUE(path.IsOk()) << path.GetError().Message();
     const auto effect = ProjectManagerLocationSelected{
         .target = ProjectManagerBrowseTarget::DefaultLocation,
-        .path = std::string(300, 'x'),
+        .path = std::move(path).Unwrap(),
     };
 
     auto applied = detail::ApplyProjectManagerLocationSelection(state, effect);
 
-    ASSERT_TRUE(applied.IsErr());
-    EXPECT_EQ(applied.GetError().Code(), duct::ErrorCode::InvalidPath);
-    EXPECT_STREQ(state.settingsProjectLocation, R"(D:\Projects)");
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_EQ(state.settingsProjectLocation, pathText);
 }
 
 TEST(ProjectManagerSurfaceRoute, NewOperationFeedbackRequestsOneScrollReset) {

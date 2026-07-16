@@ -233,7 +233,9 @@ TEST(ProjectManagerExternalIntent, AssemblesCreateAndSaveModalCommits) {
     ProjectManagerSurfaceState state{};
     state.newProjectTemplateIndex = 1;
     CopyStateText(state.newProjectName, "Ocean Project");
-    CopyStateText(state.newProjectLocation, R"(E:\Work)");
+    const std::string longLocation =
+        "E:/Work/\xE9\xA1\xB9\xE7\x9B\xAE/\xF0\x9F\x98\x80/" + std::string(300, 'x');
+    state.newProjectLocation = longLocation;
     state.saveTemplateSourceProjectIndex = 1;
     CopyStateText(state.saveTemplateName, "Ocean Template");
     CopyStateText(state.saveTemplateDescription, "Water defaults");
@@ -251,7 +253,7 @@ TEST(ProjectManagerExternalIntent, AssemblesCreateAndSaveModalCommits) {
     const auto& createPayload = std::get<ProjectManagerCreateProject>(result.intents[0]);
     EXPECT_EQ(createPayload.templateId, "preview.template.custom");
     EXPECT_EQ(createPayload.projectName, "Ocean Project");
-    EXPECT_EQ(createPayload.parentLocation, R"(E:\Work)");
+    EXPECT_EQ(createPayload.parentLocation, longLocation);
     const auto& savePayload = std::get<ProjectManagerSaveProjectAsTemplate>(result.intents[1]);
     EXPECT_EQ(savePayload.sourceProjectId, "preview.project.beta");
     EXPECT_EQ(savePayload.name, "Ocean Template");

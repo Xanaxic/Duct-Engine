@@ -104,6 +104,34 @@ struct ResolvedControlFont {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateTextInputDesc(const DguiDynamicTextInputDesc& desc) -> Result<void> {
+    auto id = ValidateDguiId(desc.id, "DGUI dynamic text input");
+    if (id.IsErr()) {
+        return id;
+    }
+    if (desc.value == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI dynamic text input requires owned string storage",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!std::isfinite(desc.width) || desc.width < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI dynamic text input width is invalid",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+struct DynamicTextInputCallbackData {
+    std::string* value = nullptr;
+};
+
+int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
+    auto* data = static_cast<DynamicTextInputCallbackData*>(callback->UserData);
+    data->value->resize(static_cast<std::size_t>(callback->BufTextLen));
+    callback->Buf = data->value->data();
+    return 0;
+}
+
 [[nodiscard]] auto ResolveControlFont(const DguiContext& context, ui_theme::UiFontRole role,
                                       std::string_view owner) -> Result<ResolvedControlFont> {
     if (context.Ui() == nullptr || context.Ui()->theme == nullptr) {
@@ -1180,6 +1208,49 @@ auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
     } else {
         changed = ImGui::InputText("##dgui.text_input", desc.buffer, desc.bufferSize);
     }
+    const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
+    auto closed = activeIdScope.End();
+    if (closed.IsErr()) {
+        return Result<DguiTextInputResult>::Err(std::move(closed).TakeError());
+    }
+    return Result<DguiTextInputResult>::Ok(interaction);
+}
+
+auto TextInput(const DguiContext& context, const DguiDynamicTextInputDesc& desc)
+    -> Result<DguiTextInputResult> {
+    auto validDesc = ValidateTextInputDesc(desc);
+    if (validDesc.IsErr()) {
+        return Result<DguiTextInputResult>::Err(std::move(validDesc).TakeError());
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiTextInputResult>::Err(std::move(valid).TakeError());
+    }
+    auto idScope = DguiIdScope::Begin(context, desc.id);
+    if (idScope.IsErr()) {
+        return Result<DguiTextInputResult>::Err(std::move(idScope).TakeError());
+    }
+    auto activeIdScope = std::move(idScope).Unwrap();
+    if (desc.width > 0.0F) {
+        ImGui::SetNextItemWidth(desc.width);
+    }
+    auto font = ResolveControlFont(context, desc.fontRole, "DGUI dynamic text input");
+    if (font.IsErr()) {
+        return Result<DguiTextInputResult>::Err(std::move(font).TakeError());
+    }
+    const auto resolvedFont = font.Unwrap();
+    ScopedControlFont scopedFont(resolvedFont.nativeFont, resolvedFont.binding.sizePx);
+    DynamicTextInputCallbackData callbackData{.value = desc.value};
+    constexpr ImGuiInputTextFlags kFlags = ImGuiInputTextFlags_CallbackResize;
+    const bool changed =
+        desc.placeholder.empty()
+            ? ImGui::InputText("##dgui.dynamic_text_input", desc.value->data(),
+                               desc.value->capacity() + 1U, kFlags, ResizeDynamicTextInput,
+                               &callbackData)
+            : ImGui::InputTextWithHint("##dgui.dynamic_text_input",
+                                       std::string(desc.placeholder).c_str(), desc.value->data(),
+                                       desc.value->capacity() + 1U, kFlags, ResizeDynamicTextInput,
+                                       &callbackData);
     const DguiInteractionResult interaction = CaptureInteraction(ImGui::IsItemActivated(), changed);
     auto closed = activeIdScope.End();
     if (closed.IsErr()) {

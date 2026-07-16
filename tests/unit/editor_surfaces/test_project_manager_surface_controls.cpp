@@ -202,8 +202,8 @@ TEST(ProjectManagerControls, ProjectToolbarExpandsMinimumWidthForDpiScaledLabel)
                      });
     };
 
-    auto result = DrawControlFrame<duct::editor::ProjectManagerProjectToolbarResult>(
-        runtime, fixture, draw);
+    auto result =
+        DrawControlFrame<duct::editor::ProjectManagerProjectToolbarResult>(runtime, fixture, draw);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 }
@@ -303,9 +303,11 @@ TEST(ProjectManagerControls, PathFieldReturnsBrowseClickWithoutChangingText) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
     duct::dgui::DguiRuntime runtime;
-    char path[64] = "D:/projects";
+    const std::string expected =
+        "D:/Projects/\xE9\xA1\xB9\xE7\x9B\xAE/\xF0\x9F\x98\x80/" + std::string(300, 'x');
+    std::string path = expected;
     const auto draw = [&](const duct::editor::ProjectManagerCanvasContext& context) {
-        return duct::editor::DrawProjectManagerPathField(context, "path", path, sizeof(path),
+        return duct::editor::DrawProjectManagerPathField(context, "path", path,
                                                          duct::dgui::DguiVec2{10.0F, 10.0F},
                                                          duct::dgui::DguiVec2{310.0F, 54.0F});
     };
@@ -315,7 +317,7 @@ TEST(ProjectManagerControls, PathFieldReturnsBrowseClickWithoutChangingText) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(result.Unwrap().browseClicked);
-    EXPECT_STREQ(path, "D:/projects");
+    EXPECT_EQ(path, expected);
 }
 
 TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) {

@@ -338,8 +338,7 @@ void DrawEmptyState(const DrawContext& context, std::string_view title,
 void OpenNewProjectModal(const ProjectManagerContentView& content,
                          ProjectManagerSurfaceState& state, int templateIndex) {
     if (!state.newProjectInitialized) {
-        CopyPreviewBuffer(state.newProjectLocation, sizeof(state.newProjectLocation),
-                          state.settingsProjectLocation);
+        state.newProjectLocation = state.settingsProjectLocation;
         state.newProjectInitialized = true;
     }
     state.newProjectTemplateIndex =
@@ -450,10 +449,10 @@ void DrawSettingsRowLabel(const DrawContext& context, std::string_view label,
 }
 
 [[nodiscard]] auto DrawProjectLocationControl(const DrawContext& context, const char* id,
-                                              char* buffer, std::size_t bufferSize,
-                                              const dgui::DguiVec2& min, const dgui::DguiVec2& max)
+                                              std::string& value, const dgui::DguiVec2& min,
+                                              const dgui::DguiVec2& max)
     -> Result<ProjectManagerPathFieldResult> {
-    return DrawProjectManagerPathField(Controls(context), id, buffer, bufferSize, min, max);
+    return DrawProjectManagerPathField(Controls(context), id, value, min, max);
 }
 
 [[nodiscard]] auto DrawNewProjectInput(const DrawContext& context, const char* id, char* buffer,
@@ -643,9 +642,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                                       rowRight - rowLeft);
             y += kSectionHeight;
             auto locationRect = drawRowChrome("Default Project Location");
-            auto location = DrawProjectLocationControl(
-                modalContext, "settings_project_location", state.settingsProjectLocation,
-                sizeof(state.settingsProjectLocation), locationRect.first, locationRect.second);
+            auto location = DrawProjectLocationControl(modalContext, "settings_project_location",
+                                                       state.settingsProjectLocation,
+                                                       locationRect.first, locationRect.second);
             if (result.IsOk() && location.IsErr()) {
                 result = Result<void>::Err(std::move(location).TakeError());
             } else if (result.IsOk()) {
@@ -888,9 +887,9 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                  dgui::DguiVec2{leftMin.x, locationLabelY}, context.colors.secondary, "Location");
             const dgui::DguiVec2 locationMin{leftMin.x, locationLabelY + 25.0F};
             const dgui::DguiVec2 locationMax{leftRight, locationMin.y + 44.0F};
-            auto location = DrawProjectLocationControl(
-                modalContext, "new_project_location", state.newProjectLocation,
-                sizeof(state.newProjectLocation), locationMin, locationMax);
+            auto location =
+                DrawProjectLocationControl(modalContext, "new_project_location",
+                                           state.newProjectLocation, locationMin, locationMax);
             if (result.IsOk() && location.IsErr()) {
                 result = Result<void>::Err(std::move(location).TakeError());
             } else if (result.IsOk()) {

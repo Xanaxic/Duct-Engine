@@ -4,6 +4,7 @@
 #include "editor-app/app/manager/project_manager_dialogs.h"
 
 #include "engine/core/identity/project_id.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/file_manager.h"
 
@@ -187,8 +188,13 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                     RecordUnavailable(ProjectManagerExternalIntent{std::move(action)});
                     return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
                 }
-                auto created = controller_.CreateProject(
-                    std::move(action.projectName), std::filesystem::path{action.parentLocation});
+                auto parentLocation = io::PathFromUtf8(action.parentLocation);
+                if (parentLocation.IsErr()) {
+                    RecordFailure("Create Project Failed", parentLocation.GetError());
+                    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+                }
+                auto created = controller_.CreateProject(std::move(action.projectName),
+                                                         std::move(parentLocation).Unwrap());
                 if (created.IsErr()) {
                     const auto& error = created.GetError();
                     if (error.Code() == ErrorCode::AlreadyExists) {
@@ -270,20 +276,30 @@ auto ProjectManagerProductSession::BeginNativeDialog(ProjectManagerPendingDialog
             ErrorSubsystem::Editor);
     }
 
+    const std::string_view initialLocationText =
+        kind == ProjectManagerPendingDialogKind::BrowseNewProjectLocation
+            ? context.newProjectLocation
+            : context.defaultLocation;
+    auto initialLocation = io::PathFromUtf8(initialLocationText);
+    if (initialLocation.IsErr()) {
+        RecordFailure("Project Dialog Failed", initialLocation.GetError());
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    const std::filesystem::path initialDirectory = std::move(initialLocation).Unwrap();
     Result<platform::NativeDialogOperation> operation = [&]() {
         switch (kind) {
         case ProjectManagerPendingDialogKind::ImportProject:
-            return platform::BeginOpenFileDialog(BuildImportProjectDialogDesc(
-                context.ownerWindow, std::filesystem::path{context.defaultLocation}));
+            return platform::BeginOpenFileDialog(
+                BuildImportProjectDialogDesc(context.ownerWindow, initialDirectory));
         case ProjectManagerPendingDialogKind::ScanFolder:
-            return platform::BeginSelectFolderDialog(BuildScanProjectFolderDialogDesc(
-                context.ownerWindow, std::filesystem::path{context.defaultLocation}));
+            return platform::BeginSelectFolderDialog(
+                BuildScanProjectFolderDialogDesc(context.ownerWindow, initialDirectory));
         case ProjectManagerPendingDialogKind::BrowseDefaultLocation:
-            return platform::BeginSelectFolderDialog(BuildBrowseProjectLocationDialogDesc(
-                context.ownerWindow, std::filesystem::path{context.defaultLocation}));
+            return platform::BeginSelectFolderDialog(
+                BuildBrowseProjectLocationDialogDesc(context.ownerWindow, initialDirectory));
         case ProjectManagerPendingDialogKind::BrowseNewProjectLocation:
-            return platform::BeginSelectFolderDialog(BuildBrowseProjectLocationDialogDesc(
-                context.ownerWindow, std::filesystem::path{context.newProjectLocation}));
+            return platform::BeginSelectFolderDialog(
+                BuildBrowseProjectLocationDialogDesc(context.ownerWindow, initialDirectory));
         }
         return Result<platform::NativeDialogOperation>::Err(
             ErrorCode::InvalidData, "ProjectManager native dialog kind is invalid",

@@ -7,6 +7,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_runtime.h"
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace duct::editor {
@@ -49,10 +50,10 @@ struct ProjectManagerSurfaceState {
     int pendingConfirmationIndex = 0;
     char searchBuffer[128]{};
     char templateSearchBuffer[128]{};
-    // Preview fixture defaults. Formal route construction clears both location buffers.
-    char settingsProjectLocation[260] = R"(D:\Projects)";
+    // Preview fixture defaults. Formal route construction clears both location values.
+    std::string settingsProjectLocation = R"(D:\Projects)";
     char newProjectName[128] = "My Project";
-    char newProjectLocation[260] = R"(D:\Projects)";
+    std::string newProjectLocation = R"(D:\Projects)";
     char saveTemplateName[128]{};
     char saveTemplateDescription[256]{};
 };

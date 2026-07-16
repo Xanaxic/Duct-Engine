@@ -295,6 +295,45 @@ main.cpp
   Windows CLI 使用 `wmain`，Linux argv 按 UTF-8 解码。中文/emoji、invalid UTF-8、260+ codec、manifest/
   index round-trip、Manager Open/Import/Scan 和 owned handoff callback 回归已加入。B2 的 surface 动态
   路径状态与 260 字节 UI buffer 尚未执行，且本批没有进入或修改 Workspace/Editor UI。
+- **B2 执行状态（2026-07-16）**：Project Manager 默认/新项目位置已迁移为动态 UTF-8
+  `std::string` state，路径 field 通过 DGUI-owned resize callback 扩容，Browse native path 回填和
+  Create/dialog UTF-8 输入均经 B1 codec 显式转换。已删除 260 字节 surface capacity 拒绝路径，并加入
+  中文、emoji、300+ 字节、动态输入扩容、intent/route/session 无截断回归。Dear ImGui 依赖启用
+  `wchar32`，保证 emoji 等非 BMP code point 在真实编辑/剪贴板链路中不被替换；缺失 emoji 字体字形
+  只影响显示，不改变底层 UTF-8。Windows 人工门禁已确认长路径末尾和 emoji clipboard round-trip；
+  未改变批准视觉 geometry，未进入或修改 Workspace/Editor UI。
+
+#### B2 跨机器交接（2026-07-16）
+
+- **远程分支**：`origin/codex/project-manager-chrome-visual-pass`。
+- **到家电脑拉取**：
+
+  ```powershell
+  git fetch origin
+  git switch codex/project-manager-chrome-visual-pass
+  git pull --ff-only origin codex/project-manager-chrome-visual-pass
+  git status --short
+  ```
+
+- **依赖恢复**：B2 为 Dear ImGui manifest 新增 `wchar32` feature；本仓库的本地快速 preset 关闭自动
+  manifest install，首次构建前必须显式执行：
+
+  ```powershell
+  .\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows
+  .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+  .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+  ```
+
+- **已关闭合同**：Manager path edit state 无 260 字节业务容量；Browse/Create/dialog 使用 B1 codec；
+  中文、emoji、300+ 字节数据在 surface → intent → session/native path 链路保持完整。
+- **源机器验证**：MSVC 全量非 benchmark `2467/2467`、clang-cl B2 focused `146/146`、Python
+  工具测试 `133/133`；include boundary、error policy、ArchMap、generated ArchMap 和 diff check 通过。
+  UI boundary checker 仍只报告 `test_project_manager_surface_controls.cpp` 中 B2 前已存在的两处 native
+  ImGui 测试访问，本批未新增该类违规。
+- **下一批**：执行 B3（MouseButton position validity、旧 producer 兼容、platform 架构文档），继续排除
+  Workspace/Editor UI 交互实现。
+- **不得顺手处理**：PM4-R07 的 DGUI dock generation/Editor UI 身份问题继续移交 Editor 重做阶段；
+  其已知地址复用测试不稳定不属于 B3。
 
 ### PM4-R07 — [移交 Editor] DGUI generation 以可复用地址作为身份
 
@@ -539,7 +578,7 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 ### Batch B — 路径与兼容合同
 
 1. B1（已完成）：建立 native path / UTF-8 codec 和 `LoadProject(path)` 主入口；保留旧 adapter。
-2. B2：surface 动态路径状态，移除 260 字节限制；非 ASCII/长路径测试。
+2. B2（已完成）：surface 动态路径状态，移除 260 字节限制；非 ASCII/长路径测试。
 3. B3：MouseButton position validity；旧 producer 兼容测试；更新 platform 架构文档。
 4. B4：typed launch request 带 ProjectId/recovery context。
 

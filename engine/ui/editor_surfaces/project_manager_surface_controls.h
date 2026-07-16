@@ -343,9 +343,8 @@ void DrawProjectManagerModalFooter(const ProjectManagerCanvasContext& context,
                                             dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void>;
 
 [[nodiscard]] auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context,
-                                               const char* stableId, char* buffer,
-                                               std::size_t bufferSize, dgui::DguiVec2 min,
-                                               dgui::DguiVec2 max)
+                                               const char* stableId, std::string& value,
+                                               dgui::DguiVec2 min, dgui::DguiVec2 max)
     -> Result<ProjectManagerPathFieldResult>;
 
 [[nodiscard]] auto DrawProjectManagerTextField(const ProjectManagerCanvasContext& context,

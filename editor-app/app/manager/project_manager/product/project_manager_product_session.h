@@ -24,6 +24,7 @@ class ProjectManagerLaunchRequestSink;
 
 struct ProjectManagerActionContext {
     platform::Window* ownerWindow = nullptr;
+    // Borrowed UTF-8 surface text, decoded only when a native dialog is finalized for launch.
     std::string_view defaultLocation;
     std::string_view newProjectLocation;
 };

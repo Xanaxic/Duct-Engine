@@ -1499,8 +1499,8 @@ auto DrawProjectManagerSelect(const ProjectManagerCanvasContext& context, const 
 }
 
 auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context, const char* stableId,
-                                 char* buffer, std::size_t bufferSize, dgui::DguiVec2 min,
-                                 dgui::DguiVec2 max) -> Result<ProjectManagerPathFieldResult> {
+                                 std::string& value, dgui::DguiVec2 min, dgui::DguiVec2 max)
+    -> Result<ProjectManagerPathFieldResult> {
     constexpr float kBrowseWidth = 44.0F;
     constexpr float kControlGap = 8.0F;
     const dgui::DguiVec2 fieldMax{max.x - kBrowseWidth - kControlGap, max.y};
@@ -1528,10 +1528,9 @@ auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context, con
     }
     auto inputStyle = std::move(inputStyleResult).Unwrap();
     const std::string fieldId = std::string(stableId) + ".location";
-    auto input = dgui::TextInput(*context.dgui, dgui::DguiTextInputDesc{
+    auto input = dgui::TextInput(*context.dgui, dgui::DguiDynamicTextInputDesc{
                                                     .id = dgui::DguiId{.value = fieldId},
-                                                    .buffer = buffer,
-                                                    .bufferSize = bufferSize,
+                                                    .value = &value,
                                                     .width = fieldMax.x - min.x,
                                                 });
     if (input.IsErr()) {

@@ -72,6 +72,7 @@ struct ProjectManagerBrowseProjectLocation {
 struct ProjectManagerCreateProject {
     std::string templateId;
     std::string projectName;
+    // Owned UTF-8 edit text; the app-private product session decodes it to a native path.
     std::string parentLocation;
 
     auto operator==(const ProjectManagerCreateProject&) const -> bool = default;

@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace duct::dgui {
@@ -64,6 +65,14 @@ struct DguiTextInputDesc {
     float width = 0.0F;
     DguiVec2 multilineSize{};
     bool multiline = false;
+};
+
+struct DguiDynamicTextInputDesc {
+    DguiId id{};
+    std::string_view placeholder{};
+    std::string* value = nullptr;
+    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    float width = 0.0F;
 };
 
 using DguiTextInputResult = DguiInteractionResult;
@@ -321,6 +330,8 @@ class DguiMenuScope final {
 [[nodiscard]] auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     -> Result<DguiMenuItemResult>;
 [[nodiscard]] auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
+    -> Result<DguiTextInputResult>;
+[[nodiscard]] auto TextInput(const DguiContext& context, const DguiDynamicTextInputDesc& desc)
     -> Result<DguiTextInputResult>;
 [[nodiscard]] auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     -> Result<DguiSelectOptionResult>;
