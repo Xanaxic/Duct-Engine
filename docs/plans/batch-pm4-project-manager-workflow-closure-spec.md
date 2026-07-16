@@ -1,6 +1,7 @@
 # Batch PM4 — Project Manager Workflow Closure 可执行规范
 
-状态：执行中（Unit 0/1/2 已完成并通过人工验收，下一步 Unit 3）
+状态：历史执行规范（Unit 0–4 已完成；当前合并整改与下一步以
+`batch-pm4-project-manager-merge-readiness-remediation-spec.md` 和 handoff 为准）
 
 Authored against repository baseline: branch `codex/project-manager-workflow-closure`,
 commit `8ca86011 fix(editor): refine project manager chrome visuals`

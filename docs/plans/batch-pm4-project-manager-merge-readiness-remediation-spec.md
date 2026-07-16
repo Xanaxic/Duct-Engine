@@ -1,6 +1,7 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1/B2/B3/B4 已完成；Editor UI 项已移交重做阶段，当前仍为 **Request Changes / 不建议合并**）
+状态：执行中（A1/A2、B1–B4、C1/C2 和 C3 管线代码已完成；C3 批准语料、C4、D/E
+仍未完成；Editor UI 项已移交重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
 - 审查日期：2026-07-16
 - 审查分支：`codex/project-manager-chrome-visual-pass`
@@ -611,11 +612,14 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 ### Batch C — Windows 交互与视觉证据
 
-1. C1：恢复 Project Manager 的 `HTMAXBUTTON`，在 platform adapter 解决视觉/hover 协作；不得修改
-   `editor_framework` 或现有 Editor UI。
-2. C2：visual manifest 使用 logical/semantic anchor，验证真实命中结果。
-3. C3：建立可由 clean clone 消费的批准 baseline source 和 completeness checker。
-4. C4：100%/150%、restored/maximized 的自动 + 人工交互门禁。
+1. C1（已完成，`1220d9c2`）：恢复 Project Manager 的 `HTMAXBUTTON`，在 platform adapter
+   解决视觉/hover 协作；不得修改 `editor_framework` 或现有 Editor UI。
+2. C2（已完成，`56cf1061` + C3 follow-up）：visual manifest 使用 semantic target，验证真实
+   命中结果。
+3. C3（管线代码完成，`f0ddc2a8`；批准语料待完成）：建立可由 clean clone 消费的批准 baseline
+   source 和 completeness checker。`fe3b8dd7` 修复候选审查发现的高 DPI modal 溢字；旧 candidate
+   source revision 为 `56cf1061`，不得提升，必须从当前 clean committed source 重拍。
+4. C4（未开始）：100%/150%、restored/maximized 的自动 + 人工交互门禁。
 
 建议提交：
 
