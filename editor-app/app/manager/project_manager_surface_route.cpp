@@ -18,13 +18,9 @@
 
 namespace duct::editor {
 
-void detail::MakeProjectManagerMaximizeClientOwned(
+void detail::ConfigureProjectManagerMaximizeButtonPresentation(
     platform::WindowHitTestProvider& provider) noexcept {
-    for (auto& region : provider.regions) {
-        if (region.region == platform::WindowHitTestRegion::MaximizeButton) {
-            region.region = platform::WindowHitTestRegion::Client;
-        }
-    }
+    provider.maximizeButtonPaintPolicy = platform::WindowMaximizeButtonPaintPolicy::ClientDrawn;
 }
 
 void detail::RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
@@ -259,9 +255,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
                                         "ProjectManager surface chrome hit testing");
         }
         auto hitTestProvider = std::move(provider).Unwrap();
-        // HTMAXBUTTON lets Windows draw native caption visuals over this product-owned DGUI
-        // button. Keep the region client-owned so one chrome owner controls both look and click.
-        detail::MakeProjectManagerMaximizeClientOwned(hitTestProvider);
+        detail::ConfigureProjectManagerMaximizeButtonPresentation(hitTestProvider);
         auto submitted =
             chromeController.SubmitHitTestProvider(*engine.window, std::move(hitTestProvider));
         if (submitted.IsErr()) {
@@ -279,11 +273,11 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
             Result<void> chromeAction = Result<void>::Ok();
             if (actions.minimize) {
                 chromeAction = chromeController.Minimize(*engine.window);
-            } else if (actions.maximizeOrRestore) {
-                chromeAction = chromeController.MaximizeOrRestore(*engine.window);
             } else if (actions.close) {
                 chromeAction = chromeController.RequestClose(*engine.window);
             }
+            // The maximize region is HTMAXBUTTON. Win32 owns its non-client click and performs
+            // exactly one maximize/restore; DGUI owns only the Project Manager button paint.
             if (chromeAction.IsErr()) {
                 return chromeAction;
             }

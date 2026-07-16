@@ -54,10 +54,17 @@ struct WindowHitTestRect {
     WindowChromeRect rect{};
 };
 
+enum class WindowMaximizeButtonPaintPolicy : std::uint8_t {
+    PlatformRendered = 0,
+    ClientDrawn,
+};
+
 struct WindowHitTestProvider {
     std::vector<WindowHitTestRect> regions{};
     std::int32_t fallbackTitleBarHeight = 32;
     std::int32_t fallbackResizeBorder = 6;
+    WindowMaximizeButtonPaintPolicy maximizeButtonPaintPolicy =
+        WindowMaximizeButtonPaintPolicy::PlatformRendered;
 };
 
 struct WindowChromeCapabilities {

@@ -32,15 +32,13 @@ TEST(PlatformNativeError, Win32AndHResultFactoriesPreserveNativeMetadata) {
 
 TEST(PlatformWindowChrome, MapsClientPointUsingProviderAndClientExtents) {
     const auto dpiVirtualized = duct::platform::win32::MapClientPointToProviderCoordinates(
-        POINT{.x = 1268, .y = 20}, SIZE{.cx = 1360, .cy = 980},
-        SIZE{.cx = 1360, .cy = 980});
+        POINT{.x = 1268, .y = 20}, SIZE{.cx = 1360, .cy = 980}, SIZE{.cx = 1360, .cy = 980});
     ASSERT_TRUE(dpiVirtualized.has_value());
     EXPECT_EQ(dpiVirtualized->x, 1268);
     EXPECT_EQ(dpiVirtualized->y, 20);
 
     const auto highDensity = duct::platform::win32::MapClientPointToProviderCoordinates(
-        POINT{.x = 1902, .y = 30}, SIZE{.cx = 2040, .cy = 1470},
-        SIZE{.cx = 1360, .cy = 980});
+        POINT{.x = 1902, .y = 30}, SIZE{.cx = 2040, .cy = 1470}, SIZE{.cx = 1360, .cy = 980});
     ASSERT_TRUE(highDensity.has_value());
     EXPECT_EQ(highDensity->x, 1268);
     EXPECT_EQ(highDensity->y, 20);
@@ -48,20 +46,84 @@ TEST(PlatformWindowChrome, MapsClientPointUsingProviderAndClientExtents) {
 
 TEST(PlatformWindowChrome, RejectsInvalidProviderCoordinateExtents) {
     EXPECT_FALSE(duct::platform::win32::MapClientPointToProviderCoordinates(
-                     POINT{.x = 1, .y = 1}, SIZE{.cx = 0, .cy = 980},
-                     SIZE{.cx = 1360, .cy = 980})
+                     POINT{.x = 1, .y = 1}, SIZE{.cx = 0, .cy = 980}, SIZE{.cx = 1360, .cy = 980})
                      .has_value());
 }
 
 TEST(PlatformWindowChrome, FallbackHitTestUsesProviderExtentWithoutSecondDpiConversion) {
     constexpr SIZE kProviderExtent{.cx = 2040, .cy = 1470};
 
-    EXPECT_EQ(duct::platform::win32::ResolveFallbackHitTest(
-                  kProviderExtent, 1945, 90, 6, 64),
+    EXPECT_EQ(duct::platform::win32::ResolveFallbackHitTest(kProviderExtent, 1945, 90, 6, 64),
               HTCLIENT);
-    EXPECT_EQ(duct::platform::win32::ResolveFallbackHitTest(
-                  kProviderExtent, 2039, 90, 6, 64),
+    EXPECT_EQ(duct::platform::win32::ResolveFallbackHitTest(kProviderExtent, 2039, 90, 6, 64),
               HTRIGHT);
+}
+
+TEST(PlatformWindowChrome, ClientDrawnMaximizePreservesNativeHitTest) {
+    duct::platform::WindowHitTestProvider provider;
+    provider.maximizeButtonPaintPolicy =
+        duct::platform::WindowMaximizeButtonPaintPolicy::ClientDrawn;
+    provider.regions.push_back(duct::platform::WindowHitTestRect{
+        .region = duct::platform::WindowHitTestRegion::MaximizeButton,
+        .rect = duct::platform::WindowChromeRect{.x = 100, .y = 0, .width = 46, .height = 32},
+    });
+
+    EXPECT_EQ(
+        duct::platform::win32::HitTestFromProvider(provider, SIZE{.cx = 200, .cy = 100}, 120, 16),
+        HTMAXBUTTON);
+}
+
+TEST(PlatformWindowChrome, ClientDrawnMaximizeConsumesNativeCaptionMouseMessages) {
+    using duct::platform::win32::Win32MaximizeMessageAction;
+
+    duct::platform::WindowHitTestProvider provider;
+    provider.maximizeButtonPaintPolicy =
+        duct::platform::WindowMaximizeButtonPaintPolicy::ClientDrawn;
+
+    EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCMOUSEMOVE,
+                                                                       HTMAXBUTTON),
+              (duct::platform::win32::Win32MaximizeMessageDecision{
+                  .action = Win32MaximizeMessageAction::Hover,
+              }));
+    EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCLBUTTONDOWN,
+                                                                       HTMAXBUTTON),
+              (duct::platform::win32::Win32MaximizeMessageDecision{
+                  .action = Win32MaximizeMessageAction::Press,
+              }));
+    EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCLBUTTONUP,
+                                                                       HTMAXBUTTON),
+              (duct::platform::win32::Win32MaximizeMessageDecision{
+                  .action = Win32MaximizeMessageAction::Release,
+              }));
+    EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCMOUSELEAVE,
+                                                                       HTNOWHERE),
+              (duct::platform::win32::Win32MaximizeMessageDecision{
+                  .action = Win32MaximizeMessageAction::Leave,
+              }));
+
+    EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCMOUSEMOVE,
+                                                                       HTMINBUTTON),
+              duct::platform::win32::Win32MaximizeMessageDecision{});
+    EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCLBUTTONDOWN,
+                                                                       HTCLOSE),
+              duct::platform::win32::Win32MaximizeMessageDecision{});
+}
+
+TEST(PlatformWindowChrome, PlatformRenderedMaximizeMessagesContinueToNativeWindowProcedure) {
+    duct::platform::WindowHitTestProvider provider;
+
+    EXPECT_EQ(duct::platform::win32::ResolveClientDrawnMaximizeMessage(provider, WM_NCMOUSEMOVE,
+                                                                       HTMAXBUTTON),
+              duct::platform::win32::Win32MaximizeMessageDecision{});
+}
+
+TEST(PlatformWindowChrome, ResolvesNativeCaptionButtonCommandFromHitTest) {
+    using duct::platform::win32::Win32CaptionButtonCommand;
+
+    EXPECT_EQ(duct::platform::win32::ResolveCaptionButtonCommand(HTMAXBUTTON),
+              Win32CaptionButtonCommand::MaximizeOrRestore);
+    EXPECT_EQ(duct::platform::win32::ResolveCaptionButtonCommand(HTCLIENT),
+              Win32CaptionButtonCommand::None);
 }
 #endif
 
@@ -203,6 +265,8 @@ TEST(PlatformTypes, MigratedCases) {
         duct::platform::WindowHitTestProvider provider;
         EXPECT_TRUE(provider.fallbackTitleBarHeight > 0);
         EXPECT_TRUE(provider.fallbackResizeBorder > 0);
+        EXPECT_EQ(provider.maximizeButtonPaintPolicy,
+                  duct::platform::WindowMaximizeButtonPaintPolicy::PlatformRendered);
 
         duct::platform::WindowChromeCapabilities capabilities;
         EXPECT_TRUE(capabilities.nativeDecorated);

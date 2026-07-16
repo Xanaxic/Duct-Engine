@@ -50,16 +50,16 @@ auto MapClientPointToProviderCoordinates(POINT clientPoint, SIZE clientExtent,
         return std::nullopt;
     }
     const auto mapAxis = [](LONG value, LONG sourceExtent, LONG destinationExtent) {
-        return static_cast<LONG>(std::floor(static_cast<double>(value) *
-                                            static_cast<double>(destinationExtent) /
-                                            static_cast<double>(sourceExtent)));
+        return static_cast<LONG>(
+            std::floor(static_cast<double>(value) * static_cast<double>(destinationExtent) /
+                       static_cast<double>(sourceExtent)));
     };
     return POINT{.x = mapAxis(clientPoint.x, clientExtent.cx, providerExtent.cx),
                  .y = mapAxis(clientPoint.y, clientExtent.cy, providerExtent.cy)};
 }
 
-auto ResolveFallbackHitTest(SIZE providerExtent, int xProvider, int yProvider,
-                            int resizeBorder, int titleBarHeight) noexcept -> LRESULT {
+auto ResolveFallbackHitTest(SIZE providerExtent, int xProvider, int yProvider, int resizeBorder,
+                            int titleBarHeight) noexcept -> LRESULT {
     if (providerExtent.cx <= 0 || providerExtent.cy <= 0 || resizeBorder < 0 ||
         titleBarHeight < 0) {
         return HTCLIENT;
@@ -182,6 +182,51 @@ void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noe
     }
 }
 
+auto ResolveCaptionButtonCommand(WPARAM hitTest) noexcept -> Win32CaptionButtonCommand {
+    switch (hitTest) {
+    case HTMINBUTTON:
+        return Win32CaptionButtonCommand::Minimize;
+    case HTMAXBUTTON:
+        return Win32CaptionButtonCommand::MaximizeOrRestore;
+    case HTCLOSE:
+        return Win32CaptionButtonCommand::Close;
+    default:
+        return Win32CaptionButtonCommand::None;
+    }
+}
+
+auto ResolveClientDrawnMaximizeMessage(const std::optional<WindowHitTestProvider>& provider,
+                                       UINT message, WPARAM hitTest) noexcept
+    -> Win32MaximizeMessageDecision {
+    if (!provider.has_value() ||
+        provider->maximizeButtonPaintPolicy != WindowMaximizeButtonPaintPolicy::ClientDrawn) {
+        return {};
+    }
+    if (message == WM_NCMOUSELEAVE) {
+        return Win32MaximizeMessageDecision{.action = Win32MaximizeMessageAction::Leave};
+    }
+
+    if (hitTest != HTMAXBUTTON) {
+        return {};
+    }
+    switch (message) {
+    case WM_NCMOUSEMOVE:
+        return Win32MaximizeMessageDecision{
+            .action = Win32MaximizeMessageAction::Hover,
+        };
+    case WM_NCLBUTTONDOWN:
+        return Win32MaximizeMessageDecision{
+            .action = Win32MaximizeMessageAction::Press,
+        };
+    case WM_NCLBUTTONUP:
+        return Win32MaximizeMessageDecision{
+            .action = Win32MaximizeMessageAction::Release,
+        };
+    default:
+        return {};
+    }
+}
+
 auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& /*provider*/,
                          WindowChromeCapabilities& capabilities) -> Result<void> {
     if (hwnd == nullptr) {
@@ -235,8 +280,8 @@ auto FallbackHitTest(const std::optional<WindowHitTestProvider>& provider, SIZE 
                                   titlebarHeight);
 }
 
-auto HitTestFromProvider(const std::optional<WindowHitTestProvider>& provider,
-                         SIZE providerExtent, int xProvider, int yProvider) noexcept -> LRESULT {
+auto HitTestFromProvider(const std::optional<WindowHitTestProvider>& provider, SIZE providerExtent,
+                         int xProvider, int yProvider) noexcept -> LRESULT {
     if (provider.has_value()) {
         for (const auto& region : provider->regions) {
             if (RectContains(region.rect, xProvider, yProvider)) {

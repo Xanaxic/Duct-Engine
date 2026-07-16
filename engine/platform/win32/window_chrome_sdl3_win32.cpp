@@ -414,6 +414,42 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         return hitTest;
     }
 
+    if (impl->clientDrawnMaximizeButtonDown_ && message == WM_NCLBUTTONUP &&
+        wParam != HTMAXBUTTON) {
+        impl->clientDrawnMaximizeButtonDown_ = false;
+        return 0;
+    }
+
+    const win32::Win32MaximizeMessageDecision maximizeMessage =
+        win32::ResolveClientDrawnMaximizeMessage(impl->hitTestProvider_, message, wParam);
+    switch (maximizeMessage.action) {
+    case win32::Win32MaximizeMessageAction::Hover: {
+        TRACKMOUSEEVENT tracking{
+            .cbSize = sizeof(TRACKMOUSEEVENT),
+            .dwFlags = TME_LEAVE | TME_NONCLIENT,
+            .hwndTrack = hwnd,
+        };
+        (void)TrackMouseEvent(&tracking);
+        return 0;
+    }
+    case win32::Win32MaximizeMessageAction::Press:
+        impl->clientDrawnMaximizeButtonDown_ = true;
+        return 0;
+    case win32::Win32MaximizeMessageAction::Release: {
+        const bool wasPressed = impl->clientDrawnMaximizeButtonDown_;
+        impl->clientDrawnMaximizeButtonDown_ = false;
+        if (!wasPressed) {
+            return 0;
+        }
+        break;
+    }
+    case win32::Win32MaximizeMessageAction::Leave:
+        impl->clientDrawnMaximizeButtonDown_ = false;
+        return 0;
+    case win32::Win32MaximizeMessageAction::Forward:
+        break;
+    }
+
     switch (message) {
     case WM_SIZING:
         if (!impl->interactiveResizeActive_) {
@@ -506,17 +542,18 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         }
         break;
     case WM_NCLBUTTONUP:
-        if (wParam == HTMINBUTTON) {
+        switch (win32::ResolveCaptionButtonCommand(wParam)) {
+        case win32::Win32CaptionButtonCommand::Minimize:
             ShowWindow(hwnd, SW_MINIMIZE);
             return 0;
-        }
-        if (wParam == HTMAXBUTTON) {
+        case win32::Win32CaptionButtonCommand::MaximizeOrRestore:
             (void)impl->MaximizeOrRestoreWin32CustomChrome();
             return 0;
-        }
-        if (wParam == HTCLOSE) {
+        case win32::Win32CaptionButtonCommand::Close:
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
             return 0;
+        case win32::Win32CaptionButtonCommand::None:
+            break;
         }
         break;
     case WM_DPICHANGED:
@@ -664,6 +701,7 @@ void Window::Impl::DisableWin32CustomChrome() noexcept {
     }
     customChromeSubclassed_ = false;
     customChromePseudoMaximized_ = false;
+    clientDrawnMaximizeButtonDown_ = false;
     originalWndProc_ = nullptr;
     originalWindowStyle_ = 0;
     originalWindowStyleCaptured_ = false;

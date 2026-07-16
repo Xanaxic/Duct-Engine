@@ -83,7 +83,7 @@ TEST(EditorChromeController, BuildsCustomChromeHitTestSnapshot) {
     EXPECT_EQ(close->rect.height, 26);
 }
 
-TEST(ProjectManagerChrome, KeepsMaximizeHitTestClientOwned) {
+TEST(ProjectManagerChrome, KeepsNativeMaximizeHitTestWithClientDrawnPresentation) {
     duct::platform::WindowHitTestProvider provider;
     provider.regions.push_back(duct::platform::WindowHitTestRect{
         .region = duct::platform::WindowHitTestRegion::MaximizeButton,
@@ -94,10 +94,12 @@ TEST(ProjectManagerChrome, KeepsMaximizeHitTestClientOwned) {
         .rect = duct::platform::WindowChromeRect{.x = 0, .y = 6, .width = 10, .height = 58},
     });
 
-    duct::editor::detail::MakeProjectManagerMaximizeClientOwned(provider);
+    duct::editor::detail::ConfigureProjectManagerMaximizeButtonPresentation(provider);
 
     ASSERT_EQ(provider.regions.size(), 2U);
-    EXPECT_EQ(provider.regions[0].region, duct::platform::WindowHitTestRegion::Client);
+    EXPECT_EQ(provider.maximizeButtonPaintPolicy,
+              duct::platform::WindowMaximizeButtonPaintPolicy::ClientDrawn);
+    EXPECT_EQ(provider.regions[0].region, duct::platform::WindowHitTestRegion::MaximizeButton);
     EXPECT_EQ(provider.regions[1].region, duct::platform::WindowHitTestRegion::Caption);
 }
 

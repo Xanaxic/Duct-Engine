@@ -37,7 +37,8 @@ class ProjectManagerLaunchRequestSink;
 
 namespace detail {
 
-void MakeProjectManagerMaximizeClientOwned(platform::WindowHitTestProvider& provider) noexcept;
+void ConfigureProjectManagerMaximizeButtonPresentation(
+    platform::WindowHitTestProvider& provider) noexcept;
 void RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
                                   std::span<const ProjectManagerProjectView> projects,
                                   std::string_view previousProjectId) noexcept;

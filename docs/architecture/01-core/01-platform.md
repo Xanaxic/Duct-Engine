@@ -77,6 +77,15 @@ Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor
 Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在
 `WM_EXITSIZEMOVE` 后归一化到最近显示器工作区；跨屏拖拽过程中不钳制位置。
 
+`WindowHitTestProvider::maximizeButtonPaintPolicy` 只声明 maximize button 的绘制 owner，不改变
+命中语义。默认 `PlatformRendered` 保持既有窗口行为；Project Manager 使用 `ClientDrawn`，由 DGUI
+绘制 maximize button，同时 Win32 仍将 `MaximizeButton` 映射为 `HTMAXBUTTON`，保留 Windows Snap Layout 和
+非客户区辅助功能语义。该路径的 maximize/restore click 由 Win32 adapter 在
+`WM_NCLBUTTONUP(HTMAXBUTTON)` 唯一消费，产品 DGUI 不再重复执行窗口动作。Win32 对
+`ClientDrawn` maximize button 消费 `WM_NCMOUSEMOVE`、`WM_NCLBUTTONDOWN/UP` 和
+`WM_NCMOUSELEAVE`，阻止原窗口过程叠加 native caption visual 或重复处理点击；窗口仍保持 DWM
+non-client rendering，以保留 custom frame 的系统边框、阴影和圆角能力。
+
 平台事件包含不可消费、不可进入普通 `Input` 的
 `WindowInteractiveResizeBegin/WindowInteractiveResizeEnd`。Win32 在首次 `WM_SIZING` 时产生 begin，
 并在对应的 `WM_EXITSIZEMOVE` 时产生 end；单纯的 `WM_MOVING` 不进入 resize 状态。其它 SDL backend

@@ -61,6 +61,7 @@ struct Window::Impl {
     bool originalWindowBordered_ = true;
     bool originalWindowBorderedCaptured_ = false;
     bool customChromePseudoMaximized_ = false;
+    bool clientDrawnMaximizeButtonDown_ = false;
     HWND interactiveResizeOverlayHwnd_ = nullptr;
 #endif
 
