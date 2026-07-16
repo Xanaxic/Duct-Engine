@@ -114,6 +114,25 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstr
             outArgs.pmVisualPreviewScenario = scenario.Unwrap();
             continue;
         }
+        if (arg == DUCT_NATIVE_ARG("--pm-visual-preview-target")) {
+            if (i + 1 >= argc) {
+                std::cerr << "--pm-visual-preview-target requires an id\n";
+                return false;
+            }
+            auto targetText = ParseAsciiArgument(argv[++i]);
+            if (targetText.IsErr()) {
+                std::cerr << targetText.GetError().Message() << '\n';
+                return false;
+            }
+            auto target = duct::editor::ParseProjectManagerVisualTarget(targetText.Unwrap());
+            if (target.IsErr()) {
+                std::cerr << target.GetError().Message() << '\n';
+                return false;
+            }
+            outArgs.pmVisualPreview = true;
+            outArgs.pmVisualPreviewTarget = target.Unwrap();
+            continue;
+        }
 #if defined(DUCT_PLATFORM_WINDOWS)
         std::wcerr << L"Unknown argument: " << arg << L'\n';
 #else

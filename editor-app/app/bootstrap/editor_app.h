@@ -102,6 +102,7 @@ struct EditorProjectManagerLaunchDesc {
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
+    std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
 };
 
 /// Build and run the editor application: injects EditorRenderPath via

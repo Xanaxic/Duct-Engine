@@ -202,6 +202,12 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
             duct::ErrorSubsystem::Editor);
     }
 
+    auto recorded =
+        frame_->RecordSemanticTarget(desc.id.value, DguiSemanticTargetKind::HitTarget, desc.rect);
+    if (recorded.IsErr()) {
+        return Result<DguiHitTargetResult>::Err(std::move(recorded).TakeError());
+    }
+
     ImGui::SetCursorScreenPos(ToImVec2(desc.rect.min));
     DguiDisabledScope disabledScope;
     if (desc.disabled) {

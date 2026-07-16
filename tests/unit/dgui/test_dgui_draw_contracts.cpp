@@ -555,6 +555,42 @@ TEST(DguiDrawContracts, CanvasHitTargetRejectsMissingStableId) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, CapturesRequestedHitTargetLogicalRect) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ASSERT_TRUE(frame.ObserveSemanticTarget("duct.test.semantic.hit").IsOk());
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto hit = canvas.HitTarget(duct::dgui::DguiHitTargetDesc{
+        .id = duct::dgui::DguiId{.value = "duct.test.semantic.hit"},
+        .rect = TestRect(),
+    });
+    ASSERT_TRUE(hit.IsOk()) << hit.GetError().Message();
+    auto target = frame.ObservedSemanticTarget();
+    ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
+    EXPECT_EQ(target.Unwrap().id, "duct.test.semantic.hit");
+    EXPECT_EQ(target.Unwrap().kind, duct::dgui::DguiSemanticTargetKind::HitTarget);
+    EXPECT_FLOAT_EQ(target.Unwrap().logicalRect.min.x, TestRect().min.x);
+    EXPECT_FLOAT_EQ(target.Unwrap().logicalRect.min.y, TestRect().min.y);
+    EXPECT_FLOAT_EQ(target.Unwrap().logicalRect.max.x, TestRect().max.x);
+    EXPECT_FLOAT_EQ(target.Unwrap().logicalRect.max.y, TestRect().max.y);
+
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, ViewportImageReportsTypedHoverActiveAndFocus) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -718,6 +754,62 @@ TEST(DguiDrawContracts, ChildScopeCanResetReusedScrollStateToTop) {
     ASSERT_TRUE(secondChildResult.IsOk()) << secondChildResult.GetError().Message();
     auto secondChild = std::move(secondChildResult).Unwrap();
     EXPECT_FLOAT_EQ(ImGui::GetScrollY(), 0.0F);
+    EXPECT_TRUE(secondChild.End().IsOk());
+    EXPECT_TRUE(secondFrame.End().IsOk());
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, CapturesRequestedVerticalScrollbarThumbLogicalRect) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    constexpr std::string_view kTargetId = "duct.test.child.scrollbar.thumb";
+    constexpr std::string_view kChildId = "duct.test.child.scrollbar";
+
+    BeginTestWindow();
+    auto firstFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(firstFrameResult.IsOk()) << firstFrameResult.GetError().Message();
+    auto firstFrame = std::move(firstFrameResult).Unwrap();
+    auto firstChildResult = duct::dgui::DguiChildScope::Begin(
+        firstFrame.Context(), duct::dgui::DguiChildDesc{
+                                  .stableId = kChildId,
+                                  .size = duct::dgui::DguiVec2{80.0F, 40.0F},
+                                  .verticalScrollbarSemanticTarget = kTargetId,
+                              });
+    ASSERT_TRUE(firstChildResult.IsOk()) << firstChildResult.GetError().Message();
+    auto firstChild = std::move(firstChildResult).Unwrap();
+    ImGui::Dummy(ImVec2{1.0F, 200.0F});
+    EXPECT_TRUE(firstChild.End().IsOk());
+    EXPECT_TRUE(firstFrame.End().IsOk());
+    EndTestWindow();
+
+    BeginTestWindow();
+    auto secondFrameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(secondFrameResult.IsOk()) << secondFrameResult.GetError().Message();
+    auto secondFrame = std::move(secondFrameResult).Unwrap();
+    ASSERT_TRUE(secondFrame.ObserveSemanticTarget(kTargetId).IsOk());
+    auto secondChildResult = duct::dgui::DguiChildScope::Begin(
+        secondFrame.Context(), duct::dgui::DguiChildDesc{
+                                   .stableId = kChildId,
+                                   .size = duct::dgui::DguiVec2{80.0F, 40.0F},
+                                   .verticalScrollbarSemanticTarget = kTargetId,
+                               });
+    ASSERT_TRUE(secondChildResult.IsOk()) << secondChildResult.GetError().Message();
+    auto secondChild = std::move(secondChildResult).Unwrap();
+    ImGui::Dummy(ImVec2{1.0F, 200.0F});
+
+    auto observed = secondFrame.ObservedSemanticTarget();
+    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
+    EXPECT_EQ(observed.Unwrap().id, kTargetId);
+    EXPECT_EQ(observed.Unwrap().kind, duct::dgui::DguiSemanticTargetKind::VerticalScrollbarThumb);
+    EXPECT_GT(observed.Unwrap().logicalRect.Width(), 0.0F);
+    EXPECT_GT(observed.Unwrap().logicalRect.Height(), 0.0F);
+
     EXPECT_TRUE(secondChild.End().IsOk());
     EXPECT_TRUE(secondFrame.End().IsOk());
     EndTestWindow();

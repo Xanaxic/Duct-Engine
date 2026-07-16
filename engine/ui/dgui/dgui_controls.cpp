@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <exception>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -181,7 +182,57 @@ class ScopedControlFont final {
                                  "DGUI child scope requires a finite non-empty size",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (!desc.verticalScrollbarSemanticTarget.empty()) {
+        auto targetId = ValidateStableId(desc.verticalScrollbarSemanticTarget,
+                                         "DGUI child vertical scrollbar semantic target");
+        if (targetId.IsErr()) {
+            return targetId;
+        }
+    }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ResolveVerticalScrollbarThumb() -> std::optional<DguiRect> {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (window == nullptr || !window->ScrollbarY) {
+        return std::nullopt;
+    }
+
+    const ImRect frameRect = ImGui::GetWindowScrollbarRect(window, ImGuiAxis_Y);
+    const float frameWidth = frameRect.GetWidth();
+    const float frameHeight = frameRect.GetHeight();
+    if (frameWidth <= 0.0F || frameHeight <= 0.0F) {
+        return std::nullopt;
+    }
+
+    const ImGuiStyle& style = ImGui::GetStyle();
+    ImRect trackRect = frameRect;
+    const float padding =
+        IM_TRUNC(ImMin(style.ScrollbarPadding, ImMin(frameWidth, frameHeight) * 0.5F));
+    trackRect.Expand(-padding);
+    const float trackHeight = trackRect.GetHeight();
+    if (trackHeight < 1.0F) {
+        return std::nullopt;
+    }
+
+    const ImS64 visibleHeight =
+        static_cast<ImS64>(window->InnerRect.Max.y - window->InnerRect.Min.y);
+    const ImS64 contentHeight =
+        static_cast<ImS64>(window->ContentSize.y + window->WindowPadding.y * 2.0F);
+    const ImS64 windowHeight = ImMax(ImMax(contentHeight, visibleHeight), static_cast<ImS64>(1));
+    const float thumbMinimumHeight = ImMin(trackHeight, style.GrabMinSize);
+    const float thumbHeight = static_cast<float>(static_cast<int>(ImClamp(
+        trackHeight * (static_cast<float>(visibleHeight) / static_cast<float>(windowHeight)),
+        thumbMinimumHeight, trackHeight)));
+    const ImS64 scrollMaximum = ImMax(static_cast<ImS64>(1), contentHeight - visibleHeight);
+    const float scrollRatio = ImSaturate(static_cast<float>(static_cast<ImS64>(window->Scroll.y)) /
+                                         static_cast<float>(scrollMaximum));
+    const float thumbOffset = scrollRatio * (trackHeight - thumbHeight);
+
+    return DguiRect{
+        .min = DguiVec2{trackRect.Min.x, trackRect.Min.y + thumbOffset},
+        .max = DguiVec2{trackRect.Max.x, trackRect.Min.y + thumbOffset + thumbHeight},
+    };
 }
 
 [[nodiscard]] auto ValidateEditIdentity(DguiId id, std::string_view label, std::string_view owner)
@@ -960,6 +1011,28 @@ auto DguiChildScope::Begin(const DguiContext& context, const DguiChildDesc& desc
     scope.visible_ = ImGui::BeginChild(std::string(desc.stableId).c_str(), ToImVec2(desc.size),
                                        desc.border, flags);
     scope.active_ = true;
+    Result<void> recordedScrollbar = Result<void>::Ok();
+    if (!desc.verticalScrollbarSemanticTarget.empty()) {
+        auto scrollbarThumb = ResolveVerticalScrollbarThumb();
+        if (scrollbarThumb.has_value()) {
+            recordedScrollbar = context.RecordSemanticTarget(
+                desc.verticalScrollbarSemanticTarget,
+                DguiSemanticTargetKind::VerticalScrollbarThumb, *scrollbarThumb);
+        }
+    }
+    if (recordedScrollbar.IsErr()) {
+        ImGui::EndChild();
+        auto closed =
+            context.CloseSemanticScope(scope.scopeId_, DguiSemanticScopeKind::Child, true);
+        scope.context_ = nullptr;
+        scope.scopeId_ = 0;
+        scope.active_ = false;
+        scope.visible_ = false;
+        if (closed.IsErr()) {
+            return Result<DguiChildScope>::Err(std::move(closed).TakeError());
+        }
+        return Result<DguiChildScope>::Err(std::move(recordedScrollbar).TakeError());
+    }
     return Result<DguiChildScope>::Ok(std::move(scope));
 }
 auto DguiChildScope::End() -> Result<void> {

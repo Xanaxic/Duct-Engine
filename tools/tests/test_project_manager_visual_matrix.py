@@ -29,7 +29,7 @@ def test_project_manager_visual_matrix_covers_required_oracle_states() -> None:
         "projects-empty",
         "recent-index-error",
     }
-    assert manifest["version"] == 3
+    assert manifest["version"] == 4
     interactions = {
         state["id"]
         for case in manifest["interactionCases"]
@@ -41,14 +41,19 @@ def test_project_manager_visual_matrix_covers_required_oracle_states() -> None:
         "chrome-close-hover",
         "chrome-maximize-pressed",
         "language-dropdown-open",
-        "modal-scrollbar-hover",
+        "project-list-scrollbar-hover",
     } <= interactions
     for case in manifest["interactionCases"]:
         for state in case["states"]:
-            assert set(state) == {"id", "action", "anchor", "clientOffset"}
+            assert set(state) == {"id", "action", "target"}
             assert state["action"] in {"hover", "press", "click"}
-            assert state["anchor"] in {"top-left", "top-right", "center"}
-            assert set(state["clientOffset"]) == {"x", "y"}
+            assert state["target"] in {
+                "chrome.minimize",
+                "chrome.maximize",
+                "chrome.close",
+                "settings.language",
+                "projects.scrollbar.thumb",
+            }
 
     cases_per_dpi = len(manifest["windowStates"]) * (
         len(manifest["scenarios"])
@@ -179,16 +184,16 @@ def test_capture_coordinates_are_manifest_driven() -> None:
 
     assert "switch ($Interaction)" not in capture
     assert "-Action $case.Action" in runner
-    assert "-Anchor $case.Anchor" in runner
-    assert "-ClientOffsetX $case.ClientOffsetX" in runner
-    assert "-ClientOffsetY $case.ClientOffsetY" in runner
-    point = capture[
-        capture.index("function Resolve-ClientPoint") :
-        capture.index("$repoRoot =")
-    ]
-    assert "$Client.Width / $Scale" not in point
-    assert "$ClientX * $Scale" not in point
-    assert "SendMessage" in point
+    assert "-Target $case.Target" in runner
+    assert "-Anchor" not in runner
+    assert "-ClientOffsetX" not in runner
+    assert "-ClientOffsetY" not in runner
+    assert "Resolve-ClientPoint" not in capture
+    assert "DUCT_PM_VISUAL_TARGET" in capture
+    assert "$logicalCenterX * $scale" in capture
+    assert "$logicalCenterY * $scale" in capture
+    assert "Assert-NativeHitTest" in capture
+    assert "SendMessage" in capture
     assert "PostMessage" not in capture
     assert "Send-ClientMouseMove $window $point.X $point.Y" in capture
     assert "SendInput" not in capture

@@ -46,6 +46,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `ProjectManagerSurfaceRoute` 进入唯一 `DrawProjectManagerSurface` renderer。无参数正式入口、
   startup-error 与 `--pm-visual-preview` 共用同一 Product UI Host、DGUI runtime/backend、GPU
   lifecycle 和 composition tree；dev-only preview 参数只覆盖确定性 scenario/capture 行为。
+  capture-sync 可额外携带 typed `--pm-visual-preview-target <id>`；route 从同帧 chrome hit-test
+  provider 或 DGUI semantic probe 取得 logical rect，RenderPath 只在该 UI frame 成功 Present 后输出
+  app-private target record。target 不兼容 scenario、缺 capture-sync 或 geometry kind 不匹配均显式失败。
 - 正式 `ProjectManagerSurfaceRoute` 拥有 app-private product session，读取 global-user
   `recent_projects.toml`，把真实 ProjectIndex/empty/index-error 映射到唯一 surface，并在 finalized
   DGUI frame 后执行 project IO、owner-window async native dialog、recovery 和 filesystem action。
@@ -102,10 +105,14 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
    source compatibility，不得回流到 formal Open/Create owner。
 10. Manager/Workspace 是同一进程中的顺序 Application lifetime，不是 Workspace 内项目热切换；
     两个 Application 不得重叠、泄漏 singleton 或跳过 shutdown。
+11. visual target snapshot 必须来自当前 preview UI frame，且只能随成功 Present 的 frame marker 对外；
+    capture harness 将 logical center 按窗口 DPI 转成 physical client point，chrome target 还必须通过
+    `WM_NCHITTEST` 返回对应 native caption-button region，禁止回退到 manifest 手写坐标。
 
 ## 验证
 
-`duct_editor.exe --pm-visual-preview` 与 `--pm-visual-preview-scenario <id>` 是同一正式 surface 的
-dev-only visual oracle/scenario 入口；`docs/reference/editor-ui/` 保存基准截图/颜色 ledger。全量
+`duct_editor.exe --pm-visual-preview`、`--pm-visual-preview-scenario <id>` 与 capture-only
+`--pm-visual-preview-target <id>` 是同一正式 surface 的 dev-only visual oracle 入口；
+`docs/reference/editor-ui/` 保存基准截图/颜色 ledger。全量
 CMake/CTest、include-boundary checker、UI architecture checker 和 icon-role generator check
 必须通过。

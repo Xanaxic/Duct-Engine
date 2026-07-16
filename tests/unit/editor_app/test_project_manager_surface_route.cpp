@@ -54,6 +54,26 @@ TEST(ProjectManagerSurfaceRoute, RejectsStartupErrorWithoutSummary) {
     EXPECT_EQ(route.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(ProjectManagerSurfaceRoute, PreviewOwnsRequestedVisualTarget) {
+    auto route = ProjectManagerSurfaceRoute::CreatePreview(
+        ProjectManagerPreviewScenario::Settings, std::nullopt,
+        ProjectManagerVisualTarget::SettingsLanguage);
+
+    ASSERT_TRUE(route.IsOk()) << route.GetError().Message();
+    ASSERT_TRUE(route.Unwrap().RequestedVisualTarget().has_value());
+    EXPECT_EQ(*route.Unwrap().RequestedVisualTarget(),
+              ProjectManagerVisualTarget::SettingsLanguage);
+}
+
+TEST(ProjectManagerSurfaceRoute, RejectsVisualTargetForIncompatibleScenario) {
+    auto route = ProjectManagerSurfaceRoute::CreatePreview(
+        ProjectManagerPreviewScenario::Projects, std::nullopt,
+        ProjectManagerVisualTarget::SettingsLanguage);
+
+    ASSERT_TRUE(route.IsErr());
+    EXPECT_EQ(route.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 TEST(ProjectManagerSurfaceRoute, FormalRouteRejectsEmptyIndexPath) {
     ProjectManagerLaunchRequestSink launchSink;
     auto route = ProjectManagerSurfaceRoute::CreateFormal({}, launchSink, std::nullopt);

@@ -15,8 +15,8 @@ Set-StrictMode -Version Latest
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 $manifestPath = Join-Path $PSScriptRoot "project_manager_visual_matrix.json"
 $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
-if ($manifest.version -ne 3) {
-    throw "Project Manager visual matrix manifest version 3 is required."
+if ($manifest.version -ne 4) {
+    throw "Project Manager visual matrix manifest version 4 is required."
 }
 $baselineRoot = Join-Path $repoRoot $manifest.baselineRoot
 $captureScript = Join-Path $PSScriptRoot "capture_project_manager_visual_preview.ps1"
@@ -34,9 +34,7 @@ foreach ($windowState in $manifest.windowStates) {
             WindowState = [string]$windowState
             Interaction = "none"
             Action = "none"
-            Anchor = "top-left"
-            ClientOffsetX = 0.0
-            ClientOffsetY = 0.0
+            Target = ""
         })
     }
     foreach ($interactionCase in $manifest.interactionCases) {
@@ -46,9 +44,7 @@ foreach ($windowState in $manifest.windowStates) {
                 WindowState = [string]$windowState
                 Interaction = [string]$interaction.id
                 Action = [string]$interaction.action
-                Anchor = [string]$interaction.anchor
-                ClientOffsetX = [double]$interaction.clientOffset.x
-                ClientOffsetY = [double]$interaction.clientOffset.y
+                Target = [string]$interaction.target
             })
         }
     }
@@ -62,8 +58,7 @@ foreach ($case in $cases) {
     if ($Capture) {
         & $captureScript -Scenario $case.Scenario -DpiPercent $DpiPercent `
             -WindowState $case.WindowState -Interaction $case.Interaction `
-            -Action $case.Action -Anchor $case.Anchor `
-            -ClientOffsetX $case.ClientOffsetX -ClientOffsetY $case.ClientOffsetY `
+            -Action $case.Action -Target $case.Target `
             -LogicalClientWidth $manifest.logicalClientSize.width `
             -LogicalClientHeight $manifest.logicalClientSize.height `
             -EditorPath $EditorPath -OutputRoot $CaptureRoot

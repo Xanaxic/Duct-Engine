@@ -16,6 +16,11 @@ namespace duct::dgui {
 
 namespace {
 
+[[nodiscard]] auto IsFiniteNonEmptyRect(DguiRect rect) noexcept -> bool {
+    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
+           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
+}
+
 [[nodiscard]] auto ValidateWindowDesc(const DguiWindowDesc& desc) -> Result<void> {
     if (desc.stableId == nullptr || desc.stableId[0] == '\0') {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -34,8 +39,7 @@ namespace {
     std::terminate();
 }
 
-void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired,
-                     std::uint8_t nativeStyleVarCount) {
+void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, std::uint8_t nativeStyleVarCount) {
     if (nativeEndRequired) {
         switch (static_cast<DguiWindowKind>(kind)) {
         case DguiWindowKind::Normal:
@@ -180,6 +184,8 @@ void DguiRuntime::Reset() noexcept {
     activeModalStableId_.clear();
     visibleModalStableId_.clear();
     activeModalNativeId_ = 0;
+    observedSemanticTargetId_.clear();
+    observedSemanticTarget_.reset();
 }
 
 auto DguiRuntime::CompleteFrame(std::uint64_t serial) -> Result<void> {
@@ -195,7 +201,78 @@ auto DguiRuntime::CompleteFrame(std::uint64_t serial) -> Result<void> {
     }
     activeSerial_ = 0;
     visibleModalStableId_.clear();
+    observedSemanticTargetId_.clear();
+    observedSemanticTarget_.reset();
     return Result<void>::Ok();
+}
+
+auto DguiRuntime::ObserveSemanticTarget(std::uint64_t serial, std::string_view id) -> Result<void> {
+    if (!IsFrameActive(serial)) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DGUI semantic target observation requires the active frame",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (id.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI semantic target observation requires a non-empty id",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!observedSemanticTargetId_.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DGUI frame already observes a semantic target",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    observedSemanticTargetId_ = id;
+    observedSemanticTarget_.reset();
+    return Result<void>::Ok();
+}
+
+auto DguiRuntime::RecordSemanticTarget(std::uint64_t serial, std::string_view id,
+                                       DguiSemanticTargetKind kind, DguiRect logicalRect)
+    -> Result<void> {
+    if (!IsFrameActive(serial)) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DGUI semantic target recording requires the active frame",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (observedSemanticTargetId_.empty() || observedSemanticTargetId_ != id) {
+        return Result<void>::Ok();
+    }
+    if (!IsFiniteNonEmptyRect(logicalRect)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI semantic target requires a finite non-empty logical rect",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (observedSemanticTarget_.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DGUI observed semantic target was recorded more than once",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    observedSemanticTarget_ = DguiSemanticTarget{
+        .id = std::string(id),
+        .kind = kind,
+        .logicalRect = logicalRect,
+    };
+    return Result<void>::Ok();
+}
+
+auto DguiRuntime::ObservedSemanticTarget(std::uint64_t serial) const -> Result<DguiSemanticTarget> {
+    if (!IsFrameActive(serial)) {
+        return Result<DguiSemanticTarget>::Err(
+            ErrorCode::InvalidState, "DGUI semantic target query requires the active frame",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (observedSemanticTargetId_.empty()) {
+        return Result<DguiSemanticTarget>::Err(ErrorCode::InvalidState,
+                                               "DGUI frame has no semantic target observation",
+                                               duct::ErrorSubsystem::Editor);
+    }
+    if (!observedSemanticTarget_.has_value()) {
+        return Result<DguiSemanticTarget>::Err(
+            ErrorCode::InvalidState, "DGUI observed semantic target was not drawn in this frame",
+            duct::ErrorSubsystem::Editor);
+    }
+    return Result<DguiSemanticTarget>::Ok(*observedSemanticTarget_);
 }
 
 auto DguiRuntime::AbortFrame(std::uint64_t serial) -> Result<void> {
@@ -330,6 +407,34 @@ DguiFrame::~DguiFrame() {
     }
 }
 
+auto DguiFrame::ObserveSemanticTarget(std::string_view id) -> Result<void> {
+    if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DguiFrame semantic target observation requires an active frame",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    return runtime_->ObserveSemanticTarget(hostToken_.Serial(), id);
+}
+
+auto DguiFrame::ObservedSemanticTarget() const -> Result<DguiSemanticTarget> {
+    if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
+        return Result<DguiSemanticTarget>::Err(
+            ErrorCode::InvalidState, "DguiFrame semantic target query requires an active frame",
+            duct::ErrorSubsystem::Editor);
+    }
+    return runtime_->ObservedSemanticTarget(hostToken_.Serial());
+}
+
+auto DguiFrame::RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,
+                                     DguiRect logicalRect) -> Result<void> {
+    if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DguiFrame semantic target recording requires an active frame",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    return runtime_->RecordSemanticTarget(hostToken_.Serial(), id, kind, logicalRect);
+}
+
 DguiFrame::DguiFrame(DguiFrame&& other) noexcept
     : runtime_(other.runtime_), context_(other.context_), hostToken_(other.hostToken_),
       windowScopes_(std::move(other.windowScopes_)), nextScopeId_(other.nextScopeId_),
@@ -423,11 +528,10 @@ auto DguiFrame::Abort() -> Result<void> {
 auto DguiFrame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
                                     std::uint8_t nativeStyleVarCount) -> std::uint64_t {
     const std::uint64_t id = nextScopeId_++;
-    windowScopes_.push_back(
-        WindowScopeRecord{.id = id,
-                          .kind = kind,
-                          .nativeEndRequired = nativeEndRequired,
-                          .nativeStyleVarCount = nativeStyleVarCount});
+    windowScopes_.push_back(WindowScopeRecord{.id = id,
+                                              .kind = kind,
+                                              .nativeEndRequired = nativeEndRequired,
+                                              .nativeStyleVarCount = nativeStyleVarCount});
     return id;
 }
 

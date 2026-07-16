@@ -118,6 +118,12 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
             ErrorCode::InvalidData, "--pm-visual-preview-capture-sync requires --pm-visual-preview",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.pmVisualPreviewTarget.has_value() && !desc.pmVisualPreviewCaptureSync) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "--pm-visual-preview-target requires --pm-visual-preview-capture-sync",
+            duct::ErrorSubsystem::Editor);
+    }
     if (desc.pmVisualPreview && HasProjectPath(desc)) {
         return Result<EditorBootstrapPlan>::Err(
             ErrorCode::InvalidData, "--project and --pm-visual-preview cannot be used together",
@@ -193,6 +199,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 .visualPreview = visualPreview,
                 .visualPreviewCaptureSync = visualPreview && desc.pmVisualPreviewCaptureSync,
                 .visualPreviewScenario = desc.pmVisualPreviewScenario,
+                .visualPreviewTarget = visualPreview ? desc.pmVisualPreviewTarget : std::nullopt,
             });
             if (managerResult.IsErr()) {
                 return Result<void>::Err(std::move(managerResult).TakeError());

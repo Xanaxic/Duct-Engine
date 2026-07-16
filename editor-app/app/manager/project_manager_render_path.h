@@ -36,6 +36,7 @@ struct ProjectManagerRenderPathDesc {
     bool visualPreview = false;
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
+    std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
     ProjectManagerLaunchRequestSink* launchRequestSink = nullptr;
 };
 

@@ -27,10 +27,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <iomanip>
 #include <iostream>
 #include <limits>
+#include <locale>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +46,19 @@ namespace {
 constexpr log::Category kLogCategory{"ProjectManager"};
 constexpr render::OwnerThreadToken kProjectManagerRenderOwner{1};
 constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
+
+[[nodiscard]] auto VisualTargetGeometryKindId(ProjectManagerVisualTargetGeometryKind kind) noexcept
+    -> std::string_view {
+    switch (kind) {
+    case ProjectManagerVisualTargetGeometryKind::WindowHitTest:
+        return "window-hit-test";
+    case ProjectManagerVisualTargetGeometryKind::DguiHitTarget:
+        return "dgui-hit-target";
+    case ProjectManagerVisualTargetGeometryKind::DguiVerticalScrollbarThumb:
+        return "dgui-vertical-scrollbar-thumb";
+    }
+    return "unknown";
+}
 
 [[nodiscard]] auto DefaultManagerChromeMode() noexcept -> platform::WindowChromeMode {
 #if defined(DUCT_PLATFORM_WINDOWS)
@@ -182,6 +198,7 @@ struct ProjectManagerRenderPath::Impl {
     std::unique_ptr<ProjectManagerSurfaceRoute> surfaceRoute;
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario surfaceScenario = ProjectManagerPreviewScenario::Projects;
+    std::optional<ProjectManagerVisualTargetSnapshot> pendingVisualTargetSnapshot;
     std::uint64_t visualPreviewPresentedFrame = 0;
     std::optional<float> pendingDpiScale;
     EditorChromeController chromeController;
@@ -395,6 +412,12 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
             "ProjectManager capture sync requires protected visual preview mode",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.visualPreviewTarget.has_value() && !desc.visualPreviewCaptureSync) {
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager visual target requires protected capture synchronization",
+            duct::ErrorSubsystem::Editor);
+    }
     auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
         return duct::PropagateError(std::move(setupDescResult).TakeError(),
@@ -449,8 +472,8 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
     Result<ProjectManagerSurfaceRoute> route = [&desc, surfaceScenario]() {
         if (desc.visualPreview) {
-            return ProjectManagerSurfaceRoute::CreatePreview(surfaceScenario,
-                                                             std::move(desc.startupError));
+            return ProjectManagerSurfaceRoute::CreatePreview(
+                surfaceScenario, std::move(desc.startupError), desc.visualPreviewTarget);
         }
         auto indexPath = ResolveEditorRecentProjectsPath();
         if (indexPath.IsErr()) {
@@ -551,7 +574,12 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     if (actionsFinalized.IsErr()) {
         return actionsFinalized;
     }
-    return impl_->surfaceRoute->CommitFinalizedFrameActions(engine);
+    auto committed = impl_->surfaceRoute->CommitFinalizedFrameActions(engine);
+    if (committed.IsErr()) {
+        return committed;
+    }
+    impl_->pendingVisualTargetSnapshot = impl_->surfaceRoute->CurrentVisualTargetSnapshot();
+    return Result<void>::Ok();
 }
 
 auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
@@ -906,6 +934,22 @@ auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
         impl_->uiHost->NotifyPresentSucceeded();
         if (impl_->visualPreviewCaptureSync) {
             ++impl_->visualPreviewPresentedFrame;
+            if (impl_->pendingVisualTargetSnapshot.has_value()) {
+                const auto& target = *impl_->pendingVisualTargetSnapshot;
+                std::ostringstream targetRecord;
+                targetRecord.imbue(std::locale::classic());
+                targetRecord << std::fixed << std::setprecision(3)
+                             << "DUCT_PM_VISUAL_TARGET version=1 frame="
+                             << impl_->visualPreviewPresentedFrame << " scenario="
+                             << ProjectManagerPreviewScenarioId(impl_->surfaceScenario)
+                             << " target=" << ProjectManagerVisualTargetId(target.target)
+                             << " kind=" << VisualTargetGeometryKindId(target.kind)
+                             << " minX=" << target.logicalRect.min.x
+                             << " minY=" << target.logicalRect.min.y
+                             << " maxX=" << target.logicalRect.max.x
+                             << " maxY=" << target.logicalRect.max.y << '\n';
+                std::cout << targetRecord.str();
+            }
             std::cout << "DUCT_PM_VISUAL_FRAME_READY version=1 frame="
                       << impl_->visualPreviewPresentedFrame
                       << " scenario=" << ProjectManagerPreviewScenarioId(impl_->surfaceScenario)

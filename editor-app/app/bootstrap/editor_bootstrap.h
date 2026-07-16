@@ -44,6 +44,7 @@ struct EditorBootstrapDesc {
     // App-private synchronization for the visual capture harness.
     bool pmVisualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario pmVisualPreviewScenario = ProjectManagerPreviewScenario::Projects;
+    std::optional<ProjectManagerVisualTarget> pmVisualPreviewTarget;
     EditorBuildKind buildKind = DefaultEditorBuildKind();
 };
 

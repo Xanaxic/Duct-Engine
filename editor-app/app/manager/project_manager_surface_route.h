@@ -7,6 +7,7 @@
 #include "editor-app/app/manager/project_manager_startup_error.h"
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_runtime.h"
 
@@ -35,6 +36,19 @@ class EditorChromeController;
 class EditorProductUiHost;
 class ProjectManagerLaunchRequestSink;
 
+enum class ProjectManagerVisualTargetGeometryKind : std::uint8_t {
+    WindowHitTest,
+    DguiHitTarget,
+    DguiVerticalScrollbarThumb,
+};
+
+struct ProjectManagerVisualTargetSnapshot {
+    ProjectManagerVisualTarget target = ProjectManagerVisualTarget::ChromeMinimize;
+    ProjectManagerVisualTargetGeometryKind kind =
+        ProjectManagerVisualTargetGeometryKind::WindowHitTest;
+    dgui::DguiRect logicalRect{};
+};
+
 namespace detail {
 
 void ConfigureProjectManagerMaximizeButtonPresentation(
@@ -61,8 +75,10 @@ class ProjectManagerSurfaceRoute final {
     [[nodiscard]] static constexpr auto ChromeHeight() noexcept -> float {
         return kProjectManagerChromeHeight;
     }
-    [[nodiscard]] static auto CreatePreview(ProjectManagerPreviewScenario scenario,
-                                            std::optional<ProjectManagerStartupError> startupError)
+    [[nodiscard]] static auto
+    CreatePreview(ProjectManagerPreviewScenario scenario,
+                  std::optional<ProjectManagerStartupError> startupError,
+                  std::optional<ProjectManagerVisualTarget> visualTarget = std::nullopt)
         -> Result<ProjectManagerSurfaceRoute>;
     [[nodiscard]] static auto CreateFormal(
         std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
@@ -79,10 +95,17 @@ class ProjectManagerSurfaceRoute final {
     [[nodiscard]] auto AbortActionFrame() -> Result<void>;
     [[nodiscard]] auto FinalizeActionFrame() -> Result<void>;
     [[nodiscard]] auto CommitFinalizedFrameActions(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto RequestedVisualTarget() const noexcept
+        -> std::optional<ProjectManagerVisualTarget>;
+    [[nodiscard]] auto CurrentVisualTargetSnapshot() const noexcept
+        -> const std::optional<ProjectManagerVisualTargetSnapshot>& {
+        return currentVisualTargetSnapshot_;
+    }
 
   private:
     struct PreviewMode {
         ProjectManagerPreviewScenario scenario = ProjectManagerPreviewScenario::Projects;
+        std::optional<ProjectManagerVisualTarget> visualTarget;
         ProjectManagerMockIntentHandler intentHandler{};
     };
 
@@ -90,6 +113,7 @@ class ProjectManagerSurfaceRoute final {
     ProjectManagerFinalizedActionQueue actionQueue_{};
     std::variant<PreviewMode, ProjectManagerProductSession> mode_{};
     std::optional<ProjectManagerStartupError> startupError_;
+    std::optional<ProjectManagerVisualTargetSnapshot> currentVisualTargetSnapshot_;
 };
 
 } // namespace duct::editor

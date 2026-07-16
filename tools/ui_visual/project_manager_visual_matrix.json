@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "logicalClientSize": {
     "width": 1360,
     "height": 980
@@ -26,26 +26,22 @@
         {
           "id": "chrome-minimize-hover",
           "action": "hover",
-          "anchor": "top-right",
-          "clientOffset": { "x": -115, "y": 32 }
+          "target": "chrome.minimize"
         },
         {
           "id": "chrome-maximize-hover",
           "action": "hover",
-          "anchor": "top-right",
-          "clientOffset": { "x": -69, "y": 32 }
+          "target": "chrome.maximize"
         },
         {
           "id": "chrome-close-hover",
           "action": "hover",
-          "anchor": "top-right",
-          "clientOffset": { "x": -23, "y": 32 }
+          "target": "chrome.close"
         },
         {
           "id": "chrome-maximize-pressed",
           "action": "press",
-          "anchor": "top-right",
-          "clientOffset": { "x": -69, "y": 32 }
+          "target": "chrome.maximize"
         }
       ]
     },
@@ -55,19 +51,17 @@
         {
           "id": "language-dropdown-open",
           "action": "click",
-          "anchor": "center",
-          "clientOffset": { "x": 5, "y": -134 }
+          "target": "settings.language"
         }
       ]
     },
     {
-      "scenario": "new-project",
+      "scenario": "projects",
       "states": [
         {
-          "id": "modal-scrollbar-hover",
+          "id": "project-list-scrollbar-hover",
           "action": "hover",
-          "anchor": "center",
-          "clientOffset": { "x": 350, "y": 110 }
+          "target": "projects.scrollbar.thumb"
         }
       ]
     }

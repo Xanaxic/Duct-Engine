@@ -22,9 +22,21 @@ enum class ProjectManagerPreviewScenario : std::uint8_t {
     RecentIndexError,
 };
 
+enum class ProjectManagerVisualTarget : std::uint8_t {
+    ChromeMinimize,
+    ChromeMaximize,
+    ChromeClose,
+    SettingsLanguage,
+    ProjectListScrollbarThumb,
+};
+
 [[nodiscard]] auto ParseProjectManagerPreviewScenario(std::string_view id)
     -> Result<ProjectManagerPreviewScenario>;
 [[nodiscard]] auto ProjectManagerPreviewScenarioId(ProjectManagerPreviewScenario scenario) noexcept
+    -> std::string_view;
+[[nodiscard]] auto ParseProjectManagerVisualTarget(std::string_view id)
+    -> Result<ProjectManagerVisualTarget>;
+[[nodiscard]] auto ProjectManagerVisualTargetId(ProjectManagerVisualTarget target) noexcept
     -> std::string_view;
 [[nodiscard]] auto InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario scenario,
                                                            ProjectManagerSurfaceState& state)

@@ -61,6 +61,40 @@ auto ProjectManagerPreviewScenarioId(ProjectManagerPreviewScenario scenario) noe
     return "unknown";
 }
 
+auto ParseProjectManagerVisualTarget(std::string_view id) -> Result<ProjectManagerVisualTarget> {
+    constexpr ProjectManagerVisualTarget kTargets[] = {
+        ProjectManagerVisualTarget::ChromeMinimize,
+        ProjectManagerVisualTarget::ChromeMaximize,
+        ProjectManagerVisualTarget::ChromeClose,
+        ProjectManagerVisualTarget::SettingsLanguage,
+        ProjectManagerVisualTarget::ProjectListScrollbarThumb,
+    };
+    for (const auto target : kTargets) {
+        if (ProjectManagerVisualTargetId(target) == id) {
+            return Result<ProjectManagerVisualTarget>::Ok(target);
+        }
+    }
+    return Result<ProjectManagerVisualTarget>::Err(
+        ErrorCode::InvalidData, "Unknown Project Manager visual target: " + std::string(id),
+        duct::ErrorSubsystem::Editor);
+}
+
+auto ProjectManagerVisualTargetId(ProjectManagerVisualTarget target) noexcept -> std::string_view {
+    switch (target) {
+    case ProjectManagerVisualTarget::ChromeMinimize:
+        return "chrome.minimize";
+    case ProjectManagerVisualTarget::ChromeMaximize:
+        return "chrome.maximize";
+    case ProjectManagerVisualTarget::ChromeClose:
+        return "chrome.close";
+    case ProjectManagerVisualTarget::SettingsLanguage:
+        return "settings.language";
+    case ProjectManagerVisualTarget::ProjectListScrollbarThumb:
+        return "projects.scrollbar.thumb";
+    }
+    return "unknown";
+}
+
 auto InitializeProjectManagerPreviewScenario(ProjectManagerPreviewScenario scenario,
                                              ProjectManagerSurfaceState& state) -> Result<void> {
     state = ProjectManagerSurfaceState{};

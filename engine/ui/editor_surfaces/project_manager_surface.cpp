@@ -1889,6 +1889,7 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                            .stableId = "pm_visual_project_list",
                            .size = dgui::DguiVec2{max.x - min.x, max.y - min.y},
                            .border = false,
+                           .verticalScrollbarSemanticTarget = "pm.project_list.scrollbar.thumb",
                        });
     if (childScopeResult.IsErr()) {
         return Result<void>::Err(std::move(childScopeResult).TakeError());

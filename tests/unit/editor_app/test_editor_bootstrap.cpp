@@ -143,6 +143,17 @@ TEST(EditorBootstrap, CaptureSyncRequiresProtectedVisualPreview) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(EditorBootstrap, VisualTargetRequiresCaptureSync) {
+    duct::editor::EditorBootstrapDesc desc;
+    desc.pmVisualPreview = true;
+    desc.pmVisualPreviewTarget = duct::editor::ProjectManagerVisualTarget::ChromeMaximize;
+
+    auto result = duct::editor::ResolveEditorBootstrap(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 TEST(ProjectManagerLaunchRequestSink, EmptySinkProducesUserExit) {
     duct::editor::ProjectManagerLaunchRequestSink sink;
 

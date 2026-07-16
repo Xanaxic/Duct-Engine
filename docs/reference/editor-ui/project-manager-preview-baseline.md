@@ -46,16 +46,22 @@ Supported scenario IDs:
 ## Exact visual gate
 
 The matrix contract lives in
-`tools/ui_visual/project_manager_visual_matrix.json`. It covers 100%/150% DPI,
+`tools/ui_visual/project_manager_visual_matrix.json` (manifest version 4). It covers 100%/150% DPI,
 restored/maximized windows, every page/modal, custom chrome hover/pressed states, an open dropdown,
 scrollbar evidence, the legitimate empty-project-index state and corrupt-index recovery feedback.
+Interaction cases declare a typed logical target instead of an anchor/offset. The app records the
+actual chrome hit-test, DGUI hit-target or vertical-scrollbar-thumb rectangle for the same successfully
+presented frame; the harness scales its center into physical client pixels. Chrome cases additionally
+assert the matching Win32 non-client hit-test result before sending client mouse input. Missing target
+records, wrong geometry kinds and manifest versions other than 4 are hard failures with no coordinate
+fallback.
 
 Capture one case:
 
 ```powershell
 .\tools\ui_visual\capture_project_manager_visual_preview.ps1 `
   -Scenario settings -DpiPercent 100 -WindowState restored `
-  -Interaction language-dropdown-open
+  -Interaction language-dropdown-open -Action click -Target settings.language
 ```
 
 Run one DPI exact comparison after approved baselines exist for every manifest case:

@@ -63,6 +63,16 @@ auto DguiContext::CloseActiveModal() const -> Result<void> {
     return runtime_->CloseActiveModal(hostFrameSerial_);
 }
 
+auto DguiContext::RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,
+                                       DguiRect logicalRect) const -> Result<void> {
+    if (runtime_ == nullptr || hostFrameSerial_ == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI semantic target requires an active context",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    return runtime_->RecordSemanticTarget(hostFrameSerial_, id, kind, logicalRect);
+}
+
 namespace detail {
 
 auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,

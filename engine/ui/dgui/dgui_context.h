@@ -12,6 +12,8 @@ namespace duct::dgui {
 
 class DguiRuntime;
 class DguiContext;
+class DguiChildScope;
+enum class DguiSemanticTargetKind : std::uint8_t;
 
 namespace detail {
 [[nodiscard]] auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,
@@ -71,6 +73,9 @@ class DguiContext final {
   private:
     DguiContext() = default;
 
+    [[nodiscard]] auto RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,
+                                            DguiRect logicalRect) const -> Result<void>;
+
     DguiRuntime* runtime_ = nullptr;
     ui_runtime::UiDrawContext ui_{};
     DguiStyle style_{};
@@ -79,6 +84,7 @@ class DguiContext final {
     friend auto detail::BuildDguiContext(DguiRuntime&, ui_runtime::UiHostFrameToken,
                                          const ui_runtime::UiDrawContext&) -> Result<DguiContext>;
     friend class DguiFrame;
+    friend class DguiChildScope;
 };
 
 } // namespace duct::dgui

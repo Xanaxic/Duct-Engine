@@ -193,6 +193,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
                 .visualPreview = launchDesc.visualPreview,
                 .visualPreviewCaptureSync = launchDesc.visualPreviewCaptureSync,
                 .visualPreviewScenario = launchDesc.visualPreviewScenario,
+                .visualPreviewTarget = launchDesc.visualPreviewTarget,
                 .launchRequestSink = launchDesc.visualPreview ? nullptr : &launchRequestSink,
             };
             auto pathResult =

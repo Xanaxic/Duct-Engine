@@ -28,6 +28,20 @@ TEST(ProjectManagerPreviewScenario, ParsesEverySupportedScenario) {
     EXPECT_TRUE(ParseProjectManagerPreviewScenario("unknown").IsErr());
 }
 
+TEST(ProjectManagerVisualTarget, ParsesEverySupportedTarget) {
+    constexpr const char* kTargetIds[] = {
+        "chrome.minimize",   "chrome.maximize",          "chrome.close",
+        "settings.language", "projects.scrollbar.thumb",
+    };
+
+    for (const char* id : kTargetIds) {
+        auto parsed = ParseProjectManagerVisualTarget(id);
+        ASSERT_TRUE(parsed.IsOk()) << id << ": " << parsed.GetError().Message();
+        EXPECT_EQ(ProjectManagerVisualTargetId(parsed.Unwrap()), id);
+    }
+    EXPECT_TRUE(ParseProjectManagerVisualTarget("unknown").IsErr());
+}
+
 TEST(ProjectManagerPreviewScenario, RecentIndexErrorOpensOperationFeedback) {
     ProjectManagerSurfaceState state;
 

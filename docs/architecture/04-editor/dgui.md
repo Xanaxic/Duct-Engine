@@ -56,6 +56,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   直接调用 native input API 模拟动态输入。
 - `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
   `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。
+- `DguiFrame::ObserveSemanticTarget()` 是 dev/tooling 使用的单目标、单帧 geometry probe；
+  `DguiCanvas::HitTarget` 可记录实际 logical hit rect，`DguiChildScope` 可记录 native vertical
+  scrollbar thumb rect。thumb geometry 使用当前 native window 的 scrollbar frame、content/visible
+  size、scroll position 与 style minimum grab size，不由产品层估算。probe 不拥有跨帧状态，未绘制的
+  target 通过 query 返回显式错误；产品 interaction 仍只走正常 DGUI input path。
 - `dgui_native.*`、`dgui_canvas.cpp`、`dgui_gizmo.cpp` 是唯一可以包含 `<imgui.h>` / ImGuizmo 的
   DGUI implementation seam。
   DGUI public headers 只暴露 Duct-owned types。

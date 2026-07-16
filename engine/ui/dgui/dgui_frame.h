@@ -5,6 +5,7 @@
 #include "engine/ui/ui_runtime/ui_frame_contract.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,6 +14,18 @@ namespace duct::dgui {
 
 class DguiRuntime;
 class DguiWindowScope;
+class DguiCanvas;
+
+enum class DguiSemanticTargetKind : std::uint8_t {
+    HitTarget = 0,
+    VerticalScrollbarThumb,
+};
+
+struct DguiSemanticTarget {
+    std::string id;
+    DguiSemanticTargetKind kind = DguiSemanticTargetKind::HitTarget;
+    DguiRect logicalRect{};
+};
 
 class DguiFrame final {
   public:
@@ -30,6 +43,8 @@ class DguiFrame final {
     [[nodiscard]] auto Context() noexcept -> DguiContext& { return context_; }
     [[nodiscard]] auto Context() const noexcept -> const DguiContext& { return context_; }
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
+    [[nodiscard]] auto ObserveSemanticTarget(std::string_view id) -> Result<void>;
+    [[nodiscard]] auto ObservedSemanticTarget() const -> Result<DguiSemanticTarget>;
 
     // End only finalizes the DGUI semantic recording session.  The backend
     // still owns native EndFrame/Render and must be called by the app layer.
@@ -48,6 +63,8 @@ class DguiFrame final {
                                            std::uint8_t nativeStyleVarCount) -> std::uint64_t;
     [[nodiscard]] auto CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
                                         std::uint8_t nativeStyleVarCount) -> Result<void>;
+    [[nodiscard]] auto RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,
+                                            DguiRect logicalRect) -> Result<void>;
 
     DguiRuntime* runtime_ = nullptr;
     DguiContext context_{};
@@ -58,6 +75,7 @@ class DguiFrame final {
 
     friend class DguiRuntime;
     friend class DguiWindowScope;
+    friend class DguiCanvas;
 };
 
 class DguiRuntime final {
@@ -99,6 +117,13 @@ class DguiRuntime final {
     [[nodiscard]] auto RegisterVisibleModal(std::uint64_t serial, std::string_view stableId,
                                             std::uint32_t nativeId) -> Result<void>;
     [[nodiscard]] auto CloseActiveModal(std::uint64_t serial) -> Result<void>;
+    [[nodiscard]] auto ObserveSemanticTarget(std::uint64_t serial, std::string_view id)
+        -> Result<void>;
+    [[nodiscard]] auto RecordSemanticTarget(std::uint64_t serial, std::string_view id,
+                                            DguiSemanticTargetKind kind, DguiRect logicalRect)
+        -> Result<void>;
+    [[nodiscard]] auto ObservedSemanticTarget(std::uint64_t serial) const
+        -> Result<DguiSemanticTarget>;
 
     std::uint64_t activeSerial_ = 0;
     std::uint64_t nextScopeId_ = 1;
@@ -106,6 +131,8 @@ class DguiRuntime final {
     std::string activeModalStableId_{};
     std::string visibleModalStableId_{};
     std::uint32_t activeModalNativeId_ = 0;
+    std::string observedSemanticTargetId_{};
+    std::optional<DguiSemanticTarget> observedSemanticTarget_{};
 
     friend class DguiFrame;
     friend class DguiContext;

@@ -77,6 +77,86 @@ ValidateStartupError(const std::optional<ProjectManagerStartupError>& startupErr
     return Result<void>::Ok();
 }
 
+constexpr std::string_view kSettingsLanguageSemanticTarget = "pm_settings_language";
+constexpr std::string_view kProjectListScrollbarSemanticTarget = "pm.project_list.scrollbar.thumb";
+
+[[nodiscard]] auto IsCompatibleVisualTarget(ProjectManagerPreviewScenario scenario,
+                                            ProjectManagerVisualTarget target) noexcept -> bool {
+    switch (target) {
+    case ProjectManagerVisualTarget::ChromeMinimize:
+    case ProjectManagerVisualTarget::ChromeMaximize:
+    case ProjectManagerVisualTarget::ChromeClose:
+        return true;
+    case ProjectManagerVisualTarget::SettingsLanguage:
+        return scenario == ProjectManagerPreviewScenario::Settings;
+    case ProjectManagerVisualTarget::ProjectListScrollbarThumb:
+        return scenario == ProjectManagerPreviewScenario::Projects;
+    }
+    return false;
+}
+
+[[nodiscard]] auto DguiSemanticTargetId(ProjectManagerVisualTarget target) noexcept
+    -> std::string_view {
+    switch (target) {
+    case ProjectManagerVisualTarget::SettingsLanguage:
+        return kSettingsLanguageSemanticTarget;
+    case ProjectManagerVisualTarget::ProjectListScrollbarThumb:
+        return kProjectListScrollbarSemanticTarget;
+    case ProjectManagerVisualTarget::ChromeMinimize:
+    case ProjectManagerVisualTarget::ChromeMaximize:
+    case ProjectManagerVisualTarget::ChromeClose:
+        return {};
+    }
+    return {};
+}
+
+[[nodiscard]] auto ChromeHitTestRegion(ProjectManagerVisualTarget target) noexcept
+    -> std::optional<platform::WindowHitTestRegion> {
+    switch (target) {
+    case ProjectManagerVisualTarget::ChromeMinimize:
+        return platform::WindowHitTestRegion::MinimizeButton;
+    case ProjectManagerVisualTarget::ChromeMaximize:
+        return platform::WindowHitTestRegion::MaximizeButton;
+    case ProjectManagerVisualTarget::ChromeClose:
+        return platform::WindowHitTestRegion::CloseButton;
+    case ProjectManagerVisualTarget::SettingsLanguage:
+    case ProjectManagerVisualTarget::ProjectListScrollbarThumb:
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] auto CaptureChromeVisualTarget(ProjectManagerVisualTarget target,
+                                             const platform::WindowHitTestProvider& provider)
+    -> Result<ProjectManagerVisualTargetSnapshot> {
+    const auto expectedRegion = ChromeHitTestRegion(target);
+    if (!expectedRegion.has_value()) {
+        return Result<ProjectManagerVisualTargetSnapshot>::Err(
+            ErrorCode::InvalidData, "Project Manager visual target is not a chrome hit-test target",
+            ErrorSubsystem::Editor);
+    }
+    const auto region =
+        std::find_if(provider.regions.begin(), provider.regions.end(),
+                     [&](const auto& candidate) { return candidate.region == *expectedRegion; });
+    if (region == provider.regions.end()) {
+        return Result<ProjectManagerVisualTargetSnapshot>::Err(
+            ErrorCode::InvalidState,
+            "Project Manager chrome visual target has no native hit-test region",
+            ErrorSubsystem::Editor);
+    }
+    return Result<ProjectManagerVisualTargetSnapshot>::Ok(ProjectManagerVisualTargetSnapshot{
+        .target = target,
+        .kind = ProjectManagerVisualTargetGeometryKind::WindowHitTest,
+        .logicalRect =
+            dgui::DguiRect{
+                .min = dgui::DguiVec2{static_cast<float>(region->rect.x),
+                                      static_cast<float>(region->rect.y)},
+                .max = dgui::DguiVec2{static_cast<float>(region->rect.x + region->rect.width),
+                                      static_cast<float>(region->rect.y + region->rect.height)},
+            },
+    });
+}
+
 [[nodiscard]] auto SelectedProjectId(ProjectManagerSurfaceState& state,
                                      ProjectManagerProductSession& session) -> std::string {
     const auto content = session.ContentView();
@@ -147,10 +227,16 @@ auto detail::CommitProjectManagerProductActions(ProjectManagerSurfaceState& stat
 }
 
 auto ProjectManagerSurfaceRoute::CreatePreview(
-    ProjectManagerPreviewScenario scenario, std::optional<ProjectManagerStartupError> startupError)
-    -> Result<ProjectManagerSurfaceRoute> {
+    ProjectManagerPreviewScenario scenario, std::optional<ProjectManagerStartupError> startupError,
+    std::optional<ProjectManagerVisualTarget> visualTarget) -> Result<ProjectManagerSurfaceRoute> {
     if (auto valid = ValidateStartupError(startupError); valid.IsErr()) {
         return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
+    }
+    if (visualTarget.has_value() && !IsCompatibleVisualTarget(scenario, *visualTarget)) {
+        return Result<ProjectManagerSurfaceRoute>::Err(
+            ErrorCode::InvalidData,
+            "Project Manager visual target is incompatible with the preview scenario",
+            ErrorSubsystem::Editor);
     }
 
     ProjectManagerSurfaceRoute route;
@@ -158,7 +244,7 @@ auto ProjectManagerSurfaceRoute::CreatePreview(
     if (initialized.IsErr()) {
         return Result<ProjectManagerSurfaceRoute>::Err(std::move(initialized).TakeError());
     }
-    route.mode_ = PreviewMode{.scenario = scenario};
+    route.mode_ = PreviewMode{.scenario = scenario, .visualTarget = visualTarget};
     route.startupError_ = std::move(startupError);
     route.state_.startupErrorOpen = route.startupError_.has_value();
     return Result<ProjectManagerSurfaceRoute>::Ok(std::move(route));
@@ -217,6 +303,17 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
                                     "ProjectManager surface route fonts");
     }
     const auto fonts = fontsResult.Unwrap();
+    currentVisualTargetSnapshot_.reset();
+    auto* preview = std::get_if<PreviewMode>(&mode_);
+    if (preview != nullptr && preview->visualTarget.has_value()) {
+        const auto semanticTargetId = DguiSemanticTargetId(*preview->visualTarget);
+        if (!semanticTargetId.empty()) {
+            auto observed = frame.ObserveSemanticTarget(semanticTargetId);
+            if (observed.IsErr()) {
+                return observed;
+            }
+        }
+    }
 
     if (engine.window != nullptr && chromeController.IsInitialized() &&
         chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome) {
@@ -256,6 +353,14 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
         }
         auto hitTestProvider = std::move(provider).Unwrap();
         detail::ConfigureProjectManagerMaximizeButtonPresentation(hitTestProvider);
+        if (preview != nullptr && preview->visualTarget.has_value() &&
+            ChromeHitTestRegion(*preview->visualTarget).has_value()) {
+            auto captured = CaptureChromeVisualTarget(*preview->visualTarget, hitTestProvider);
+            if (captured.IsErr()) {
+                return Result<void>::Err(std::move(captured).TakeError());
+            }
+            currentVisualTargetSnapshot_ = std::move(captured).Unwrap();
+        }
         auto submitted =
             chromeController.SubmitHitTestProvider(*engine.window, std::move(hitTestProvider));
         if (submitted.IsErr()) {
@@ -284,7 +389,6 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
         }
     }
 
-    auto* preview = std::get_if<PreviewMode>(&mode_);
     auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
     ProjectManagerContentView content;
     if (preview != nullptr) {
@@ -320,6 +424,30 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
     if (surface.IsErr()) {
         return Result<void>::Err(std::move(surface).TakeError());
     }
+    if (preview != nullptr && preview->visualTarget.has_value() &&
+        !DguiSemanticTargetId(*preview->visualTarget).empty()) {
+        auto observed = frame.ObservedSemanticTarget();
+        if (observed.IsOk()) {
+            const auto& semanticTarget = observed.Unwrap();
+            const auto expectedKind =
+                *preview->visualTarget == ProjectManagerVisualTarget::SettingsLanguage
+                    ? dgui::DguiSemanticTargetKind::HitTarget
+                    : dgui::DguiSemanticTargetKind::VerticalScrollbarThumb;
+            if (semanticTarget.kind != expectedKind) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Project Manager visual target resolved to an unexpected DGUI target kind",
+                    ErrorSubsystem::Editor);
+            }
+            currentVisualTargetSnapshot_ = ProjectManagerVisualTargetSnapshot{
+                .target = *preview->visualTarget,
+                .kind = expectedKind == dgui::DguiSemanticTargetKind::HitTarget
+                            ? ProjectManagerVisualTargetGeometryKind::DguiHitTarget
+                            : ProjectManagerVisualTargetGeometryKind::DguiVerticalScrollbarThumb,
+                .logicalRect = semanticTarget.logicalRect,
+            };
+        }
+    }
     auto surfaceResult = std::move(surface).Unwrap();
     for (auto& intent : surfaceResult.intents) {
         auto staged = actionQueue_.Stage(std::move(intent));
@@ -328,6 +456,12 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
         }
     }
     return Result<void>::Ok();
+}
+
+auto ProjectManagerSurfaceRoute::RequestedVisualTarget() const noexcept
+    -> std::optional<ProjectManagerVisualTarget> {
+    const auto* preview = std::get_if<PreviewMode>(&mode_);
+    return preview != nullptr ? preview->visualTarget : std::nullopt;
 }
 
 auto ProjectManagerSurfaceRoute::AdvancePendingNativeDialog() -> Result<void> {

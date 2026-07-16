@@ -26,11 +26,7 @@ param(
     [ValidateSet("none", "hover", "press", "click")]
     [string]$Action = "none",
 
-    [ValidateSet("top-left", "top-right", "center")]
-    [string]$Anchor = "top-left",
-
-    [double]$ClientOffsetX = 0.0,
-    [double]$ClientOffsetY = 0.0,
+    [string]$Target = "",
     [int]$LogicalClientWidth = 1360,
     [int]$LogicalClientHeight = 980,
 
@@ -293,6 +289,59 @@ function Wait-PresentedFrame([System.Diagnostics.Process]$Process, [string]$Path
     throw "Timed out waiting for a successful Present marker after frame $AfterFrame."
 }
 
+function Get-LatestVisualTarget([string]$Path, [string]$ExpectedScenario,
+                                [string]$ExpectedTarget) {
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return $null
+    }
+    try {
+        $content = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+    } catch {
+        return $null
+    }
+    if ([string]::IsNullOrEmpty($content)) {
+        return $null
+    }
+    $escapedScenario = [Regex]::Escape($ExpectedScenario)
+    $escapedTarget = [Regex]::Escape($ExpectedTarget)
+    $number = "[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
+    $pattern = "DUCT_PM_VISUAL_TARGET version=1 frame=(\d+) scenario=${escapedScenario} target=${escapedTarget} kind=([^ ]+) minX=($number) minY=($number) maxX=($number) maxY=($number)(?:\r?\n|$)"
+    $matches = [Regex]::Matches($content, $pattern)
+    if ($matches.Count -eq 0) {
+        return $null
+    }
+    $match = $matches[$matches.Count - 1]
+    return [pscustomobject]@{
+        Frame = [uint64]$match.Groups[1].Value
+        Kind = $match.Groups[2].Value
+        MinX = [double]::Parse($match.Groups[3].Value,
+                               [Globalization.CultureInfo]::InvariantCulture)
+        MinY = [double]::Parse($match.Groups[4].Value,
+                               [Globalization.CultureInfo]::InvariantCulture)
+        MaxX = [double]::Parse($match.Groups[5].Value,
+                               [Globalization.CultureInfo]::InvariantCulture)
+        MaxY = [double]::Parse($match.Groups[6].Value,
+                               [Globalization.CultureInfo]::InvariantCulture)
+    }
+}
+
+function Wait-VisualTarget([System.Diagnostics.Process]$Process, [string]$Path,
+                           [string]$ExpectedScenario, [string]$ExpectedTarget,
+                           [uint64]$AfterFrame, [int]$TimeoutSeconds) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if ($Process.HasExited) {
+            throw "Duct Editor exited while waiting for a presented visual target."
+        }
+        $record = Get-LatestVisualTarget $Path $ExpectedScenario $ExpectedTarget
+        if ($null -ne $record -and $record.Frame -gt $AfterFrame) {
+            return $record
+        }
+        Start-Sleep -Milliseconds 50
+    }
+    throw "Timed out waiting for visual target '$ExpectedTarget' after frame $AfterFrame."
+}
+
 function Assert-CaptureWindowState([IntPtr]$Window, [string]$ExpectedState,
                                    [int]$Dpi, [int]$LogicalWidth,
                                    [int]$LogicalHeight) {
@@ -314,29 +363,35 @@ function Assert-CaptureWindowState([IntPtr]$Window, [string]$ExpectedState,
     return $client
 }
 
-function Resolve-ClientPoint([object]$Client, [string]$PointAnchor,
-                             [double]$OffsetX, [double]$OffsetY) {
-    switch ($PointAnchor) {
-        "top-left" { $baseX = 0.0; $baseY = 0.0 }
-        "top-right" { $baseX = $Client.Width; $baseY = 0.0 }
-        "center" { $baseX = $Client.Width / 2.0; $baseY = $Client.Height / 2.0 }
-        default { throw "Unsupported client-relative anchor: $PointAnchor" }
-    }
-    $clientX = $baseX + $OffsetX
-    $clientY = $baseY + $OffsetY
-    if ($clientX -lt 0.0 -or $clientX -ge $Client.Width -or
-        $clientY -lt 0.0 -or $clientY -ge $Client.Height) {
-        throw "Interaction point is outside the client area: ($clientX, $clientY) in $($Client.Width)x$($Client.Height)."
-    }
-    return [pscustomobject]@{ X = $clientX; Y = $clientY }
-}
-
 function Set-ClientCursor([IntPtr]$Window, [double]$ClientX, [double]$ClientY) {
     $client = Get-ClientGeometry $Window
     $screenX = $client.X + [Math]::Round($ClientX)
     $screenY = $client.Y + [Math]::Round($ClientY)
     if (-not [DuctVisualCaptureNative]::SetCursorPos($screenX, $screenY)) {
         throw "SetCursorPos failed."
+    }
+}
+
+function Assert-NativeHitTest([IntPtr]$Window, [string]$VisualTarget,
+                              [double]$ClientX, [double]$ClientY) {
+    $expected = switch ($VisualTarget) {
+        "chrome.minimize" { 8 }
+        "chrome.maximize" { 9 }
+        "chrome.close" { 20 }
+        default { return }
+    }
+    $screenPoint = New-Object DuctVisualCaptureNative+Point
+    $screenPoint.X = [int][Math]::Round($ClientX)
+    $screenPoint.Y = [int][Math]::Round($ClientY)
+    if (-not [DuctVisualCaptureNative]::ClientToScreen($Window, [ref]$screenPoint)) {
+        throw "ClientToScreen failed while validating native hit testing."
+    }
+    $packedPoint = (($screenPoint.Y -band 0xFFFF) -shl 16) -bor
+                   ($screenPoint.X -band 0xFFFF)
+    $actual = [DuctVisualCaptureNative]::SendMessage(
+        $Window, 0x0084, [UIntPtr]::Zero, [IntPtr]::new($packedPoint)).ToInt64()
+    if ($actual -ne $expected) {
+        throw "Native hit-test mismatch for '$VisualTarget': expected $expected, actual $actual."
     }
 }
 
@@ -372,11 +427,28 @@ if ($StableFrameCount -ne 3) {
 if (($Action -eq "none") -ne ($Interaction -eq "none")) {
     throw "Interaction id and action must either both be none or both describe an interaction."
 }
+if (($Action -eq "none") -ne ([string]::IsNullOrEmpty($Target))) {
+    throw "Visual target must be empty only for non-interaction captures."
+}
+$supportedTargets = @(
+    "chrome.minimize",
+    "chrome.maximize",
+    "chrome.close",
+    "settings.language",
+    "projects.scrollbar.thumb"
+)
+if ($Action -ne "none" -and $Target -notin $supportedTargets) {
+    throw "Unsupported Project Manager visual target: $Target"
+}
 Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
 
+$launchArguments = @("--pm-visual-preview-scenario", $Scenario,
+                     "--pm-visual-preview-capture-sync")
+if (-not [string]::IsNullOrEmpty($Target)) {
+    $launchArguments += @("--pm-visual-preview-target", $Target)
+}
 $process = Start-Process -FilePath $resolvedEditor `
-    -ArgumentList @("--pm-visual-preview-scenario", $Scenario,
-                    "--pm-visual-preview-capture-sync") `
+    -ArgumentList $launchArguments `
     -WorkingDirectory $repoRoot -RedirectStandardOutput $stdoutPath `
     -RedirectStandardError $stderrPath -PassThru
 
@@ -445,7 +517,35 @@ try {
         Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
     }
     if ($Action -ne "none") {
-        $point = Resolve-ClientPoint $client $Anchor $ClientOffsetX $ClientOffsetY
+        $targetRecord = Wait-VisualTarget $process $stdoutPath $Scenario $Target `
+            $presentedFrame $StartupTimeoutSeconds
+        $presentedFrame = $targetRecord.Frame
+        $expectedKind = switch ($Target) {
+            { $_ -in @("chrome.minimize", "chrome.maximize", "chrome.close") } {
+                "window-hit-test"
+            }
+            "settings.language" { "dgui-hit-target" }
+            "projects.scrollbar.thumb" { "dgui-vertical-scrollbar-thumb" }
+            default { throw "Unsupported visual target kind mapping: $Target" }
+        }
+        if ($targetRecord.Kind -ne $expectedKind) {
+            throw "Visual target kind mismatch for '$Target': expected $expectedKind, actual $($targetRecord.Kind)."
+        }
+        if ($targetRecord.MaxX -le $targetRecord.MinX -or
+            $targetRecord.MaxY -le $targetRecord.MinY) {
+            throw "Visual target '$Target' has an empty logical rectangle."
+        }
+        $logicalCenterX = ($targetRecord.MinX + $targetRecord.MaxX) / 2.0
+        $logicalCenterY = ($targetRecord.MinY + $targetRecord.MaxY) / 2.0
+        $point = [pscustomobject]@{
+            X = [Math]::Round($logicalCenterX * $scale)
+            Y = [Math]::Round($logicalCenterY * $scale)
+        }
+        if ($point.X -lt 0 -or $point.X -ge $client.Width -or
+            $point.Y -lt 0 -or $point.Y -ge $client.Height) {
+            throw "Visual target '$Target' resolves outside the client area: ($($point.X), $($point.Y)) in $($client.Width)x$($client.Height)."
+        }
+        Assert-NativeHitTest $window $Target $point.X $point.Y
         $beforeInteractionFrame = $presentedFrame
         Set-ClientCursor $window $point.X $point.Y
         Send-ClientMouseMove $window $point.X $point.Y
