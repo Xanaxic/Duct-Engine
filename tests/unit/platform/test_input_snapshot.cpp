@@ -294,6 +294,7 @@ TEST(InputSnapshot, MouseButtonEdgesAreVisibleInTheEventFrame) {
 TEST(InputSnapshot, MouseButtonCoordinatesUpdatePositionWithoutMotionEvent) {
     duct::platform::Input input;
     auto pressed = MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left));
+    pressed.data.mouseButton.hasPosition = true;
     pressed.data.mouseButton.x = 219.0F;
     pressed.data.mouseButton.y = 87.0F;
 
@@ -302,6 +303,44 @@ TEST(InputSnapshot, MouseButtonCoordinatesUpdatePositionWithoutMotionEvent) {
     const auto [x, y] = input.GetMousePosition();
     EXPECT_FLOAT_EQ(x, 219.0F);
     EXPECT_FLOAT_EQ(y, 87.0F);
+}
+
+TEST(InputSnapshot, ButtonOnlyMouseEventPreservesExistingPosition) {
+    duct::platform::Input input;
+    input.ApplyEvent(MakeMouseMove(73.0F, 41.0F, 0.0F, 0.0F));
+
+    const auto pressed = MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left));
+    EXPECT_FALSE(pressed.data.mouseButton.hasPosition);
+    input.ApplyEvent(pressed);
+
+    const auto [x, y] = input.GetMousePosition();
+    EXPECT_FLOAT_EQ(x, 73.0F);
+    EXPECT_FLOAT_EQ(y, 41.0F);
+    EXPECT_TRUE(input.IsMouseButtonDown(MouseButton::Left));
+
+    const auto released = MakeMouseButtonUp(static_cast<std::uint8_t>(MouseButton::Left));
+    EXPECT_FALSE(released.data.mouseButton.hasPosition);
+    input.ApplyEvent(released);
+
+    const auto [releasedX, releasedY] = input.GetMousePosition();
+    EXPECT_FLOAT_EQ(releasedX, 73.0F);
+    EXPECT_FLOAT_EQ(releasedY, 41.0F);
+    EXPECT_FALSE(input.IsMouseButtonDown(MouseButton::Left));
+}
+
+TEST(InputSnapshot, PositionedMouseEventAcceptsOriginCoordinates) {
+    duct::platform::Input input;
+    input.ApplyEvent(MakeMouseMove(73.0F, 41.0F, 0.0F, 0.0F));
+
+    auto pressed = MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left));
+    pressed.data.mouseButton.hasPosition = true;
+    pressed.data.mouseButton.x = 0.0F;
+    pressed.data.mouseButton.y = 0.0F;
+    input.ApplyEvent(pressed);
+
+    const auto [x, y] = input.GetMousePosition();
+    EXPECT_FLOAT_EQ(x, 0.0F);
+    EXPECT_FLOAT_EQ(y, 0.0F);
 }
 
 TEST(InputSnapshot, UnknownKeyEventsNeverSetKeyState) {

@@ -101,6 +101,9 @@ struct MouseMoveData {
 
 struct MouseButtonData {
     std::uint8_t button = 0;
+    // Legacy/button-only event producers leave this false. Positioned backends must opt in so
+    // consumers never infer coordinate validity from a (0, 0) sentinel.
+    bool hasPosition = false;
     float x = 0.0F;
     float y = 0.0F;
 };
@@ -145,7 +148,10 @@ struct Event {
         TextInputData textInput;
         WindowDisplayScaleData windowDisplayScale;
 
-        Data() : windowResize{} {}
+        // TextInputData is the largest payload and value-initializes the full storage used by all
+        // current payloads. This keeps fields added with zero/false compatibility defaults
+        // deterministic when legacy producers activate a union member by assigning one field.
+        Data() : textInput{} {}
     } data;
 };
 

@@ -688,8 +688,8 @@ Event (variant):
   KeyUp { windowId, key, mods }
   TextInput { windowId, text: string }
   MouseMove { windowId, x, y, dx, dy }
-  MouseButtonDown { windowId, button, clicks: uint8 }
-  MouseButtonUp { windowId, button }
+  MouseButtonDown { windowId, button, hasPosition, x, y }
+  MouseButtonUp { windowId, button, hasPosition, x, y }
   MouseWheel { windowId, dx, dy, precise: bool }
   GamepadConnected { which: uint32, type: GamepadType }
   GamepadDisconnected { which: uint32 }
@@ -713,6 +713,11 @@ Event (variant):
   // 拖放事件（预留，Phase 0 不实现）
   FileDrop { windowId, filePaths: string[] }
 ```
+
+`MouseButtonData::hasPosition` 是显式坐标有效性合同。SDL3 backend 产生的 button down/up
+事件携带真实 logical window 坐标并将其设为 `true`，包括合法的 `(0, 0)`；旧测试、回放或自定义
+backend 只提供 button 时保持默认 `false`。`Input` 与 ImGui backend 对 button-only 事件只更新按键
+状态并保留既有鼠标位置，不得把 `(0, 0)` 猜作“无位置”哨兵。
 
 #### Ring Buffer 设计
 

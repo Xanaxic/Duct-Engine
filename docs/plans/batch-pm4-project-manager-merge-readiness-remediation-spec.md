@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2 已完成；Editor UI 项已移交重做阶段，当前仍为 **Request Changes / 不建议合并**）
+状态：执行中（A1/A2、B1/B2/B3 已完成；Editor UI 项已移交重做阶段，当前仍为 **Request Changes / 不建议合并**）
 
 - 审查日期：2026-07-16
 - 审查分支：`codex/project-manager-chrome-visual-pass`
@@ -330,8 +330,8 @@ main.cpp
   工具测试 `133/133`；include boundary、error policy、ArchMap、generated ArchMap 和 diff check 通过。
   UI boundary checker 仍只报告 `test_project_manager_surface_controls.cpp` 中 B2 前已存在的两处 native
   ImGui 测试访问，本批未新增该类违规。
-- **下一批**：执行 B3（MouseButton position validity、旧 producer 兼容、platform 架构文档），继续排除
-  Workspace/Editor UI 交互实现。
+- **后续批次**：B3 已在同一分支完成；下一项按依赖顺序执行 B4（typed launch request 携带
+  ProjectId/recovery context），继续排除 Workspace/Editor UI 交互实现。
 - **不得顺手处理**：PM4-R07 的 DGUI dock generation/Editor UI 身份问题继续移交 Editor 重做阶段；
   其已知地址复用测试不稳定不属于 B3。
 
@@ -390,6 +390,14 @@ main.cpp
   自定义 backend 只赋 button 时会把鼠标瞬移到左上角。platform 文档也没有更新合同。
 - **修复**：增加默认 false 的 `hasPosition` 或 typed optional position；旧 button-only producer 保持旧行为，
   SDL converter 显式标记 true，consumer 只在存在坐标时更新位置。增加两类兼容测试并同步架构文档。
+- **B3 执行状态（2026-07-16）**：已完成。`MouseButtonData::hasPosition` 默认 false，SDL button down/up
+  显式置 true；Input 与 ImGui consumer 仅在位置有效时更新坐标，`(0, 0)` 仍是合法显式坐标。事件 union
+  默认存储初始化覆盖 legacy producer 仅赋 `button` 的路径，button-only press/release 均保持已有鼠标位置。
+  platform 架构文档已同步合同。MSVC 与 clang-cl 定向测试各 `59/59`，MSVC 全量构建 `740/740`，
+  include boundary、error policy、Python 工具测试 `133/133` 和 diff check 通过。全量非 benchmark 中 B3
+  相关用例通过；另有两项未触及的 Project Manager path 测试在本机因 `Administrator`/`ADMINI~1`
+  路径表示差异稳定失败，不能计为 B3 回归，也不能将整套测试描述为全绿。UI boundary checker 仍只报告
+  B2 交接已记录的两处 native ImGui 测试访问，本批未新增该类违规。
 
 ### PM4-R10 — Handoff 丢失 ProjectId，恢复状态只能显示不能持久化
 
@@ -579,7 +587,7 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 1. B1（已完成）：建立 native path / UTF-8 codec 和 `LoadProject(path)` 主入口；保留旧 adapter。
 2. B2（已完成）：surface 动态路径状态，移除 260 字节限制；非 ASCII/长路径测试。
-3. B3：MouseButton position validity；旧 producer 兼容测试；更新 platform 架构文档。
+3. B3（已完成）：MouseButton position validity；旧 producer 兼容测试；更新 platform 架构文档。
 4. B4：typed launch request 带 ProjectId/recovery context。
 
 建议提交：

@@ -52,8 +52,28 @@ TEST(Sdl3EventConverter, MouseButtonPreservesClickCoordinates) {
     EXPECT_EQ(out[0].type, EventType::MouseButtonDown);
     EXPECT_EQ(out[0].windowId, 7U);
     EXPECT_EQ(out[0].data.mouseButton.button, SDL_BUTTON_LEFT);
+    EXPECT_TRUE(out[0].data.mouseButton.hasPosition);
     EXPECT_FLOAT_EQ(out[0].data.mouseButton.x, 321.5F);
     EXPECT_FLOAT_EQ(out[0].data.mouseButton.y, 147.25F);
+}
+
+TEST(Sdl3EventConverter, MouseButtonReleaseMarksClickCoordinatesValid) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    sdl.button.windowID = 9;
+    sdl.button.button = SDL_BUTTON_RIGHT;
+    sdl.button.x = 0.0F;
+    sdl.button.y = 0.0F;
+
+    std::vector<Event> out;
+    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_EQ(out.size(), 1U);
+    EXPECT_EQ(out[0].type, EventType::MouseButtonUp);
+    EXPECT_EQ(out[0].windowId, 9U);
+    EXPECT_EQ(out[0].data.mouseButton.button, SDL_BUTTON_RIGHT);
+    EXPECT_TRUE(out[0].data.mouseButton.hasPosition);
+    EXPECT_FLOAT_EQ(out[0].data.mouseButton.x, 0.0F);
+    EXPECT_FLOAT_EQ(out[0].data.mouseButton.y, 0.0F);
 }
 
 // ── TextInput basic ───────────────────────────────────────────────────────────

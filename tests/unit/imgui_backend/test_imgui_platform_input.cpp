@@ -93,6 +93,7 @@ TEST(ImGuiPlatformInput, MouseButtonUpdatesPositionBeforePress) {
     duct::platform::Event press;
     press.type = duct::platform::EventType::MouseButtonDown;
     press.data.mouseButton.button = 1;
+    press.data.mouseButton.hasPosition = true;
     press.data.mouseButton.x = 216.0F;
     press.data.mouseButton.y = 92.0F;
     ASSERT_TRUE(input.ProcessEvent(press).IsOk());
@@ -100,6 +101,40 @@ TEST(ImGuiPlatformInput, MouseButtonUpdatesPositionBeforePress) {
     ImGui::NewFrame();
     EXPECT_FLOAT_EQ(io.MousePos.x, 216.0F);
     EXPECT_FLOAT_EQ(io.MousePos.y, 92.0F);
+    EXPECT_TRUE(io.MouseDown[ImGuiMouseButton_Left]);
+    ImGui::EndFrame();
+
+    input.Shutdown();
+    owner.Destroy();
+}
+
+TEST(ImGuiPlatformInput, ButtonOnlyMouseEventPreservesExistingPosition) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(400.0F, 300.0F);
+    io.DeltaTime = 1.0F / 60.0F;
+    io.ConfigInputTrickleEventQueue = false;
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+    ASSERT_TRUE(input.ProcessEvent(MakeMouseMove(73.0F, 41.0F)).IsOk());
+
+    duct::platform::Event press;
+    press.type = duct::platform::EventType::MouseButtonDown;
+    press.data.mouseButton.button = 1;
+    EXPECT_FALSE(press.data.mouseButton.hasPosition);
+    ASSERT_TRUE(input.ProcessEvent(press).IsOk());
+
+    ImGui::NewFrame();
+    EXPECT_FLOAT_EQ(io.MousePos.x, 73.0F);
+    EXPECT_FLOAT_EQ(io.MousePos.y, 41.0F);
     EXPECT_TRUE(io.MouseDown[ImGuiMouseButton_Left]);
     ImGui::EndFrame();
 
