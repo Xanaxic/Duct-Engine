@@ -19,8 +19,10 @@ if ($manifest.version -ne 4) {
     throw "Project Manager visual matrix manifest version 4 is required."
 }
 $baselineRoot = Join-Path $repoRoot $manifest.baselineRoot
+$baselineManifestPath = Join-Path $repoRoot $manifest.baselineManifest
 $captureScript = Join-Path $PSScriptRoot "capture_project_manager_visual_preview.ps1"
 $verifyScript = Join-Path $PSScriptRoot "verify_project_manager_visual_preview.ps1"
+$baselineTool = Join-Path $PSScriptRoot "project_manager_visual_baselines.py"
 
 if ($CaptureOnly -and -not $Capture) {
     throw "CaptureOnly requires Capture."
@@ -39,6 +41,14 @@ foreach ($windowState in $manifest.windowStates) {
     }
     foreach ($interactionCase in $manifest.interactionCases) {
         foreach ($interaction in $interactionCase.states) {
+            if ($interaction.PSObject.Properties.Name -contains "windowStates" -and
+                $interaction.windowStates -notcontains $windowState) {
+                continue
+            }
+            if ($interaction.PSObject.Properties.Name -contains "dpiPercents" -and
+                $interaction.dpiPercents -notcontains $DpiPercent) {
+                continue
+            }
             $cases.Add([pscustomobject]@{
                 Scenario = [string]$interactionCase.scenario
                 WindowState = [string]$windowState
@@ -47,6 +57,14 @@ foreach ($windowState in $manifest.windowStates) {
                 Target = [string]$interaction.target
             })
         }
+    }
+}
+
+if (-not $CaptureOnly) {
+    & python $baselineTool check --repo-root $repoRoot --matrix $manifestPath `
+        --manifest $baselineManifestPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Project Manager approved baseline corpus validation failed."
     }
 }
 

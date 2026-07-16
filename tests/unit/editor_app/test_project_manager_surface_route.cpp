@@ -5,6 +5,8 @@
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/ui/editor_framework/editor_chrome_controller.h"
+#include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
@@ -63,6 +65,52 @@ TEST(ProjectManagerSurfaceRoute, PreviewOwnsRequestedVisualTarget) {
     ASSERT_TRUE(route.Unwrap().RequestedVisualTarget().has_value());
     EXPECT_EQ(*route.Unwrap().RequestedVisualTarget(),
               ProjectManagerVisualTarget::SettingsLanguage);
+}
+
+TEST(ProjectManagerSurfaceRoute, ProjectsOwnListScrollbarVisualTarget) {
+    auto route = ProjectManagerSurfaceRoute::CreatePreview(
+        ProjectManagerPreviewScenario::Projects, std::nullopt,
+        ProjectManagerVisualTarget::ProjectListScrollbarThumb);
+
+    ASSERT_TRUE(route.IsOk()) << route.GetError().Message();
+    ASSERT_TRUE(route.Unwrap().RequestedVisualTarget().has_value());
+    EXPECT_EQ(*route.Unwrap().RequestedVisualTarget(),
+              ProjectManagerVisualTarget::ProjectListScrollbarThumb);
+}
+
+TEST(ProjectManagerSurfaceRoute, ChromeVisualTargetsFollowSubmittedHitTestSemantics) {
+    EditorChromeController controller;
+    auto tokens = controller.LayoutTokens();
+    tokens.titleBarHeight = 64;
+    tokens.buttonWidth = 46;
+    ASSERT_TRUE(controller.SetLayoutTokens(tokens).IsOk());
+    auto strip = duct::editor_widgets::DuctWindowChromeButtonStrip(
+        duct::editor_widgets::DuctWindowChromeButtonStripDesc{
+            .logicalWidth = 1360,
+            .titleBarHeight = tokens.titleBarHeight,
+            .buttonWidth = tokens.buttonWidth,
+        });
+    ASSERT_TRUE(strip.IsOk()) << strip.GetError().Message();
+    auto provider = controller.BuildHitTestProvider(1360, strip.Unwrap());
+    ASSERT_TRUE(provider.IsOk()) << provider.GetError().Message();
+
+    for (const auto target : {
+             ProjectManagerVisualTarget::ChromeMinimize,
+             ProjectManagerVisualTarget::ChromeMaximize,
+             ProjectManagerVisualTarget::ChromeClose,
+         }) {
+        auto snapshot = detail::CaptureProjectManagerChromeVisualTarget(
+            target, strip.Unwrap(), provider.Unwrap());
+        ASSERT_TRUE(snapshot.IsOk()) << ProjectManagerVisualTargetId(target) << ": "
+                                     << snapshot.GetError().Message();
+        EXPECT_EQ(snapshot.Unwrap().target, target);
+        EXPECT_EQ(snapshot.Unwrap().kind,
+                  ProjectManagerVisualTargetGeometryKind::WindowHitTest);
+        EXPECT_GE(snapshot.Unwrap().clientRect.min.x, 0.0F);
+        EXPECT_GT(snapshot.Unwrap().clientRect.max.x,
+                  snapshot.Unwrap().clientRect.min.x);
+        EXPECT_LE(snapshot.Unwrap().clientRect.max.x, 1360.0F);
+    }
 }
 
 TEST(ProjectManagerSurfaceRoute, RejectsVisualTargetForIncompatibleScenario) {

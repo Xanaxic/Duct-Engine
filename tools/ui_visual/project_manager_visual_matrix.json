@@ -61,10 +61,13 @@
         {
           "id": "project-list-scrollbar-hover",
           "action": "hover",
-          "target": "projects.scrollbar.thumb"
+          "target": "projects.scrollbar.thumb",
+          "windowStates": ["restored"],
+          "dpiPercents": [100]
         }
       ]
     }
   ],
-  "baselineRoot": "docs/reference/editor-ui/project-manager-preview"
+  "baselineRoot": "docs/reference/editor-ui/project-manager-preview/matrix-v4",
+  "baselineManifest": "docs/reference/editor-ui/project-manager-preview/matrix-v4/baseline_manifest.json"
 }

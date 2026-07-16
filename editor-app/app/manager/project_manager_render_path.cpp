@@ -944,10 +944,10 @@ auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
                              << ProjectManagerPreviewScenarioId(impl_->surfaceScenario)
                              << " target=" << ProjectManagerVisualTargetId(target.target)
                              << " kind=" << VisualTargetGeometryKindId(target.kind)
-                             << " minX=" << target.logicalRect.min.x
-                             << " minY=" << target.logicalRect.min.y
-                             << " maxX=" << target.logicalRect.max.x
-                             << " maxY=" << target.logicalRect.max.y << '\n';
+                             << " minX=" << target.clientRect.min.x
+                             << " minY=" << target.clientRect.min.y
+                             << " maxX=" << target.clientRect.max.x
+                             << " maxY=" << target.clientRect.max.y << '\n';
                 std::cout << targetRecord.str();
             }
             std::cout << "DUCT_PM_VISUAL_FRAME_READY version=1 frame="

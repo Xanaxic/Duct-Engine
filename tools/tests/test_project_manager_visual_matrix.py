@@ -45,7 +45,11 @@ def test_project_manager_visual_matrix_covers_required_oracle_states() -> None:
     } <= interactions
     for case in manifest["interactionCases"]:
         for state in case["states"]:
-            assert set(state) == {"id", "action", "target"}
+            assert set(state) in (
+                {"id", "action", "target"},
+                {"id", "action", "target", "windowStates"},
+                {"id", "action", "target", "windowStates", "dpiPercents"},
+            )
             assert state["action"] in {"hover", "press", "click"}
             assert state["target"] in {
                 "chrome.minimize",
@@ -54,12 +58,29 @@ def test_project_manager_visual_matrix_covers_required_oracle_states() -> None:
                 "settings.language",
                 "projects.scrollbar.thumb",
             }
+            if "windowStates" in state:
+                assert set(state["windowStates"]) <= set(manifest["windowStates"])
+            if "dpiPercents" in state:
+                assert set(state["dpiPercents"]) <= set(manifest["dpiPercents"])
 
-    cases_per_dpi = len(manifest["windowStates"]) * (
-        len(manifest["scenarios"])
-        + sum(len(case["states"]) for case in manifest["interactionCases"])
+    scrollbar = next(
+        state
+        for case in manifest["interactionCases"]
+        for state in case["states"]
+        if state["id"] == "project-list-scrollbar-hover"
     )
-    assert len(manifest["dpiPercents"]) * cases_per_dpi == 68
+    assert scrollbar["windowStates"] == ["restored"]
+    assert scrollbar["dpiPercents"] == [100]
+
+    base_cases_per_dpi = len(manifest["windowStates"]) * len(manifest["scenarios"])
+    interaction_cases = sum(
+        len(state.get("windowStates", manifest["windowStates"]))
+        * len(state.get("dpiPercents", manifest["dpiPercents"]))
+        for case in manifest["interactionCases"]
+        for state in case["states"]
+    )
+    base_cases = len(manifest["dpiPercents"]) * base_cases_per_dpi
+    assert base_cases + interaction_cases == 65
 
 
 def test_visual_tools_have_no_baseline_update_or_tolerance_escape_hatch() -> None:
@@ -91,7 +112,30 @@ def test_visual_matrix_runner_can_capture_evidence_without_promoting_baselines()
     assert "CaptureOnly requires Capture" in runner
     assert "if ($CaptureOnly)" in runner
     assert "continue" in runner
-    assert "$LASTEXITCODE" not in runner
+    assert "$interaction.windowStates -notcontains $windowState" in runner
+    assert "$interaction.dpiPercents -notcontains $DpiPercent" in runner
+
+
+def test_visual_matrix_compare_requires_approved_complete_baseline_corpus() -> None:
+    manifest = json.loads(
+        (REPO_ROOT / "tools/ui_visual/project_manager_visual_matrix.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    runner = (
+        REPO_ROOT / "tools/ui_visual/run_project_manager_visual_matrix.ps1"
+    ).read_text(encoding="utf-8")
+
+    assert manifest["baselineManifest"].endswith("baseline_manifest.json")
+    assert "project_manager_visual_baselines.py" in runner
+    baseline_gate = runner[
+        runner.index("if (-not $CaptureOnly)") : runner.index("foreach ($case in $cases)")
+    ]
+    assert " check " in baseline_gate
+    assert "--repo-root" in baseline_gate
+    assert "--matrix" in baseline_gate
+    assert "--manifest" in baseline_gate
+    assert "$LASTEXITCODE -ne 0" in baseline_gate
 
 
 def test_capture_accepts_every_manifest_scenario() -> None:
@@ -190,14 +234,36 @@ def test_capture_coordinates_are_manifest_driven() -> None:
     assert "-ClientOffsetY" not in runner
     assert "Resolve-ClientPoint" not in capture
     assert "DUCT_PM_VISUAL_TARGET" in capture
-    assert "$logicalCenterX * $scale" in capture
-    assert "$logicalCenterY * $scale" in capture
+    assert "$clientCenterX = ($targetRecord.MinX + $targetRecord.MaxX) / 2.0" in capture
+    assert "$clientCenterY = ($targetRecord.MinY + $targetRecord.MaxY) / 2.0" in capture
+    target_resolution = capture[
+        capture.index("$targetRecord = Wait-VisualTarget") :
+        capture.index("Assert-NativeHitTest", capture.index("$targetRecord = Wait-VisualTarget"))
+    ]
+    assert "X = [Math]::Round($clientCenterX)" in target_resolution
+    assert "Y = [Math]::Round($clientCenterY)" in target_resolution
+    assert "* $scale" not in target_resolution
     assert "Assert-NativeHitTest" in capture
     assert "SendMessage" in capture
     assert "PostMessage" not in capture
     assert "Send-ClientMouseMove $window $point.X $point.Y" in capture
     assert "SendInput" not in capture
     assert "mouse_event" not in capture
+
+
+def test_capture_asserts_product_chrome_hit_test_semantics() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+
+    native_hit_test = capture[
+        capture.index("function Assert-NativeHitTest") :
+        capture.index("function Send-ClientMouseButton")
+    ]
+    assert '"chrome.minimize" { 1 }' in native_hit_test
+    assert '"chrome.maximize" { 9 }' in native_hit_test
+    assert '"chrome.close" { 1 }' in native_hit_test
 
 
 def test_capture_click_spans_presented_frames() -> None:
@@ -223,10 +289,15 @@ def test_preview_capture_marker_is_app_private_and_present_gated() -> None:
     surface_route = (
         REPO_ROOT / "editor-app/app/manager/project_manager_surface_route.cpp"
     ).read_text(encoding="utf-8")
+    surface_route_header = (
+        REPO_ROOT / "editor-app/app/manager/project_manager_surface_route.h"
+    ).read_text(encoding="utf-8")
 
     assert "--pm-visual-preview-capture-sync" in main
     assert "chromeInset, !visualPreviewCaptureSync" in render_path
     assert "if (executeWindowChromeCommands)" in surface_route
     assert "DUCT_PM_VISUAL_FRAME_READY version=1 frame=" in render_path
+    assert "target.clientRect.min.x" in render_path
+    assert "dgui::DguiRect clientRect{}" in surface_route_header
     present = render_path[render_path.index("ProjectManagerRenderPath::PresentRenderFrame") :]
     assert present.index("present.IsOk()") < present.index("DUCT_PM_VISUAL_FRAME_READY")

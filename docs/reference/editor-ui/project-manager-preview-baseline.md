@@ -1,6 +1,6 @@
 # Project Manager Visual Preview Oracle
 
-Status: formal workflow closed through PM4; full exact-RGBA baseline corpus remains separate
+Status: formal workflow closed through PM4; C3 candidate pipeline is implemented, corpus approval pending
 
 The approved Project Manager preview remains the protected visual truth after its renderer graduated
 to the formal product surface. The cutover does not delete or restyle its fonts, layout, custom
@@ -46,15 +46,20 @@ Supported scenario IDs:
 ## Exact visual gate
 
 The matrix contract lives in
-`tools/ui_visual/project_manager_visual_matrix.json` (manifest version 4). It covers 100%/150% DPI,
-restored/maximized windows, every page/modal, custom chrome hover/pressed states, an open dropdown,
-scrollbar evidence, the legitimate empty-project-index state and corrupt-index recovery feedback.
-Interaction cases declare a typed logical target instead of an anchor/offset. The app records the
+`tools/ui_visual/project_manager_visual_matrix.json` (manifest version 4). It defines 65 cases:
+33 at 100% DPI and 32 at 150% DPI. Every page/modal, custom chrome hover/pressed state, open dropdown,
+legitimate empty-project-index state and corrupt-index recovery feedback cover restored/maximized.
+The project-list scrollbar case is restricted to 100% restored because the larger 150% capture client
+and both maximized layouts do not overflow and therefore have no real scrollbar thumb; the matrix must
+not manufacture a target that the product does not submit.
+Interaction cases declare a typed semantic target instead of an anchor/offset. The app records the
 actual chrome hit-test, DGUI hit-target or vertical-scrollbar-thumb rectangle for the same successfully
-presented frame; the harness scales its center into physical client pixels. Chrome cases additionally
-assert the matching Win32 non-client hit-test result before sending client mouse input. Missing target
-records, wrong geometry kinds and manifest versions other than 4 are hard failures with no coordinate
-fallback.
+presented frame in the current window client coordinate space; the harness uses that center directly
+for client mouse input. DPI remains an environment and restored-size contract, not a second target
+coordinate transform. Chrome cases additionally
+assert the submitted Win32 hit-test result before sending client mouse input: minimize/close remain
+client-owned DGUI regions and maximize remains native `HTMAXBUTTON`. Missing target records, wrong
+geometry kinds and manifest versions other than 4 are hard failures with no coordinate fallback.
 
 Capture one case:
 
@@ -84,6 +89,56 @@ case has an approved baseline, `-CaptureOnly` is evidence generation rather than
 pass and must not be reported as byte-for-byte matrix success.
 Full-window captures are retained as Win32/DWM frame evidence for manual review; client-drawn custom
 chrome remains part of the exact client-area comparison.
+
+## Approved corpus contract
+
+The authoritative v4 corpus lives at
+`docs/reference/editor-ui/project-manager-preview/matrix-v4/`. It contains exactly one client PNG per
+matrix case plus `baseline_manifest.json`; full-window evidence and launch logs remain below `build/`
+and are not baselines. The manifest locks:
+
+- matrix version and SHA256;
+- source revision and explicit approval record;
+- Windows build, renderer backend and adapter;
+- theme, font and icon asset paths and SHA256 values;
+- every case key, canonical file name and PNG SHA256.
+
+Validate the checked-in corpus before any comparison:
+
+```powershell
+python tools\ui_visual\project_manager_visual_baselines.py check `
+  --repo-root . `
+  --matrix tools\ui_visual\project_manager_visual_matrix.json `
+  --manifest docs\reference\editor-ui\project-manager-preview\matrix-v4\baseline_manifest.json
+```
+
+The checker fails on missing/duplicate/unexpected cases, orphan PNGs, path escape, stale asset hashes,
+matrix drift, modified PNG bytes or non-approved status. The matrix runner invokes this checker before
+reading any baseline unless it is explicitly running `-CaptureOnly`.
+
+## Candidate and approval workflow
+
+1. Capture both DPI sets into the same directory on real 100% and 150% Windows displays. The capture
+   script rejects a requested DPI that does not match the active window DPI.
+2. Prepare an unapproved candidate below `build/`:
+
+```powershell
+python tools\ui_visual\project_manager_visual_baselines.py prepare-candidate `
+  --repo-root . `
+  --matrix tools\ui_visual\project_manager_visual_matrix.json `
+  --capture-root build\ui-visual-captures-c3 `
+  --output-root build\ui-visual-baseline-candidate-c3 `
+  --source-revision <40-hex-source-revision> `
+  --os-name Windows --os-build <windows-build> `
+  --renderer-backend Vulkan --renderer-adapter <adapter-name>
+```
+
+3. Review the candidate client PNGs together with the corresponding full-window evidence. Candidate
+   preparation always writes `approval.status = candidate`; the normal runner rejects it.
+4. Only after explicit human approval, copy the candidate client PNGs into the authoritative corpus
+   and set a real UTC approval time and review record. There is deliberately no runner flag that
+   promotes or overwrites baselines.
+5. Run the corpus checker, then run exact comparison without `-CaptureOnly`.
 
 ## Existing evidence
 

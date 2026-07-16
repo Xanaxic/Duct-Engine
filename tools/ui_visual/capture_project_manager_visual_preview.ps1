@@ -375,9 +375,9 @@ function Set-ClientCursor([IntPtr]$Window, [double]$ClientX, [double]$ClientY) {
 function Assert-NativeHitTest([IntPtr]$Window, [string]$VisualTarget,
                               [double]$ClientX, [double]$ClientY) {
     $expected = switch ($VisualTarget) {
-        "chrome.minimize" { 8 }
+        "chrome.minimize" { 1 }
         "chrome.maximize" { 9 }
-        "chrome.close" { 20 }
+        "chrome.close" { 1 }
         default { return }
     }
     $screenPoint = New-Object DuctVisualCaptureNative+Point
@@ -533,13 +533,13 @@ try {
         }
         if ($targetRecord.MaxX -le $targetRecord.MinX -or
             $targetRecord.MaxY -le $targetRecord.MinY) {
-            throw "Visual target '$Target' has an empty logical rectangle."
+            throw "Visual target '$Target' has an empty client rectangle."
         }
-        $logicalCenterX = ($targetRecord.MinX + $targetRecord.MaxX) / 2.0
-        $logicalCenterY = ($targetRecord.MinY + $targetRecord.MaxY) / 2.0
+        $clientCenterX = ($targetRecord.MinX + $targetRecord.MaxX) / 2.0
+        $clientCenterY = ($targetRecord.MinY + $targetRecord.MaxY) / 2.0
         $point = [pscustomobject]@{
-            X = [Math]::Round($logicalCenterX * $scale)
-            Y = [Math]::Round($logicalCenterY * $scale)
+            X = [Math]::Round($clientCenterX)
+            Y = [Math]::Round($clientCenterY)
         }
         if ($point.X -lt 0 -or $point.X -ge $client.Width -or
             $point.Y -lt 0 -or $point.Y -ge $client.Height) {

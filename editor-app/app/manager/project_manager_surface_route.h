@@ -30,6 +30,10 @@ namespace duct::platform {
 struct WindowHitTestProvider;
 }
 
+namespace duct::editor_widgets {
+struct DuctWindowChromeButtonStripResult;
+}
+
 namespace duct::editor {
 
 class EditorChromeController;
@@ -46,13 +50,19 @@ struct ProjectManagerVisualTargetSnapshot {
     ProjectManagerVisualTarget target = ProjectManagerVisualTarget::ChromeMinimize;
     ProjectManagerVisualTargetGeometryKind kind =
         ProjectManagerVisualTargetGeometryKind::WindowHitTest;
-    dgui::DguiRect logicalRect{};
+    // Coordinates are in the current window client space used by submitted mouse input.
+    dgui::DguiRect clientRect{};
 };
 
 namespace detail {
 
 void ConfigureProjectManagerMaximizeButtonPresentation(
     platform::WindowHitTestProvider& provider) noexcept;
+[[nodiscard]] auto CaptureProjectManagerChromeVisualTarget(
+    ProjectManagerVisualTarget target,
+    const editor_widgets::DuctWindowChromeButtonStripResult& strip,
+    const platform::WindowHitTestProvider& provider)
+    -> Result<ProjectManagerVisualTargetSnapshot>;
 void RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
                                   std::span<const ProjectManagerProjectView> projects,
                                   std::string_view previousProjectId) noexcept;

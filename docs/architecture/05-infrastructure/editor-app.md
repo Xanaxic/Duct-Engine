@@ -106,13 +106,18 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 10. Manager/Workspace 是同一进程中的顺序 Application lifetime，不是 Workspace 内项目热切换；
     两个 Application 不得重叠、泄漏 singleton 或跳过 shutdown。
 11. visual target snapshot 必须来自当前 preview UI frame，且只能随成功 Present 的 frame marker 对外；
-    capture harness 将 logical center 按窗口 DPI 转成 physical client point，chrome target 还必须通过
-    `WM_NCHITTEST` 返回对应 native caption-button region，禁止回退到 manifest 手写坐标。
+    snapshot 使用最终 client input coordinate，capture harness 直接使用其 center，不得再按 DPI 二次缩放；
+    chrome target 还必须通过
+    `WM_NCHITTEST` 返回产品实际提交的 region（minimize/close 为 client-owned，maximize 为
+    `HTMAXBUTTON`），禁止回退到 manifest 手写坐标。只在特定窗口状态真实存在的 DGUI target 必须由
+    manifest 显式限定 `windowStates`；不存在的 target 不得用固定坐标伪造覆盖。
 
 ## 验证
 
 `duct_editor.exe --pm-visual-preview`、`--pm-visual-preview-scenario <id>` 与 capture-only
 `--pm-visual-preview-target <id>` 是同一正式 surface 的 dev-only visual oracle 入口；
-`docs/reference/editor-ui/` 保存基准截图/颜色 ledger。全量
+`docs/reference/editor-ui/` 保存基准截图/颜色 ledger。v4 Project Manager corpus 由版本化 manifest
+锁定 matrix/source/environment/asset/PNG SHA256，compare 前必须通过 completeness checker；baseline
+候选只能生成在 `build/`，批准与提升是独立人工步骤。全量
 CMake/CTest、include-boundary checker、UI architecture checker 和 icon-role generator check
 必须通过。

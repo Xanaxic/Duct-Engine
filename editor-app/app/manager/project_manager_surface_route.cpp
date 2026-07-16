@@ -23,6 +23,59 @@ void detail::ConfigureProjectManagerMaximizeButtonPresentation(
     provider.maximizeButtonPaintPolicy = platform::WindowMaximizeButtonPaintPolicy::ClientDrawn;
 }
 
+auto detail::CaptureProjectManagerChromeVisualTarget(
+    ProjectManagerVisualTarget target,
+    const editor_widgets::DuctWindowChromeButtonStripResult& strip,
+    const platform::WindowHitTestProvider& provider) -> Result<ProjectManagerVisualTargetSnapshot> {
+    const editor_widgets::DuctWindowChromeRect* visualRect = nullptr;
+    platform::WindowHitTestRegion expectedRegion = platform::WindowHitTestRegion::Client;
+    switch (target) {
+    case ProjectManagerVisualTarget::ChromeMinimize:
+        visualRect = &strip.minimizeButtonRect;
+        break;
+    case ProjectManagerVisualTarget::ChromeMaximize:
+        visualRect = &strip.maximizeButtonRect;
+        expectedRegion = platform::WindowHitTestRegion::MaximizeButton;
+        break;
+    case ProjectManagerVisualTarget::ChromeClose:
+        visualRect = &strip.closeButtonRect;
+        break;
+    case ProjectManagerVisualTarget::SettingsLanguage:
+    case ProjectManagerVisualTarget::ProjectListScrollbarThumb:
+        return Result<ProjectManagerVisualTargetSnapshot>::Err(
+            ErrorCode::InvalidData, "Project Manager visual target is not a chrome hit-test target",
+            ErrorSubsystem::Editor);
+    }
+
+    const float centerX = visualRect->x + visualRect->width * 0.5F;
+    const float centerY = visualRect->y + visualRect->height * 0.5F;
+    const auto region = std::find_if(
+        provider.regions.begin(), provider.regions.end(), [&](const auto& candidate) {
+            const auto& rect = candidate.rect;
+            return candidate.region == expectedRegion && centerX >= static_cast<float>(rect.x) &&
+                   centerX < static_cast<float>(rect.x + rect.width) &&
+                   centerY >= static_cast<float>(rect.y) &&
+                   centerY < static_cast<float>(rect.y + rect.height);
+        });
+    if (region == provider.regions.end()) {
+        return Result<ProjectManagerVisualTargetSnapshot>::Err(
+            ErrorCode::InvalidState,
+            "Project Manager chrome visual target does not match submitted hit-test semantics",
+            ErrorSubsystem::Editor);
+    }
+    return Result<ProjectManagerVisualTargetSnapshot>::Ok(ProjectManagerVisualTargetSnapshot{
+        .target = target,
+        .kind = ProjectManagerVisualTargetGeometryKind::WindowHitTest,
+        .clientRect =
+            dgui::DguiRect{
+                .min = dgui::DguiVec2{static_cast<float>(region->rect.x),
+                                      static_cast<float>(region->rect.y)},
+                .max = dgui::DguiVec2{static_cast<float>(region->rect.x + region->rect.width),
+                                      static_cast<float>(region->rect.y + region->rect.height)},
+            },
+    });
+}
+
 void detail::RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
                                           std::span<const ProjectManagerProjectView> projects,
                                           std::string_view previousProjectId) noexcept {
@@ -78,7 +131,8 @@ ValidateStartupError(const std::optional<ProjectManagerStartupError>& startupErr
 }
 
 constexpr std::string_view kSettingsLanguageSemanticTarget = "pm_settings_language";
-constexpr std::string_view kProjectListScrollbarSemanticTarget = "pm.project_list.scrollbar.thumb";
+constexpr std::string_view kProjectListScrollbarSemanticTarget =
+    "pm.project_list.scrollbar.thumb";
 
 [[nodiscard]] auto IsCompatibleVisualTarget(ProjectManagerPreviewScenario scenario,
                                             ProjectManagerVisualTarget target) noexcept -> bool {
@@ -108,53 +162,6 @@ constexpr std::string_view kProjectListScrollbarSemanticTarget = "pm.project_lis
         return {};
     }
     return {};
-}
-
-[[nodiscard]] auto ChromeHitTestRegion(ProjectManagerVisualTarget target) noexcept
-    -> std::optional<platform::WindowHitTestRegion> {
-    switch (target) {
-    case ProjectManagerVisualTarget::ChromeMinimize:
-        return platform::WindowHitTestRegion::MinimizeButton;
-    case ProjectManagerVisualTarget::ChromeMaximize:
-        return platform::WindowHitTestRegion::MaximizeButton;
-    case ProjectManagerVisualTarget::ChromeClose:
-        return platform::WindowHitTestRegion::CloseButton;
-    case ProjectManagerVisualTarget::SettingsLanguage:
-    case ProjectManagerVisualTarget::ProjectListScrollbarThumb:
-        return std::nullopt;
-    }
-    return std::nullopt;
-}
-
-[[nodiscard]] auto CaptureChromeVisualTarget(ProjectManagerVisualTarget target,
-                                             const platform::WindowHitTestProvider& provider)
-    -> Result<ProjectManagerVisualTargetSnapshot> {
-    const auto expectedRegion = ChromeHitTestRegion(target);
-    if (!expectedRegion.has_value()) {
-        return Result<ProjectManagerVisualTargetSnapshot>::Err(
-            ErrorCode::InvalidData, "Project Manager visual target is not a chrome hit-test target",
-            ErrorSubsystem::Editor);
-    }
-    const auto region =
-        std::find_if(provider.regions.begin(), provider.regions.end(),
-                     [&](const auto& candidate) { return candidate.region == *expectedRegion; });
-    if (region == provider.regions.end()) {
-        return Result<ProjectManagerVisualTargetSnapshot>::Err(
-            ErrorCode::InvalidState,
-            "Project Manager chrome visual target has no native hit-test region",
-            ErrorSubsystem::Editor);
-    }
-    return Result<ProjectManagerVisualTargetSnapshot>::Ok(ProjectManagerVisualTargetSnapshot{
-        .target = target,
-        .kind = ProjectManagerVisualTargetGeometryKind::WindowHitTest,
-        .logicalRect =
-            dgui::DguiRect{
-                .min = dgui::DguiVec2{static_cast<float>(region->rect.x),
-                                      static_cast<float>(region->rect.y)},
-                .max = dgui::DguiVec2{static_cast<float>(region->rect.x + region->rect.width),
-                                      static_cast<float>(region->rect.y + region->rect.height)},
-            },
-    });
 }
 
 [[nodiscard]] auto SelectedProjectId(ProjectManagerSurfaceState& state,
@@ -354,8 +361,9 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
         auto hitTestProvider = std::move(provider).Unwrap();
         detail::ConfigureProjectManagerMaximizeButtonPresentation(hitTestProvider);
         if (preview != nullptr && preview->visualTarget.has_value() &&
-            ChromeHitTestRegion(*preview->visualTarget).has_value()) {
-            auto captured = CaptureChromeVisualTarget(*preview->visualTarget, hitTestProvider);
+            DguiSemanticTargetId(*preview->visualTarget).empty()) {
+            auto captured = detail::CaptureProjectManagerChromeVisualTarget(
+                *preview->visualTarget, strip.Unwrap(), hitTestProvider);
             if (captured.IsErr()) {
                 return Result<void>::Err(std::move(captured).TakeError());
             }
@@ -444,7 +452,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
                 .kind = expectedKind == dgui::DguiSemanticTargetKind::HitTarget
                             ? ProjectManagerVisualTargetGeometryKind::DguiHitTarget
                             : ProjectManagerVisualTargetGeometryKind::DguiVerticalScrollbarThumb,
-                .logicalRect = semanticTarget.logicalRect,
+                .clientRect = semanticTarget.logicalRect,
             };
         }
     }

@@ -4,3 +4,4 @@ engine/ui/ui_theme/generated/editor_icon_roles.generated.h text eol=lf
 engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h text eol=lf
 resources/engine/ui/icons/duct_editor_icons.provenance.md text eol=lf
 resources/engine/ui/icons/duct_editor_icons.png binary
+docs/reference/editor-ui/project-manager-preview/matrix-v4/*.png binary
