@@ -245,10 +245,11 @@ auto DrawProjectManagerTextButton(const ProjectManagerCanvasContext& context,
     context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
     context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
-                            desc.min.y + (desc.max.y - desc.min.y - labelSize.y) * 0.5F - 1.0F},
-             foreground, desc.label);
+    DrawClippedText(
+        context.canvas, context.fonts.ui,
+        dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
+                       desc.min.y + (desc.max.y - desc.min.y - labelSize.y) * 0.5F - 1.0F},
+        foreground, desc.label, desc.min, desc.max);
     return Result<bool>::Ok(pressed);
 }
 

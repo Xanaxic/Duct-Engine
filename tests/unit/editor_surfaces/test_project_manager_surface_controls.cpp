@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <string_view>
 #include <utility>
 
@@ -33,6 +34,16 @@ constexpr auto MakeGeneratedTestAtlases() {
 }
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
+
+[[nodiscard]] auto InterRegularFontPath() -> std::string {
+    return (std::filesystem::path{__FILE__}
+                .parent_path()
+                .parent_path()
+                .parent_path()
+                .parent_path() /
+            "resources/engine/ui/fonts/Inter-Regular.ttf")
+        .string();
+}
 
 class FontResolver final : public duct::ui_theme::IUiFontResolver {
   public:
@@ -448,6 +459,153 @@ TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion
     }
     EXPECT_TRUE(foundSummaryClip)
         << "operation feedback summary draw command must be clipped to its layout region";
+    EXPECT_TRUE(frame.End().IsOk());
+}
+
+TEST(ProjectManagerSurface, ApprovedOneHundredPercentModalContentKeepsDeclaredGeometry) {
+    const std::string interRegularPath = InterRegularFontPath();
+    duct::dgui::test::ImGuiContextGuard guard{1360.0F, 980.0F, 19.0F, interRegularPath.c_str()};
+    duct::dgui::test::ImGuiWindowScope window{"project manager approved geometry", 1360.0F, 980.0F};
+    ControlsFixture fixture;
+
+    auto saveLabel = duct::dgui::MeasureText(fixture.fonts.ui, "Save Template");
+    ASSERT_TRUE(saveLabel.IsOk()) << saveLabel.GetError().Message();
+    auto saveWidth =
+        duct::editor::ResolveProjectManagerTextButtonWidth(132.0F, saveLabel.Unwrap().x, 5.0F);
+    ASSERT_TRUE(saveWidth.IsOk()) << saveWidth.GetError().Message();
+    EXPECT_FLOAT_EQ(saveWidth.Unwrap(), 132.0F);
+
+    auto deleteLabel = duct::dgui::MeasureText(fixture.fonts.ui, "Delete Template");
+    ASSERT_TRUE(deleteLabel.IsOk()) << deleteLabel.GetError().Message();
+    auto deleteWidth =
+        duct::editor::ResolveProjectManagerTextButtonWidth(132.0F, deleteLabel.Unwrap().x, 5.0F);
+    ASSERT_TRUE(deleteWidth.IsOk()) << deleteWidth.GetError().Message();
+    EXPECT_FLOAT_EQ(deleteWidth.Unwrap(), 132.0F);
+
+    auto longestDescription = duct::dgui::MeasureText(
+        fixture.fonts.small, "The source project and projects created from this template");
+    ASSERT_TRUE(longestDescription.IsOk()) << longestDescription.GetError().Message();
+    EXPECT_LE(longestDescription.Unwrap().x + 40.0F,
+              duct::editor::kProjectManagerConfirmationModalWidth);
+}
+
+TEST(ProjectManagerSurface,
+     DpiScaledSaveTemplateActionExpandsBeyondApprovedOneHundredPercentWidth) {
+    constexpr float kCanvasWidth = 2040.0F;
+    constexpr float kCanvasHeight = 1470.0F;
+    duct::dgui::test::ImGuiContextGuard guard{kCanvasWidth, kCanvasHeight, 21.0F};
+    duct::dgui::test::ImGuiWindowScope window{"project manager scaled save template", kCanvasWidth,
+                                              kCanvasHeight};
+    ControlsFixture fixture{21.0F / 19.0F};
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ASSERT_TRUE(frame.ObserveSemanticTarget("pm_save_template_save").IsOk());
+
+    const std::array<duct::editor::ProjectManagerProjectView, 1> projects{{
+        duct::editor::ProjectManagerProjectView{
+            .stableId = "project.fft-ocean",
+            .name = "FFT Ocean",
+            .path = "D:/project/FFT OCEAN",
+            .meta = "Edited today",
+            .engineVersion = "Duct 0.1.0-dev",
+            .created = "Today",
+            .lastEdited = "Today",
+            .projectType = "C++",
+        },
+    }};
+    const std::array<duct::editor::ProjectManagerTemplateView, 1> templates{{
+        duct::editor::ProjectManagerTemplateView{
+            .stableId = "template.empty-project",
+            .name = "Empty Project",
+            .category = "Built-in",
+            .descriptionLine1 = "A clean project.",
+            .descriptionLine2 = "Start with the foundation.",
+            .engineVersion = "Duct 0.1.0-dev",
+        },
+    }};
+    const duct::editor::ProjectManagerContentView content{
+        .projects = projects,
+        .templates = templates,
+        .summary =
+            duct::editor::ProjectManagerSummaryView{
+                .statusEngineText = "Duct 0.1.0-dev",
+                .projectCountText = "1 project",
+                .lastScanText = "Recent projects index",
+                .updateActionLabel = "Check for Updates",
+                .templateCountText = "1 template",
+                .newProjectEngineText = "Duct 0.1.0-dev",
+                .customTemplateEngineText = "Duct 0.1+",
+            },
+    };
+    duct::editor::ProjectManagerSurfaceState state{};
+    state.saveTemplateOpen = true;
+    constexpr std::string_view kTemplateName = "FFT Ocean Template";
+    kTemplateName.copy(state.saveTemplateName, kTemplateName.size());
+
+    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
+                                                         std::nullopt, 0.0F);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    auto target = frame.ObservedSemanticTarget();
+    ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
+    EXPECT_GT(target.Unwrap().logicalRect.max.x - target.Unwrap().logicalRect.min.x, 132.0F);
+    EXPECT_TRUE(frame.End().IsOk());
+}
+
+TEST(ProjectManagerSurface, DpiScaledDeleteConfirmationMeasuresBodyAndActionContent) {
+    constexpr float kCanvasWidth = 2040.0F;
+    constexpr float kCanvasHeight = 1470.0F;
+    duct::dgui::test::ImGuiContextGuard guard{kCanvasWidth, kCanvasHeight, 21.0F};
+    duct::dgui::test::ImGuiWindowScope window{"project manager scaled delete confirmation",
+                                              kCanvasWidth, kCanvasHeight};
+    ControlsFixture fixture{21.0F / 19.0F};
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ASSERT_TRUE(frame.ObserveSemanticTarget("pm_confirmation_confirm").IsOk());
+
+    const std::array<duct::editor::ProjectManagerTemplateView, 1> templates{{
+        duct::editor::ProjectManagerTemplateView{
+            .stableId = "template.empty-project",
+            .name = "Empty Project",
+            .category = "Custom",
+            .descriptionLine1 = "A clean project.",
+            .descriptionLine2 = "Start with the foundation.",
+            .engineVersion = "Duct 0.1.0-dev",
+        },
+    }};
+    const duct::editor::ProjectManagerContentView content{
+        .projects = {},
+        .templates = templates,
+        .summary =
+            duct::editor::ProjectManagerSummaryView{
+                .statusEngineText = "Duct 0.1.0-dev",
+                .projectCountText = "0 projects",
+                .lastScanText = "Recent projects index",
+                .updateActionLabel = "Check for Updates",
+                .templateCountText = "1 template",
+                .newProjectEngineText = "Duct 0.1.0-dev",
+                .customTemplateEngineText = "Duct 0.1+",
+            },
+    };
+    duct::editor::ProjectManagerSurfaceState state{};
+    state.confirmationOpen = true;
+    state.pendingConfirmation = duct::editor::ProjectManagerConfirmation::DeleteCustomTemplate;
+
+    auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
+                                                         std::nullopt, 0.0F);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    auto target = frame.ObservedSemanticTarget();
+    ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
+    const auto observed = target.Unwrap();
+    EXPECT_GT(observed.logicalRect.max.x - observed.logicalRect.min.x, 132.0F);
+    const float approvedModalRightEdge =
+        (kCanvasWidth + duct::editor::kProjectManagerConfirmationModalWidth) * 0.5F;
+    EXPECT_GT(observed.logicalRect.max.x, approvedModalRightEdge - 20.0F);
     EXPECT_TRUE(frame.End().IsOk());
 }
 

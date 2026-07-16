@@ -1282,17 +1282,29 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
         CloseDguiScope(childStyle, result);
 
         DrawProjectManagerModalFooter(Controls(modalContext), footerMin, max);
+        constexpr float kTextButtonHorizontalPadding = 5.0F;
+        auto cancelWidthResult = ResolveProjectManagerTextButtonWidth(
+            88.0F, TextSize(context.fonts.ui, "Cancel").x, kTextButtonHorizontalPadding);
+        if (cancelWidthResult.IsErr()) {
+            return Result<void>::Err(std::move(cancelWidthResult).TakeError());
+        }
+        auto saveWidthResult = ResolveProjectManagerTextButtonWidth(
+            132.0F, TextSize(context.fonts.ui, "Save Template").x, kTextButtonHorizontalPadding);
+        if (saveWidthResult.IsErr()) {
+            return Result<void>::Err(std::move(saveWidthResult).TakeError());
+        }
+
+        const dgui::DguiVec2 saveMax{max.x - 20.0F, max.y - 11.0F};
+        const dgui::DguiVec2 saveMin{saveMax.x - saveWidthResult.Unwrap(), saveMax.y - 42.0F};
+        const dgui::DguiVec2 cancelMax{saveMin.x - 8.0F, saveMax.y};
+        const dgui::DguiVec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), saveMin.y};
         const std::string footerSummary = std::string("Custom Template  ·  ") +
                                           std::string(content.summary.customTemplateEngineText);
         ClippedText(modalContext.canvas, context.fonts.small,
                     dgui::DguiVec2{min.x + 20.0F, footerMin.y + 24.0F}, context.colors.secondary,
                     footerSummary, dgui::DguiVec2{min.x + 20.0F, footerMin.y},
-                    dgui::DguiVec2{max.x - 260.0F, max.y});
+                    dgui::DguiVec2{cancelMin.x - 8.0F, max.y});
 
-        const dgui::DguiVec2 saveMax{max.x - 20.0F, max.y - 11.0F};
-        const dgui::DguiVec2 saveMin{saveMax.x - 132.0F, saveMax.y - 42.0F};
-        const dgui::DguiVec2 cancelMax{saveMin.x - 8.0F, saveMax.y};
-        const dgui::DguiVec2 cancelMin{cancelMax.x - 88.0F, saveMin.y};
         const bool saveEnabled = !nameMissing && !nameInvalid;
         auto cancel = TextButton(modalContext, "pm_save_template_cancel", "Cancel", cancelMin,
                                  cancelMax, ButtonTone::Secondary);
@@ -1369,8 +1381,52 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
     }
 
     constexpr float kConfirmationHorizontalPadding = 20.0F;
-    const float preferredModalWidth =
+    constexpr float kTextButtonHorizontalPadding = 5.0F;
+    constexpr float kFooterButtonGap = 8.0F;
+    std::array<std::string_view, 3> descriptionLines{};
+    std::size_t descriptionLineCount = 0;
+    float descriptionTopOffset = 45.0F;
+    if (removeProject) {
+        descriptionLines = {
+            "The project files will remain on disk.", "You can add the project again later.", {}};
+        descriptionLineCount = 2;
+        descriptionTopOffset = 49.0F;
+    } else if (deleteTemplate) {
+        descriptionLines = {"This removes the template and its template files.",
+                            "The source project and projects created from this template",
+                            "will not be affected."};
+        descriptionLineCount = 3;
+    } else {
+        descriptionLines = {"This replaces the unreadable list with an empty recent projects list.",
+                            "Project files on disk will not be changed.",
+                            {}};
+        descriptionLineCount = 2;
+    }
+
+    auto cancelWidthResult = ResolveProjectManagerTextButtonWidth(
+        88.0F, TextSize(context.fonts.ui, "Cancel").x, kTextButtonHorizontalPadding);
+    if (cancelWidthResult.IsErr()) {
+        return Result<void>::Err(std::move(cancelWidthResult).TakeError());
+    }
+    const float minimumDangerWidth = removeProject || resetRecent ? 96.0F : 132.0F;
+    auto dangerWidthResult = ResolveProjectManagerTextButtonWidth(
+        minimumDangerWidth, TextSize(context.fonts.ui, dangerLabel).x,
+        kTextButtonHorizontalPadding);
+    if (dangerWidthResult.IsErr()) {
+        return Result<void>::Err(std::move(dangerWidthResult).TakeError());
+    }
+
+    float preferredModalWidth =
         TextSize(context.fonts.ui, question).x + kConfirmationHorizontalPadding * 2.0F;
+    for (std::size_t index = 0; index < descriptionLineCount; ++index) {
+        preferredModalWidth =
+            std::max(preferredModalWidth, TextSize(context.fonts.small, descriptionLines[index]).x +
+                                              kConfirmationHorizontalPadding * 2.0F);
+    }
+    preferredModalWidth =
+        std::max(preferredModalWidth, kConfirmationHorizontalPadding + cancelWidthResult.Unwrap() +
+                                          kFooterButtonGap + dangerWidthResult.Unwrap() +
+                                          kConfirmationHorizontalPadding);
     auto layoutResult = ResolveProjectManagerConfirmationModalLayout(canvasSize.x, canvasSize.y,
                                                                      preferredModalWidth);
     if (layoutResult.IsErr()) {
@@ -1440,38 +1496,22 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                     context.colors.text, question,
                     dgui::DguiVec2{min.x + kConfirmationHorizontalPadding, headerMax.y},
                     dgui::DguiVec2{max.x - kConfirmationHorizontalPadding, footerMin.y});
-        if (removeProject) {
-            Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{min.x + 20.0F, headerMax.y + 49.0F}, context.colors.secondary,
-                 "The project files will remain on disk.");
-            Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{min.x + 20.0F, headerMax.y + 69.0F}, context.colors.secondary,
-                 "You can add the project again later.");
-        } else if (deleteTemplate) {
-            Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{min.x + 20.0F, headerMax.y + 45.0F}, context.colors.secondary,
-                 "This removes the template and its template files.");
-            Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{min.x + 20.0F, headerMax.y + 65.0F}, context.colors.secondary,
-                 "The source project and projects created from this template");
-            Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{min.x + 20.0F, headerMax.y + 85.0F}, context.colors.secondary,
-                 "will not be affected.");
-        } else {
-            Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{min.x + 20.0F, headerMax.y + 45.0F}, context.colors.secondary,
-                 "This replaces the unreadable list with an empty recent projects list.");
-            Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{min.x + 20.0F, headerMax.y + 65.0F}, context.colors.secondary,
-                 "Project files on disk will not be changed.");
+        for (std::size_t index = 0; index < descriptionLineCount; ++index) {
+            const float textY =
+                headerMax.y + descriptionTopOffset + static_cast<float>(index) * 20.0F;
+            ClippedText(modalContext.canvas, context.fonts.small,
+                        dgui::DguiVec2{min.x + kConfirmationHorizontalPadding, textY},
+                        context.colors.secondary, descriptionLines[index],
+                        dgui::DguiVec2{min.x + kConfirmationHorizontalPadding, headerMax.y},
+                        dgui::DguiVec2{max.x - kConfirmationHorizontalPadding, footerMin.y});
         }
 
         DrawProjectManagerModalFooter(Controls(modalContext), footerMin, max);
-        const float dangerWidth = removeProject || resetRecent ? 96.0F : 132.0F;
         const dgui::DguiVec2 dangerMax{max.x - 20.0F, max.y - 11.0F};
-        const dgui::DguiVec2 dangerMin{dangerMax.x - dangerWidth, dangerMax.y - 42.0F};
-        const dgui::DguiVec2 cancelMax{dangerMin.x - 8.0F, dangerMax.y};
-        const dgui::DguiVec2 cancelMin{cancelMax.x - 88.0F, dangerMin.y};
+        const dgui::DguiVec2 dangerMin{dangerMax.x - dangerWidthResult.Unwrap(),
+                                       dangerMax.y - 42.0F};
+        const dgui::DguiVec2 cancelMax{dangerMin.x - kFooterButtonGap, dangerMax.y};
+        const dgui::DguiVec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), dangerMin.y};
         auto cancel = TextButton(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin,
                                  cancelMax, ButtonTone::Secondary);
         auto confirm = TextButton(modalContext, "pm_confirmation_confirm", dangerLabel, dangerMin,

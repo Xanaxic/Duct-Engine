@@ -25,22 +25,30 @@ class UiFrameContractTestAccess final {
 
 namespace duct::dgui::test {
 
-inline void AddLogicalTestFont() {
+inline void AddLogicalTestFont(float sizePixels = 0.0F, const char* fontPath = nullptr) {
     ImFontConfig config{};
+    config.SizePixels = sizePixels;
     const std::string key =
         ui_theme::UiFontHandleKey(ui_theme::UiFontHandle{.slot = 1, .generation = 1});
     const int written = std::snprintf(config.Name, sizeof(config.Name), "%s", key.c_str());
     IM_ASSERT(written >= 0 && static_cast<std::size_t>(written) < sizeof(config.Name));
-    ImGui::GetIO().Fonts->AddFontDefault(&config);
+    if (fontPath == nullptr) {
+        ImGui::GetIO().Fonts->AddFontDefault(&config);
+    } else {
+        IM_ASSERT(sizePixels > 0.0F);
+        ImFont* font = ImGui::GetIO().Fonts->AddFontFromFileTTF(fontPath, sizePixels, &config);
+        IM_ASSERT(font != nullptr);
+    }
 }
 
 class ImGuiContextGuard {
   public:
-    explicit ImGuiContextGuard(float displayWidth = 360.0F, float displayHeight = 240.0F) {
+    explicit ImGuiContextGuard(float displayWidth = 360.0F, float displayHeight = 240.0F,
+                               float fontSizePixels = 0.0F, const char* fontPath = nullptr) {
         IMGUI_CHECKVERSION();
         context_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(context_);
-        AddLogicalTestFont();
+        AddLogicalTestFont(fontSizePixels, fontPath);
         unsigned char* pixels = nullptr;
         int fontWidth = 0;
         int fontHeight = 0;
