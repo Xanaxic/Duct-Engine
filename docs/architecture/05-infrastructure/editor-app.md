@@ -49,7 +49,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - 正式 `ProjectManagerSurfaceRoute` 拥有 app-private product session，读取 global-user
   `recent_projects.toml`，把真实 ProjectIndex/empty/index-error 映射到唯一 surface，并在 finalized
   DGUI frame 后执行 project IO、owner-window async native dialog、recovery 和 filesystem action。
-  dev-only preview route 才拥有 deterministic mock catalog/handler；formal 初始化失败不会回退 mock。
+  native dialog pending 时 RenderPath 消费普通输入并延迟 close；dialog callback 被正常 poll 后，曾延迟
+  的 close 才转换成一次 application quit。dev-only preview route 才拥有 deterministic mock
+  catalog/handler；formal 初始化失败不会回退 mock。
 - Open/Create 只有 formal route 获得 required one-shot launch sink 时才启用。成功 action 写入 owned
   project path 并调用 `IApplicationControl::RequestQuit()`；`RunProjectManager()` 在 local Manager
   Application 完整析构后才返回 `OpenWorkspace`。bootstrap 随后重新 `ResolveEditorBootstrap()`，

@@ -21,10 +21,24 @@
 namespace duct::platform {
 
 struct NativeDialogOperation::State {
+    State() = default;
+
+    explicit State(std::vector<NativeDialogFilter> filters) : filterStorage(std::move(filters)) {
+        const auto& filterViews = filterStorage.Views();
+        sdlFilters.reserve(filterViews.size());
+        for (const auto& filter : filterViews) {
+            sdlFilters.push_back(SDL_DialogFileFilter{
+                .name = filter.name,
+                .pattern = filter.pattern,
+            });
+        }
+    }
+
     std::mutex mutex;
     bool done = false;
     detail::NativeDialogBackendResult result;
     SDL_PropertiesID properties = 0;
+    detail::NativeDialogFilterStorage filterStorage;
     std::vector<SDL_DialogFileFilter> sdlFilters;
 
     ~State() {
@@ -34,6 +48,23 @@ struct NativeDialogOperation::State {
         }
     }
 };
+
+detail::NativeDialogFilterStorage::NativeDialogFilterStorage(
+    std::vector<NativeDialogFilter> filters)
+    : filters_(std::move(filters)) {
+    views_.reserve(filters_.size());
+    for (const auto& filter : filters_) {
+        views_.push_back(detail::NativeDialogFilterView{
+            .name = filter.name.c_str(),
+            .pattern = filter.pattern.c_str(),
+        });
+    }
+}
+
+auto detail::NativeDialogFilterStorage::Views() const noexcept
+    -> const std::vector<detail::NativeDialogFilterView>& {
+    return views_;
+}
 
 namespace {
 
@@ -164,14 +195,7 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
         return Result<NativeDialogOperation>::Err(std::move(nativeHandle).TakeError());
     }
 
-    auto state = std::make_shared<NativeDialogOperation::State>();
-    state->sdlFilters.reserve(desc.filters.size());
-    for (const auto& filter : desc.filters) {
-        state->sdlFilters.push_back(SDL_DialogFileFilter{
-            .name = filter.name.c_str(),
-            .pattern = filter.pattern.c_str(),
-        });
-    }
+    auto state = std::make_shared<NativeDialogOperation::State>(desc.filters);
 
     const auto initialLocation = BuildInitialLocation(desc);
     state->properties = SDL_CreateProperties();

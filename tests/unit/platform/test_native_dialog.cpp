@@ -6,6 +6,36 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+TEST(NativeDialog, FilterStorageOwnsStringsAfterSourceIsDestroyed) {
+    std::optional<duct::platform::detail::NativeDialogFilterStorage> storage;
+    {
+        std::vector<duct::platform::NativeDialogFilter> sourceFilters = {
+            duct::platform::NativeDialogFilter{
+                .name = "Duct Project",
+                .pattern = "ductproj",
+            },
+            duct::platform::NativeDialogFilter{
+                .name = "Duct Scene",
+                .pattern = "ductscene",
+            },
+        };
+        storage.emplace(sourceFilters);
+    }
+
+    const std::vector<std::string> heapChurn(64, std::string(128, 'x'));
+    ASSERT_EQ(heapChurn.size(), 64U);
+
+    const auto& filterViews = storage->Views();
+    ASSERT_EQ(filterViews.size(), 2U);
+    EXPECT_STREQ(filterViews[0].name, "Duct Project");
+    EXPECT_STREQ(filterViews[0].pattern, "ductproj");
+    EXPECT_STREQ(filterViews[1].name, "Duct Scene");
+    EXPECT_STREQ(filterViews[1].pattern, "ductscene");
+}
 
 TEST(NativeDialog, CancelledBackendResultIsOkNullopt) {
     duct::platform::detail::NativeDialogBackendResult backend;

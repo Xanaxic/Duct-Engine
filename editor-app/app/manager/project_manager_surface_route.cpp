@@ -198,8 +198,7 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
 
 auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
                                       EditorChromeController& chromeController, float chromeHeight,
-                                      bool executeWindowChromeCommands)
-    -> Result<void> {
+                                      bool executeWindowChromeCommands) -> Result<void> {
     const auto* ui = frame.Context().Ui();
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -346,6 +345,11 @@ auto ProjectManagerSurfaceRoute::AdvancePendingNativeDialog() -> Result<void> {
             state_, formal->OperationFeedbackView().has_value());
     }
     return Result<void>::Ok();
+}
+
+auto ProjectManagerSurfaceRoute::HasPendingNativeDialog() const noexcept -> bool {
+    const auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
+    return formal != nullptr && formal->HasPendingNativeDialog();
 }
 
 auto ProjectManagerSurfaceRoute::BeginActionFrame() -> Result<void> {

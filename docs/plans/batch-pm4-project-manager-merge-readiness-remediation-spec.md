@@ -141,6 +141,12 @@ main.cpp
   4. 明确 quit/shutdown 时 pending dialog 的取消或 drain 合同，禁止 callback 访问已销毁 SDL/window；
   5. 测试必须在 descriptor 离开作用域后再触发 fake callback，验证名称、pattern 和结果仍有效。
 - **兼容要求**：保留现有 `Begin*Dialog(desc)` API；修复只加强内部所有权，不改变调用方行为。
+- **执行状态（2026-07-16）**：代码与自动化验证已完成。operation state 现在持有 filters/strings 和
+  稳定 backend pointer views；Project Manager 在 pending dialog 期间延迟 close、消费普通输入，并在
+  callback 完成后只请求一次 quit。descriptor-death、close-defer 和 input-guard 回归测试已加入；真实
+  Windows owner/modal 人工门禁已通过：主窗口 close 在 folder dialog pending 时保持进程存活，取消
+  dialog 后自动干净退出；独立 Import dialog 正确显示 `Duct Project (*.ductproj)`，普通取消后 Manager
+  继续运行。门禁使用隔离 `APPDATA`，未触碰用户真实 recent-project index。
 
 ### PM4-R02 — Create 的 commit point 不明确，错误清理被静默丢弃
 
@@ -488,7 +494,8 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 ### Batch A — 生命周期与数据完整性（必须最先）
 
-1. A1：NativeDialog 完整拥有 filters/strings/properties/callback lifetime；补 descriptor-death 测试。
+1. [x] A1：NativeDialog 完整拥有 filters/strings/properties/callback lifetime；补 descriptor-death
+   测试，并为 Project Manager pending dialog 建立 close-defer/input guard。
 2. A2：Create staging + verify + atomic commit；补故障注入和 cleanup related-error。
 3. A3：DGUI 显式 generation identity；删除 flake 豁免，重复测试稳定。
 

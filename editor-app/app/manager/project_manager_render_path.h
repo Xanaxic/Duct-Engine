@@ -13,6 +13,23 @@ namespace duct::editor {
 
 class ProjectManagerLaunchRequestSink;
 
+namespace detail {
+
+class ProjectManagerNativeDialogCloseGuard {
+  public:
+    [[nodiscard]] auto OnCloseRequested(bool hasPendingNativeDialog) noexcept -> app::CloseDecision;
+    [[nodiscard]] auto TakeDeferredQuitRequest(bool hasPendingNativeDialog) noexcept -> bool;
+
+  private:
+    bool closeDeferred_ = false;
+};
+
+[[nodiscard]] auto
+ShouldConsumeProjectManagerEventWhileNativeDialogPending(platform::EventType eventType) noexcept
+    -> bool;
+
+} // namespace detail
+
 struct ProjectManagerRenderPathDesc {
     std::optional<ProjectManagerStartupError> startupError;
     // Dev-only deterministic scenario selection. Both false and true use the same renderer.
@@ -43,6 +60,7 @@ class ProjectManagerRenderPath final : public app::IRenderPath,
     void Shutdown(app::EngineContext& engine) override;
     auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventRouteResult> override;
+    auto OnCloseRequested(app::EngineContext& engine) -> Result<app::CloseDecision> override;
     [[nodiscard]] auto BeginRenderFrame(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BindFrameResourceContext(app::RenderFrameResourceContext context)
         -> Result<void> override;

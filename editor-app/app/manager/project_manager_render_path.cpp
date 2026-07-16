@@ -122,6 +122,50 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
 
 } // namespace
 
+auto detail::ProjectManagerNativeDialogCloseGuard::OnCloseRequested(
+    bool hasPendingNativeDialog) noexcept -> app::CloseDecision {
+    if (!hasPendingNativeDialog) {
+        closeDeferred_ = false;
+        return app::CloseDecision::Proceed;
+    }
+    closeDeferred_ = true;
+    return app::CloseDecision::Defer;
+}
+
+auto detail::ProjectManagerNativeDialogCloseGuard::TakeDeferredQuitRequest(
+    bool hasPendingNativeDialog) noexcept -> bool {
+    if (hasPendingNativeDialog || !closeDeferred_) {
+        return false;
+    }
+    closeDeferred_ = false;
+    return true;
+}
+
+auto detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
+    platform::EventType eventType) noexcept -> bool {
+    using ET = platform::EventType;
+    switch (eventType) {
+    case ET::Quit:
+    case ET::WindowClose:
+    case ET::WindowResize:
+    case ET::WindowFramebufferResize:
+    case ET::WindowInteractiveResizeBegin:
+    case ET::WindowInteractiveResizeEnd:
+    case ET::WindowFocus:
+    case ET::WindowDisplayScaleChanged:
+        return false;
+    case ET::KeyDown:
+    case ET::KeyUp:
+    case ET::MouseMove:
+    case ET::MouseButtonDown:
+    case ET::MouseButtonUp:
+    case ET::MouseWheel:
+    case ET::TextInput:
+        return true;
+    }
+    return true;
+}
+
 struct ProjectManagerRenderPath::Impl {
     std::string shaderDir;
     std::unique_ptr<EditorProductUiHost> uiHost;
@@ -141,6 +185,7 @@ struct ProjectManagerRenderPath::Impl {
     std::uint64_t visualPreviewPresentedFrame = 0;
     std::optional<float> pendingDpiScale;
     EditorChromeController chromeController;
+    detail::ProjectManagerNativeDialogCloseGuard nativeDialogCloseGuard;
 
     void ResetProductUiState() noexcept { haveLastTime = false; }
 
@@ -316,8 +361,8 @@ struct ProjectManagerRenderPath::Impl {
                                      "ProjectManager visual route is not initialized",
                                      duct::ErrorSubsystem::Editor);
         }
-        Result<void> contentResult = surfaceRoute->Draw(
-            engine, dguiFrame, chromeController, chromeInset, !visualPreviewCaptureSync);
+        Result<void> contentResult = surfaceRoute->Draw(engine, dguiFrame, chromeController,
+                                                        chromeInset, !visualPreviewCaptureSync);
         if (contentResult.IsErr()) {
             auto windowEnd = window.End();
             if (windowEnd.IsErr()) {
@@ -444,6 +489,15 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     auto advancedDialog = impl_->surfaceRoute->AdvancePendingNativeDialog();
     if (advancedDialog.IsErr()) {
         return advancedDialog;
+    }
+    if (impl_->nativeDialogCloseGuard.TakeDeferredQuitRequest(
+            impl_->surfaceRoute->HasPendingNativeDialog())) {
+        if (engine.applicationControl == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ProjectManager deferred close requires application control",
+                                     duct::ErrorSubsystem::Editor);
+        }
+        engine.applicationControl->RequestQuit();
     }
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
@@ -900,12 +954,22 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
 
+    const bool hasPendingNativeDialog =
+        impl_->surfaceRoute != nullptr && impl_->surfaceRoute->HasPendingNativeDialog();
+    if (hasPendingNativeDialog &&
+        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(event.type)) {
+        return Result<ER>::Ok(ER::Consumed);
+    }
+
     if (!impl_->uiHost) {
         return Result<ER>::Ok(ER::PassThrough);
     }
     auto eventResult = impl_->uiHost->ProcessEvent(event);
     if (eventResult.IsErr()) {
         return Result<ER>::Err(std::move(eventResult).TakeError());
+    }
+    if (hasPendingNativeDialog) {
+        return Result<ER>::Ok(ER::PassThrough);
     }
 
     switch (event.type) {
@@ -922,6 +986,17 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
         return Result<ER>::Ok(ER::Consumed);
     }
     return Result<ER>::Ok(ER::PassThrough);
+}
+
+auto ProjectManagerRenderPath::OnCloseRequested(app::EngineContext& /*engine*/)
+    -> Result<app::CloseDecision> {
+    if (impl_ == nullptr || impl_->surfaceRoute == nullptr) {
+        return Result<app::CloseDecision>::Err(ErrorCode::NotInitialized,
+                                               "ProjectManager surface route is not initialized",
+                                               duct::ErrorSubsystem::Editor);
+    }
+    return Result<app::CloseDecision>::Ok(impl_->nativeDialogCloseGuard.OnCloseRequested(
+        impl_->surfaceRoute->HasPendingNativeDialog()));
 }
 
 } // namespace duct::editor

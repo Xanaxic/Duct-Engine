@@ -243,8 +243,12 @@ Result<std::optional<std::filesystem::path>> SelectFolderDialog(const NativeFold
 - backend completion / no-callback 测试 seam 位于 `native_dialog_backend_internal.h` 的
   `platform::detail::NativeDialogBackendAccess`，不是 `native_dialog.h` 的正式产品 API；产品代码不能手动
   创建或完成 dialog operation。
-- filters、properties 和 callback state 由 operation state 持有到 callback 完成；editor-app 只能消费
-  platform API，不能直接调 SDL dialog。
+- filters 会先复制到 operation-owned 字符串存储，再生成稳定的 backend pointer views；properties、
+  filter views 和 callback state 均至少存活到 callback 完成。调用方 descriptor 可以在
+  `Begin*Dialog()` 返回后立即销毁；editor-app 只能消费 platform API，不能直接调 SDL dialog。
+- 持有 pending operation 的产品 owner 必须在 owner window 关闭时返回 `CloseDecision::Defer`，继续在
+  frame loop 中 poll；callback 完成后才允许请求 application quit，不能让 Escape 或普通输入绕过该
+  生命周期边界。
 
 #### OS file manager reveal
 

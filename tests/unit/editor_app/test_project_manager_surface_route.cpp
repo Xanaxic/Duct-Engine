@@ -1,4 +1,5 @@
 #include "editor-app/app/bootstrap/editor_app.h"
+#include "editor-app/app/manager/project_manager_render_path.h"
 #include "editor-app/app/manager/project_manager_surface_route.h"
 
 #include "engine/application/engine_context.h"
@@ -199,6 +200,31 @@ TEST(ProjectManagerSurfaceRoute, WorkspaceLaunchRequestsQuitAndStopsRemainingAct
     const auto* workspace = std::get_if<ProjectManagerOpenWorkspace>(&runResult);
     ASSERT_NE(workspace, nullptr);
     EXPECT_EQ(workspace->projectPath.filename(), "FirstProject.ductproj");
+}
+
+TEST(ProjectManagerSurfaceRoute, PendingNativeDialogDefersCloseUntilOperationCompletes) {
+    detail::ProjectManagerNativeDialogCloseGuard closeGuard;
+
+    EXPECT_EQ(closeGuard.OnCloseRequested(true), duct::app::CloseDecision::Defer);
+    EXPECT_FALSE(closeGuard.TakeDeferredQuitRequest(true));
+    EXPECT_TRUE(closeGuard.TakeDeferredQuitRequest(false));
+    EXPECT_FALSE(closeGuard.TakeDeferredQuitRequest(false));
+}
+
+TEST(ProjectManagerSurfaceRoute, PendingNativeDialogConsumesInputButPassesWindowLifecycleEvents) {
+    using duct::platform::EventType;
+
+    EXPECT_TRUE(
+        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::KeyDown));
+    EXPECT_TRUE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
+        EventType::MouseButtonDown));
+    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::Quit));
+    EXPECT_FALSE(
+        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::WindowClose));
+    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
+        EventType::WindowFramebufferResize));
+    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
+        EventType::WindowDisplayScaleChanged));
 }
 
 } // namespace

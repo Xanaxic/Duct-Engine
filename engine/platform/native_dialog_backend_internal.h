@@ -7,8 +7,31 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace duct::platform::detail {
+
+struct NativeDialogFilterView {
+    const char* name = nullptr;
+    const char* pattern = nullptr;
+};
+
+class NativeDialogFilterStorage {
+  public:
+    NativeDialogFilterStorage() = default;
+    explicit NativeDialogFilterStorage(std::vector<NativeDialogFilter> filters);
+
+    NativeDialogFilterStorage(const NativeDialogFilterStorage&) = delete;
+    auto operator=(const NativeDialogFilterStorage&) -> NativeDialogFilterStorage& = delete;
+    NativeDialogFilterStorage(NativeDialogFilterStorage&&) = delete;
+    auto operator=(NativeDialogFilterStorage&&) -> NativeDialogFilterStorage& = delete;
+
+    [[nodiscard]] auto Views() const noexcept -> const std::vector<NativeDialogFilterView>&;
+
+  private:
+    std::vector<NativeDialogFilter> filters_;
+    std::vector<NativeDialogFilterView> views_;
+};
 
 enum class NativeDialogBackendState : std::uint8_t {
     Selected,
