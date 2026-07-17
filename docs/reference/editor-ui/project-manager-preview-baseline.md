@@ -1,6 +1,6 @@
 # Project Manager Visual Preview Oracle
 
-Status: formal workflow closed through PM4; C3 candidate pipeline is implemented, corpus approval pending
+Status: formal workflow closed through PM4; C3 65-case corpus approved, C4 acceptance pending
 
 The approved Project Manager preview remains the protected visual truth after its renderer graduated
 to the formal product surface. The cutover does not delete or restyle its fonts, layout, custom
@@ -141,6 +141,13 @@ python tools\ui_visual\project_manager_visual_baselines.py prepare-candidate `
 5. Run the corpus checker, then run exact comparison without `-CaptureOnly`.
 
 ## Existing evidence
+
+The matrix-v4 corpus was approved on 2026-07-18 from source revision
+`96114103ded97caf3c2eb88615c47b01f29eaf8e`. The reference environment was Windows build 26200,
+Vulkan, and `NVIDIA GeForce RTX 5060 Ti`. It contains 33 cases at 100% DPI and 32 cases at 150%
+DPI. The 150% lane used a 3620x2036 display mode so the required 2040x1470 restored client stayed
+fully on-screen; a prior 2560x1440 diagnostic set was rejected because it captured taskbar and
+off-screen pixels.
 
 `baseline-projects-restored.png` is the earlier 1350x990 full-window evidence from commit
 `38fddeea139be2152ae9165e89b6b355340f31f7`. It remains historical evidence, not a substitute for

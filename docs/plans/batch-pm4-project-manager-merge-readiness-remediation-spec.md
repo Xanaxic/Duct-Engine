@@ -1,7 +1,7 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1/C2、C3 管线代码和 D1–D3 已完成；C3 批准语料、C4、
-PM4-R15 与 E1–E4 仍未完成；PM4-R17 由 E2 承接，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
+状态：执行中（A1/A2、B1–B4、C1–C3 和 D1–D3 已完成；C4、PM4-R15 与 E1–E4 仍未完成；
+PM4-R17 由 E2 承接，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
 重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
 - 审查日期：2026-07-16
@@ -650,9 +650,10 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
    解决视觉/hover 协作；不得修改 `editor_framework` 或现有 Editor UI。
 2. C2（已完成，`56cf1061` + C3 follow-up）：visual manifest 使用 semantic target，验证真实
    命中结果。
-3. C3（管线代码完成，`f0ddc2a8`；批准语料待完成）：建立可由 clean clone 消费的批准 baseline
-   source 和 completeness checker。`fe3b8dd7` 修复候选审查发现的高 DPI modal 溢字；旧 candidate
-   source revision 为 `56cf1061`，不得提升，必须从当前 clean committed source 重拍。
+3. C3（已完成）：`f0ddc2a8` 建立 completeness checker/candidate pipeline，`fe3b8dd7` 修复候选
+   审查发现的高 DPI modal 溢字；最终 65-case corpus 从 committed source `96114103` 在 Windows
+   build 26200、Vulkan、`NVIDIA GeForce RTX 5060 Ti` 环境重拍并于 2026-07-18 人工批准。100% 为
+   33 case；150% 为 32 case，并使用 3620x2036 显示模式保证 2040x1470 restored client 全部在屏内。
 4. C4（未开始）：100%/150%、restored/maximized 的自动 + 人工交互门禁。
 
 建议提交：

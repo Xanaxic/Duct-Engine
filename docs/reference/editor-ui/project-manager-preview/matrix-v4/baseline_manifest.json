@@ -1,0 +1,583 @@
+{
+  "version": 1,
+  "matrix": {
+    "version": 4,
+    "sha256": "b127b217cd803cd76bc4cac862532b254da9002ad774e0c7ec844a2337012c45"
+  },
+  "sourceRevision": "96114103ded97caf3c2eb88615c47b01f29eaf8e",
+  "approval": {
+    "status": "approved",
+    "approvedAtUtc": "2026-07-17T17:12:33Z",
+    "record": "User approved the 65-case C3 candidate and full-window evidence in the Codex task on 2026-07-18."
+  },
+  "environment": {
+    "os": {
+      "name": "Windows",
+      "build": "26200"
+    },
+    "renderer": {
+      "backend": "Vulkan",
+      "adapter": "NVIDIA GeForce RTX 5060 Ti"
+    },
+    "theme": {
+      "id": "PreviewGraphite",
+      "version": "sha256:7a22bb8732231c34e7931e720d656aeaf9ea20ce46a4d2cc8d32d7a302a3f887",
+      "assets": [
+        {
+          "path": "engine/ui/ui_theme/ui_theme_tokens.h",
+          "sha256": "2be4064573a4a5ac46dd52c22c84f6bc0934bc73dcd14a131179018ea53ee945"
+        },
+        {
+          "path": "engine/ui/ui_theme/ui_theme.cpp",
+          "sha256": "1856b4510ddce44dc3c04c7963b59c0c9584cad6ed17e8a36c895db12334380d"
+        }
+      ]
+    },
+    "fonts": [
+      {
+        "path": "resources/engine/ui/fonts/Inter-Regular.ttf",
+        "sha256": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82"
+      },
+      {
+        "path": "resources/engine/ui/fonts/Inter-Medium.ttf",
+        "sha256": "97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872"
+      },
+      {
+        "path": "resources/engine/ui/fonts/Inter-SemiBold.ttf",
+        "sha256": "78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3"
+      },
+      {
+        "path": "resources/engine/ui/fonts/JetBrainsMono-Regular.ttf",
+        "sha256": "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+      }
+    ],
+    "icons": [
+      {
+        "path": "resources/engine/ui/icons/duct_editor_icons.png",
+        "sha256": "df4f9a56eb7d89bf5102790437d109793bcebb18ed7c5bfc9f2ca3cd659d6ebd"
+      }
+    ]
+  },
+  "baselines": [
+    {
+      "scenario": "delete-template-confirmation",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "delete-template-confirmation-dpi100-maximized-none-client.png",
+      "sha256": "e168561cca6b1050ad50bea3a000996f0cb683b34de8e6e0bd4a07ceb1f4d46c"
+    },
+    {
+      "scenario": "delete-template-confirmation",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "delete-template-confirmation-dpi100-restored-none-client.png",
+      "sha256": "28c1be3f16e89296a3f59d1cf4941ef01b3f70be94f96bc4aa1a2b72c0dd0138"
+    },
+    {
+      "scenario": "delete-template-confirmation",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "delete-template-confirmation-dpi150-maximized-none-client.png",
+      "sha256": "710eaa8cb85a409911233b509a8f0441add23c83884938df1331682d89402489"
+    },
+    {
+      "scenario": "delete-template-confirmation",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "delete-template-confirmation-dpi150-restored-none-client.png",
+      "sha256": "8a12b1c1cd81e62ceb65429ddcf4b9736d41e222f4e92cdd5d66915c057b5dfb"
+    },
+    {
+      "scenario": "new-project",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "new-project-dpi100-maximized-none-client.png",
+      "sha256": "bfcc21d45c707a30c1dcba08c702e1db2ed0c4b125919ea66dcf02c087eef559"
+    },
+    {
+      "scenario": "new-project",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "new-project-dpi100-restored-none-client.png",
+      "sha256": "b782476108cf11a35213782986f361dc29b1f0ef0a363a1a4052be0f6a429cde"
+    },
+    {
+      "scenario": "new-project",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "new-project-dpi150-maximized-none-client.png",
+      "sha256": "03e8183269b54854a5d2eabd799178c0dcc7ebec8dd073a8e7e63c977b313f61"
+    },
+    {
+      "scenario": "new-project",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "new-project-dpi150-restored-none-client.png",
+      "sha256": "c20514c28fb7fc3bf94f22796e8f794383e9c1466b18724231903fb942aecad8"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "chrome-close-hover",
+      "file": "projects-dpi100-maximized-chrome-close-hover-client.png",
+      "sha256": "a74607fc0ba0c626fe53fa2a10110579e1ef1b885a8bf0780527afa8bdef198d"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "chrome-maximize-hover",
+      "file": "projects-dpi100-maximized-chrome-maximize-hover-client.png",
+      "sha256": "586621a1bbfea608bca922f4f95e9f1a42ee0b02206f7745d024329eb86e4d2a"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "chrome-maximize-pressed",
+      "file": "projects-dpi100-maximized-chrome-maximize-pressed-client.png",
+      "sha256": "586621a1bbfea608bca922f4f95e9f1a42ee0b02206f7745d024329eb86e4d2a"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "chrome-minimize-hover",
+      "file": "projects-dpi100-maximized-chrome-minimize-hover-client.png",
+      "sha256": "e7c985b57a82672941e2c763a2eec1a209eabc3d38969a0941c0d9b11d15db23"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "projects-dpi100-maximized-none-client.png",
+      "sha256": "259e603bcc30308732dbc9edb450a41f0c6063555f6c2a818118a3dd430d3ef2"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "chrome-close-hover",
+      "file": "projects-dpi100-restored-chrome-close-hover-client.png",
+      "sha256": "920f715397d96fee51751cffa278b931c33b3979188621d7ad2825e21dc47b1b"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "chrome-maximize-hover",
+      "file": "projects-dpi100-restored-chrome-maximize-hover-client.png",
+      "sha256": "b3a123c4d15ef23e268bf9b5a42963ec4cc453e1fc6034f716c50882f1643e4d"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "chrome-maximize-pressed",
+      "file": "projects-dpi100-restored-chrome-maximize-pressed-client.png",
+      "sha256": "ebd7148ef49a4b273b47415a6c4891cd21db8846c609d4ddd3354f34a9e848e2"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "chrome-minimize-hover",
+      "file": "projects-dpi100-restored-chrome-minimize-hover-client.png",
+      "sha256": "069f68c5358c60cd715af2eb9cc304244615026a70c1a7db4c7eea401217b344"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "projects-dpi100-restored-none-client.png",
+      "sha256": "683d7adcdebe95cd6507ff68a411dc4da108fe56ff2b93def997050ec11e80ca"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "project-list-scrollbar-hover",
+      "file": "projects-dpi100-restored-project-list-scrollbar-hover-client.png",
+      "sha256": "08e395b05937dee515bcfac81a75da185ba22a3591d7c8d1a1e56f539ae226ba"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "chrome-close-hover",
+      "file": "projects-dpi150-maximized-chrome-close-hover-client.png",
+      "sha256": "ae2af5d39d440110797a50e6b437ea661e12b87c013f7e777d6bdbf7fd197de7"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "chrome-maximize-hover",
+      "file": "projects-dpi150-maximized-chrome-maximize-hover-client.png",
+      "sha256": "be52953e4ce4050d1f05e4b7e58cc8e48c0df3795a9bcb72e9e9dcf9e3d8b38e"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "chrome-maximize-pressed",
+      "file": "projects-dpi150-maximized-chrome-maximize-pressed-client.png",
+      "sha256": "be52953e4ce4050d1f05e4b7e58cc8e48c0df3795a9bcb72e9e9dcf9e3d8b38e"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "chrome-minimize-hover",
+      "file": "projects-dpi150-maximized-chrome-minimize-hover-client.png",
+      "sha256": "afc497e71d17c8a5b69d9ee785d2e042aad6177beab894bbe2f63c2538a275a9"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "projects-dpi150-maximized-none-client.png",
+      "sha256": "7ff96d8d72e09a120c24e2b877f88d0399445e04a9d6c23c31a84bd5eecb0ccb"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "chrome-close-hover",
+      "file": "projects-dpi150-restored-chrome-close-hover-client.png",
+      "sha256": "9332a63be04f4f2e721a720f4ed88ab0e190a0a8b4f4822f7e8bcafab4a9de73"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "chrome-maximize-hover",
+      "file": "projects-dpi150-restored-chrome-maximize-hover-client.png",
+      "sha256": "7240469c48bd2ebd07400f3c0e361fac4a982a501ced78c0f64f50b4785a55f6"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "chrome-maximize-pressed",
+      "file": "projects-dpi150-restored-chrome-maximize-pressed-client.png",
+      "sha256": "7240469c48bd2ebd07400f3c0e361fac4a982a501ced78c0f64f50b4785a55f6"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "chrome-minimize-hover",
+      "file": "projects-dpi150-restored-chrome-minimize-hover-client.png",
+      "sha256": "e46ecba047c363f034f8e0ee86f66c528b4620fc719bf0ec5291c7d16d42f178"
+    },
+    {
+      "scenario": "projects",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "projects-dpi150-restored-none-client.png",
+      "sha256": "1755d3110dc479701cd6565d0010e2502a0d7eb0b0d5cf7a34be90b595141d08"
+    },
+    {
+      "scenario": "projects-empty",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "projects-empty-dpi100-maximized-none-client.png",
+      "sha256": "228c78b313d5ec084b33c85e724898697c247da41cef1eb66d46beebb4006f6e"
+    },
+    {
+      "scenario": "projects-empty",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "projects-empty-dpi100-restored-none-client.png",
+      "sha256": "bc060fbd62acd11de6c6fef68a4b2a36d3b37d1c95f5a0e095e246a940dcee6c"
+    },
+    {
+      "scenario": "projects-empty",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "projects-empty-dpi150-maximized-none-client.png",
+      "sha256": "aa19cbecac0d5af2dce0cb03a325702d24c8f7f1338392e4f040c42134480bad"
+    },
+    {
+      "scenario": "projects-empty",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "projects-empty-dpi150-restored-none-client.png",
+      "sha256": "8ff5c41091ee5dfa440ce9c257cfadab354dce513c10aaf144c42c0e121e07c7"
+    },
+    {
+      "scenario": "recent-index-error",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "recent-index-error-dpi100-maximized-none-client.png",
+      "sha256": "a5d6f69e2abad6934997716575cac0c749f6c155e14b17fb62ac979a62673084"
+    },
+    {
+      "scenario": "recent-index-error",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "recent-index-error-dpi100-restored-none-client.png",
+      "sha256": "fcbc5ce3353b1a9f6d7c7d891bf746e8f09e6bfba763c367af23836c32fa19dd"
+    },
+    {
+      "scenario": "recent-index-error",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "recent-index-error-dpi150-maximized-none-client.png",
+      "sha256": "b54759ba1eeb6d018bd6f60719069580c8206b562e8c2b6ff8e17e60133d3170"
+    },
+    {
+      "scenario": "recent-index-error",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "recent-index-error-dpi150-restored-none-client.png",
+      "sha256": "a66f46cf42a46435f7355dd842d8d3c620240c23377d4a8ae97a206e25e77455"
+    },
+    {
+      "scenario": "remove-project-confirmation",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "remove-project-confirmation-dpi100-maximized-none-client.png",
+      "sha256": "7c6afc9f686185e55db8aabcbe03a18ee770e259ca6893c92cf28b4fc78d0604"
+    },
+    {
+      "scenario": "remove-project-confirmation",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "remove-project-confirmation-dpi100-restored-none-client.png",
+      "sha256": "20a8d19d77d715668b1db852a412c7cdc90e508a684ed9e06bbcefe80a92fdeb"
+    },
+    {
+      "scenario": "remove-project-confirmation",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "remove-project-confirmation-dpi150-maximized-none-client.png",
+      "sha256": "a412176f90f3cae6f1a22fd518132ef898a61a323d52017eaae011efabdc1fcd"
+    },
+    {
+      "scenario": "remove-project-confirmation",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "remove-project-confirmation-dpi150-restored-none-client.png",
+      "sha256": "4e63950dd886e7c7439c521afb55f968956b8b73813176666d484f94e4d1c10d"
+    },
+    {
+      "scenario": "save-template",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "save-template-dpi100-maximized-none-client.png",
+      "sha256": "2925c3a76aa6c330b3a1f909fa44736683e8957d4e4ff351fb421d4d68b21f5a"
+    },
+    {
+      "scenario": "save-template",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "save-template-dpi100-restored-none-client.png",
+      "sha256": "e2ad6f60296588c2d6dd05ce64133d7a0109fa46faa15525dfb017e60236c28d"
+    },
+    {
+      "scenario": "save-template",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "save-template-dpi150-maximized-none-client.png",
+      "sha256": "f18994f620fff7ba71b5fc75131a4333953a12b0f13b7dd0f19b365c72f923ab"
+    },
+    {
+      "scenario": "save-template",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "save-template-dpi150-restored-none-client.png",
+      "sha256": "ff719b8ea7da6a3ed6f72a86bcefc36f24f2d069abd889ca6b09361ba4ae9712"
+    },
+    {
+      "scenario": "settings",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "language-dropdown-open",
+      "file": "settings-dpi100-maximized-language-dropdown-open-client.png",
+      "sha256": "6e4d3e4fe26abe349a43f5c27747d4f497561a8842f59e69da510ad4c8eb9bb9"
+    },
+    {
+      "scenario": "settings",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "settings-dpi100-maximized-none-client.png",
+      "sha256": "f86706a515b0a5d274cfdd6f23b99ed3f8ecdce9e5f4b2d7dd0615695fe1ac68"
+    },
+    {
+      "scenario": "settings",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "language-dropdown-open",
+      "file": "settings-dpi100-restored-language-dropdown-open-client.png",
+      "sha256": "052219a63a0bbdd00eaed606b16e08727f79bce797ca1152d0049c55301ac697"
+    },
+    {
+      "scenario": "settings",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "settings-dpi100-restored-none-client.png",
+      "sha256": "dd8b358e836125ba8319cebdfd626050b717ef6ac9f74fcb9010db641ca0eae7"
+    },
+    {
+      "scenario": "settings",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "language-dropdown-open",
+      "file": "settings-dpi150-maximized-language-dropdown-open-client.png",
+      "sha256": "8d20390cd7f057bd2747ec274a5b89fbd858d16e28989818885fbc92f0d28b88"
+    },
+    {
+      "scenario": "settings",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "settings-dpi150-maximized-none-client.png",
+      "sha256": "ab6bed59d8375629bf0e57485f3f4a0e94da634074887d5dbd6fbf0ea0f775b4"
+    },
+    {
+      "scenario": "settings",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "language-dropdown-open",
+      "file": "settings-dpi150-restored-language-dropdown-open-client.png",
+      "sha256": "d352e5f7b5914f7174dc90f753fc5add661fd9bf48e92f626900a9372223832a"
+    },
+    {
+      "scenario": "settings",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "settings-dpi150-restored-none-client.png",
+      "sha256": "16adbb851b2a2d4acf01b02bbd8778a4b5089af42309f7da26ea5055cda2eff8"
+    },
+    {
+      "scenario": "templates-all",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "templates-all-dpi100-maximized-none-client.png",
+      "sha256": "b52659c258ce5b36e50f2aa7f4fc50af9d48354f3529f3431c38556eb03fb7f4"
+    },
+    {
+      "scenario": "templates-all",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "templates-all-dpi100-restored-none-client.png",
+      "sha256": "9944d6269639581c36aa51dfe9a48488e8234cac618b776afe5c89e1bcb1f534"
+    },
+    {
+      "scenario": "templates-all",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "templates-all-dpi150-maximized-none-client.png",
+      "sha256": "b28971239734fab256005ef5dfc6e7b64cb25b0ba09eca9e488f118066d36ceb"
+    },
+    {
+      "scenario": "templates-all",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "templates-all-dpi150-restored-none-client.png",
+      "sha256": "81b226d20a9589c4f1d0180d975ceb8d15806ab908da5ea4f40c70a8ae78032b"
+    },
+    {
+      "scenario": "templates-built-in",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "templates-built-in-dpi100-maximized-none-client.png",
+      "sha256": "59825926b85491aed4783311d99a6915d4c64862082756901e7a3cc5ae572a88"
+    },
+    {
+      "scenario": "templates-built-in",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "templates-built-in-dpi100-restored-none-client.png",
+      "sha256": "77506bab5bc799adc268b76bada02f3e77cea3b5f1628ded461338ebd1c51221"
+    },
+    {
+      "scenario": "templates-built-in",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "templates-built-in-dpi150-maximized-none-client.png",
+      "sha256": "789e4cc5aed7813adca96a0bcef55aa60b5ef9b360fc860b62475ef48f61822d"
+    },
+    {
+      "scenario": "templates-built-in",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "templates-built-in-dpi150-restored-none-client.png",
+      "sha256": "e232ea3b36b374c9a311394aff698f42e3b95c5fd41c3c56db968c56799624fa"
+    },
+    {
+      "scenario": "templates-custom",
+      "dpiPercent": 100,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "templates-custom-dpi100-maximized-none-client.png",
+      "sha256": "ec0fc2cf0bd7f51ec9a94865c240c88101e17f59935c13f9bf453650422d2cbc"
+    },
+    {
+      "scenario": "templates-custom",
+      "dpiPercent": 100,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "templates-custom-dpi100-restored-none-client.png",
+      "sha256": "f0ded695473042ad55e4054e42700105493c79cae9c9774deb1b43dabc2bd095"
+    },
+    {
+      "scenario": "templates-custom",
+      "dpiPercent": 150,
+      "windowState": "maximized",
+      "interaction": "none",
+      "file": "templates-custom-dpi150-maximized-none-client.png",
+      "sha256": "c885d66f26cb716d1c495a8fbaaf3fc56f0f917214dd789645ba863c348d2664"
+    },
+    {
+      "scenario": "templates-custom",
+      "dpiPercent": 150,
+      "windowState": "restored",
+      "interaction": "none",
+      "file": "templates-custom-dpi150-restored-none-client.png",
+      "sha256": "a08c1a4dca3373544295d7c9a3abe8ef8c202db14b394099672046edabf5798b"
+    }
+  ]
+}
