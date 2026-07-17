@@ -4,10 +4,11 @@
 
 当前分支：`codex/project-manager-chrome-visual-pass`
 
-当前代码基线：`fe3b8dd7 fix(project-manager): contain dpi modal content`
+当前代码基线：D3 基于 `e26131a0 refactor(project-manager): centralize project creation validation`；拉取后
+应在当前分支历史中看到 `fix(project-manager): fail closed on unavailable project capabilities`。
 
-当前阶段：PM4 workflow Unit 0–4 已完成；合并整改执行到 C3 管线代码完成，下一步先完成
-C3 批准语料，再执行 C4。
+当前阶段：PM4 workflow Unit 0–4、A1/A2、B1–B4、C1/C2 和 D1–D3 已完成。仍未闭合：C3 批准语料、
+C4、PM4-R15、E1–E4；不得把 D3 完成误写成整个整改完成。
 
 执行规范（SSOT）：`docs/plans/batch-pm4-project-manager-merge-readiness-remediation-spec.md`
 
@@ -29,7 +30,8 @@ git log -5 --oneline
 硬门槛：
 
 - 工作树必须为空；若不为空，先判断改动归属，不得覆盖。
-- 最近历史必须包含 `f0ddc2a8` 和 `fe3b8dd7`，以及更新本文档的后续 docs commit。
+- 最近历史必须包含 `f0ddc2a8`、`fe3b8dd7`、`ef1e461d`、`e26131a0`，以及 D3 的
+  `fix(project-manager): fail closed on unavailable project capabilities`。
 - 不从 `main` 重开，不回到已完成的 PM4 Unit 3/4，不把 `build/` 下旧截图当成远端资产。
 
 开始工作前依次阅读：
@@ -74,6 +76,9 @@ git log -5 --oneline
 | C2 | `56cf1061` | visual target 改为 semantic target，DPI 交互不再依赖手写坐标 |
 | C3 管线 | `f0ddc2a8` | 65-case corpus manifest/checker/candidate/fail-closed runner 已实现 |
 | C3 UI 收口 | `fe3b8dd7` | 150% Save/Delete modal 溢字修复，100% 既有 geometry 被锁定 |
+| D1 | `ef1e461d` | 可取消 Scan job/state machine，主线程原子发布结果 |
+| D2 | `e26131a0` | 项目名 validator SSOT、跨平台 display path |
+| D3 | 见本交接所在分支历史 | capability fail-closed、transition dependency preflight |
 
 不在本任务内：PM4-R07 DGUI generation 与 PM4-R18 Workbench lifecycle 已移交 Editor UI 重做阶段；
 不得为了让本分支变绿而修改 dock、Workbench 或 Editor Framework。
@@ -131,7 +136,7 @@ Windows DPI change
 `docs/reference/editor-ui/project-manager-preview/matrix-v4/baseline_manifest.json`。普通 exact runner
 现在应 fail closed；这不是缺文件 bug，而是批准步骤尚未完成。
 
-## 5. 明天唯一优先任务：完成 C3 批准语料
+## 5. 下一项：完成 C3 批准语料
 
 ### 5.1 构建与工具门禁
 
@@ -195,21 +200,32 @@ python tools\ui_visual\project_manager_visual_baselines.py prepare-candidate `
 2. restored/maximized 人工验证 Minimize、Maximize/Restore、Close、Snap、拖动、resize cursor。
 3. 人工验证 Search、Sort、Settings dropdown、scrollbar、modal close/cancel/action。
 4. 记录 reference machine 的 Windows build、GPU adapter、字体/theme/icon hash。
-5. C4 通过后再进入 D1；不得跳过 baseline approval 直接做响应性/重构。
+5. D1–D3 已提前完成，不得重做；C4 通过后才允许进入 E1 的行为保持型重构。
 
-## 7. C4 之后的剩余批次
+## 7. 尚未闭合的批次与 finding
 
-| 批次 | 状态 | 下一目标 |
+| 项目 | 状态 | 闭合目标 |
 |---|---|---|
-| D1 | 未开始 | 可取消 Scan job/state machine，主线程原子发布结果 |
-| D2 | 未开始 | 项目名 validator SSOT、跨平台 display path |
-| D3 | 未开始 | capability fail-closed、transition dependency preflight |
-| E1 | 未开始 | 可信视觉门禁后按 feature 拆 session/surface 热点 |
-| E2 | 未开始 | 删除确认废旧状态/helper，不碰 Workbench lifecycle |
-| E3 | 未开始 | 全量 MSVC/clang-cl/WSL/boundary/docs closure record |
-| E4 | 未开始 | 归档 PM4 spec/handoff/整改 spec，重接引用 |
+| C3 批准语料 | 未完成 | 从同一 clean committed source 重拍、人工批准并提升 65-case corpus |
+| C4 | 未开始 | 真实 100%/150%、restored/maximized 自动与人工交互门禁 |
+| PM4-R15 | 未开始 | 增加 pre-PM4 ProjectIndex/manifest v1 只读 golden fixtures 与兼容测试 |
+| E1 / PM4-R13 | 未开始 | 可信视觉门禁后按 feature 拆 session/surface 热点，行为不变 |
+| E2 / PM4-R17 | 未开始 | 删除确认废旧状态/helper，不碰 Workbench lifecycle |
+| E3 | 未开始 | 全量 MSVC/clang-cl/WSL/boundary/truth-doc closure record，并关闭红门禁 |
+| E4 / PM4-R16 | 未开始 | 归档 PM4 spec/handoff/整改 spec，重接引用并做 branch-range diff check |
 
-分支继续保持 **Request Changes / 不建议合并**，直到 C4、D、E 和 Definition of Done 全部闭合。
+推荐的单项执行顺序：`C3 批准语料 -> C4 -> PM4-R15 -> E1 -> E2 -> E3 -> E4`。C3/C4 是 E1 的
+前置证据；PM4-R15 必须在 E3 前闭合。PM4-R07 DGUI generation 与 PM4-R18 Workbench lifecycle 继续
+留在 Editor UI 重做阶段，不属于上述剩余批次，也不得借 E1/E2 顺手修改。
+
+D3 自动化证据：MSVC 聚焦 `133/133`、全量 non-benchmark `2515/2515` 个启用测试通过（57 个
+GPU/集成测试按 preset disabled），MSVC Ninja 全量 build 与 Python 工具测试 `151/151` 通过；include
+boundary、error policy、diff check 通过。UI boundary checker 仅保留第 8 节登记的 2 条既有测试违规。
+clang-cl 仍被 D1 已提交 Win32 chrome 文件的 4 个 missing-field initializer `-Werror` 阻断，WSL 因缺少
+`cmake`、`ninja`、`g++` 在编译前阻断；两者都不能记为 D3 回归，也不能记为已通过。
+
+分支继续保持 **Request Changes / 不建议合并**，直到 C3/C4、PM4-R15、E1–E4 和 Definition of Done
+全部闭合。
 
 ## 8. 已知红门禁与 stop gate
 
@@ -239,9 +255,11 @@ python tools\ui_visual\project_manager_visual_baselines.py prepare-candidate `
 3. docs/plans/batch-pm4-project-manager-merge-readiness-remediation-spec.md
 4. docs/reference/editor-ui/project-manager-preview-baseline.md
 
-当前分支是 codex/project-manager-chrome-visual-pass。PM4 workflow Unit 0-4 已完成；合并整改已完成
-A1/A2、B1-B4、C1/C2，C3 baseline 管线代码在 f0ddc2a8，高 DPI modal 修复在 fe3b8dd7。
+当前分支是 codex/project-manager-chrome-visual-pass。PM4 workflow Unit 0-4、A1/A2、B1-B4、C1/C2、
+D1-D3 已完成；C3 baseline 管线代码在 f0ddc2a8，高 DPI modal 修复在 fe3b8dd7。尚未闭合的是 C3
+批准语料、C4、PM4-R15、E1-E4。
 下一步只完成 C3：从当前 clean committed HEAD 在真实 100%/150% 环境重拍 65-case corpus，准备新的
-candidate，先让我人工审查；未获批准不得提升到 docs/reference。不要重做 Unit 3，不要进入 D/E，
-不要使用旧 build candidate 拼接。先核对分支、HEAD、工作树、交接中的门禁并汇报，再等我说开始。
+candidate，先让我人工审查；未获批准不得提升到 docs/reference。不要重做 Unit 3 或 D1-D3，不要在
+C3/C4 前进入 E1，不要使用旧 build candidate 拼接。先核对分支、HEAD、工作树、交接中的门禁并汇报，
+再等我说开始。
 ```

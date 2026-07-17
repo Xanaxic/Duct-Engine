@@ -9,7 +9,6 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_intent.h"
 
 #include <filesystem>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,6 +24,13 @@ class JobSystem;
 
 namespace duct::editor {
 
+class IProjectManagerWorkspaceTransition {
+  public:
+    virtual ~IProjectManagerWorkspaceTransition() = default;
+    [[nodiscard]] virtual auto RequestWorkspace(ProjectManagerWorkspaceLaunchRequest request)
+        -> Result<void> = 0;
+};
+
 namespace detail {
 
 [[nodiscard]] auto
@@ -36,6 +42,7 @@ ApplyProjectManagerWorkspaceLaunchRecovery(ProjectManagerController& controller,
 
 struct ProjectManagerActionContext {
     platform::Window* ownerWindow = nullptr;
+    IProjectManagerWorkspaceTransition* workspaceTransition = nullptr;
     // Borrowed UTF-8 surface text, decoded only when a native dialog is finalized for launch.
     std::string_view defaultLocation;
     std::string_view newProjectLocation;
@@ -77,7 +84,7 @@ enum class ProjectManagerDialogBeginDecision : std::uint8_t {
 class ProjectManagerProductSession {
   public:
     [[nodiscard]] static auto
-    Create(std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
+    Create(std::filesystem::path indexPath,
            std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery = std::nullopt)
         -> Result<ProjectManagerProductSession>;
 
@@ -102,8 +109,7 @@ class ProjectManagerProductSession {
     void RecordUnavailable(ProjectManagerExternalIntent intent);
 
   private:
-    explicit ProjectManagerProductSession(ProjectManagerLaunchRequestSink& launchRequestSink)
-        : launchRequestSink_(launchRequestSink) {}
+    ProjectManagerProductSession() = default;
 
     struct PendingDialog {
         ProjectManagerPendingDialogKind kind = ProjectManagerPendingDialogKind::ImportProject;
@@ -149,7 +155,6 @@ class ProjectManagerProductSession {
     std::uint64_t currentScanGeneration_ = 0;
     std::uint64_t runningScanGeneration_ = 0;
     std::uint64_t nextScanGeneration_ = 1;
-    std::reference_wrapper<ProjectManagerLaunchRequestSink> launchRequestSink_;
 };
 
 } // namespace duct::editor

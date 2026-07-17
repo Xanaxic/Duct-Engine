@@ -58,16 +58,24 @@ auto ValidateProjectManagerWorkspaceLaunchRecovery(
     return ValidateWorkspaceLaunchOrigin(recovery.origin);
 }
 
+auto ProjectManagerLaunchRequestSink::ValidateWorkspaceRequestAvailability() const -> Result<void> {
+    if (requestedWorkspace_.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Project Manager workspace launch was already requested",
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
 auto ProjectManagerLaunchRequestSink::RequestWorkspace(ProjectManagerWorkspaceLaunchRequest request)
     -> Result<void> {
     auto valid = ValidateProjectManagerWorkspaceLaunchRequest(request);
     if (valid.IsErr()) {
         return valid;
     }
-    if (requestedWorkspace_.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Project Manager workspace launch was already requested",
-                                 ErrorSubsystem::Editor);
+    auto available = ValidateWorkspaceRequestAvailability();
+    if (available.IsErr()) {
+        return available;
     }
     requestedWorkspace_ = std::move(request);
     return Result<void>::Ok();
@@ -80,10 +88,9 @@ auto ProjectManagerLaunchRequestSink::RequestWorkspace(std::filesystem::path pro
                                  "Project Manager workspace launch path is empty",
                                  ErrorSubsystem::Editor);
     }
-    if (requestedWorkspace_.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Project Manager workspace launch was already requested",
-                                 ErrorSubsystem::Editor);
+    auto available = ValidateWorkspaceRequestAvailability();
+    if (available.IsErr()) {
+        return available;
     }
     requestedWorkspace_ = ProjectManagerOpenWorkspace{.projectPath = std::move(projectPath)};
     return Result<void>::Ok();

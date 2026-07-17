@@ -12,6 +12,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_runtime.h"
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -90,6 +91,7 @@ ApplyProjectManagerLocationSelection(ProjectManagerSurfaceState& state,
     -> Result<void>;
 [[nodiscard]] auto CommitProjectManagerProductActions(
     ProjectManagerSurfaceState& state, ProjectManagerProductSession& session,
+    ProjectManagerLaunchRequestSink& launchRequestSink,
     std::vector<ProjectManagerExternalIntent> actions, app::EngineContext& engine) -> Result<void>;
 
 } // namespace detail
@@ -136,9 +138,14 @@ class ProjectManagerSurfaceRoute final {
         ProjectManagerMockIntentHandler intentHandler{};
     };
 
+    struct FormalMode {
+        ProjectManagerProductSession session;
+        std::reference_wrapper<ProjectManagerLaunchRequestSink> launchRequestSink;
+    };
+
     ProjectManagerSurfaceState state_{};
     ProjectManagerFinalizedActionQueue actionQueue_{};
-    std::variant<PreviewMode, ProjectManagerProductSession> mode_{};
+    std::variant<PreviewMode, FormalMode> mode_{};
     std::optional<ProjectManagerStartupError> startupError_;
     std::optional<ProjectManagerVisualTargetSnapshot> currentVisualTargetSnapshot_;
 };

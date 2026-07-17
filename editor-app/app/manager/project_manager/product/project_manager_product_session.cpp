@@ -69,10 +69,10 @@ auto detail::ApplyProjectManagerWorkspaceLaunchRecovery(
 }
 
 auto ProjectManagerProductSession::Create(
-    std::filesystem::path indexPath, ProjectManagerLaunchRequestSink& launchRequestSink,
+    std::filesystem::path indexPath,
     std::optional<ProjectManagerWorkspaceLaunchRecovery> workspaceRecovery)
     -> Result<ProjectManagerProductSession> {
-    ProjectManagerProductSession session(launchRequestSink);
+    ProjectManagerProductSession session;
     auto initialized =
         session.controller_.Initialize(ProjectManagerDesc{.indexPath = std::move(indexPath)});
     if (initialized.IsErr()) {
@@ -167,6 +167,12 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                                       : ProjectManagerPendingDialogKind::BrowseNewProjectLocation;
                 return BeginNativeDialog(kind, context);
             } else if constexpr (std::is_same_v<Action, ProjectManagerOpenProject>) {
+                if (context.workspaceTransition == nullptr) {
+                    return Result<ProjectManagerProductEffect>::Err(
+                        ErrorCode::InvalidData,
+                        "Open project requires a validated workspace transition",
+                        ErrorSubsystem::Editor);
+                }
                 InvalidateProjectScan();
                 if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
                     RecordIndexRecoveryRequired();
@@ -205,8 +211,8 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                 }
                 auto result = std::move(opened).Unwrap();
                 LogProjectManagerIndexWarning("Open project", result.indexWarning);
-                auto requested =
-                    launchRequestSink_.get().RequestWorkspace(ProjectManagerWorkspaceLaunchRequest{
+                auto requested = context.workspaceTransition->RequestWorkspace(
+                    ProjectManagerWorkspaceLaunchRequest{
                         .projectId = result.project.id,
                         .canonicalProjectPath = result.project.projectPath,
                         .origin = ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen,
@@ -219,6 +225,12 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                 return Result<ProjectManagerProductEffect>::Ok(
                     ProjectManagerWorkspaceLaunchRequested{});
             } else if constexpr (std::is_same_v<Action, ProjectManagerCreateProject>) {
+                if (context.workspaceTransition == nullptr) {
+                    return Result<ProjectManagerProductEffect>::Err(
+                        ErrorCode::InvalidData,
+                        "Create project requires a validated workspace transition",
+                        ErrorSubsystem::Editor);
+                }
                 InvalidateProjectScan();
                 if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
                     RecordIndexRecoveryRequired();
@@ -249,8 +261,8 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                 }
                 auto result = std::move(created).Unwrap();
                 LogProjectManagerIndexWarning("Create project", result.indexWarning);
-                auto requested =
-                    launchRequestSink_.get().RequestWorkspace(ProjectManagerWorkspaceLaunchRequest{
+                auto requested = context.workspaceTransition->RequestWorkspace(
+                    ProjectManagerWorkspaceLaunchRequest{
                         .projectId = result.project.id,
                         .canonicalProjectPath = result.project.projectPath,
                         .origin = ProjectManagerWorkspaceLaunchOrigin::ProjectCreation,

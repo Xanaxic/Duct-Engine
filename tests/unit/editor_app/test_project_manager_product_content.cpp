@@ -66,11 +66,18 @@ TEST(ProjectManagerProductContent, ProjectsUseStableIdsAndDeterministicProductOr
     EXPECT_EQ(view.projects[0].created, "—");
     EXPECT_EQ(view.projects[0].lastEdited, "—");
     EXPECT_EQ(view.projects[0].projectType, "—");
+    EXPECT_TRUE(view.capabilities.newProject);
+    EXPECT_TRUE(view.capabilities.importProject);
+    EXPECT_TRUE(view.capabilities.scanFolder);
     EXPECT_FALSE(view.capabilities.openProject);
+    EXPECT_TRUE(view.capabilities.openProjectFolder);
     EXPECT_TRUE(view.capabilities.removeProject);
     EXPECT_FALSE(view.capabilities.duplicateProject);
     EXPECT_FALSE(view.capabilities.renameProject);
     EXPECT_FALSE(view.capabilities.saveProjectAsTemplate);
+    EXPECT_FALSE(view.capabilities.createProject);
+    EXPECT_FALSE(view.capabilities.openTemplateFolder);
+    EXPECT_FALSE(view.capabilities.deleteTemplate);
     EXPECT_FALSE(view.capabilities.checkForUpdates);
     ASSERT_EQ(view.projectSortItems.size(), 3U);
     EXPECT_STREQ(view.projectSortItems[0], "Recently Opened");

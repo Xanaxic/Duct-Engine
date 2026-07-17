@@ -1,7 +1,8 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1/C2、C3 管线代码和 D1/D2 已完成；C3 批准语料、C4、D3/E
-仍未完成；Editor UI 项已移交重做阶段；当前仍为 **Request Changes / 不建议合并**）
+状态：执行中（A1/A2、B1–B4、C1/C2、C3 管线代码和 D1–D3 已完成；C3 批准语料、C4、
+PM4-R15 与 E1–E4 仍未完成；PM4-R17 由 E2 承接，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
+重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
 - 审查日期：2026-07-16
 - 审查分支：`codex/project-manager-chrome-visual-pass`
@@ -500,6 +501,19 @@ main.cpp
 - **修复**：在执行任何 launch-capable intent 前预校验完整 transition context；更佳做法是向 session 注入
   已验证的 `WorkspaceTransitionCoordinator`/capability，而不是分别暴露 sink 和 application control。
   测试必须证明依赖缺失时 sink 未改变。
+- **D3 执行状态（2026-07-17）**：已完成。capability 默认全部 false，formal 与 preview fixture 对当前
+  13 个 visible action 逐项声明 supported/unavailable；preview 显式保留原 approved capability，不改变
+  受保护 renderer。formal route 以 `PreviewMode | FormalMode` 使 launch sink 只存在于正式模式，product
+  session 不再持有 sink；Open/Create 在任何 scan invalidation、project IO 或 index mutation 前要求
+  validated workspace-transition port。route 在注入前预校验 `IApplicationControl` 与 one-shot sink，
+  coordinator 先提交 owned typed request、成功后才请求退出。自动化覆盖缺 application control、已占用
+  sink、直接绕过 route 缺 transition port 均保持 sink/index/filesystem/quit 零副作用，以及成功 launch
+  exactly-once 并停止剩余 intents。MSVC 聚焦 `133/133`、全量 non-benchmark `2515/2515` 个启用测试
+  通过（57 个 GPU/集成测试按 preset disabled），全量 MSVC Ninja build 成功，Python 工具测试
+  `151/151` 通过；include boundary、error policy 和 diff check 通过。UI boundary checker 仍只报告已登记的
+  两处测试内 native ImGui 访问，本批未新增。clang-cl 聚焦 build 在到达 D3 touched objects 前仍被 D1
+  已提交 Win32 chrome 文件的 4 个 missing-field initializer `-Werror` 阻断；WSL 在编译前因缺少
+  `cmake`、`ninja`、`g++` 阻断，因此未声明 clang-cl 全量或 Linux 验证通过。
 
 ### PM4-R15 — v1 兼容只靠当前 round-trip，没有历史 fixture
 
@@ -651,7 +665,7 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 1. [x] D1：可取消 Scan job/state machine；主线程原子发布结果。
 2. [x] D2：项目名 validator SSOT、跨平台 display path。
-3. D3：capability fail-closed、transition dependency preflight。
+3. [x] D3：capability fail-closed、transition dependency preflight。
 
 建议提交：
 
@@ -665,6 +679,10 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 2. E2：删除 Project Manager 内已确认废旧状态/helper；不处理 Workbench lifecycle。
 3. E3：运行完整验证、更新 truth docs、形成 closure record。
 4. E4：归档 PM4 spec/handoff 和本整改 spec，重接引用。
+
+进入 E 前后不得遗失独立 finding：PM4-R15 的 pre-PM4 ProjectIndex/manifest v1 golden fixtures 必须在
+E3 closure 前完成；PM4-R17 由 E2 显式验收；PM4-R16 的活跃文档 truth 与归档引用由 E3/E4 闭合。
+PM4-R07 与 PM4-R18 已移交 Editor UI 重做阶段，不属于本分支的 E 批实现或判绿手段。
 
 每个 Batch 独立构建、测试、提交；不得把全部整改压成一个大提交，也不得在文档归档提交里混生产代码。
 

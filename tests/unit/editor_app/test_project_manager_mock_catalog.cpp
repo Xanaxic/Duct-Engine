@@ -106,6 +106,24 @@ TEST(ProjectManagerMockCatalog, PreservesExactApprovedProjectFixture) {
     EXPECT_EQ(old.projectType, "C++ Project");
 }
 
+TEST(ProjectManagerMockCatalog, ExplicitlySupportsEveryApprovedPreviewCapability) {
+    const auto capabilities = ProjectManagerMockContentView().capabilities;
+
+    EXPECT_TRUE(capabilities.newProject);
+    EXPECT_TRUE(capabilities.importProject);
+    EXPECT_TRUE(capabilities.scanFolder);
+    EXPECT_TRUE(capabilities.openProject);
+    EXPECT_TRUE(capabilities.openProjectFolder);
+    EXPECT_TRUE(capabilities.duplicateProject);
+    EXPECT_TRUE(capabilities.renameProject);
+    EXPECT_TRUE(capabilities.saveProjectAsTemplate);
+    EXPECT_TRUE(capabilities.removeProject);
+    EXPECT_TRUE(capabilities.createProject);
+    EXPECT_TRUE(capabilities.openTemplateFolder);
+    EXPECT_TRUE(capabilities.deleteTemplate);
+    EXPECT_TRUE(capabilities.checkForUpdates);
+}
+
 TEST(ProjectManagerMockCatalog, EmptyAndIndexErrorScenariosDoNotSynthesizeProjectRows) {
     const auto empty =
         ProjectManagerPreviewContentView(ProjectManagerPreviewScenario::ProjectsEmpty);

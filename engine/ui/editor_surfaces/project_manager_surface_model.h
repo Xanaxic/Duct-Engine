@@ -97,19 +97,19 @@ struct ProjectManagerCreateDraftView {
 };
 
 struct ProjectManagerCapabilityView {
-    bool newProject = true;
-    bool importProject = true;
-    bool scanFolder = true;
-    bool openProject = true;
-    bool openProjectFolder = true;
-    bool duplicateProject = true;
-    bool renameProject = true;
-    bool saveProjectAsTemplate = true;
-    bool removeProject = true;
-    bool createProject = true;
-    bool openTemplateFolder = true;
-    bool deleteTemplate = true;
-    bool checkForUpdates = true;
+    bool newProject = false;
+    bool importProject = false;
+    bool scanFolder = false;
+    bool openProject = false;
+    bool openProjectFolder = false;
+    bool duplicateProject = false;
+    bool renameProject = false;
+    bool saveProjectAsTemplate = false;
+    bool removeProject = false;
+    bool createProject = false;
+    bool openTemplateFolder = false;
+    bool deleteTemplate = false;
+    bool checkForUpdates = false;
 };
 
 // All text and nested spans are borrowed for one draw call. Any text projected to an existing

@@ -218,6 +218,22 @@ constexpr ProjectManagerSummaryView kEmptySummary{
     .customTemplateEngineText = "Duct 0.1+",
 };
 
+constexpr ProjectManagerCapabilityView kPreviewCapabilities{
+    .newProject = true,
+    .importProject = true,
+    .scanFolder = true,
+    .openProject = true,
+    .openProjectFolder = true,
+    .duplicateProject = true,
+    .renameProject = true,
+    .saveProjectAsTemplate = true,
+    .removeProject = true,
+    .createProject = true,
+    .openTemplateFolder = true,
+    .deleteTemplate = true,
+    .checkForUpdates = true,
+};
+
 } // namespace
 
 auto ProjectManagerMockContentView() noexcept -> ProjectManagerContentView {
@@ -225,6 +241,7 @@ auto ProjectManagerMockContentView() noexcept -> ProjectManagerContentView {
         .projects = kProjects,
         .templates = kTemplates,
         .summary = kSummary,
+        .capabilities = kPreviewCapabilities,
     };
 }
 
@@ -237,6 +254,7 @@ auto ProjectManagerPreviewContentView(ProjectManagerPreviewScenario scenario)
             .projects = {},
             .templates = kTemplates,
             .summary = kEmptySummary,
+            .capabilities = kPreviewCapabilities,
         });
     case ProjectManagerPreviewScenario::Projects:
     case ProjectManagerPreviewScenario::TemplatesAll:

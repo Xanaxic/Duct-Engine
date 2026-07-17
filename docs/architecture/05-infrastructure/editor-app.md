@@ -55,8 +55,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   native dialog pending 时 RenderPath 消费普通输入并延迟 close；dialog callback 被正常 poll 后，曾延迟
   的 close 才转换成一次 application quit。dev-only preview route 才拥有 deterministic mock
   catalog/handler；formal 初始化失败不会回退 mock。
-- Open/Create 只有 formal route 获得 required one-shot launch sink 时才启用。成功 action 写入 owned
-  typed request `{ProjectId, canonicalProjectPath, origin}` 并调用 `IApplicationControl::RequestQuit()`；
+- Project Manager capability 默认 fail-closed；formal product content 和 dev-only preview fixture 必须逐项
+  opt-in。Open/Create capability 还必须同时满足 index 可用、formal route 拥有空闲 one-shot launch sink，
+  且当前 frame 提供 `IApplicationControl`。session 不持有 sink/control，而是只在 launch-capable intent
+  执行前接收 route 构造的 validated workspace-transition port。成功 action 通过该 port 提交 owned typed
+  request `{ProjectId, canonicalProjectPath, origin}`；coordinator 只有在 sink 接受 request 后才调用
+  `IApplicationControl::RequestQuit()`；
   `RunProjectManager()` 在 local Manager Application 完整析构后才返回该 request。bootstrap 随后重新
   `LoadProject(path)`，并要求 manifest 中的 ProjectId 与 request identity 一致，校验成功才创建
   Workspace Application。revalidation failure 携带原 ProjectId/error recovery context 回到新的
@@ -107,9 +111,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
    binding；非法状态或缺失 backend 是 fatal invariant violation，不能通过空 resolver 或默认字体继续。
 8. Project Manager typed intents 只有在 `FinalizeFrame()` 成功后才能提交；abort/finalize failure 必须
    丢弃 staged intents，禁止在 Draw 阶段执行真实 IO、dialog、quit 或 index mutation。
-9. launch sink stack-owned、one-shot 且正式产品请求同时拥有非空 ProjectId、canonical native path 和
-   origin；空 identity/path、非法 origin 或第二次 launch 返回显式错误。path-only overload 只服务短期
-   source compatibility，不得回流到 formal Open/Create owner。
+9. launch sink stack-owned、one-shot 且只由 formal route 的 workspace-transition coordinator 借用；
+   product session 不得分别持有 sink 或 application control。Open/Create 在任何 project IO、index mutation
+   或 scan invalidation 前必须先取得 validated transition port。正式产品请求同时拥有非空 ProjectId、
+   canonical native path 和 origin；空 identity/path、非法 origin 或第二次 launch 返回显式错误，且 sink
+   未接受请求时不得请求退出。path-only overload 只服务短期 source compatibility，不得回流到 formal
+   Open/Create owner。
 10. Manager/Workspace 是同一进程中的顺序 Application lifetime，不是 Workspace 内项目热切换；
     两个 Application 不得重叠、泄漏 singleton 或跳过 shutdown。
 11. visual target snapshot 必须来自当前 preview UI frame，且只能随成功 Present 的 frame marker 对外；

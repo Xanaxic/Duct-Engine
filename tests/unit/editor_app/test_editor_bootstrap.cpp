@@ -216,12 +216,16 @@ TEST(ProjectManagerLaunchRequestSink, TypedRequestRejectsNullProjectIdentity) {
 
 TEST(ProjectManagerLaunchRequestSink, RejectsEmptyAndSecondRequests) {
     duct::editor::ProjectManagerLaunchRequestSink sink;
+    EXPECT_TRUE(sink.ValidateWorkspaceRequestAvailability().IsOk());
 
     auto empty = sink.RequestWorkspace(std::filesystem::path{});
     ASSERT_TRUE(empty.IsErr());
     EXPECT_EQ(empty.GetError().Code(), duct::ErrorCode::InvalidPath);
 
     ASSERT_TRUE(sink.RequestWorkspace("D:/Projects/First.ductproj").IsOk());
+    auto unavailable = sink.ValidateWorkspaceRequestAvailability();
+    ASSERT_TRUE(unavailable.IsErr());
+    EXPECT_EQ(unavailable.GetError().Code(), duct::ErrorCode::InvalidState);
     auto duplicate = sink.RequestWorkspace("D:/Projects/Second.ductproj");
     ASSERT_TRUE(duplicate.IsErr());
     EXPECT_EQ(duplicate.GetError().Code(), duct::ErrorCode::InvalidState);

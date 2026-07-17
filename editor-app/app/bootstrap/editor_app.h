@@ -71,6 +71,7 @@ using ProjectManagerRunResult =
 
 class ProjectManagerLaunchRequestSink final {
   public:
+    [[nodiscard]] auto ValidateWorkspaceRequestAvailability() const -> Result<void>;
     [[nodiscard]] auto RequestWorkspace(ProjectManagerWorkspaceLaunchRequest request)
         -> Result<void>;
     [[nodiscard]] auto RequestWorkspace(std::filesystem::path projectPath) -> Result<void>;

@@ -77,6 +77,24 @@ TEST(ProjectManagerSurfaceModel, AcceptsBorrowedValidContent) {
     EXPECT_EQ(content.templates.front().includes.data(), kTemplateIncludes.data());
 }
 
+TEST(ProjectManagerSurfaceModel, CapabilitiesDefaultToFailClosed) {
+    const ProjectManagerCapabilityView capabilities;
+
+    EXPECT_FALSE(capabilities.newProject);
+    EXPECT_FALSE(capabilities.importProject);
+    EXPECT_FALSE(capabilities.scanFolder);
+    EXPECT_FALSE(capabilities.openProject);
+    EXPECT_FALSE(capabilities.openProjectFolder);
+    EXPECT_FALSE(capabilities.duplicateProject);
+    EXPECT_FALSE(capabilities.renameProject);
+    EXPECT_FALSE(capabilities.saveProjectAsTemplate);
+    EXPECT_FALSE(capabilities.removeProject);
+    EXPECT_FALSE(capabilities.createProject);
+    EXPECT_FALSE(capabilities.openTemplateFolder);
+    EXPECT_FALSE(capabilities.deleteTemplate);
+    EXPECT_FALSE(capabilities.checkForUpdates);
+}
+
 TEST(ProjectManagerSurfaceModel, CreateDraftReadinessRequiresValidCurrentSnapshot) {
     const ProjectManagerCreateDraftView draft{
         .sourceProjectName = "Ocean",

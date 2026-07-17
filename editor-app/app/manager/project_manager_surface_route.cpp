@@ -236,6 +236,40 @@ constexpr std::string_view kProjectListScrollbarSemanticTarget = "pm.project_lis
     return std::string(content.projects[static_cast<std::size_t>(state.selectedIndex)].stableId);
 }
 
+class ProjectManagerWorkspaceTransitionCoordinator final
+    : public IProjectManagerWorkspaceTransition {
+  public:
+    ProjectManagerWorkspaceTransitionCoordinator(ProjectManagerLaunchRequestSink& launchRequestSink,
+                                                 app::IApplicationControl& applicationControl)
+        : launchRequestSink_(launchRequestSink), applicationControl_(applicationControl) {}
+
+    [[nodiscard]] auto RequestWorkspace(ProjectManagerWorkspaceLaunchRequest request)
+        -> Result<void> override {
+        auto requested = launchRequestSink_.get().RequestWorkspace(std::move(request));
+        if (requested.IsErr()) {
+            return requested;
+        }
+        applicationControl_.get().RequestQuit();
+        return Result<void>::Ok();
+    }
+
+  private:
+    std::reference_wrapper<ProjectManagerLaunchRequestSink> launchRequestSink_;
+    std::reference_wrapper<app::IApplicationControl> applicationControl_;
+};
+
+[[nodiscard]] auto WorkspaceTransitionAvailable(ProjectManagerLaunchRequestSink& launchRequestSink,
+                                                const app::EngineContext& engine) -> bool {
+    return engine.applicationControl != nullptr &&
+           launchRequestSink.ValidateWorkspaceRequestAvailability().IsOk();
+}
+
+[[nodiscard]] auto RequiresWorkspaceTransition(const ProjectManagerExternalIntent& intent) noexcept
+    -> bool {
+    return std::holds_alternative<ProjectManagerOpenProject>(intent) ||
+           std::holds_alternative<ProjectManagerCreateProject>(intent);
+}
+
 [[nodiscard]] auto ApplyProductEffect(ProjectManagerSurfaceState& state,
                                       ProjectManagerProductSession& session,
                                       const ProjectManagerProductEffect& effect,
@@ -260,29 +294,40 @@ constexpr std::string_view kProjectListScrollbarSemanticTarget = "pm.project_lis
 
 auto detail::CommitProjectManagerProductActions(ProjectManagerSurfaceState& state,
                                                 ProjectManagerProductSession& session,
+                                                ProjectManagerLaunchRequestSink& launchRequestSink,
                                                 std::vector<ProjectManagerExternalIntent> actions,
                                                 app::EngineContext& engine) -> Result<void> {
     for (auto& intent : actions) {
-        const auto previousProjectId = SelectedProjectId(state, session);
-        auto effect = session.HandleFinalizedIntent(
-            std::move(intent), ProjectManagerActionContext{
-                                   .ownerWindow = engine.window,
-                                   .defaultLocation = state.settingsProjectLocation,
-                                   .newProjectLocation = state.newProjectLocation,
-                               });
-        if (effect.IsErr()) {
-            return Result<void>::Err(std::move(effect).TakeError());
-        }
-        if (std::holds_alternative<ProjectManagerWorkspaceLaunchRequested>(effect.Unwrap())) {
+        std::optional<ProjectManagerWorkspaceTransitionCoordinator> workspaceTransition;
+        if (RequiresWorkspaceTransition(intent)) {
             if (engine.applicationControl == nullptr) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "Project Manager workspace launch requires application control",
                     ErrorSubsystem::Editor);
             }
+            auto available = launchRequestSink.ValidateWorkspaceRequestAvailability();
+            if (available.IsErr()) {
+                return available;
+            }
+            workspaceTransition.emplace(launchRequestSink, *engine.applicationControl);
+        }
+        const auto previousProjectId = SelectedProjectId(state, session);
+        auto effect = session.HandleFinalizedIntent(
+            std::move(intent),
+            ProjectManagerActionContext{
+                .ownerWindow = engine.window,
+                .workspaceTransition =
+                    workspaceTransition.has_value() ? &*workspaceTransition : nullptr,
+                .defaultLocation = state.settingsProjectLocation,
+                .newProjectLocation = state.newProjectLocation,
+            });
+        if (effect.IsErr()) {
+            return Result<void>::Err(std::move(effect).TakeError());
+        }
+        if (std::holds_alternative<ProjectManagerWorkspaceLaunchRequested>(effect.Unwrap())) {
             SyncProjectManagerOperationFeedbackPresentation(
                 state, session.OperationFeedbackView().has_value());
-            engine.applicationControl->RequestQuit();
             return Result<void>::Ok();
         }
         auto applied = ApplyProductEffect(state, session, effect.Unwrap(), previousProjectId);
@@ -339,8 +384,12 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
             return Result<ProjectManagerSurfaceRoute>::Err(std::move(valid).TakeError());
         }
     }
-    auto session = ProjectManagerProductSession::Create(std::move(indexPath), launchRequestSink,
-                                                        std::move(workspaceRecovery));
+    auto launchAvailable = launchRequestSink.ValidateWorkspaceRequestAvailability();
+    if (launchAvailable.IsErr()) {
+        return Result<ProjectManagerSurfaceRoute>::Err(std::move(launchAvailable).TakeError());
+    }
+    auto session =
+        ProjectManagerProductSession::Create(std::move(indexPath), std::move(workspaceRecovery));
     if (session.IsErr()) {
         return Result<ProjectManagerSurfaceRoute>::Err(std::move(session).TakeError());
     }
@@ -351,7 +400,10 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
     auto productSession = std::move(session).Unwrap();
     detail::SyncProjectManagerOperationFeedbackPresentation(
         route.state_, productSession.OperationFeedbackView().has_value());
-    route.mode_ = std::move(productSession);
+    route.mode_ = FormalMode{
+        .session = std::move(productSession),
+        .launchRequestSink = launchRequestSink,
+    };
     route.startupError_ = std::move(startupError);
     route.state_.startupErrorOpen = route.startupError_.has_value();
     return Result<ProjectManagerSurfaceRoute>::Ok(std::move(route));
@@ -459,7 +511,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
         }
     }
 
-    auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
+    auto* formal = std::get_if<FormalMode>(&mode_);
     ProjectManagerContentView content;
     if (preview != nullptr) {
         auto previewContent = ProjectManagerPreviewContentView(preview->scenario);
@@ -468,7 +520,11 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
         }
         content = std::move(previewContent).Unwrap();
     } else {
-        content = formal->ContentView();
+        content = formal->session.ContentView();
+        const bool workspaceTransitionAvailable =
+            WorkspaceTransitionAvailable(formal->launchRequestSink.get(), engine);
+        content.capabilities.openProject &= workspaceTransitionAvailable;
+        content.capabilities.createProject &= workspaceTransitionAvailable;
     }
     auto projectedDraft = detail::BuildProjectManagerCreateDraftProjection(
         state_.newProjectName, state_.newProjectLocation, content.capabilities.createProject);
@@ -495,7 +551,7 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
             .recovery = ProjectManagerRecoveryAction::ResetRecentProjects,
         };
     } else if (formal != nullptr) {
-        operationFeedbackView = formal->OperationFeedbackView();
+        operationFeedbackView = formal->session.OperationFeedbackView();
     }
     auto surface = DrawProjectManagerSurface(frame, fonts, content, state_, startupErrorView,
                                              chromeHeight, operationFeedbackView);
@@ -544,24 +600,25 @@ auto ProjectManagerSurfaceRoute::RequestedVisualTarget() const noexcept
 
 auto ProjectManagerSurfaceRoute::AdvancePendingOperations(app::EngineContext& engine)
     -> Result<void> {
-    auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
+    auto* formal = std::get_if<FormalMode>(&mode_);
     if (formal == nullptr) {
         return Result<void>::Ok();
     }
 
-    if (formal->HasPendingNativeDialog()) {
-        const auto previousProjectId = SelectedProjectId(state_, *formal);
-        auto effect = formal->AdvancePendingNativeDialog();
+    if (formal->session.HasPendingNativeDialog()) {
+        const auto previousProjectId = SelectedProjectId(state_, formal->session);
+        auto effect = formal->session.AdvancePendingNativeDialog();
         if (effect.IsErr()) {
             return Result<void>::Err(std::move(effect).TakeError());
         }
-        auto applied = ApplyProductEffect(state_, *formal, effect.Unwrap(), previousProjectId);
+        auto applied =
+            ApplyProductEffect(state_, formal->session, effect.Unwrap(), previousProjectId);
         if (applied.IsErr()) {
             return applied;
         }
-        if (!formal->HasPendingNativeDialog()) {
+        if (!formal->session.HasPendingNativeDialog()) {
             detail::SyncProjectManagerOperationFeedbackPresentation(
-                state_, formal->OperationFeedbackView().has_value());
+                state_, formal->session.OperationFeedbackView().has_value());
         }
     }
 
@@ -570,29 +627,29 @@ auto ProjectManagerSurfaceRoute::AdvancePendingOperations(app::EngineContext& en
                                  "ProjectManager background operations require JobSystem",
                                  ErrorSubsystem::Editor);
     }
-    const auto previousProjectId = SelectedProjectId(state_, *formal);
-    auto effect = formal->AdvanceProjectScan(*engine.jobSystem);
+    const auto previousProjectId = SelectedProjectId(state_, formal->session);
+    auto effect = formal->session.AdvanceProjectScan(*engine.jobSystem);
     if (effect.IsErr()) {
         return Result<void>::Err(std::move(effect).TakeError());
     }
-    auto applied = ApplyProductEffect(state_, *formal, effect.Unwrap(), previousProjectId);
+    auto applied = ApplyProductEffect(state_, formal->session, effect.Unwrap(), previousProjectId);
     if (applied.IsErr()) {
         return applied;
     }
     detail::SyncProjectManagerOperationFeedbackPresentation(
-        state_, formal->OperationFeedbackView().has_value());
+        state_, formal->session.OperationFeedbackView().has_value());
     return Result<void>::Ok();
 }
 
 auto ProjectManagerSurfaceRoute::HasPendingNativeDialog() const noexcept -> bool {
-    const auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
-    return formal != nullptr && formal->HasPendingNativeDialog();
+    const auto* formal = std::get_if<FormalMode>(&mode_);
+    return formal != nullptr && formal->session.HasPendingNativeDialog();
 }
 
 void ProjectManagerSurfaceRoute::CancelActiveProjectScan() noexcept {
-    auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
+    auto* formal = std::get_if<FormalMode>(&mode_);
     if (formal != nullptr) {
-        formal->RequestProjectScanCancellation();
+        formal->session.RequestProjectScanCancellation();
     }
 }
 
@@ -623,9 +680,10 @@ auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext&
         return Result<void>::Ok();
     }
 
-    auto& formal = std::get<ProjectManagerProductSession>(mode_);
-    return detail::CommitProjectManagerProductActions(state_, formal, std::move(finalizedActions),
-                                                      engine);
+    auto& formal = std::get<FormalMode>(mode_);
+    return detail::CommitProjectManagerProductActions(state_, formal.session,
+                                                      formal.launchRequestSink.get(),
+                                                      std::move(finalizedActions), engine);
 }
 
 } // namespace duct::editor
