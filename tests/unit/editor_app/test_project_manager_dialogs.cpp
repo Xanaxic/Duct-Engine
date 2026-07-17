@@ -4,35 +4,18 @@
 
 #include <filesystem>
 
-TEST(ProjectManagerDialogs, OpenProjectDialogUsesDuctProjectFilterAndCurrentParent) {
-    auto desc = duct::editor::BuildOpenProjectDialogDesc(
-        nullptr, std::filesystem::path{"C:/Duct/Projects/Sample/Sample.ductproj"});
+TEST(ProjectManagerDialogs, ImportProjectDialogUsesDuctProjectFilterAndCurrentParent) {
+    auto desc = duct::editor::BuildImportProjectDialogDesc(
+        reinterpret_cast<duct::platform::Window*>(0x1),
+        std::filesystem::path{"C:/Duct/Projects/Sample/Sample.ductproj"});
 
-    EXPECT_EQ(desc.title, "Open Project");
+    EXPECT_EQ(desc.owner, reinterpret_cast<duct::platform::Window*>(0x1));
+    EXPECT_EQ(desc.title, "Import Project");
     ASSERT_EQ(desc.filters.size(), 1U);
     EXPECT_EQ(desc.filters[0].name, "Duct Project");
     EXPECT_EQ(desc.filters[0].pattern, "ductproj");
     EXPECT_EQ(desc.initialDirectory.generic_string(), "C:/Duct/Projects/Sample");
     EXPECT_TRUE(desc.defaultFileName.empty());
-}
-
-TEST(ProjectManagerDialogs, ImportProjectDialogUsesDuctProjectFilter) {
-    auto desc = duct::editor::BuildImportProjectDialogDesc(
-        reinterpret_cast<duct::platform::Window*>(0x1), std::filesystem::path{"D:/Projects"});
-
-    EXPECT_EQ(desc.owner, reinterpret_cast<duct::platform::Window*>(0x1));
-    EXPECT_EQ(desc.title, "Import Project");
-    ASSERT_EQ(desc.filters.size(), 1U);
-    EXPECT_EQ(desc.filters[0].pattern, "ductproj");
-    EXPECT_EQ(desc.initialDirectory.generic_string(), "D:/Projects");
-}
-
-TEST(ProjectManagerDialogs, CreateProjectParentDialogUsesCurrentFolder) {
-    auto desc = duct::editor::BuildCreateProjectParentDialogDesc(
-        nullptr, std::filesystem::path{"C:/Duct/Projects"});
-
-    EXPECT_EQ(desc.title, "Select Project Parent Folder");
-    EXPECT_EQ(desc.initialDirectory.generic_string(), "C:/Duct/Projects");
 }
 
 TEST(ProjectManagerDialogs, ScanProjectFolderDialogUsesCurrentFolder) {

@@ -143,8 +143,7 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                           std::is_same_v<Action, ProjectManagerRemoveProject>) {
                 return HandleIntent(std::forward<decltype(action)>(action), context);
             } else {
-                RecordUnavailable(
-                    ProjectManagerExternalIntent{std::forward<decltype(action)>(action)});
+                RecordUnavailable();
                 return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
             }
         },
@@ -198,8 +197,7 @@ void ProjectManagerProductSession::ClearFeedback() {
     feedbackRecovery_ = ProjectManagerRecoveryAction::None;
 }
 
-void ProjectManagerProductSession::RecordUnavailable(ProjectManagerExternalIntent intent) {
-    lastUnavailableIntent_ = std::move(intent);
+void ProjectManagerProductSession::RecordUnavailable() {
     feedbackTitle_ = "Action Unavailable";
     feedbackSummary_ = "This Project Manager action is not available yet.";
     feedbackDetail_ =

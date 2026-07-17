@@ -1,7 +1,7 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1–C4、D1–D3、E1 和 PM4-R15 已完成；E2–E4 仍未完成；
-PM4-R17 由 E2 承接，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
+状态：执行中（A1/A2、B1–B4、C1–C4、D1–D3、E1/E2 和 PM4-R15 已完成；E3/E4 仍未完成；
+PM4-R17 已由 E2 闭合，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
 重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
 - 审查日期：2026-07-16
@@ -577,6 +577,15 @@ main.cpp
 - **修复**：删除只写状态；将确属内部的 builder 收窄到 `.cpp`，或给出真实生产 owner。不要为了测试保留
   public-ish API。`RefreshProjectStatus/ToggleFavorite/MarkMissing` 属于已有 domain seam，应先核对架构计划，
   不能仅因当前 UI 未调用就盲删。
+- **E2 执行状态（2026-07-18）**：已完成。删除只写不读的 `lastUnavailableIntent_`，并将固定 unavailable
+  feedback helper 收窄为无 payload 的 private session 方法；删除无生产 owner 的
+  `BuildCreateProjectParentDialogDesc()`，将仅作为 Import 中间层的 `BuildOpenProjectDialogDesc()` 从 header
+  和实现中移除，Import 直接拥有 filter/title/initial-directory descriptor。Import/Scan/Browse builders
+  及其正式异步 owner 保留。`RefreshProjectStatus()`、`ToggleFavorite()`、`MarkMissing()` 继续保留：前两者
+  是 architecture truth 明确登记的后续 surface contract，三者均拥有稳定 ProjectId/ProjectIndex
+  持久化语义，不以当前 UI 未调用为删除证据。MSVC 聚焦 `84/84` 通过，E2 改动对象经 clang-cl 编译通过；
+  clang-cl 完整 target 仍被已登记的 Win32 chrome 4 个 missing-field initializer 阻断。include boundary、
+  diff check 通过，UI boundary checker 仍仅报告 2 条既有 test-only native inspection。
 
 ### PM4-R18 — Workbench 相邻修复移交 Editor 重做阶段
 
@@ -695,7 +704,7 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 ### Batch E — 维护性重构与最终收口
 
 1. E1（已完成）：先有可信视觉/交互门禁，再按 feature 拆 session/surface TU。
-2. E2：删除 Project Manager 内已确认废旧状态/helper；不处理 Workbench lifecycle。
+2. E2（已完成）：删除 Project Manager 内已确认废旧状态/helper；不处理 Workbench lifecycle。
 3. E3：运行完整验证、更新 truth docs、形成 closure record。
 4. E4：归档 PM4 spec/handoff 和本整改 spec，重接引用。
 

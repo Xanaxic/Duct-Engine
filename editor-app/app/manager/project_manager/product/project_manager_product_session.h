@@ -106,7 +106,6 @@ class ProjectManagerProductSession {
     [[nodiscard]] auto CancelProjectScan() -> Result<ProjectManagerProductEffect>;
     void RequestProjectScanCancellation() noexcept;
     void RecordOperationFailure(std::string title, const Error& error);
-    void RecordUnavailable(ProjectManagerExternalIntent intent);
 
   private:
     ProjectManagerProductSession() = default;
@@ -164,10 +163,10 @@ class ProjectManagerProductSession {
     void RecordFailure(std::string title, const Error& error);
     void RecordFailure(std::string title, std::string summary, const Error& error);
     void ClearFeedback();
+    void RecordUnavailable();
 
     ProjectManagerController controller_{};
     ProjectManagerProductContent content_{};
-    std::optional<ProjectManagerExternalIntent> lastUnavailableIntent_{};
     std::string feedbackTitle_;
     std::string feedbackSummary_;
     std::string feedbackDetail_;

@@ -29,33 +29,16 @@ namespace {
 
 } // namespace
 
-auto BuildOpenProjectDialogDesc(platform::Window* owner, const std::filesystem::path& currentPath)
+auto BuildImportProjectDialogDesc(platform::Window* owner, const std::filesystem::path& currentPath)
     -> platform::NativeFileDialogDesc {
     platform::NativeFileDialogDesc desc;
     desc.owner = owner;
-    desc.title = "Open Project";
+    desc.title = "Import Project";
     desc.filters.push_back(platform::NativeDialogFilter{
         .name = "Duct Project",
         .pattern = "ductproj",
     });
     desc.initialDirectory = InitialOpenProjectDirectory(currentPath);
-    return desc;
-}
-
-auto BuildImportProjectDialogDesc(platform::Window* owner, const std::filesystem::path& currentPath)
-    -> platform::NativeFileDialogDesc {
-    auto desc = BuildOpenProjectDialogDesc(owner, currentPath);
-    desc.title = "Import Project";
-    return desc;
-}
-
-auto BuildCreateProjectParentDialogDesc(platform::Window* owner,
-                                        const std::filesystem::path& currentPath)
-    -> platform::NativeFolderDialogDesc {
-    platform::NativeFolderDialogDesc desc;
-    desc.owner = owner;
-    desc.title = "Select Project Parent Folder";
-    desc.initialDirectory = currentPath;
     return desc;
 }
 

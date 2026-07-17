@@ -92,7 +92,7 @@ auto ProjectManagerProductSession::HandleIntent(ProjectManagerCreateProject acti
         return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
     }
     if (action.templateId != "empty-project") {
-        RecordUnavailable(ProjectManagerExternalIntent{std::move(action)});
+        RecordUnavailable();
         return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
     }
     auto parentLocation = io::PathFromUtf8(action.parentLocation);

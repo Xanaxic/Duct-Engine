@@ -56,7 +56,12 @@ class RecordingWorkspaceTransition final : public duct::editor::IProjectManagerW
 
 [[nodiscard]] auto WorkspaceTransitionContext(RecordingWorkspaceTransition& transition)
     -> duct::editor::ProjectManagerActionContext {
-    return duct::editor::ProjectManagerActionContext{.workspaceTransition = &transition};
+    return duct::editor::ProjectManagerActionContext{
+        .ownerWindow = nullptr,
+        .workspaceTransition = &transition,
+        .defaultLocation = {},
+        .newProjectLocation = {},
+    };
 }
 
 auto CreateIndexedProject(duct::tests::TempDir& temp, const std::filesystem::path& indexPath)
@@ -897,4 +902,23 @@ TEST(ProjectManagerProductSession, UnsupportedTemplateCannotLaunchWorkspace) {
     ASSERT_TRUE(feedback.has_value());
     EXPECT_EQ(feedback->title, "Action Unavailable");
     EXPECT_TRUE(transition.requests.empty());
+}
+
+TEST(ProjectManagerProductSession, UnsupportedIntentProducesFeedbackWithoutProductEffect) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_product_session_unsupported_intent").Unwrap();
+    auto session =
+        duct::editor::ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml")
+            .Unwrap();
+
+    auto effect = session.HandleFinalizedIntent(
+        duct::editor::ProjectManagerDeleteTemplate{.templateId = "custom-template"}, {});
+
+    ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<std::monostate>(effect.Unwrap()));
+    const auto feedback = session.OperationFeedbackView();
+    ASSERT_TRUE(feedback.has_value());
+    EXPECT_EQ(feedback->title, "Action Unavailable");
+    EXPECT_EQ(feedback->summary, "This Project Manager action is not available yet.");
+    EXPECT_TRUE(session.ContentView().projects.empty());
 }
