@@ -89,9 +89,11 @@ ALLOWED_IMGUI_CMAKE_PATHS = {
     "tests/unit/dgui/CMakeLists.txt",
     "tests/unit/imgui_backend/CMakeLists.txt",
 }
-PROJECT_MANAGER_SURFACE_INTERNAL_ACTIONS_HEADER = (
-    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
-)
+PROJECT_MANAGER_SURFACE_INTERNAL_HEADERS = {
+    "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h",
+    "engine/ui/editor_surfaces/project_manager_surface_controls_internal.h",
+    "engine/ui/editor_surfaces/project_manager_surface_internal.h",
+}
 
 DGUI_INTERNAL_INCLUDE_RE = re.compile(
     r'^\s*#\s*include\s+[<"]engine/ui/dgui/internal/[^>"]+[>"]'
@@ -206,11 +208,31 @@ PROJECT_MANAGER_SURFACE_PATTERNS = (
     ("##modal_", "Project Manager modal IDs must live in shared surface"),
 )
 
+PROJECT_MANAGER_SURFACE_FORBIDDEN_PRODUCT_PATTERNS = (
+    (
+        "ProjectManagerController",
+        "shared Project Manager renderer must not depend on product controller logic",
+    ),
+    (
+        "BeginOpenFileDialog",
+        "shared Project Manager renderer must not start platform file dialogs",
+    ),
+    (
+        "BeginSelectFolderDialog",
+        "shared Project Manager renderer must not start platform folder dialogs",
+    ),
+    ("RequestQuit", "shared Project Manager renderer must not control application lifetime"),
+)
+
 
 DIRECTORY_PATTERN_RULES = (
     DirectoryPatternRule(
         "editor-app/app/manager/",
         PROJECT_MANAGER_SURFACE_PATTERNS,
+    ),
+    DirectoryPatternRule(
+        "engine/ui/editor_surfaces/project_manager_surface",
+        PROJECT_MANAGER_SURFACE_FORBIDDEN_PRODUCT_PATTERNS,
     ),
 )
 
@@ -224,24 +246,6 @@ FILE_PATTERN_RULES = (
                 "DrawProjectManagerSurface(",
                 "Project Manager render path must delegate through the app-private surface route",
             ),
-        ),
-    ),
-    FilePatternRule(
-        "engine/ui/editor_surfaces/project_manager_surface.cpp",
-        (
-            (
-                "ProjectManagerController",
-                "shared Project Manager renderer must not depend on product controller logic",
-            ),
-            (
-                "BeginOpenFileDialog",
-                "shared Project Manager renderer must not start platform file dialogs",
-            ),
-            (
-                "BeginSelectFolderDialog",
-                "shared Project Manager renderer must not start platform folder dialogs",
-            ),
-            ("RequestQuit", "shared Project Manager renderer must not control application lifetime"),
         ),
     ),
 )
@@ -278,6 +282,15 @@ PROJECT_MANAGER_SURFACE_ALLOWED_PATHS = {
 PROJECT_MANAGER_SURFACE_ALLOWED_PREFIXES = (
     "engine/ui/editor_surfaces/project_manager_surface_",
     "engine/ui/editor_surfaces/project_manager_surface.",
+)
+PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIX = (
+    "engine/ui/editor_surfaces/project_manager_surface"
+)
+PROJECT_MANAGER_SURFACE_PUBLIC_IMPLEMENTATION_PATH = (
+    "engine/ui/editor_surfaces/project_manager_surface.cpp"
+)
+PROJECT_MANAGER_SURFACE_DEFINITION_RE = re.compile(
+    r"\bauto\s+DrawProjectManagerSurface\s*\([^;{]*\)[^;{]*\{", re.DOTALL
 )
 APP_OWNED_PM_MOCK_TOKENS = (
     "ProjectManagerMockDataSource",
@@ -530,13 +543,13 @@ def _check_project_manager_surface_internal_includes(path: Path, root: Path) -> 
             continue
         include_text = match.group(1)
         include_path = include_text.strip('<>"')
-        if include_path == PROJECT_MANAGER_SURFACE_INTERNAL_ACTIONS_HEADER:
+        if include_path in PROJECT_MANAGER_SURFACE_INTERNAL_HEADERS:
             violations.append(
                 Violation(
                     rel,
                     line_no,
                     include_text,
-                    "product and lab code must not include the ProjectManagerSurface internal action seam",
+                    "product and lab code must not include ProjectManagerSurface internal seams",
                 )
             )
     return violations
@@ -577,6 +590,8 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
         return []
     if rel in ALLOWED_PROJECT_MANAGER_SURFACE_PATHS:
         return []
+    if rel.startswith(PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIX):
+        return []
     if not path.stem.startswith("project_manager_surface"):
         return []
     return [
@@ -586,6 +601,50 @@ def _check_duplicate_project_manager_surface_files(path: Path, root: Path) -> li
             path.name,
             "ProjectManagerSurface must have one shared implementation in engine/ui/editor_surfaces",
         )
+    ]
+
+
+def _check_project_manager_surface_public_renderer(root: Path) -> list[Violation]:
+    definitions: list[tuple[str, int]] = []
+    has_shared_surface_implementation = False
+    for path in _repo_files(root):
+        rel = path.relative_to(root).as_posix()
+        if not rel.startswith(PROJECT_MANAGER_SURFACE_IMPLEMENTATION_PREFIX):
+            continue
+        has_shared_surface_implementation = True
+        if path.suffix not in {".cc", ".cpp"}:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for match in PROJECT_MANAGER_SURFACE_DEFINITION_RE.finditer(text):
+            definitions.append((rel, text.count("\n", 0, match.start()) + 1))
+
+    if not has_shared_surface_implementation:
+        return []
+    if (
+        len(definitions) == 1
+        and definitions[0][0] == PROJECT_MANAGER_SURFACE_PUBLIC_IMPLEMENTATION_PATH
+    ):
+        return []
+    if not definitions:
+        return [
+            Violation(
+                PROJECT_MANAGER_SURFACE_PUBLIC_IMPLEMENTATION_PATH,
+                1,
+                "DrawProjectManagerSurface",
+                "ProjectManagerSurface must have exactly one public renderer definition",
+            )
+        ]
+    return [
+        Violation(
+            rel,
+            line,
+            "DrawProjectManagerSurface",
+            "ProjectManagerSurface must have exactly one public renderer definition in project_manager_surface.cpp",
+        )
+        for rel, line in definitions
     ]
 
 
@@ -692,6 +751,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
         violations.extend(_check_ui_remediation_contracts(path, root))
     violations.extend(_check_literal_patterns(root))
+    violations.extend(_check_project_manager_surface_public_renderer(root))
     return violations
 
 

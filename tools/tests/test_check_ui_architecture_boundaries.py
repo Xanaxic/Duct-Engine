@@ -113,6 +113,11 @@ def test_project_manager_surface_named_tests_are_allowed(tmp_path: Path) -> None
         "void Test() {}\n",
     )
 
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+    )
+
     assert module.check_root(tmp_path) == []
 
 
@@ -120,19 +125,29 @@ def test_product_and_lab_include_of_project_manager_internal_actions_is_rejected
     tmp_path: Path,
 ) -> None:
     module = _load_module()
-    for rel in (
-        "editor-app/app/manager/project_manager_render_path.cpp",
-        "labs/native_chrome_lab/project_manager_internal_actions_window.cpp",
-    ):
+    includes = (
+        (
+            "editor-app/app/manager/project_manager_render_path.cpp",
+            "project_manager_surface_actions_internal.h",
+        ),
+        (
+            "labs/native_chrome_lab/project_manager_internal_actions_window.cpp",
+            "project_manager_surface_internal.h",
+        ),
+        (
+            "editor-app/app/manager/project_manager_internal_controls.cpp",
+            "project_manager_surface_controls_internal.h",
+        ),
+    )
+    for rel, header in includes:
         _write(
             tmp_path / rel,
-            '#include "engine/ui/editor_surfaces/'
-            'project_manager_surface_actions_internal.h"\n',
+            f'#include "engine/ui/editor_surfaces/{header}"\n',
         )
 
     violations = module.check_root(tmp_path)
 
-    assert sum("internal action seam" in violation.description for violation in violations) == 2
+    assert sum("internal seams" in violation.description for violation in violations) == 3
 
 
 def test_project_manager_internal_actions_tests_are_allowed(tmp_path: Path) -> None:
@@ -159,6 +174,38 @@ def test_shared_surface_product_logic_is_rejected(tmp_path: Path) -> None:
     assert any("application lifetime" in violation.description for violation in violations)
 
 
+def test_feature_split_surface_product_logic_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+    )
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_projects.cpp",
+        "void DrawProjects() { ProjectManagerController controller; }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("controller logic" in violation.description for violation in violations)
+
+
+def test_second_public_surface_renderer_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
+        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+    )
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_projects.cpp",
+        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("exactly one public renderer" in violation.description for violation in violations)
+
+
 def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
     module = _load_module()
     _write(
@@ -167,7 +214,11 @@ def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
     )
     _write(
         tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
-        "void DrawProjectManagerSurface() {}\n",
+        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+    )
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/project_manager_surface_projects.cpp",
+        "void DrawProjects() {}\n",
     )
     _write(
         tmp_path

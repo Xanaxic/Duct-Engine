@@ -1,0 +1,262 @@
+#include "engine/ui/editor_surfaces/project_manager_surface_internal.h"
+
+#include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
+
+#include <algorithm>
+#include <array>
+#include <cfloat>
+#include <cmath>
+#include <cstddef>
+#include <iterator>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace duct::editor::detail {
+
+[[nodiscard]] auto DrawSettingsModal(const DrawContext& context, const dgui::DguiVec2& origin,
+                                     const dgui::DguiVec2& canvasSize,
+                                     ProjectManagerSurfaceState& state,
+                                     ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
+    auto layoutResult = ResolveProjectManagerSettingsModalLayout(canvasSize.x, canvasSize.y);
+    if (layoutResult.IsErr()) {
+        return Result<void>::Err(std::move(layoutResult).TakeError());
+    }
+    const auto layout = layoutResult.Unwrap();
+    const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
+    auto modalPlacement = SetCanvasWindowPlacement(
+        context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
+    if (modalPlacement.IsErr()) {
+        return modalPlacement;
+    }
+    auto modalStyleResult =
+        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
+                                                       .preset = dgui::DguiStylePreset::ModalPopup,
+                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+                                                       .firstColor = context.colors.modal,
+                                                       .secondColor = context.colors.popupBorder,
+                                                       .thirdColor = context.colors.dimOverlay,
+                                                   });
+    if (modalStyleResult.IsErr()) {
+        return Result<void>::Err(std::move(modalStyleResult).TakeError());
+    }
+    auto modalStyle = std::move(modalStyleResult).Unwrap();
+    if (state.settingsOpen) {
+        auto opened = OpenPopup(context, kSettingsModalId);
+        if (opened.IsErr()) {
+            return opened;
+        }
+    }
+    auto result = Result<void>::Ok();
+    auto modalScopeResult =
+        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+                                                            .stableId = kSettingsModalId,
+                                                            .noCollapse = true,
+                                                            .autoResize = false,
+                                                            .applyDefaultModalStyle = false,
+                                                        });
+    if (modalScopeResult.IsErr()) {
+        return Result<void>::Err(std::move(modalScopeResult).TakeError());
+    }
+    auto modalScope = std::move(modalScopeResult).Unwrap();
+    if (modalScope.IsVisible()) {
+        const DrawContext& modalContext = context;
+
+        const dgui::DguiVec2 min = context.canvas.WindowPosition();
+        const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
+        const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
+        const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
+
+        const dgui::DguiVec2 titleSize = TextSize(context.fonts.heading, "Settings");
+        auto header = DrawProjectManagerModalHeader(
+            Controls(modalContext),
+            ProjectManagerModalHeaderDesc{
+                .closeStableId = "pm.settings.close_header",
+                .title = "Settings",
+                .min = min,
+                .max = max,
+                .headerMax = headerMax,
+                .titlePos =
+                    dgui::DguiVec2{min.x + 20.0F,
+                                   min.y + (layout.header.height - titleSize.y) * 0.5F - 1.0F},
+                .headerLineY = headerMax.y - 1.0F,
+                .fillBody = false,
+            });
+        if (header.IsErr()) {
+            return Result<void>::Err(std::move(header).TakeError());
+        }
+        auto escape = EscapePressed(context);
+        if (escape.IsErr()) {
+            return Result<void>::Err(std::move(escape).TakeError());
+        }
+        if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
+            state.settingsOpen = false;
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                return closed;
+            }
+        }
+
+        const dgui::DguiVec2 contentMin{min.x, headerMax.y};
+        auto cursor = SetCanvasCursor(context, contentMin);
+        if (cursor.IsErr()) {
+            return cursor;
+        }
+        auto childStyleResult = dgui::DguiStyleScope::Begin(
+            *context.dgui, dgui::DguiStyleScopeDesc{
+                               .preset = dgui::DguiStylePreset::ChildList,
+                               .padding = dgui::DguiVec2{0.0F, 0.0F},
+                               .firstColor = context.colors.modal,
+                               .secondColor = context.colors.modalSidebar,
+                               .thirdColor = context.colors.modalAccent,
+                               .fourthColor = context.colors.modalAccentHover,
+                           });
+        if (childStyleResult.IsErr()) {
+            return Result<void>::Err(std::move(childStyleResult).TakeError());
+        }
+        auto childStyle = std::move(childStyleResult).Unwrap();
+        auto childScopeResult = dgui::DguiChildScope::Begin(
+            *context.dgui, dgui::DguiChildDesc{
+                               .stableId = "pm.settings.content",
+                               .size = dgui::DguiVec2{layout.content.width, layout.content.height},
+                               .border = false,
+                           });
+        if (childScopeResult.IsErr()) {
+            return Result<void>::Err(std::move(childScopeResult).TakeError());
+        }
+        auto childScope = std::move(childScopeResult).Unwrap();
+        if (childScope.IsVisible()) {
+
+            const dgui::DguiVec2 childOrigin = context.canvas.WindowPosition();
+            const float rowLeft = childOrigin.x + layout.contentPadding;
+            const float rowRight =
+                childOrigin.x + layout.content.width - layout.contentPadding - 10.0F;
+            const float controlLeft = rowRight - layout.controlWidth;
+            float y = childOrigin.y + 18.0F;
+
+            constexpr float kSectionHeight = 34.0F;
+            constexpr float kSectionGap = 14.0F;
+            constexpr float kControlInsetY = 3.0F;
+            const auto drawRowChrome = [&](std::string_view label) {
+                const dgui::DguiVec2 rowMin{rowLeft, y};
+                const dgui::DguiVec2 rowMax{rowRight, y + layout.rowHeight};
+                DrawSettingsRowLabel(modalContext, label, rowMin, rowMax, controlLeft);
+                return std::pair{dgui::DguiVec2{controlLeft, y + kControlInsetY},
+                                 dgui::DguiVec2{rowRight, y + layout.rowHeight - kControlInsetY}};
+            };
+
+            constexpr std::array<const char*, 3> kLanguages{"System Default", "English",
+                                                            "Chinese (Simplified)"};
+            constexpr std::array<const char*, 6> kDisplayScales{"Auto (100%)", "100%", "125%",
+                                                                "150%",        "175%", "200%"};
+            constexpr std::array<const char*, 2> kStartupBehaviors{"Show Project Manager",
+                                                                   "Open Last Project"};
+            constexpr std::array<const char*, 2> kUpdateChannels{"Stable", "Preview"};
+
+            DrawSettingsSectionHeader(modalContext, "General", dgui::DguiVec2{rowLeft, y},
+                                      rowRight - rowLeft);
+            y += kSectionHeight;
+            auto languageRect = drawRowChrome("Language");
+            auto language =
+                DrawSettingsSelect(modalContext, "pm_settings_language", kLanguages,
+                                   state.settingsLanguage, languageRect.first, languageRect.second);
+            if (language.IsErr()) {
+                result = Result<void>::Err(std::move(language).TakeError());
+            }
+            y += layout.rowHeight;
+            auto scaleRect = drawRowChrome("Display Scale");
+            auto scale =
+                DrawSettingsSelect(modalContext, "pm_settings_scale", kDisplayScales,
+                                   state.settingsDisplayScale, scaleRect.first, scaleRect.second);
+            if (result.IsOk() && scale.IsErr()) {
+                result = Result<void>::Err(std::move(scale).TakeError());
+            }
+            y += layout.rowHeight + kSectionGap;
+
+            DrawSettingsSectionHeader(modalContext, "Projects", dgui::DguiVec2{rowLeft, y},
+                                      rowRight - rowLeft);
+            y += kSectionHeight;
+            auto locationRect = drawRowChrome("Default Project Location");
+            auto location = DrawProjectLocationControl(modalContext, "settings_project_location",
+                                                       state.settingsProjectLocation,
+                                                       locationRect.first, locationRect.second);
+            if (result.IsOk() && location.IsErr()) {
+                result = Result<void>::Err(std::move(location).TakeError());
+            } else if (result.IsOk()) {
+                AppendProjectManagerBrowseIntent(
+                    location.Unwrap(), ProjectManagerBrowseTarget::DefaultLocation, surfaceResult);
+            }
+            y += layout.rowHeight;
+            auto startupRect = drawRowChrome("On Launch");
+            auto startup = DrawSettingsSelect(modalContext, "pm_settings_startup",
+                                              kStartupBehaviors, state.settingsStartupBehavior,
+                                              startupRect.first, startupRect.second);
+            if (result.IsOk() && startup.IsErr()) {
+                result = Result<void>::Err(std::move(startup).TakeError());
+            }
+            y += layout.rowHeight + kSectionGap;
+
+            DrawSettingsSectionHeader(modalContext, "Updates", dgui::DguiVec2{rowLeft, y},
+                                      rowRight - rowLeft);
+            y += kSectionHeight;
+            auto automaticRect = drawRowChrome("Check Automatically");
+            auto automatic = DrawSettingsToggle(modalContext, "pm.settings.check_automatically",
+                                                state.settingsCheckUpdatesAutomatically,
+                                                automaticRect.first, automaticRect.second);
+            if (result.IsOk() && automatic.IsErr()) {
+                result = Result<void>::Err(std::move(automatic).TakeError());
+            }
+            y += layout.rowHeight;
+            auto channelRect = drawRowChrome("Update Channel");
+            auto channel = DrawSettingsSelect(modalContext, "pm_settings_update_channel",
+                                              kUpdateChannels, state.settingsUpdateChannel,
+                                              channelRect.first, channelRect.second);
+            if (result.IsOk() && channel.IsErr()) {
+                result = Result<void>::Err(std::move(channel).TakeError());
+            }
+            y += layout.rowHeight + 18.0F;
+            auto scrollCursor = SetCanvasCursor(context, dgui::DguiVec2{childOrigin.x, y});
+            if (scrollCursor.IsErr()) {
+                result = scrollCursor;
+            } else {
+                auto dummy = AddCanvasDummy(context, dgui::DguiVec2{1.0F, 1.0F});
+                if (dummy.IsErr()) {
+                    result = dummy;
+                }
+            }
+        }
+        CloseDguiScope(childScope, result);
+        CloseDguiScope(childStyle, result);
+
+        DrawProjectManagerModalFooter(Controls(modalContext), footerMin, max);
+        const dgui::DguiVec2 closeButtonMax{max.x - 20.0F, max.y - 11.0F};
+        const dgui::DguiVec2 closeButtonMin{closeButtonMax.x - 116.0F, closeButtonMax.y - 42.0F};
+        auto closeButton = Button(modalContext, "pm_settings_close_footer", "Close",
+                                  ui_theme::EditorIconRole::ChromeClose, closeButtonMin,
+                                  closeButtonMax, ButtonTone::Secondary,
+                                  ButtonContentLayout::Centered, ButtonIconTone::Inherit, false);
+        if (result.IsOk() && closeButton.IsErr()) {
+            result = Result<void>::Err(std::move(closeButton).TakeError());
+        } else if (closeButton.IsOk() && closeButton.Unwrap()) {
+            state.settingsOpen = false;
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                result = closed;
+            }
+        }
+    }
+    CloseDguiScope(modalScope, result);
+    CloseDguiScope(modalStyle, result);
+    auto popupOpen = IsPopupOpen(context, kSettingsModalId);
+    if (popupOpen.IsErr()) {
+        return Result<void>::Err(std::move(popupOpen).TakeError());
+    }
+    if (!popupOpen.Unwrap()) {
+        state.settingsOpen = false;
+    }
+    return result;
+}
+
+} // namespace duct::editor::detail

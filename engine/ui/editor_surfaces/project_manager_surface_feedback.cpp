@@ -1,0 +1,227 @@
+#include "engine/ui/editor_surfaces/project_manager_surface_internal.h"
+
+#include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
+
+#include <algorithm>
+#include <array>
+#include <cfloat>
+#include <cmath>
+#include <cstddef>
+#include <iterator>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace duct::editor::detail {
+
+[[nodiscard]] auto DrawFeedbackModal(const DrawContext& context, const dgui::DguiVec2& origin,
+                                     const dgui::DguiVec2& canvasSize,
+                                     ProjectManagerOperationFeedbackView feedback, bool startup,
+                                     ProjectManagerSurfaceState& state) -> Result<void> {
+    if (feedback.title.empty() || feedback.summary.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager feedback modal requires a title and message",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    bool& open = startup ? state.startupErrorOpen : state.operationFeedbackOpen;
+    const char* popupId = startup ? kStartupErrorModalId : kOperationFeedbackModalId;
+    auto layoutResult = ResolveProjectManagerStartupErrorModalLayout(canvasSize.x, canvasSize.y);
+    if (layoutResult.IsErr()) {
+        return Result<void>::Err(std::move(layoutResult).TakeError());
+    }
+    const auto layout = layoutResult.Unwrap();
+    const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
+    auto modalPlacement = SetCanvasWindowPlacement(
+        context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
+    if (modalPlacement.IsErr()) {
+        return modalPlacement;
+    }
+    auto modalStyleResult =
+        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
+                                                       .preset = dgui::DguiStylePreset::ModalPopup,
+                                                       .padding = dgui::DguiVec2{0.0F, 0.0F},
+                                                       .firstColor = context.colors.modal,
+                                                       .secondColor = context.colors.popupBorder,
+                                                       .thirdColor = context.colors.dimOverlay,
+                                                   });
+    if (modalStyleResult.IsErr()) {
+        return Result<void>::Err(std::move(modalStyleResult).TakeError());
+    }
+    auto modalStyle = std::move(modalStyleResult).Unwrap();
+    if (open) {
+        auto opened = OpenPopup(context, popupId);
+        if (opened.IsErr()) {
+            return opened;
+        }
+    }
+
+    auto result = Result<void>::Ok();
+    auto modalScopeResult =
+        dgui::DguiPopupScope::BeginModal(*context.dgui, dgui::DguiPopupDesc{
+                                                            .stableId = popupId,
+                                                            .noCollapse = true,
+                                                            .autoResize = false,
+                                                            .applyDefaultModalStyle = false,
+                                                        });
+    if (modalScopeResult.IsErr()) {
+        return Result<void>::Err(std::move(modalScopeResult).TakeError());
+    }
+    auto modalScope = std::move(modalScopeResult).Unwrap();
+    if (modalScope.IsVisible()) {
+        const dgui::DguiVec2 min = context.canvas.WindowPosition();
+        const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
+        const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
+        const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
+        auto header = DrawProjectManagerModalHeader(
+            Controls(context), ProjectManagerModalHeaderDesc{
+                                   .closeStableId = startup ? "pm.startup_error.close_header"
+                                                            : "pm.operation_feedback.close_header",
+                                   .title = feedback.title,
+                                   .min = min,
+                                   .max = max,
+                                   .headerMax = headerMax,
+                                   .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
+                               });
+        if (header.IsErr()) {
+            return Result<void>::Err(std::move(header).TakeError());
+        }
+        const dgui::DguiVec2 summaryPos{
+            min.x + layout.summary.x - layout.modal.x,
+            feedback.detail.empty() ? headerMax.y + 27.0F
+                                    : min.y + layout.summary.y - layout.modal.y,
+        };
+        const dgui::DguiVec2 summaryMax{summaryPos.x + layout.summary.width,
+                                        summaryPos.y + layout.summary.height};
+        ClippedText(context.canvas, context.fonts.ui, summaryPos, context.colors.text,
+                    feedback.summary, summaryPos, summaryMax);
+        if (!feedback.detail.empty()) {
+            const dgui::DguiVec2 detailMin{min.x + layout.detail.x - layout.modal.x,
+                                           min.y + layout.detail.y - layout.modal.y};
+            const dgui::DguiVec2 detailMax{detailMin.x + layout.detail.width,
+                                           detailMin.y + layout.detail.height};
+            constexpr float kDetailRounding = 4.0F;
+            constexpr float kDetailPadding = 10.0F;
+            context.canvas
+                .AddRectFilled(detailMin, detailMax, context.colors.modalSidebarInset,
+                               kDetailRounding)
+                .Unwrap();
+            context.canvas
+                .AddRect(detailMin, detailMax, context.colors.popupBorder, kDetailRounding)
+                .Unwrap();
+
+            auto cursor = SetCanvasCursor(context, dgui::DguiVec2{detailMin.x + kDetailPadding,
+                                                                  detailMin.y + kDetailPadding});
+            if (cursor.IsErr()) {
+                return cursor;
+            }
+            auto detailStyleResult = dgui::DguiStyleScope::Begin(
+                *context.dgui, dgui::DguiStyleScopeDesc{
+                                   .preset = dgui::DguiStylePreset::ChildList,
+                                   .padding = dgui::DguiVec2{0.0F, 0.0F},
+                                   .firstColor = context.colors.modalSidebarInset,
+                                   .secondColor = context.colors.scrollbarTrack,
+                                   .thirdColor = context.colors.scrollbarGrab,
+                                   .fourthColor = context.colors.modalAccentHover,
+                               });
+            if (detailStyleResult.IsErr()) {
+                return Result<void>::Err(std::move(detailStyleResult).TakeError());
+            }
+            auto detailStyle = std::move(detailStyleResult).Unwrap();
+            auto detailResult = Result<void>::Ok();
+            auto detailScopeResult = dgui::DguiChildScope::Begin(
+                *context.dgui,
+                dgui::DguiChildDesc{
+                    .stableId =
+                        startup ? "pm.startup_error.detail" : "pm.operation_feedback.detail",
+                    .size = dgui::DguiVec2{layout.detail.width - kDetailPadding * 2.0F,
+                                           layout.detail.height - kDetailPadding * 2.0F},
+                    .border = false,
+                    .resetScrollToTop = !startup && state.operationFeedbackDetailScrollResetPending,
+                });
+            if (detailScopeResult.IsErr()) {
+                return Result<void>::Err(std::move(detailScopeResult).TakeError());
+            }
+            if (!startup) {
+                state.operationFeedbackDetailScrollResetPending = false;
+            }
+            auto detailScope = std::move(detailScopeResult).Unwrap();
+            if (detailScope.IsVisible()) {
+                detailResult =
+                    dgui::TextWrapped(*context.dgui, feedback.detail, ui_theme::UiFontRole::Ui);
+            }
+            CloseDguiScope(detailScope, detailResult);
+            CloseDguiScope(detailStyle, detailResult);
+            if (detailResult.IsErr()) {
+                return detailResult;
+            }
+        }
+
+        DrawProjectManagerModalFooter(Controls(context), footerMin, max);
+        const dgui::DguiVec2 continueMax{max.x - 20.0F, max.y - 11.0F};
+        const bool canReset =
+            feedback.recovery == ProjectManagerRecoveryAction::ResetRecentProjects;
+        const std::string_view continueLabel =
+            startup ? "Back to Projects" : (canReset ? "Reset Recent List" : "Dismiss");
+        constexpr float kTextButtonHorizontalPadding = 12.0F;
+        auto continueWidthResult = ResolveProjectManagerTextButtonWidth(
+            startup ? 168.0F : (canReset ? 184.0F : 96.0F),
+            TextSize(context.fonts.ui, continueLabel).x, kTextButtonHorizontalPadding);
+        if (continueWidthResult.IsErr()) {
+            return Result<void>::Err(std::move(continueWidthResult).TakeError());
+        }
+        const float continueWidth = continueWidthResult.Unwrap();
+        const dgui::DguiVec2 continueMin{continueMax.x - continueWidth, continueMax.y - 42.0F};
+        auto continueButton = TextButton(
+            context, startup ? "pm_startup_error_continue" : "pm_operation_feedback_primary",
+            continueLabel, continueMin, continueMax, ButtonTone::Primary);
+        if (continueButton.IsErr()) {
+            return Result<void>::Err(std::move(continueButton).TakeError());
+        }
+        bool dismissClicked = false;
+        if (!startup && canReset) {
+            const dgui::DguiVec2 dismissMax{continueMin.x - 8.0F, continueMax.y};
+            auto dismissWidthResult = ResolveProjectManagerTextButtonWidth(
+                88.0F, TextSize(context.fonts.ui, "Dismiss").x, kTextButtonHorizontalPadding);
+            if (dismissWidthResult.IsErr()) {
+                return Result<void>::Err(std::move(dismissWidthResult).TakeError());
+            }
+            const dgui::DguiVec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(),
+                                            continueMin.y};
+            auto dismiss = TextButton(context, "pm_operation_feedback_dismiss", "Dismiss",
+                                      dismissMin, dismissMax, ButtonTone::Secondary);
+            if (dismiss.IsErr()) {
+                return Result<void>::Err(std::move(dismiss).TakeError());
+            }
+            dismissClicked = dismiss.Unwrap();
+        }
+        auto escape = EscapePressed(context);
+        if (escape.IsErr()) {
+            return Result<void>::Err(std::move(escape).TakeError());
+        }
+        if (!startup && canReset && continueButton.Unwrap()) {
+            OpenConfirmationModal(state, ProjectManagerConfirmation::ResetRecentProjects, -1);
+        }
+        if (header.Unwrap().closeClicked || escape.Unwrap().pressed || continueButton.Unwrap() ||
+            dismissClicked) {
+            open = false;
+            auto closed = CloseCurrentPopup(context);
+            if (closed.IsErr()) {
+                return closed;
+            }
+        }
+    }
+    CloseDguiScope(modalScope, result);
+    CloseDguiScope(modalStyle, result);
+    auto popupOpen = IsPopupOpen(context, popupId);
+    if (popupOpen.IsErr()) {
+        return Result<void>::Err(std::move(popupOpen).TakeError());
+    }
+    if (!popupOpen.Unwrap()) {
+        open = false;
+    }
+    return result;
+}
+
+} // namespace duct::editor::detail

@@ -24,7 +24,21 @@ add_library(duct_editor_surfaces STATIC
     project_manager_surface_runtime.h
     project_manager_surface_runtime.cpp
     project_manager_surface_controls.h
+    project_manager_surface_controls_internal.h
     project_manager_surface_controls.cpp
+    project_manager_surface_controls_projects.cpp
+    project_manager_surface_controls_templates.cpp
+    project_manager_surface_controls_shell.cpp
+    project_manager_surface_internal.h
+    project_manager_surface_shared.cpp
+    project_manager_surface_settings.cpp
+    project_manager_surface_new_project.cpp
+    project_manager_surface_save_template.cpp
+    project_manager_surface_confirmation.cpp
+    project_manager_surface_feedback.cpp
+    project_manager_surface_shell.cpp
+    project_manager_surface_projects.cpp
+    project_manager_surface_templates.cpp
     project_manager_surface.h
     project_manager_surface.cpp
 )

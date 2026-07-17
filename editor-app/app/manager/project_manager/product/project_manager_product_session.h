@@ -111,6 +111,34 @@ class ProjectManagerProductSession {
   private:
     ProjectManagerProductSession() = default;
 
+    [[nodiscard]] auto HandleIntent(ProjectManagerRequestResetRecentIndex action,
+                                    const ProjectManagerActionContext& context)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto HandleIntent(ProjectManagerRequestImportProject action,
+                                    const ProjectManagerActionContext& context)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto HandleIntent(ProjectManagerRequestScanFolder action,
+                                    const ProjectManagerActionContext& context)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto HandleIntent(ProjectManagerRequestCancelScan action,
+                                    const ProjectManagerActionContext& context)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto HandleIntent(ProjectManagerBrowseProjectLocation action,
+                                    const ProjectManagerActionContext& context)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto HandleIntent(ProjectManagerOpenProject action,
+                                    const ProjectManagerActionContext& context)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto HandleIntent(ProjectManagerCreateProject action,
+                                    const ProjectManagerActionContext& context)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto HandleIntent(ProjectManagerOpenProjectFolder action,
+                                    const ProjectManagerActionContext& context)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto HandleIntent(ProjectManagerRemoveProject action,
+                                    const ProjectManagerActionContext& context)
+        -> Result<ProjectManagerProductEffect>;
+
     struct PendingDialog {
         ProjectManagerPendingDialogKind kind = ProjectManagerPendingDialogKind::ImportProject;
         platform::NativeDialogOperation operation;

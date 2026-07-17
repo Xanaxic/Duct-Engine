@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1–C4、D1–D3 和 PM4-R15 已完成；E1–E4 仍未完成；
+状态：执行中（A1/A2、B1–B4、C1–C4、D1–D3、E1 和 PM4-R15 已完成；E2–E4 仍未完成；
 PM4-R17 由 E2 承接，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
 重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
@@ -489,6 +489,15 @@ main.cpp
   3. 保持唯一 public renderer、现有 model/intent、geometry token 和 draw order；
   4. 重构前先建立可信 baseline/semantic interaction gate，每次拆分要求 byte/geometry 不漂移；
   5. 不提取无 invariant 的 generic widget wrapper。
+- **E1 执行状态（2026-07-18）**：已完成。Product Session 已按 finalized action、native dialog 和
+  asynchronous scan 拆为私有实现单元；surface 已按 Projects/Templates/Settings/NewProject/
+  SaveTemplate/Confirmation/Feedback/Shell 拆分，controls 已按 Projects/Templates/Shell 拆分。唯一
+  public `DrawProjectManagerSurface()`、typed intent/model、geometry token、draw/modal order 和正式
+  `route -> finalized action queue -> ProductSession -> Controller/NativeDialog/Scan/WorkspaceTransition`
+  入口保持不变。MSVC 聚焦测试 `140/140`、clang-cl surface/layout 目标、Python 门禁 `68/68`、include
+  boundary 与 diff check 均通过；100% restored exact 通过，150% window/interaction 由用户人工复验通过。
+  未修改或提升视觉 baseline。100% maximized-none 的批准图残留 row hover，而当前 capture harness 会将
+  pointer 停到 client 外；该 oracle 污染已登记给 E3 收口，不作为 E1 绘制漂移证据。
 
 ### PM4-R14 — Launch transaction 在依赖预校验前改变 sink
 
@@ -685,7 +694,7 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 ### Batch E — 维护性重构与最终收口
 
-1. E1：先有可信视觉/交互门禁，再按 feature 拆 session/surface TU。
+1. E1（已完成）：先有可信视觉/交互门禁，再按 feature 拆 session/surface TU。
 2. E2：删除 Project Manager 内已确认废旧状态/helper；不处理 Workbench lifecycle。
 3. E3：运行完整验证、更新 truth docs、形成 closure record。
 4. E4：归档 PM4 spec/handoff 和本整改 spec，重接引用。
