@@ -56,6 +56,86 @@ TEST(ProjectManagerSurfaceRoute, RejectsStartupErrorWithoutSummary) {
     EXPECT_EQ(route.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(ProjectManagerSurfaceRoute, CreateDraftProjectionUsesDomainNameValidationForCapability) {
+#if defined(DUCT_PLATFORM_WINDOWS)
+    constexpr std::string_view kParentLocation = R"(C:\Projects)";
+#else
+    constexpr std::string_view kParentLocation = "/home/duct/Projects";
+#endif
+    struct TestCase {
+        std::string_view projectName;
+        ProjectManagerDraftFieldState expectedState;
+        bool canCreate;
+    };
+    constexpr TestCase kCases[]{
+        {.projectName = "Project",
+         .expectedState = ProjectManagerDraftFieldState::Valid,
+         .canCreate = true},
+        {.projectName = "",
+         .expectedState = ProjectManagerDraftFieldState::Missing,
+         .canCreate = false},
+        {.projectName = ".",
+         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .canCreate = false},
+        {.projectName = "..",
+         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .canCreate = false},
+        {.projectName = "Project ",
+         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .canCreate = false},
+        {.projectName = "Project.",
+         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .canCreate = false},
+        {.projectName = "CON",
+         .expectedState = ProjectManagerDraftFieldState::Invalid,
+         .canCreate = false},
+    };
+
+    for (const auto& testCase : kCases) {
+        SCOPED_TRACE(testCase.projectName);
+        auto projection = detail::BuildProjectManagerCreateDraftProjection(testCase.projectName,
+                                                                           kParentLocation, true);
+        ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
+        EXPECT_EQ(projection.Unwrap().projectNameState, testCase.expectedState);
+        EXPECT_EQ(projection.Unwrap().canCreate, testCase.canCreate);
+    }
+}
+
+TEST(ProjectManagerSurfaceRoute, CreateDraftProjectionUsesNativeDisplayPath) {
+#if defined(DUCT_PLATFORM_WINDOWS)
+    constexpr std::string_view kParentLocation = R"(C:\Projects)";
+    constexpr std::string_view kExpectedDisplayPath = R"(C:\Projects\Ocean)";
+#else
+    constexpr std::string_view kParentLocation = "/home/duct/Projects";
+    constexpr std::string_view kExpectedDisplayPath = "/home/duct/Projects/Ocean";
+#endif
+
+    auto projection =
+        detail::BuildProjectManagerCreateDraftProjection("Ocean", kParentLocation, true);
+
+    ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
+    const auto view = projection.Unwrap().View();
+    EXPECT_EQ(view.displayPath, kExpectedDisplayPath);
+    EXPECT_TRUE(view.canCreate);
+    EXPECT_TRUE(IsProjectManagerCreateDraftReady(view, "Ocean", kParentLocation));
+}
+
+TEST(ProjectManagerSurfaceRoute, CreateDraftProjectionRespectsBaseCapabilityAndInvalidLocation) {
+    auto unavailable = detail::BuildProjectManagerCreateDraftProjection("Ocean", "Projects", false);
+    ASSERT_TRUE(unavailable.IsOk()) << unavailable.GetError().Message();
+    EXPECT_EQ(unavailable.Unwrap().projectNameState, ProjectManagerDraftFieldState::Valid);
+    EXPECT_EQ(unavailable.Unwrap().parentLocationState, ProjectManagerDraftFieldState::Valid);
+    EXPECT_FALSE(unavailable.Unwrap().canCreate);
+
+    const std::string invalidUtf8{"\xC3\x28", 2};
+    auto invalidLocation =
+        detail::BuildProjectManagerCreateDraftProjection("Ocean", invalidUtf8, true);
+    ASSERT_TRUE(invalidLocation.IsOk()) << invalidLocation.GetError().Message();
+    EXPECT_EQ(invalidLocation.Unwrap().parentLocationState, ProjectManagerDraftFieldState::Invalid);
+    EXPECT_FALSE(invalidLocation.Unwrap().canCreate);
+    EXPECT_TRUE(invalidLocation.Unwrap().displayPath.empty());
+}
+
 TEST(ProjectManagerSurfaceRoute, PreviewOwnsRequestedVisualTarget) {
     auto route = ProjectManagerSurfaceRoute::CreatePreview(
         ProjectManagerPreviewScenario::Settings, std::nullopt,
@@ -99,16 +179,14 @@ TEST(ProjectManagerSurfaceRoute, ChromeVisualTargetsFollowSubmittedHitTestSemant
              ProjectManagerVisualTarget::ChromeMaximize,
              ProjectManagerVisualTarget::ChromeClose,
          }) {
-        auto snapshot = detail::CaptureProjectManagerChromeVisualTarget(
-            target, strip.Unwrap(), provider.Unwrap());
-        ASSERT_TRUE(snapshot.IsOk()) << ProjectManagerVisualTargetId(target) << ": "
-                                     << snapshot.GetError().Message();
+        auto snapshot = detail::CaptureProjectManagerChromeVisualTarget(target, strip.Unwrap(),
+                                                                        provider.Unwrap());
+        ASSERT_TRUE(snapshot.IsOk())
+            << ProjectManagerVisualTargetId(target) << ": " << snapshot.GetError().Message();
         EXPECT_EQ(snapshot.Unwrap().target, target);
-        EXPECT_EQ(snapshot.Unwrap().kind,
-                  ProjectManagerVisualTargetGeometryKind::WindowHitTest);
+        EXPECT_EQ(snapshot.Unwrap().kind, ProjectManagerVisualTargetGeometryKind::WindowHitTest);
         EXPECT_GE(snapshot.Unwrap().clientRect.min.x, 0.0F);
-        EXPECT_GT(snapshot.Unwrap().clientRect.max.x,
-                  snapshot.Unwrap().clientRect.min.x);
+        EXPECT_GT(snapshot.Unwrap().clientRect.max.x, snapshot.Unwrap().clientRect.min.x);
         EXPECT_LE(snapshot.Unwrap().clientRect.max.x, 1360.0F);
     }
 }

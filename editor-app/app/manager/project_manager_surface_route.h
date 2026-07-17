@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -55,6 +56,22 @@ struct ProjectManagerVisualTargetSnapshot {
 };
 
 namespace detail {
+
+struct ProjectManagerCreateDraftProjection {
+    std::string sourceProjectName;
+    std::string sourceParentLocation;
+    std::string displayPath;
+    ProjectManagerDraftFieldState projectNameState = ProjectManagerDraftFieldState::Missing;
+    ProjectManagerDraftFieldState parentLocationState = ProjectManagerDraftFieldState::Missing;
+    bool canCreate = false;
+
+    [[nodiscard]] auto View() const noexcept -> ProjectManagerCreateDraftView;
+};
+
+[[nodiscard]] auto BuildProjectManagerCreateDraftProjection(std::string_view projectName,
+                                                            std::string_view parentLocation,
+                                                            bool createCapability)
+    -> Result<ProjectManagerCreateDraftProjection>;
 
 void ConfigureProjectManagerMaximizeButtonPresentation(
     platform::WindowHitTestProvider& provider) noexcept;

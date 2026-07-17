@@ -1,5 +1,6 @@
 #include "engine/core/config/project_config.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_serializer.h"
@@ -14,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <string>
 #include <vector>
 
 namespace {
@@ -118,6 +120,63 @@ TEST(EditorProjectTemplate, DefaultSceneRoundTripsAsZeroEntities) {
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     EXPECT_EQ(world.GetEntityCount(), 0u);
     EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
+}
+
+TEST(EditorProjectTemplate, ProjectNameValidatorDefinesPortableUtf8Contract) {
+    struct TestCase {
+        std::string name;
+        bool valid;
+        duct::ErrorCode errorCode;
+    };
+    const std::vector<TestCase> cases{
+        {.name = "Project", .valid = true, .errorCode = duct::ErrorCode::Unknown},
+        {.name = "My Project", .valid = true, .errorCode = duct::ErrorCode::Unknown},
+        {.name = "\xE9\xA1\xB9\xE7\x9B\xAE\xF0\x9F\x98\x80",
+         .valid = true,
+         .errorCode = duct::ErrorCode::Unknown},
+        {.name = "", .valid = false, .errorCode = duct::ErrorCode::InvalidData},
+        {.name = ".", .valid = false, .errorCode = duct::ErrorCode::InvalidPath},
+        {.name = "..", .valid = false, .errorCode = duct::ErrorCode::InvalidPath},
+        {.name = " Project", .valid = false, .errorCode = duct::ErrorCode::InvalidPath},
+        {.name = "Project ", .valid = false, .errorCode = duct::ErrorCode::InvalidPath},
+        {.name = "Project.", .valid = false, .errorCode = duct::ErrorCode::InvalidPath},
+        {.name = "Bad/Name", .valid = false, .errorCode = duct::ErrorCode::InvalidPath},
+        {.name = "CON", .valid = false, .errorCode = duct::ErrorCode::InvalidPath},
+        {.name = "lpt9.txt", .valid = false, .errorCode = duct::ErrorCode::InvalidPath},
+        {.name = std::string{"Bad\x1FName", 8},
+         .valid = false,
+         .errorCode = duct::ErrorCode::InvalidPath},
+        {.name = std::string{"\xC3\x28", 2},
+         .valid = false,
+         .errorCode = duct::ErrorCode::InvalidPath},
+    };
+
+    for (const auto& testCase : cases) {
+        SCOPED_TRACE(testCase.name);
+        auto result = duct::editor_project::ValidateProjectName(testCase.name);
+        EXPECT_EQ(result.IsOk(), testCase.valid);
+        if (!testCase.valid) {
+            EXPECT_EQ(result.GetError().Code(), testCase.errorCode);
+        }
+    }
+}
+
+TEST(EditorProjectTemplate, UnicodeProjectNameUsesNativePathCodecForRootAndManifest) {
+    auto temp = duct::tests::TempDir::Create("editor_project_unicode_name").Unwrap();
+    const std::string projectName = "\xE9\xA1\xB9\xE7\x9B\xAE\xF0\x9F\x98\x80";
+    auto nativeName = duct::io::PathFromUtf8(projectName);
+    ASSERT_TRUE(nativeName.IsOk()) << nativeName.GetError().Message();
+    auto nativeManifestName = duct::io::PathFromUtf8(projectName + ".ductproj");
+    ASSERT_TRUE(nativeManifestName.IsOk()) << nativeManifestName.GetError().Message();
+
+    auto created = CreateProjectFromTemplate(CreateProjectTemplateDesc{
+        .projectName = projectName,
+        .targetParentDir = temp.Path(),
+    });
+
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    EXPECT_EQ(created.Unwrap().projectRoot.filename(), nativeName.Unwrap());
+    EXPECT_EQ(created.Unwrap().projectPath.filename(), nativeManifestName.Unwrap());
 }
 
 TEST(EditorProjectTemplate, EmptyProjectNameReturnsErr) {

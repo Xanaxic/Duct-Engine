@@ -13,6 +13,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace duct::editor_project {
 
@@ -26,6 +27,12 @@ struct CreateProjectTemplateDesc {
     std::filesystem::path targetParentDir; // parent of the project directory
     CreateProjectTargetPolicy targetPolicy = CreateProjectTargetPolicy::AllowExistingEmptyLegacy;
 };
+
+/// Validate the portable UTF-8 project-name contract used by project creation.
+///
+/// The contract intentionally rejects names that are unsafe on any supported
+/// desktop platform, including Windows device names, even when called on Linux.
+[[nodiscard]] auto ValidateProjectName(std::string_view projectName) -> Result<void>;
 
 /// Create a new project from the default template.
 ///

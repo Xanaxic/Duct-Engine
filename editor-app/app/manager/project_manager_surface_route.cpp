@@ -7,6 +7,7 @@
 #include "engine/core/io/path_codec.h"
 #include "engine/platform/window.h"
 #include "engine/platform/window_chrome.h"
+#include "engine/tools/editor_project/project_template.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
@@ -17,6 +18,68 @@
 #include <utility>
 
 namespace duct::editor {
+
+auto detail::ProjectManagerCreateDraftProjection::View() const noexcept
+    -> ProjectManagerCreateDraftView {
+    return ProjectManagerCreateDraftView{
+        .sourceProjectName = sourceProjectName,
+        .sourceParentLocation = sourceParentLocation,
+        .projectNameState = projectNameState,
+        .parentLocationState = parentLocationState,
+        .displayPath = displayPath,
+        .canCreate = canCreate,
+    };
+}
+
+auto detail::BuildProjectManagerCreateDraftProjection(std::string_view projectName,
+                                                      std::string_view parentLocation,
+                                                      bool createCapability)
+    -> Result<ProjectManagerCreateDraftProjection> {
+    ProjectManagerCreateDraftProjection projection{
+        .sourceProjectName = std::string{projectName},
+        .sourceParentLocation = std::string{parentLocation},
+        .displayPath = {},
+        .projectNameState = ProjectManagerDraftFieldState::Missing,
+        .parentLocationState = ProjectManagerDraftFieldState::Missing,
+        .canCreate = false,
+    };
+
+    auto validName = editor_project::ValidateProjectName(projectName);
+    if (projectName.empty()) {
+        projection.projectNameState = ProjectManagerDraftFieldState::Missing;
+    } else if (validName.IsErr()) {
+        projection.projectNameState = ProjectManagerDraftFieldState::Invalid;
+    } else {
+        projection.projectNameState = ProjectManagerDraftFieldState::Valid;
+    }
+
+    auto parentPath = io::PathFromUtf8(parentLocation);
+    if (parentLocation.empty()) {
+        projection.parentLocationState = ProjectManagerDraftFieldState::Missing;
+    } else if (parentPath.IsErr() || parentPath.Unwrap().empty()) {
+        projection.parentLocationState = ProjectManagerDraftFieldState::Invalid;
+    } else {
+        projection.parentLocationState = ProjectManagerDraftFieldState::Valid;
+    }
+
+    const bool fieldsValid = projection.projectNameState == ProjectManagerDraftFieldState::Valid &&
+                             projection.parentLocationState == ProjectManagerDraftFieldState::Valid;
+    if (fieldsValid) {
+        auto namePath = io::PathFromUtf8(projectName);
+        if (namePath.IsErr()) {
+            return duct::PropagateError(std::move(namePath).TakeError(),
+                                        "ProjectManager create draft project name");
+        }
+        auto displayPath = io::PathToUtf8(parentPath.Unwrap() / std::move(namePath).Unwrap());
+        if (displayPath.IsErr()) {
+            return duct::PropagateError(std::move(displayPath).TakeError(),
+                                        "ProjectManager create draft display path");
+        }
+        projection.displayPath = std::move(displayPath).Unwrap();
+    }
+    projection.canCreate = createCapability && fieldsValid;
+    return Result<ProjectManagerCreateDraftProjection>::Ok(std::move(projection));
+}
 
 void detail::ConfigureProjectManagerMaximizeButtonPresentation(
     platform::WindowHitTestProvider& provider) noexcept {
@@ -407,6 +470,14 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
     } else {
         content = formal->ContentView();
     }
+    auto projectedDraft = detail::BuildProjectManagerCreateDraftProjection(
+        state_.newProjectName, state_.newProjectLocation, content.capabilities.createProject);
+    if (projectedDraft.IsErr()) {
+        return duct::PropagateError(std::move(projectedDraft).TakeError(),
+                                    "ProjectManager surface create draft projection");
+    }
+    auto createDraftProjection = std::move(projectedDraft).Unwrap();
+    content.createDraft = createDraftProjection.View();
     std::optional<ProjectManagerStartupErrorView> startupErrorView;
     if (startupError_.has_value()) {
         startupErrorView = ProjectManagerStartupErrorView{

@@ -78,6 +78,24 @@ struct ProjectManagerOperationFeedbackView {
     ProjectManagerRecoveryAction recovery = ProjectManagerRecoveryAction::None;
 };
 
+enum class ProjectManagerDraftFieldState : std::uint8_t {
+    Missing,
+    Invalid,
+    Valid,
+};
+
+// App-projected validation for the exact create-project draft snapshot named below.
+// The surface may compare the snapshot with its live input, but must not derive
+// filesystem validity or assemble a native path itself.
+struct ProjectManagerCreateDraftView {
+    std::string_view sourceProjectName{};
+    std::string_view sourceParentLocation{};
+    ProjectManagerDraftFieldState projectNameState = ProjectManagerDraftFieldState::Missing;
+    ProjectManagerDraftFieldState parentLocationState = ProjectManagerDraftFieldState::Missing;
+    std::string_view displayPath{};
+    bool canCreate = false;
+};
+
 struct ProjectManagerCapabilityView {
     bool newProject = true;
     bool importProject = true;
@@ -102,8 +120,14 @@ struct ProjectManagerContentView {
     std::span<const char* const> projectSortItems{};
     ProjectManagerSummaryView summary{};
     ProjectManagerCapabilityView capabilities{};
+    ProjectManagerCreateDraftView createDraft{};
     bool scanInProgress = false;
 };
+
+[[nodiscard]] auto IsProjectManagerCreateDraftReady(const ProjectManagerCreateDraftView& draft,
+                                                    std::string_view currentProjectName,
+                                                    std::string_view currentParentLocation) noexcept
+    -> bool;
 
 [[nodiscard]] auto ValidateProjectManagerContentView(const ProjectManagerContentView& content)
     -> Result<void>;

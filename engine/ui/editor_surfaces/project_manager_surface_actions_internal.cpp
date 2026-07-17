@@ -87,6 +87,12 @@ auto AppendProjectManagerCreateProjectIntent(bool committed,
     if (!committed) {
         return Result<void>::Ok();
     }
+    if (!IsProjectManagerCreateDraftReady(content.createDraft, state.newProjectName,
+                                          state.newProjectLocation)) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ProjectManager create draft is not ready for commit",
+                                 duct::ErrorSubsystem::Editor);
+    }
     auto valid = ValidateModalIdentityIndex(state.newProjectTemplateIndex, content.templates.size(),
                                             "create template");
     if (valid.IsErr()) {

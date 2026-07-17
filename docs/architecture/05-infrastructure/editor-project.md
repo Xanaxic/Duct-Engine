@@ -38,6 +38,9 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - `CreateProjectFromTemplate(desc)`：先校验父目录、目标策略和全部最终输出路径；目标不存在时，在同父目录
   的 owned sibling staging 内生成 Content/Scenes、Config、.duct/editor、空 scene、engine.toml 和
   `.ductproj`，完整 `LoadProject(path)` 验证后通过 atomic no-replace directory rename 一次提交。
+- `ValidateProjectName(name)`：Project Manager 与模板创建共用的 portable UTF-8 项目名合同；拒绝
+  空名称、`.` / `..`、首尾空格、尾点、控制/路径非法字符、Windows device names 和无效 UTF-8。
+  创建事务仍会重新校验，并通过 Core path codec 把名称转换成 native path component。
 - `EditorProjectIndex` / `EditorProjectIndexEntry`：以稳定 `ProjectId` 为 key 保存 Project Manager recent
   project 数据，包含显示名、project file/root path、engine version、last opened/last seen、
   favorite、valid/missing/corrupt 状态和 diagnostic。

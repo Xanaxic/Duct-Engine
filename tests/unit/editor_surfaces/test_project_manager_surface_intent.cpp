@@ -240,7 +240,7 @@ TEST(ProjectManagerExternalIntent, OwnsModalPayloadAfterDraftStorageChanges) {
 }
 
 TEST(ProjectManagerExternalIntent, AssemblesCreateAndSaveModalCommits) {
-    const auto content = ModalContent();
+    auto content = ModalContent();
     ProjectManagerSurfaceState state{};
     state.newProjectTemplateIndex = 1;
     CopyStateText(state.newProjectName, "Ocean Project");
@@ -253,6 +253,14 @@ TEST(ProjectManagerExternalIntent, AssemblesCreateAndSaveModalCommits) {
     state.saveTemplateIncludeContent = false;
     state.saveTemplateIncludeConfig = true;
     state.saveTemplateIncludeDefaultScene = false;
+    content.createDraft = ProjectManagerCreateDraftView{
+        .sourceProjectName = state.newProjectName,
+        .sourceParentLocation = state.newProjectLocation,
+        .projectNameState = ProjectManagerDraftFieldState::Valid,
+        .parentLocationState = ProjectManagerDraftFieldState::Valid,
+        .displayPath = "E:/Work/Ocean Project",
+        .canCreate = true,
+    };
     ProjectManagerSurfaceResult result{};
 
     auto create = detail::AppendProjectManagerCreateProjectIntent(true, content, state, result);
@@ -272,6 +280,36 @@ TEST(ProjectManagerExternalIntent, AssemblesCreateAndSaveModalCommits) {
     EXPECT_FALSE(savePayload.includeContent);
     EXPECT_TRUE(savePayload.includeConfig);
     EXPECT_FALSE(savePayload.includeDefaultScene);
+}
+
+TEST(ProjectManagerExternalIntent, RejectsInvalidOrStaleCreateDraftProjection) {
+    ProjectManagerSurfaceState state{};
+    CopyStateText(state.newProjectName, "CON");
+    state.newProjectLocation = "D:/Projects";
+    ProjectManagerSurfaceResult result{};
+
+    auto content = ModalContent();
+    content.createDraft = ProjectManagerCreateDraftView{
+        .sourceProjectName = state.newProjectName,
+        .sourceParentLocation = state.newProjectLocation,
+        .projectNameState = ProjectManagerDraftFieldState::Invalid,
+        .parentLocationState = ProjectManagerDraftFieldState::Valid,
+    };
+    auto invalid = detail::AppendProjectManagerCreateProjectIntent(true, content, state, result);
+    EXPECT_TRUE(invalid.IsErr());
+    EXPECT_TRUE(result.intents.empty());
+
+    content.createDraft = ProjectManagerCreateDraftView{
+        .sourceProjectName = "Previous Name",
+        .sourceParentLocation = state.newProjectLocation,
+        .projectNameState = ProjectManagerDraftFieldState::Valid,
+        .parentLocationState = ProjectManagerDraftFieldState::Valid,
+        .displayPath = "D:/Projects/Previous Name",
+        .canCreate = true,
+    };
+    auto stale = detail::AppendProjectManagerCreateProjectIntent(true, content, state, result);
+    EXPECT_TRUE(stale.IsErr());
+    EXPECT_TRUE(result.intents.empty());
 }
 
 TEST(ProjectManagerExternalIntent, AssemblesRemoveAndDeleteConfirmations) {

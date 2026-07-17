@@ -53,7 +53,28 @@ template <typename View>
     return false;
 }
 
+[[nodiscard]] auto IsFieldStateCoherent(ProjectManagerDraftFieldState state,
+                                        std::string_view source) noexcept -> bool {
+    switch (state) {
+    case ProjectManagerDraftFieldState::Missing:
+        return source.empty();
+    case ProjectManagerDraftFieldState::Invalid:
+    case ProjectManagerDraftFieldState::Valid:
+        return !source.empty();
+    }
+    return false;
+}
+
 } // namespace
+
+auto IsProjectManagerCreateDraftReady(const ProjectManagerCreateDraftView& draft,
+                                      std::string_view currentProjectName,
+                                      std::string_view currentParentLocation) noexcept -> bool {
+    return draft.canCreate && draft.projectNameState == ProjectManagerDraftFieldState::Valid &&
+           draft.parentLocationState == ProjectManagerDraftFieldState::Valid &&
+           !draft.displayPath.empty() && draft.sourceProjectName == currentProjectName &&
+           draft.sourceParentLocation == currentParentLocation;
+}
 
 auto ValidateProjectManagerContentView(const ProjectManagerContentView& content) -> Result<void> {
     if (content.templates.empty()) {
@@ -73,6 +94,17 @@ auto ValidateProjectManagerContentView(const ProjectManagerContentView& content)
     }
     if (!HasRequiredSummaryText(content.summary)) {
         return InvalidContent("ProjectManager surface content requires all summary text");
+    }
+    const auto& draft = content.createDraft;
+    if (!IsFieldStateCoherent(draft.projectNameState, draft.sourceProjectName) ||
+        !IsFieldStateCoherent(draft.parentLocationState, draft.sourceParentLocation)) {
+        return InvalidContent("ProjectManager create draft field state is inconsistent");
+    }
+    const bool fieldsValid = draft.projectNameState == ProjectManagerDraftFieldState::Valid &&
+                             draft.parentLocationState == ProjectManagerDraftFieldState::Valid;
+    if ((!draft.displayPath.empty() && !fieldsValid) ||
+        (draft.canCreate && (!fieldsValid || draft.displayPath.empty()))) {
+        return InvalidContent("ProjectManager create draft capability is inconsistent");
     }
 
     for (std::size_t index = 0; index < content.projects.size(); ++index) {

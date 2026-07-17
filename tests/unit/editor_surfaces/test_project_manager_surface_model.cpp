@@ -77,6 +77,35 @@ TEST(ProjectManagerSurfaceModel, AcceptsBorrowedValidContent) {
     EXPECT_EQ(content.templates.front().includes.data(), kTemplateIncludes.data());
 }
 
+TEST(ProjectManagerSurfaceModel, CreateDraftReadinessRequiresValidCurrentSnapshot) {
+    const ProjectManagerCreateDraftView draft{
+        .sourceProjectName = "Ocean",
+        .sourceParentLocation = "D:/Projects",
+        .projectNameState = ProjectManagerDraftFieldState::Valid,
+        .parentLocationState = ProjectManagerDraftFieldState::Valid,
+        .displayPath = "D:/Projects/Ocean",
+        .canCreate = true,
+    };
+
+    EXPECT_TRUE(IsProjectManagerCreateDraftReady(draft, "Ocean", "D:/Projects"));
+    EXPECT_FALSE(IsProjectManagerCreateDraftReady(draft, "CON", "D:/Projects"));
+    EXPECT_FALSE(IsProjectManagerCreateDraftReady(draft, "Ocean", "D:/Other"));
+}
+
+TEST(ProjectManagerSurfaceModel, RejectsIncoherentCreateDraftCapability) {
+    auto content = ValidContent();
+    content.createDraft = ProjectManagerCreateDraftView{
+        .sourceProjectName = "CON",
+        .sourceParentLocation = "D:/Projects",
+        .projectNameState = ProjectManagerDraftFieldState::Invalid,
+        .parentLocationState = ProjectManagerDraftFieldState::Valid,
+        .displayPath = "D:/Projects/CON",
+        .canCreate = true,
+    };
+
+    EXPECT_TRUE(ValidateProjectManagerContentView(content).IsErr());
+}
+
 TEST(ProjectManagerSurfaceModel, AcceptsEmptyProjectsButRequiresTemplatesAndSummaryText) {
     auto content = ValidContent();
     content.projects = {};

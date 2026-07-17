@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1/C2、C3 管线代码和 D1 已完成；C3 批准语料、C4、D2/D3/E
+状态：执行中（A1/A2、B1–B4、C1/C2、C3 管线代码和 D1/D2 已完成；C3 批准语料、C4、D3/E
 仍未完成；Editor UI 项已移交重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
 - 审查日期：2026-07-16
@@ -450,6 +450,16 @@ main.cpp
 - **修复**：把纯函数 `ValidateProjectName()` 作为 editor-project 的权威 API；app/session 将 typed validation
   和 display path 投影给 surface。surface 不复制 filesystem 规则，不自行拼 OS 路径。表驱动测试同时
   验证 domain result、UI capability 和 Windows/Linux display projection。
+- **D2 执行状态（2026-07-17）**：已完成。`ValidateProjectName()` 现为 editor-project 公开 UTF-8
+  portable contract，创建事务仍重新校验，并通过 Core path codec 构造 native project root 和 manifest
+  path。formal/preview 共用 route 为精确草稿快照投影 typed field state、native display path 和 Create
+  capability；surface 只比较快照一致性并消费投影，不再复制项目名规则或手写 `\`。自动化覆盖 domain
+  表、Unicode 创建、capability、stale snapshot、native separator 和 forged intent。MSVC 聚焦
+  `124/124`、全量 non-benchmark `2509/2509` 个启用测试通过（57 个 GPU 测试按 preset disabled）；
+  D2 touched objects 的 clang-cl `-Werror` 编译通过。clang-cl 全量仍被 D1 已提交 Win32 chrome 文件的
+  4 个 missing-field initializer warning 阻断；WSL 在编译前因缺少 `cmake` / `ninja` / `g++` 阻断，
+  因此未声明 Linux 运行验证通过。include boundary 和 error policy 通过；UI boundary checker 仍只报告
+  已登记的两处测试内 native ImGui 访问，本批未新增。
 
 ### PM4-R12 — Capability 聚合默认 true，扩展会静默启用功能
 
@@ -640,7 +650,7 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 ### Batch D — 响应性与产品语义
 
 1. [x] D1：可取消 Scan job/state machine；主线程原子发布结果。
-2. D2：项目名 validator SSOT、跨平台 display path。
+2. [x] D2：项目名 validator SSOT、跨平台 display path。
 3. D3：capability fail-closed、transition dependency preflight。
 
 建议提交：

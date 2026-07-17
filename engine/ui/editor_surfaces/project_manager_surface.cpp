@@ -388,18 +388,6 @@ void ClearConfirmation(ProjectManagerSurfaceState& state) {
     });
 }
 
-[[nodiscard]] auto ResolveNewProjectPath(const ProjectManagerSurfaceState& state) -> std::string {
-    std::string path = state.newProjectLocation;
-    while (!path.empty() && (path.back() == '\\' || path.back() == '/')) {
-        path.pop_back();
-    }
-    if (!path.empty() && !IsBlank(state.newProjectName)) {
-        path.push_back('\\');
-        path.append(state.newProjectName);
-    }
-    return path;
-}
-
 [[nodiscard]] auto ContainsAsciiCaseInsensitive(std::string_view text,
                                                 std::string_view query) noexcept -> bool {
     if (query.empty()) {
@@ -788,6 +776,7 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         bool nameMissing = false;
         bool nameInvalid = false;
         bool locationMissing = false;
+        bool locationInvalid = false;
         const DrawContext& modalContext = context;
 
         const dgui::DguiVec2 min = context.canvas.WindowPosition();
@@ -872,14 +861,17 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                 result = Result<void>::Err(std::move(nameInput).TakeError());
             }
 
-            const std::string_view projectName = state.newProjectName;
-            nameMissing = projectName.empty() || IsBlank(projectName);
-            nameInvalid = !nameMissing && HasInvalidProjectNameCharacter(projectName);
+            const bool draftCurrent =
+                content.createDraft.sourceProjectName == state.newProjectName &&
+                content.createDraft.sourceParentLocation == state.newProjectLocation;
+            nameMissing = draftCurrent && content.createDraft.projectNameState ==
+                                              ProjectManagerDraftFieldState::Missing;
+            nameInvalid = draftCurrent && content.createDraft.projectNameState ==
+                                              ProjectManagerDraftFieldState::Invalid;
             if (nameMissing || nameInvalid) {
                 Text(modalContext.canvas, context.fonts.small,
                      dgui::DguiVec2{leftMin.x, nameInputMax.y + 7.0F}, context.colors.error,
-                     nameMissing ? "Enter a project name"
-                                 : "Project name contains invalid path characters");
+                     nameMissing ? "Enter a project name" : "Choose a valid project name");
             }
 
             const float locationLabelY = leftMin.y + 106.0F;
@@ -897,12 +889,18 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
                     location.Unwrap(), ProjectManagerBrowseTarget::NewProjectLocation,
                     surfaceResult);
             }
-            const std::string_view projectLocation = state.newProjectLocation;
-            locationMissing = projectLocation.empty() || IsBlank(projectLocation);
-            if (locationMissing) {
+            const bool locationDraftCurrent =
+                content.createDraft.sourceProjectName == state.newProjectName &&
+                content.createDraft.sourceParentLocation == state.newProjectLocation;
+            locationMissing = locationDraftCurrent && content.createDraft.parentLocationState ==
+                                                          ProjectManagerDraftFieldState::Missing;
+            locationInvalid = locationDraftCurrent && content.createDraft.parentLocationState ==
+                                                          ProjectManagerDraftFieldState::Invalid;
+            if (locationMissing || locationInvalid) {
                 Text(modalContext.canvas, context.fonts.small,
                      dgui::DguiVec2{leftMin.x, locationMax.y + 7.0F}, context.colors.error,
-                     "Choose a project location");
+                     locationMissing ? "Choose a project location"
+                                     : "Choose a valid project location");
             }
 
             const float pathLabelY = leftMin.y + 212.0F;
@@ -913,7 +911,11 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
             modalContext.canvas.AddRectFilled(pathMin, pathMax, context.colors.pathField, 4.0F)
                 .Unwrap();
             modalContext.canvas.AddRect(pathMin, pathMax, context.colors.border, 4.0F).Unwrap();
-            const std::string projectPath = ResolveNewProjectPath(state);
+            const bool pathDraftCurrent =
+                content.createDraft.sourceProjectName == state.newProjectName &&
+                content.createDraft.sourceParentLocation == state.newProjectLocation;
+            const std::string_view projectPath =
+                pathDraftCurrent ? content.createDraft.displayPath : std::string_view{};
             ClippedText(modalContext.canvas, context.fonts.ui,
                         dgui::DguiVec2{pathMin.x + 12.0F, pathMin.y + 14.0F},
                         context.colors.secondary, projectPath,
@@ -1009,7 +1011,8 @@ auto DrawSettingsToggle(const DrawContext& context, const char* id, bool& value,
         const dgui::DguiVec2 createMin{createMax.x - 104.0F, createMax.y - 42.0F};
         const dgui::DguiVec2 cancelMax{createMin.x - 8.0F, createMax.y};
         const dgui::DguiVec2 cancelMin{cancelMax.x - 88.0F, createMin.y};
-        const bool createEnabled = !nameMissing && !nameInvalid && !locationMissing;
+        const bool createEnabled = IsProjectManagerCreateDraftReady(
+            content.createDraft, state.newProjectName, state.newProjectLocation);
         auto cancel = TextButton(modalContext, "pm_new_project_cancel", "Cancel", cancelMin,
                                  cancelMax, ButtonTone::Secondary);
         auto create = TextButton(modalContext, "pm_new_project_create", "Create", createMin,

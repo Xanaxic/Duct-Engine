@@ -819,6 +819,33 @@ TEST(ProjectManagerProductSession, InvalidUtf8CreateLocationProducesVisibleFailu
         std::holds_alternative<duct::editor::ProjectManagerUserExit>(launchSink.TakeRunResult()));
 }
 
+TEST(ProjectManagerProductSession, ForgedInvalidProjectNameCannotCreateOrLaunch) {
+    auto temp = duct::tests::TempDir::Create("project_manager_invalid_create_name").Unwrap();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+
+    auto effect = session.HandleFinalizedIntent(
+        duct::editor::ProjectManagerCreateProject{
+            .templateId = "empty-project",
+            .projectName = "CON",
+            .parentLocation = temp.Path().string(),
+        },
+        duct::editor::ProjectManagerActionContext{});
+
+    ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<std::monostate>(effect.Unwrap()));
+    std::error_code existsError;
+    EXPECT_FALSE(std::filesystem::exists(temp.Path() / "CON", existsError));
+    const auto feedback = session.OperationFeedbackView();
+    ASSERT_TRUE(feedback.has_value());
+    EXPECT_EQ(feedback->title, "Create Project Failed");
+    EXPECT_NE(feedback->detail.find("InvalidPath"), std::string_view::npos);
+    EXPECT_TRUE(
+        std::holds_alternative<duct::editor::ProjectManagerUserExit>(launchSink.TakeRunResult()));
+}
+
 TEST(ProjectManagerProductSession, CreateIndexSaveWarningDoesNotBlockWorkspaceLaunch) {
     auto temp =
         duct::tests::TempDir::Create("project_manager_product_session_create_warning").Unwrap();

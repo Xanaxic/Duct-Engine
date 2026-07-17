@@ -5,6 +5,7 @@
 #include "engine/core/identity/project_id.h"
 #include "engine/core/io/atomic_directory.h"
 #include "engine/core/io/atomic_file.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
@@ -66,7 +67,9 @@ struct ProjectTemplatePreflight {
            stem[3] >= '1' && stem[3] <= '9';
 }
 
-[[nodiscard]] auto ValidateProjectName(std::string_view projectName) -> Result<void> {
+} // namespace
+
+auto ValidateProjectName(std::string_view projectName) -> Result<void> {
     if (projectName.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "projectName must not be empty",
                                  ErrorSubsystem::Editor);
@@ -93,8 +96,14 @@ struct ProjectTemplatePreflight {
                                  "projectName is reserved by Windows device names",
                                  ErrorSubsystem::Editor);
     }
+    if (auto nativeName = io::PathFromUtf8(projectName); nativeName.IsErr()) {
+        return Result<void>::Err(ErrorCode::InvalidPath, "projectName must be valid UTF-8",
+                                 ErrorSubsystem::Editor);
+    }
     return Result<void>::Ok();
 }
+
+namespace {
 
 [[nodiscard]] auto BuildDefaultSceneBlob() -> Result<std::vector<std::byte>> {
     core::TypeRegistry typeRegistry;
@@ -129,16 +138,21 @@ struct ProjectTemplatePreflight {
 }
 
 [[nodiscard]] auto BuildProject(std::string_view name, core::ProjectId id,
-                                const std::filesystem::path& projectRoot) -> config::Project {
+                                const std::filesystem::path& projectRoot)
+    -> Result<config::Project> {
+    auto projectFileName = io::PathFromUtf8(std::string{name} + ".ductproj");
+    if (projectFileName.IsErr()) {
+        return duct::PropagateError(std::move(projectFileName).TakeError(), "BuildProject");
+    }
     config::Project project;
     project.id = id;
     project.name = name;
     project.projectRoot = projectRoot;
-    project.projectPath = projectRoot / (std::string(name) + ".ductproj");
+    project.projectPath = projectRoot / std::move(projectFileName).Unwrap();
     project.contentRoot = projectRoot / "Content";
     project.defaultScene = "Scenes/Main.ductscene";
     project.engineConfigPath = projectRoot / "Config" / "engine.toml";
-    return project;
+    return Result<config::Project>::Ok(std::move(project));
 }
 
 [[nodiscard]] auto PreflightProjectTemplate(const CreateProjectTemplateDesc& desc)
@@ -176,7 +190,12 @@ struct ProjectTemplatePreflight {
             "CreateProjectFromTemplate: cannot resolve target parent directory: " + ec.message(),
             ErrorSubsystem::Editor);
     }
-    const auto projectRoot = canonicalParent / desc.projectName;
+    auto nativeProjectName = io::PathFromUtf8(desc.projectName);
+    if (nativeProjectName.IsErr()) {
+        return duct::PropagateError(std::move(nativeProjectName).TakeError(),
+                                    "CreateProjectFromTemplate");
+    }
+    const auto projectRoot = canonicalParent / std::move(nativeProjectName).Unwrap();
     const bool targetExists = std::filesystem::exists(projectRoot, ec);
     if (ec) {
         return Result<ProjectTemplatePreflight>::Err(
@@ -223,11 +242,16 @@ struct ProjectTemplatePreflight {
             "CreateProjectFromTemplate: GenerateProjectIdV4 returned Null", ErrorSubsystem::Editor);
     }
     auto project = BuildProject(desc.projectName, projectId, projectRoot);
+    if (project.IsErr()) {
+        return Result<ProjectTemplatePreflight>::Err(std::move(project).TakeError());
+    }
+    auto projectValue = std::move(project).Unwrap();
     constexpr std::array<std::string_view, 5> kOutputLabels{
         "manifest", "content root", "default scene", "engine config", "editor state directory"};
-    const std::array outputPaths{
-        project.projectPath, project.contentRoot, project.contentRoot / project.defaultScene,
-        project.engineConfigPath, project.projectRoot / ".duct" / "editor"};
+    const std::array outputPaths{projectValue.projectPath, projectValue.contentRoot,
+                                 projectValue.contentRoot / projectValue.defaultScene,
+                                 projectValue.engineConfigPath,
+                                 projectValue.projectRoot / ".duct" / "editor"};
     for (std::size_t index = 0; index < outputPaths.size(); ++index) {
         auto valid = ValidateOutputPath(projectRoot, outputPaths[index], kOutputLabels[index]);
         if (valid.IsErr()) {
@@ -241,7 +265,7 @@ struct ProjectTemplatePreflight {
     }
     return Result<ProjectTemplatePreflight>::Ok(ProjectTemplatePreflight{
         .canonicalParent = std::move(canonicalParent),
-        .project = std::move(project),
+        .project = std::move(projectValue),
         .sceneBlob = std::move(sceneBlob).Unwrap(),
         .targetExists = targetExists,
     });

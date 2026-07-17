@@ -69,7 +69,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   不再通过 `string()`/`const char*` 降级，也不进入 Workspace UI 才能验证该接口。
 - Project Manager 的默认/新项目位置使用动态 UTF-8 presentation state，不设 `MAX_PATH` 式 surface
   容量。Browse 返回的 owned native path 经 Core codec 编码后才能进入 surface；Create 和 native dialog
-  提交时由 product session 经同一 codec 解码回 native path。字段显示或水平裁剪不得截断、改写底层值。
+  提交时由 product session 经同一 codec 解码回 native path。route 使用 editor-project 的权威项目名
+  validator 和 Core path codec，把 typed field state、native display path 与 Create capability 投影给
+  surface；surface 不复制文件系统规则或手写平台分隔符。字段显示或水平裁剪不得截断、改写底层值。
 - `RunEditorBootstrap()` 在进入 Manager/Workspace coordinator 前解析一次产品 engine resource root，
   并把同一 resolved root 显式传入两种 Application。Project Manager 不依赖 frame-scoped theme 来完成
   Workspace 初始化，也不通过 cwd、默认路径或 silent fallback 猜测资源根。
