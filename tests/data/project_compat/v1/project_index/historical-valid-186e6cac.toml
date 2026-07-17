@@ -1,0 +1,14 @@
+[project_index]
+version = 1
+
+[[project]]
+id = "8f657739-57db-4fc8-b0a8-46fd018ae5e8"
+display_name = "Sandbox"
+project_file_path = "D:/Projects/Sandbox/Sandbox.ductproj"
+project_root_path = "D:/Projects/Sandbox"
+engine_version = "0.1-test"
+last_opened_unix_seconds = 100
+last_seen_unix_seconds = 200
+favorite = true
+state = "valid"
+diagnostic = ""

@@ -1,0 +1,26 @@
+[project_index]
+version = 1
+
+[[project]]
+diagnostic = "Project file was not found"
+state = "missing"
+favorite = false
+last_seen_unix_seconds = 220
+last_opened_unix_seconds = 110
+engine_version = "0.1-test"
+project_root_path = "D:/项目/缺失项目"
+project_file_path = "D:/项目/缺失项目/游戏🚀.ductproj"
+display_name = "缺失项目🚀"
+id = "a2c4b2df-6d0b-4e58-9d7f-cd5a25c6a0f1"
+
+[[project]]
+state = "corrupt"
+id = "d94d5c1f-7a46-4c90-995b-4ed20bb16f42"
+display_name = "损坏项目🎮"
+diagnostic = "Project manifest is corrupt"
+project_file_path = "D:/项目/损坏项目/世界🎮.ductproj"
+project_root_path = "D:/项目/损坏项目"
+engine_version = "0.1-test"
+favorite = true
+last_opened_unix_seconds = 330
+last_seen_unix_seconds = 440

@@ -1,0 +1,7 @@
+[project]
+engine_config = "配置/引擎🛠.toml"
+default_scene = "场景/默认🎮.ductscene"
+name = "项目🚀"
+id = "a2c4b2df-6d0b-4e58-9d7f-cd5a25c6a0f1"
+content_root = "内容🚀"
+version = 1

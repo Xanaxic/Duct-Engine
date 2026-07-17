@@ -1,14 +1,22 @@
+#include "engine/core/hash/sha256.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/tools/editor_project/project_index.h"
 
 #include "tests/shared/temp_dir.h"
 
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
+
+#ifndef DUCT_PROJECT_COMPAT_FIXTURE_DIR
+#error "DUCT_PROJECT_COMPAT_FIXTURE_DIR must point to the checked-in project compatibility fixtures"
+#endif
 
 namespace {
 
@@ -22,6 +30,11 @@ using duct::editor_project::RemoveProjectIndexEntry;
 using duct::editor_project::SaveProjectIndexAtomic;
 using duct::editor_project::SetProjectIndexEntryState;
 using duct::editor_project::UpsertProjectIndexEntry;
+
+constexpr std::string_view kHistoricalIndexHash =
+    "d1537416a8449e5035fbdfa3a52b95c05520613adbb50389b3d0a907048076cb";
+constexpr std::string_view kStatesUnicodeIndexHash =
+    "55cb8a51cb0baec24eae698efa79ae9227d6a3841b43d2b35f1fc08d56da7e68";
 
 [[nodiscard]] auto Utf8(std::u8string_view text) -> std::string {
     return {reinterpret_cast<const char*>(text.data()), text.size()};
@@ -38,6 +51,25 @@ using duct::editor_project::UpsertProjectIndexEntry;
     return out.str();
 }
 
+[[nodiscard]] auto FixturePath(std::string_view relativePath) -> std::filesystem::path {
+    return std::filesystem::path{DUCT_PROJECT_COMPAT_FIXTURE_DIR} /
+           std::filesystem::path{relativePath};
+}
+
+[[nodiscard]] auto Sha256Hex(std::string_view text) -> std::string {
+    const auto chars = std::span<const char>{text.data(), text.size()};
+    return duct::core::FormatSha256Hex(duct::core::Sha256(std::as_bytes(chars)));
+}
+
+[[nodiscard]] auto GenericUtf8(const std::filesystem::path& path) -> std::string {
+    auto encoded = duct::io::PathToGenericUtf8(path);
+    if (encoded.IsErr()) {
+        ADD_FAILURE() << encoded.GetError().Message();
+        return {};
+    }
+    return std::move(encoded).Unwrap();
+}
+
 [[nodiscard]] auto ProjectIdA() -> ProjectId {
     return duct::core::ParseProjectId("8f657739-57db-4fc8-b0a8-46fd018ae5e8").Unwrap();
 }
@@ -46,10 +78,10 @@ using duct::editor_project::UpsertProjectIndexEntry;
     return duct::core::ParseProjectId("a2c4b2df-6d0b-4e58-9d7f-cd5a25c6a0f1").Unwrap();
 }
 
-void WriteFile(const std::filesystem::path& path, const char* text) {
+void WriteFile(const std::filesystem::path& path, std::string_view text) {
     std::filesystem::create_directories(path.parent_path());
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out << text;
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
 [[nodiscard]] auto MakeEntry(const std::filesystem::path& projectPath) -> EditorProjectIndexEntry {
@@ -67,6 +99,98 @@ void WriteFile(const std::filesystem::path& path, const char* text) {
 }
 
 } // namespace
+
+TEST(EditorProjectIndex, HistoricalV1FixtureLoadsWithoutRewritingBytes) {
+    const auto sourcePath = FixturePath("project_index/historical-valid-186e6cac.toml");
+    const std::string sourceBytes = ReadFile(sourcePath);
+    ASSERT_EQ(Sha256Hex(sourceBytes), kHistoricalIndexHash);
+
+    auto temp = duct::tests::TempDir::Create("editor_project_index_historical_v1").Unwrap();
+    const auto indexPath = temp.Subpath("recent_projects.toml");
+    WriteFile(indexPath, sourceBytes);
+
+    auto loaded = LoadProjectIndex(indexPath);
+
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(ReadFile(indexPath), sourceBytes);
+    const auto& index = loaded.Unwrap();
+    EXPECT_EQ(index.version, 1U);
+    ASSERT_EQ(index.entries.size(), 1U);
+    const auto& entry = index.entries.front();
+    EXPECT_EQ(entry.projectId, ProjectIdA());
+    EXPECT_EQ(entry.displayName, "Sandbox");
+    EXPECT_EQ(GenericUtf8(entry.projectFilePath), "D:/Projects/Sandbox/Sandbox.ductproj");
+    EXPECT_EQ(GenericUtf8(entry.projectRootPath), "D:/Projects/Sandbox");
+    EXPECT_EQ(entry.engineVersion, "0.1-test");
+    EXPECT_EQ(entry.lastOpenedUnixSeconds, 100U);
+    EXPECT_EQ(entry.lastSeenUnixSeconds, 200U);
+    EXPECT_TRUE(entry.favorite);
+    EXPECT_EQ(entry.state, EditorProjectIndexEntryState::Valid);
+    EXPECT_TRUE(entry.diagnostic.empty());
+}
+
+TEST(EditorProjectIndex, V1FixtureAcceptsReorderedUnicodeMissingAndCorruptEntries) {
+    const auto sourcePath = FixturePath("project_index/contract-states-unicode-reordered.toml");
+    const std::string sourceBytes = ReadFile(sourcePath);
+    ASSERT_EQ(Sha256Hex(sourceBytes), kStatesUnicodeIndexHash);
+
+    auto temp = duct::tests::TempDir::Create("editor_project_index_contract_v1").Unwrap();
+    const auto indexPath = temp.Subpath("recent_projects.toml");
+    WriteFile(indexPath, sourceBytes);
+
+    auto loaded = LoadProjectIndex(indexPath);
+
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(ReadFile(indexPath), sourceBytes);
+    const auto& entries = loaded.Unwrap().entries;
+    ASSERT_EQ(entries.size(), 2U);
+
+    EXPECT_EQ(entries[0].projectId, ProjectIdB());
+    EXPECT_EQ(entries[0].displayName, Utf8(u8"缺失项目🚀"));
+    EXPECT_EQ(GenericUtf8(entries[0].projectFilePath), Utf8(u8"D:/项目/缺失项目/游戏🚀.ductproj"));
+    EXPECT_EQ(entries[0].state, EditorProjectIndexEntryState::Missing);
+    EXPECT_EQ(entries[0].diagnostic, "Project file was not found");
+    EXPECT_FALSE(entries[0].favorite);
+
+    EXPECT_EQ(duct::core::FormatGuid(entries[1].projectId), "d94d5c1f-7a46-4c90-995b-4ed20bb16f42");
+    EXPECT_EQ(entries[1].displayName, Utf8(u8"损坏项目🎮"));
+    EXPECT_EQ(GenericUtf8(entries[1].projectRootPath), Utf8(u8"D:/项目/损坏项目"));
+    EXPECT_EQ(entries[1].state, EditorProjectIndexEntryState::Corrupt);
+    EXPECT_EQ(entries[1].diagnostic, "Project manifest is corrupt");
+    EXPECT_TRUE(entries[1].favorite);
+}
+
+TEST(EditorProjectIndex, InvalidV1FixturesFailClosedWithoutRewritingBytes) {
+    struct InvalidFixtureCase {
+        std::string_view relativePath;
+        std::string_view sha256;
+    };
+    constexpr std::array cases{
+        InvalidFixtureCase{
+            .relativePath = "project_index/invalid-duplicate-project-id-186e6cac.toml",
+            .sha256 = "3fd936b81972d6d592ed69d0c4b7e3365e1364711499b0420863eca741f80c55",
+        },
+        InvalidFixtureCase{
+            .relativePath = "project_index/invalid-unsupported-version.toml",
+            .sha256 = "9d37cc03826d464017828c29a86b5899e3638ac13c45048014e3c4384b72d78a",
+        },
+    };
+
+    auto temp = duct::tests::TempDir::Create("editor_project_index_invalid_fixtures").Unwrap();
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        SCOPED_TRACE(cases[i].relativePath);
+        const std::string sourceBytes = ReadFile(FixturePath(cases[i].relativePath));
+        ASSERT_EQ(Sha256Hex(sourceBytes), cases[i].sha256);
+        const auto indexPath = temp.Subpath("invalid-" + std::to_string(i) + ".toml");
+        WriteFile(indexPath, sourceBytes);
+
+        auto loaded = LoadProjectIndex(indexPath);
+
+        ASSERT_TRUE(loaded.IsErr());
+        EXPECT_EQ(loaded.GetError().Code(), duct::ErrorCode::FileCorrupted);
+        EXPECT_EQ(ReadFile(indexPath), sourceBytes);
+    }
+}
 
 TEST(EditorProjectIndex, MissingFileLoadsEmptyIndex) {
     auto temp = duct::tests::TempDir::Create("editor_project_index_missing").Unwrap();
@@ -212,43 +336,6 @@ TEST(EditorProjectIndex, CorruptFileReturnsErr) {
     auto temp = duct::tests::TempDir::Create("editor_project_index_corrupt").Unwrap();
     const auto indexPath = temp.Path() / "projects.toml";
     WriteFile(indexPath, "not a valid project index\n");
-
-    auto result = LoadProjectIndex(indexPath);
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted);
-}
-
-TEST(EditorProjectIndex, DuplicateProjectIdInPersistedIndexReturnsErr) {
-    auto temp = duct::tests::TempDir::Create("editor_project_index_duplicate_id").Unwrap();
-    const auto indexPath = temp.Path() / "projects.toml";
-    WriteFile(indexPath, R"([project_index]
-version = 1
-
-[[project]]
-id = "8f657739-57db-4fc8-b0a8-46fd018ae5e8"
-display_name = "Sandbox"
-project_file_path = "D:/Projects/Sandbox/Sandbox.ductproj"
-project_root_path = "D:/Projects/Sandbox"
-engine_version = "0.1-test"
-last_opened_unix_seconds = 100
-last_seen_unix_seconds = 200
-favorite = false
-state = "valid"
-diagnostic = ""
-
-[[project]]
-id = "8f657739-57db-4fc8-b0a8-46fd018ae5e8"
-display_name = "Sandbox Duplicate"
-project_file_path = "D:/Projects/SandboxDuplicate/SandboxDuplicate.ductproj"
-project_root_path = "D:/Projects/SandboxDuplicate"
-engine_version = "0.1-test"
-last_opened_unix_seconds = 300
-last_seen_unix_seconds = 400
-favorite = true
-state = "valid"
-diagnostic = ""
-)");
 
     auto result = LoadProjectIndex(indexPath);
 

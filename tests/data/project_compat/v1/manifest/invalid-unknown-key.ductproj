@@ -1,0 +1,8 @@
+[project]
+version = 1
+id = "8f657739-57db-4fc8-b0a8-46fd018ae5e8"
+name = "Unknown Key"
+content_root = "content"
+default_scene = "scenes/editor_default.scene"
+engine_config = "engine.toml"
+unexpected = "must fail closed"

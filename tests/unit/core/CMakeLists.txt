@@ -154,6 +154,10 @@ duct_add_gtest(duct_test_project_config
     LABELS "unit;core"
 )
 
+target_compile_definitions(duct_test_project_config PRIVATE
+    DUCT_PROJECT_COMPAT_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/project_compat/v1"
+)
+
 duct_add_gtest(duct_test_path_codec
     SOURCES test_path_codec.cpp
     LIBS

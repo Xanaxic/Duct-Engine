@@ -17,6 +17,10 @@
 #include <string_view>
 #include <vector>
 
+#ifndef DUCT_PROJECT_COMPAT_FIXTURE_DIR
+#error "DUCT_PROJECT_COMPAT_FIXTURE_DIR must point to the checked-in project compatibility fixtures"
+#endif
+
 namespace {
 
 class LogSessionGuard {
@@ -63,6 +67,11 @@ auto ReadText(const std::filesystem::path& path) -> std::string {
     return out.str();
 }
 
+[[nodiscard]] auto FixturePath(std::string_view relativePath) -> std::filesystem::path {
+    return std::filesystem::path{DUCT_PROJECT_COMPAT_FIXTURE_DIR} /
+           std::filesystem::path{relativePath};
+}
+
 auto ScanAndCommit(duct::editor::ProjectManagerController& controller,
                    const std::filesystem::path& rootFolder, std::uint64_t generation = 1)
     -> duct::Result<duct::editor::ProjectManagerScanResult> {
@@ -82,6 +91,54 @@ auto ScanAndCommit(duct::editor::ProjectManagerController& controller,
 }
 
 } // namespace
+
+TEST(ProjectManagerController, HistoricalV1IndexEntersFormalReadyListWithoutRewritingBytes) {
+    const std::string sourceBytes =
+        ReadText(FixturePath("project_index/historical-valid-186e6cac.toml"));
+    auto temp = duct::tests::TempDir::Create("project_manager_historical_index_v1").Unwrap();
+    const auto indexPath = temp.Subpath("recent_projects.toml");
+    WriteText(indexPath, sourceBytes);
+
+    duct::editor::ProjectManagerController controller;
+    auto initialized =
+        controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath});
+
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    EXPECT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::ReadyList);
+    ASSERT_EQ(controller.Index().entries.size(), 1U);
+    EXPECT_EQ(duct::core::FormatGuid(controller.Index().entries.front().projectId),
+              "8f657739-57db-4fc8-b0a8-46fd018ae5e8");
+    EXPECT_EQ(controller.Index().entries.front().state,
+              duct::editor_project::EditorProjectIndexEntryState::Valid);
+    EXPECT_EQ(ReadText(indexPath), sourceBytes);
+}
+
+TEST(ProjectManagerController, HistoricalV1ManifestOpensAndPersistsCurrentV1Index) {
+    const std::string manifestBytes =
+        ReadText(FixturePath("manifest/historical-valid-9df3ccd6.ductproj"));
+    auto temp = duct::tests::TempDir::Create("project_manager_historical_manifest_v1").Unwrap();
+    std::filesystem::create_directories(temp.Subpath("content/scenes"));
+    WriteText(temp.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
+    const auto projectPath = temp.Subpath("sample.ductproj");
+    WriteText(projectPath, manifestBytes);
+    const auto indexPath = temp.Subpath("recent_projects.toml");
+
+    duct::editor::ProjectManagerController controller;
+    ASSERT_TRUE(
+        controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath}).IsOk());
+
+    auto opened = controller.OpenProjectPath(projectPath);
+
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    EXPECT_EQ(duct::core::FormatGuid(opened.Unwrap().project.id),
+              "8f657739-57db-4fc8-b0a8-46fd018ae5e8");
+    EXPECT_EQ(ReadText(projectPath), manifestBytes);
+    auto persisted = duct::editor_project::LoadProjectIndex(indexPath);
+    ASSERT_TRUE(persisted.IsOk()) << persisted.GetError().Message();
+    EXPECT_EQ(persisted.Unwrap().version, 1U);
+    ASSERT_EQ(persisted.Unwrap().entries.size(), 1U);
+    EXPECT_EQ(persisted.Unwrap().entries.front().projectId, opened.Unwrap().project.id);
+}
 
 TEST(ProjectManagerController, MissingIndexLoadsReadyEmpty) {
     auto temp = duct::tests::TempDir::Create("project_manager_missing_index").Unwrap();

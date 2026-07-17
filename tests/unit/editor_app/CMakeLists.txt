@@ -24,6 +24,10 @@ duct_add_gtest(duct_test_project_manager
     LABELS "unit;editor_app"
 )
 
+target_compile_definitions(duct_test_project_manager PRIVATE
+    DUCT_PROJECT_COMPAT_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/project_compat/v1"
+)
+
 duct_add_gtest(duct_test_project_manager_product_content
     SOURCES test_project_manager_product_content.cpp
     LIBS

@@ -7,8 +7,8 @@
 当前批准视觉 source：`96114103ded97caf3c2eb88615c47b01f29eaf8e`。拉取后应在当前分支历史中看到
 `fix(project-manager): fail closed on unavailable project capabilities` 和批准 corpus 提交。
 
-当前阶段：PM4 workflow Unit 0–4、A1/A2、B1–B4、C1–C4 和 D1–D3 已完成。
-仍未闭合：PM4-R15、E1–E4；不得把 C4 通过误写成整个整改完成。
+当前阶段：PM4 workflow Unit 0–4、A1/A2、B1–B4、C1–C4、D1–D3 和 PM4-R15 已完成。
+仍未闭合：E1–E4；不得把 C4/R15 通过误写成整个整改完成。
 
 执行规范（SSOT）：`docs/plans/batch-pm4-project-manager-merge-readiness-remediation-spec.md`
 
@@ -212,15 +212,20 @@ python tools\ui_visual\project_manager_visual_baselines.py prepare-candidate `
 |---|---|---|
 | C3 批准语料 | 已完成 | source `96114103` 的 65-case corpus 已批准并由 manifest 锁定 |
 | C4 | 已完成 | window-owned 65-case exact 与真实 100%/150% window/interaction 人工门禁均通过 |
-| PM4-R15 | 未开始 | 增加 pre-PM4 ProjectIndex/manifest v1 只读 golden fixtures 与兼容测试 |
+| PM4-R15 | 已完成 | 历史 v1 fixture、SHA-256/LF、只读字节门禁与正式 Controller 路径均已覆盖 |
 | E1 / PM4-R13 | 未开始 | 可信视觉门禁后按 feature 拆 session/surface 热点，行为不变 |
 | E2 / PM4-R17 | 未开始 | 删除确认废旧状态/helper，不碰 Workbench lifecycle |
 | E3 | 未开始 | 全量 MSVC/clang-cl/WSL/boundary/truth-doc closure record，并关闭红门禁 |
 | E4 / PM4-R16 | 未开始 | 归档 PM4 spec/handoff/整改 spec，重接引用并做 branch-range diff check |
 
-推荐的剩余执行顺序：`PM4-R15 -> E1 -> E2 -> E3 -> E4`。C4 已作为 E1 的前置证据闭合；
-PM4-R15 必须在 E3 前闭合。PM4-R07 DGUI generation 与 PM4-R18 Workbench lifecycle 继续
+推荐的剩余执行顺序：`E1 -> E2 -> E3 -> E4`。C4 与 PM4-R15 已作为 E1/E3 的前置证据闭合。
+PM4-R07 DGUI generation 与 PM4-R18 Workbench lifecycle 继续
 留在 Editor UI 重做阶段，不属于上述剩余批次，也不得借 E1/E2 顺手修改。
+
+PM4-R15 自动化证据：ProjectIndex fixture source `186e6cac`，`.ductproj` fixture source `9df3ccd6`；
+fixture 锁定 LF 与 SHA-256，覆盖正常 v1、Missing/Corrupt、UTF-8 路径、字段乱序和 fail-closed 错误。
+`duct_test_project_config`、`duct_test_editor_project`、`duct_test_project_manager` 三个 target 构建成功，
+相关 CTest `81/81` 通过；正式 Controller 读取不改字节，显式 Open 后仍写 ProjectIndex v1。
 
 D3 自动化证据：MSVC 聚焦 `133/133`、全量 non-benchmark `2515/2515` 个启用测试通过（57 个
 GPU/集成测试按 preset disabled），MSVC Ninja 全量 build 与 Python 工具测试 `151/151` 通过；include
@@ -228,7 +233,7 @@ boundary、error policy、diff check 通过。UI boundary checker 仅保留第 8
 clang-cl 仍被 D1 已提交 Win32 chrome 文件的 4 个 missing-field initializer `-Werror` 阻断，WSL 因缺少
 `cmake`、`ninja`、`g++` 在编译前阻断；两者都不能记为 D3 回归，也不能记为已通过。
 
-分支继续保持 **Request Changes / 不建议合并**，直到 C3/C4、PM4-R15、E1–E4 和 Definition of Done
+分支继续保持 **Request Changes / 不建议合并**，直到 E1–E4 和 Definition of Done
 全部闭合。
 
 ## 8. 已知红门禁与 stop gate
@@ -260,10 +265,10 @@ clang-cl 仍被 D1 已提交 Win32 chrome 文件的 4 个 missing-field initiali
 4. docs/reference/editor-ui/project-manager-preview-baseline.md
 
 当前分支是 codex/project-manager-chrome-visual-pass。PM4 workflow Unit 0-4、A1/A2、B1-B4、C1-C4、
-D1-D3 已完成；批准 corpus source 是 96114103，Windows build 26200，Vulkan，NVIDIA GeForce RTX
+D1-D3 和 PM4-R15 已完成；批准 corpus source 是 96114103，Windows build 26200，Vulkan，NVIDIA GeForce RTX
 5060 Ti。C4 window-owned 65-case exact 与真实 100%/150% window/interaction 人工门禁均已通过；
-尚未闭合的是 PM4-R15、E1-E4。
-下一步只完成 PM4-R15：增加 pre-PM4 ProjectIndex/manifest v1 只读 golden fixtures 与兼容测试。
-不要重做 C3/C4、Unit 3 或 D1-D3，也不要修改 dock、Workbench 或 Editor Framework。先核对分支、
-HEAD、工作树和既有持久化合同并汇报，再等我说开始。
+PM4-R15 历史 v1 兼容门禁也已通过；尚未闭合的是 E1-E4。
+下一步只完成 E1 / PM4-R13：在 C4 oracle 保护下按 feature 拆 Project Manager session/surface 热点，
+保持行为和 geometry 不变。不要重做 C3/C4、PM4-R15、Unit 3 或 D1-D3，也不要修改 dock、Workbench
+或 Editor Framework。先核对分支、HEAD、工作树和拆分边界并汇报，再等我说开始。
 ```

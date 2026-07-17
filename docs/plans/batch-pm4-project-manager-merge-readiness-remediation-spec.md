@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1–C4 和 D1–D3 已完成；PM4-R15 与 E1–E4 仍未完成；
+状态：执行中（A1/A2、B1–B4、C1–C4、D1–D3 和 PM4-R15 已完成；E1–E4 仍未完成；
 PM4-R17 由 E2 承接，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
 重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
@@ -122,7 +122,7 @@ main.cpp
 | PM4-R12 | P2 | 中 | 扩展性 | capability 默认 true，未来字段会 fail-open |
 | PM4-R13 | P2 | 高 | SRP/结构 | session 与 surface 已形成高风险修改热点 |
 | PM4-R14 | P2 | 中 | 状态事务 | launch sink 先改变，再校验 application control |
-| PM4-R15 | P2 | 中 | 兼容测试 | v1 持久化缺少 pre-PM4 golden fixture 与迁移门禁 |
+| PM4-R15 | P2 | 中 | 兼容测试 | 已完成：pre-PM4 v1 golden fixture、只读字节门禁与正式入口回归 |
 | PM4-R16 | P2 | 中 | 文档治理 | 活跃 spec/handoff 陈旧且 branch-range diff check 失败 |
 | PM4-R17 | P3 | 低 | YAGNI/废旧状态 | `lastUnavailableIntent_` 只写不读，存在未接生产 helper |
 | PM4-R18 | 移交 | 低 | Editor Workbench | 相邻 Workbench lifecycle 问题归入 Editor 重做阶段 |
@@ -522,13 +522,21 @@ main.cpp
   - `engine/tools/editor_project/project_index.h:33-35`
   - `engine/tools/editor_project/project_index.cpp:356-363`
   - `engine/core/config/project_config.cpp:18`
+  - `tests/data/project_compat/v1/`
   - `tests/unit/editor_project/test_project_index.cpp`
-  - `tests/unit/editor_project/test_editor_project.cpp`
+  - `tests/unit/core/test_project_config.cpp`
+  - `tests/unit/editor_app/test_project_manager.cpp`
 - **问题**：代码仍严格使用 ProjectIndex v1/manifest v1，这是正确的；但测试主要由当前 writer 生成后再由
   当前 reader 读取，不能证明真实 pre-PM4 文件继续工作。
 - **修复**：提交只读 golden fixtures：至少包含正常 v1、Missing/Corrupt recent 状态、非 ASCII 路径、字段
   顺序变化和已知错误样本。测试从 fixture 读取、执行 PM4 操作、验证未要求 mutation 时字节不重写；未来
   v2 必须先写 explicit migration/read-old-write-new 计划。
+- **执行状态（2026-07-18）**：已完成。ProjectIndex v1 fixture 追溯到 `186e6cac`，`.ductproj` v1
+  fixture 追溯到 `9df3ccd6`；合同变体覆盖 Missing/Corrupt、UTF-8 路径和字段乱序，负向 fixture
+  覆盖 duplicate ProjectId、unknown key 与 unsupported version。fixture 由 `.gitattributes` 锁定 LF，
+  测试锁定 SHA-256、语义结果和只读路径字节不变；正式 `ProjectManagerController` 初始化历史 index、
+  打开历史 manifest 并写回当前 v1 的路径也已覆盖。三个定向 target 构建成功，相关 CTest `81/81`
+  通过；未发现 reader 回归，因此没有修改生产源码或持久化 schema。
 
 ### PM4-R16 — 文档生命周期和分支门禁与 HEAD 不一致
 
@@ -682,8 +690,8 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 3. E3：运行完整验证、更新 truth docs、形成 closure record。
 4. E4：归档 PM4 spec/handoff 和本整改 spec，重接引用。
 
-进入 E 前后不得遗失独立 finding：PM4-R15 的 pre-PM4 ProjectIndex/manifest v1 golden fixtures 必须在
-E3 closure 前完成；PM4-R17 由 E2 显式验收；PM4-R16 的活跃文档 truth 与归档引用由 E3/E4 闭合。
+PM4-R15 的 pre-PM4 ProjectIndex/manifest v1 golden fixture 门禁已在进入 E1 前闭合。PM4-R17 由 E2
+显式验收；PM4-R16 的活跃文档 truth 与归档引用由 E3/E4 闭合。
 PM4-R07 与 PM4-R18 已移交 Editor UI 重做阶段，不属于本分支的 E 批实现或判绿手段。
 
 每个 Batch 独立构建、测试、提交；不得把全部整改压成一个大提交，也不得在文档归档提交里混生产代码。

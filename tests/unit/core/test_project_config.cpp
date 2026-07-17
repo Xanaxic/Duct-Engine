@@ -1,17 +1,28 @@
 #include "engine/core/config/project_config.h"
+#include "engine/core/hash/sha256.h"
 
 #include "tests/shared/temp_dir.h"
 
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
 
+#ifndef DUCT_PROJECT_COMPAT_FIXTURE_DIR
+#error "DUCT_PROJECT_COMPAT_FIXTURE_DIR must point to the checked-in project compatibility fixtures"
+#endif
+
 namespace {
 
 constexpr const char* kProjectId = "8f657739-57db-4fc8-b0a8-46fd018ae5e8";
+constexpr std::string_view kHistoricalManifestHash =
+    "0fc6b9742e38c41c125a4ee7882780b87d9fc61dd2247a14b839219aa7e7551d";
+constexpr std::string_view kUnicodeManifestHash =
+    "693ebc3f403bb7dbf4bb6ecbc358a77b73c8e7acba068fc65eedfd8aa5881f45";
 
 [[nodiscard]] auto Utf8(std::u8string_view text) -> std::string {
     return {reinterpret_cast<const char*>(text.data()), text.size()};
@@ -27,11 +38,31 @@ void WriteText(const std::filesystem::path& path, const std::string& content) {
     stream << content;
 }
 
+void WriteBytes(const std::filesystem::path& path, std::string_view content) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream stream(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    stream.write(content.data(), static_cast<std::streamsize>(content.size()));
+}
+
 auto ReadText(const std::filesystem::path& path) -> std::string {
     std::ifstream stream(path, std::ios::in | std::ios::binary);
     std::ostringstream out;
     out << stream.rdbuf();
     return out.str();
+}
+
+[[nodiscard]] auto FixturePath(std::string_view relativePath) -> std::filesystem::path {
+    return std::filesystem::path{DUCT_PROJECT_COMPAT_FIXTURE_DIR} /
+           std::filesystem::path{relativePath};
+}
+
+[[nodiscard]] auto Sha256Hex(std::string_view text) -> std::string {
+    const auto chars = std::span<const char>{text.data(), text.size()};
+    return duct::core::FormatSha256Hex(duct::core::Sha256(std::as_bytes(chars)));
+}
+
+void CopyFixture(std::string_view relativePath, const std::filesystem::path& destination) {
+    WriteBytes(destination, ReadText(FixturePath(relativePath)));
 }
 
 auto ValidProjectText(std::string extra = {}) -> std::string {
@@ -56,6 +87,89 @@ auto WriteValidProject(duct::tests::TempDir& temp, std::string extra = {})
 }
 
 } // namespace
+
+TEST(ProjectConfig, HistoricalV1ManifestFixtureLoadsWithoutRewritingBytes) {
+    constexpr std::string_view kFixture = "manifest/historical-valid-9df3ccd6.ductproj";
+    const std::string sourceBytes = ReadText(FixturePath(kFixture));
+    ASSERT_EQ(Sha256Hex(sourceBytes), kHistoricalManifestHash);
+
+    auto temp = duct::tests::TempDir::Create("project_config_historical_v1").Unwrap();
+    std::filesystem::create_directories(temp.Subpath("content/scenes"));
+    WriteText(temp.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
+    const auto projectPath = temp.Subpath("sample.ductproj");
+    CopyFixture(kFixture, projectPath);
+
+    auto loaded = duct::config::LoadProject(projectPath);
+
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(ReadText(projectPath), sourceBytes);
+    const auto& project = loaded.Unwrap();
+    EXPECT_EQ(duct::core::FormatGuid(project.id), kProjectId);
+    EXPECT_EQ(project.name, "Sample");
+    EXPECT_EQ(project.contentRoot, std::filesystem::weakly_canonical(temp.Subpath("content")));
+    EXPECT_EQ(project.defaultScene.generic_string(), "scenes/editor_default.scene");
+    EXPECT_EQ(project.engineConfigPath,
+              std::filesystem::weakly_canonical(temp.Subpath("engine.toml")));
+}
+
+TEST(ProjectConfig, V1ManifestFixtureAcceptsReorderedUnicodeFieldsWithoutRewritingBytes) {
+    constexpr std::string_view kFixture = "manifest/contract-unicode-reordered.ductproj";
+    const std::string sourceBytes = ReadText(FixturePath(kFixture));
+    ASSERT_EQ(Sha256Hex(sourceBytes), kUnicodeManifestHash);
+
+    auto temp = duct::tests::TempDir::Create("project_config_unicode_fixture_v1").Unwrap();
+    const auto contentPath = temp.Path() / NativePath(u8"内容🚀");
+    const auto engineConfigPath = temp.Path() / NativePath(u8"配置/引擎🛠.toml");
+    std::filesystem::create_directories(contentPath / NativePath(u8"场景"));
+    WriteText(engineConfigPath, "[rendering]\nmode = \"scene\"\n");
+    const auto projectPath = temp.Path() / NativePath(u8"项目🚀.ductproj");
+    CopyFixture(kFixture, projectPath);
+
+    auto loaded = duct::config::LoadProject(projectPath);
+
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(ReadText(projectPath), sourceBytes);
+    const auto& project = loaded.Unwrap();
+    EXPECT_EQ(duct::core::FormatGuid(project.id), "a2c4b2df-6d0b-4e58-9d7f-cd5a25c6a0f1");
+    EXPECT_EQ(project.name, Utf8(u8"项目🚀"));
+    EXPECT_EQ(project.contentRoot, std::filesystem::weakly_canonical(contentPath));
+    EXPECT_EQ(project.defaultScene, NativePath(u8"场景/默认🎮.ductscene"));
+    EXPECT_EQ(project.engineConfigPath, std::filesystem::weakly_canonical(engineConfigPath));
+}
+
+TEST(ProjectConfig, InvalidV1ManifestFixturesFailClosedWithoutRewritingBytes) {
+    struct InvalidFixtureCase {
+        std::string_view relativePath;
+        std::string_view sha256;
+    };
+    constexpr std::array cases{
+        InvalidFixtureCase{
+            .relativePath = "manifest/invalid-unknown-key.ductproj",
+            .sha256 = "ecad100e6ce6671b9c4d80f1a3221e05647698d3fdcd19a8b255af266e4965b5",
+        },
+        InvalidFixtureCase{
+            .relativePath = "manifest/invalid-unsupported-version.ductproj",
+            .sha256 = "c1f5ece38c8452d03b4bc8eab0910332fb4872618e7269fe8e78889309c730a5",
+        },
+    };
+
+    auto temp = duct::tests::TempDir::Create("project_config_invalid_fixtures").Unwrap();
+    std::filesystem::create_directories(temp.Subpath("content/scenes"));
+    WriteText(temp.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        SCOPED_TRACE(cases[i].relativePath);
+        const std::string sourceBytes = ReadText(FixturePath(cases[i].relativePath));
+        ASSERT_EQ(Sha256Hex(sourceBytes), cases[i].sha256);
+        const auto projectPath = temp.Subpath("invalid-" + std::to_string(i) + ".ductproj");
+        WriteBytes(projectPath, sourceBytes);
+
+        auto loaded = duct::config::LoadProject(projectPath);
+
+        ASSERT_TRUE(loaded.IsErr());
+        EXPECT_EQ(loaded.GetError().Code(), duct::ErrorCode::FileCorrupted);
+        EXPECT_EQ(ReadText(projectPath), sourceBytes);
+    }
+}
 
 TEST(ProjectConfig, LoadProjectParsesV1ManifestAndResolvesPaths) {
     auto temp = duct::tests::TempDir::Create("project_config_ok").Unwrap();
@@ -137,30 +251,6 @@ TEST(ProjectConfig, MissingRequiredKeyReturnsError) {
     auto result = duct::config::LoadProject(projectPath);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted);
-}
-
-TEST(ProjectConfig, UnknownKeyAndVersionAreRejected) {
-    auto temp = duct::tests::TempDir::Create("project_config_unknown").Unwrap();
-    const auto unknownPath = WriteValidProject(temp, "unexpected = \"x\"\n");
-    auto unknown = duct::config::LoadProject(unknownPath);
-    ASSERT_TRUE(unknown.IsErr());
-    EXPECT_EQ(unknown.GetError().Code(), duct::ErrorCode::FileCorrupted);
-
-    auto tempVersion = duct::tests::TempDir::Create("project_config_version").Unwrap();
-    std::filesystem::create_directories(tempVersion.Subpath("content"));
-    WriteText(tempVersion.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
-    const auto versionPath = tempVersion.Subpath("sample.ductproj");
-    WriteText(versionPath, "[project]\n"
-                           "version = 2\n"
-                           "id = \"" +
-                               std::string(kProjectId) +
-                               "\"\n"
-                               "name = \"Sample\"\n"
-                               "content_root = \"content\"\n"
-                               "default_scene = \"scenes/editor_default.scene\"\n");
-    auto version = duct::config::LoadProject(versionPath);
-    ASSERT_TRUE(version.IsErr());
-    EXPECT_EQ(version.GetError().Code(), duct::ErrorCode::FileCorrupted);
 }
 
 TEST(ProjectConfig, BadGuidAndNullGuidAreRejected) {
