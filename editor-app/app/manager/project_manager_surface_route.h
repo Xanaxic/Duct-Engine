@@ -61,8 +61,7 @@ void ConfigureProjectManagerMaximizeButtonPresentation(
 [[nodiscard]] auto CaptureProjectManagerChromeVisualTarget(
     ProjectManagerVisualTarget target,
     const editor_widgets::DuctWindowChromeButtonStripResult& strip,
-    const platform::WindowHitTestProvider& provider)
-    -> Result<ProjectManagerVisualTargetSnapshot>;
+    const platform::WindowHitTestProvider& provider) -> Result<ProjectManagerVisualTargetSnapshot>;
 void RemapProjectManagerSelection(ProjectManagerSurfaceState& state,
                                   std::span<const ProjectManagerProjectView> projects,
                                   std::string_view previousProjectId) noexcept;
@@ -99,8 +98,9 @@ class ProjectManagerSurfaceRoute final {
     [[nodiscard]] auto Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
                             EditorChromeController& chromeController, float chromeHeight,
                             bool executeWindowChromeCommands) -> Result<void>;
-    [[nodiscard]] auto AdvancePendingNativeDialog() -> Result<void>;
+    [[nodiscard]] auto AdvancePendingOperations(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool;
+    void CancelActiveProjectScan() noexcept;
     [[nodiscard]] auto BeginActionFrame() -> Result<void>;
     [[nodiscard]] auto AbortActionFrame() -> Result<void>;
     [[nodiscard]] auto FinalizeActionFrame() -> Result<void>;

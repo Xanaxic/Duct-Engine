@@ -6,6 +6,7 @@
 #include "engine/core/identity/project_id.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
+#include "engine/jobs/job_system.h"
 #include "engine/platform/file_manager.h"
 
 #include <algorithm>
@@ -110,6 +111,7 @@ auto ProjectManagerProductSession::ContentView() -> ProjectManagerContentView {
         controller_.IndexState() != ProjectManagerIndexState::IndexError;
     content.capabilities.openProject = workspaceLaunchAvailable;
     content.capabilities.createProject = workspaceLaunchAvailable;
+    content.scanInProgress = scanPhase_ == ProjectManagerScanPhase::Scanning;
     return content;
 }
 
@@ -137,6 +139,7 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
         [this, &context](auto&& action) -> Result<ProjectManagerProductEffect> {
             using Action = std::remove_cvref_t<decltype(action)>;
             if constexpr (std::is_same_v<Action, ProjectManagerRequestResetRecentIndex>) {
+                InvalidateProjectScan();
                 auto reset = controller_.ResetRecentIndex();
                 if (reset.IsErr()) {
                     RecordFailure("Reset Recent List Failed", reset.GetError());
@@ -156,12 +159,15 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                     return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
                 }
                 return BeginNativeDialog(ProjectManagerPendingDialogKind::ScanFolder, context);
+            } else if constexpr (std::is_same_v<Action, ProjectManagerRequestCancelScan>) {
+                return CancelProjectScan();
             } else if constexpr (std::is_same_v<Action, ProjectManagerBrowseProjectLocation>) {
                 const auto kind = action.target == ProjectManagerBrowseTarget::DefaultLocation
                                       ? ProjectManagerPendingDialogKind::BrowseDefaultLocation
                                       : ProjectManagerPendingDialogKind::BrowseNewProjectLocation;
                 return BeginNativeDialog(kind, context);
             } else if constexpr (std::is_same_v<Action, ProjectManagerOpenProject>) {
+                InvalidateProjectScan();
                 if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
                     RecordIndexRecoveryRequired();
                     return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
@@ -213,6 +219,7 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                 return Result<ProjectManagerProductEffect>::Ok(
                     ProjectManagerWorkspaceLaunchRequested{});
             } else if constexpr (std::is_same_v<Action, ProjectManagerCreateProject>) {
+                InvalidateProjectScan();
                 if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
                     RecordIndexRecoveryRequired();
                     return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
@@ -274,6 +281,7 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
                 ClearFeedback();
                 return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
             } else if constexpr (std::is_same_v<Action, ProjectManagerRemoveProject>) {
+                InvalidateProjectScan();
                 if (controller_.IndexState() == ProjectManagerIndexState::IndexError) {
                     RecordIndexRecoveryRequired();
                     return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
@@ -397,6 +405,66 @@ auto ProjectManagerProductSession::HasPendingNativeDialog() const noexcept -> bo
     return pendingDialog_.has_value();
 }
 
+bool ProjectManagerProductSession::HasActiveProjectScan() const noexcept {
+    return scanPhase_ == ProjectManagerScanPhase::Scanning;
+}
+
+auto ProjectManagerProductSession::CancelProjectScan() -> Result<ProjectManagerProductEffect> {
+    if (!HasActiveProjectScan()) {
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    InvalidateProjectScan();
+    content_.SetLastScanSummary("Folder scan cancelled.");
+    ClearFeedback();
+    return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+}
+
+void ProjectManagerProductSession::RequestProjectScanCancellation() noexcept {
+    if (HasActiveProjectScan()) {
+        InvalidateProjectScan();
+    }
+}
+
+auto ProjectManagerProductSession::AdvanceProjectScan(jobs::JobSystem& jobs)
+    -> Result<ProjectManagerProductEffect> {
+    ProjectManagerProductEffect effect = std::monostate{};
+    if (scanOperation_.IsRunning()) {
+        const auto completedGeneration = runningScanGeneration_;
+        auto completed = scanOperation_.Poll(jobs);
+        if (completed.IsErr()) {
+            runningScanGeneration_ = 0;
+            if (completedGeneration == currentScanGeneration_) {
+                scanPhase_ = ProjectManagerScanPhase::Failed;
+                RecordFailure("Folder Scan Failed", completed.GetError());
+                effect = ProjectManagerContentChanged{};
+            } else {
+                DUCT_LOG_ERROR_OBJECT(kLogCategory, completed.GetError());
+            }
+        } else if (completed.Unwrap().has_value()) {
+            runningScanGeneration_ = 0;
+            auto result = std::move(*completed.Unwrap());
+            if (result.generation == currentScanGeneration_) {
+                auto finalized = CompleteProjectScan(std::move(result));
+                if (finalized.IsErr()) {
+                    return finalized;
+                }
+                effect = std::move(finalized).Unwrap();
+            }
+        }
+    }
+
+    if (!scanOperation_.IsRunning() && pendingScan_.has_value()) {
+        auto started = StartQueuedProjectScan(jobs);
+        if (started.IsErr()) {
+            return started;
+        }
+        if (!std::holds_alternative<std::monostate>(started.Unwrap())) {
+            effect = std::move(started).Unwrap();
+        }
+    }
+    return Result<ProjectManagerProductEffect>::Ok(std::move(effect));
+}
+
 void ProjectManagerProductSession::RecordOperationFailure(std::string title, const Error& error) {
     RecordFailure(std::move(title), error);
 }
@@ -406,6 +474,7 @@ auto ProjectManagerProductSession::CompleteSelectedDialog(ProjectManagerPendingD
     -> Result<ProjectManagerProductEffect> {
     switch (kind) {
     case ProjectManagerPendingDialogKind::ImportProject: {
+        InvalidateProjectScan();
         auto imported = controller_.ImportProjectPath(path);
         if (imported.IsErr()) {
             RecordFailure("Import Project Failed", imported.GetError());
@@ -424,33 +493,7 @@ auto ProjectManagerProductSession::CompleteSelectedDialog(ProjectManagerPendingD
         return RebuildContent();
     }
     case ProjectManagerPendingDialogKind::ScanFolder: {
-        auto scanned = controller_.ScanProjectFolder(path);
-        if (scanned.IsErr()) {
-            RecordFailure("Folder Scan Failed", scanned.GetError());
-            return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
-        }
-        const auto result = std::move(scanned).Unwrap();
-        LogProjectManagerIndexWarning("Scan project folder", result.indexWarning);
-        std::ostringstream summary;
-        summary << result.importedProjects << " imported, " << result.failedProjects
-                << " failed from " << result.scannedProjectFiles << " project files.";
-        const std::string summaryText = summary.str();
-        content_.SetLastScanSummary(summaryText);
-        std::string detail = result.indexWarning;
-        for (const auto& diagnostic : result.diagnostics) {
-            if (!detail.empty()) {
-                detail += '\n';
-            }
-            detail += diagnostic.projectPath.string();
-            detail += ": ";
-            detail += diagnostic.error.Message();
-        }
-        if (result.failedProjects == 0 && result.indexWarning.empty()) {
-            ClearFeedback();
-        } else {
-            RecordFeedback("Folder Scan Completed with Issues", summaryText, std::move(detail));
-        }
-        return RebuildContent();
+        return QueueProjectScan(std::move(path));
     }
     case ProjectManagerPendingDialogKind::BrowseDefaultLocation:
         return Result<ProjectManagerProductEffect>::Ok(ProjectManagerLocationSelected{
@@ -466,6 +509,104 @@ auto ProjectManagerProductSession::CompleteSelectedDialog(ProjectManagerPendingD
     return Result<ProjectManagerProductEffect>::Err(ErrorCode::InvalidData,
                                                     "ProjectManager native dialog kind is invalid",
                                                     ErrorSubsystem::Editor);
+}
+
+auto ProjectManagerProductSession::QueueProjectScan(std::filesystem::path path)
+    -> Result<ProjectManagerProductEffect> {
+    scanOperation_.Cancel();
+    const auto generation = NextScanGeneration();
+    currentScanGeneration_ = generation;
+    pendingScan_ = PendingScan{.generation = generation, .rootFolder = std::move(path)};
+    scanPhase_ = ProjectManagerScanPhase::Scanning;
+    content_.SetLastScanSummary("Scanning project folders...");
+    ClearFeedback();
+    return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+}
+
+auto ProjectManagerProductSession::StartQueuedProjectScan(jobs::JobSystem& jobs)
+    -> Result<ProjectManagerProductEffect> {
+    if (!pendingScan_.has_value() || scanOperation_.IsRunning()) {
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    auto pending = std::move(*pendingScan_);
+    pendingScan_.reset();
+    auto request =
+        controller_.PrepareProjectFolderScan(std::move(pending.rootFolder), pending.generation);
+    if (request.IsErr()) {
+        if (pending.generation == currentScanGeneration_) {
+            scanPhase_ = ProjectManagerScanPhase::Failed;
+            RecordFailure("Folder Scan Failed", request.GetError());
+            return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+        }
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    auto started = scanOperation_.Start(jobs, std::move(request).Unwrap());
+    if (started.IsErr()) {
+        if (pending.generation == currentScanGeneration_) {
+            scanPhase_ = ProjectManagerScanPhase::Failed;
+            RecordFailure("Folder Scan Failed", started.GetError());
+            return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+        }
+        return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+    }
+    runningScanGeneration_ = pending.generation;
+    return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+}
+
+auto ProjectManagerProductSession::CompleteProjectScan(ProjectManagerScanWorkerResult result)
+    -> Result<ProjectManagerProductEffect> {
+    if (result.cancelled) {
+        scanPhase_ = ProjectManagerScanPhase::Cancelled;
+        content_.SetLastScanSummary("Folder scan cancelled.");
+        ClearFeedback();
+        return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+    }
+    auto committed = controller_.CommitProjectFolderScan(std::move(result));
+    if (committed.IsErr()) {
+        scanPhase_ = ProjectManagerScanPhase::Failed;
+        RecordFailure("Folder Scan Failed", committed.GetError());
+        return Result<ProjectManagerProductEffect>::Ok(ProjectManagerContentChanged{});
+    }
+
+    scanPhase_ = ProjectManagerScanPhase::Completed;
+    const auto report = std::move(committed).Unwrap();
+    LogProjectManagerIndexWarning("Scan project folder", report.indexWarning);
+    std::ostringstream summary;
+    summary << report.importedProjects << " imported, " << report.failedProjects << " failed from "
+            << report.scannedProjectFiles << " project files.";
+    const std::string summaryText = summary.str();
+    content_.SetLastScanSummary(summaryText);
+    std::string detail = report.indexWarning;
+    for (const auto& diagnostic : report.diagnostics) {
+        if (!detail.empty()) {
+            detail += '\n';
+        }
+        detail += diagnostic.projectPath.string();
+        detail += ": ";
+        detail += diagnostic.error.Message();
+    }
+    if (report.failedProjects == 0 && report.indexWarning.empty()) {
+        ClearFeedback();
+    } else {
+        RecordFeedback("Folder Scan Completed with Issues", summaryText, std::move(detail));
+    }
+    return RebuildContent();
+}
+
+void ProjectManagerProductSession::InvalidateProjectScan() noexcept {
+    scanOperation_.Cancel();
+    pendingScan_.reset();
+    currentScanGeneration_ = NextScanGeneration();
+    scanPhase_ = ProjectManagerScanPhase::Cancelled;
+}
+
+auto ProjectManagerProductSession::NextScanGeneration() noexcept -> std::uint64_t {
+    const auto generation = nextScanGeneration_;
+    ++nextScanGeneration_;
+    if (nextScanGeneration_ == 0) {
+        nextScanGeneration_ = 1;
+    }
+    return generation == 0 ? NextScanGeneration() : generation;
 }
 
 auto ProjectManagerProductSession::RebuildContent() -> Result<ProjectManagerProductEffect> {

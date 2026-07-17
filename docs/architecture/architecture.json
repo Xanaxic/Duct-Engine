@@ -1489,6 +1489,7 @@
       "doc": "05-infrastructure/editor-app.md",
       "depends_on": [
         "core",
+        "job-system",
         "platform",
         "application",
         "render-runtime",
@@ -2874,6 +2875,11 @@
     {
       "from": "editor-app",
       "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "job-system",
       "kind": "depends_on"
     },
     {

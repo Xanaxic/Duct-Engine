@@ -510,9 +510,9 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     if (init.IsErr()) {
         return init;
     }
-    auto advancedDialog = impl_->surfaceRoute->AdvancePendingNativeDialog();
-    if (advancedDialog.IsErr()) {
-        return advancedDialog;
+    auto advancedOperations = impl_->surfaceRoute->AdvancePendingOperations(engine);
+    if (advancedOperations.IsErr()) {
+        return advancedOperations;
     }
     if (impl_->nativeDialogCloseGuard.TakeDeferredQuitRequest(
             impl_->surfaceRoute->HasPendingNativeDialog())) {
@@ -726,6 +726,9 @@ void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& engine, 
 }
 
 void ProjectManagerRenderPath::Shutdown(app::EngineContext& engine) {
+    if (impl_->surfaceRoute) {
+        impl_->surfaceRoute->CancelActiveProjectScan();
+    }
     if (impl_->uiHost) {
         if (impl_->uiHost->HasFinalizedFrame()) {
             auto discarded = impl_->uiHost->DiscardFinalizedFrame();
@@ -1040,6 +1043,7 @@ auto ProjectManagerRenderPath::OnCloseRequested(app::EngineContext& /*engine*/)
                                                "ProjectManager surface route is not initialized",
                                                duct::ErrorSubsystem::Editor);
     }
+    impl_->surfaceRoute->CancelActiveProjectScan();
     return Result<app::CloseDecision>::Ok(impl_->nativeDialogCloseGuard.OnCloseRequested(
         impl_->surfaceRoute->HasPendingNativeDialog()));
 }

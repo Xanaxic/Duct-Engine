@@ -23,12 +23,16 @@ namespace {
 } // namespace
 
 void AppendProjectManagerToolbarIntents(const ProjectManagerProjectToolbarResult& controls,
-                                        ProjectManagerSurfaceResult& result) {
+                                        bool scanInProgress, ProjectManagerSurfaceResult& result) {
     if (controls.importProjectClicked) {
         result.intents.emplace_back(ProjectManagerRequestImportProject{});
     }
     if (controls.scanFolderClicked) {
-        result.intents.emplace_back(ProjectManagerRequestScanFolder{});
+        if (scanInProgress) {
+            result.intents.emplace_back(ProjectManagerRequestCancelScan{});
+        } else {
+            result.intents.emplace_back(ProjectManagerRequestScanFolder{});
+        }
     }
 }
 

@@ -56,6 +56,7 @@ TEST(ProjectManagerExternalIntent, StoresEveryNonModalIntentAlternative) {
     ProjectManagerSurfaceResult result{};
     result.intents.emplace_back(ProjectManagerRequestImportProject{});
     result.intents.emplace_back(ProjectManagerRequestScanFolder{});
+    result.intents.emplace_back(ProjectManagerRequestCancelScan{});
     result.intents.emplace_back(ProjectManagerOpenProject{.projectId = "project.alpha"});
     result.intents.emplace_back(ProjectManagerOpenProjectFolder{.projectId = "project.alpha"});
     result.intents.emplace_back(
@@ -72,20 +73,21 @@ TEST(ProjectManagerExternalIntent, StoresEveryNonModalIntentAlternative) {
     });
     result.intents.emplace_back(ProjectManagerRequestResetRecentIndex{});
 
-    ASSERT_EQ(result.intents.size(), 11U);
+    ASSERT_EQ(result.intents.size(), 12U);
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestImportProject>(result.intents[0]));
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestScanFolder>(result.intents[1]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerOpenProject>(result.intents[2]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerOpenProjectFolder>(result.intents[3]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestDuplicateProject>(result.intents[4]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestRenameProject>(result.intents[5]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerOpenTemplateFolder>(result.intents[6]));
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerCheckForUpdates>(result.intents[7]));
-    EXPECT_EQ(std::get<ProjectManagerBrowseProjectLocation>(result.intents[8]).target,
-              ProjectManagerBrowseTarget::DefaultLocation);
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestCancelScan>(result.intents[2]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerOpenProject>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerOpenProjectFolder>(result.intents[4]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestDuplicateProject>(result.intents[5]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestRenameProject>(result.intents[6]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerOpenTemplateFolder>(result.intents[7]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerCheckForUpdates>(result.intents[8]));
     EXPECT_EQ(std::get<ProjectManagerBrowseProjectLocation>(result.intents[9]).target,
+              ProjectManagerBrowseTarget::DefaultLocation);
+    EXPECT_EQ(std::get<ProjectManagerBrowseProjectLocation>(result.intents[10]).target,
               ProjectManagerBrowseTarget::NewProjectLocation);
-    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestResetRecentIndex>(result.intents[10]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestResetRecentIndex>(result.intents[11]));
 }
 
 TEST(ProjectManagerExternalIntent, OwnsStableIdsAfterSourceStorageChanges) {
@@ -110,7 +112,7 @@ TEST(ProjectManagerExternalIntent, ConvertsOnlyNonModalControlResultsInDrawOrder
             .importProjectClicked = true,
             .scanFolderClicked = true,
         },
-        result);
+        false, result);
     detail::AppendProjectManagerProjectDetailIntents(
         ProjectManagerProjectDetailResult{
             .openProjectClicked = true,
@@ -152,7 +154,7 @@ TEST(ProjectManagerExternalIntent, ConvertsOnlyNonModalControlResultsInDrawOrder
 TEST(ProjectManagerExternalIntent, KeepsModalEntryActionsLocal) {
     ProjectManagerSurfaceResult result{};
     detail::AppendProjectManagerToolbarIntents(
-        ProjectManagerProjectToolbarResult{.firstActionClicked = true}, result);
+        ProjectManagerProjectToolbarResult{.firstActionClicked = true}, false, result);
     detail::AppendProjectManagerProjectDetailIntents(
         ProjectManagerProjectDetailResult{
             .saveTemplateClicked = true,
@@ -167,6 +169,15 @@ TEST(ProjectManagerExternalIntent, KeepsModalEntryActionsLocal) {
         "template.empty-3d", result);
 
     EXPECT_TRUE(result.intents.empty());
+}
+
+TEST(ProjectManagerExternalIntent, ScanToolbarEmitsExplicitCancelIntentWhileScanning) {
+    ProjectManagerSurfaceResult result{};
+    detail::AppendProjectManagerToolbarIntents(
+        ProjectManagerProjectToolbarResult{.scanFolderClicked = true}, true, result);
+
+    ASSERT_EQ(result.intents.size(), 1U);
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestCancelScan>(result.intents.front()));
 }
 
 TEST(ProjectManagerExternalIntent, StoresEveryModalIntentAlternative) {

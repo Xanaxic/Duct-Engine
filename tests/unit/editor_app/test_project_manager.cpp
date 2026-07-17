@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -60,6 +61,24 @@ auto ReadText(const std::filesystem::path& path) -> std::string {
     std::ostringstream out;
     out << in.rdbuf();
     return out.str();
+}
+
+auto ScanAndCommit(duct::editor::ProjectManagerController& controller,
+                   const std::filesystem::path& rootFolder, std::uint64_t generation = 1)
+    -> duct::Result<duct::editor::ProjectManagerScanResult> {
+    auto request = controller.PrepareProjectFolderScan(rootFolder, generation);
+    if (request.IsErr()) {
+        return duct::Result<duct::editor::ProjectManagerScanResult>::Err(
+            std::move(request).TakeError());
+    }
+    const std::atomic_bool cancelRequested = false;
+    auto scanned =
+        duct::editor::ExecuteProjectManagerScan(std::move(request).Unwrap(), cancelRequested);
+    if (scanned.IsErr()) {
+        return duct::Result<duct::editor::ProjectManagerScanResult>::Err(
+            std::move(scanned).TakeError());
+    }
+    return controller.CommitProjectFolderScan(std::move(scanned).Unwrap());
 }
 
 } // namespace
@@ -197,7 +216,7 @@ TEST(ProjectManagerController, ScanFolderImportsValidProjectsAndReportsCorruptFi
                     })
                     .IsOk());
 
-    auto scanned = controller.ScanProjectFolder(temp.Path());
+    auto scanned = ScanAndCommit(controller, temp.Path());
 
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     const auto scan = scanned.Unwrap();
@@ -227,11 +246,61 @@ TEST(ProjectManagerController, ScanFolderRequiresRepairBeforeWritingCorruptIndex
         controller.Initialize(duct::editor::ProjectManagerDesc{.indexPath = indexPath}).IsOk());
     ASSERT_EQ(controller.IndexState(), duct::editor::ProjectManagerIndexState::IndexError);
 
-    auto scanned = controller.ScanProjectFolder(project.projectRoot);
+    auto scanned = controller.PrepareProjectFolderScan(project.projectRoot, 1);
 
     ASSERT_TRUE(scanned.IsErr());
     EXPECT_EQ(scanned.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(ReadText(indexPath), "not a project index");
+}
+
+TEST(ProjectManagerController, CancelledScanNeverCommitsItsIndexDraft) {
+    auto temp = duct::tests::TempDir::Create("project_manager_scan_cancelled").Unwrap();
+    CreateProject(temp, "CancelledScanProject");
+    duct::editor::ProjectManagerController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::ProjectManagerDesc{
+                        .indexPath = temp.Path() / "recent_projects.toml",
+                    })
+                    .IsOk());
+    auto request = controller.PrepareProjectFolderScan(temp.Path(), 7);
+    ASSERT_TRUE(request.IsOk()) << request.GetError().Message();
+    const std::atomic_bool cancelRequested = true;
+
+    auto scanned =
+        duct::editor::ExecuteProjectManagerScan(std::move(request).Unwrap(), cancelRequested);
+
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    EXPECT_TRUE(scanned.Unwrap().cancelled);
+    auto committed = controller.CommitProjectFolderScan(std::move(scanned).Unwrap());
+    ASSERT_TRUE(committed.IsErr());
+    EXPECT_EQ(committed.GetError().Code(), duct::ErrorCode::InvalidState);
+    EXPECT_TRUE(controller.Index().entries.empty());
+    EXPECT_FALSE(std::filesystem::exists(temp.Path() / "recent_projects.toml"));
+}
+
+TEST(ProjectManagerController, ScanDraftRejectsAChangedLiveIndexRevision) {
+    auto temp = duct::tests::TempDir::Create("project_manager_scan_stale_revision").Unwrap();
+    const auto project = CreateProject(temp, "RevisionProject");
+    duct::editor::ProjectManagerController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::ProjectManagerDesc{
+                        .indexPath = temp.Path() / "recent_projects.toml",
+                    })
+                    .IsOk());
+    auto request = controller.PrepareProjectFolderScan(temp.Path(), 9);
+    ASSERT_TRUE(request.IsOk()) << request.GetError().Message();
+    const std::atomic_bool cancelRequested = false;
+    auto scanned =
+        duct::editor::ExecuteProjectManagerScan(std::move(request).Unwrap(), cancelRequested);
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    ASSERT_TRUE(controller.ImportProjectPath(project.projectPath).IsOk());
+
+    auto committed = controller.CommitProjectFolderScan(std::move(scanned).Unwrap());
+
+    ASSERT_TRUE(committed.IsErr());
+    EXPECT_EQ(committed.GetError().Code(), duct::ErrorCode::InvalidState);
+    ASSERT_EQ(controller.Index().entries.size(), 1U);
+    EXPECT_EQ(controller.Index().entries.front().projectId, project.id);
 }
 
 TEST(ProjectManagerController, InvalidOpenDoesNotLaunchOrMutateIndex) {
@@ -568,7 +637,7 @@ TEST(ProjectManagerController, UnicodeNativePathWorksForOpenImportAndScan) {
                         .indexPath = temp.Path() / "scan_index.toml",
                     })
                     .IsOk());
-    auto scanned = scanController.ScanProjectFolder(unicodeParent);
+    auto scanned = ScanAndCommit(scanController, unicodeParent);
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     EXPECT_EQ(scanned.Unwrap().importedProjects, 1U);
     ASSERT_EQ(scanController.Index().entries.size(), 1U);

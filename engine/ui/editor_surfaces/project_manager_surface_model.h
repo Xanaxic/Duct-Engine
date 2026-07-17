@@ -102,6 +102,7 @@ struct ProjectManagerContentView {
     std::span<const char* const> projectSortItems{};
     ProjectManagerSummaryView summary{};
     ProjectManagerCapabilityView capabilities{};
+    bool scanInProgress = false;
 };
 
 [[nodiscard]] auto ValidateProjectManagerContentView(const ProjectManagerContentView& content)

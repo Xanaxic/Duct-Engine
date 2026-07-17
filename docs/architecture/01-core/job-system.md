@@ -43,8 +43,12 @@ recording helpers.
 - `scene_renderer::CullingSystem` is the first runtime consumer: it uses
   `JobSystem::ParallelFor` over collected AABB arrays, then writes
   renderer-owned `RenderVisibility` on the main thread.
-- ECS scheduler, resource loading, and tool consumers do **not** consume the
-  Application-owned instance yet. Runtime ECS execution is still direct
+- Project Manager Scan Folder is the first editor/tool consumer. Its product
+  session submits an owned path/index snapshot, cooperatively cancels through
+  operation-owned atomic state, and publishes the completed draft on the main
+  thread only after generation and live index revision checks.
+- ECS scheduler and resource loading do **not** consume the Application-owned
+  instance yet. Runtime ECS execution is still direct
   `System::OnUpdate()` calls and the v0 `ECB` remains a sequential
   `std::function<void(World&)>` queue.
 
@@ -55,7 +59,7 @@ recording helpers.
 | Ownership | `ApplicationRuntimeState` owns one `JobSystem`, initializes it before render path creation, lends it through `EngineContext`, and calls explicit `Shutdown()` after render path / culling systems are gone. Direct tests and tools may still instantiate their own local `JobSystem`. |
 | Workers | `JobSystem::Initialize()` creates an enkiTS scheduler when `singleThread == false`; `WorkerCount()` reports total task threads including the owner thread. |
 | Single-thread mode | `singleThread = true` runs regular jobs synchronously on the caller thread and returns completed counters for deterministic tests. `mainThreadOnly` still means owner-thread-only; non-owner single-thread submissions are rejected. |
-| Submission | `Submit(JobDesc)` accepts regular jobs and `mainThreadOnly` jobs; the latter map to enkiTS pinned tasks on the owning thread. |
+| Submission | `Submit(JobDesc)` accepts regular jobs and `mainThreadOnly` jobs; the latter map to enkiTS pinned tasks on the owning thread. Project Manager scan submits a regular job whose callable owns all filesystem inputs and shares only operation-owned cancellation/result state. |
 | Main-thread pump | `PumpMainThreadJobs()` is the explicit owner-thread pump for pinned work. `Wait()` pumps pinned work only when the waited counter itself requires owner-thread pump; owner waits for regular jobs do not implicitly execute unrelated pinned work. Non-owner waits on unfinished `mainThreadOnly` jobs return an error instead of executing them on the wrong thread. |
 | Range work | `ParallelFor(ParallelForDesc)` submits dense-range work with caller-controlled `grainSize` or implementation-default partitioning when `grainSize == 0`. The contract is full coverage without overlap; callback chunk count is not stable API. |
 | Counters | `JobCounter` is an 8-byte pure value handle `{index, generation}`. Completion is resolved by `JobSystem`, not by the handle itself. Null or stale counters are treated as already complete. |
@@ -97,8 +101,9 @@ Rationale:
   requirement that would justify fiber stacks and platform-specific context-switch assembly.
 
 This section records both the substrate decision and the current isolation boundary:
-`duct_jobs` exists, Application ownership has landed, and renderer CPU culling is the first runtime
-consumer. ECS scheduler/resource/tool consumers still land in later batches. The phased adoption
+`duct_jobs` exists, Application ownership has landed, renderer CPU culling is the first runtime
+consumer, and Project Manager folder discovery is the first editor/tool consumer. ECS scheduler and
+resource consumers still land in later batches. The phased adoption
 sequence (substrate → facade → Application ownership → ECS scheduler foundation → opt-in
 parallelism) lives in `docs/plans/job-system-scheduler-foundation-plan.md`.
 

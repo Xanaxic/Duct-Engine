@@ -66,8 +66,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - Project Manager renderer 已切入真实产品入口：无参数 `duct_editor` 与 invalid `--project`
     startup-error 都进入 app-private `ProjectManagerSurfaceRoute` 和唯一正式 surface；
     `--pm-visual-preview` 只覆盖 dev-only scenario/capture。正式 route 读取真实 ProjectIndex，支持
-    Create/Open/Import/Scan Folder/Browse/Reveal/Remove/显式 reset；Create/Open 成功后先完整销毁
-    Manager Application，再由 bootstrap 重新校验项目并启动 Workspace。
+    Create/Open/Import/Scan Folder/Browse/Reveal/Remove/显式 reset；Scan Folder 使用 Application-owned
+    JobSystem、cooperative cancel 和 generation/revision guarded atomic index commit，不阻塞 UI tick；
+    Create/Open 成功后先完整销毁 Manager Application，再由 bootstrap 重新校验项目并启动 Workspace。
   - `EditorCommandStack`、EditorSceneDocument/SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
     已接入 document-scoped transaction。
 - ✅ Project manifest seam
@@ -166,7 +167,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
 - Project manifest / Manager workflow 已形成 v0 闭环：Project Manager 支持真实最近项目、
-  Open/Create/Import/Scan Folder、owner-window async Browse、Reveal/Remove、recent index 损坏保护、
+  Open/Create/Import/cancellable background Scan Folder、owner-window async Browse、Reveal/Remove、recent index 损坏保护、
   显式 reset 和 Manager teardown 后的 Workspace handoff；仍不支持 Workspace 内运行时项目热切换、
   per-project registry 隔离或完整模板管理。
 - Editor workspace / Project Manager 的 UI 通过 DGUI frame/canvas 绘制；DPI 变化仍要求 backend/runtime

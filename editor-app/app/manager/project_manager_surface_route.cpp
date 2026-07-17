@@ -49,8 +49,8 @@ auto detail::CaptureProjectManagerChromeVisualTarget(
 
     const float centerX = visualRect->x + visualRect->width * 0.5F;
     const float centerY = visualRect->y + visualRect->height * 0.5F;
-    const auto region = std::find_if(
-        provider.regions.begin(), provider.regions.end(), [&](const auto& candidate) {
+    const auto region =
+        std::find_if(provider.regions.begin(), provider.regions.end(), [&](const auto& candidate) {
             const auto& rect = candidate.rect;
             return candidate.region == expectedRegion && centerX >= static_cast<float>(rect.x) &&
                    centerX < static_cast<float>(rect.x + rect.width) &&
@@ -131,8 +131,7 @@ ValidateStartupError(const std::optional<ProjectManagerStartupError>& startupErr
 }
 
 constexpr std::string_view kSettingsLanguageSemanticTarget = "pm_settings_language";
-constexpr std::string_view kProjectListScrollbarSemanticTarget =
-    "pm.project_list.scrollbar.thumb";
+constexpr std::string_view kProjectListScrollbarSemanticTarget = "pm.project_list.scrollbar.thumb";
 
 [[nodiscard]] auto IsCompatibleVisualTarget(ProjectManagerPreviewScenario scenario,
                                             ProjectManagerVisualTarget target) noexcept -> bool {
@@ -472,13 +471,36 @@ auto ProjectManagerSurfaceRoute::RequestedVisualTarget() const noexcept
     return preview != nullptr ? preview->visualTarget : std::nullopt;
 }
 
-auto ProjectManagerSurfaceRoute::AdvancePendingNativeDialog() -> Result<void> {
+auto ProjectManagerSurfaceRoute::AdvancePendingOperations(app::EngineContext& engine)
+    -> Result<void> {
     auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
-    if (formal == nullptr || !formal->HasPendingNativeDialog()) {
+    if (formal == nullptr) {
         return Result<void>::Ok();
     }
+
+    if (formal->HasPendingNativeDialog()) {
+        const auto previousProjectId = SelectedProjectId(state_, *formal);
+        auto effect = formal->AdvancePendingNativeDialog();
+        if (effect.IsErr()) {
+            return Result<void>::Err(std::move(effect).TakeError());
+        }
+        auto applied = ApplyProductEffect(state_, *formal, effect.Unwrap(), previousProjectId);
+        if (applied.IsErr()) {
+            return applied;
+        }
+        if (!formal->HasPendingNativeDialog()) {
+            detail::SyncProjectManagerOperationFeedbackPresentation(
+                state_, formal->OperationFeedbackView().has_value());
+        }
+    }
+
+    if (engine.jobSystem == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager background operations require JobSystem",
+                                 ErrorSubsystem::Editor);
+    }
     const auto previousProjectId = SelectedProjectId(state_, *formal);
-    auto effect = formal->AdvancePendingNativeDialog();
+    auto effect = formal->AdvanceProjectScan(*engine.jobSystem);
     if (effect.IsErr()) {
         return Result<void>::Err(std::move(effect).TakeError());
     }
@@ -486,16 +508,21 @@ auto ProjectManagerSurfaceRoute::AdvancePendingNativeDialog() -> Result<void> {
     if (applied.IsErr()) {
         return applied;
     }
-    if (!formal->HasPendingNativeDialog()) {
-        detail::SyncProjectManagerOperationFeedbackPresentation(
-            state_, formal->OperationFeedbackView().has_value());
-    }
+    detail::SyncProjectManagerOperationFeedbackPresentation(
+        state_, formal->OperationFeedbackView().has_value());
     return Result<void>::Ok();
 }
 
 auto ProjectManagerSurfaceRoute::HasPendingNativeDialog() const noexcept -> bool {
     const auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
     return formal != nullptr && formal->HasPendingNativeDialog();
+}
+
+void ProjectManagerSurfaceRoute::CancelActiveProjectScan() noexcept {
+    auto* formal = std::get_if<ProjectManagerProductSession>(&mode_);
+    if (formal != nullptr) {
+        formal->RequestProjectScanCancellation();
+    }
 }
 
 auto ProjectManagerSurfaceRoute::BeginActionFrame() -> Result<void> {

@@ -5,6 +5,8 @@
 #include "engine/core/error/result.h"
 #include "engine/tools/editor_project/project_index.h"
 
+#include "editor-app/app/manager/project_manager/product/project_manager_scan_operation.h"
+
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -27,19 +29,6 @@ struct ProjectManagerActionResult {
     std::string indexWarning{};
 };
 
-struct ProjectManagerScanDiagnostic {
-    std::filesystem::path projectPath;
-    Error error;
-};
-
-struct ProjectManagerScanResult {
-    std::uint32_t scannedProjectFiles = 0;
-    std::uint32_t importedProjects = 0;
-    std::uint32_t failedProjects = 0;
-    std::string indexWarning;
-    std::vector<ProjectManagerScanDiagnostic> diagnostics;
-};
-
 void LogProjectManagerIndexWarning(std::string_view operation, std::string_view indexWarning);
 
 class ProjectManagerController {
@@ -55,7 +44,10 @@ class ProjectManagerController {
         -> Result<ProjectManagerActionResult>;
     [[nodiscard]] auto ImportProjectPath(const std::filesystem::path& projectPath)
         -> Result<ProjectManagerActionResult>;
-    [[nodiscard]] auto ScanProjectFolder(const std::filesystem::path& rootFolder)
+    [[nodiscard]] auto PrepareProjectFolderScan(std::filesystem::path rootFolder,
+                                                std::uint64_t generation) const
+        -> Result<ProjectManagerScanRequest>;
+    [[nodiscard]] auto CommitProjectFolderScan(ProjectManagerScanWorkerResult result)
         -> Result<ProjectManagerScanResult>;
     [[nodiscard]] auto CreateProject(std::string projectName,
                                      const std::filesystem::path& targetParentDir)
@@ -93,6 +85,7 @@ class ProjectManagerController {
     std::filesystem::path indexPath_;
     editor_project::EditorProjectIndex index_{};
     std::string lastError_;
+    std::uint64_t indexRevision_ = 1;
 };
 
 } // namespace duct::editor

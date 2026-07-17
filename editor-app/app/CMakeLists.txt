@@ -11,6 +11,8 @@ set(DUCT_EDITOR_APP_SOURCES
     manager/project_manager_dialogs.cpp
     manager/project_manager/product/project_manager_product_content.h
     manager/project_manager/product/project_manager_product_content.cpp
+    manager/project_manager/product/project_manager_scan_operation.h
+    manager/project_manager/product/project_manager_scan_operation.cpp
     manager/project_manager/product/project_manager_product_session.h
     manager/project_manager/product/project_manager_product_session.cpp
     manager/project_manager/project_manager_finalized_action_queue.h
@@ -84,6 +86,7 @@ target_link_libraries(duct_editor_app
             duct_render_overlays
             duct_editor_panels
     PRIVATE duct_core
+            duct_jobs
             duct_editor_framework
             duct_editor_tools
             duct_editor_project

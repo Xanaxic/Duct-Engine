@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1/C2 和 C3 管线代码已完成；C3 批准语料、C4、D/E
+状态：执行中（A1/A2、B1–B4、C1/C2、C3 管线代码和 D1 已完成；C3 批准语料、C4、D2/D3/E
 仍未完成；Editor UI 项已移交重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
 - 审查日期：2026-07-16
@@ -378,6 +378,16 @@ main.cpp
 - **修复**：建立 product-owned `Idle/Scanning/Completed/Failed/Cancelled` 状态机；使用已有 jobs/受控 worker
   执行可取消扫描，结果携带 generation，主线程只发布 immutable result 并原子提交 index draft。
   不需要引入通用任务框架，也不能 detached thread。
+- **D1 执行状态（2026-07-17）**：正式 Project Manager route 已消费 Application-owned `JobSystem`；
+  scan worker 只拥有 root/index snapshot 与 operation-owned cooperative cancel/result state，不持有
+  session/controller/`EngineContext` borrow。product session 以 generation 丢弃旧结果，controller 再以
+  live index revision 拒绝 stale draft，只有主线程 `SaveProjectIndexAtomic` 成功后才替换 live index。
+  扫描期间原 Scan Folder control 在相同 stable id/geometry 上显示 Cancel Scan；新 scan 取消旧 job 并只保留
+  最新请求，route close/shutdown 请求取消。MSVC+Ninja 全量构建通过，正确构建目录的非 benchmark 测试
+  `2500/2500` 通过（57 项 GPU/window 测试按默认配置 Disabled），Project Manager 定向 `89/89`、
+  JobSystem/route `49/49`、Python 工具 `151/151`、ArchMap `9/9`、include/icon/diff gate 通过。
+  UI boundary checker 仍只报告本批未修改的 `test_project_manager_surface_controls.cpp:445/447` 两处既有
+  native ImGui 测试访问；D1 未新增该类违规。
 
 ### PM4-R09 — MouseButton 新字段破坏旧 producer 的缺省语义
 
@@ -629,7 +639,7 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 ### Batch D — 响应性与产品语义
 
-1. D1：可取消 Scan job/state machine；主线程原子发布结果。
+1. [x] D1：可取消 Scan job/state machine；主线程原子发布结果。
 2. D2：项目名 validator SSOT、跨平台 display path。
 3. D3：capability fail-closed、transition dependency preflight。
 

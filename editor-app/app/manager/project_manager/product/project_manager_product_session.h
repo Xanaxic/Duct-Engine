@@ -19,6 +19,10 @@ namespace duct::platform {
 class Window;
 }
 
+namespace duct::jobs {
+class JobSystem;
+}
+
 namespace duct::editor {
 
 namespace detail {
@@ -88,7 +92,12 @@ class ProjectManagerProductSession {
                                           platform::NativeDialogOperationResult result)
         -> Result<ProjectManagerProductEffect>;
     [[nodiscard]] auto AdvancePendingNativeDialog() -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto AdvanceProjectScan(jobs::JobSystem& jobs)
+        -> Result<ProjectManagerProductEffect>;
     [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool;
+    [[nodiscard]] bool HasActiveProjectScan() const noexcept;
+    [[nodiscard]] auto CancelProjectScan() -> Result<ProjectManagerProductEffect>;
+    void RequestProjectScanCancellation() noexcept;
     void RecordOperationFailure(std::string title, const Error& error);
     void RecordUnavailable(ProjectManagerExternalIntent intent);
 
@@ -108,6 +117,14 @@ class ProjectManagerProductSession {
                                               std::filesystem::path path)
         -> Result<ProjectManagerProductEffect>;
     [[nodiscard]] auto RebuildContent() -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto QueueProjectScan(std::filesystem::path path)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto StartQueuedProjectScan(jobs::JobSystem& jobs)
+        -> Result<ProjectManagerProductEffect>;
+    [[nodiscard]] auto CompleteProjectScan(ProjectManagerScanWorkerResult result)
+        -> Result<ProjectManagerProductEffect>;
+    void InvalidateProjectScan() noexcept;
+    [[nodiscard]] auto NextScanGeneration() noexcept -> std::uint64_t;
     void RecordFeedback(std::string title, std::string summary, std::string detail);
     void RecordIndexRecoveryRequired();
     void RecordFailure(std::string title, const Error& error);
@@ -122,6 +139,16 @@ class ProjectManagerProductSession {
     std::string feedbackDetail_;
     ProjectManagerRecoveryAction feedbackRecovery_ = ProjectManagerRecoveryAction::None;
     std::optional<PendingDialog> pendingDialog_;
+    struct PendingScan {
+        std::uint64_t generation = 0;
+        std::filesystem::path rootFolder;
+    };
+    ProjectManagerScanOperation scanOperation_;
+    std::optional<PendingScan> pendingScan_;
+    ProjectManagerScanPhase scanPhase_ = ProjectManagerScanPhase::Idle;
+    std::uint64_t currentScanGeneration_ = 0;
+    std::uint64_t runningScanGeneration_ = 0;
+    std::uint64_t nextScanGeneration_ = 1;
     std::reference_wrapper<ProjectManagerLaunchRequestSink> launchRequestSink_;
 };
 

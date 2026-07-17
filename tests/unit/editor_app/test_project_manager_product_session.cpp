@@ -5,6 +5,7 @@
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_sinks.h"
+#include "engine/jobs/job_system.h"
 #include "engine/tools/editor_project/project_index.h"
 #include "engine/tools/editor_project/project_template.h"
 #include "tests/shared/temp_dir.h"
@@ -61,6 +62,16 @@ auto CreateIndexedProject(duct::tests::TempDir& temp, const std::filesystem::pat
     });
     EXPECT_TRUE(duct::editor_project::SaveProjectIndexAtomic(index, indexPath).IsOk());
     return project;
+}
+
+void CompleteQueuedProjectScan(duct::editor::ProjectManagerProductSession& session) {
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{.singleThread = true}).IsOk());
+    auto started = session.AdvanceProjectScan(jobs);
+    ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
+    auto completed = session.AdvanceProjectScan(jobs);
+    ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
 }
 
 } // namespace
@@ -313,6 +324,8 @@ TEST(ProjectManagerProductSession, ScanDialogCompletionReportsPartialDiagnostics
     ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
     EXPECT_TRUE(
         std::holds_alternative<duct::editor::ProjectManagerContentChanged>(effect.Unwrap()));
+    EXPECT_TRUE(session.ContentView().scanInProgress);
+    CompleteQueuedProjectScan(session);
     ASSERT_EQ(session.ContentView().projects.size(), 1U);
     const auto feedback = session.OperationFeedbackView();
     ASSERT_TRUE(feedback.has_value());
@@ -345,10 +358,148 @@ TEST(ProjectManagerProductSession, SuccessfulScanUsesStatusSummaryWithoutModal) 
     ASSERT_TRUE(effect.IsOk()) << effect.GetError().Message();
     EXPECT_TRUE(
         std::holds_alternative<duct::editor::ProjectManagerContentChanged>(effect.Unwrap()));
+    EXPECT_TRUE(session.ContentView().scanInProgress);
+    CompleteQueuedProjectScan(session);
     ASSERT_EQ(session.ContentView().projects.size(), 1U);
     EXPECT_FALSE(session.OperationFeedbackView().has_value());
     EXPECT_NE(session.ContentView().summary.lastScanText.find("1 imported"),
               std::string_view::npos);
+}
+
+TEST(ProjectManagerProductSession, CancelledQueuedScanNeverStartsOrMutatesIndex) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_product_session_scan_cancel").Unwrap();
+    auto created = duct::editor_project::CreateProjectFromTemplate(
+        duct::editor_project::CreateProjectTemplateDesc{
+            .projectName = "ShouldNotImport",
+            .targetParentDir = temp.Path(),
+        });
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+    ASSERT_TRUE(session
+                    .HandleDialogResult(
+                        duct::editor::ProjectManagerPendingDialogKind::ScanFolder,
+                        duct::platform::NativeDialogOperationResult{
+                            .status = duct::platform::NativeDialogOperationStatus::Completed,
+                            .path = temp.Path(),
+                        })
+                    .IsOk());
+
+    auto cancelled = session.HandleFinalizedIntent(duct::editor::ProjectManagerRequestCancelScan{},
+                                                   duct::editor::ProjectManagerActionContext{});
+
+    ASSERT_TRUE(cancelled.IsOk()) << cancelled.GetError().Message();
+    EXPECT_TRUE(
+        std::holds_alternative<duct::editor::ProjectManagerContentChanged>(cancelled.Unwrap()));
+    EXPECT_FALSE(session.ContentView().scanInProgress);
+    EXPECT_NE(session.ContentView().summary.lastScanText.find("cancelled"), std::string_view::npos);
+    CompleteQueuedProjectScan(session);
+    EXPECT_TRUE(session.ContentView().projects.empty());
+    EXPECT_FALSE(std::filesystem::exists(temp.Path() / "recent_projects.toml"));
+}
+
+TEST(ProjectManagerProductSession, NewQueuedScanSupersedesPreviousFolderSelection) {
+    auto temp =
+        duct::tests::TempDir::Create("project_manager_product_session_scan_supersede").Unwrap();
+    const auto firstRoot = temp.Path() / "first";
+    const auto secondRoot = temp.Path() / "second";
+    std::filesystem::create_directories(firstRoot);
+    std::filesystem::create_directories(secondRoot);
+    auto first = duct::editor_project::CreateProjectFromTemplate(
+        duct::editor_project::CreateProjectTemplateDesc{
+            .projectName = "FirstProject",
+            .targetParentDir = firstRoot,
+        });
+    auto second = duct::editor_project::CreateProjectFromTemplate(
+        duct::editor_project::CreateProjectTemplateDesc{
+            .projectName = "SecondProject",
+            .targetParentDir = secondRoot,
+        });
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session = duct::editor::ProjectManagerProductSession::Create(
+                       temp.Path() / "recent_projects.toml", launchSink)
+                       .Unwrap();
+    ASSERT_TRUE(session
+                    .HandleDialogResult(
+                        duct::editor::ProjectManagerPendingDialogKind::ScanFolder,
+                        duct::platform::NativeDialogOperationResult{
+                            .status = duct::platform::NativeDialogOperationStatus::Completed,
+                            .path = firstRoot,
+                        })
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .HandleDialogResult(
+                        duct::editor::ProjectManagerPendingDialogKind::ScanFolder,
+                        duct::platform::NativeDialogOperationResult{
+                            .status = duct::platform::NativeDialogOperationStatus::Completed,
+                            .path = secondRoot,
+                        })
+                    .IsOk());
+
+    CompleteQueuedProjectScan(session);
+
+    ASSERT_EQ(session.ContentView().projects.size(), 1U);
+    EXPECT_EQ(session.ContentView().projects.front().stableId,
+              duct::core::FormatGuid(second.Unwrap().id));
+}
+
+TEST(ProjectManagerProductSession, CompletedStaleGenerationNeverCommitsBeforeLatestScan) {
+    auto temp = duct::tests::TempDir::Create("project_manager_product_session_scan_stale").Unwrap();
+    const auto firstRoot = temp.Path() / "first";
+    const auto secondRoot = temp.Path() / "second";
+    std::filesystem::create_directories(firstRoot);
+    std::filesystem::create_directories(secondRoot);
+    auto first = duct::editor_project::CreateProjectFromTemplate(
+        duct::editor_project::CreateProjectTemplateDesc{
+            .projectName = "StaleProject",
+            .targetParentDir = firstRoot,
+        });
+    auto second = duct::editor_project::CreateProjectFromTemplate(
+        duct::editor_project::CreateProjectTemplateDesc{
+            .projectName = "LatestProject",
+            .targetParentDir = secondRoot,
+        });
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    const auto indexPath = temp.Path() / "recent_projects.toml";
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        duct::editor::ProjectManagerProductSession::Create(indexPath, launchSink).Unwrap();
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{.singleThread = true}).IsOk());
+
+    ASSERT_TRUE(session
+                    .HandleDialogResult(
+                        duct::editor::ProjectManagerPendingDialogKind::ScanFolder,
+                        duct::platform::NativeDialogOperationResult{
+                            .status = duct::platform::NativeDialogOperationStatus::Completed,
+                            .path = firstRoot,
+                        })
+                    .IsOk());
+    ASSERT_TRUE(session.AdvanceProjectScan(jobs).IsOk());
+    ASSERT_TRUE(session
+                    .HandleDialogResult(
+                        duct::editor::ProjectManagerPendingDialogKind::ScanFolder,
+                        duct::platform::NativeDialogOperationResult{
+                            .status = duct::platform::NativeDialogOperationStatus::Completed,
+                            .path = secondRoot,
+                        })
+                    .IsOk());
+
+    ASSERT_TRUE(session.AdvanceProjectScan(jobs).IsOk());
+    EXPECT_TRUE(session.ContentView().projects.empty());
+    EXPECT_FALSE(std::filesystem::exists(indexPath));
+
+    ASSERT_TRUE(session.AdvanceProjectScan(jobs).IsOk());
+    ASSERT_EQ(session.ContentView().projects.size(), 1U);
+    EXPECT_EQ(session.ContentView().projects.front().stableId,
+              duct::core::FormatGuid(second.Unwrap().id));
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
 }
 
 TEST(ProjectManagerProductSession, ForgedRevealIntentProducesVisibleFailure) {

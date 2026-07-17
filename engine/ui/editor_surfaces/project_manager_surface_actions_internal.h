@@ -18,38 +18,40 @@ struct ProjectManagerSurfaceState;
 
 namespace duct::editor::detail {
 
-void AppendProjectManagerToolbarIntents(
-    const ProjectManagerProjectToolbarResult& controls,
-    ProjectManagerSurfaceResult& result);
+void AppendProjectManagerToolbarIntents(const ProjectManagerProjectToolbarResult& controls,
+                                        bool scanInProgress, ProjectManagerSurfaceResult& result);
 
-void AppendProjectManagerProjectDetailIntents(
-    const ProjectManagerProjectDetailResult& controls, std::string_view projectId,
-    ProjectManagerSurfaceResult& result);
+void AppendProjectManagerProjectDetailIntents(const ProjectManagerProjectDetailResult& controls,
+                                              std::string_view projectId,
+                                              ProjectManagerSurfaceResult& result);
 
-void AppendProjectManagerTemplateDetailIntents(
-    const ProjectManagerTemplateDetailResult& controls, std::string_view templateId,
-    ProjectManagerSurfaceResult& result);
+void AppendProjectManagerTemplateDetailIntents(const ProjectManagerTemplateDetailResult& controls,
+                                               std::string_view templateId,
+                                               ProjectManagerSurfaceResult& result);
 
 void AppendProjectManagerStatusBarIntents(const ProjectManagerStatusBarResult& controls,
-                                                ProjectManagerSurfaceResult& result);
+                                          ProjectManagerSurfaceResult& result);
 
 void AppendProjectManagerBrowseIntent(const ProjectManagerPathFieldResult& controls,
-                                            ProjectManagerBrowseTarget target,
-                                            ProjectManagerSurfaceResult& result);
+                                      ProjectManagerBrowseTarget target,
+                                      ProjectManagerSurfaceResult& result);
 
-[[nodiscard]] auto AppendProjectManagerCreateProjectIntent(
-    bool committed, const ProjectManagerContentView& content,
-    const ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& result)
+[[nodiscard]] auto AppendProjectManagerCreateProjectIntent(bool committed,
+                                                           const ProjectManagerContentView& content,
+                                                           const ProjectManagerSurfaceState& state,
+                                                           ProjectManagerSurfaceResult& result)
     -> Result<void>;
 
-[[nodiscard]] auto AppendProjectManagerSaveTemplateIntent(
-    bool committed, const ProjectManagerContentView& content,
-    const ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& result)
+[[nodiscard]] auto AppendProjectManagerSaveTemplateIntent(bool committed,
+                                                          const ProjectManagerContentView& content,
+                                                          const ProjectManagerSurfaceState& state,
+                                                          ProjectManagerSurfaceResult& result)
     -> Result<void>;
 
-[[nodiscard]] auto AppendProjectManagerConfirmationIntent(
-    bool committed, const ProjectManagerContentView& content,
-    const ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& result)
+[[nodiscard]] auto AppendProjectManagerConfirmationIntent(bool committed,
+                                                          const ProjectManagerContentView& content,
+                                                          const ProjectManagerSurfaceState& state,
+                                                          ProjectManagerSurfaceResult& result)
     -> Result<void>;
 
 } // namespace duct::editor::detail

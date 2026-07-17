@@ -6,7 +6,7 @@ status: v1
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime]
+depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -77,6 +77,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   subsystem/code、native code 和 related error，不显示 `source_location` 的 `.cpp`、行号、函数签名或
   内部 context；完整 `FormatError()` 诊断写入 `ProjectManager` 日志，不得通过删减 core `Error` 合同来
   清理产品 UI。
+- Project Manager 的 Scan Folder 由 product session 拥有
+  `Idle/Scanning/Completed/Failed/Cancelled` 状态和 generation。worker 通过 Application-owned
+  `JobSystem` 只消费 owned root/index snapshot，并构造 index draft；主线程同时验证 generation 与
+  controller index revision 后才 atomic save/swap。扫描期间同一 toolbar control 显示 Cancel Scan；
+  新扫描取消旧 worker 并仅保留最新请求，旧结果不得回写。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
 - shell/panels/widgets/surfaces 只返回 `Result` 与 action intent；controller/document/app
@@ -111,6 +116,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
     `WM_NCHITTEST` 返回产品实际提交的 region（minimize/close 为 client-owned，maximize 为
     `HTMAXBUTTON`），禁止回退到 manifest 手写坐标。只在特定窗口状态真实存在的 DGUI target 必须由
     manifest 显式限定 `windowStates`；不存在的 target 不得用固定坐标伪造覆盖。
+12. Project Manager scan worker 不得持有 product session、controller、`EngineContext` 或 frame-local
+    borrow；取消只通过 worker-owned atomic flag 协作。关闭 route 时必须请求取消，JobSystem shutdown
+    负责 drain 已接收的 worker，任何取消或过期 generation 都不得提交 ProjectIndex draft。
 
 ## 验证
 

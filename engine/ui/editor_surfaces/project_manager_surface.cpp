@@ -1793,7 +1793,7 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                       ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.toolbar);
     const dgui::DguiVec2 max = Max(origin, layout.toolbar);
-    const ProjectManagerToolbarActionDesc kActions[] = {
+    const ProjectManagerToolbarActionDesc actions[] = {
         {.stableId = "pm_visual_new",
          .label = "New Project",
          .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
@@ -1806,16 +1806,16 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
          .width = 124.0F,
          .enabled = content.capabilities.importProject},
         {.stableId = "pm_visual_scan",
-         .label = "Scan Folder",
+         .label = content.scanInProgress ? "Cancel Scan" : "Scan Folder",
          .iconRole = ui_theme::EditorIconRole::ProjectManagerScanFolder,
          .width = 164.0F,
-         .enabled = content.capabilities.scanFolder},
+         .enabled = content.scanInProgress || content.capabilities.scanFolder},
     };
     auto toolbar = DrawProjectManagerProjectToolbar(
         Controls(context), ProjectManagerProjectToolbarDesc{
                                .min = min,
                                .max = max,
-                               .actions = kActions,
+                               .actions = actions,
                                .responsiveClass = layout.responsiveClass,
                                .outerMargin = layout.outerMargin,
                                .searchBuffer = state.searchBuffer,
@@ -1827,7 +1827,8 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
         return Result<void>::Err(std::move(toolbar).TakeError());
     }
     state.sortPreset = toolbar.Unwrap().sortPreset;
-    detail::AppendProjectManagerToolbarIntents(toolbar.Unwrap(), surfaceResult);
+    detail::AppendProjectManagerToolbarIntents(toolbar.Unwrap(), content.scanInProgress,
+                                               surfaceResult);
     if (toolbar.Unwrap().firstActionClicked) {
         OpenNewProjectModal(content, state, 0);
     }
