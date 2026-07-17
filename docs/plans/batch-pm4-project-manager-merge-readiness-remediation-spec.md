@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1–C4、D1–D3、E1/E2 和 PM4-R15 已完成；E3/E4 仍未完成；
+状态：执行中（A1/A2、B1–B4、C1–C4、D1–D3、E1/E2 和 PM4-R15 已完成；E3 进行中，E4 未完成；
 PM4-R17 已由 E2 闭合，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
 重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
@@ -705,12 +705,22 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 1. E1（已完成）：先有可信视觉/交互门禁，再按 feature 拆 session/surface TU。
 2. E2（已完成）：删除 Project Manager 内已确认废旧状态/helper；不处理 Workbench lifecycle。
-3. E3：运行完整验证、更新 truth docs、形成 closure record。
+3. E3（进行中）：运行完整验证、更新 truth docs、形成 closure record。
 4. E4：归档 PM4 spec/handoff 和本整改 spec，重接引用。
 
 PM4-R15 的 pre-PM4 ProjectIndex/manifest v1 golden fixture 门禁已在进入 E1 前闭合。PM4-R17 由 E2
 显式验收；PM4-R16 的活跃文档 truth 与归档引用由 E3/E4 闭合。
 PM4-R07 与 PM4-R18 已移交 Editor UI 重做阶段，不属于本分支的 E 批实现或判绿手段。
+
+E3 当前执行证据（2026-07-18）：Win32 chrome native structs、Project Manager/bootstrap aggregates 的
+clang-cl portability errors 已由 `4c3a46e4`、`b37ab519` 闭合，MSVC/clang-cl Ninja 全量 build 均通过；
+surface test 的 native ImGui inspection 已由 `6327dd1a` 收进 DGUI test-only seam，UI architecture
+boundary 当前零违规。Python tools/build-test suite `159/159`、include boundary 和 branch-range diff
+check 通过。完整测试仍有两个明确 stop gate：MSVC non-benchmark 的 DGUI generation 用例在全量顺序下
+失败一次但单独复跑通过；clang-cl 2595-test 全量中 rendering integration 的 frame-retirement 用例稳定
+失败，且不经过 PM4 路径。WSL2 缺 Linux build/compiler/shader prerequisites，尚无 Linux 源码结论。
+100% reference capture 又暴露全黑 window/client surface；无效 33-case 输出未提升，`553aa200` 已让
+visual harness 拒绝全黑 client，仍需恢复可信 capture surface 后从同一 committed source 重拍 65 case。
 
 每个 Batch 独立构建、测试、提交；不得把全部整改压成一个大提交，也不得在文档归档提交里混生产代码。
 
@@ -772,14 +782,15 @@ Snap Layout、标题栏拖动/双击、八方向 resize、search/sort/dropdown/s
 
 | 检查 | 结果 | 解读 |
 |---|---|---|
-| PM/native/bootstrap/editor-project/chrome 定向 CTest | 73/73 通过 | 已有局部行为有覆盖 |
-| full `debug-msvc-ninja-no-benchmark` | 2433 个已启用测试全部通过；57 个 GPU 测试按 preset disabled | 单次全套为绿，不足以消除 generation 缺陷 |
-| DGUI generation repeat | 第 5 次失败 | 已复现真实 ABA/flake |
-| UI architecture boundary | 通过 | 未发现静态依赖倒置 |
+| E3 PM/native/bootstrap/editor-project/chrome 定向 CTest | MSVC/clang-cl 目标与聚焦套件通过 | 本轮 portability 和 PM4 路径有编译/行为覆盖 |
+| full `debug-msvc-ninja-no-benchmark` | 2577 个注册测试中 DGUI generation 失败 1 次；单独复跑通过 | full-suite stop gate 未闭合，不以 retry 判绿 |
+| full `debug-clangcl` | 2595 个测试中 rendering integration 失败 1 次；单独复跑仍失败 | PM4 项通过，但全量门禁仍红；rendering failure 需独立处理 |
+| UI architecture boundary | 零违规 | test-only native ImGui inspection 已归 DGUI seam，无 checker 豁免 |
 | include boundary | 通过 | labs/production include 边界正常 |
-| visual matrix Python tests | 11/11 通过 | 只证明脚本结构；不证明 baseline/命中正确 |
-| tracked matrix baseline | 1 个历史 PNG | 68-case compare 尚无权威输入 |
-| `git diff --check 8ca86011..HEAD` | 失败 | handoff 第 3/4 行 trailing whitespace |
+| Python tools/build-test suite | 159/159 通过 | 包含 visual matrix/baseline 与边界工具测试 |
+| tracked matrix baseline | 65-case v4 approved corpus 存在；当前 E3 100% 重拍为全黑并作废 | harness 已 fail-closed；尚无可批准 E3 candidate |
+| WSL Linux | host prerequisites 缺失 | 未运行 Linux build/test，不得记为通过 |
+| `git diff --check 8ca86011..HEAD` | 通过 | 当前 branch-range 无 whitespace error |
 
 ## 12. Stop gates
 

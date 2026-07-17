@@ -90,6 +90,9 @@ no automatic baseline update option. Captures are written only below `build/`. P
 directory is always a separate manual action after explicit user approval. Until every manifest
 case has an approved baseline, `-CaptureOnly` is evidence generation rather than an exact-regression
 pass and must not be reported as byte-for-byte matrix success.
+`PrintWindow` returning success is not sufficient evidence: the capture path rejects an all-black
+client bitmap before stability hashing, so an unavailable GPU/window capture surface cannot converge
+into a false candidate corpus.
 Full-window captures are retained as Win32/DWM frame evidence for manual review; client-drawn custom
 chrome remains part of the exact client-area comparison.
 

@@ -59,17 +59,11 @@ the 100%/150% manual interaction gate are PM4 C4 work, not part of the hosted Ub
 
 ## Current Local Gates
 
-Windows local verification should prefer the NMake preset in this Codex/PowerShell environment.
-Benchmarks are excluded from the default local gate and are an explicit opt-in (see §Benchmark Gates below).
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
-```
-
-The opt-in Windows fast path uses MSVC with Ninja. Treat it as an acceleration path until repeated
-clean profiles are stable on the local machine:
+Windows local verification uses the following fallback order: MSVC + Ninja first, clang-cl + Ninja
+second, and serial NMake only after the Ninja paths actually fail or stall in the current session.
+The default MSVC/NMake gates exclude benchmarks. The existing `debug-clangcl` preset currently runs
+all registered labels, including benchmarks and locally available GPU integration tests; do not
+describe that preset as the non-benchmark gate (see §Benchmark Gates below).
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
@@ -77,12 +71,21 @@ clean profiles are stable on the local machine:
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 ```
 
-Compiler-sensitivity checks can use clang-cl:
+If MSVC + Ninja fails, use clang-cl + Ninja as the compiler-sensitivity and portability fallback:
 
 ```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
-.\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
+```
+
+Use NMake only as the last-resort serial fallback when both Ninja paths have actually failed or a
+watchdog has proven a no-output stall:
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
 ```
 
 Linux portability from Windows uses:
