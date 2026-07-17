@@ -289,6 +289,7 @@ def test_exact_oracle_captures_the_window_owned_client_surface() -> None:
     assert "PrintWindow" in capture
     assert capture.count("CaptureWindowClientAndHash(") == 3
     assert "CaptureScreenRectAndHash" not in capture
+    assert "Project Manager client capture is entirely black" in capture
 
 
 def test_capture_applies_target_window_geometry_before_first_present() -> None:

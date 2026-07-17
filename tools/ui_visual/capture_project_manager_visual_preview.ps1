@@ -239,6 +239,18 @@ public static class DuctVisualCaptureNative
                 int byteCount = Math.Abs(data.Stride) * height;
                 var bytes = new byte[byteCount];
                 Marshal.Copy(data.Scan0, bytes, 0, byteCount);
+                bool containsRenderedPixel = false;
+                for (int offset = 0; offset + 3 < bytes.Length; offset += 4)
+                {
+                    if (bytes[offset] != 0 || bytes[offset + 1] != 0 || bytes[offset + 2] != 0)
+                    {
+                        containsRenderedPixel = true;
+                        break;
+                    }
+                }
+                if (!containsRenderedPixel)
+                    throw new InvalidOperationException(
+                        "Project Manager client capture is entirely black; refusing invalid visual evidence.");
                 using (var sha256 = SHA256.Create())
                 {
                     return Convert.ToHexString(sha256.ComputeHash(bytes));
