@@ -168,6 +168,9 @@ def test_capture_waits_for_presented_frames_and_three_exact_client_frames() -> N
     assert "StableFrameCount = 3" in capture
     assert "CaptureScreenRectAndHash" in capture
     assert "IsZoomed" in capture
+    assert "MonitorFromWindow" in capture
+    assert "GetMonitorInfo" in capture
+    assert "Assert-MaximizedClientWithinWorkArea" in capture
     assert "Start-Sleep -Milliseconds 600" not in capture
     assert "Start-Sleep -Milliseconds 750" not in capture
 
@@ -200,6 +203,58 @@ def test_capture_applies_target_window_geometry_before_first_present() -> None:
     )
     assert "while ($settledMatches -lt $StableFrameCount)" in main
     assert main.index("CaptureScreenRectAndHash") < main.index('if ($Action -ne "none")')
+
+
+def test_capture_enters_maximized_state_through_the_product_system_command() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+    maximize = capture[
+        capture.index('if ($WindowState -eq "maximized")') :
+        capture.index("$presentedFrame = Wait-PresentedFrame")
+    ]
+
+    assert "SendMessage" in maximize
+    assert maximize.count("0xF030") == 2
+    assert "0xF120" in maximize
+    assert "repeated-maximize validation" in maximize
+    assert "ShowWindow($window, 3)" not in maximize
+
+
+def test_custom_chrome_region_update_is_not_reentrant_from_windowposchanged() -> None:
+    chrome = (
+        REPO_ROOT / "engine/platform/win32/window_chrome_sdl3_win32.cpp"
+    ).read_text(encoding="utf-8")
+    window_position_changed = chrome[
+        chrome.index("case WM_WINDOWPOSCHANGED:") : chrome.index(
+            "case WM_TIMER:", chrome.index("case WM_WINDOWPOSCHANGED:")
+        )
+    ]
+    window_size = chrome[
+        chrome.index("case WM_SIZE:") : chrome.index(
+            "case WM_WINDOWPOSCHANGED:", chrome.index("case WM_SIZE:")
+        )
+    ]
+
+    assert "ApplyRoundedWindowRegion" not in window_position_changed
+    assert "SetWindowRgn" not in window_position_changed
+    assert "ApplyRoundedWindowRegion" in window_size
+
+
+def test_capture_waits_for_the_product_window_without_console_fallback() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+    startup = capture[
+        capture.index("$deadline = [DateTime]::UtcNow.AddSeconds($StartupTimeoutSeconds)") :
+        capture.index("$dpi = [DuctVisualCaptureNative]::GetDpiForWindow($window)")
+    ]
+
+    assert 'FindTopLevelWindow($process.Id, "Duct Engine")' in startup
+    assert "$process.MainWindowHandle" not in startup
+    assert 'throw "Timed out waiting for the Project Manager window."' in startup
 
 
 def test_capture_converges_on_exact_restored_client_size() -> None:

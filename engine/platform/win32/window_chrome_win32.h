@@ -64,6 +64,8 @@ struct Win32MaximizeMessageDecision {
 [[nodiscard]] auto RequiredOverlappedStylePresent(HWND hwnd) noexcept -> bool;
 [[nodiscard]] auto ResolveWindowHwnd(SDL_Window* window) -> Result<HWND>;
 
+void ApplyMaximizedWorkArea(const RECT& monitorRect, const RECT& workRect,
+                            MINMAXINFO& minMax) noexcept;
 void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noexcept;
 
 [[nodiscard]] auto ResolveCaptionButtonCommand(WPARAM hitTest) noexcept

@@ -96,6 +96,14 @@ public static class DuctVisualCaptureNative
     [StructLayout(LayoutKind.Sequential)]
     public struct Point { public int X, Y; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MonitorInfo {
+        public uint Size;
+        public Rect Monitor;
+        public Rect Work;
+        public uint Flags;
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool GetClientRect(IntPtr window, out Rect rect);
 
@@ -114,6 +122,12 @@ public static class DuctVisualCaptureNative
 
     [DllImport("user32.dll")]
     public static extern bool IsZoomed(IntPtr window);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
 
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr window);
@@ -359,8 +373,29 @@ function Assert-CaptureWindowState([IntPtr]$Window, [string]$ExpectedState,
         if ($client.Width -ne $expectedWidth -or $client.Height -ne $expectedHeight) {
             throw "Restored client size mismatch: expected ${expectedWidth}x${expectedHeight}, actual $($client.Width)x$($client.Height)."
         }
+    } else {
+        Assert-MaximizedClientWithinWorkArea $Window $client
     }
     return $client
+}
+
+function Assert-MaximizedClientWithinWorkArea([IntPtr]$Window, $Client) {
+    $monitor = [DuctVisualCaptureNative]::MonitorFromWindow($Window, 2)
+    if ($monitor -eq [IntPtr]::Zero) {
+        throw "MonitorFromWindow failed for maximized capture."
+    }
+    $monitorInfo = New-Object DuctVisualCaptureNative+MonitorInfo
+    $monitorInfo.Size = [Runtime.InteropServices.Marshal]::SizeOf($monitorInfo)
+    if (-not [DuctVisualCaptureNative]::GetMonitorInfo($monitor, [ref]$monitorInfo)) {
+        throw "GetMonitorInfo failed for maximized capture."
+    }
+    $workWidth = $monitorInfo.Work.Right - $monitorInfo.Work.Left
+    $workHeight = $monitorInfo.Work.Bottom - $monitorInfo.Work.Top
+    if ($Client.X -ne $monitorInfo.Work.Left -or
+        $Client.Y -ne $monitorInfo.Work.Top -or
+        $Client.Width -ne $workWidth -or $Client.Height -ne $workHeight) {
+        throw "Maximized client must equal the monitor work area: expected ($($monitorInfo.Work.Left),$($monitorInfo.Work.Top)) ${workWidth}x${workHeight}, actual ($($Client.X),$($Client.Y)) $($Client.Width)x$($Client.Height)."
+    }
 }
 
 function Set-ClientCursor([IntPtr]$Window, [double]$ClientX, [double]$ClientY) {
@@ -463,9 +498,6 @@ try {
         }
         $process.Refresh()
         $window = [DuctVisualCaptureNative]::FindTopLevelWindow($process.Id, "Duct Engine")
-        if ($window.ToInt64() -eq 0) {
-            $window = $process.MainWindowHandle
-        }
         if ($window.ToInt64() -ne 0) {
             break
         }
@@ -483,7 +515,17 @@ try {
     $scale = $dpi / 96.0
 
     if ($WindowState -eq "maximized") {
-        [DuctVisualCaptureNative]::ShowWindow($window, 3) | Out-Null
+        [DuctVisualCaptureNative]::SendMessage(
+            $window, 0x0112, [UIntPtr]0xF030, [IntPtr]::Zero) | Out-Null
+        [void](Assert-CaptureWindowState $window $WindowState $dpi `
+            $LogicalClientWidth $LogicalClientHeight)
+        [DuctVisualCaptureNative]::SendMessage(
+            $window, 0x0112, [UIntPtr]0xF120, [IntPtr]::Zero) | Out-Null
+        if ([DuctVisualCaptureNative]::IsZoomed($window)) {
+            throw "Window remained maximized after SC_RESTORE during repeated-maximize validation."
+        }
+        [DuctVisualCaptureNative]::SendMessage(
+            $window, 0x0112, [UIntPtr]0xF030, [IntPtr]::Zero) | Out-Null
     } else {
         [DuctVisualCaptureNative]::ShowWindow($window, 9) | Out-Null
         Set-RestoredLogicalClientSize $window $dpi $LogicalClientWidth $LogicalClientHeight

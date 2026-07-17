@@ -37,15 +37,6 @@ constexpr COLORREF kInteractiveResizeLabelColor = RGB(214, 214, 210);
     return GetMonitorInfoW(monitor, &monitorInfo) != FALSE;
 }
 
-[[nodiscard]] auto WorkAreaForWindow(HWND hwnd, RECT& workArea) noexcept -> bool {
-    MONITORINFO monitorInfo{};
-    if (!GetMonitorInfoForWindow(hwnd, monitorInfo)) {
-        return false;
-    }
-    workArea = monitorInfo.rcWork;
-    return true;
-}
-
 [[nodiscard]] auto IsResizeHitTest(LRESULT hitTest) noexcept -> bool {
     return hitTest == HTLEFT || hitTest == HTRIGHT || hitTest == HTTOP || hitTest == HTBOTTOM ||
            hitTest == HTTOPLEFT || hitTest == HTTOPRIGHT || hitTest == HTBOTTOMLEFT ||
@@ -58,20 +49,7 @@ void ApplyMaximizedWorkArea(HWND hwnd, MINMAXINFO& minMax) noexcept {
         return;
     }
 
-    const RECT& monitorRect = monitorInfo.rcMonitor;
-    const RECT& workRect = monitorInfo.rcWork;
-    const UINT dpi = win32::DpiForWindowOrDefault(hwnd);
-    const int frameX =
-        GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-    const int frameY =
-        GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-    const int workWidth = workRect.right - workRect.left;
-    const int workHeight = workRect.bottom - workRect.top;
-
-    minMax.ptMaxPosition.x = workRect.left - monitorRect.left + frameX;
-    minMax.ptMaxPosition.y = workRect.top - monitorRect.top + frameY;
-    minMax.ptMaxSize.x = std::max(workWidth - 2 * frameX, 1);
-    minMax.ptMaxSize.y = std::max(workHeight - 2 * frameY, 1);
+    win32::ApplyMaximizedWorkArea(monitorInfo.rcMonitor, monitorInfo.rcWork, minMax);
 }
 
 void ApplyRoundedWindowRegion(HWND hwnd) noexcept {
@@ -137,50 +115,66 @@ auto Window::Impl::MaximizeOrRestoreWin32CustomChrome() -> Result<void> {
                                  duct::ErrorSubsystem::Platform);
     }
 
-    if (!customChromePseudoMaximized_ && IsZoomed(hwnd_)) {
-        ShowWindow(hwnd_, SW_RESTORE);
-        ApplyRoundedWindowRegion(hwnd_);
-        return Result<void>::Ok();
+    const bool maximized = IsZoomed(hwnd_) != FALSE;
+    const bool changed = maximized ? SDL_RestoreWindow(window_) : SDL_MaximizeWindow(window_);
+    if (!changed) {
+        return Result<void>::Err(
+            ErrorCode::PlatformFailure,
+            std::string(maximized ? "SDL_RestoreWindow failed: " : "SDL_MaximizeWindow failed: ") +
+                SDL_GetError(),
+            duct::ErrorSubsystem::Platform);
     }
-
-    if (customChromePseudoMaximized_) {
-        const RECT restoreRect = customChromeRestoreRect_;
-        customChromePseudoMaximized_ = false;
-        if (!SetWindowPos(hwnd_, nullptr, restoreRect.left, restoreRect.top, RectWidth(restoreRect),
-                          RectHeight(restoreRect),
-                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
-            const DWORD nativeCode = GetLastError();
-            return Result<void>::Err(win32::MakeWin32Error("SetWindowPos restore", nativeCode));
-        }
-        ApplyRoundedWindowRegion(hwnd_);
-        return Result<void>::Ok();
-    }
-
-    RECT currentRect{};
-    RECT workArea{};
-    if (!GetWindowRect(hwnd_, &currentRect)) {
-        const DWORD nativeCode = GetLastError();
-        return Result<void>::Err(win32::MakeWin32Error("GetWindowRect", nativeCode));
-    }
-    if (!WorkAreaForWindow(hwnd_, workArea)) {
-        const DWORD nativeCode = GetLastError();
-        return Result<void>::Err(win32::MakeWin32Error("GetMonitorInfoW", nativeCode));
-    }
-
-    customChromeRestoreRect_ = currentRect;
-    customChromePseudoMaximized_ = true;
-    if (!SetWindowPos(hwnd_, nullptr, workArea.left, workArea.top, RectWidth(workArea),
-                      RectHeight(workArea), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
-        const DWORD nativeCode = GetLastError();
-        customChromePseudoMaximized_ = false;
-        return Result<void>::Err(win32::MakeWin32Error("SetWindowPos maximize", nativeCode));
-    }
-    SetWindowRgn(hwnd_, nullptr, TRUE);
     return Result<void>::Ok();
 }
 
 auto Window::Impl::IsWin32CustomChromeMaximized() const noexcept -> bool {
-    return customChromePseudoMaximized_ || (hwnd_ != nullptr && IsZoomed(hwnd_));
+    return hwnd_ != nullptr && IsZoomed(hwnd_) != FALSE;
+}
+
+auto Window::Impl::GetWin32CustomChromePlacement() const -> Result<WindowPlacement> {
+    if (hwnd_ == nullptr) {
+        return Result<WindowPlacement>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND",
+                                            duct::ErrorSubsystem::Platform);
+    }
+    WINDOWPLACEMENT nativePlacement{.length = sizeof(WINDOWPLACEMENT)};
+    if (!GetWindowPlacement(hwnd_, &nativePlacement)) {
+        const DWORD nativeCode = GetLastError();
+        return Result<WindowPlacement>::Err(
+            win32::MakeWin32Error("GetWindowPlacement", nativeCode));
+    }
+    const RECT& restored = nativePlacement.rcNormalPosition;
+    return Result<WindowPlacement>::Ok(WindowPlacement{
+        .x = restored.left,
+        .y = restored.top,
+        .width = static_cast<std::uint32_t>(std::max(RectWidth(restored), 0)),
+        .height = static_cast<std::uint32_t>(std::max(RectHeight(restored), 0)),
+        .maximized = IsZoomed(hwnd_) != FALSE,
+    });
+}
+
+auto Window::Impl::SetWin32CustomChromePlacement(const WindowPlacement& placement) -> Result<void> {
+    if (hwnd_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    WINDOWPLACEMENT nativePlacement{.length = sizeof(WINDOWPLACEMENT)};
+    if (!GetWindowPlacement(hwnd_, &nativePlacement)) {
+        const DWORD nativeCode = GetLastError();
+        return Result<void>::Err(win32::MakeWin32Error("GetWindowPlacement", nativeCode));
+    }
+    nativePlacement.flags = 0;
+    nativePlacement.showCmd = placement.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+    nativePlacement.rcNormalPosition = RECT{
+        .left = placement.x,
+        .top = placement.y,
+        .right = placement.x + static_cast<LONG>(placement.width),
+        .bottom = placement.y + static_cast<LONG>(placement.height),
+    };
+    if (!SetWindowPlacement(hwnd_, &nativePlacement)) {
+        const DWORD nativeCode = GetLastError();
+        return Result<void>::Err(win32::MakeWin32Error("SetWindowPlacement", nativeCode));
+    }
+    return Result<void>::Ok();
 }
 
 void Window::Impl::NormalizeWin32CustomChromePlacement() noexcept {
@@ -408,7 +402,7 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         }
         const LRESULT hitTest = impl->HitTestFromProvider(
             SIZE{.cx = providerWidth, .cy = providerHeight}, providerPoint->x, providerPoint->y);
-        if (impl->customChromePseudoMaximized_ && IsResizeHitTest(hitTest)) {
+        if (IsZoomed(hwnd) && IsResizeHitTest(hitTest)) {
             return HTCLIENT;
         }
         return hitTest;
@@ -466,42 +460,29 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         break;
     case WM_NCCALCSIZE:
         if (wParam != FALSE) {
-            if (IsZoomed(hwnd)) {
-                auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
-                HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
+            WINDOWPLACEMENT placement{.length = sizeof(WINDOWPLACEMENT)};
+            if (GetWindowPlacement(hwnd, &placement) && placement.showCmd == SW_SHOWMAXIMIZED) {
                 MONITORINFO monitorInfo{};
-                monitorInfo.cbSize = sizeof(MONITORINFO);
-                if (GetMonitorInfoW(monitor, &monitorInfo)) {
+                if (GetMonitorInfoForWindow(hwnd, monitorInfo)) {
                     params->rgrc[0] = monitorInfo.rcWork;
+                    return 0;
                 }
             }
-            return WVR_REDRAW;
         }
-        break;
+        return CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
     case WM_NCACTIVATE:
         return TRUE;
     case WM_NCPAINT:
         return 0;
-    case WM_SYSCOMMAND: {
-        const WPARAM command = wParam & 0xFFF0U;
-        if (command == SC_MAXIMIZE ||
-            (command == SC_RESTORE && impl->IsWin32CustomChromeMaximized())) {
-            (void)impl->MaximizeOrRestoreWin32CustomChrome();
-            return 0;
-        }
-        break;
-    }
-    case WM_SIZE:
-    case WM_WINDOWPOSCHANGED:
-        if (impl->customChromePseudoMaximized_) {
-            RECT windowRect{};
-            RECT workArea{};
-            if (!GetWindowRect(hwnd, &windowRect) || !WorkAreaForWindow(hwnd, workArea) ||
-                !EqualRect(&windowRect, &workArea)) {
-                impl->customChromePseudoMaximized_ = false;
-            }
-        }
+    case WM_SIZE: {
+        const LRESULT result =
+            CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
         ApplyRoundedWindowRegion(hwnd);
+        impl->ResizeWin32InteractiveResizeOverlay();
+        return result;
+    }
+    case WM_WINDOWPOSCHANGED:
         impl->ResizeWin32InteractiveResizeOverlay();
         break;
     case WM_TIMER:
@@ -512,6 +493,7 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         }
         break;
     case WM_GETMINMAXINFO: {
+        (void)CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
         auto* minMax = reinterpret_cast<MINMAXINFO*>(lParam);
         const UINT dpi = win32::DpiForWindowOrDefault(hwnd);
         minMax->ptMinTrackSize.x = win32::ScaleLogicalToPhysical(
@@ -519,7 +501,7 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         minMax->ptMinTrackSize.y = win32::ScaleLogicalToPhysical(
             static_cast<int>(impl->sizeConstraints_.minimumHeight), dpi);
         ApplyMaximizedWorkArea(hwnd, *minMax);
-        break;
+        return 0;
     }
     case WM_NCRBUTTONUP:
         if (wParam == HTCAPTION) {
@@ -535,20 +517,14 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
             return 0;
         }
         break;
-    case WM_NCLBUTTONDBLCLK:
-        if (wParam == HTCAPTION) {
-            (void)impl->MaximizeOrRestoreWin32CustomChrome();
-            return 0;
-        }
-        break;
     case WM_NCLBUTTONUP:
         switch (win32::ResolveCaptionButtonCommand(wParam)) {
         case win32::Win32CaptionButtonCommand::Minimize:
             ShowWindow(hwnd, SW_MINIMIZE);
             return 0;
         case win32::Win32CaptionButtonCommand::MaximizeOrRestore:
-            (void)impl->MaximizeOrRestoreWin32CustomChrome();
-            return 0;
+            return CallWindowProcW(impl->originalWndProc_, hwnd, WM_SYSCOMMAND,
+                                   IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, lParam);
         case win32::Win32CaptionButtonCommand::Close:
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
             return 0;
@@ -700,7 +676,6 @@ void Window::Impl::DisableWin32CustomChrome() noexcept {
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
     customChromeSubclassed_ = false;
-    customChromePseudoMaximized_ = false;
     clientDrawnMaximizeButtonDown_ = false;
     originalWndProc_ = nullptr;
     originalWindowStyle_ = 0;

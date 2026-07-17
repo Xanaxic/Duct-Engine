@@ -314,6 +314,11 @@ auto Window::GetPlacement() const -> Result<WindowPlacement> {
         return Result<WindowPlacement>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                             duct::ErrorSubsystem::Platform);
     }
+#if defined(_WIN32)
+    if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+        return impl_->GetWin32CustomChromePlacement();
+    }
+#endif
     int x = 0;
     int y = 0;
     if (!SDL_GetWindowPosition(impl_->window_, &x, &y)) {
@@ -355,6 +360,12 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
                                  duct::ErrorSubsystem::Platform);
     }
 
+#if defined(_WIN32)
+    if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+        return impl_->SetWin32CustomChromePlacement(placement);
+    }
+#endif
+
     if ((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0) {
         if (!SDL_RestoreWindow(impl_->window_)) {
             return Result<void>::Err(ErrorCode::PlatformFailure,
@@ -373,21 +384,11 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
                                  std::string("SDL_SetWindowSize failed: ") + SDL_GetError(),
                                  duct::ErrorSubsystem::Platform);
     }
-#if defined(_WIN32)
-    if (placement.maximized && impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
-        return impl_->MaximizeOrRestoreWin32CustomChrome();
-    }
-#endif
     if (placement.maximized && !SDL_MaximizeWindow(impl_->window_)) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_MaximizeWindow failed: ") + SDL_GetError(),
                                  duct::ErrorSubsystem::Platform);
     }
-#if defined(_WIN32)
-    if (!placement.maximized && impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
-        impl_->NormalizeWin32CustomChromePlacement();
-    }
-#endif
     return Result<void>::Ok();
 }
 

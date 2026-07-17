@@ -55,12 +55,10 @@ struct Window::Impl {
     HWND hwnd_ = nullptr;
     WNDPROC originalWndProc_ = nullptr;
     LONG_PTR originalWindowStyle_ = 0;
-    RECT customChromeRestoreRect_{};
     bool customChromeSubclassed_ = false;
     bool originalWindowStyleCaptured_ = false;
     bool originalWindowBordered_ = true;
     bool originalWindowBorderedCaptured_ = false;
-    bool customChromePseudoMaximized_ = false;
     bool clientDrawnMaximizeButtonDown_ = false;
     HWND interactiveResizeOverlayHwnd_ = nullptr;
 #endif
@@ -78,6 +76,9 @@ struct Window::Impl {
     [[nodiscard]] auto ApplyDwmCustomFrame() -> Result<void>;
     [[nodiscard]] auto MaximizeOrRestoreWin32CustomChrome() -> Result<void>;
     [[nodiscard]] auto IsWin32CustomChromeMaximized() const noexcept -> bool;
+    [[nodiscard]] auto GetWin32CustomChromePlacement() const -> Result<WindowPlacement>;
+    [[nodiscard]] auto SetWin32CustomChromePlacement(const WindowPlacement& placement)
+        -> Result<void>;
     void NormalizeWin32CustomChromePlacement() noexcept;
     void PushInteractiveResizeEvent(bool begin) noexcept;
     [[nodiscard]] auto BeginWin32InteractiveResizeOverlay() noexcept -> bool;

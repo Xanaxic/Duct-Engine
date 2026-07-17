@@ -59,6 +59,44 @@ TEST(PlatformWindowChrome, FallbackHitTestUsesProviderExtentWithoutSecondDpiConv
               HTRIGHT);
 }
 
+TEST(PlatformWindowChrome, MaximizedBoundsUseWorkAreaAt1080p2kAnd4k) {
+    struct Case {
+        RECT monitor;
+        RECT work;
+        POINT expectedPosition;
+        POINT expectedSize;
+    };
+    constexpr Case kCases[]{
+        {
+            .monitor = RECT{.left = 0, .top = 0, .right = 1920, .bottom = 1080},
+            .work = RECT{.left = 0, .top = 0, .right = 1920, .bottom = 1040},
+            .expectedPosition = POINT{.x = 0, .y = 0},
+            .expectedSize = POINT{.x = 1920, .y = 1040},
+        },
+        {
+            .monitor = RECT{.left = 0, .top = 0, .right = 2560, .bottom = 1440},
+            .work = RECT{.left = 0, .top = 48, .right = 2560, .bottom = 1440},
+            .expectedPosition = POINT{.x = 0, .y = 48},
+            .expectedSize = POINT{.x = 2560, .y = 1392},
+        },
+        {
+            .monitor = RECT{.left = -3840, .top = 0, .right = 0, .bottom = 2160},
+            .work = RECT{.left = -3840, .top = 0, .right = -64, .bottom = 2160},
+            .expectedPosition = POINT{.x = 0, .y = 0},
+            .expectedSize = POINT{.x = 3776, .y = 2160},
+        },
+    };
+
+    for (const auto& testCase : kCases) {
+        MINMAXINFO info{};
+        duct::platform::win32::ApplyMaximizedWorkArea(testCase.monitor, testCase.work, info);
+        EXPECT_EQ(info.ptMaxPosition.x, testCase.expectedPosition.x);
+        EXPECT_EQ(info.ptMaxPosition.y, testCase.expectedPosition.y);
+        EXPECT_EQ(info.ptMaxSize.x, testCase.expectedSize.x);
+        EXPECT_EQ(info.ptMaxSize.y, testCase.expectedSize.y);
+    }
+}
+
 TEST(PlatformWindowChrome, ClientDrawnMaximizePreservesNativeHitTest) {
     duct::platform::WindowHitTestProvider provider;
     provider.maximizeButtonPaintPolicy =

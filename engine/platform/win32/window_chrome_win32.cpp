@@ -162,6 +162,14 @@ auto ResolveWindowHwnd(SDL_Window* window) -> Result<HWND> {
     return Result<HWND>::Ok(hwnd);
 }
 
+void ApplyMaximizedWorkArea(const RECT& monitorRect, const RECT& workRect,
+                            MINMAXINFO& minMax) noexcept {
+    minMax.ptMaxPosition.x = workRect.left - monitorRect.left;
+    minMax.ptMaxPosition.y = workRect.top - monitorRect.top;
+    minMax.ptMaxSize.x = std::max(workRect.right - workRect.left, 1L);
+    minMax.ptMaxSize.y = std::max(workRect.bottom - workRect.top, 1L);
+}
+
 void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noexcept {
     if (hwnd == nullptr) {
         return;
