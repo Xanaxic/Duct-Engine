@@ -1,6 +1,6 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1–C3、C4 自动视觉门禁和 D1–D3 已完成；C4 人工门禁、PM4-R15 与 E1–E4 仍未完成；
+状态：执行中（A1/A2、B1–B4、C1–C4 和 D1–D3 已完成；PM4-R15 与 E1–E4 仍未完成；
 PM4-R17 由 E2 承接，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
 重做阶段；当前仍为 **Request Changes / 不建议合并**）
 
@@ -654,8 +654,8 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
    审查发现的高 DPI modal 溢字；最终 65-case corpus 从 committed source `96114103` 在 Windows
    build 26200、Vulkan、`NVIDIA GeForce RTX 5060 Ti` 环境重拍并于 2026-07-18 人工批准。100% 为
    33 case；150% 为 32 case，并使用 3620x2036 显示模式保证 2040x1470 restored client 全部在屏内。
-4. C4（自动门禁已完成，人工门禁待完成）：window-owned 65-case corpus 在真实 100%/150%、
-   restored/maximized 环境零容差 exact 通过；仍需完成 Windows window/interaction 人工门禁。
+4. C4（已完成）：window-owned 65-case corpus 在真实 100%/150%、restored/maximized 环境零容差
+   exact 通过；2026-07-18 用户在相同 100%/150% 环境完成人工 window/interaction 验收并明确批准。
 
 建议提交：
 
@@ -737,6 +737,10 @@ git diff --check 8ca86011..HEAD
 9. Open/Create 产生 owned one-shot launch request，Manager 完整 teardown 后 bootstrap 才重新校验项目；
    验收止于 Workspace Application 创建接口，不进入或操作现有 Workspace UI；
 10. visual harness 记录的 semantic target 与真实 hit region 一致，再进行截图比较。
+
+结果（2026-07-18）：用户在真实 100% 和 150% DPI 下完成 restored/maximized 验收；窗口按钮、
+Snap Layout、标题栏拖动/双击、八方向 resize、search/sort/dropdown/scrollbar 和 modal 控件均命中正确，
+未发现裁切、溢字或错误 resize cursor。C4 人工 window/interaction gate 通过。
 
 ### 11.3 当前审查证据
 

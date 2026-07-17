@@ -1,6 +1,6 @@
 # Project Manager Visual Preview Oracle
 
-Status: formal workflow closed through PM4; C4 automated 65-case exact gate passed, manual gate pending
+Status: formal workflow closed through PM4; C4 automated and manual gates passed
 
 The approved Project Manager preview remains the protected visual truth after its renderer graduated
 to the formal product surface. The cutover does not delete or restyle its fonts, layout, custom
@@ -154,6 +154,11 @@ off-screen pixels. C4 recaptured all 65 cases through the HWND-owned client surf
 comparison at 100% (`2560x1440`) and 150% (`3620x2036`). The earlier screen-derived corpus had one
 100% close-hover image contaminated by a stale Windows Snap Layout flyout; the approved window-owned
 corpus removes that external overlay without changing Project Manager geometry or styling.
+
+On 2026-07-18, the user also approved the C4 Windows window/interaction gate on real 100% and 150%
+DPI displays. Restored and maximized window controls, Snap Layout hover, title-bar drag/double-click,
+eight-direction resize, search, sort, Settings dropdown, scrollbar, and modal controls all behaved
+correctly without clipping, overflow, or incorrect hit targets.
 
 `baseline-projects-restored.png` is the earlier 1350x990 full-window evidence from commit
 `38fddeea139be2152ae9165e89b6b355340f31f7`. It remains historical evidence, not a substitute for

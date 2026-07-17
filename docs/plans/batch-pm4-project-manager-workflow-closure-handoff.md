@@ -7,8 +7,8 @@
 当前批准视觉 source：`96114103ded97caf3c2eb88615c47b01f29eaf8e`。拉取后应在当前分支历史中看到
 `fix(project-manager): fail closed on unavailable project capabilities` 和批准 corpus 提交。
 
-当前阶段：PM4 workflow Unit 0–4、A1/A2、B1–B4、C1–C3、C4 自动视觉门禁和 D1–D3 已完成。
-仍未闭合：C4 人工门禁、PM4-R15、E1–E4；不得把自动 exact 通过误写成整个整改完成。
+当前阶段：PM4 workflow Unit 0–4、A1/A2、B1–B4、C1–C4 和 D1–D3 已完成。
+仍未闭合：PM4-R15、E1–E4；不得把 C4 通过误写成整个整改完成。
 
 执行规范（SSOT）：`docs/plans/batch-pm4-project-manager-merge-readiness-remediation-spec.md`
 
@@ -115,8 +115,8 @@ Windows DPI change
   full-window evidence 均已人工检查。150% 使用 3620x2036 显示模式，保证 2040x1470 restored client
   完整位于屏内；2560x1440 下受任务栏/屏外像素污染的诊断 set 已拒绝且未提升。
 - 批准 corpus 锁定 Windows build 26200、Vulkan、`NVIDIA GeForce RTX 5060 Ti`、matrix 和 UI asset
-  SHA256。C4 已在真实 100%/150% 环境从头完成 window-owned capture + exact compare；仍需完成
-  人工交互门禁。
+  SHA256。C4 已在真实 100%/150% 环境从头完成 window-owned capture + exact compare；2026-07-18
+  用户又在相同 DPI 环境完成 restored/maximized window/interaction 人工验收并明确批准。
 
 ## 4. 当前 C3 状态：65-case 语料已批准
 
@@ -198,7 +198,7 @@ python tools\ui_visual\project_manager_visual_baselines.py prepare-candidate `
 没有用户明确批准前，停止在 candidate；不得写 `approval.status = approved`，不得把 PNG 复制进
 `docs/reference/**/matrix-v4/`。批准后才提升 65 个 client PNG + manifest，并运行 corpus checker。
 
-## 6. C3 完成后执行 C4
+## 6. C4 完成记录
 
 1. 在真实 100% 和 150% 环境分别运行非 `CaptureOnly` exact matrix，要求 65 case 零容差 RGBA 通过。
 2. restored/maximized 人工验证 Minimize、Maximize/Restore、Close、Snap、拖动、resize cursor。
@@ -211,14 +211,14 @@ python tools\ui_visual\project_manager_visual_baselines.py prepare-candidate `
 | 项目 | 状态 | 闭合目标 |
 |---|---|---|
 | C3 批准语料 | 已完成 | source `96114103` 的 65-case corpus 已批准并由 manifest 锁定 |
-| C4 | 自动门禁完成，人工待完成 | window-owned 65-case exact 已在真实 100%/150% 通过；待 window/interaction 人工门禁 |
+| C4 | 已完成 | window-owned 65-case exact 与真实 100%/150% window/interaction 人工门禁均通过 |
 | PM4-R15 | 未开始 | 增加 pre-PM4 ProjectIndex/manifest v1 只读 golden fixtures 与兼容测试 |
 | E1 / PM4-R13 | 未开始 | 可信视觉门禁后按 feature 拆 session/surface 热点，行为不变 |
 | E2 / PM4-R17 | 未开始 | 删除确认废旧状态/helper，不碰 Workbench lifecycle |
 | E3 | 未开始 | 全量 MSVC/clang-cl/WSL/boundary/truth-doc closure record，并关闭红门禁 |
 | E4 / PM4-R16 | 未开始 | 归档 PM4 spec/handoff/整改 spec，重接引用并做 branch-range diff check |
 
-推荐的剩余执行顺序：`C4 -> PM4-R15 -> E1 -> E2 -> E3 -> E4`。C4 是 E1 的前置证据；
+推荐的剩余执行顺序：`PM4-R15 -> E1 -> E2 -> E3 -> E4`。C4 已作为 E1 的前置证据闭合；
 PM4-R15 必须在 E3 前闭合。PM4-R07 DGUI generation 与 PM4-R18 Workbench lifecycle 继续
 留在 Editor UI 重做阶段，不属于上述剩余批次，也不得借 E1/E2 顺手修改。
 
@@ -259,11 +259,11 @@ clang-cl 仍被 D1 已提交 Win32 chrome 文件的 4 个 missing-field initiali
 3. docs/plans/batch-pm4-project-manager-merge-readiness-remediation-spec.md
 4. docs/reference/editor-ui/project-manager-preview-baseline.md
 
-当前分支是 codex/project-manager-chrome-visual-pass。PM4 workflow Unit 0-4、A1/A2、B1-B4、C1-C3、
+当前分支是 codex/project-manager-chrome-visual-pass。PM4 workflow Unit 0-4、A1/A2、B1-B4、C1-C4、
 D1-D3 已完成；批准 corpus source 是 96114103，Windows build 26200，Vulkan，NVIDIA GeForce RTX
-5060 Ti。C4 window-owned 65-case exact 已在真实 100%/150% 通过；尚未闭合的是 C4 人工门禁、
-PM4-R15、E1-E4。
-下一步只完成 C4 人工 window/interaction gate。不要重做 C3、自动 exact、Unit 3 或 D1-D3，
-不要在 C4 前进入 E1，也不要修改 dock、Workbench 或 Editor Framework。先核对分支、HEAD、工作树、
-approved manifest 和显示环境并汇报，再等我说开始。
+5060 Ti。C4 window-owned 65-case exact 与真实 100%/150% window/interaction 人工门禁均已通过；
+尚未闭合的是 PM4-R15、E1-E4。
+下一步只完成 PM4-R15：增加 pre-PM4 ProjectIndex/manifest v1 只读 golden fixtures 与兼容测试。
+不要重做 C3/C4、Unit 3 或 D1-D3，也不要修改 dock、Workbench 或 Editor Framework。先核对分支、
+HEAD、工作树和既有持久化合同并汇报，再等我说开始。
 ```
