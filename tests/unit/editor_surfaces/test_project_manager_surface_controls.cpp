@@ -441,23 +441,9 @@ TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion
         duct::editor::ResolveProjectManagerStartupErrorModalLayout(kCanvasWidth, kCanvasHeight);
     ASSERT_TRUE(layoutResult.IsOk()) << layoutResult.GetError().Message();
     const auto summary = layoutResult.Unwrap().summary;
-    const ImGuiWindow* feedbackWindow =
-        ImGui::FindWindowByName("Project Manager Feedback##pm_operation_feedback_modal");
-    ASSERT_NE(feedbackWindow, nullptr);
-    const ImVec4 expectedClip{summary.x, summary.y, summary.x + summary.width,
-                              summary.y + summary.height};
-    bool foundSummaryClip = false;
-    for (const ImDrawCmd& command : feedbackWindow->DrawList->CmdBuffer) {
-        constexpr float kTolerance = 0.01F;
-        if (std::fabs(command.ClipRect.x - expectedClip.x) <= kTolerance &&
-            std::fabs(command.ClipRect.y - expectedClip.y) <= kTolerance &&
-            std::fabs(command.ClipRect.z - expectedClip.z) <= kTolerance &&
-            std::fabs(command.ClipRect.w - expectedClip.w) <= kTolerance) {
-            foundSummaryClip = true;
-            break;
-        }
-    }
-    EXPECT_TRUE(foundSummaryClip)
+    EXPECT_TRUE(duct::dgui::test::WindowDrawListContainsClipRect(
+        "Project Manager Feedback##pm_operation_feedback_modal", summary.x, summary.y,
+        summary.x + summary.width, summary.y + summary.height))
         << "operation feedback summary draw command must be clipped to its layout region";
     EXPECT_TRUE(frame.End().IsOk());
 }

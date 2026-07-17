@@ -6,6 +6,7 @@
 #include <imgui_internal.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <optional>
 #include <string>
@@ -87,6 +88,27 @@ class ImGuiWindowScope {
     ImGuiWindowScope(const ImGuiWindowScope&) = delete;
     auto operator=(const ImGuiWindowScope&) -> ImGuiWindowScope& = delete;
 };
+
+[[nodiscard]] inline auto WindowDrawListContainsClipRect(const char* windowName, float minX,
+                                                         float minY, float maxX, float maxY,
+                                                         float tolerance = 0.01F) -> bool {
+    if (windowName == nullptr || ImGui::GetCurrentContext() == nullptr) {
+        return false;
+    }
+    const ImGuiWindow* window = ImGui::FindWindowByName(windowName);
+    if (window == nullptr) {
+        return false;
+    }
+    for (const ImDrawCmd& command : window->DrawList->CmdBuffer) {
+        if (std::fabs(command.ClipRect.x - minX) <= tolerance &&
+            std::fabs(command.ClipRect.y - minY) <= tolerance &&
+            std::fabs(command.ClipRect.z - maxX) <= tolerance &&
+            std::fabs(command.ClipRect.w - maxY) <= tolerance) {
+            return true;
+        }
+    }
+    return false;
+}
 
 [[nodiscard]] inline auto BeginFrame(DguiRuntime& runtime, const ui_runtime::UiDrawContext& ui)
     -> Result<DguiFrame> {
