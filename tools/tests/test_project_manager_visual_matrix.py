@@ -1,10 +1,100 @@
 from __future__ import annotations
 
 import json
+import shutil
+import struct
+import subprocess
+import zlib
 from pathlib import Path
+
+import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _powershell() -> str | None:
+    return shutil.which("pwsh") or shutil.which("powershell")
+
+
+def _write_solid_rgba_png(
+    path: Path,
+    width: int,
+    height: int,
+    color: tuple[int, int, int, int],
+    overrides: dict[tuple[int, int], tuple[int, int, int, int]],
+) -> None:
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            row.extend(overrides.get((x, y), color))
+        rows.append(bytes(row))
+
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        body = kind + payload
+        return struct.pack(">I", len(payload)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(b"".join(rows)))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _run_exact_verifier(
+    capture: Path, baseline: Path
+) -> subprocess.CompletedProcess[str]:
+    shell = _powershell()
+    if shell is None:
+        pytest.skip("PowerShell is required to exercise the Windows RGBA verifier")
+    return subprocess.run(
+        [
+            shell,
+            "-NoProfile",
+            "-File",
+            str(REPO_ROOT / "tools/ui_visual/verify_project_manager_visual_preview.ps1"),
+            "-CapturePath",
+            str(capture),
+            "-BaselinePath",
+            str(baseline),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_exact_verifier_accepts_identical_client_surfaces(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.png"
+    capture = tmp_path / "capture.png"
+    _write_solid_rgba_png(baseline, 32, 24, (10, 20, 30, 255), {})
+    _write_solid_rgba_png(capture, 32, 24, (10, 20, 30, 255), {})
+
+    result = _run_exact_verifier(capture, baseline)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Exact app-owned client RGBA match" in result.stdout
+
+
+def test_exact_verifier_rejects_any_client_pixel_difference(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.png"
+    capture = tmp_path / "capture.png"
+    _write_solid_rgba_png(baseline, 32, 24, (10, 20, 30, 255), {})
+    _write_solid_rgba_png(
+        capture,
+        32,
+        24,
+        (10, 20, 30, 255),
+        {(0, 0): (90, 80, 70, 255)},
+    )
+
+    result = _run_exact_verifier(capture, baseline)
+
+    assert result.returncode != 0
+    assert "first-pixel=(0,0)" in result.stdout + result.stderr
 
 
 def test_project_manager_visual_matrix_covers_required_oracle_states() -> None:
@@ -166,7 +256,7 @@ def test_capture_waits_for_presented_frames_and_three_exact_client_frames() -> N
     assert "Wait-PresentedFrame" in capture
     assert "DUCT_PM_VISUAL_FRAME_READY" in capture
     assert "StableFrameCount = 3" in capture
-    assert "CaptureScreenRectAndHash" in capture
+    assert "CaptureWindowClientAndHash" in capture
     assert "IsZoomed" in capture
     assert "MonitorFromWindow" in capture
     assert "GetMonitorInfo" in capture
@@ -183,11 +273,22 @@ def test_capture_uses_one_physical_coordinate_space_at_high_dpi() -> None:
 
     awareness = capture.index("SetProcessDpiAwarenessContext")
     drawing = capture.index("Add-Type -AssemblyName System.Drawing")
-    capture_pixels = capture.index("CaptureScreenRectAndHash")
+    capture_pixels = capture.index("CaptureWindowClientAndHash")
     assert awareness < drawing < capture_pixels
     assert "GetAwarenessFromDpiAwarenessContext" in capture
     assert "[IntPtr]::new(-4)" in capture
     assert "DwmFlush" in capture
+
+
+def test_exact_oracle_captures_the_window_owned_client_surface() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+
+    assert "PrintWindow" in capture
+    assert capture.count("CaptureWindowClientAndHash(") == 3
+    assert "CaptureScreenRectAndHash" not in capture
 
 
 def test_capture_applies_target_window_geometry_before_first_present() -> None:
@@ -202,7 +303,51 @@ def test_capture_applies_target_window_geometry_before_first_present() -> None:
         "Wait-PresentedFrame"
     )
     assert "while ($settledMatches -lt $StableFrameCount)" in main
-    assert main.index("CaptureScreenRectAndHash") < main.index('if ($Action -ne "none")')
+    assert main.index("CaptureWindowClientAndHash") < main.index('if ($Action -ne "none")')
+
+
+def test_capture_neutralizes_pointer_before_stability_sampling() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+    main = capture[capture.index("$process = Start-Process") :]
+
+    neutralize = main.index("Set-NeutralCapturePointer")
+    settle = main.index("while ($settledMatches -lt $StableFrameCount)")
+    interaction = main.index('if ($Action -ne "none")')
+    assert neutralize < settle < interaction
+    neutral_function = capture[
+        capture.index("function Set-NeutralCapturePointer") : capture.index(
+            "function New-StabilityDeadline"
+        )
+    ]
+    assert "Send-ClientMouseMove $Window -1 -1" in neutral_function
+    assert "0x02A3" in neutral_function
+
+
+def test_capture_keeps_the_product_window_above_screen_occluders() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+    main = capture[capture.index("$process = Start-Process") :]
+
+    topmost = main.index("Set-CaptureWindowTopmost")
+    first_sample = main.index("CaptureWindowClientAndHash")
+    assert "SetWindowPos" in capture
+    assert topmost < first_sample
+
+
+def test_capture_stability_loops_have_total_deadlines() -> None:
+    capture = (
+        REPO_ROOT
+        / "tools/ui_visual/capture_project_manager_visual_preview.ps1"
+    ).read_text(encoding="utf-8")
+    main = capture[capture.index("$process = Start-Process") :]
+
+    assert main.count("New-StabilityDeadline") == 2
+    assert main.count("Assert-StabilityDeadline") == 2
 
 
 def test_capture_enters_maximized_state_through_the_product_system_command() -> None:

@@ -7,8 +7,8 @@
 当前批准视觉 source：`96114103ded97caf3c2eb88615c47b01f29eaf8e`。拉取后应在当前分支历史中看到
 `fix(project-manager): fail closed on unavailable project capabilities` 和批准 corpus 提交。
 
-当前阶段：PM4 workflow Unit 0–4、A1/A2、B1–B4、C1–C3 和 D1–D3 已完成。仍未闭合：C4、
-PM4-R15、E1–E4；不得把 C3 完成误写成整个整改完成。
+当前阶段：PM4 workflow Unit 0–4、A1/A2、B1–B4、C1–C3、C4 自动视觉门禁和 D1–D3 已完成。
+仍未闭合：C4 人工门禁、PM4-R15、E1–E4；不得把自动 exact 通过误写成整个整改完成。
 
 执行规范（SSOT）：`docs/plans/batch-pm4-project-manager-merge-readiness-remediation-spec.md`
 
@@ -109,13 +109,14 @@ Windows DPI change
 
 - C++ Project Manager route/mock/surface/layout：`111/111` 通过。
 - 最终 modal 回归：`3/3` 通过。
-- visual matrix + baseline Python tests：`29/29` 通过。
+- visual matrix + baseline Python tests：`35/35` 通过。
 - include boundary：通过。
 - 65-case corpus 已从同一 committed source 重拍：100% 33 case、150% 32 case；对应 client 与
   full-window evidence 均已人工检查。150% 使用 3620x2036 显示模式，保证 2040x1470 restored client
   完整位于屏内；2560x1440 下受任务栏/屏外像素污染的诊断 set 已拒绝且未提升。
 - 批准 corpus 锁定 Windows build 26200、Vulkan、`NVIDIA GeForce RTX 5060 Ti`、matrix 和 UI asset
-  SHA256。C4 仍必须在真实 100%/150% 环境从头 capture + exact compare，并完成交互门禁。
+  SHA256。C4 已在真实 100%/150% 环境从头完成 window-owned capture + exact compare；仍需完成
+  人工交互门禁。
 
 ## 4. 当前 C3 状态：65-case 语料已批准
 
@@ -210,7 +211,7 @@ python tools\ui_visual\project_manager_visual_baselines.py prepare-candidate `
 | 项目 | 状态 | 闭合目标 |
 |---|---|---|
 | C3 批准语料 | 已完成 | source `96114103` 的 65-case corpus 已批准并由 manifest 锁定 |
-| C4 | 未开始 | 真实 100%/150%、restored/maximized 自动与人工交互门禁 |
+| C4 | 自动门禁完成，人工待完成 | window-owned 65-case exact 已在真实 100%/150% 通过；待 window/interaction 人工门禁 |
 | PM4-R15 | 未开始 | 增加 pre-PM4 ProjectIndex/manifest v1 只读 golden fixtures 与兼容测试 |
 | E1 / PM4-R13 | 未开始 | 可信视觉门禁后按 feature 拆 session/surface 热点，行为不变 |
 | E2 / PM4-R17 | 未开始 | 删除确认废旧状态/helper，不碰 Workbench lifecycle |
@@ -260,9 +261,9 @@ clang-cl 仍被 D1 已提交 Win32 chrome 文件的 4 个 missing-field initiali
 
 当前分支是 codex/project-manager-chrome-visual-pass。PM4 workflow Unit 0-4、A1/A2、B1-B4、C1-C3、
 D1-D3 已完成；批准 corpus source 是 96114103，Windows build 26200，Vulkan，NVIDIA GeForce RTX
-5060 Ti。尚未闭合的是 C4、PM4-R15、E1-E4。
-下一步只完成 C4：在真实 100%/150% reference environment 从头 capture 并对 approved corpus 做
-65-case exact RGBA comparison，再完成人工 window/interaction gate。不要重做 C3、Unit 3 或 D1-D3，
+5060 Ti。C4 window-owned 65-case exact 已在真实 100%/150% 通过；尚未闭合的是 C4 人工门禁、
+PM4-R15、E1-E4。
+下一步只完成 C4 人工 window/interaction gate。不要重做 C3、自动 exact、Unit 3 或 D1-D3，
 不要在 C4 前进入 E1，也不要修改 dock、Workbench 或 Editor Framework。先核对分支、HEAD、工作树、
 approved manifest 和显示环境并汇报，再等我说开始。
 ```

@@ -135,6 +135,10 @@ public static class DuctVisualCaptureNative
     [DllImport("user32.dll")]
     public static extern bool SetCursorPos(int x, int y);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y,
+                                           int width, int height, uint flags);
+
     [DllImport("user32.dll")]
     public static extern IntPtr SendMessage(IntPtr window, uint message, UIntPtr wParam,
                                             IntPtr lParam);
@@ -153,6 +157,9 @@ public static class DuctVisualCaptureNative
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmFlush();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
 
     private static void FlushDesktopComposition()
     {
@@ -192,15 +199,37 @@ public static class DuctVisualCaptureNative
         }
     }
 
-    public static string CaptureScreenRectAndHash(int x, int y, int width, int height,
-                                                   string path)
+    public static string CaptureWindowClientAndHash(IntPtr window, int expectedWidth,
+                                                     int expectedHeight, string path)
     {
+        Rect client;
+        if (!GetClientRect(window, out client))
+            throw new InvalidOperationException("GetClientRect failed during window capture.");
+        int width = client.Right - client.Left;
+        int height = client.Bottom - client.Top;
+        if (width != expectedWidth || height != expectedHeight)
+            throw new InvalidOperationException(String.Format(
+                "Window client changed during capture: expected {0}x{1}, actual {2}x{3}.",
+                expectedWidth, expectedHeight, width, height));
+
         FlushDesktopComposition();
         using (var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb))
         using (var graphics = Graphics.FromImage(bitmap))
         {
-            graphics.CopyFromScreen(x, y, 0, 0, new Size(width, height),
-                                    CopyPixelOperation.SourceCopy);
+            IntPtr dc = graphics.GetHdc();
+            bool captured;
+            try
+            {
+                captured = PrintWindow(window, dc, 3);
+            }
+            finally
+            {
+                graphics.ReleaseHdc(dc);
+            }
+            if (!captured)
+                throw new InvalidOperationException(String.Format(
+                    "PrintWindow failed with Win32 error {0}.", Marshal.GetLastWin32Error()));
+
             bitmap.Save(path, ImageFormat.Png);
             var rect = new Rectangle(0, 0, width, height);
             var data = bitmap.LockBits(rect, ImageLockMode.ReadOnly,
@@ -407,6 +436,56 @@ function Set-ClientCursor([IntPtr]$Window, [double]$ClientX, [double]$ClientY) {
     }
 }
 
+function Set-CaptureWindowTopmost([IntPtr]$Window) {
+    $topmost = [IntPtr]::new(-1)
+    $noMoveNoSizeNoActivate = 0x0013
+    if (-not [DuctVisualCaptureNative]::SetWindowPos(
+            $Window, $topmost, 0, 0, 0, 0, $noMoveNoSizeNoActivate)) {
+        $errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        throw "SetWindowPos(HWND_TOPMOST) failed: Win32 error $errorCode."
+    }
+}
+
+function Set-NeutralCapturePointer([IntPtr]$Window) {
+    $client = Get-ClientGeometry $Window
+    $monitor = [DuctVisualCaptureNative]::MonitorFromWindow($Window, 2)
+    $monitorInfo = New-Object DuctVisualCaptureNative+MonitorInfo
+    $monitorInfo.Size = [Runtime.InteropServices.Marshal]::SizeOf($monitorInfo)
+    if ($monitor -eq [IntPtr]::Zero -or
+        -not [DuctVisualCaptureNative]::GetMonitorInfo($monitor, [ref]$monitorInfo)) {
+        throw "Cannot resolve a neutral pointer location for the capture monitor."
+    }
+    $candidates = @(
+        [pscustomobject]@{ X = $monitorInfo.Monitor.Left; Y = $monitorInfo.Monitor.Top },
+        [pscustomobject]@{ X = $monitorInfo.Monitor.Right - 1; Y = $monitorInfo.Monitor.Top },
+        [pscustomobject]@{ X = $monitorInfo.Monitor.Left; Y = $monitorInfo.Monitor.Bottom - 1 },
+        [pscustomobject]@{ X = $monitorInfo.Monitor.Right - 1; Y = $monitorInfo.Monitor.Bottom - 1 }
+    )
+    $neutral = $candidates | Where-Object {
+        $_.X -lt $client.X -or $_.X -ge ($client.X + $client.Width) -or
+        $_.Y -lt $client.Y -or $_.Y -ge ($client.Y + $client.Height)
+    } | Select-Object -First 1
+    if ($null -eq $neutral) {
+        throw "Capture monitor has no pointer parking location outside the client area."
+    }
+    if (-not [DuctVisualCaptureNative]::SetCursorPos($neutral.X, $neutral.Y)) {
+        throw "SetCursorPos failed while neutralizing capture input."
+    }
+    Send-ClientMouseMove $Window -1 -1
+    [DuctVisualCaptureNative]::SendMessage(
+        $Window, 0x02A3, [UIntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+}
+
+function New-StabilityDeadline([int]$TimeoutSeconds) {
+    return [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+}
+
+function Assert-StabilityDeadline([DateTime]$Deadline, [string]$Phase) {
+    if ([DateTime]::UtcNow -ge $Deadline) {
+        throw "Timed out waiting for three exact stable frames during $Phase."
+    }
+}
+
 function Assert-NativeHitTest([IntPtr]$Window, [string]$VisualTarget,
                               [double]$ClientX, [double]$ClientY) {
     $expected = switch ($VisualTarget) {
@@ -536,18 +615,21 @@ try {
 
     $client = Assert-CaptureWindowState $window $WindowState $dpi `
         $LogicalClientWidth $LogicalClientHeight
+    Set-CaptureWindowTopmost $window
+    Set-NeutralCapturePointer $window
     $settledHash = ""
     $settledMatches = 0
-    $settlePaths = [System.Collections.Generic.List[string]]::new()
+    $settleDeadline = New-StabilityDeadline $StartupTimeoutSeconds
     while ($settledMatches -lt $StableFrameCount) {
+        Assert-StabilityDeadline $settleDeadline "initial settling"
         $presentedFrame = Wait-PresentedFrame $process $stdoutPath $Scenario `
             $presentedFrame $StartupTimeoutSeconds
         $client = Assert-CaptureWindowState $window $WindowState $dpi `
             $LogicalClientWidth $LogicalClientHeight
         $settlePath = Join-Path $resolvedOutput "$stem-settle-$presentedFrame.png"
-        $settlePaths.Add($settlePath)
-        $hash = [DuctVisualCaptureNative]::CaptureScreenRectAndHash(
-            $client.X, $client.Y, $client.Width, $client.Height, $settlePath)
+        $candidatePaths.Add($settlePath)
+        $hash = [DuctVisualCaptureNative]::CaptureWindowClientAndHash(
+            $window, $client.Width, $client.Height, $settlePath)
         if ($hash -eq $settledHash) {
             ++$settledMatches
         } else {
@@ -555,9 +637,10 @@ try {
             $settledMatches = 1
         }
     }
-    foreach ($path in $settlePaths) {
+    foreach ($path in $candidatePaths) {
         Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
     }
+    $candidatePaths.Clear()
     if ($Action -ne "none") {
         $targetRecord = Wait-VisualTarget $process $stdoutPath $Scenario $Target `
             $presentedFrame $StartupTimeoutSeconds
@@ -616,15 +699,17 @@ try {
     $fullPath = Join-Path $resolvedOutput "$stem-full-window.png"
     $previousHash = ""
     $stableMatches = 0
+    $captureDeadline = New-StabilityDeadline $StartupTimeoutSeconds
     while ($stableMatches -lt $StableFrameCount) {
+        Assert-StabilityDeadline $captureDeadline "final capture"
         $presentedFrame = Wait-PresentedFrame $process $stdoutPath $Scenario `
             $presentedFrame $StartupTimeoutSeconds
         $client = Assert-CaptureWindowState $window $WindowState $dpi `
             $LogicalClientWidth $LogicalClientHeight
         $candidatePath = Join-Path $resolvedOutput "$stem-stability-$presentedFrame.png"
         $candidatePaths.Add($candidatePath)
-        $hash = [DuctVisualCaptureNative]::CaptureScreenRectAndHash(
-            $client.X, $client.Y, $client.Width, $client.Height, $candidatePath)
+        $hash = [DuctVisualCaptureNative]::CaptureWindowClientAndHash(
+            $window, $client.Width, $client.Height, $candidatePath)
         if ($hash -eq $previousHash) {
             ++$stableMatches
         } else {

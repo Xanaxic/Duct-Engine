@@ -1,6 +1,6 @@
 # Project Manager Visual Preview Oracle
 
-Status: formal workflow closed through PM4; C3 65-case corpus approved, C4 acceptance pending
+Status: formal workflow closed through PM4; C4 automated 65-case exact gate passed, manual gate pending
 
 The approved Project Manager preview remains the protected visual truth after its renderer graduated
 to the formal product surface. The cutover does not delete or restyle its fonts, layout, custom
@@ -82,7 +82,10 @@ Capture the complete matrix as review evidence without reading, creating, or pro
   -DpiPercent 100 -Capture -CaptureOnly
 ```
 
-Client-area PNGs are decoded to 32-bit RGBA and compared byte-for-byte. There is no tolerance and
+Client-area PNGs are captured from the owned HWND with
+`PrintWindow(PW_CLIENTONLY | PW_RENDERFULLCONTENT)`, decoded to 32-bit RGBA, and compared
+byte-for-byte. This keeps the exact oracle independent from desktop overlays, DWM rounded-corner
+background pixels, and Snap Layout flyouts. There is no tolerance and
 no automatic baseline update option. Captures are written only below `build/`. Promotion into this
 directory is always a separate manual action after explicit user approval. Until every manifest
 case has an approved baseline, `-CaptureOnly` is evidence generation rather than an exact-regression
@@ -142,12 +145,15 @@ python tools\ui_visual\project_manager_visual_baselines.py prepare-candidate `
 
 ## Existing evidence
 
-The matrix-v4 corpus was approved on 2026-07-18 from source revision
+The matrix-v4 window-owned corpus was approved on 2026-07-18 from source revision
 `96114103ded97caf3c2eb88615c47b01f29eaf8e`. The reference environment was Windows build 26200,
 Vulkan, and `NVIDIA GeForce RTX 5060 Ti`. It contains 33 cases at 100% DPI and 32 cases at 150%
 DPI. The 150% lane used a 3620x2036 display mode so the required 2040x1470 restored client stayed
 fully on-screen; a prior 2560x1440 diagnostic set was rejected because it captured taskbar and
-off-screen pixels.
+off-screen pixels. C4 recaptured all 65 cases through the HWND-owned client surface and passed exact
+comparison at 100% (`2560x1440`) and 150% (`3620x2036`). The earlier screen-derived corpus had one
+100% close-hover image contaminated by a stale Windows Snap Layout flyout; the approved window-owned
+corpus removes that external overlay without changing Project Manager geometry or styling.
 
 `baseline-projects-restored.png` is the earlier 1350x990 full-window evidence from commit
 `38fddeea139be2152ae9165e89b6b355340f31f7`. It remains historical evidence, not a substitute for

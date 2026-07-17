@@ -86,4 +86,4 @@ $difference = [DuctExactRgbaVerifier]::Compare($actual, $baseline)
 if ($difference.Length -ne 0) {
     throw "Project Manager visual verification failed: $difference"
 }
-Write-Output "Exact client-area RGBA match: $actual"
+Write-Output "Exact app-owned client RGBA match: $actual"
