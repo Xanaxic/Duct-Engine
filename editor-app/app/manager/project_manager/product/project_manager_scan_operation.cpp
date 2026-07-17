@@ -80,6 +80,8 @@ auto ExecuteProjectManagerScan(ProjectManagerScanRequest request,
     ProjectManagerScanWorkerResult result{
         .generation = request.generation,
         .baseIndexRevision = request.baseIndexRevision,
+        .cancelled = false,
+        .report = {},
         .indexDraft = std::move(request.indexDraft),
     };
     if (WasCancelled(cancelRequested)) {

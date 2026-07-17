@@ -220,6 +220,10 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 return ResolveEditorBootstrap(EditorBootstrapDesc{
                     .projectPath = std::move(selectedProject),
                     .engineResourceRoot = desc.engineResourceRoot,
+                    .pmVisualPreview = false,
+                    .pmVisualPreviewCaptureSync = false,
+                    .pmVisualPreviewScenario = ProjectManagerPreviewScenario::Projects,
+                    .pmVisualPreviewTarget = std::nullopt,
                     .buildKind = desc.buildKind,
                 });
             }();
