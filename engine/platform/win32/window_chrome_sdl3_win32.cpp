@@ -136,7 +136,8 @@ auto Window::Impl::GetWin32CustomChromePlacement() const -> Result<WindowPlaceme
         return Result<WindowPlacement>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND",
                                             duct::ErrorSubsystem::Platform);
     }
-    WINDOWPLACEMENT nativePlacement{.length = sizeof(WINDOWPLACEMENT)};
+    WINDOWPLACEMENT nativePlacement{};
+    nativePlacement.length = sizeof(nativePlacement);
     if (!GetWindowPlacement(hwnd_, &nativePlacement)) {
         const DWORD nativeCode = GetLastError();
         return Result<WindowPlacement>::Err(
@@ -157,7 +158,8 @@ auto Window::Impl::SetWin32CustomChromePlacement(const WindowPlacement& placemen
         return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND",
                                  duct::ErrorSubsystem::Platform);
     }
-    WINDOWPLACEMENT nativePlacement{.length = sizeof(WINDOWPLACEMENT)};
+    WINDOWPLACEMENT nativePlacement{};
+    nativePlacement.length = sizeof(nativePlacement);
     if (!GetWindowPlacement(hwnd_, &nativePlacement)) {
         const DWORD nativeCode = GetLastError();
         return Result<void>::Err(win32::MakeWin32Error("GetWindowPlacement", nativeCode));
@@ -418,11 +420,11 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         win32::ResolveClientDrawnMaximizeMessage(impl->hitTestProvider_, message, wParam);
     switch (maximizeMessage.action) {
     case win32::Win32MaximizeMessageAction::Hover: {
-        TRACKMOUSEEVENT tracking{
-            .cbSize = sizeof(TRACKMOUSEEVENT),
-            .dwFlags = TME_LEAVE | TME_NONCLIENT,
-            .hwndTrack = hwnd,
-        };
+        TRACKMOUSEEVENT tracking{};
+        tracking.cbSize = sizeof(tracking);
+        tracking.dwFlags = TME_LEAVE | TME_NONCLIENT;
+        tracking.hwndTrack = hwnd;
+        tracking.dwHoverTime = HOVER_DEFAULT;
         (void)TrackMouseEvent(&tracking);
         return 0;
     }
@@ -461,7 +463,8 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
     case WM_NCCALCSIZE:
         if (wParam != FALSE) {
             auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
-            WINDOWPLACEMENT placement{.length = sizeof(WINDOWPLACEMENT)};
+            WINDOWPLACEMENT placement{};
+            placement.length = sizeof(placement);
             if (GetWindowPlacement(hwnd, &placement) && placement.showCmd == SW_SHOWMAXIMIZED) {
                 MONITORINFO monitorInfo{};
                 if (GetMonitorInfoForWindow(hwnd, monitorInfo)) {
