@@ -35,7 +35,7 @@ auto EnumerateAdapters(Backend backend) -> Result<std::vector<AdapterInfo>> {
         return EnumerateD3D12Adapters();
 #else
         return Result<std::vector<AdapterInfo>>::Err(
-            ErrorCode::InvalidData, D3D12UnavailableMessage(), duct::ErrorSubsystem::Rendering);
+            ErrorCode::BackendFailure, D3D12UnavailableMessage(), duct::ErrorSubsystem::Rendering);
 #endif
     }
     return Result<std::vector<AdapterInfo>>::Err(ErrorCode::InvalidData,
@@ -70,7 +70,7 @@ auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
         return CreateD3D12Device(config, adapter, window);
 #else
         return Result<std::unique_ptr<RHIDevice>>::Err(
-            ErrorCode::InvalidData, D3D12UnavailableMessage(), duct::ErrorSubsystem::Rendering);
+            ErrorCode::BackendFailure, D3D12UnavailableMessage(), duct::ErrorSubsystem::Rendering);
 #endif
     }
     return Result<std::unique_ptr<RHIDevice>>::Err(ErrorCode::InvalidData,

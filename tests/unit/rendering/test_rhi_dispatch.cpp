@@ -9,7 +9,7 @@ namespace {
 template <typename ResultT>
 void ExpectD3D12Unavailable(const ResultT& result) {
     ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::BackendFailure);
 
     const std::string_view message = result.GetError().Message();
     EXPECT_NE(message.find("D3D12"), std::string_view::npos);
