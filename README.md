@@ -11,7 +11,7 @@
 > 操作与有序 Workspace handoff。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
-Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 41 个 `engine/` 静态库 target、
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 40 个 `engine/` 静态库 target、
 3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 2 个 opt-in lab
 入口（`rendering_lab`、`native_chrome_lab`）、Application 游戏循环、
 Vulkan/SDL3 runtime、D3D12 resource/copy/draw Forward slice、场景渲染、资源/序列化、SimulationDomain、
@@ -32,10 +32,17 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     backend、swapchain、command list、pipeline、descriptor、buffer/texture、Texture2D/TextureCube、
     Sync2；D3D12 已接通 adapter、resource/copy/readback、descriptor/pipeline、command-list draw
     和 Forward product path，ray tracing / bindless / async transfer 等仍是后续。
-  - `duct_frame_graph`：v0 pass 注册、依赖校验、顺序执行。
-  - `duct_gpu_runtime` / `duct_gpu_upload`：GPU lifecycle/runtime 与 Resource-facing upload request glue；
-    texture upload 使用显式 RHI format，当前支持 tightly packed RGBA8/RGBA16F/R16G16F。
-  - `duct_scene_renderer`：ECS draw collection、PBR light v0、GPU mesh/texture/material/environment cache、CPU frustum culling、skybox/IBL v0。
+  - `duct_render_core` / `duct_render_runtime` / `duct_render_transient_runtime`：render runtime
+    公共 contract、Forward provider registry、frame lifecycle 和 FrameGraph transient physicalization runtime。
+  - `duct_frame_graph`：compile plan 已拥有 pass 注册、state/lifetime/barrier、queue sync、
+    conservative alias、pass culling、debug dump 和 history/AS scratch contract；transient texture/buffer
+    physicalization 已接到 RHI placed-resource seam。
+  - `duct_gpu_runtime` / `duct_gpu_upload`：GPU lifecycle、descriptor、upload/readback ticket、retirement
+    与 Resource-facing upload request glue；upload ticket 带 staging-copy/direct-write visibility proof。
+  - `duct_render_assets` / `duct_render_residency`：render-side typed asset policy 与 GPU mesh/texture/material/environment
+    typed residency owner。
+  - `duct_scene_renderer`：ECS scene extraction、PBR light v0、CPU frustum culling、skybox/IBL v0；
+    GPU mesh/texture/material/environment residency record 由 `duct_render_residency` 拥有。
   - `duct_render_overlays`：产品 overlay pass 地基与 analytic editor grid，读取 scene depth、写回 scene color。
   - `duct_postprocess`：Reinhard tonemap pass。
 - ✅ ECS / Serialization / Scene
@@ -110,16 +117,18 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   验证；texture readback 公共合同、基础 clear-to-color golden 和 DamagedHelmet environment
   golden 已落地，仍缺 project-level environment import/cook UI、完整 image-diff/post-process
   golden 和更宽的 cross-backend perf/visual gate。
-- ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）。
-- ⚪ Bindless 描述符、GPU memory/residency、staging ring。
+- 🟡 Frame Graph 后续缺口：AS native backing/barrier execution、async queue waits/signals，
+  以及 Forward 产品 pass 迁移到 transient 声明后的更完整 physicalization 覆盖。
+- 🟡 GPU memory / descriptor 后续缺口：bindless product path、persistent mapped physical staging ring、
+  dedicated async transfer queue、virtual texture streaming、sparse/tiled binding、ray tracing execution 和 live defrag relocation。
 - ⚪ VFX / 粒子系统、terrain、PCG、weather、AI navigation。
 
 ### 项目验证入口
 
 | 指标 | 状态 |
 | ------ | ------ |
-| 编译 | Windows 本地优先使用 `debug-vcpkg-nmake`；命令见下文 |
-| CTest | 默认非 GPU 测试走 `debug-nmake-no-benchmark` 或对应 preset |
+| 编译 | Windows 本地优先使用 `debug-msvc-vcpkg-ninja`；失败或静默停滞时依次回退 `debug-clangcl-vcpkg`、`debug-vcpkg-nmake` |
+| CTest | 默认非 GPU 测试走 `debug-msvc-ninja-no-benchmark`；fallback 对应 `debug-clangcl` 或 `debug-nmake-no-benchmark` |
 | CI | `.github/workflows/ci.yml` 覆盖 hosted Ubuntu CPU/tooling 门禁；渲染相关 PR 额外要求 self-hosted Windows GPU 门禁 |
 | 代码格式 | `.clang-format` 规范 |
 | Include Boundary | `python tools/check_include_boundaries.py` |
@@ -164,7 +173,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   fetched assets 或出现 GTest skip 都是门禁失败。
 - GPU 集成测试通过 public RHI/dispatch 入口验证后端行为；backend-private 单元测试仍可直接链接具体后端 target。
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
-- 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
+- 描述符 / GPU memory scaling 仍是 v0+foundation：Vulkan descriptor pools 有上限增长和预算诊断，
+  D3D12 有 bounded descriptor storage，`GpuRuntime` / `RenderResidencyManager` 已拥有 lifecycle 与 residency
+  账本；bindless product path、persistent staging ring、async transfer queue 和完整 streaming/defrag 仍未实现。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
 - Project manifest / Manager workflow 已形成 v0 闭环：Project Manager 支持真实最近项目、
   Open/Create/Import/cancellable background Scan Folder、owner-window async Browse、Reveal/Remove、recent index 损坏保护、
@@ -195,15 +206,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 
 Windows 普通 PowerShell 环境下，推荐先通过 [tools/with_msvc_env.ps1](tools/with_msvc_env.ps1) 导入 MSVC 构建环境，再调用 CMake/CTest。这样不需要手工切换到 Developer PowerShell，也能避免标准库头文件与 Windows SDK 工具缺失问题。
 
-```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug
-.\tools\with_msvc_env.ps1 cmake --build --preset debug
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
-```
-
 如果构建或测试可能长时间运行，使用 [tools/run_with_watchdog.ps1](tools/run_with_watchdog.ps1) 包裹命令。它会打印 heartbeat，超过 no-output timeout 会终止进程树并输出日志尾部，避免静默构建长时间空等。
 
-Windows 本地 agent 验证优先使用 `debug-vcpkg-nmake`。它仍然是 MSVC x64/AMD64 + 本地 vcpkg，但绕开当前 Codex/PowerShell 环境里会静默停住的 Ninja 命令执行路径。
+Windows 本地验证默认先使用 `debug-msvc-vcpkg-ninja`。它是 MSVC `cl` + Ninja + repo-local vcpkg 的并行快速路径；只有当前 Ninja 调用真实失败或无输出停滞时，才依次回退到 `debug-clangcl-vcpkg`、`debug-vcpkg-nmake`。
 
 首次在一台 Windows 机器上配置仓库，或发现 `extern/vcpkg` 为空时，先执行本地依赖 bootstrap。完整说明见 [docs/engineering/local-windows-setup.md](docs/engineering/local-windows-setup.md)。
 
@@ -219,20 +224,28 @@ Windows 本地 agent 验证优先使用 `debug-vcpkg-nmake`。它仍然是 MSVC 
 ```
 
 ```powershell
+.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
+```
+
+clang-cl fallback 使用同一个本地 vcpkg installed tree，适合在 MSVC+Ninja 配置或构建失败时验证 ABI-compatible LLVM 前端路径。
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
+.\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
+```
+
+NMake 是最后兜底路径，串行且明显更慢，只在两个 Ninja preset 真实失败或本会话静默停滞时使用。
+
+```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
 ```
 
-`debug-vcpkg` 仍保留为本地 vcpkg Debug 构建的 legacy NMake alias；新的 Windows 本地验证默认使用 `debug-vcpkg-nmake`。
-
-可选快速路径：`debug-msvc-vcpkg-ninja` 使用 MSVC `cl` + Ninja + 同一个本地 vcpkg install tree。它用于本机提速验证；如果 Ninja 仍受本地 AV/进程锁影响，回退到 `debug-vcpkg-nmake`。
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
-```
+`debug-vcpkg` 仍保留为本地 vcpkg Debug 构建的 legacy NMake alias；新的 Windows 本地验证默认使用 `debug-msvc-vcpkg-ninja`。
 
 构建/测试诊断工具集中放在 [tools/build_test](tools/build_test)。常用入口：
 
