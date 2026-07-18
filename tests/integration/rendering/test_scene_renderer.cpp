@@ -217,9 +217,9 @@ struct TestRuntimeFrame {
     if (retire.IsErr()) {
         return duct::Result<void>::Err(std::move(retire).TakeError());
     }
-    auto fenceRetired = frame.lifecycle->MarkGpuFenceRetired(frame.serial);
-    if (fenceRetired.IsErr()) {
-        return duct::Result<void>::Err(std::move(fenceRetired).TakeError());
+    auto canceled = frame.lifecycle->CancelUnsubmittedFrame(frame.serial);
+    if (canceled.IsErr()) {
+        return duct::Result<void>::Err(std::move(canceled).TakeError());
     }
     return duct::Result<void>::Ok();
 }
