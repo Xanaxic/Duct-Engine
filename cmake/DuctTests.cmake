@@ -62,7 +62,21 @@ function(duct_add_gtest target_name)
         duct_configure_test_runtime_dlls(${target_name})
     endif()
 
-    string(REPLACE ";" "\\\\;" DUCT_TEST_LABELS_ESCAPED "${DUCT_TEST_LABELS}")
+    # GoogleTest switched gtest_discover_tests() to PARSE_ARGV in CMake 3.31.
+    # Older releases repeatedly expand PROPERTIES as an unquoted list, so label
+    # lists need legacy escaping to remain a single property value.
+    if(CMAKE_VERSION VERSION_LESS 3.31)
+        # Five escapes must reach GoogleTestAddTests.cmake so it serializes a
+        # bracket-quoted list value; three earlier expansions consume one each.
+        string(REPEAT "\\" 8 DUCT_TEST_LEGACY_LABEL_ESCAPE)
+        string(REPLACE ";"
+            "${DUCT_TEST_LEGACY_LABEL_ESCAPE};"
+            DUCT_TEST_LABELS_ESCAPED
+            "${DUCT_TEST_LABELS}"
+        )
+    else()
+        string(REPLACE ";" "\\\\;" DUCT_TEST_LABELS_ESCAPED "${DUCT_TEST_LABELS}")
+    endif()
     set(DUCT_TEST_PROPERTIES LABELS "${DUCT_TEST_LABELS_ESCAPED}" ${DUCT_TEST_PROPERTIES})
 
     # PRE_TEST avoids stale *_NOT_BUILT placeholders after interrupted incremental builds.
