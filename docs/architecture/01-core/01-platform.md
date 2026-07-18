@@ -86,10 +86,41 @@ Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在
 `WM_NCMOUSELEAVE`，阻止原窗口过程叠加 native caption visual 或重复处理点击；窗口仍保持 DWM
 non-client rendering，以保留 custom frame 的系统边框、阴影和圆角能力。
 
+Win32 和 SDL custom chrome 共用 platform-private `ResolveWindowHitTestRegion()`，显式 region 优先于
+titlebar/resize fallback，产品层不直接判断 X11、Wayland 或 Win32 native hit-test。Linux 在创建窗口时即
+设置 SDL borderless property，随后通过 `SDL_SetWindowHitTest()` 把 Caption/八向 resize 映射给当前 SDL
+video backend；最大化状态下 resize region 降为普通 client region。该路径不直接依赖 X11/Wayland API，
+实际 backend 名由 `WindowChromeCapabilities::videoDriver` 暴露用于诊断。
+
+`PlatformInitDesc::windowSystemPreference` 是产品入口在 `SDL_Init()` 前声明 video backend 偏好的
+唯一合同。Linux Project Manager 使用 `PreferWayland`，映射为 SDL 的 `wayland,x11` 有序候选，
+避免 WSLg 下 SDL 自动选择 XWayland 后出现 client geometry 与 input coordinate 偏移；Wayland 不可用时
+仍允许 SDL 显式回退 X11。环境变量 `SDL_VIDEO_DRIVER` 保持更高优先级，供诊断和恢复使用。`Automatic`
+会清除同进程前一段 Application lifetime 留下的普通优先级 hint，因此后续 Workspace Editor 不继承
+Project Manager 的 backend policy。非 Linux 平台不得接受 Wayland 偏好。
+
+`WindowChromeCapabilities::maximizeButtonActionOwner` 是窗口动作 exactly-once 合同：Win32 custom chrome
+由 Platform 消费 `HTMAXBUTTON`，SDL Linux custom chrome 由 Client 调用统一 `Window::Maximize()` /
+`Window::Restore()`。Linux generic maximize/restore 只提交 SDL 的异步 compositor 请求，不在主线程调用
+`SDL_SyncWindow()` 等待动画完成；请求失败立即返回 `Err`，实际状态由后续 SDL window event 收敛。
+绘制 owner 与动作 owner 是两个独立维度，不得根据平台宏在产品 surface 重复猜测。
+
 平台事件包含不可消费、不可进入普通 `Input` 的
 `WindowInteractiveResizeBegin/WindowInteractiveResizeEnd`。Win32 在首次 `WM_SIZING` 时产生 begin，
 并在对应的 `WM_EXITSIZEMOVE` 时产生 end；单纯的 `WM_MOVING` 不进入 resize 状态。其它 SDL backend
-以 resize quiet-period 合成结束事件。
+通过 platform-private resize policy 把 resize extent 与当前 primary pointer button state 组合成交互边界：
+只有左键仍按下的 resize event 可以产生 begin，`SDL_GetGlobalMouseState()` 观察到释放后产生 end。
+Wayland 后端的该查询直接读取 seat button state，即使 hit-test 接管并吞掉普通 mouse button event 也保持
+有效；quiet-period 只允许清除 startup/non-interactive suppression，禁止结束仍按住鼠标的真实拖拽。
+startup configure、maximize/restore/minimize、fullscreen 和 display-scale transition 会进入
+non-interactive suppression，不得伪装成交互拖边。产品发起的异步 maximize/restore/placement 在提交 SDL
+请求前向同一 policy 声明 non-interactive transition，确保事件队列顺序确定。
+
+`WindowChromeCapabilities::interactiveResizePresentationOwner` 是 resize presentation 的 exactly-once
+合同：Win32 custom chrome 由 Platform native child overlay 呈现，SDL Linux custom chrome 由 Product UI
+在正常帧中呈现；native decorated window 仍由 Platform/desktop 负责。两种 custom executor 共用
+`kInteractiveResizeBackground`、`kInteractiveResizeLabelColor`、`kInteractiveResizeLabelLogicalSize` 和
+`kInteractiveResizeLabel`，产品层不得再按平台宏复制颜色、字号或文案。
 
 Win32 API 失败在调用点立即捕获 `GetLastError()`，DWM/COM 失败保留原始 `HRESULT`；两者通过
 Platform-local error factory 写入 `NativeErrorCode`，不得在后续清理调用之后重新读取或只拼进
@@ -117,6 +148,8 @@ SDL3 使用 Properties API 替代旧版 flag 系统，所有窗口属性通过 `
 | DPI 缩放 | `SDL_GetWindowDisplayScale()` | 逻辑像素 → 物理像素比例 |
 | 窗口标志 | `SDL_WINDOW_HIGH_PIXEL_DENSITY` 等 | Properties 中设置 |
 | 全屏切换 | `SDL_SetWindowFullscreen()` | true=桌面模式, false=窗口 |
+| Client chrome hit-test | `SDL_SetWindowHitTest()` | Linux X11/Wayland 由当前 SDL video backend 执行拖拽/resize |
+| 当前 video backend | `SDL_GetCurrentVideoDriver()` | 只用于 capability/diagnostic，不作为产品行为分支 |
 | Native Handle | `SDL_GetPointerProperty(SDL_PROP_WINDOW_WIN32_HWND_POINTER)` | Windows: HWND |
 | Native Handle | `SDL_GetPointerProperty(SDL_PROP_WINDOW_X11_WINDOW_NUMBER)` | Linux: X11 Window |
 | Native Handle | `SDL_GetPointerProperty(SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER)` | Linux: Wayland |

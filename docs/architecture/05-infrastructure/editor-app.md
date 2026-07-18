@@ -42,6 +42,14 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 
 - 无参数启动进入 Project Manager；`--project` 先经 bootstrap 校验，成功才进入 workspace。
   旧 `--dev-empty-workspace` 已删除。
+- Project Manager 的 window chrome policy 只在 `RunProjectManager()` 解析一次，并把同一 mode 传给
+  `ApplicationDesc` 与 `ProjectManagerRenderPathDesc`：Windows/Linux 均使用
+  `CustomEditorChrome`。Workspace Editor policy 保持独立，当前 Windows 使用 custom、Linux 仍使用
+  `NativeDecorated`；本合同不把现有 Editor UI 纳入 Project Manager 视觉改造。
+- Linux Project Manager 通过 `ApplicationDesc::windowSystemPreference` 请求 Wayland-first，并保留 X11
+  fallback；Workspace Editor 保持 `Automatic`。Manager Application 析构后创建 Workspace Application
+  时，Platform 必须清除前一 lifetime 的普通 SDL video-driver hint，不能把 Manager policy 泄漏给
+  Workspace。`SDL_VIDEO_DRIVER` 环境覆盖仍用于显式诊断。
 - `ProjectManagerRenderPath` 创建 DGUI frame/window，并固定委托 app-private
   `ProjectManagerSurfaceRoute` 进入唯一 `DrawProjectManagerSurface` renderer。无参数正式入口、
   startup-error 与 `--pm-visual-preview` 共用同一 Product UI Host、DGUI runtime/backend、GPU
@@ -90,10 +98,19 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   新扫描取消旧 worker 并仅保留最新请求，旧结果不得回写。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
+- `EditorInteractiveResizeController` 是 Product UI Host 的 resize state/presentation owner，状态机固定为
+  `Idle -> InteractiveResize -> AwaitingFinalPresent -> Idle`。它从 platform capability 读取 presentation
+  owner：Win32 custom chrome 由 Platform native overlay 呈现，Linux SDL custom chrome 才在
+  `EditorProductUiHost::FinalizeFrame()` 的所有产品 DGUI scopes 关闭后绘制共享实色 `Resizing...` surface。
+  controller 不创建 snapshot texture/sampler、不插 FrameGraph copy pass，也不触发 GPU drain；end 后只有
+  与最新 framebuffer extent 匹配的成功 Present 才能解除 interaction freeze。Manager/Workbench 不得各自
+  复制 presentation 或按平台宏猜 owner。
 - shell/panels/widgets/surfaces 只返回 `Result` 与 action intent；controller/document/app
   owner 执行 project IO、native dialog、dirty decision 和 application lifetime。
-- custom chrome 的 OS hit-test 由 platform/controller geometry contract 负责；旧 FOV/resize
-  native overlay 已删除。
+- custom chrome 的 OS hit-test 由 platform/controller geometry contract 负责。Project Manager
+  maximize/restore intent 必须先读取
+  `WindowChromeCapabilities::maximizeButtonActionOwner`：Platform owner 时产品不得重复执行，Client
+  owner 时由统一 `EditorChromeController` 执行；产品 surface 不用平台宏猜动作所有权。
 
 ## 生命周期不变量
 
@@ -128,6 +145,13 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 12. Project Manager scan worker 不得持有 product session、controller、`EngineContext` 或 frame-local
     borrow；取消只通过 worker-owned atomic flag 协作。关闭 route 时必须请求取消，JobSystem shutdown
     负责 drain 已接收的 worker，任何取消或过期 generation 都不得提交 ProjectIndex draft。
+13. Project Manager 的 window chrome mode 在同一 Application lifetime 内只有一个 resolved value；窗口创建、
+    render path/controller 初始化不得各自运行平台默认策略。maximize/restore 每次交互只允许 capability
+    声明的唯一 owner 执行。
+14. interactive resize 只有 presentation owner 为 `ProductUi`、controller 已初始化且状态非 `Idle` 时才
+    绘制；DGUI frame 无效、DPI 非法、font 缺失或产品 window scope 未关闭都必须使 finalize 显式失败并
+    abort 当前 UI frame。`WindowInteractiveResizeEnd` 只进入 `AwaitingFinalPresent`，必须等最新 framebuffer
+    extent 成功 Present 后才能解除 freeze，不能按事件到达或任意旧尺寸 Present 提前恢复 live UI。
 
 ## 验证
 

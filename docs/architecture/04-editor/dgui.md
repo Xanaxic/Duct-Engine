@@ -61,6 +61,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   scrollbar thumb rect。thumb geometry 使用当前 native window 的 scrollbar frame、content/visible
   size、scroll position 与 style minimum grab size，不由产品层估算。probe 不拥有跨帧状态，未绘制的
   target 通过 query 返回显式错误；产品 interaction 仍只走正常 DGUI input path。
+- `DguiFrame::DrawMainViewportResizePresentation()` 是全 client viewport、foreground z-order 的实色
+  resize presentation seam。它接受 Duct-owned label/color/font-size 描述，要求 opaque background，
+  使用 theme 的 heading font，并要求 active frame、有效 main viewport 且所有 DGUI window scopes 已
+  关闭；它不拥有 resize 状态、事件分类、
+  平台选择或产品 workflow。当前正式消费者是 Linux SDL custom chrome 下的 `EditorProductUiHost`。
 - `dgui_native.*`、`dgui_canvas.cpp`、`dgui_gizmo.cpp` 是唯一可以包含 `<imgui.h>` / ImGuizmo 的
   DGUI implementation seam。
   DGUI public headers 只暴露 Duct-owned types。
@@ -81,6 +86,7 @@ backend.BeginFrame
   -> runtime.CreateDrawContext
   -> DguiFrame::Begin
   -> DguiWindowScope / widgets / DguiCanvas
+  -> optional main-viewport resize presentation
   -> DguiFrame::End
   -> backend.EndFrame / Render
 ```
