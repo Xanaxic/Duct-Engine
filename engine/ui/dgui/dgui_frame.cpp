@@ -2,6 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
+#include "engine/ui/dgui/internal/dgui_native_font.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -9,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -423,6 +426,79 @@ auto DguiFrame::ObservedSemanticTarget() const -> Result<DguiSemanticTarget> {
             duct::ErrorSubsystem::Editor);
     }
     return runtime_->ObservedSemanticTarget(hostToken_.Serial());
+}
+
+auto DguiFrame::DrawMainViewportResizePresentation(
+    const DguiMainViewportResizePresentationDesc& desc) -> Result<void> {
+    if (!active_ || runtime_ == nullptr || !hostToken_.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DguiFrame resize presentation requires an active frame",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!windowScopes_.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DguiFrame resize presentation requires closed window scopes",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (desc.label.empty() || !std::isfinite(desc.fontSizePx) || desc.fontSizePx <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiFrame resize presentation requires a label and font size",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if ((desc.backgroundColor & 0xFF000000U) != 0xFF000000U) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DguiFrame resize presentation requires an opaque background color",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (ImGui::GetCurrentContext() == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DguiFrame resize presentation requires a native context",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
+    if (viewport == nullptr || !std::isfinite(viewport->Pos.x) || !std::isfinite(viewport->Pos.y) ||
+        !std::isfinite(viewport->Size.x) || !std::isfinite(viewport->Size.y) ||
+        viewport->Size.x <= 0.0F || viewport->Size.y <= 0.0F) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DguiFrame resize presentation requires a finite non-empty viewport",
+            duct::ErrorSubsystem::Editor);
+    }
+
+    const auto* ui = context_.Ui();
+    if (ui == nullptr || ui->theme == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiFrame resize presentation requires a theme store",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto fontBinding = ui_theme::TryFont(*ui->theme, ui_theme::UiFontRole::Heading);
+    if (fontBinding.IsErr()) {
+        return Result<void>::Err(std::move(fontBinding).TakeError());
+    }
+    auto nativeFont =
+        detail::ResolveNativeFont(fontBinding.Unwrap().handle, "DguiFrame resize presentation");
+    if (nativeFont.IsErr()) {
+        return Result<void>::Err(std::move(nativeFont).TakeError());
+    }
+
+    const char* textBegin = desc.label.data();
+    const char* textEnd = textBegin + desc.label.size();
+    ImFont* font = nativeFont.Unwrap();
+    const ImVec2 textSize = font->CalcTextSizeA(desc.fontSizePx, std::numeric_limits<float>::max(),
+                                                0.0F, textBegin, textEnd);
+    const ImVec2 textPosition{
+        viewport->Pos.x + (viewport->Size.x - textSize.x) * 0.5F,
+        viewport->Pos.y + (viewport->Size.y - textSize.y) * 0.5F,
+    };
+    ImDrawList* foreground = ImGui::GetForegroundDrawList(viewport);
+    foreground->AddRectFilled(
+        viewport->Pos,
+        ImVec2{viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y},
+        static_cast<ImU32>(desc.backgroundColor));
+    foreground->AddText(font, desc.fontSizePx, textPosition, static_cast<ImU32>(desc.labelColor),
+                        textBegin, textEnd);
+    return Result<void>::Ok();
 }
 
 auto DguiFrame::RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,

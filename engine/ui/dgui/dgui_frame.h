@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/ui_runtime/ui_frame_contract.h"
+#include "engine/ui/ui_runtime/ui_resource_handles.h"
 
 #include <cstdint>
 #include <optional>
@@ -27,6 +28,13 @@ struct DguiSemanticTarget {
     DguiRect logicalRect{};
 };
 
+struct DguiMainViewportResizePresentationDesc {
+    std::string_view label{};
+    std::uint32_t backgroundColor = 0;
+    std::uint32_t labelColor = 0xFFFFFFFFU;
+    float fontSizePx = 0.0F;
+};
+
 class DguiFrame final {
   public:
     DguiFrame() = default;
@@ -45,6 +53,9 @@ class DguiFrame final {
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
     [[nodiscard]] auto ObserveSemanticTarget(std::string_view id) -> Result<void>;
     [[nodiscard]] auto ObservedSemanticTarget() const -> Result<DguiSemanticTarget>;
+    [[nodiscard]] auto
+    DrawMainViewportResizePresentation(const DguiMainViewportResizePresentationDesc& desc)
+        -> Result<void>;
 
     // End only finalizes the DGUI semantic recording session.  The backend
     // still owns native EndFrame/Render and must be called by the app layer.

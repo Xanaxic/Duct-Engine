@@ -13,6 +13,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -195,6 +196,131 @@ TEST(DguiDrawContracts, InvalidContextReturnsErr) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiDrawContracts, MainViewportResizePresentationRequiresActiveFrame) {
+    auto result = duct::dgui::DguiFrame{}.DrawMainViewportResizePresentation(
+        duct::dgui::DguiMainViewportResizePresentationDesc{.label = "Resizing...",
+                                                           .fontSizePx = 16.0F});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);
+}
+
+TEST(DguiDrawContracts, MainViewportResizePresentationRejectsInvalidDescription) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGui::NewFrame();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto result = frame.DrawMainViewportResizePresentation({});
+    auto aborted = frame.Abort();
+    ImGui::EndFrame();
+
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiDrawContracts, MainViewportResizePresentationRejectsTransparentBackground) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGui::NewFrame();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto result =
+        frame.DrawMainViewportResizePresentation(duct::dgui::DguiMainViewportResizePresentationDesc{
+            .label = "Resizing...", .backgroundColor = 0x00131313U, .fontSizePx = 16.0F});
+    auto aborted = frame.Abort();
+    ImGui::EndFrame();
+
+    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiDrawContracts, MainViewportResizePresentationUsesForegroundDrawList) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGui::NewFrame();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ImDrawList* foreground = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
+    ASSERT_NE(foreground, nullptr);
+    const int verticesBefore = foreground->VtxBuffer.Size;
+    const int indicesBefore = foreground->IdxBuffer.Size;
+
+    auto result =
+        frame.DrawMainViewportResizePresentation(duct::dgui::DguiMainViewportResizePresentationDesc{
+            .label = "Resizing...",
+            .backgroundColor = IM_COL32(19, 19, 18, 255),
+            .labelColor = IM_COL32(214, 214, 210, 255),
+            .fontSizePx = 16.0F,
+        });
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_GT(foreground->VtxBuffer.Size, verticesBefore + 4);
+    EXPECT_GT(foreground->IdxBuffer.Size, indicesBefore + 6);
+    ASSERT_GT(foreground->CmdBuffer.Size, 0);
+    EXPECT_EQ(foreground->VtxBuffer[verticesBefore].col, IM_COL32(19, 19, 18, 255));
+    auto ended = frame.End();
+    ImGui::Render();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+}
+
+TEST(DguiDrawContracts, MainViewportResizePresentationRejectsOpenDguiWindowScope) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGui::NewFrame();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto scopeResult =
+        duct::dgui::DguiWindowScope::Begin(frame, duct::dgui::DguiWindowDesc{
+                                                      .stableId = "duct.test.resize.overlay.scope",
+                                                      .title = "Resize Overlay Scope",
+                                                      .noSavedState = true,
+                                                  });
+    ASSERT_TRUE(scopeResult.IsOk()) << scopeResult.GetError().Message();
+    auto scope = std::move(scopeResult).Unwrap();
+
+    auto result =
+        frame.DrawMainViewportResizePresentation(duct::dgui::DguiMainViewportResizePresentationDesc{
+            .label = "Resizing...", .fontSizePx = 16.0F});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);
+    ASSERT_TRUE(scope.End().IsOk());
+    auto ended = frame.End();
+    ImGui::Render();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
 }
 
 TEST(DguiDrawContracts, InvalidRoleReturnsErr) {
