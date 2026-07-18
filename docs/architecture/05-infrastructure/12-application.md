@@ -78,9 +78,11 @@ Application
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
 | `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
+| `engine/application/render_path_runtime_contract.*` | `duct::app` | Move-only render-path owner plus a closed lifecycle/physicalization service profile selected at creation time. |
 | `engine/application/render_frame_resource_binding.*` | `duct::app` | Shared RF-02 guard that validates a bound RHI frame context matches the active `RenderFrameLifecycle` token, serial, slot, and negotiated frames-in-flight before app/editor paths expose per-frame descriptor slots. |
 | `engine/application/app_scene_render_path_adapter.*` | `duct::app` | RF-02 product scene adapter: builds/validates `RenderSetupDesc`, owns `RenderFrameLifecycle`, and delegates current scene drawing to `duct_render_runtime`. |
-| `engine/application/product_render_frame_driver.*` | `duct::app::product_render_runtime` | Product frame facade: owns the RHI begin/frame-resource bind/command-list/FrameGraph/submit/present sequence and coordinates it with lifecycle-aware render paths. |
+| `engine/application/internal/render_frame_transaction.h`, `render_frame_transaction.cpp` | `duct::app::product_render_runtime::detail` | Move-only product frame transaction with explicit phases and the single pre-submit cleanup table. |
+| `engine/application/product_render_frame_driver.*` | `duct::app::product_render_runtime` | Thin product facade that validates Application state, begins a `RenderFrameTransaction`, and runs it to a terminal state. |
 | `engine/application/rhi_frame_retirement_waiter.*` | `duct::app` | Shared RF-02 app-side bridge from `RenderFrameLifecycle` retirement waits to `RHIDevice::WaitForFrameCompletion()`, used by product scene/editor/launcher adapters so bound RHI frames are not marked retired before the backend completion boundary. |
 | `engine/application/game_loop.h/.cpp` | `duct::app::game_loop` | Current single-thread game loop; injects `platform::Timer` deltas into `duct::time` and drives fixed-step simulation. |
 
@@ -100,7 +102,7 @@ These are architecture targets, not current code facts:
 ### ApplicationDesc
 
 ```cpp
-using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
+using RenderPathFactory = std::function<Result<RenderPathRuntimeContract>(
     EngineContext& context, const std::string& shaderDir)>;
 
 struct ApplicationDesc {
@@ -125,13 +127,18 @@ struct ApplicationDesc {
 
 ### RenderPathFactory Contract
 
-When `renderPathFactory` is set on `ApplicationDesc`, `Application::Create` calls it instead of the built-in mode selection. The contract is strict — no silent fallbacks:
+When `renderPathFactory` is set on `ApplicationDesc`, `Application::Create` calls it instead of the built-in mode selection. The result owns both the path and exactly one closed frame-service profile; the frame loop never discovers services with RTTI. The contract is strict — no silent fallbacks:
 
 | Factory return | Application::Create result |
 |---|---|
 | `Err(code, msg)` | Propagated as init failure — application creation fails visibly |
-| `Ok(nullptr)` | Converted to `Err(InvalidData)` — external factories must return a valid path or Err |
-| `Ok(ptr)` | Path accepted and owned by Application |
+| `Ok(CreateManagedImported(path))` | Lifecycle-managed product path accepted; a compiled graph requiring transient physicalization is rejected before Execute |
+| `Ok(CreateManagedPhysicalized(path))` | Lifecycle + physicalization product path accepted |
+| `Ok(CreateLabOrTest(path))` | Accepted only as an explicit isolated lab/test profile; it is not a production fallback |
+
+All three typed constructors reject a null owned path. The two managed constructors also require
+the concrete path type to implement their declared service interfaces, so an invalid production
+combination cannot be assembled through nullable capability pointers.
 
 When `renderPathFactory` is **not** set (null), the built-in config-driven mode selection is used:
 
@@ -144,27 +151,31 @@ RF-00/RF-02 target boundary：`"clear"`、`"triangle"` 和 `"textured_quad"` are
 backend smoke paths only, not production `Application` built-ins. Product scene rendering now enters
 through `AppSceneRenderPathAdapter`, which constructs and validates a `RenderSetupDesc`, owns a
 `RenderFrameLifecycle`, and uses `app::IRenderPath` only as the application adapter.
-`product_render_runtime::RenderOneFrame()` is the RF-02 migration product RHI frame facade: it calls
-the lifecycle-aware adapter's `BeginRenderFrame()` first, runs render-path `Tick()` / runtime
-extraction, obtains the completed rollback token required by transient physicalization before an
-RHI frame is active, then calls `RHIDevice::BeginFrame()`, binds the real `FrameResourceContext`,
-acquires outputs, builds/compiles the FrameGraph, asks the selected render-runtime pipeline to
-physicalize transient resources, executes the graph with that explicit physicalization,
-submits/presents, binds submitted transient records to the returned GPU progress token, and retires
-the lifecycle frame. This keeps render extraction, synchronous residency upload, and completed-token
-issuance out of the active RHI command-recording interval while keeping frame-slot descriptor and
-transient resource ownership bound to the real RHI frame. Tick, RHI frame setup, graph
-build/compile/physicalize/execute, and command-recording failures all use the early-stage cleanup
-path before submission preparation succeeds. The original operation error remains the root;
-physicalized-resource and lifecycle abort failures are retained as related errors in execution
-order, and no live RHI frame or token/frame-resource state may survive a safely completed abort.
-This facade still lives in `duct_application` during RF-02 so the existing app loop can drive one
-single-threaded frame; RF-05 must move this composition into the renderer/runtime layer with the
-final `RenderPipelineInstance` owner instead of treating the application helper as the permanent
-submit/present owner. Current scene migration validation may compare lifecycle token serial/slot to
-the RHI frame context because both are minted in the same single-threaded frame facade; that equality
-is a migration guard, not the final public contract. The final runtime should bind the RHI frame
-context into the lifecycle token rather than relying on two independent counters staying aligned.
+`product_render_runtime::RenderOneFrame()` is the current product RHI frame facade. It creates one
+move-only `RenderFrameTransaction`, which begins the declared lifecycle profile, runs render-path
+`Tick()` / runtime extraction, obtains the completed rollback token required by transient
+physicalization before an RHI frame is active, calls `RHIDevice::BeginFrame()`, binds the real
+`FrameResourceContext`, acquires outputs, builds/compiles the FrameGraph, validates the graph against
+the closed service profile, physicalizes when declared, executes, submits/presents, binds submitted
+transient records to real GPU progress, and retires the lifecycle frame.
+
+The transaction phase is the cleanup source of truth. Its single exhaustive phase table decides
+RHI abort, physicalized-resource abort, and early versus prepared lifecycle abort. The original
+operation error remains the root; cleanup failures are retained as related errors in execution
+order. Submitted outcomes never enter never-submitted cleanup, and untrackable GPU work enters
+terminal device-lost ownership without a fabricated retirement token.
+
+This orchestration deliberately remains in `duct_application` because the real product entry is
+single-threaded and still borrows mutable `EngineContext`, window/output, and Application-owned RHI
+state. It may move below this boundary only after an immutable render-domain frame snapshot, an
+explicit RHI submit/present owner and thread handoff, device-loss/shutdown ownership, and equivalent
+transaction evidence exist. `RenderPipelineInstance` existing by itself does not satisfy those
+gates; pipelines already own their transient pools and ledger state without owning the outer
+Application/RHI frame. See ADR 0002.
+
+Current scene validation may compare lifecycle token serial/slot to the RHI frame context because
+both are minted in the same single-threaded transaction. That equality is a migration guard, not a
+future cross-thread public contract.
 
 RF-03 makes the injected frame identity mandatory for current-frame swapchain imports. Render paths
 must declare imported swapchain/viewport/offscreen resources with ownership, extent, output
@@ -174,7 +185,8 @@ abstraction or expose long-lived owner state to pass callbacks.
 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
 
-RF-11.2 transient physicalization uses `IRenderFramePhysicalizationPath` as a neutral adapter seam.
+RF-11.2 transient physicalization uses `IRenderFramePhysicalizationPath` as a neutral adapter seam
+declared by `RenderPathRuntimeContract`, never discovered by `dynamic_cast`.
 `AppSceneRenderPathAdapter` only delegates to `RenderRuntimeInstance`; it does not own
 `TransientResourcePool` or GPU Runtime transient ledger state. Successful submit uses the real
 submitted GPU progress token. `Physicalize()` receives an already-completed rollback token obtained
@@ -521,12 +533,13 @@ is available as an Application-owned service, but only opt-in renderer culling c
 
 - Calling `Run()` on a moved-from Application returns `Err`.
 - Current frame rendering errors are logged and usually abort only the current frame:
-  - `BeginFrame()` failure skips rendering for the frame.
-  - Render path `Tick()` failure aborts the lifecycle before RHI `BeginFrame()`; FrameGraph
-    build/compile/execute failure aborts the active RHI frame.
-  - Before submission preparation succeeds, the operation error remains the root and any
-    physicalized-resource or lifecycle abort failure is appended as a related error in cleanup
-    execution order; cleanup errors are never reduced to warning-only messages.
+  - `RenderFrameTransaction` terminalizes every recoverable pre-submit failure through one
+    phase-to-cleanup table. A `Tick()` or pre-RHI token failure aborts only the lifecycle; active-RHI
+    phases also abort RHI; physicalized phases also roll back transient ownership; prepared phases
+    use the prepared/no-GPU-work lifecycle cleanup.
+  - The operation error remains the root and any physicalized-resource or lifecycle abort failure
+    is appended as a related error in cleanup execution order; cleanup errors are never reduced to
+    warning-only messages.
   - FrameGraph compile also rejects undeclared access, missing imported ownership/extent, invalid
     output policy, and stale represented output serial/extent instead of falling back to raw RHI state.
   - Command list begin/end failure aborts the frame.
@@ -581,6 +594,8 @@ contract.
 | Project mode is an Application boundary | `ApplicationDesc::projectPath` centralizes project manifest loading, project-owned engine config, `/project` VFS mount, and the borrowed `EngineContext::project` view so editor/runtime/tools do not invent local content-root conventions. |
 | No runtime module registry in v0 | CMake and explicit C++ initialization are the current source of truth. |
 | `IRenderPath` remains an app adapter | The renderer-internal product abstraction is `IRenderPipeline` / `RenderPipelineInstance`; keeping `app::IRenderPath` at the Application boundary prevents app loop/event/output concerns from becoming renderer domain logic. |
+| Render-path services use a closed runtime contract | A move-only owner plus typed variant profiles makes product lifecycle/physicalization combinations explicit at creation time and prevents frame-loop RTTI discovery or nullable capability matrices. |
+| Frame orchestration is one phase transaction | An exhaustive phase-to-cleanup table centralizes RHI, lifecycle, and physicalized-resource disposition while preserving root/related error ordering. The transaction stays in Application until the render-domain snapshot and ownership gates in ADR 0002 exist. |
 
 ## 被依赖
 

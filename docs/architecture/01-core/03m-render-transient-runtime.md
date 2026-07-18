@@ -28,7 +28,10 @@ allocator object. A concrete render pipeline owns an instance of `TransientResou
 The module exists so application/editor frame drivers never own transient pool state and never talk
 directly to GPU Runtime transient ledger records. Application can pass frame-resource context and
 GPU retirement tokens through neutral hooks, but the concrete render pipeline remains the pool and
-ledger owner.
+ledger owner. The Application-side `RenderFrameTransaction` owns only orchestration and resource
+disposition: after compile it queries `FrameGraph::RequiresTransientPhysicalization()`, rejects a
+closed imported-only runtime profile before Execute, and drives exactly one explicit submit or abort
+path through the declared neutral service.
 
 ## 依赖
 
@@ -50,6 +53,8 @@ ledger owner.
 
 ```text
 FrameGraph::Compile()
+  -> FrameGraph::RequiresTransientPhysicalization()
+     -> reject a runtime profile without physicalization before Execute
   -> frame_graph::BuildPhysicalizationPlan(device, compilePlan)
   -> render_transient_runtime::Physicalize(plan, pool, device, ledgerSink, frameResource, rollbackToken)
   -> FrameGraph::Execute(device, commandList, physicalization)
@@ -83,3 +88,5 @@ pool pending (or device-lost/poisoned) until the real GPU boundary is known.
 | Rollback token is supplied by the frame driver | RHI completed tokens may be unavailable while a frame is in progress. The product driver obtains a valid completed token before `RHIDevice::BeginFrame()` and passes it through the render-runtime physicalization hook. |
 | Active retirement poisons instead of recycling | `ActiveFresh` / `ActiveReused` resources have no submitted GPU progress token. Treating a lifecycle retirement notification as proof of completion would silently reuse unsafe GPU memory. |
 | Unsupported domains fail visibly | Acceleration-structure and scratch physicalization still require a native AS/scratch owner. Until that lands, planner/runtime paths return explicit errors instead of substituting buffers or dropping barriers. |
+| Capability is closed before the frame loop | Product render-path creation selects a typed runtime service profile. The frame transaction never probes `IRenderPath`; the compiled graph is checked against that profile before Execute. |
+| Outer cleanup is phase-driven | The Application transaction decides whether a never-submitted phase must abort RHI, transient resources, and early/prepared lifecycle state. This module remains the transient pool/ledger owner and implements the requested physicalized submit or abort operation. |

@@ -110,7 +110,11 @@ callback mutation path.
 FrameGraph transient physicalization is exposed as a neutral control path only. `RenderRuntimeInstance`
 forwards `BindFrameLifecycle`, `PhysicalizeFrameGraph`, `SubmitPhysicalizedFrame`, and
 `AbortPhysicalizedFrame` to the selected pipeline controls; it does not link to Forward or own a
-`TransientResourcePool`.
+`TransientResourcePool`. At the Application boundary, `RenderPathRuntimeContract` declares whether
+the product adapter supplies lifecycle-only imported-resource services or the complete lifecycle +
+physicalization service set. The product frame transaction consumes that closed profile without
+RTTI discovery. Editor binds its lifecycle into `RenderRuntimeInstance` during render-path creation
+and declares the physicalized profile; a profile/compiled-graph mismatch fails before Execute.
 
 ## 设计决策
 
