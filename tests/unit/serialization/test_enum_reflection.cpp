@@ -181,8 +181,9 @@ TEST(EnumReflection, NonEnumPropertyHasZeroEnumHash) {
     core::TypeRegistry registry;
     serial::ReflectionRegistry refReg(registry);
     ASSERT_TRUE(EnumPropComponent::RegisterReflection(refReg).IsOk());
-    const auto& desc =
-        registry.GetComponentType(EnumPropComponent::StaticTypeHash()).Unwrap().get();
+    auto componentTypeResult = registry.GetComponentType(EnumPropComponent::StaticTypeHash());
+    ASSERT_TRUE(componentTypeResult.IsOk());
+    const auto& desc = componentTypeResult.Unwrap().get();
 
     for (const auto& prop : desc.properties) {
         if (prop.name == "fovY") {
@@ -222,8 +223,9 @@ TEST(EnumReflection, StoredValueResolvesToNameViaProperty) {
     core::TypeRegistry registry;
     serial::ReflectionRegistry refReg(registry);
     ASSERT_TRUE(EnumPropComponent::RegisterReflection(refReg).IsOk());
-    const auto& desc =
-        registry.GetComponentType(EnumPropComponent::StaticTypeHash()).Unwrap().get();
+    auto componentTypeResult = registry.GetComponentType(EnumPropComponent::StaticTypeHash());
+    ASSERT_TRUE(componentTypeResult.IsOk());
+    const auto& desc = componentTypeResult.Unwrap().get();
 
     EnumPropComponent instance;
     instance.projection = TestProjection::Orthographic;
@@ -335,7 +337,9 @@ TEST(EnumReflection, SignedInt16EnumRoundTripsThroughBinaryCodec) {
     serial::ReflectionRegistry refReg(registry);
     ASSERT_TRUE(Enum16Component::RegisterReflection(refReg).IsOk());
 
-    const auto& desc = registry.GetComponentType(Enum16Component::StaticTypeHash()).Unwrap().get();
+    auto componentTypeResult = registry.GetComponentType(Enum16Component::StaticTypeHash());
+    ASSERT_TRUE(componentTypeResult.IsOk());
+    const auto& desc = componentTypeResult.Unwrap().get();
     ASSERT_EQ(desc.properties.size(), 1u);
     EXPECT_EQ(desc.properties[0].type, core::PropertyType::Enum);
     EXPECT_EQ(desc.properties[0].size, sizeof(SignedShortMode));
@@ -369,7 +373,9 @@ TEST(EnumReflection, UnsignedUint64HighBitEnumRoundTripsThroughMetadataAndBinary
     serial::ReflectionRegistry refReg(registry);
     ASSERT_TRUE(Enum64Component::RegisterReflection(refReg).IsOk());
 
-    const auto& desc = registry.GetComponentType(Enum64Component::StaticTypeHash()).Unwrap().get();
+    auto componentTypeResult = registry.GetComponentType(Enum64Component::StaticTypeHash());
+    ASSERT_TRUE(componentTypeResult.IsOk());
+    const auto& desc = componentTypeResult.Unwrap().get();
     ASSERT_EQ(desc.properties.size(), 1u);
     EXPECT_EQ(desc.properties[0].type, core::PropertyType::Enum);
     EXPECT_EQ(desc.properties[0].size, sizeof(HighBitFlags));

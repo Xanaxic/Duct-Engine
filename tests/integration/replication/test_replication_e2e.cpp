@@ -141,13 +141,16 @@ TEST(ReplicationE2E, DomainStepsCarryIntegratedTransformSnapshotAfterAnnounce) {
     ASSERT_TRUE(hostDomain.Step(kFixedDt, 42).IsOk());
     ASSERT_TRUE(clientDomain.Step(kFixedDt, 42).IsOk());
 
-    const auto& authoritative =
-        hostWorld.GetComponent<Transform>(hostEntity.Unwrap()).Unwrap().get();
+    auto authoritativeResult = hostWorld.GetComponent<Transform>(hostEntity.Unwrap());
+    ASSERT_TRUE(authoritativeResult.IsOk());
+    const auto& authoritative = authoritativeResult.Unwrap().get();
     EXPECT_FLOAT_EQ(authoritative.position.x, 3.0F);
     EXPECT_FLOAT_EQ(authoritative.position.y, 4.5F);
     EXPECT_FLOAT_EQ(authoritative.position.z, 6.0F);
 
-    const auto& applied = clientWorld.GetComponent<Transform>(clientEntity.Unwrap()).Unwrap().get();
+    auto appliedResult = clientWorld.GetComponent<Transform>(clientEntity.Unwrap());
+    ASSERT_TRUE(appliedResult.IsOk());
+    const auto& applied = appliedResult.Unwrap().get();
     EXPECT_FLOAT_EQ(applied.position.x, authoritative.position.x);
     EXPECT_FLOAT_EQ(applied.position.y, authoritative.position.y);
     EXPECT_FLOAT_EQ(applied.position.z, authoritative.position.z);
@@ -158,7 +161,9 @@ TEST(ReplicationE2E, DomainStepsCarryIntegratedTransformSnapshotAfterAnnounce) {
 
     ComputeWorldTransforms compute(clientWorld);
     compute.OnUpdate();
-    const auto& ltw = clientWorld.GetComponent<LocalToWorld>(clientEntity.Unwrap()).Unwrap().get();
+    auto localToWorldResult = clientWorld.GetComponent<LocalToWorld>(clientEntity.Unwrap());
+    ASSERT_TRUE(localToWorldResult.IsOk());
+    const auto& ltw = localToWorldResult.Unwrap().get();
     EXPECT_FLOAT_EQ(ltw.matrix.GetTranslation().x, authoritative.position.x);
     EXPECT_FLOAT_EQ(ltw.matrix.GetTranslation().y, authoritative.position.y);
     EXPECT_FLOAT_EQ(ltw.matrix.GetTranslation().z, authoritative.position.z);

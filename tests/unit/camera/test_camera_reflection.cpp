@@ -57,8 +57,9 @@ TEST(CameraReflection, AllSevenFieldsReflected) {
     ecs::ComponentInspectorRegistry inspector;
     ecs::ComponentEditorRegistry editor;
     ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
-    const auto& desc =
-        typeRegistry.GetComponentType(CameraComponent::StaticTypeHash()).Unwrap().get();
+    auto componentTypeResult = typeRegistry.GetComponentType(CameraComponent::StaticTypeHash());
+    ASSERT_TRUE(componentTypeResult.IsOk());
+    const auto& desc = componentTypeResult.Unwrap().get();
 
     EXPECT_NE(FindProp(desc, "projection"), nullptr);
     EXPECT_NE(FindProp(desc, "fovY"), nullptr);
@@ -75,8 +76,9 @@ TEST(CameraReflection, ProjectionIsEnumWithResolvableName) {
     ecs::ComponentInspectorRegistry inspector;
     ecs::ComponentEditorRegistry editor;
     ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector, editor).IsOk());
-    const auto& desc =
-        typeRegistry.GetComponentType(CameraComponent::StaticTypeHash()).Unwrap().get();
+    auto componentTypeResult = typeRegistry.GetComponentType(CameraComponent::StaticTypeHash());
+    ASSERT_TRUE(componentTypeResult.IsOk());
+    const auto& desc = componentTypeResult.Unwrap().get();
 
     const core::PropertyInfo* projection = FindProp(desc, "projection");
     ASSERT_NE(projection, nullptr);
@@ -114,8 +116,9 @@ TEST(CameraReflection, AccessorReadsCameraFromWorld) {
     ASSERT_TRUE(view.IsOk());
     ASSERT_TRUE(view.Unwrap().IsPresent());
 
-    const auto& desc =
-        typeRegistry.GetComponentType(CameraComponent::StaticTypeHash()).Unwrap().get();
+    auto componentTypeResult = typeRegistry.GetComponentType(CameraComponent::StaticTypeHash());
+    ASSERT_TRUE(componentTypeResult.IsOk());
+    const auto& desc = componentTypeResult.Unwrap().get();
     const core::PropertyInfo* fov = FindProp(desc, "fovY");
     ASSERT_NE(fov, nullptr);
     float fovValue = 0.0F;

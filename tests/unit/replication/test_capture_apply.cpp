@@ -87,7 +87,9 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
     ASSERT_TRUE(duct::replication::ApplySnapshot(bytes.Unwrap(), clientWorld, fixture.schema,
                                                  fixture.componentSet, clientIds).IsOk());
 
-    const auto& applied = clientWorld.GetComponent<Transform>(clientEntity.Unwrap()).Unwrap().get();
+    auto appliedResult = clientWorld.GetComponent<Transform>(clientEntity.Unwrap());
+    ASSERT_TRUE(appliedResult.IsOk());
+    const auto& applied = appliedResult.Unwrap().get();
     EXPECT_FLOAT_EQ(applied.position.x, 4.0F);
     EXPECT_FLOAT_EQ(applied.position.y, 5.0F);
     EXPECT_FLOAT_EQ(applied.position.z, 6.0F);
@@ -96,7 +98,9 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
 
     ComputeWorldTransforms compute(clientWorld);
     compute.OnUpdate();
-    const auto& ltw = clientWorld.GetComponent<LocalToWorld>(clientEntity.Unwrap()).Unwrap().get();
+    auto localToWorldResult = clientWorld.GetComponent<LocalToWorld>(clientEntity.Unwrap());
+    ASSERT_TRUE(localToWorldResult.IsOk());
+    const auto& ltw = localToWorldResult.Unwrap().get();
     EXPECT_FLOAT_EQ(ltw.matrix.GetTranslation().x, 4.0F);
 }
 
@@ -155,7 +159,9 @@ TEST(ReplicationCaptureApply, MalformedPayloadDoesNotPartiallyMutateComponent) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    const auto& after = clientWorld.GetComponent<Transform>(entity.Unwrap()).Unwrap().get();
+    auto afterResult = clientWorld.GetComponent<Transform>(entity.Unwrap());
+    ASSERT_TRUE(afterResult.IsOk());
+    const auto& after = afterResult.Unwrap().get();
     EXPECT_FLOAT_EQ(after.position.x, 1.0F);
     EXPECT_FLOAT_EQ(after.position.y, 2.0F);
     EXPECT_FLOAT_EQ(after.position.z, 3.0F);

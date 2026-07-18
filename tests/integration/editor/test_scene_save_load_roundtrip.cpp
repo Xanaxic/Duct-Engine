@@ -43,7 +43,9 @@ TEST(SceneSaveLoadRoundtrip, EditedTransformPersistsAcrossSaveLoad) {
     auto loadedEntity = scene2.FindBySceneId(*sceneId);
     ASSERT_TRUE(loadedEntity.has_value());
 
-    const auto& loaded = world2.GetComponent<duct::scene::Transform>(*loadedEntity).Unwrap().get();
+    auto loadedResult = world2.GetComponent<duct::scene::Transform>(*loadedEntity);
+    ASSERT_TRUE(loadedResult.IsOk());
+    const auto& loaded = loadedResult.Unwrap().get();
     EXPECT_FLOAT_EQ(loaded.position.x, 3.0F);
     EXPECT_FLOAT_EQ(loaded.position.y, 4.0F);
     EXPECT_FLOAT_EQ(loaded.position.z, 5.0F);

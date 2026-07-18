@@ -36,7 +36,9 @@ TEST(VelocityIntegrator, AdvancesPositionByVelocityTimesDt) {
     VelocityIntegrator integrator(world);
     integrator.OnUpdate();
 
-    const Transform& t = world.GetComponent<Transform>(e).Unwrap().get();
+    auto transformResult = world.GetComponent<Transform>(e);
+    ASSERT_TRUE(transformResult.IsOk());
+    const Transform& t = transformResult.Unwrap().get();
     ASSERT_FLOAT_EQ(t.position.x, 1.0F);  // 2.0 * 0.5
     ASSERT_FLOAT_EQ(t.position.y, 0.0F);
     ASSERT_FLOAT_EQ(t.position.z, -2.0F); // -4.0 * 0.5
@@ -69,7 +71,9 @@ TEST(VelocityIntegrator, ZeroVelocityDoesNotMoveOrDirty) {
     VelocityIntegrator integrator(world);
     integrator.OnUpdate();
 
-    const Transform& t = world.GetComponent<Transform>(e).Unwrap().get();
+    auto transformResult = world.GetComponent<Transform>(e);
+    ASSERT_TRUE(transformResult.IsOk());
+    const Transform& t = transformResult.Unwrap().get();
     ASSERT_FLOAT_EQ(t.position.x, 0.0F);
     ASSERT_FALSE(world.GetComponent<TransformDirty>(e).Unwrap().get().value);
     ASSERT_TRUE(queue.entities.empty());
@@ -84,6 +88,8 @@ TEST(VelocityIntegrator, NoSimulationStepSingletonIsNoOp) {
     VelocityIntegrator integrator(world);
     integrator.OnUpdate();  // must not crash
 
-    const Transform& t = world.GetComponent<Transform>(e).Unwrap().get();
+    auto transformResult = world.GetComponent<Transform>(e);
+    ASSERT_TRUE(transformResult.IsOk());
+    const Transform& t = transformResult.Unwrap().get();
     ASSERT_FLOAT_EQ(t.position.x, 0.0F);  // unchanged
 }

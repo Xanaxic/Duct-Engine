@@ -103,7 +103,9 @@ TEST(SimulationDomain, StepDoesNotOverwriteInterpolationAlpha) {
     ASSERT_TRUE(domain.Build().IsOk());
 
     ASSERT_TRUE(domain.Step(1.0F / 60.0F, 12).IsOk());
-    const SimulationStep& after = world.GetSingleton<SimulationStep>().Unwrap().get();
+    auto afterResult = world.GetSingleton<SimulationStep>();
+    ASSERT_TRUE(afterResult.IsOk());
+    const SimulationStep& after = afterResult.Unwrap().get();
     EXPECT_FLOAT_EQ(after.fixedDeltaSeconds, 1.0F / 60.0F);
     EXPECT_EQ(after.tick, 12U);
     EXPECT_FLOAT_EQ(after.interpolationAlpha, 0.75F);

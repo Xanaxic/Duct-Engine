@@ -54,11 +54,15 @@ TEST(DualDomainHandoff, SimulationMovementReachesRenderWorldMatrix) {
     ASSERT_TRUE(renderScheduler.Execute().IsOk());
 
     // Authoritative Transform advanced 2.0 * 0.5 * 3 = 3.0 on X.
-    const Transform& t = world.GetComponent<Transform>(e).Unwrap().get();
+    auto transformResult = world.GetComponent<Transform>(e);
+    ASSERT_TRUE(transformResult.IsOk());
+    const Transform& t = transformResult.Unwrap().get();
     ASSERT_FLOAT_EQ(t.position.x, 3.0F);
 
     // And the render world matrix reflects it (translation column).
-    const LocalToWorld& ltw = world.GetComponent<LocalToWorld>(e).Unwrap().get();
+    auto localToWorldResult = world.GetComponent<LocalToWorld>(e);
+    ASSERT_TRUE(localToWorldResult.IsOk());
+    const LocalToWorld& ltw = localToWorldResult.Unwrap().get();
     ASSERT_FLOAT_EQ(ltw.matrix.GetTranslation().x, 3.0F);
     ASSERT_FLOAT_EQ(ltw.matrix.GetTranslation().y, 0.0F);
     ASSERT_FLOAT_EQ(ltw.matrix.GetTranslation().z, 0.0F);

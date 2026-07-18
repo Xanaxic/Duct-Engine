@@ -58,8 +58,10 @@ TEST(EditorReflectionContext, ResolvesCameraInstanceEndToEnd) {
     ASSERT_TRUE(view.IsOk());
     ASSERT_TRUE(view.Unwrap().IsPresent());
 
-    const auto& desc =
-        context.Types().GetComponentType(camera::CameraComponent::StaticTypeHash()).Unwrap().get();
+    auto componentTypeResult =
+        context.Types().GetComponentType(camera::CameraComponent::StaticTypeHash());
+    ASSERT_TRUE(componentTypeResult.IsOk());
+    const auto& desc = componentTypeResult.Unwrap().get();
     const core::PropertyInfo* farProp = nullptr;
     for (const auto& prop : desc.properties) {
         if (prop.name == "farPlane") {
