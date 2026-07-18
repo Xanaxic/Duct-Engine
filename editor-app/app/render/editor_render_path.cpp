@@ -588,6 +588,12 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
 
+    auto bindLifecycle = path->impl_->scene->BindFrameLifecycle(*path->impl_->lifecycle);
+    if (bindLifecycle.IsErr()) {
+        return duct::PropagateError(std::move(bindLifecycle).TakeError(),
+                                    "EditorRenderPath render runtime lifecycle binding");
+    }
+
     auto workbenchResult = path->impl_->workbench->Initialize(context, EditorWorkbenchDesc{});
     if (workbenchResult.IsErr()) {
         return duct::PropagateError(std::move(workbenchResult).TakeError(),
@@ -1287,6 +1293,44 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
         return Result<ER>::Ok(ER::Consumed);
     }
     return impl_->workbench->HandleEvent(engine, event);
+}
+
+auto EditorRenderPath::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
+                                             app::RenderFrameResourceContext frameResource,
+                                             rhi::GpuRetirementToken rollbackToken)
+    -> Result<frame_graph::FrameGraphPhysicalization> {
+    return impl_->scene->PhysicalizeFrameGraph(graph,
+                                               rhi::FrameResourceContext{
+                                                   .frameSlot = frameResource.frameSlot,
+                                                   .framesInFlight = frameResource.framesInFlight,
+                                                   .frameSerial = frameResource.frameSerial,
+                                               },
+                                               rollbackToken);
+}
+
+auto EditorRenderPath::SubmitPhysicalizedFrame(app::RenderFrameResourceContext frameResource,
+                                               rhi::GpuRetirementToken token) -> Result<void> {
+    return impl_->scene->SubmitPhysicalizedFrame(
+        rhi::FrameResourceContext{
+            .frameSlot = frameResource.frameSlot,
+            .framesInFlight = frameResource.framesInFlight,
+            .frameSerial = frameResource.frameSerial,
+        },
+        token);
+}
+
+auto EditorRenderPath::AbortPhysicalizedFrame(app::RenderFrameResourceContext frameResource,
+                                              rhi::GpuRetirementToken token,
+                                              app::PhysicalizedFrameAbortReason reason)
+    -> Result<void> {
+    (void)reason;
+    return impl_->scene->AbortPhysicalizedFrame(
+        rhi::FrameResourceContext{
+            .frameSlot = frameResource.frameSlot,
+            .framesInFlight = frameResource.framesInFlight,
+            .frameSerial = frameResource.frameSerial,
+        },
+        token);
 }
 
 } // namespace duct::editor

@@ -1,4 +1,5 @@
 #include "editor-app/app/bootstrap/editor_project_paths.h"
+#include "editor-app/app/render/editor_render_path.h"
 #include "editor-app/app/workbench/document/editor_scene_binding.h"
 
 #include "engine/application/engine_context.h"
@@ -17,7 +18,11 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <span>
+#include <type_traits>
 #include <vector>
+
+static_assert(
+    std::is_base_of_v<duct::app::IRenderFramePhysicalizationPath, duct::editor::EditorRenderPath>);
 
 namespace {
 

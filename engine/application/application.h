@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/application/render_path_runtime_contract.h"
 #include "engine/core/error/result.h"
 #include "engine/platform/platform.h"
 
@@ -12,7 +13,6 @@
 namespace duct::app {
 
 struct EngineContext;
-class IRenderPath;
 
 class Application;
 
@@ -23,12 +23,11 @@ class Application;
 /// Semantics:
 ///   - factory returns Err  -> Application::Create propagates the error; init
 ///                             fails visibly.
-///   - factory returns Ok(nullptr) -> Application::Create returns InvalidData;
-///                             no silent fallback to a clear-only window.
+///   - invalid/null owned paths cannot form a RenderPathRuntimeContract.
 ///   - factory is empty (default) -> built-in config-driven mode selection.
 ///             "scene" is the only production built-in mode; unknown modes return
 ///             an explicit error.
-using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
+using RenderPathFactory = std::function<Result<RenderPathRuntimeContract>(
     EngineContext& context, const std::string& shaderDir)>;
 
 /// Descriptor for Application creation.

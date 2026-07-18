@@ -120,12 +120,10 @@ class IRenderFrameLifecyclePath {
     [[nodiscard]] virtual auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> = 0;
 };
 
-// Neutral physicalization hook. Resolved via dynamic_cast on IRenderPath (mirroring
-// IRenderFrameLifecyclePath). When a render path implements this interface, the product frame
-// driver calls PhysicalizeFrameGraph between Compile and Execute, passing the resulting
-// FrameGraphPhysicalization into Execute. Paths that expose transient FrameGraph resources must
-// implement this hook; paths without transient resources may omit it and execute with an empty
-// physicalization.
+// Neutral physicalization hook. RenderPathRuntimeContract closes this capability at render-path
+// creation time; the product frame driver never discovers it with RTTI. Managed paths that expose
+// transient FrameGraph resources must select the physicalized service profile. Imported-only
+// managed paths are rejected before Execute if their compiled graph requires physicalization.
 //
 // The concrete render runtime/pipeline owns the TransientResourcePool and the ledger sink. The
 // application driver only supplies frame-resource context and GPU retirement tokens.

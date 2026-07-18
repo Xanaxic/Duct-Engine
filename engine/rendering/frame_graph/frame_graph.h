@@ -231,6 +231,9 @@ class FrameGraph {
 
     [[nodiscard]] auto GetCompilePlan() const
         -> Result<std::reference_wrapper<const FrameGraphCompilePlan>>;
+    // Query the compiled graph's live transient-resource demand without exposing alias-plan
+    // internals to frame drivers. Imported/history-only graphs return false.
+    [[nodiscard]] auto RequiresTransientPhysicalization() const -> Result<bool>;
     [[nodiscard]] auto GetLastDebugDump() const noexcept -> const FrameGraphDebugDump& {
         return lastDebugDump_;
     }

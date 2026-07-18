@@ -7,8 +7,8 @@
 //   1. Legacy built-in demo modes → Err(InvalidData)
 //   2. Unknown mode → Err(InvalidData)
 //   3. External factory returning Err → that Err is propagated
-//   4. External factory returning Ok(nullptr) → InvalidData (not a silent fallback)
-//   5. External factory returning a valid path → path is used directly
+//   4. Invalid owned paths cannot form a runtime contract
+//   5. External factory returning a valid contract → path and service profile are preserved
 //
 // Tests 1–2 call CreateRenderPath() directly via the internal header.
 // Tests 3–5 call ResolveRenderPath() which is the real dispatch code used by
@@ -19,12 +19,14 @@
 #include "engine/application/create_render_path.h"
 #include "engine/application/engine_context.h"
 #include "engine/application/render_path.h"
+#include "engine/application/render_path_runtime_contract.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
+#include <type_traits>
 
 using namespace duct::app;
 using namespace duct;
@@ -49,6 +51,27 @@ class FakeRenderPath final : public IRenderPath {
 };
 
 } // namespace
+
+static_assert(std::is_move_constructible_v<RenderPathRuntimeContract>);
+static_assert(std::is_move_assignable_v<RenderPathRuntimeContract>);
+static_assert(!std::is_copy_constructible_v<RenderPathRuntimeContract>);
+static_assert(!std::is_copy_assignable_v<RenderPathRuntimeContract>);
+
+TEST(RenderPathRuntimeContract, RejectsNullLabOrTestPath) {
+    auto contract = RenderPathRuntimeContract::CreateLabOrTest(std::unique_ptr<FakeRenderPath>{});
+
+    ASSERT_TRUE(contract.IsErr());
+    EXPECT_EQ(contract.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST(RenderPathRuntimeContract, OwnsLabOrTestPathWithoutOptionalServices) {
+    auto contract = RenderPathRuntimeContract::CreateLabOrTest(std::make_unique<FakeRenderPath>());
+
+    ASSERT_TRUE(contract.IsOk()) << contract.GetError().Message();
+    auto runtime = std::move(contract).Unwrap();
+    EXPECT_EQ(runtime.Path().Name(), "fake");
+    EXPECT_TRUE(std::holds_alternative<LabOrTestFrameServices>(runtime.Services()));
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CreateRenderPath: built-in mode dispatch
@@ -103,10 +126,10 @@ TEST(RenderPathFactoryDispatch, EmptyFactoryFallsThrough_UnknownMode) {
 
 TEST(RenderPathFactoryDispatch, FactoryErrIsPropagated) {
     RenderPathFactory factory = [](EngineContext&,
-                                   const std::string&) -> Result<std::unique_ptr<IRenderPath>> {
-        return Result<std::unique_ptr<IRenderPath>>::Err(ErrorCode::InvalidData,
-                                                         "factory intentional failure",
-                                                         duct::ErrorSubsystem::Application);
+                                   const std::string&) -> Result<RenderPathRuntimeContract> {
+        return Result<RenderPathRuntimeContract>::Err(ErrorCode::InvalidData,
+                                                      "factory intentional failure",
+                                                      duct::ErrorSubsystem::Application);
     };
     auto ctx = NullContext();
     auto result = ResolveRenderPath(std::move(factory), "scene", ctx, "");
@@ -116,28 +139,27 @@ TEST(RenderPathFactoryDispatch, FactoryErrIsPropagated) {
               std::string::npos);
 }
 
-TEST(RenderPathFactoryDispatch, FactoryOkNullptrBecomesInvalidData) {
-    // A factory that returns Ok(nullptr) is a configuration error — not a
-    // silent clear-only fallback.
+TEST(RenderPathFactoryDispatch, FactoryCannotReturnContractForNullPath) {
     RenderPathFactory factory = [](EngineContext&,
-                                   const std::string&) -> Result<std::unique_ptr<IRenderPath>> {
-        return Result<std::unique_ptr<IRenderPath>>::Ok(nullptr);
+                                   const std::string&) -> Result<RenderPathRuntimeContract> {
+        return RenderPathRuntimeContract::CreateLabOrTest(std::unique_ptr<FakeRenderPath>{});
     };
     auto ctx = NullContext();
     auto result = ResolveRenderPath(std::move(factory), "scene", ctx, "");
-    ASSERT_TRUE(result.IsErr()) << "factory Ok(nullptr) must become an Err";
+    ASSERT_TRUE(result.IsErr()) << "a null owned path must not form a runtime contract";
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData)
-        << "factory Ok(nullptr) must produce InvalidData, not silent clear fallback";
+        << "a null owned path must produce InvalidData, not a silent fallback";
 }
 
-TEST(RenderPathFactoryDispatch, FactoryValidPathIsUsed) {
+TEST(RenderPathFactoryDispatch, FactoryValidContractIsUsed) {
     RenderPathFactory factory = [](EngineContext&,
-                                   const std::string&) -> Result<std::unique_ptr<IRenderPath>> {
-        return Result<std::unique_ptr<IRenderPath>>::Ok(std::make_unique<FakeRenderPath>());
+                                   const std::string&) -> Result<RenderPathRuntimeContract> {
+        return RenderPathRuntimeContract::CreateLabOrTest(std::make_unique<FakeRenderPath>());
     };
     auto ctx = NullContext();
     auto result = ResolveRenderPath(std::move(factory), "scene", ctx, "");
-    ASSERT_TRUE(result.IsOk()) << "factory returning valid path must succeed";
-    ASSERT_NE(result.Unwrap(), nullptr) << "returned render path must not be null";
-    EXPECT_EQ(result.Unwrap()->Name(), "fake");
+    ASSERT_TRUE(result.IsOk()) << "factory returning a valid contract must succeed";
+    auto contract = std::move(result).Unwrap();
+    EXPECT_EQ(contract.Path().Name(), "fake");
+    EXPECT_TRUE(std::holds_alternative<LabOrTestFrameServices>(contract.Services()));
 }

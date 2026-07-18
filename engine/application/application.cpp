@@ -49,10 +49,10 @@ Application::Impl::Impl(config::EngineConfig config, platform::Platform platform
                         platform::Window window, std::optional<config::Project> project,
                         std::unique_ptr<rhi::RHIDevice> rhiDevice,
                         std::unique_ptr<ApplicationRuntimeState> runtimeState,
-                        std::unique_ptr<IRenderPath> renderPath)
+                        std::optional<RenderPathRuntimeContract> renderPathRuntime)
     : config_(std::move(config)), project_(std::move(project)), platform_(std::move(platform)),
       window_(std::move(window)), rhiDevice_(std::move(rhiDevice)),
-      runtimeState_(std::move(runtimeState)), renderPath_(std::move(renderPath)) {}
+      runtimeState_(std::move(runtimeState)), renderPathRuntime_(std::move(renderPathRuntime)) {}
 
 auto Application::Impl::BuildEngineContext() -> EngineContext {
     return EngineContext{
@@ -258,40 +258,26 @@ auto BuiltInRenderPathRequiresEngineResources(std::string_view mode) -> Result<b
 }
 
 auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::string& shaderDir)
-    -> Result<std::unique_ptr<IRenderPath>> {
+    -> Result<RenderPathRuntimeContract> {
     if (mode == "scene") {
         auto result = AppSceneRenderPathAdapter::Create(context, shaderDir);
         if (result.IsErr()) {
-            return Result<std::unique_ptr<IRenderPath>>::Err(std::move(result).TakeError());
+            return Result<RenderPathRuntimeContract>::Err(std::move(result).TakeError());
         }
-        return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
+        return RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(result).Unwrap());
     }
     // Unknown mode is an explicit error — no silent clear-only fallback.
-    return Result<std::unique_ptr<IRenderPath>>::Err(
-        ErrorCode::InvalidData,
-        "Unknown render path mode '" + std::string(mode) + "'. Valid built-in modes: scene.",
-        duct::ErrorSubsystem::Application);
+    return Result<RenderPathRuntimeContract>::Err(ErrorCode::InvalidData,
+                                                  "Unknown render path mode '" + std::string(mode) +
+                                                      "'. Valid built-in modes: scene.",
+                                                  duct::ErrorSubsystem::Application);
 }
 
 auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builtinMode,
                        EngineContext& ctx, const std::string& shaderDir)
-    -> Result<std::unique_ptr<IRenderPath>> {
+    -> Result<RenderPathRuntimeContract> {
     if (factory) {
-        // External factory: caller is responsible for providing a valid render path.
-        auto factoryResult = factory(ctx, shaderDir);
-        if (factoryResult.IsErr()) {
-            return Result<std::unique_ptr<IRenderPath>>::Err(std::move(factoryResult).TakeError());
-        }
-        auto path = std::move(factoryResult).Unwrap();
-        if (!path) {
-            // Ok(nullptr) from external factory is an explicit configuration error.
-            return Result<std::unique_ptr<IRenderPath>>::Err(
-                ErrorCode::InvalidData,
-                "Render path factory returned Ok(nullptr). "
-                "External factories must return a valid render path or Err.",
-                duct::ErrorSubsystem::Application);
-        }
-        return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(path));
+        return factory(ctx, shaderDir);
     }
     // No external factory: use built-in config-driven mode.
     return CreateRenderPath(builtinMode, ctx, shaderDir);
@@ -472,7 +458,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                     "Simulation domain build failed");
     }
 
-    std::unique_ptr<IRenderPath> renderPath;
+    std::optional<RenderPathRuntimeContract> renderPathRuntime;
 
     if (rhiDevice) {
         auto runtimeResult = gpu_runtime::GpuRuntime::Create(gpu_runtime::GpuRuntimeCreateDesc{
@@ -510,16 +496,14 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             return duct::PropagateError(std::move(pathResult).TakeError(),
                                         "Failed to create render path");
         }
-        renderPath = std::move(pathResult).Unwrap();
-        if (renderPath) {
-            DUCT_LOG_INFO(kLogCategory, "Render path '%s' created",
-                          std::string(renderPath->Name()).c_str());
-        }
+        renderPathRuntime = std::move(pathResult).Unwrap();
+        DUCT_LOG_INFO(kLogCategory, "Render path '%s' created",
+                      std::string(renderPathRuntime->Path().Name()).c_str());
     }
 
     auto impl = std::make_unique<Impl>(std::move(config), std::move(plat), std::move(window),
                                        std::move(project), std::move(rhiDevice),
-                                       std::move(runtimeState), std::move(renderPath));
+                                       std::move(runtimeState), std::move(renderPathRuntime));
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     return Result<Application>::Ok(Application(std::move(impl)));
@@ -551,9 +535,9 @@ Application::~Application() {
     if (impl_->rhiDevice_) {
         impl_->rhiDevice_->WaitIdle();
         auto context = impl_->BuildEngineContext();
-        if (impl_->renderPath_) {
-            impl_->renderPath_->Shutdown(context);
-            impl_->renderPath_.reset();
+        if (impl_->renderPathRuntime_) {
+            impl_->renderPathRuntime_->Path().Shutdown(context);
+            impl_->renderPathRuntime_.reset();
         }
         impl_->runtimeState_->gpuRuntime.reset();
         impl_->rhiDevice_.reset();

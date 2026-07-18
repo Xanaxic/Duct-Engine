@@ -6,7 +6,7 @@
 #include "engine/application/application.h"
 
 #include "engine/application/engine_context.h"
-#include "engine/application/render_path.h"
+#include "engine/application/render_path_runtime_contract.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/config/engine_config.h"
 #include "engine/core/config/project_config.h"
@@ -58,10 +58,9 @@ struct ApplicationRuntimeState {
 
 struct Application::Impl final : IApplicationControl {
     Impl(config::EngineConfig config, platform::Platform platform, platform::Window window,
-         std::optional<config::Project> project,
-         std::unique_ptr<rhi::RHIDevice> rhiDevice,
+         std::optional<config::Project> project, std::unique_ptr<rhi::RHIDevice> rhiDevice,
          std::unique_ptr<ApplicationRuntimeState> runtimeState,
-         std::unique_ptr<IRenderPath> renderPath);
+         std::optional<RenderPathRuntimeContract> renderPathRuntime);
 
     [[nodiscard]] auto BuildEngineContext() -> EngineContext;
     void RequestQuit() override;
@@ -74,7 +73,7 @@ struct Application::Impl final : IApplicationControl {
     platform::Timer timer_;
     std::unique_ptr<rhi::RHIDevice> rhiDevice_;
     std::unique_ptr<ApplicationRuntimeState> runtimeState_;
-    std::unique_ptr<IRenderPath> renderPath_;
+    std::optional<RenderPathRuntimeContract> renderPathRuntime_;
     bool shouldQuit_ = false;
 };
 

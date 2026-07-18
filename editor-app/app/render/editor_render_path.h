@@ -19,7 +19,8 @@
 namespace duct::editor {
 
 class EditorRenderPath final : public duct::app::IRenderPath,
-                               public duct::app::IRenderFrameLifecyclePath {
+                               public duct::app::IRenderFrameLifecyclePath,
+                               public duct::app::IRenderFramePhysicalizationPath {
   public:
     /// Factory. Validates the context, creates the inner RenderRuntimeInstance
     /// in ViewportTexture mode, and allocates the ImGuiBackend (not yet
@@ -65,6 +66,18 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     [[nodiscard]] auto PresentRenderFrame() -> duct::Result<void> override;
     [[nodiscard]] auto RetireRenderFrame() -> duct::Result<void> override;
     [[nodiscard]] auto CurrentRenderFrameSlot() const -> duct::Result<std::uint32_t> override;
+
+    [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph& graph,
+                                             duct::app::RenderFrameResourceContext frameResource,
+                                             duct::rhi::GpuRetirementToken rollbackToken)
+        -> duct::Result<duct::frame_graph::FrameGraphPhysicalization> override;
+    [[nodiscard]] auto SubmitPhysicalizedFrame(duct::app::RenderFrameResourceContext frameResource,
+                                               duct::rhi::GpuRetirementToken token)
+        -> duct::Result<void> override;
+    [[nodiscard]] auto AbortPhysicalizedFrame(duct::app::RenderFrameResourceContext frameResource,
+                                              duct::rhi::GpuRetirementToken token,
+                                              duct::app::PhysicalizedFrameAbortReason reason)
+        -> duct::Result<void> override;
 
   private:
     struct Impl;

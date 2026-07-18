@@ -1074,6 +1074,22 @@ auto FrameGraph::GetCompilePlan() const
     return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Ok(std::cref(compilePlan_));
 }
 
+auto FrameGraph::RequiresTransientPhysicalization() const -> Result<bool> {
+    if (!compiled_) {
+        return Result<bool>::Err(
+            ErrorCode::InvalidState,
+            "FrameGraph physicalization requirement needs a successfully compiled graph",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (compiledBuilderGeneration_ != builder_.GetMutationGeneration()) {
+        return Result<bool>::Err(
+            ErrorCode::InvalidState,
+            "FrameGraph physicalization requirement is stale after graph mutation",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return Result<bool>::Ok(!compilePlan_.aliasPlan.allocations.empty());
+}
+
 auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList,
                          const FrameGraphPhysicalization& physicalization) -> Result<void> {
     auto planResult = GetCompilePlan();

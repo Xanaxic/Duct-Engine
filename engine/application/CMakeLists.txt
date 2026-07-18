@@ -6,8 +6,10 @@ set(DUCT_APPLICATION_SOURCES
     game_loop.cpp
     prepared_render_frame_cleanup.cpp
     product_render_frame_driver.cpp
+    render_frame_transaction.cpp
     render_frame_resource_binding.cpp
     render_path.cpp
+    render_path_runtime_contract.cpp
     rhi_frame_retirement_waiter.cpp
     window_resize_coordinator.cpp
 )
@@ -21,11 +23,13 @@ set(DUCT_APPLICATION_HEADERS
     event_routing.h
     game_loop.h
     internal/application_internal.h
+    internal/render_frame_transaction.h
     prepared_render_frame_cleanup.h
     product_render_frame_driver.h
     product_render_frame_driver_detail.h
     render_frame_resource_binding.h
     render_path.h
+    render_path_runtime_contract.h
     rhi_frame_retirement_waiter.h
     window_resize_coordinator.h
 )

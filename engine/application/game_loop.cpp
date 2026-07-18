@@ -55,7 +55,9 @@ auto Run(Application& app) -> Result<void> {
         for (const platform::Event& event : impl->platform_.GetEvents()) {
             resizeCoordinator.Observe(event);
             auto context = impl->BuildEngineContext();
-            auto decision = RouteEventDecision(event, impl->renderPath_.get(), context);
+            auto* renderPath =
+                impl->renderPathRuntime_ ? &impl->renderPathRuntime_->Path() : nullptr;
+            auto decision = RouteEventDecision(event, renderPath, context);
 
             if (decision.handleEventErrored) {
                 DUCT_LOG_WARN(kLogCategory, "HandleEvent failed — treating as PassThrough");
@@ -79,8 +81,9 @@ auto Run(Application& app) -> Result<void> {
             extent.has_value() && impl->rhiDevice_) {
             auto context = impl->BuildEngineContext();
             impl->rhiDevice_->OnFramebufferResize(extent->width, extent->height);
-            if (impl->renderPath_) {
-                impl->renderPath_->OnFramebufferResized(context, extent->width, extent->height);
+            if (impl->renderPathRuntime_) {
+                impl->renderPathRuntime_->Path().OnFramebufferResized(context, extent->width,
+                                                                      extent->height);
             }
         }
 

@@ -66,8 +66,26 @@ struct MockSampler {
 
 class MockCommandList final : public duct::rhi::RHICommandList {
   public:
-    auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
-    auto End() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto Begin() -> duct::Result<void> override {
+        if (failNextBegin_) {
+            failNextBegin_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                           "mock command list begin failed",
+                                           duct::ErrorSubsystem::Rendering);
+        }
+        return duct::Result<void>::Ok();
+    }
+    auto End() -> duct::Result<void> override {
+        if (failNextEnd_) {
+            failNextEnd_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                           "mock command list end failed",
+                                           duct::ErrorSubsystem::Rendering);
+        }
+        return duct::Result<void>::Ok();
+    }
+    void SetFailNextBegin(bool value) noexcept { failNextBegin_ = value; }
+    void SetFailNextEnd(bool value) noexcept { failNextEnd_ = value; }
     auto BeginRendering(const duct::rhi::RenderingInfo&) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
@@ -140,6 +158,10 @@ class MockCommandList final : public duct::rhi::RHICommandList {
         duct::rhi::TextureCopyRegion region{};
     };
     std::vector<RecordedTextureCopy> recordedTextureCopies;
+
+  private:
+    bool failNextBegin_ = false;
+    bool failNextEnd_ = false;
 };
 
 [[nodiscard]] inline auto MockTextureBytesPerPixel(duct::rhi::Format format) -> std::size_t {
@@ -395,12 +417,21 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     auto BeginFrame() -> duct::Result<void> override {
+        if (failNextBeginFrame_) {
+            failNextBeginFrame_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                           "mock begin frame failed",
+                                           duct::ErrorSubsystem::Rendering);
+        }
         frameInProgress_ = true;
         ++frameSerial_;
         return duct::Result<void>::Ok();
     }
 
-    auto AbortFrame() noexcept -> void override { frameInProgress_ = false; }
+    auto AbortFrame() noexcept -> void override {
+        ++abortFrameCount_;
+        frameInProgress_ = false;
+    }
     void WaitIdle() noexcept override {}
     [[nodiscard]] auto WaitForFrameCompletion(duct::rhi::FrameResourceContext context)
         -> duct::Result<void> override {
@@ -429,6 +460,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
     IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(duct::rhi::GpuQueueClass queue,
                                                                     const char* debugName)
         -> duct::Result<duct::rhi::GpuRetirementToken> override {
+        if (failNextCompletedToken_) {
+            failNextCompletedToken_ = false;
+            return duct::Result<duct::rhi::GpuRetirementToken>::Err(
+                duct::ErrorCode::BackendFailure, "mock completed token creation failed",
+                duct::ErrorSubsystem::Rendering);
+        }
         if (frameInProgress_) {
             return duct::Result<duct::rhi::GpuRetirementToken>::Err(
                 duct::ErrorCode::InvalidData,
@@ -525,6 +562,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto GetFrameResourceContext() const
         -> duct::Result<duct::rhi::FrameResourceContext> override {
+        if (failNextFrameResourceContext_) {
+            failNextFrameResourceContext_ = false;
+            return duct::Result<duct::rhi::FrameResourceContext>::Err(
+                duct::ErrorCode::BackendFailure, "mock frame resource context failed",
+                duct::ErrorSubsystem::Rendering);
+        }
         if (!frameInProgress_) {
             return duct::Result<duct::rhi::FrameResourceContext>::Err(
                 duct::ErrorCode::InvalidData,
@@ -539,6 +582,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto BeginCommandList() -> duct::Result<duct::rhi::RHICommandList*> override {
+        if (failNextBeginCommandList_) {
+            failNextBeginCommandList_ = false;
+            return duct::Result<duct::rhi::RHICommandList*>::Err(duct::ErrorCode::BackendFailure,
+                                                                 "mock begin command list failed",
+                                                                 duct::ErrorSubsystem::Rendering);
+        }
         if (!frameInProgress_) {
             return duct::Result<duct::rhi::RHICommandList*>::Err(
                 duct::ErrorCode::InvalidData,
@@ -1496,6 +1545,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&)
         -> duct::Result<duct::rhi::RhiSubmitAndPresentOutcome> override {
+        ++submitAndPresentCount_;
         frameInProgress_ = false;
         if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::NotSubmittedFailure) {
             return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Err(
@@ -1648,8 +1698,22 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailNextReadBuffer(bool value) { failNextReadBuffer_ = value; }
     void SetFailNextCopyTextureToBuffer(bool value) { failNextCopyTextureToBuffer_ = value; }
     void SetFailNextWaitForFrameCompletion(bool value) { failNextWaitForFrameCompletion_ = value; }
+    void SetFailNextBeginFrame(bool value) noexcept { failNextBeginFrame_ = value; }
+    void SetFailNextCompletedToken(bool value) noexcept { failNextCompletedToken_ = value; }
+    void SetFailNextFrameResourceContext(bool value) noexcept {
+        failNextFrameResourceContext_ = value;
+    }
+    void SetFailNextBeginCommandList(bool value) noexcept { failNextBeginCommandList_ = value; }
+    void SetFailNextCommandListBegin(bool value) noexcept { commandList_.SetFailNextBegin(value); }
+    void SetFailNextCommandListEnd(bool value) noexcept { commandList_.SetFailNextEnd(value); }
     void SetSubmitAndPresentBehavior(MockSubmitAndPresentBehavior behavior) noexcept {
         submitAndPresentBehavior_ = behavior;
+    }
+    [[nodiscard]] auto GetAbortFrameCount() const noexcept -> std::uint32_t {
+        return abortFrameCount_;
+    }
+    [[nodiscard]] auto GetSubmitAndPresentCount() const noexcept -> std::uint32_t {
+        return submitAndPresentCount_;
     }
     void SetUpdateBindGroupCallback(std::function<void()> callback) {
         updateBindGroupCallback_ = std::move(callback);
@@ -1775,6 +1839,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextReadBuffer_ = false;
     bool failNextCopyTextureToBuffer_ = false;
     bool failNextWaitForFrameCompletion_ = false;
+    bool failNextBeginFrame_ = false;
+    bool failNextCompletedToken_ = false;
+    mutable bool failNextFrameResourceContext_ = false;
+    bool failNextBeginCommandList_ = false;
     bool failNextAllocateBackingBlock_ = false;
     bool failNextCreatePlacedBuffer_ = false;
     bool failNextCreatePlacedTexture_ = false;
@@ -1842,6 +1910,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t framesInFlight_ = 2;
     std::uint64_t frameSerial_ = 0;
+    std::uint32_t abortFrameCount_ = 0;
+    std::uint32_t submitAndPresentCount_ = 0;
     std::uint64_t gpuProgressCounter_ = 0;
     duct::rhi::GpuProgressValue lastSubmittedGpuProgress_{};
     duct::rhi::GpuProgressValue completedGpuProgress_{};

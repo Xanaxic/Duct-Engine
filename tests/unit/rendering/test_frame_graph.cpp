@@ -210,6 +210,25 @@ TEST(FrameGraph, CompileEmptyGraphCreatesEmptyPlan) {
     EXPECT_TRUE(plan.Unwrap().get().resources.empty());
 }
 
+TEST(FrameGraph, PhysicalizationRequirementNeedsCompiledGraph) {
+    duct::frame_graph::FrameGraph graph;
+
+    auto requirement = graph.RequiresTransientPhysicalization();
+
+    ASSERT_TRUE(requirement.IsErr());
+    EXPECT_EQ(requirement.GetError().Code(), duct::ErrorCode::InvalidState);
+}
+
+TEST(FrameGraph, CompiledEmptyGraphDoesNotRequirePhysicalization) {
+    duct::frame_graph::FrameGraph graph;
+    ASSERT_TRUE(graph.Compile().IsOk());
+
+    auto requirement = graph.RequiresTransientPhysicalization();
+
+    ASSERT_TRUE(requirement.IsOk()) << requirement.GetError().Message();
+    EXPECT_FALSE(requirement.Unwrap());
+}
+
 TEST(FrameGraph, GetCompilePlanBeforeCompileFails) {
     duct::frame_graph::FrameGraph graph;
 
@@ -593,6 +612,9 @@ TEST(FrameGraph, TransientBufferCanBeDeclaredAndReferencedByPlan) {
     EXPECT_EQ(plan.Unwrap().get().resources[0].bufferUsage,
               duct::rhi::BufferUsage::Storage | duct::rhi::BufferUsage::TransferDst);
     EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
+    auto requirement = graph.RequiresTransientPhysicalization();
+    ASSERT_TRUE(requirement.IsOk()) << requirement.GetError().Message();
+    EXPECT_TRUE(requirement.Unwrap());
 }
 
 TEST(FrameGraph, ImportedBufferRequiresOwnershipSizeUsageAndValidHandle) {

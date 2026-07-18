@@ -18,7 +18,6 @@
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
 
-#include <memory>
 #include <string>
 #include <string_view>
 
@@ -32,7 +31,7 @@ namespace duct::app {
 /// Backend smoke/demo paths live in tests/labs and are not production Application modes.
 [[nodiscard]] auto CreateRenderPath(std::string_view mode, EngineContext& context,
                                     const std::string& shaderDir)
-    -> Result<std::unique_ptr<IRenderPath>>;
+    -> Result<RenderPathRuntimeContract>;
 
 /// Resource policy for built-in render modes.
 ///
@@ -44,9 +43,7 @@ namespace duct::app {
 /// Factory dispatch — the decision logic extracted from Application::Create.
 ///
 /// Encapsulates the two-branch dispatch:
-///   - If factory is non-empty: invoke it; Ok(nullptr) from the factory is
-///     treated as an explicit configuration error (InvalidData), not a
-///     silent clear-only fallback.
+///   - If factory is non-empty: invoke it. Invalid/null owned paths cannot form a contract.
 ///   - If factory is empty: delegate to CreateRenderPath(builtinMode, ctx, shaderDir).
 ///
 /// This function is the single source of truth for the factory dispatch
@@ -54,6 +51,6 @@ namespace duct::app {
 /// same code path.
 [[nodiscard]] auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builtinMode,
                                      EngineContext& ctx, const std::string& shaderDir)
-    -> Result<std::unique_ptr<IRenderPath>>;
+    -> Result<RenderPathRuntimeContract>;
 
 } // namespace duct::app
