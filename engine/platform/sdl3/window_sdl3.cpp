@@ -22,10 +22,12 @@ namespace {
     return driver != nullptr ? std::string(driver) : std::string{};
 }
 
+#if !defined(_WIN32)
 [[nodiscard]] auto MakeSdlWindowError(std::string_view operation) -> Error {
     return Error(ErrorCode::PlatformFailure, std::string(operation) + " failed: " + SDL_GetError(),
                  duct::ErrorSubsystem::Platform);
 }
+#endif
 
 [[nodiscard]] auto IsValidHitTestRegion(WindowHitTestRegion region) noexcept -> bool {
     switch (region) {

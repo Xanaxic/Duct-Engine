@@ -18,7 +18,9 @@
 namespace duct::platform {
 
 namespace {
+#if defined(DUCT_PLATFORM_LINUX)
 constexpr log::Category kLogCategory{"Platform"};
+#endif
 
 #if !defined(_WIN32)
 [[nodiscard]] auto IsPrimaryPointerButtonPressedForWindow(std::uint32_t windowId) noexcept -> bool {
