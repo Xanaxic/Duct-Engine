@@ -242,14 +242,23 @@ TEST(CullingSystem, ParallelMatchesOracle) {
 
     std::vector<duct::math::AABB> oracleBounds;
     for (auto e : entities) {
-        const auto& ltw =
-            world.GetComponent<duct::scene::LocalToWorld>(e).Unwrap().get();
-        const auto& mr =
-            world.GetComponent<duct::scene::MeshRenderer>(e).Unwrap().get();
-        auto handle =
+        auto ltwResult = world.GetComponent<duct::scene::LocalToWorld>(e);
+        ASSERT_TRUE(ltwResult.IsOk()) << ltwResult.GetError().Message();
+        const auto& ltw = ltwResult.Unwrap().get();
+
+        auto meshRendererResult = world.GetComponent<duct::scene::MeshRenderer>(e);
+        ASSERT_TRUE(meshRendererResult.IsOk()) << meshRendererResult.GetError().Message();
+        const auto& mr = meshRendererResult.Unwrap().get();
+
+        auto handleResult =
             duct::scene_renderer::FindLoadedMeshResource<duct::resource::MeshResource>(
-                mr.meshRef, assets, res).Unwrap();
-        const auto& mesh = res.Get<duct::resource::MeshResource>(handle).Unwrap().get();
+                mr.meshRef, assets, res);
+        ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetError().Message();
+        const auto handle = handleResult.Unwrap();
+
+        auto meshResult = res.Get<duct::resource::MeshResource>(handle);
+        ASSERT_TRUE(meshResult.IsOk()) << meshResult.GetError().Message();
+        const auto& mesh = meshResult.Unwrap().get();
         oracleBounds.push_back(duct::math::TransformAABB(ltw.matrix, mesh.GetBoundingBox()));
     }
     std::vector<std::uint8_t> oracleMask(oracleBounds.size(), 0);
