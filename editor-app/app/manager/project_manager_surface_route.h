@@ -145,7 +145,7 @@ class ProjectManagerSurfaceRoute final {
 
     ProjectManagerSurfaceState state_{};
     ProjectManagerFinalizedActionQueue actionQueue_{};
-    std::variant<PreviewMode, FormalMode> mode_{};
+    std::variant<PreviewMode, FormalMode> mode_{PreviewMode{}};
     std::optional<ProjectManagerStartupError> startupError_;
     std::optional<ProjectManagerVisualTargetSnapshot> currentVisualTargetSnapshot_;
 };
