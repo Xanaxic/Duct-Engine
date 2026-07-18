@@ -1,8 +1,8 @@
 # Batch PM4 — Project Manager 合并前工业化整改规范
 
-状态：执行中（A1/A2、B1–B4、C1–C4、D1–D3、E1/E2 和 PM4-R15 已完成；E3 进行中，E4 未完成；
-PM4-R17 已由 E2 闭合，PM4-R16 由 E3/E4 承接；Editor UI 项已移交
-重做阶段；当前仍为 **Request Changes / 不建议合并**）
+状态：已完成并归档（A1/A2、B1–B4、C1–C4、D1–D3、E1–E4 和 PM4-R15 已闭合；
+PM4-R16/R17 已收口；PM4-R07/R18 与三项命名的非 PM4 全量门禁 finding 已转交。
+本归档只宣称 PM4 范围化闭合，不宣称所有 full suite 全绿）
 
 - 审查日期：2026-07-16
 - 审查分支：`codex/project-manager-chrome-visual-pass`
@@ -16,7 +16,7 @@ PM4 的主方向应当保留：正式入口和 preview 共用唯一 renderer，�
 frame 之后执行，ProjectId 作为 recent identity，Manager 完整析构后再启动 Workspace，并在 handoff
 后重新校验 project manifest。这些不是需要推倒重来的部分。
 
-但当前分支仍不满足工业化合并标准。按 2026-07-16 的范围复核，当前整改保留 6 个 P1 合并阻断项、
+在 2026-07-16 审查时，当时分支仍不满足工业化合并标准。按当时范围复核，整改保留 6 个 P1 合并阻断项、
 9 个 P2 收口项和 1 个 P3 清理项；另有 1 个 P1（R07）和 1 个 P3（R18）只属于现有 Editor UI/
 Workbench，移交 Editor 重做阶段，不再阻断 Project Manager 与 Workspace 交接接口收口。风险不只是
 UI 观感，而是：
@@ -28,8 +28,8 @@ UI 观感，而是：
 - Windows Unicode/长路径仍穿过窄字符串和固定 260 字节缓冲区；
 - 任意目录递归扫描在 UI tick 同步执行，可冻结产品窗口。
 
-本规范只记录问题、目标合同、修复顺序和验收证据。本次审查不修改生产代码，也不把 PM4 spec
-提前归档。只有本规范全部完成后，PM4 才能进入最终文档收口与合并。
+本规范记录问题、目标合同、修复顺序和验收证据。2026-07-18 最终裁定和转交记录
+见第 10–13 节；归档后不得把本文件当作活跃执行计划。
 
 ## 1. 审查边界与判定规则
 
@@ -345,7 +345,7 @@ main.cpp
   - `engine/ui/dgui/dgui_dock_layout_service.cpp:231-249`
   - `engine/ui/dgui/dgui_dock_layout_service.cpp:277-289`
   - `tests/unit/dgui/test_dgui_dock_layout_service.cpp:232-272`
-  - `docs/plans/batch-pm4-project-manager-workflow-closure-handoff.md:61-66`
+  - `docs/archive/plans/batch-pm4-project-manager-workflow-closure-handoff.md`
 - **问题**：service 用 `ImGuiContext* + HostFrameSerial` 判断 native context generation。allocator 可复用同一
   context 地址，新 runtime 的 frame serial 也从相同值开始，旧 handle 因此可能被新 generation 接受。
 - **证据**：完整 non-benchmark suite 单次运行通过；同一构建对该 CTest 执行
@@ -551,16 +551,14 @@ main.cpp
 
 - **原则**：项目规范、真实 SSOT、变更纪律。
 - **位置**：
-  - `docs/plans/batch-pm4-project-manager-workflow-closure-spec.md:1-6`
-  - `docs/plans/batch-pm4-project-manager-workflow-closure-spec.md:447-468`
-  - `docs/plans/batch-pm4-project-manager-workflow-closure-spec.md:562-573`
-  - `docs/plans/batch-pm4-project-manager-workflow-closure-handoff.md:3-4`
-  - `docs/plans/batch-pm4-project-manager-workflow-closure-handoff.md:61-66`
-  - `docs/plans/batch-pm4-project-manager-workflow-closure-handoff.md:71-177`
+  - `docs/archive/plans/batch-pm4-project-manager-workflow-closure-spec.md`
+  - `docs/archive/plans/batch-pm4-project-manager-workflow-closure-handoff.md`
 - **问题**：HEAD 已包含 Unit 3/4 和 DPI 后续修复，活跃 spec/handoff 仍声称“下一步只做 Unit 3”；spec 自身
   要求完成后归档却仍在 `docs/plans/`。`git diff --check 8ca86011..HEAD` 还在 handoff 第 3/4 行失败。
 - **修复**：先完成本整改规范；随后写最终 closure record、更新真实验证证据、移除测试豁免、执行
   branch-range diff check，再把 PM4 spec/handoff 移到 `docs/archive/plans/` 并重接所有引用。
+- **闭合（2026-07-18）**：最终 closure record 已按第 11.4 节写入，三份 PM4 文档已归档，
+  活跃文档引用与 branch-range diff check 已复核。
 
 ## 6. P3 清理项
 
@@ -705,22 +703,28 @@ handle 可直接加强 generation；视觉测试格式可以升版，但旧版�
 
 1. E1（已完成）：先有可信视觉/交互门禁，再按 feature 拆 session/surface TU。
 2. E2（已完成）：删除 Project Manager 内已确认废旧状态/helper；不处理 Workbench lifecycle。
-3. E3（进行中）：运行完整验证、更新 truth docs、形成 closure record。
-4. E4：归档 PM4 spec/handoff 和本整改 spec，重接引用。
+3. E3（已完成）：运行验证、更新 truth docs，并形成不涂绿转交项的 closure record。
+4. E4（已完成）：归档 PM4 spec/handoff 和本整改 spec，重接引用并完成
+   branch-range diff check。
 
 PM4-R15 的 pre-PM4 ProjectIndex/manifest v1 golden fixture 门禁已在进入 E1 前闭合。PM4-R17 由 E2
 显式验收；PM4-R16 的活跃文档 truth 与归档引用由 E3/E4 闭合。
 PM4-R07 与 PM4-R18 已移交 Editor UI 重做阶段，不属于本分支的 E 批实现或判绿手段。
 
-E3 当前执行证据（2026-07-18）：Win32 chrome native structs、Project Manager/bootstrap aggregates 的
-clang-cl portability errors 已由 `4c3a46e4`、`b37ab519` 闭合，MSVC/clang-cl Ninja 全量 build 均通过；
-surface test 的 native ImGui inspection 已由 `6327dd1a` 收进 DGUI test-only seam，UI architecture
-boundary 当前零违规。Python tools/build-test suite `159/159`、include boundary 和 branch-range diff
-check 通过。完整测试仍有两个明确 stop gate：MSVC non-benchmark 的 DGUI generation 用例在全量顺序下
-失败一次但单独复跑通过；clang-cl 2595-test 全量中 rendering integration 的 frame-retirement 用例稳定
-失败，且不经过 PM4 路径。WSL2 缺 Linux build/compiler/shader prerequisites，尚无 Linux 源码结论。
-100% reference capture 又暴露全黑 window/client surface；无效 33-case 输出未提升，`553aa200` 已让
-visual harness 拒绝全黑 client，仍需恢复可信 capture surface 后从同一 committed source 重拍 65 case。
+E3 最终执行证据（2026-07-18）：Win32 chrome native structs、Project Manager/bootstrap
+aggregates 与 DGUI test-only inspection seam 的可移植性问题已由 `4c3a46e4`、`b37ab519`、
+`6327dd1a` 闭合。MSVC/clang-cl Ninja product build、PM4 定向测试、Python tools/build-test suite
+`159/159`、include boundary、UI architecture boundary 与 branch-range diff check 均通过。Linux GCC
+在最终窗口修复后重新链接 `duct_editor` 成功；E3 期间 GCC/Clang 都取得过 product-target
+编译/链接覆盖。Windows 100%/150% 与 Linux Wayland 的窗口、全屏、resize、custom chrome 和
+交互均由用户人工验收通过。
+
+完整 suite 仍保留三个未判绿 finding：MSVC 的 DGUI generation 用例曾在全量顺序下失败一次后
+单独复跑通过；clang-cl 的 rendering integration frame-retirement 用例稳定失败；WSL GCC
+全量编译被 `test_culling_system.cpp` 的 dangling-reference `-Werror` warning 阻断。三者均不经过
+PM4 产品路径，分别转交 Editor UI 重做、rendering lifecycle 和 Linux 可移植性独立任务。
+受批准的 matrix-v4 仍是 65-case corpus（33 个 100%，32 个 150%）；后续一次全黑 capture
+已被 fail-closed harness 拒绝且未提升，本归档不宣称新的 current-source recapture。
 
 每个 Batch 独立构建、测试、提交；不得把全部整改压成一个大提交，也不得在文档归档提交里混生产代码。
 
@@ -783,14 +787,29 @@ Snap Layout、标题栏拖动/双击、八方向 resize、search/sort/dropdown/s
 | 检查 | 结果 | 解读 |
 |---|---|---|
 | E3 PM/native/bootstrap/editor-project/chrome 定向 CTest | MSVC/clang-cl 目标与聚焦套件通过 | 本轮 portability 和 PM4 路径有编译/行为覆盖 |
-| full `debug-msvc-ninja-no-benchmark` | 2577 个注册测试中 DGUI generation 失败 1 次；单独复跑通过 | full-suite stop gate 未闭合，不以 retry 判绿 |
-| full `debug-clangcl` | 2595 个测试中 rendering integration 失败 1 次；单独复跑仍失败 | PM4 项通过，但全量门禁仍红；rendering failure 需独立处理 |
+| full `debug-msvc-ninja-no-benchmark` | 2577 个注册测试中 DGUI generation 失败 1 次；单独复跑通过 | 不以 retry 判绿；finding 保持未判绿并转交 Editor UI 重做 / PM4-R07 |
+| full `debug-clangcl` | 2595 个测试中 rendering integration 失败 1 次；单独复跑仍失败 | PM4 路径通过；failure 保持未判绿并转交 rendering lifecycle 任务 |
 | UI architecture boundary | 零违规 | test-only native ImGui inspection 已归 DGUI seam，无 checker 豁免 |
 | include boundary | 通过 | labs/production include 边界正常 |
 | Python tools/build-test suite | 159/159 通过 | 包含 visual matrix/baseline 与边界工具测试 |
-| tracked matrix baseline | 65-case v4 approved corpus 存在；当前 E3 100% 重拍为全黑并作废 | harness 已 fail-closed；尚无可批准 E3 candidate |
-| WSL Linux | host prerequisites 缺失 | 未运行 Linux build/test，不得记为通过 |
+| tracked matrix baseline | 65-case v4 approved corpus 存在；E3 一次 100% 重拍为全黑并作废 | harness 已 fail-closed；不宣称有新的 current-source candidate |
+| Linux product target | 最终修复后 GCC `duct_editor` 链接通过；E3 期间 GCC/Clang 均有 product-target 编译/链接覆盖 | 跨平台 product path 有构建证据 |
+| WSL Linux full gate | GCC 在 `test_culling_system.cpp` 因 dangling-reference `-Werror` warning 阻断 | 未判绿；不经过 PM4 路径，转交 Linux 可移植性任务 |
 | `git diff --check 8ca86011..HEAD` | 通过 | 当前 branch-range 无 whitespace error |
+
+### 11.4 2026-07-18 最终范围化裁定
+
+原 stop gate 在整改执行期间有效，也成功防止了把 retry 或无效全黑 capture 写成通过。
+最终证据证明 PM4 受影响路径、product build、boundary 和人工交互门禁已闭合，而上表三项
+full-gate finding 不经过 PM4 路径。用户因此明确批准一次性、命名的范围化转交：
+
+1. DGUI generation finding 转交 Editor UI 重做 / PM4-R07；
+2. `SceneRendererIntegration.RendersScenePreviewFrames` 与
+   `RenderFrameLifecycle: no in-flight frame for retired serial 1` 转交 rendering lifecycle 任务；
+3. `test_culling_system.cpp` 的 GCC dangling-reference `-Werror` warning 转交 Linux 可移植性任务。
+
+三项均保持为未判绿记录。该裁定不是通用 waiver；未来任何失败都不得引用本次归档
+跳过门禁，必须重新证明路径、列明测试/错误/转交 owner 并获得显式裁定。
 
 ## 12. Stop gates
 
@@ -802,12 +821,14 @@ Snap Layout、标题栏拖动/双击、八方向 resize、search/sort/dropdown/s
 4. Create 无法在目标文件系统上提供 rename commit：明确降级合同和恢复 journal，不宣称 atomic；
 5. scan job 需要新的全局 scheduler 或跨 Application singleton：停止，改用现有 jobs/局部 owner；
 6. visual exact-RGBA 受环境不确定性影响：固定 reference lane 或改为分层 oracle，不调大 tolerance 掩盖；
-7. full suite 仍需排除/重跑某用例才绿：不得进入文档归档；
+7. PM4 受影响 suite 仍需排除/重跑才绿：不得归档。只有证明不经过 PM4 路径、
+   列明测试/错误/转交 owner 并获得用户显式裁定的 finding 可做范围化转交；
+   它必须保持为未判绿记录，不得写成 suite 通过；
 8. 行为保持型拆分导致任何批准 geometry/interaction 漂移：回退该拆分并缩小提交。
 
 ## 13. Definition of Done
 
-PM4 只有同时满足以下条件才可合并：
+PM4 范围化闭合必须同时满足以下条件：
 
 - 7 个 P1 全部关闭，并有针对触发条件的自动化证据；
 - P2 中的 scan、事件兼容、ProjectId recovery、validation SSOT、capability、docs truth 全部关闭；
@@ -815,11 +836,14 @@ PM4 只有同时满足以下条件才可合并：
 - Unicode/长路径在 Windows 正式入口通过，Linux 路径显示与真实创建路径一致；
 - Windows 100%/150% restored/maximized 的单击、resize、Snap、modal 全部人工通过；
 - visual matrix 的坐标语义可信，baseline 来源可从 clean clone 获取并验证；
-- full non-benchmark suite 不额外排除 PM4/DGUI 用例、无 retry-as-success；DGUI repeat gate 稳定；
-- `git diff --check`、boundary、tools tests、MSVC、clang-cl、WSL Linux 均通过；
+- PM4 受影响 suite 不额外排除用例、无 retry-as-success；命名的非 PM4 full-gate
+  finding 必须保持未判绿、记录错误和 owner，并经用户显式转交；
+- `git diff --check`、boundary、tools tests、MSVC/clang-cl product build 与 Linux product-target
+  编译/链接证据通过；WSL full gate 的命名非 PM4 阻断不得冒充通过；
 - README、CODEBASE_REALITY、editor-app/editor-project/platform 架构文档与代码一致；
 - PM4 spec/handoff、本整改 spec 完成后移入 `docs/archive/plans/`；
 - 最终提交按 Batch 分开，生产代码、测试、文档证据可追踪。
 
-在以上条件满足前，当前分支保持 **Request Changes**，不得以“人工看起来正常”或“单次全测通过”替代
-生命周期、平台、兼容和视觉门禁的闭合。
+最终结果：上述 PM4 范围条件已闭合，三项命名 finding 按第 11.4 节保持未判绿并转交，
+因此 PM4 文档可归档。这不等于声明整个仓库的 full suite 全绿，也不取代分支后续的
+常规集成审查。Editor UI、rendering 和 Linux 可移植性转交任务仍在 PM4 之外保持开放。

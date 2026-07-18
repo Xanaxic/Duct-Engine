@@ -1,7 +1,7 @@
 # Batch PM4 — Project Manager Workflow Closure 可执行规范
 
-状态：历史执行规范（Unit 0–4 已完成；当前合并整改与下一步以
-`batch-pm4-project-manager-merge-readiness-remediation-spec.md` 和 handoff 为准）
+状态：已完成并归档（Unit 0–4 与后续合并整改 A–E 已闭合；本文件只保留
+历史执行合同与证据）
 
 Authored against repository baseline: branch `codex/project-manager-workflow-closure`,
 commit `8ca86011 fix(editor): refine project manager chrome visuals`
@@ -326,7 +326,7 @@ ProjectManagerRunResult
 
 - `README.md`
 - `docs/architecture/CODEBASE_REALITY.md`
-- `docs/plans/batch-pm4-project-manager-workflow-closure-spec.md`
+- `docs/archive/plans/batch-pm4-project-manager-workflow-closure-spec.md`
 
 步骤：
 
@@ -466,7 +466,7 @@ failure 返回 Manager；用户通过后才进入文档收口。
 2. 运行 targeted→broad verification。
 3. 启动无参数正式入口，人工验证 empty/list/index-error/dialog/Create/Open handoff。
 4. 跑 protected preview matrix，确认既有 scenarios未发生未批准漂移。
-5. 用户人工通过后提交 Unit 4并归档 spec。
+5. 用户人工通过后提交 Unit 4并归档 spec。该步骤已于 2026-07-18 完成。
 
 ## 5. Tests and verification
 
@@ -572,3 +572,8 @@ PM4只有同时满足以下条件才完成：
 - targeted/broad tests、boundary checker、atlas check、`git diff --check`通过。
 - 用户人工通过新增product states和既有protected visual regression。
 - README、architecture、CODEBASE_REALITY与代码一致；spec归档。
+
+最终闭环裁定见同目录下
+`batch-pm4-project-manager-merge-readiness-remediation-spec.md`。该记录只宣称 PM4 受影响路径
+已闭合；其中列明的 DGUI generation、rendering lifecycle 与 WSL GCC 全量门禁 finding
+仍保持为未判绿的转交项。
