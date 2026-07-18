@@ -164,10 +164,10 @@ auto Platform::PollEvents() -> Result<void> {
                 auto& quiet = impl_->resizeQuietStates_[sdlEvent.window.windowID];
                 if (!quiet.active) {
                     quiet.active = true;
-                    converted.push_back(Event{
-                        .type = EventType::WindowInteractiveResizeBegin,
-                        .windowId = sdlEvent.window.windowID,
-                    });
+                    Event resizeBegin{};
+                    resizeBegin.type = EventType::WindowInteractiveResizeBegin;
+                    resizeBegin.windowId = sdlEvent.window.windowID;
+                    converted.push_back(resizeBegin);
                 }
                 quiet.lastResize = std::chrono::steady_clock::now();
             }
@@ -212,10 +212,10 @@ auto Platform::PollEvents() -> Result<void> {
             continue;
         }
         quiet.active = false;
-        auto pushResult = impl_->eventQueue_.Push(Event{
-            .type = EventType::WindowInteractiveResizeEnd,
-            .windowId = windowId,
-        });
+        Event resizeEnd{};
+        resizeEnd.type = EventType::WindowInteractiveResizeEnd;
+        resizeEnd.windowId = windowId;
+        auto pushResult = impl_->eventQueue_.Push(resizeEnd);
         if (pushResult.IsErr() && !hadError) {
             hadError = true;
             firstError = std::string(pushResult.GetError().Message());
