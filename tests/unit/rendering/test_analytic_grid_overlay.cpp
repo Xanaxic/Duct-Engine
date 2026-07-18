@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <utility>
 
 #ifndef DUCT_SHADER_PACKAGE_ROOT
 #define DUCT_SHADER_PACKAGE_ROOT "../../../../shaders"
@@ -60,12 +61,6 @@ void AddScenePass(FrameGraph& graph, ResourceHandle color, ResourceHandle depth)
     ASSERT_TRUE(depthAttachment.IsOk()) << depthAttachment.GetError().Message();
 }
 
-[[nodiscard]] auto LoadShaderLibrary() -> duct::shader::ShaderLibrary {
-    auto library = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
-    EXPECT_TRUE(library.IsOk()) << std::string(library.GetError().Message());
-    return std::move(library).Unwrap();
-}
-
 TEST(AnalyticGridOverlay, RejectsInvalidConfig) {
     AnalyticGridOverlayConfig config;
 
@@ -87,7 +82,10 @@ TEST(AnalyticGridOverlay, RejectsInvalidConfig) {
 
 TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     MockDevice device;
-    auto shaderLibrary = LoadShaderLibrary();
+    auto shaderLibraryResult =
+        duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
+    auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass = AnalyticGridOverlayPass::Create(
         duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
             .device = &device,
@@ -145,7 +143,10 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
 
 TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
     MockDevice device;
-    auto shaderLibrary = LoadShaderLibrary();
+    auto shaderLibraryResult =
+        duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
+    auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
     auto pass = AnalyticGridOverlayPass::Create(
         duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
             .device = &device,

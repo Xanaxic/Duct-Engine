@@ -236,6 +236,9 @@ auto ShaderLibrary::LoadFromPackageRoot(const std::filesystem::path& packageRoot
     std::uint32_t lineNumber = 0;
     while (std::getline(manifest, line)) {
         ++lineNumber;
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
         if (line.empty() || line[0] == '#') {
             continue;
         }

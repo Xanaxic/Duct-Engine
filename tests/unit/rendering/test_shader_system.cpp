@@ -122,6 +122,40 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
     std::filesystem::remove_all(packageRoot);
 }
 
+TEST(ShaderLibrary, LoadsCrLfManifestWithoutPollutingPackageFields) {
+    const std::filesystem::path packageRoot =
+        std::filesystem::path{::testing::TempDir()} / "duct_shader_system_crlf_package";
+    std::filesystem::remove_all(packageRoot);
+    std::filesystem::create_directories(packageRoot);
+
+    const auto spirvBytes = MakeTestSpirvBytes();
+    {
+        std::ofstream artifact(packageRoot / "crlf.vs.spv", std::ios::binary);
+        artifact.write(reinterpret_cast<const char*>(spirvBytes.data()),
+                       static_cast<std::streamsize>(spirvBytes.size()));
+    }
+    {
+        std::ofstream manifest(packageRoot / "shader_packages.ductshader", std::ios::binary);
+        manifest << "version|1\r\n"
+                 << "package|crlf.shader|standard|1|0|vertex|main|spirv|crlf.vs.spv|"
+                    "glslang-test-crlf-v1\r\n";
+    }
+
+    auto library = ShaderLibrary::LoadFromPackageRoot(packageRoot);
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+
+    ShaderVariantKey key;
+    key.shader = ShaderId{"crlf.shader"};
+    key.variant = "standard";
+    key.entryPoint = ShaderEntryPointId{"main"};
+    auto package =
+        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::Vulkan);
+    ASSERT_TRUE(package.IsOk()) << package.GetError().Message();
+    EXPECT_EQ(package.Unwrap().compilerVersion, "glslang-test-crlf-v1");
+
+    std::filesystem::remove_all(packageRoot);
+}
+
 TEST(ShaderLibrary, MissingPackageAndVariantAreDiagnosticErrors) {
     auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
