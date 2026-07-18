@@ -60,14 +60,6 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
     return "unknown";
 }
 
-[[nodiscard]] auto DefaultManagerChromeMode() noexcept -> platform::WindowChromeMode {
-#if defined(DUCT_PLATFORM_WINDOWS)
-    return platform::WindowChromeMode::CustomEditorChrome;
-#else
-    return platform::WindowChromeMode::NativeDecorated;
-#endif
-}
-
 [[nodiscard]] auto ValidateManagerContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr || context.vfs == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -320,19 +312,6 @@ struct ProjectManagerRenderPath::Impl {
             return Result<void>::Ok();
         }
 
-        if (!uiHost->HasPendingResizeCommit()) {
-            return Result<void>::Ok();
-        }
-        auto drained = DrainUiFramesForTransition(engine);
-        if (drained.IsErr()) {
-            return duct::PropagateError(std::move(drained).TakeError(),
-                                        "ProjectManager resize drain");
-        }
-        auto committed = uiHost->CommitPendingResizeAfterDrain();
-        if (committed.IsErr()) {
-            return duct::PropagateError(std::move(committed).TakeError(),
-                                        "ProjectManager resize commit");
-        }
         return Result<void>::Ok();
     }
 
@@ -444,7 +423,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
 
     editor_framework::EditorWindowSettings windowSettings;
-    windowSettings.chromeMode = DefaultManagerChromeMode();
+    windowSettings.chromeMode = desc.windowChromeMode;
     auto chrome = path->impl_->chromeController.Initialize(*context.window, windowSettings);
     if (chrome.IsErr()) {
         return duct::PropagateError(std::move(chrome).TakeError(), "ProjectManager chrome");
@@ -629,11 +608,6 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
                          .frameSlot = context.renderFrameResource->frameSlot,
                      });
 
-    auto resizeResources = impl_->uiHost->PrepareFrameGraph(builder, renderFrameSlot);
-    if (resizeResources.IsErr()) {
-        return discardFinalizedUiFrameError(std::move(resizeResources).TakeError());
-    }
-
     auto pass = builder.BeginPass(
         "project_manager_swapchain", frame_graph::PassType::Graphics,
         [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
@@ -683,44 +657,23 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
     if (pass.IsErr()) {
         return discardFinalizedUiFrameError(std::move(pass).TakeError());
     }
-    if (resizeResources.Unwrap().sampledResizeSnapshot.has_value()) {
-        auto snapshotRead = builder.Read(
-            *resizeResources.Unwrap().sampledResizeSnapshot, rhi::ResourceState::ShaderRead,
-            frame_graph::FrameAccessStage::FragmentShader, frame_graph::FrameQueueIntent::Graphics);
-        if (snapshotRead.IsErr()) {
-            return discardFinalizedUiFrameError(std::move(snapshotRead).TakeError());
-        }
-    }
     auto attachment =
         builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
     if (attachment.IsErr()) {
         return discardFinalizedUiFrameError(std::move(attachment).TakeError());
-    }
-    auto capture = impl_->uiHost->AppendResizeCapturePass(
-        builder, backbuffer, impl_->setupDesc.outputSet.outputs[0].extent.width,
-        impl_->setupDesc.outputSet.outputs[0].extent.height);
-    if (capture.IsErr()) {
-        return discardFinalizedUiFrameError(std::move(capture).TakeError());
     }
     return Result<void>::Ok();
 }
 
 void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uint32_t width,
                                                     std::uint32_t height) {
-    if (engine.rhiDevice == nullptr || engine.window == nullptr) {
-        return;
-    }
-    auto swapchain = engine.rhiDevice->GetSwapchain();
-    if (swapchain.IsErr()) {
-        return;
-    }
+    (void)engine;
     if (!impl_->uiHost) {
         return;
     }
-    auto resize = impl_->uiHost->HandleFramebufferResized(
-        *engine.rhiDevice, *engine.window, width, height, swapchain.Unwrap().get().GetFormat());
+    auto resize = impl_->uiHost->HandleFramebufferResized(width, height);
     if (resize.IsErr()) {
-        DUCT_LOG_ERROR(kLogCategory, "ProjectManager resize snapshot failed: %s",
+        DUCT_LOG_ERROR(kLogCategory, "ProjectManager resize state update failed: %s",
                        std::string(resize.GetError().Message()).c_str());
     }
 }
@@ -934,7 +887,8 @@ auto ProjectManagerRenderPath::ConfirmRenderFrameGpuSubmission() -> Result<void>
 auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
     auto present = impl_->lifecycle->Present();
     if (present.IsOk() && impl_->uiHost) {
-        impl_->uiHost->NotifyPresentSucceeded();
+        const auto& extent = impl_->setupDesc.outputSet.outputs[0].extent;
+        impl_->uiHost->NotifyPresentSucceeded(extent.width, extent.height);
         if (impl_->visualPreviewCaptureSync) {
             ++impl_->visualPreviewPresentedFrame;
             if (impl_->pendingVisualTargetSnapshot.has_value()) {

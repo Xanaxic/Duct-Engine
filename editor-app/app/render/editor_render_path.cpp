@@ -434,19 +434,6 @@ struct EditorRenderPath::Impl {
             return Result<void>::Ok();
         }
 
-        if (!uiHost->HasPendingResizeCommit()) {
-            return Result<void>::Ok();
-        }
-        auto drained = DrainUiFramesForTransition(engine);
-        if (drained.IsErr()) {
-            return duct::PropagateError(std::move(drained).TakeError(),
-                                        "EditorRenderPath resize drain");
-        }
-        auto committed = uiHost->CommitPendingResizeAfterDrain();
-        if (committed.IsErr()) {
-            return duct::PropagateError(std::move(committed).TakeError(),
-                                        "EditorRenderPath resize commit");
-        }
         return Result<void>::Ok();
     }
 
@@ -829,11 +816,6 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                          .frameSerial = context.renderFrameResource->frameSerial,
                          .frameSlot = context.renderFrameResource->frameSlot,
                      });
-    auto resizeResources = impl_->uiHost->PrepareFrameGraph(builder, renderFrameSlot);
-    if (resizeResources.IsErr()) {
-        return discardFinalizedUiFrameError(std::move(resizeResources).TakeError());
-    }
-
     // Add pass 3 — clear the swapchain and record ImGui draw data into it.
     // frameSlot is queried inside the execute callback because that is the
     // correct time (the callback runs in the same frame as the BeginFrame that
@@ -919,41 +901,23 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     if (viewportRead.IsErr()) {
         return discardFinalizedUiFrameError(std::move(viewportRead).TakeError());
     }
-    if (resizeResources.Unwrap().sampledResizeSnapshot.has_value()) {
-        auto snapshotRead = builder.Read(
-            *resizeResources.Unwrap().sampledResizeSnapshot, rhi::ResourceState::ShaderRead,
-            frame_graph::FrameAccessStage::FragmentShader, frame_graph::FrameQueueIntent::Graphics);
-        if (snapshotRead.IsErr()) {
-            return discardFinalizedUiFrameError(std::move(snapshotRead).TakeError());
-        }
-    }
     auto attachment =
         builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
     if (attachment.IsErr()) {
         return discardFinalizedUiFrameError(std::move(attachment).TakeError());
-    }
-    auto capture = impl_->uiHost->AppendResizeCapturePass(
-        builder, backbuffer, impl_->setupDesc.outputSet.outputs[1].extent.width,
-        impl_->setupDesc.outputSet.outputs[1].extent.height);
-    if (capture.IsErr()) {
-        return discardFinalizedUiFrameError(std::move(capture).TakeError());
     }
     return Result<void>::Ok();
 }
 
 void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uint32_t width,
                                             std::uint32_t height) {
+    (void)engine;
     impl_->scene->OnFramebufferResized(width, height);
-    if (impl_->uiHost != nullptr && engine.rhiDevice != nullptr && engine.window != nullptr) {
-        auto swapchain = engine.rhiDevice->GetSwapchain();
-        if (swapchain.IsOk()) {
-            auto resize = impl_->uiHost->HandleFramebufferResized(
-                *engine.rhiDevice, *engine.window, width, height,
-                swapchain.Unwrap().get().GetFormat());
-            if (resize.IsErr()) {
-                DUCT_LOG_ERROR(kLogCategory, "Editor resize snapshot failed: %s",
-                               std::string(resize.GetError().Message()).c_str());
-            }
+    if (impl_->uiHost != nullptr) {
+        auto resize = impl_->uiHost->HandleFramebufferResized(width, height);
+        if (resize.IsErr()) {
+            DUCT_LOG_ERROR(kLogCategory, "Editor resize state update failed: %s",
+                           std::string(resize.GetError().Message()).c_str());
         }
     }
     // ImGui display size is updated automatically inside BeginFrame() via window
@@ -1251,7 +1215,8 @@ auto EditorRenderPath::ConfirmRenderFrameGpuSubmission() -> Result<void> {
 auto EditorRenderPath::PresentRenderFrame() -> Result<void> {
     auto present = impl_->lifecycle->Present();
     if (present.IsOk() && impl_->uiHost != nullptr) {
-        impl_->uiHost->NotifyPresentSucceeded();
+        const auto& extent = impl_->setupDesc.outputSet.outputs[1].extent;
+        impl_->uiHost->NotifyPresentSucceeded(extent.width, extent.height);
     }
     return present;
 }

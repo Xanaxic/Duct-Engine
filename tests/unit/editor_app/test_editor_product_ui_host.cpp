@@ -76,16 +76,13 @@ TEST(EditorProductUiHost, BackendQueryBeforeInitializeIsNotInitialized) {
 
 TEST(EditorProductUiHost, InactiveResizeStatesRemainNoOp) {
     duct::editor::EditorProductUiHost host;
-    duct::tests::rendering::MockDevice device;
-    duct::platform::Window window;
 
-    auto cold = host.HandleFramebufferResized(device, window, 0, 0, duct::rhi::Format::Undefined);
+    auto cold = host.HandleFramebufferResized(0, 0);
     ASSERT_TRUE(cold.IsOk()) << cold.GetError().Message();
 
     duct::app::EngineContext missingServices;
     ASSERT_TRUE(host.ShutdownAfterDrain(missingServices).IsOk());
-    auto destroyed =
-        host.HandleFramebufferResized(device, window, 0, 0, duct::rhi::Format::Undefined);
+    auto destroyed = host.HandleFramebufferResized(0, 0);
     ASSERT_TRUE(destroyed.IsOk()) << destroyed.GetError().Message();
 }
 

@@ -7,6 +7,7 @@
 #include "editor-app/app/manager/project_manager_startup_error.h"
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_chrome.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_runtime.h"
@@ -26,10 +27,6 @@ struct EngineContext;
 
 namespace duct::dgui {
 class DguiFrame;
-}
-
-namespace duct::platform {
-struct WindowHitTestProvider;
 }
 
 namespace duct::editor_widgets {
@@ -76,6 +73,8 @@ struct ProjectManagerCreateDraftProjection {
 
 void ConfigureProjectManagerMaximizeButtonPresentation(
     platform::WindowHitTestProvider& provider) noexcept;
+[[nodiscard]] auto ShouldExecuteProjectManagerMaximizeAction(
+    const platform::WindowChromeCapabilities& capabilities) noexcept -> bool;
 [[nodiscard]] auto CaptureProjectManagerChromeVisualTarget(
     ProjectManagerVisualTarget target,
     const editor_widgets::DuctWindowChromeButtonStripResult& strip,

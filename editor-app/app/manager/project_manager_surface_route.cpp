@@ -86,6 +86,12 @@ void detail::ConfigureProjectManagerMaximizeButtonPresentation(
     provider.maximizeButtonPaintPolicy = platform::WindowMaximizeButtonPaintPolicy::ClientDrawn;
 }
 
+auto detail::ShouldExecuteProjectManagerMaximizeAction(
+    const platform::WindowChromeCapabilities& capabilities) noexcept -> bool {
+    return capabilities.maximizeButtonActionOwner ==
+           platform::WindowMaximizeButtonActionOwner::Client;
+}
+
 auto detail::CaptureProjectManagerChromeVisualTarget(
     ProjectManagerVisualTarget target,
     const editor_widgets::DuctWindowChromeButtonStripResult& strip,
@@ -500,11 +506,18 @@ auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFram
             Result<void> chromeAction = Result<void>::Ok();
             if (actions.minimize) {
                 chromeAction = chromeController.Minimize(*engine.window);
+            } else if (actions.maximizeOrRestore) {
+                auto capabilities = engine.window->GetChromeCapabilities();
+                if (capabilities.IsErr()) {
+                    return duct::PropagateError(std::move(capabilities).TakeError(),
+                                                "ProjectManager chrome capabilities");
+                }
+                if (detail::ShouldExecuteProjectManagerMaximizeAction(capabilities.Unwrap())) {
+                    chromeAction = chromeController.MaximizeOrRestore(*engine.window);
+                }
             } else if (actions.close) {
                 chromeAction = chromeController.RequestClose(*engine.window);
             }
-            // The maximize region is HTMAXBUTTON. Win32 owns its non-client click and performs
-            // exactly one maximize/restore; DGUI owns only the Project Manager button paint.
             if (chromeAction.IsErr()) {
                 return chromeAction;
             }

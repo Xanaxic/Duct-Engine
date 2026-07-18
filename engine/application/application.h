@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/platform/window_chrome.h"
+#include "engine/platform/platform.h"
 
 #include <filesystem>
 #include <functional>
@@ -39,6 +39,8 @@ struct ApplicationDesc {
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
+    platform::WindowSystemPreference windowSystemPreference =
+        platform::WindowSystemPreference::Automatic;
     platform::WindowSizeConstraints windowSizeConstraints{};
 
     /// Optional render-path factory injected by the caller.

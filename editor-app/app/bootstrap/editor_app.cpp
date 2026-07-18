@@ -137,6 +137,23 @@ constexpr log::Category kLogCategory{"EditorApp"};
     return platform::WindowChromeMode::NativeDecorated;
 #endif
 }
+
+[[nodiscard]] auto DefaultProjectManagerWindowChromeMode() noexcept -> platform::WindowChromeMode {
+#if defined(DUCT_PLATFORM_WINDOWS) || defined(DUCT_PLATFORM_LINUX)
+    return platform::WindowChromeMode::CustomEditorChrome;
+#else
+    return platform::WindowChromeMode::NativeDecorated;
+#endif
+}
+
+[[nodiscard]] auto DefaultProjectManagerWindowSystemPreference() noexcept
+    -> platform::WindowSystemPreference {
+#if defined(DUCT_PLATFORM_LINUX)
+    return platform::WindowSystemPreference::PreferWayland;
+#else
+    return platform::WindowSystemPreference::Automatic;
+#endif
+}
 } // namespace
 
 auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
@@ -177,12 +194,14 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     -> duct::Result<ProjectManagerRunResult> {
     ProjectManagerLaunchRequestSink launchRequestSink;
     {
+        const platform::WindowChromeMode windowChromeMode = DefaultProjectManagerWindowChromeMode();
         app::ApplicationDesc desc;
         desc.configPath = "config/project_manager.toml";
         desc.projectPath.reset();
         desc.engineResourceRoot = launchDesc.engineResourceRoot;
         desc.renderPathRequiresEngineResources = true;
-        desc.windowChromeMode = DefaultEditorWindowChromeMode();
+        desc.windowChromeMode = windowChromeMode;
+        desc.windowSystemPreference = DefaultProjectManagerWindowSystemPreference();
         desc.windowSizeConstraints = platform::WindowSizeConstraints{
             .minimumWidth = 760,
             .minimumHeight = 624,
@@ -191,7 +210,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
             .accessibleHorizontalSpan = 64,
         };
         desc.renderPathFactory =
-            [launchDesc, &launchRequestSink](
+            [launchDesc, &launchRequestSink, windowChromeMode](
                 app::EngineContext& context,
                 const std::string& shaderDir) -> Result<std::unique_ptr<app::IRenderPath>> {
             ProjectManagerRenderPathDesc pathDesc{
@@ -202,6 +221,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
                 .visualPreviewScenario = launchDesc.visualPreviewScenario,
                 .visualPreviewTarget = launchDesc.visualPreviewTarget,
                 .launchRequestSink = launchDesc.visualPreview ? nullptr : &launchRequestSink,
+                .windowChromeMode = windowChromeMode,
             };
             auto pathResult =
                 ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));

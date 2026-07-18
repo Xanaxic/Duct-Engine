@@ -1050,6 +1050,7 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
         case EditorShortcutAction::None:
             return Result<ER>::Ok(shortcut.route);
         }
+        return Result<ER>::Ok(ER::PassThrough);
 
     default:
         return Result<ER>::Ok(ER::PassThrough);

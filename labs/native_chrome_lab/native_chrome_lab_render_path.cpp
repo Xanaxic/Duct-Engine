@@ -87,6 +87,14 @@ void DrawCapabilities(const platform::WindowChromeCapabilities& capabilities) {
     ImGui::Text("snap layout hit-test: %s", BoolText(capabilities.snapLayoutHitTest));
     ImGui::Text("system menu: %s", BoolText(capabilities.systemMenu));
     ImGui::Text("DPI-aware metrics: %s", BoolText(capabilities.dpiAwareMetrics));
+    ImGui::Text("client chrome hit-test: %s", BoolText(capabilities.clientChromeHitTest));
+    ImGui::Text("maximize action owner: %s",
+                capabilities.maximizeButtonActionOwner ==
+                        platform::WindowMaximizeButtonActionOwner::Client
+                    ? "client"
+                    : "platform");
+    ImGui::Text("SDL video driver: %s",
+                capabilities.videoDriver.empty() ? "unknown" : capabilities.videoDriver.c_str());
     ImGui::Text("DPI: %u", capabilities.dpi);
     if (!capabilities.diagnostic.empty()) {
         ImGui::TextWrapped("diagnostic: %s", capabilities.diagnostic.c_str());
@@ -455,6 +463,7 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
                          .frameSlot = context.renderFrameResource->frameSlot,
                      });
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
+    const std::uint64_t renderFrameSerial = context.renderFrameResource->frameSerial;
     if (!impl_->uiFinalizedFrame.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "NativeChromeLab requires a finalized ImGui frame",
@@ -464,7 +473,8 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
 
     auto passResult = builder.BeginPass(
         "native_chrome_lab_swapchain", frame_graph::PassType::Graphics,
-        [this, renderFrameSlot, finalizedFrame](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, renderFrameSlot, renderFrameSerial,
+         finalizedFrame](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
                 return duct::PropagateError(std::move(swapchainResult).TakeError(),
@@ -489,8 +499,8 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
                 return beginResult;
             }
 
-            auto renderResult =
-                impl_->imgui.Render(ctx.commandList, renderFrameSlot, finalizedFrame);
+            auto renderResult = impl_->imgui.Render(ctx.commandList, renderFrameSlot,
+                                                    finalizedFrame, renderFrameSerial);
             if (renderResult.IsErr()) {
                 (void)ctx.commandList.EndRendering();
                 impl_->uiFinalizedFrame.reset();

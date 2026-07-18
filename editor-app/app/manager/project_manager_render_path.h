@@ -5,6 +5,7 @@
 #include "editor-app/app/manager/project_manager_startup_error.h"
 
 #include "engine/application/render_path.h"
+#include "engine/platform/window_chrome.h"
 
 #include <memory>
 #include <optional>
@@ -38,6 +39,7 @@ struct ProjectManagerRenderPathDesc {
     ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
     ProjectManagerLaunchRequestSink* launchRequestSink = nullptr;
+    platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
 };
 
 class ProjectManagerRenderPath final : public app::IRenderPath,

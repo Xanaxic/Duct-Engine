@@ -6,7 +6,6 @@
 #include "engine/application/engine_context.h"
 #include "engine/core/error/result.h"
 #include "engine/platform/event.h"
-#include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -54,10 +53,6 @@ struct EditorProductUiEventResult {
     imgui_backend::UiInputCaptureState capture{};
 };
 
-struct EditorProductUiFrameGraphResources {
-    std::optional<frame_graph::ResourceHandle> sampledResizeSnapshot;
-};
-
 class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
   public:
     EditorProductUiHost() = default;
@@ -82,20 +77,12 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
     [[nodiscard]] auto HasFinalizedFrame() const noexcept -> bool;
     [[nodiscard]] auto DiscardFinalizedFrame() -> Result<void>;
 
-    [[nodiscard]] auto PrepareFrameGraph(frame_graph::FrameGraphBuilder& builder,
-                                         std::uint32_t frameSlot)
-        -> Result<EditorProductUiFrameGraphResources>;
     [[nodiscard]] auto RenderFinalizedFrame(rhi::RHICommandList& commandList,
                                             std::uint32_t frameSlot,
                                             render::RenderFrameSerial renderSerial) -> Result<void>;
-    [[nodiscard]] auto AppendResizeCapturePass(frame_graph::FrameGraphBuilder& builder,
-                                               frame_graph::ResourceHandle backbuffer,
-                                               std::uint32_t width, std::uint32_t height)
+    [[nodiscard]] auto HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
         -> Result<void>;
-    [[nodiscard]] auto HandleFramebufferResized(rhi::RHIDevice& device, platform::Window& window,
-                                                std::uint32_t width, std::uint32_t height,
-                                                rhi::Format format) -> Result<void>;
-    void NotifyPresentSucceeded() noexcept;
+    void NotifyPresentSucceeded(std::uint32_t width, std::uint32_t height) noexcept;
 
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
         -> Result<ui_runtime::UiTextureHandle>;
@@ -110,8 +97,6 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
     [[nodiscard]] auto RequestDpiRebuild(float newDpiScale) -> Result<void>;
     [[nodiscard]] auto RebuildAfterDrain(app::EngineContext& engine, float dpiScale)
         -> Result<void>;
-    [[nodiscard]] auto HasPendingResizeCommit() const noexcept -> bool;
-    [[nodiscard]] auto CommitPendingResizeAfterDrain() -> Result<void>;
     [[nodiscard]] auto ShutdownAfterDrain(app::EngineContext& engine) -> Result<void>;
 
     void OnFrameSlotRetired(render::RenderFrameSlot slot,
@@ -129,8 +114,8 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
 
   private:
     [[nodiscard]] auto InitializeGeneration(app::EngineContext& engine) -> Result<void>;
-    [[nodiscard]] auto DestroyGenerationAfterDrain(app::EngineContext& engine) -> Result<void>;
-    void RollbackPartialGeneration(app::EngineContext& engine) noexcept;
+    [[nodiscard]] auto DestroyGenerationAfterDrain() -> Result<void>;
+    void RollbackPartialGeneration() noexcept;
     [[nodiscard]] auto RequireBackend(std::string_view operation) const
         -> Result<imgui_backend::ImGuiBackend*>;
     void TransitionToFailed() noexcept;

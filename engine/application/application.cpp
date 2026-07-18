@@ -371,8 +371,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
 
     // 3. Create Platform
-    auto platformResult = platform::Platform::Create(
-        platform::PlatformInitDesc{.appName = config.window.title.c_str()});
+    auto platformResult = platform::Platform::Create(platform::PlatformInitDesc{
+        .appName = config.window.title.c_str(),
+        .windowSystemPreference = desc.windowSystemPreference,
+    });
     if (platformResult.IsErr()) {
         return Result<Application>::Err(std::move(platformResult).TakeError().Code(),
                                         "Failed to create platform",
@@ -406,8 +408,6 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .enableDebugLabels = config.rendering.validation,
             .maxFramesInFlight = 2,
             .preferredPresentMode = ToRhiPresentMode(config.rendering.vsync),
-            .requireSwapchainTransferSrc =
-                desc.windowChromeMode == platform::WindowChromeMode::CustomEditorChrome,
         };
 
         auto deviceResult = rhi::CreateRHIDevice(rhiConfig, window);
