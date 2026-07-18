@@ -412,6 +412,42 @@ TEST(ProjectManagerSurfaceLayout, RejectsInvalidTemplatePreviewWidth) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(ProjectManagerSurfaceLayout, KeepsThreeTemplateColumnsAtRestoredWideWidth) {
+    auto result = duct::editor::ResolveProjectManagerTemplateColumnCount(
+        960.0F, duct::editor::ui::ProjectManagerResponsiveClass::Wide);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap(), 3);
+}
+
+TEST(ProjectManagerSurfaceLayout, AddsTemplateColumnsInsteadOfStretchingCardsAtWideWidths) {
+    auto fullHd = duct::editor::ResolveProjectManagerTemplateColumnCount(
+        1700.0F, duct::editor::ui::ProjectManagerResponsiveClass::Wide);
+    auto larger = duct::editor::ResolveProjectManagerTemplateColumnCount(
+        2120.0F, duct::editor::ui::ProjectManagerResponsiveClass::Wide);
+
+    ASSERT_TRUE(fullHd.IsOk()) << fullHd.GetError().Message();
+    ASSERT_TRUE(larger.IsOk()) << larger.GetError().Message();
+    EXPECT_EQ(fullHd.Unwrap(), 5);
+    EXPECT_EQ(larger.Unwrap(), 6);
+}
+
+TEST(ProjectManagerSurfaceLayout, KeepsCompactTemplateGridAtTwoColumns) {
+    auto result = duct::editor::ResolveProjectManagerTemplateColumnCount(
+        900.0F, duct::editor::ui::ProjectManagerResponsiveClass::Compact);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap(), 2);
+}
+
+TEST(ProjectManagerSurfaceLayout, RejectsInvalidTemplateGridWidth) {
+    auto result = duct::editor::ResolveProjectManagerTemplateColumnCount(
+        0.0F, duct::editor::ui::ProjectManagerResponsiveClass::Wide);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 TEST(ProjectManagerSurfaceLayout, AlignsDetailActionsToOneIconAndTextColumn) {
     auto result = duct::editor::ResolveProjectManagerActionContentLayout(288.0F);
 

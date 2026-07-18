@@ -105,6 +105,8 @@ struct ProjectManagerButtonVerticalLayout {
 
 inline constexpr float kProjectManagerChromeHeight = 64.0F;
 inline constexpr float kProjectManagerTemplatePreviewAspectRatio = 16.0F / 9.0F;
+inline constexpr float kProjectManagerTemplateCardGap = 10.0F;
+inline constexpr float kProjectManagerTemplatePreferredMaxCardWidth = 360.0F;
 inline constexpr float kProjectManagerNewProjectRightColumnWidth = 244.0F;
 inline constexpr float kProjectManagerConfirmationModalWidth = 480.0F;
 
@@ -143,6 +145,9 @@ ResolveProjectManagerTemplateToolbarLayout(float width,
     -> Result<ProjectManagerTemplateDetailActionsLayout>;
 
 [[nodiscard]] auto ResolveProjectManagerTemplatePreviewHeight(float width) -> Result<float>;
+
+[[nodiscard]] auto ResolveProjectManagerTemplateColumnCount(
+    float availableWidth, ui::ProjectManagerResponsiveClass responsiveClass) -> Result<int>;
 
 [[nodiscard]] auto ResolveProjectManagerActionContentLayout(float buttonWidth)
     -> Result<ProjectManagerActionContentLayout>;

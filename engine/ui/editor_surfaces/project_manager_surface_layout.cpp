@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 
 namespace duct::editor {
@@ -353,6 +354,31 @@ auto ResolveProjectManagerTemplatePreviewHeight(float width) -> Result<float> {
                                   duct::ErrorSubsystem::Editor);
     }
     return Result<float>::Ok(width / kProjectManagerTemplatePreviewAspectRatio);
+}
+
+auto ResolveProjectManagerTemplateColumnCount(float availableWidth,
+                                              ui::ProjectManagerResponsiveClass responsiveClass)
+    -> Result<int> {
+    if (!std::isfinite(availableWidth) || availableWidth <= 0.0F) {
+        return Result<int>::Err(ErrorCode::InvalidData,
+                                "ProjectManager template grid width must be positive",
+                                duct::ErrorSubsystem::Editor);
+    }
+
+    const int minimumColumns = responsiveClass == ui::ProjectManagerResponsiveClass::Wide ? 3 : 2;
+    if (responsiveClass != ui::ProjectManagerResponsiveClass::Wide) {
+        return Result<int>::Ok(minimumColumns);
+    }
+
+    const double desiredColumns =
+        std::ceil((static_cast<double>(availableWidth) + kProjectManagerTemplateCardGap) /
+                  (kProjectManagerTemplatePreferredMaxCardWidth + kProjectManagerTemplateCardGap));
+    if (desiredColumns > static_cast<double>(std::numeric_limits<int>::max())) {
+        return Result<int>::Err(ErrorCode::InvalidData,
+                                "ProjectManager template grid width exceeds supported columns",
+                                duct::ErrorSubsystem::Editor);
+    }
+    return Result<int>::Ok(std::max(minimumColumns, static_cast<int>(desiredColumns)));
 }
 
 auto ResolveProjectManagerActionContentLayout(float buttonWidth)
