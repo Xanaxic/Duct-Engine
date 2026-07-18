@@ -1,5 +1,8 @@
 #include "engine/platform/sdl3/window_sdl3_internal.h"
 
+#include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
+#include "engine/platform/window_chrome_internal.h"
+
 #if defined(_WIN32)
 #include "engine/platform/win32/window_chrome_win32.h"
 #endif
@@ -7,11 +10,22 @@
 #include <SDL3/SDL.h>
 
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace duct::platform {
 
 namespace {
+
+[[nodiscard]] auto CurrentVideoDriverName() -> std::string {
+    const char* driver = SDL_GetCurrentVideoDriver();
+    return driver != nullptr ? std::string(driver) : std::string{};
+}
+
+[[nodiscard]] auto MakeSdlWindowError(std::string_view operation) -> Error {
+    return Error(ErrorCode::PlatformFailure, std::string(operation) + " failed: " + SDL_GetError(),
+                 duct::ErrorSubsystem::Platform);
+}
 
 [[nodiscard]] auto IsValidHitTestRegion(WindowHitTestRegion region) noexcept -> bool {
     switch (region) {
@@ -71,14 +85,51 @@ namespace {
     return Result<void>::Ok();
 }
 
+#if !defined(_WIN32)
+[[nodiscard]] auto ToSdlHitTestResult(WindowHitTestRegion region) noexcept -> SDL_HitTestResult {
+    switch (region) {
+    case WindowHitTestRegion::Caption:
+        return SDL_HITTEST_DRAGGABLE;
+    case WindowHitTestRegion::ResizeLeft:
+        return SDL_HITTEST_RESIZE_LEFT;
+    case WindowHitTestRegion::ResizeRight:
+        return SDL_HITTEST_RESIZE_RIGHT;
+    case WindowHitTestRegion::ResizeTop:
+        return SDL_HITTEST_RESIZE_TOP;
+    case WindowHitTestRegion::ResizeBottom:
+        return SDL_HITTEST_RESIZE_BOTTOM;
+    case WindowHitTestRegion::ResizeTopLeft:
+        return SDL_HITTEST_RESIZE_TOPLEFT;
+    case WindowHitTestRegion::ResizeTopRight:
+        return SDL_HITTEST_RESIZE_TOPRIGHT;
+    case WindowHitTestRegion::ResizeBottomLeft:
+        return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+    case WindowHitTestRegion::ResizeBottomRight:
+        return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+    case WindowHitTestRegion::Client:
+    case WindowHitTestRegion::MinimizeButton:
+    case WindowHitTestRegion::MaximizeButton:
+    case WindowHitTestRegion::CloseButton:
+        return SDL_HITTEST_NORMAL;
+    }
+    return SDL_HITTEST_NORMAL;
+}
+#endif
+
 } // namespace
 
 Window::Impl::Impl(SDL_Window* w, Uint32 interactiveResizeEventType)
-    : window_(w), interactiveResizeEventType_(interactiveResizeEventType) {}
+    : window_(w), interactiveResizeEventType_(interactiveResizeEventType) {
+    chromeCapabilities_.videoDriver = CurrentVideoDriverName();
+}
 
 Window::Impl::~Impl() {
 #if defined(_WIN32)
     DisableWin32CustomChrome();
+#else
+    if (window_ != nullptr && chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+        (void)SDL_SetWindowHitTest(window_, nullptr, nullptr);
+    }
 #endif
     for (SDL_Cursor* cursor : cursors_) {
         if (cursor != nullptr) {
@@ -89,6 +140,93 @@ Window::Impl::~Impl() {
         SDL_DestroyWindow(window_);
     }
 }
+
+#if !defined(_WIN32)
+auto SDLCALL Window::Impl::SdlHitTest(SDL_Window* window, const SDL_Point* point,
+                                      void* callbackData) noexcept -> SDL_HitTestResult {
+    auto* impl = static_cast<Window::Impl*>(callbackData);
+    if (impl == nullptr || window == nullptr || point == nullptr || impl->window_ != window) {
+        return SDL_HITTEST_NORMAL;
+    }
+
+    int width = 0;
+    int height = 0;
+    if (!SDL_GetWindowSize(window, &width, &height)) {
+        return SDL_HITTEST_NORMAL;
+    }
+    const WindowHitTestRegion region = detail::ResolveWindowHitTestRegion(
+        impl->hitTestProvider_, width, height, point->x, point->y);
+    const bool maximized = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
+    if (maximized && detail::IsResizeHitTestRegion(region)) {
+        return SDL_HITTEST_NORMAL;
+    }
+    return ToSdlHitTestResult(region);
+}
+
+auto Window::Impl::EnableSdlCustomChrome() -> Result<void> {
+    const bool wasBorderless = (SDL_GetWindowFlags(window_) & SDL_WINDOW_BORDERLESS) != 0;
+    if (!SDL_SetWindowBordered(window_, false)) {
+        return Result<void>::Err(MakeSdlWindowError("SDL_SetWindowBordered(false)"));
+    }
+    if (!SDL_SetWindowHitTest(window_, &Window::Impl::SdlHitTest, this)) {
+        Error error = MakeSdlWindowError("SDL_SetWindowHitTest(enable)");
+        if (!wasBorderless && !SDL_SetWindowBordered(window_, true)) {
+            error =
+                std::move(error).WithRelated(MakeSdlWindowError("SDL_SetWindowBordered(rollback)"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+
+    chromeMode_ = WindowChromeMode::CustomEditorChrome;
+    chromeCapabilities_ = WindowChromeCapabilities{
+        .nativeDecorated = false,
+        .customEditorChrome = true,
+        .nativeHandleAvailable = true,
+        .clientChromeHitTest = true,
+        .maximizeButtonActionOwner = WindowMaximizeButtonActionOwner::Client,
+        .interactiveResizePresentationOwner = WindowInteractiveResizePresentationOwner::ProductUi,
+        .videoDriver = CurrentVideoDriverName(),
+        .diagnostic = "SDL3 client-decorated custom chrome active",
+    };
+    return Result<void>::Ok();
+}
+
+auto Window::Impl::PushNonInteractiveResizeTransition() -> Result<void> {
+    if (interactiveResizeEventType_ < SDL_EVENT_USER || window_ == nullptr) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "Interactive resize event channel is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    const SDL_WindowID windowId = SDL_GetWindowID(window_);
+    if (windowId == 0) {
+        return Result<void>::Err(MakeSdlWindowError("SDL_GetWindowID"));
+    }
+
+    SDL_Event event{};
+    event.user.type = interactiveResizeEventType_;
+    event.user.windowID = windowId;
+    event.user.code = static_cast<Sint32>(detail::SdlResizeUserEventCode::NonInteractiveTransition);
+    if (!SDL_PushEvent(&event)) {
+        return Result<void>::Err(MakeSdlWindowError("SDL_PushEvent(non-interactive resize)"));
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::Impl::DisableSdlCustomChrome() -> Result<void> {
+    if (!SDL_SetWindowHitTest(window_, nullptr, nullptr)) {
+        return Result<void>::Err(MakeSdlWindowError("SDL_SetWindowHitTest(disable)"));
+    }
+    if (!SDL_SetWindowBordered(window_, true)) {
+        Error error = MakeSdlWindowError("SDL_SetWindowBordered(true)");
+        if (!SDL_SetWindowHitTest(window_, &Window::Impl::SdlHitTest, this)) {
+            error =
+                std::move(error).WithRelated(MakeSdlWindowError("SDL_SetWindowHitTest(rollback)"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    return Result<void>::Ok();
+}
+#endif
 
 Window::Window() noexcept = default;
 
@@ -153,14 +291,20 @@ auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
         return Result<void>::Ok();
     }
     if (mode == WindowChromeMode::NativeDecorated) {
-        impl_->hitTestProvider_.reset();
 #if defined(_WIN32)
         impl_->DisableWin32CustomChrome();
+#else
+        auto disabled = impl_->DisableSdlCustomChrome();
+        if (disabled.IsErr()) {
+            return disabled;
+        }
 #endif
+        impl_->hitTestProvider_.reset();
         impl_->chromeMode_ = WindowChromeMode::NativeDecorated;
         impl_->chromeCapabilities_ = WindowChromeCapabilities{
             .nativeDecorated = true,
             .nativeHandleAvailable = true,
+            .videoDriver = CurrentVideoDriverName(),
             .diagnostic = "Native decorated SDL3 window",
         };
         return Result<void>::Ok();
@@ -172,10 +316,7 @@ auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
 #if defined(_WIN32)
     return impl_->EnableWin32CustomChrome();
 #else
-    return Result<void>::Err(
-        ErrorCode::InvalidData,
-        "CustomEditorChrome is unsupported by this platform backend without native chrome support",
-        duct::ErrorSubsystem::Platform);
+    return impl_->EnableSdlCustomChrome();
 #endif
 }
 
@@ -225,6 +366,12 @@ auto Window::Minimize() -> Result<void> {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
     }
+#if !defined(_WIN32)
+    auto transition = impl_->PushNonInteractiveResizeTransition();
+    if (transition.IsErr()) {
+        return transition;
+    }
+#endif
     if (!SDL_MinimizeWindow(impl_->window_)) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_MinimizeWindow failed: ") + SDL_GetError(),
@@ -241,6 +388,11 @@ auto Window::MaximizeOrRestore() -> Result<void> {
 #if defined(_WIN32)
     if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
         return impl_->MaximizeOrRestoreWin32CustomChrome();
+    }
+#else
+    auto transition = impl_->PushNonInteractiveResizeTransition();
+    if (transition.IsErr()) {
+        return transition;
     }
 #endif
     const bool maximized = (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0;
@@ -364,6 +516,11 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
     if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
         return impl_->SetWin32CustomChromePlacement(placement);
     }
+#else
+    auto transition = impl_->PushNonInteractiveResizeTransition();
+    if (transition.IsErr()) {
+        return transition;
+    }
 #endif
 
     if ((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MAXIMIZED) != 0) {
@@ -401,6 +558,12 @@ auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Res
     if (validation.IsErr()) {
         return validation;
     }
+#if !defined(_WIN32)
+    auto transition = impl_->PushNonInteractiveResizeTransition();
+    if (transition.IsErr()) {
+        return transition;
+    }
+#endif
     if (!SDL_SetWindowMinimumSize(impl_->window_, static_cast<int>(constraints.minimumWidth),
                                   static_cast<int>(constraints.minimumHeight))) {
         return Result<void>::Err(ErrorCode::PlatformFailure,
@@ -424,6 +587,9 @@ auto Window::GetChromeCapabilities() const -> Result<WindowChromeCapabilities> {
     }
     WindowChromeCapabilities capabilities = impl_->chromeCapabilities_;
     capabilities.nativeHandleAvailable = true;
+    if (capabilities.videoDriver.empty()) {
+        capabilities.videoDriver = CurrentVideoDriverName();
+    }
 #if defined(_WIN32)
     if (impl_->hwnd_ != nullptr) {
         capabilities.nativeHandleAvailable = true;

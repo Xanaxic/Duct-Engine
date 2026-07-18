@@ -1,5 +1,7 @@
 #include "window_chrome_win32.h"
 
+#include "engine/platform/window_chrome_internal.h"
+
 #if defined(_WIN32)
 
 #include <SDL3/SDL.h>
@@ -100,10 +102,6 @@ auto ResolveFallbackHitTest(SIZE providerExtent, int xProvider, int yProvider, i
 }
 
 namespace {
-
-[[nodiscard]] auto RectContains(const WindowChromeRect& rect, int x, int y) noexcept -> bool {
-    return x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height;
-}
 
 [[nodiscard]] auto ToWin32HitTest(WindowHitTestRegion region) noexcept -> LRESULT {
     switch (region) {
@@ -278,26 +276,10 @@ auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& 
     return Result<void>::Ok();
 }
 
-auto FallbackHitTest(const std::optional<WindowHitTestProvider>& provider, SIZE providerExtent,
-                     int xProvider, int yProvider) noexcept -> LRESULT {
-    const int resizeBorder =
-        provider.has_value() ? provider->fallbackResizeBorder : kDefaultCustomChromeResizeBorder;
-    const int titlebarHeight = provider.has_value() ? provider->fallbackTitleBarHeight
-                                                    : kDefaultCustomChromeTitleBarHeight;
-    return ResolveFallbackHitTest(providerExtent, xProvider, yProvider, resizeBorder,
-                                  titlebarHeight);
-}
-
 auto HitTestFromProvider(const std::optional<WindowHitTestProvider>& provider, SIZE providerExtent,
                          int xProvider, int yProvider) noexcept -> LRESULT {
-    if (provider.has_value()) {
-        for (const auto& region : provider->regions) {
-            if (RectContains(region.rect, xProvider, yProvider)) {
-                return ToWin32HitTest(region.region);
-            }
-        }
-    }
-    return FallbackHitTest(provider, providerExtent, xProvider, yProvider);
+    return ToWin32HitTest(detail::ResolveWindowHitTestRegion(
+        provider, providerExtent.cx, providerExtent.cy, xProvider, yProvider));
 }
 
 } // namespace duct::platform::win32

@@ -59,6 +59,29 @@ enum class WindowMaximizeButtonPaintPolicy : std::uint8_t {
     ClientDrawn,
 };
 
+enum class WindowMaximizeButtonActionOwner : std::uint8_t {
+    Client = 0,
+    Platform,
+};
+
+enum class WindowInteractiveResizePresentationOwner : std::uint8_t {
+    ProductUi = 0,
+    Platform,
+};
+
+struct WindowChromeColor {
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+    std::uint8_t a = 255;
+};
+
+inline constexpr WindowChromeColor kInteractiveResizeBackground{19, 19, 18, 255};
+inline constexpr WindowChromeColor kInteractiveResizeLabelColor{214, 214, 210, 255};
+inline constexpr float kInteractiveResizeLabelLogicalSize = 16.0F;
+inline constexpr const char* kInteractiveResizeLabel = "Resizing...";
+inline constexpr const wchar_t* kInteractiveResizeLabelWide = L"Resizing...";
+
 struct WindowHitTestProvider {
     std::vector<WindowHitTestRect> regions{};
     std::int32_t fallbackTitleBarHeight = 32;
@@ -78,8 +101,14 @@ struct WindowChromeCapabilities {
     bool snapLayoutHitTest = false;
     bool systemMenu = false;
     bool dpiAwareMetrics = false;
+    bool clientChromeHitTest = false;
+    WindowMaximizeButtonActionOwner maximizeButtonActionOwner =
+        WindowMaximizeButtonActionOwner::Platform;
+    WindowInteractiveResizePresentationOwner interactiveResizePresentationOwner =
+        WindowInteractiveResizePresentationOwner::Platform;
     std::uint32_t dpi = 96;
     std::uint32_t visibleFrameBorderThicknessPx = 0;
+    std::string videoDriver{};
     std::string diagnostic{};
 };
 

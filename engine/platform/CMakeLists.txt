@@ -4,9 +4,12 @@ set(DUCT_PLATFORM_SOURCES
     input.cpp
     file_manager.cpp
     native_dialog.cpp
+    window_chrome_internal.cpp
     win32/window_chrome_win32.cpp
     win32/window_chrome_sdl3_win32.cpp
     sdl3/platform_sdl3.cpp
+    sdl3/resize_event_policy_sdl3_internal.cpp
+    sdl3/video_driver_policy_sdl3_internal.cpp
     sdl3/window_sdl3.cpp
     sdl3/cursor_sdl3.cpp
     sdl3/sdl3_event_converter.cpp
@@ -31,6 +34,9 @@ set(DUCT_PLATFORM_HEADERS
 
 set(DUCT_PLATFORM_PRIVATE_HEADERS
     native_dialog_backend_internal.h
+    window_chrome_internal.h
+    sdl3/resize_event_policy_sdl3_internal.h
+    sdl3/video_driver_policy_sdl3_internal.h
 )
 
 add_library(duct_platform STATIC

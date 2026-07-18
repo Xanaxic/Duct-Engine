@@ -2,6 +2,7 @@
 
 #if defined(_WIN32)
 
+#include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
 #include "engine/platform/win32/window_chrome_win32.h"
 
 #include <dwmapi.h>
@@ -19,9 +20,6 @@ constexpr int kRoundedChromeCornerRadius = 16;
 constexpr wchar_t kInteractiveResizeOverlayClass[] = L"Duct.InteractiveResizeOverlay";
 constexpr UINT_PTR kInteractiveResizeOverlayRetireTimer = 0x44554354;
 constexpr UINT kInteractiveResizeOverlayRetireDelayMs = 80;
-constexpr COLORREF kInteractiveResizeBackground = RGB(19, 19, 18);
-constexpr COLORREF kInteractiveResizeLabelColor = RGB(214, 214, 210);
-
 [[nodiscard]] auto RectWidth(const RECT& rect) noexcept -> int {
     return rect.right - rect.left;
 }
@@ -240,7 +238,8 @@ void Window::Impl::PushInteractiveResizeEvent(bool begin) noexcept {
     SDL_Event event{};
     event.user.type = interactiveResizeEventType_;
     event.user.windowID = windowId;
-    event.user.code = begin ? 1 : 2;
+    event.user.code = static_cast<Sint32>(begin ? detail::SdlResizeUserEventCode::InteractiveBegin
+                                                : detail::SdlResizeUserEventCode::InteractiveEnd);
     if (!SDL_PushEvent(&event)) {
         interactiveResizeActive_ = !begin;
     }
@@ -326,21 +325,25 @@ void Window::Impl::PaintWin32InteractiveResizeOverlay(HWND overlayHwnd) noexcept
 
     RECT client{};
     GetClientRect(overlayHwnd, &client);
-    HBRUSH background = CreateSolidBrush(kInteractiveResizeBackground);
+    HBRUSH background =
+        CreateSolidBrush(RGB(kInteractiveResizeBackground.r, kInteractiveResizeBackground.g,
+                             kInteractiveResizeBackground.b));
     if (background != nullptr) {
         FillRect(targetDc, &client, background);
         DeleteObject(background);
     }
 
     const UINT dpi = win32::DpiForWindowOrDefault(hwnd_);
-    const int fontHeight = -win32::ScaleLogicalToPhysical(16, dpi);
+    const int fontHeight =
+        -win32::ScaleLogicalToPhysical(static_cast<int>(kInteractiveResizeLabelLogicalSize), dpi);
     HFONT labelFont = CreateFontW(fontHeight, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                   CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     HGDIOBJ previousFont = labelFont == nullptr ? nullptr : SelectObject(targetDc, labelFont);
     SetBkMode(targetDc, TRANSPARENT);
-    SetTextColor(targetDc, kInteractiveResizeLabelColor);
-    DrawTextW(targetDc, L"Resizing...", -1, &client,
+    SetTextColor(targetDc, RGB(kInteractiveResizeLabelColor.r, kInteractiveResizeLabelColor.g,
+                               kInteractiveResizeLabelColor.b));
+    DrawTextW(targetDc, kInteractiveResizeLabelWide, -1, &client,
               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     if (previousFont != nullptr) {
         SelectObject(targetDc, previousFont);
@@ -646,6 +649,10 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
     chromeCapabilities_.stylePreserved = false;
     chromeCapabilities_.snapLayoutHitTest = true;
     chromeCapabilities_.systemMenu = true;
+    chromeCapabilities_.clientChromeHitTest = true;
+    chromeCapabilities_.maximizeButtonActionOwner = WindowMaximizeButtonActionOwner::Platform;
+    chromeCapabilities_.interactiveResizePresentationOwner =
+        WindowInteractiveResizePresentationOwner::Platform;
     chromeCapabilities_.diagnostic = "Win32/DWM custom editor chrome active";
 
     SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,

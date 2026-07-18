@@ -2,17 +2,35 @@
 
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
+#include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
 #include "engine/platform/sdl3/sdl3_event_converter.h"
+#include "engine/platform/sdl3/video_driver_policy_sdl3_internal.h"
 #include "engine/platform/sdl3/window_sdl3_internal.h"
 
 #include <SDL3/SDL.h>
 
 #include <chrono>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 namespace duct::platform {
+
+namespace {
+constexpr log::Category kLogCategory{"Platform"};
+
+#if !defined(_WIN32)
+[[nodiscard]] auto IsPrimaryPointerButtonPressedForWindow(std::uint32_t windowId) noexcept -> bool {
+    SDL_Window* mouseFocus = SDL_GetMouseFocus();
+    if (mouseFocus == nullptr || SDL_GetWindowID(mouseFocus) != windowId) {
+        return false;
+    }
+    const SDL_MouseButtonFlags buttons = SDL_GetGlobalMouseState(nullptr, nullptr);
+    return (buttons & SDL_BUTTON_LMASK) != 0;
+}
+#endif
+} // namespace
 
 struct Platform::Impl {
     bool shouldQuit_ = false;
@@ -21,16 +39,45 @@ struct Platform::Impl {
     std::vector<Event> frameEvents_;
     Uint32 interactiveResizeEventType_ = 0;
 #if !defined(_WIN32)
-    struct ResizeQuietState {
-        std::chrono::steady_clock::time_point lastResize{};
-        bool active = false;
-    };
-    std::unordered_map<std::uint32_t, ResizeQuietState> resizeQuietStates_;
+    std::unordered_map<std::uint32_t, detail::SdlResizeEventPolicy> resizePolicies_;
 #endif
 };
 
 auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     SDL_SetAppMetadata(desc.appName, "0.1.0", "com.duct.engine");
+
+    auto videoDriverHint = detail::ResolveSdlVideoDriverHint(desc.windowSystemPreference);
+    if (videoDriverHint.IsErr()) {
+        return Result<Platform>::Err(std::move(videoDriverHint).TakeError());
+    }
+#if defined(DUCT_PLATFORM_LINUX)
+    const auto requestedVideoDrivers = videoDriverHint.Unwrap();
+    if (requestedVideoDrivers.has_value()) {
+        const std::string requested{*requestedVideoDrivers};
+        const bool hintApplied = SDL_SetHint(SDL_HINT_VIDEO_DRIVER, requested.c_str());
+        const char* effectiveHint = SDL_GetHint(SDL_HINT_VIDEO_DRIVER);
+        if (!hintApplied && (effectiveHint == nullptr || effectiveHint[0] == '\0')) {
+            return Result<Platform>::Err(
+                ErrorCode::PlatformFailure,
+                std::string("SDL video-driver preference could not be applied: ") + SDL_GetError(),
+                duct::ErrorSubsystem::Platform);
+        }
+        if (!hintApplied) {
+            DUCT_LOG_WARN(kLogCategory, "SDL video-driver environment override is active: %s",
+                          effectiveHint);
+        }
+    } else {
+        // SDL hints survive SDL_Quit. Clear a preference left by an earlier
+        // Project Manager run before creating the native-decorated Workspace.
+        (void)SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+    }
+#else
+    if (videoDriverHint.Unwrap().has_value()) {
+        return Result<Platform>::Err(ErrorCode::InvalidData,
+                                     "Wayland preference is only supported on Linux",
+                                     duct::ErrorSubsystem::Platform);
+    }
+#endif
 
     std::uint32_t flags = SDL_INIT_VIDEO | SDL_INIT_EVENTS;
     if (desc.enableGamepad) {
@@ -42,6 +89,19 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
                                      std::string("SDL_Init failed: ") + SDL_GetError(),
                                      duct::ErrorSubsystem::Platform);
     }
+
+#if defined(DUCT_PLATFORM_LINUX)
+    const char* activeVideoDriver = SDL_GetCurrentVideoDriver();
+    const char* effectiveVideoDriverHint = SDL_GetHint(SDL_HINT_VIDEO_DRIVER);
+    DUCT_LOG_INFO(kLogCategory, "SDL video driver: active=%s preference=%s",
+                  activeVideoDriver != nullptr ? activeVideoDriver : "<none>",
+                  effectiveVideoDriverHint != nullptr ? effectiveVideoDriverHint : "automatic");
+    if (desc.windowSystemPreference == WindowSystemPreference::PreferWayland &&
+        (activeVideoDriver == nullptr || std::string_view{activeVideoDriver} != "wayland")) {
+        DUCT_LOG_WARN(kLogCategory, "Wayland unavailable; SDL selected fallback video driver: %s",
+                      activeVideoDriver != nullptr ? activeVideoDriver : "<none>");
+    }
+#endif
 
     auto impl = std::make_unique<Impl>();
     impl->sdlInitialized_ = true;
@@ -97,6 +157,16 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (desc.highDpi) {
         SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
     }
+#if !defined(_WIN32)
+    if (desc.chromeMode == WindowChromeMode::CustomEditorChrome &&
+        !SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true)) {
+        const std::string message =
+            std::string("SDL window borderless property failed: ") + SDL_GetError();
+        SDL_DestroyProperties(props);
+        return Result<Window>::Err(ErrorCode::PlatformFailure, message,
+                                   duct::ErrorSubsystem::Platform);
+    }
+#endif
 
     // Current runtime surface path is Vulkan; future backends must add explicit surface plumbing.
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
@@ -112,6 +182,11 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     }
 
     Window window{std::make_unique<Window::Impl>(sdlWindow, impl_->interactiveResizeEventType_)};
+#if !defined(_WIN32)
+    detail::SdlResizeEventPolicy initialResizePolicy;
+    initialResizePolicy.SuppressInitialConfigure(detail::SdlResizeEventPolicy::Clock::now());
+    impl_->resizePolicies_.insert_or_assign(SDL_GetWindowID(sdlWindow), initialResizePolicy);
+#endif
     auto constraints = window.SetSizeConstraints(desc.sizeConstraints);
     if (constraints.IsErr()) {
         return duct::PropagateError(std::move(constraints).TakeError(),
@@ -151,25 +226,67 @@ auto Platform::PollEvents() -> Result<void> {
         converted.clear();
         Result<void> convertResult = Result<void>::Ok();
         if (sdlEvent.type == impl_->interactiveResizeEventType_) {
-            Event event{};
-            event.type = sdlEvent.user.code == 1 ? EventType::WindowInteractiveResizeBegin
-                                                 : EventType::WindowInteractiveResizeEnd;
-            event.windowId = sdlEvent.user.windowID;
-            converted.push_back(event);
+#if !defined(_WIN32)
+            const auto code = static_cast<detail::SdlResizeUserEventCode>(sdlEvent.user.code);
+            if (code == detail::SdlResizeUserEventCode::NonInteractiveTransition) {
+                auto& policy = impl_->resizePolicies_[sdlEvent.user.windowID];
+                const auto action =
+                    policy.Observe(detail::SdlResizeSignal::NonInteractiveTransition,
+                                   detail::SdlResizeEventPolicy::Clock::now());
+                if (action == detail::SdlResizeAction::EndInteractive) {
+                    Event event{};
+                    event.type = EventType::WindowInteractiveResizeEnd;
+                    event.windowId = sdlEvent.user.windowID;
+                    converted.push_back(event);
+                }
+            } else if (code == detail::SdlResizeUserEventCode::InteractiveBegin ||
+                       code == detail::SdlResizeUserEventCode::InteractiveEnd)
+#endif
+            {
+                Event event{};
+                event.type =
+                    sdlEvent.user.code ==
+                            static_cast<Sint32>(detail::SdlResizeUserEventCode::InteractiveBegin)
+                        ? EventType::WindowInteractiveResizeBegin
+                        : EventType::WindowInteractiveResizeEnd;
+                event.windowId = sdlEvent.user.windowID;
+                converted.push_back(event);
+            }
         } else {
 #if !defined(_WIN32)
+            const bool nonInteractiveTransition =
+                sdlEvent.type == SDL_EVENT_WINDOW_MAXIMIZED ||
+                sdlEvent.type == SDL_EVENT_WINDOW_RESTORED ||
+                sdlEvent.type == SDL_EVENT_WINDOW_MINIMIZED ||
+                sdlEvent.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ||
+                sdlEvent.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN ||
+                sdlEvent.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED;
+            if (nonInteractiveTransition) {
+                auto& policy = impl_->resizePolicies_[sdlEvent.window.windowID];
+                const auto action =
+                    policy.Observe(detail::SdlResizeSignal::NonInteractiveTransition,
+                                   detail::SdlResizeEventPolicy::Clock::now());
+                if (action == detail::SdlResizeAction::EndInteractive) {
+                    Event resizeEnd{};
+                    resizeEnd.type = EventType::WindowInteractiveResizeEnd;
+                    resizeEnd.windowId = sdlEvent.window.windowID;
+                    converted.push_back(resizeEnd);
+                }
+            }
             const bool resizeEvent = sdlEvent.type == SDL_EVENT_WINDOW_RESIZED ||
                                      sdlEvent.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
             if (resizeEvent) {
-                auto& quiet = impl_->resizeQuietStates_[sdlEvent.window.windowID];
-                if (!quiet.active) {
-                    quiet.active = true;
+                auto& policy = impl_->resizePolicies_[sdlEvent.window.windowID];
+                const auto action = policy.Observe(
+                    detail::SdlResizeSignal::SizeChanged,
+                    detail::SdlResizeEventPolicy::Clock::now(),
+                    IsPrimaryPointerButtonPressedForWindow(sdlEvent.window.windowID));
+                if (action == detail::SdlResizeAction::BeginInteractive) {
                     Event resizeBegin{};
                     resizeBegin.type = EventType::WindowInteractiveResizeBegin;
                     resizeBegin.windowId = sdlEvent.window.windowID;
                     converted.push_back(resizeBegin);
                 }
-                quiet.lastResize = std::chrono::steady_clock::now();
             }
 #endif
             convertResult = sdl3::ConvertEvent(sdlEvent, converted);
@@ -206,20 +323,21 @@ auto Platform::PollEvents() -> Result<void> {
 
 #if !defined(_WIN32)
     constexpr auto kResizeQuietPeriod = std::chrono::milliseconds(120);
-    const auto now = std::chrono::steady_clock::now();
-    for (auto& [windowId, quiet] : impl_->resizeQuietStates_) {
-        if (!quiet.active || now - quiet.lastResize < kResizeQuietPeriod) {
-            continue;
+    const auto now = detail::SdlResizeEventPolicy::Clock::now();
+    for (auto& [windowId, policy] : impl_->resizePolicies_) {
+        const bool primaryPointerPressed = IsPrimaryPointerButtonPressedForWindow(windowId);
+        if (policy.ObservePrimaryPointerButton(primaryPointerPressed) ==
+            detail::SdlResizeAction::EndInteractive) {
+            Event resizeEnd{};
+            resizeEnd.type = EventType::WindowInteractiveResizeEnd;
+            resizeEnd.windowId = windowId;
+            auto pushResult = impl_->eventQueue_.Push(resizeEnd);
+            if (pushResult.IsErr() && !hadError) {
+                hadError = true;
+                firstError = std::string(pushResult.GetError().Message());
+            }
         }
-        quiet.active = false;
-        Event resizeEnd{};
-        resizeEnd.type = EventType::WindowInteractiveResizeEnd;
-        resizeEnd.windowId = windowId;
-        auto pushResult = impl_->eventQueue_.Push(resizeEnd);
-        if (pushResult.IsErr() && !hadError) {
-            hadError = true;
-            firstError = std::string(pushResult.GetError().Message());
-        }
+        (void)policy.ObserveQuietPeriod(now, kResizeQuietPeriod);
     }
 #endif
 

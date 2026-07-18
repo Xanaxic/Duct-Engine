@@ -2,6 +2,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/timer.h"
 #include "engine/platform/window.h"
+#include "engine/platform/window_chrome_internal.h"
 
 #if defined(_WIN32)
 #include "engine/platform/win32/window_chrome_win32.h"
@@ -9,8 +10,47 @@
 
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <optional>
 #include <string>
 #include <string_view>
+
+TEST(PlatformWindowChrome, CommonResolverHonorsExplicitRegionsBeforeFallback) {
+    duct::platform::WindowHitTestProvider provider;
+    provider.fallbackTitleBarHeight = 64;
+    provider.fallbackResizeBorder = 6;
+    provider.regions.push_back(duct::platform::WindowHitTestRect{
+        .region = duct::platform::WindowHitTestRegion::Client,
+        .rect = duct::platform::WindowChromeRect{.x = 900, .y = 6, .width = 100, .height = 58},
+    });
+
+    EXPECT_EQ(duct::platform::detail::ResolveWindowHitTestRegion(provider, 1000, 700, 950, 20),
+              duct::platform::WindowHitTestRegion::Client);
+    EXPECT_EQ(duct::platform::detail::ResolveWindowHitTestRegion(provider, 1000, 700, 400, 20),
+              duct::platform::WindowHitTestRegion::Caption);
+    EXPECT_EQ(duct::platform::detail::ResolveWindowHitTestRegion(provider, 1000, 700, 2, 2),
+              duct::platform::WindowHitTestRegion::ResizeTopLeft);
+    EXPECT_EQ(duct::platform::detail::ResolveWindowHitTestRegion(provider, 1000, 700, 999, 350),
+              duct::platform::WindowHitTestRegion::ResizeRight);
+}
+
+TEST(PlatformWindowChrome, CommonResolverRejectsPointsOutsideProviderExtent) {
+    const std::optional<duct::platform::WindowHitTestProvider> provider;
+    EXPECT_EQ(duct::platform::detail::ResolveWindowHitTestRegion(provider, 1000, 700, -1, 20),
+              duct::platform::WindowHitTestRegion::Client);
+    EXPECT_EQ(duct::platform::detail::ResolveWindowHitTestRegion(provider, 1000, 700, 1000, 20),
+              duct::platform::WindowHitTestRegion::Client);
+    EXPECT_EQ(duct::platform::detail::ResolveWindowHitTestRegion(provider, 0, 700, 0, 0),
+              duct::platform::WindowHitTestRegion::Client);
+}
+
+TEST(PlatformWindowChrome, CommonResolverClassifiesResizeRegions) {
+    EXPECT_TRUE(duct::platform::detail::IsResizeHitTestRegion(
+        duct::platform::WindowHitTestRegion::ResizeBottomRight));
+    EXPECT_FALSE(duct::platform::detail::IsResizeHitTestRegion(
+        duct::platform::WindowHitTestRegion::Caption));
+    EXPECT_FALSE(duct::platform::detail::IsResizeHitTestRegion(
+        duct::platform::WindowHitTestRegion::MaximizeButton));
+}
 
 #if defined(_WIN32)
 TEST(PlatformNativeError, Win32AndHResultFactoriesPreserveNativeMetadata) {
@@ -309,6 +349,14 @@ TEST(PlatformTypes, MigratedCases) {
         duct::platform::WindowChromeCapabilities capabilities;
         EXPECT_TRUE(capabilities.nativeDecorated);
         EXPECT_FALSE(capabilities.customEditorChrome);
+        EXPECT_FALSE(capabilities.clientChromeHitTest);
+        EXPECT_EQ(capabilities.maximizeButtonActionOwner,
+                  duct::platform::WindowMaximizeButtonActionOwner::Platform);
+        EXPECT_EQ(capabilities.interactiveResizePresentationOwner,
+                  duct::platform::WindowInteractiveResizePresentationOwner::Platform);
+        EXPECT_EQ(duct::platform::kInteractiveResizeBackground.r, 19);
+        EXPECT_EQ(duct::platform::kInteractiveResizeLabelColor.r, 214);
+        EXPECT_STREQ(duct::platform::kInteractiveResizeLabel, "Resizing...");
         EXPECT_TRUE(capabilities.dpi == 96);
     }
 

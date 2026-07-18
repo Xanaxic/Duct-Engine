@@ -20,6 +20,13 @@ enum class VsyncMode : std::uint8_t {
     Adaptive,
 };
 
+/// Product-level preference for SDL's Linux video backend selection.
+/// Environment overrides remain authoritative for diagnostics and recovery.
+enum class WindowSystemPreference : std::uint8_t {
+    Automatic,
+    PreferWayland,
+};
+
 struct WindowDesc {
     const char* title = "Duct Engine";
     std::uint32_t width = 1280;
@@ -34,6 +41,7 @@ struct WindowDesc {
 struct PlatformInitDesc {
     const char* appName = "Duct Engine";
     bool enableGamepad = false;
+    WindowSystemPreference windowSystemPreference = WindowSystemPreference::Automatic;
 };
 
 class Platform {

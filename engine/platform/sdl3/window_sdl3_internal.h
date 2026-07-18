@@ -92,6 +92,12 @@ struct Window::Impl {
     static LRESULT CALLBACK InteractiveResizeOverlayWndProc(HWND hwnd, UINT message, WPARAM wParam,
                                                             LPARAM lParam);
     static LRESULT CALLBACK ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+#else
+    [[nodiscard]] auto EnableSdlCustomChrome() -> Result<void>;
+    [[nodiscard]] auto DisableSdlCustomChrome() -> Result<void>;
+    [[nodiscard]] auto PushNonInteractiveResizeTransition() -> Result<void>;
+    [[nodiscard]] static auto SDLCALL SdlHitTest(SDL_Window* window, const SDL_Point* point,
+                                                 void* callbackData) noexcept -> SDL_HitTestResult;
 #endif
 };
 
