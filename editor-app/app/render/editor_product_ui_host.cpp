@@ -69,12 +69,10 @@ auto EditorProductUiHost::Initialize(app::EngineContext& engine,
     if (initialized.IsErr()) {
         RollbackPartialGeneration();
         desc_ = EditorProductUiHostDesc{};
-        generation_ = 0;
         requestedDpiScale_ = 0.0F;
         state_ = EditorUiHostState::Cold;
         return initialized;
     }
-    generation_ = 1;
     state_ = EditorUiHostState::Ready;
     return Result<void>::Ok();
 }
@@ -398,10 +396,6 @@ auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine, float dp
         TransitionToFailed();
         return initialized;
     }
-    ++generation_;
-    if (generation_ == 0) {
-        generation_ = 1;
-    }
     requestedDpiScale_ = 0.0F;
     state_ = EditorUiHostState::Ready;
     return Result<void>::Ok();
@@ -438,10 +432,6 @@ auto EditorProductUiHost::State() const noexcept -> EditorUiHostState {
 
 auto EditorProductUiHost::DpiScale() const noexcept -> float {
     return dpiScale_;
-}
-
-auto EditorProductUiHost::Generation() const noexcept -> std::uint64_t {
-    return generation_;
 }
 
 auto EditorProductUiHost::HasLiveGeneration() const noexcept -> bool {

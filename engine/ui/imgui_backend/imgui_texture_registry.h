@@ -39,6 +39,10 @@ namespace duct::imgui_backend {
 
 using UiTextureHandle = ui_runtime::UiTextureHandle;
 
+namespace detail {
+struct ImGuiTextureRegistryTestAccess;
+}
+
 class ImGuiTextureRegistry {
   public:
     ImGuiTextureRegistry() noexcept = default;
@@ -121,6 +125,8 @@ class ImGuiTextureRegistry {
     void Shutdown() noexcept;
 
   private:
+    friend struct detail::ImGuiTextureRegistryTestAccess;
+
     struct Entry {
         rhi::TextureHandle texture{};
         rhi::SamplerHandle sampler{};
@@ -143,7 +149,7 @@ class ImGuiTextureRegistry {
     // Validate `id` against the stored entry; returns the entry index on success.
     [[nodiscard]] auto Validate(UiTextureHandle id) const -> Result<std::size_t>;
 
-    [[nodiscard]] auto AllocateGeneration() noexcept -> std::uint32_t;
+    [[nodiscard]] auto AllocateGeneration() -> Result<std::uint32_t>;
     [[nodiscard]] auto OccupiedEntryCount() const noexcept -> std::uint32_t;
     void ReleaseEntry(std::uint32_t index) noexcept;
     void CollectRetiredEntries() noexcept;
@@ -155,7 +161,10 @@ class ImGuiTextureRegistry {
     std::vector<Entry> entries_{};  // index 0 unused so UiTextureId::index is 1-based.
     std::vector<std::uint32_t> freeSlots_{};
     std::uint64_t retiredThroughRenderSerial_ = 0;
-    std::uint32_t nextGeneration_ = 1;
+    // Monotonic for the lifetime of this registry object, including
+    // Initialize/Shutdown cycles. Resetting this value can resurrect a handle
+    // from an earlier Product UI generation.
+    std::uint64_t nextGeneration_ = 1;
 };
 
 } // namespace duct::imgui_backend

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <exception>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -61,7 +62,6 @@ auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t fram
     entries_.emplace_back(); // index 0 is reserved; handles use 1-based slots.
     freeSlots_.clear();
     retiredThroughRenderSerial_ = 0;
-    nextGeneration_ = 1;
     return Result<void>::Ok();
 }
 
@@ -82,12 +82,17 @@ auto ImGuiTextureRegistry::WriteSlot(Entry& entry, std::uint32_t slot) -> Result
     return Result<void>::Ok();
 }
 
-auto ImGuiTextureRegistry::AllocateGeneration() noexcept -> std::uint32_t {
-    const std::uint32_t generation = nextGeneration_++;
-    if (generation != 0) {
-        return generation;
+auto ImGuiTextureRegistry::AllocateGeneration() -> Result<std::uint32_t> {
+    if (nextGeneration_ == 0 || nextGeneration_ > std::numeric_limits<std::uint32_t>::max()) {
+        return Result<std::uint32_t>::Err(
+            ErrorCode::PoolExhausted,
+            "ImGuiTextureRegistry generation space exhausted; reusing a value would alias stale "
+            "handles",
+            duct::ErrorSubsystem::Editor);
     }
-    return nextGeneration_++;
+    const auto generation = static_cast<std::uint32_t>(nextGeneration_);
+    ++nextGeneration_;
+    return Result<std::uint32_t>::Ok(generation);
 }
 
 auto ImGuiTextureRegistry::OccupiedEntryCount() const noexcept -> std::uint32_t {
@@ -150,7 +155,11 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
     Entry entry{};
     entry.texture = texture;
     entry.sampler = sampler;
-    entry.generation = AllocateGeneration();
+    auto generation = AllocateGeneration();
+    if (generation.IsErr()) {
+        return Result<UiTextureHandle>::Err(std::move(generation).TakeError());
+    }
+    entry.generation = generation.Unwrap();
     entry.live = true;
     entry.bindGroups.resize(framesInFlight_);
     entry.slotDirty.assign(framesInFlight_, true);
@@ -322,7 +331,6 @@ auto ImGuiTextureRegistry::RequestUnregister(UiTextureHandle id) -> Result<void>
     const std::uint32_t index = static_cast<std::uint32_t>(indexResult.Unwrap());
     Entry& entry = entries_[index];
     entry.live = false;
-    entry.generation = AllocateGeneration();
     if (entry.inFlightRenderSerials.empty()) {
         ReleaseEntry(index);
     } else {

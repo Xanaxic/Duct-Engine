@@ -107,7 +107,6 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto State() const noexcept -> EditorUiHostState;
     [[nodiscard]] auto DpiScale() const noexcept -> float;
-    [[nodiscard]] auto Generation() const noexcept -> std::uint64_t;
     [[nodiscard]] auto HasLiveGeneration() const noexcept -> bool;
     [[nodiscard]] auto UiRuntime() noexcept -> ui_runtime::EditorUiRuntime&;
     [[nodiscard]] auto DguiRuntime() noexcept -> dgui::DguiRuntime&;
@@ -129,7 +128,6 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
     EditorUiHostState state_ = EditorUiHostState::Cold;
     float dpiScale_ = 1.0F;
     float requestedDpiScale_ = 0.0F;
-    std::uint64_t generation_ = 0;
     bool generationLive_ = false;
 };
 

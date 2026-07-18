@@ -171,7 +171,8 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   显式 reset 和 Manager teardown 后的 Workspace handoff；仍不支持 Workspace 内运行时项目热切换、
   per-project registry 隔离或完整模板管理。
 - Editor workspace / Project Manager 的 UI 通过 DGUI frame/canvas 绘制；DPI 变化仍要求 backend/runtime
-  显式重建，不能绕过 DGUI 或静默复用失效的 font/texture handle。
+  显式重建，不能绕过 DGUI 或静默复用失效的 font/texture handle；backend texture generation
+  allocator 跨 rebuild 保持单调并在耗尽时显式失败。
 - Editor 当前仍是单活动 scene document；底层 Open Scene 默认拒绝覆盖 dirty active document，产品路径先进入
   Workbench Save/Discard/Cancel decision surface；Save As 会 rekey document source/binding。
 - DGUI 当前仍是 foundation；Project Manager 已作为首个产品流程接入，Content Browser、Console、Settings

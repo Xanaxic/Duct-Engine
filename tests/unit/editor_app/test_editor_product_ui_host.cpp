@@ -56,7 +56,6 @@ TEST(EditorProductUiHost, InitializationFailureRollsBackToRetryableColdState) {
     EXPECT_EQ(first.GetError().Code(), duct::ErrorCode::NotInitialized);
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
     EXPECT_FALSE(host.HasLiveGeneration());
-    EXPECT_EQ(host.Generation(), 0U);
 
     auto retry = host.Initialize(missingServices, desc);
     ASSERT_TRUE(retry.IsErr());

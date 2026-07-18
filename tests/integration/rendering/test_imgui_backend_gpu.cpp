@@ -19,6 +19,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 
 #include "tests/shared/rendering/gpu_test_helpers.h"
@@ -193,6 +194,24 @@ void DrawEmptyHostWindow(duct::editor::EditorUiFrameSession& session) {
         frame.Unwrap().get(),
         duct::dgui::DguiWindowDesc{.stableId = "host.gpu.test", .title = "Host GPU Test"});
     ASSERT_TRUE(window.IsOk()) << window.GetError().Message();
+    ASSERT_TRUE(std::move(window).Unwrap().End().IsOk());
+}
+
+void DrawHostWindowWithTexture(duct::editor::EditorUiFrameSession& session,
+                               duct::ui_runtime::UiTextureHandle texture) {
+    auto frame = session.ActiveDguiFrame();
+    ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
+    auto window = duct::dgui::DguiWindowScope::Begin(
+        frame.Unwrap().get(), duct::dgui::DguiWindowDesc{.stableId = "host.gpu.texture.test",
+                                                         .title = "Host GPU Texture Test"});
+    ASSERT_TRUE(window.IsOk()) << window.GetError().Message();
+    auto canvas = duct::dgui::DguiCanvas::Create(frame.Unwrap().get());
+    ASSERT_TRUE(canvas.IsOk()) << canvas.GetError().Message();
+    ASSERT_TRUE(canvas.Unwrap()
+                    .AddImage(texture, duct::dgui::DguiVec2{8.0F, 8.0F},
+                              duct::dgui::DguiVec2{40.0F, 40.0F}, duct::dgui::DguiUvRect{},
+                              0xFFFFFFFFU)
+                    .IsOk());
     ASSERT_TRUE(std::move(window).Unwrap().End().IsOk());
 }
 
@@ -425,6 +444,7 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     auto engine = MakeHostEngineContext(setup.context, vfs);
     auto& device = *setup.context.device;
     auto& window = *setup.context.window;
+    UploadedTextureOwner hostTexture{device};
 
     duct::editor::EditorProductUiHost host;
     auto initialized = host.Initialize(engine, duct::editor::EditorProductUiHostDesc{
@@ -434,7 +454,20 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
                                                });
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     ASSERT_TRUE(host.HasLiveGeneration());
-    EXPECT_EQ(host.Generation(), 1U);
+
+    constexpr std::array<std::byte, 16> kHostTexturePixels{
+        std::byte{255}, std::byte{128}, std::byte{0},   std::byte{255},
+        std::byte{0},   std::byte{128}, std::byte{255}, std::byte{255},
+        std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255},
+        std::byte{32},  std::byte{32},  std::byte{32},  std::byte{255},
+    };
+    auto hostTextureResult = CreateUploadedTexture(
+        device, *setup.context.gpuRuntime, "ProductUiHostGenerationTexture", kHostTexturePixels);
+    ASSERT_TRUE(hostTextureResult.IsOk()) << hostTextureResult.GetError().Message();
+    hostTexture.uploaded = hostTextureResult.Unwrap();
+    auto oldTextureHandle =
+        host.RegisterTexture(hostTexture.uploaded.texture, hostTexture.uploaded.sampler);
+    ASSERT_TRUE(oldTextureHandle.IsOk()) << oldTextureHandle.GetError().Message();
 
     auto framebufferSize = window.GetFramebufferSize();
     ASSERT_TRUE(framebufferSize.IsOk()) << framebufferSize.GetError().Message();
@@ -471,11 +504,21 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::RebuildPending);
     EXPECT_TRUE(host.HasLiveGeneration());
     ASSERT_TRUE(host.RebuildAfterDrain(engine, dpiScale.Unwrap()).IsOk());
-    EXPECT_EQ(host.Generation(), 2U);
+    auto staleUpdate = host.UpdateTextureForCurrentFrame(
+        oldTextureHandle.Unwrap(), hostTexture.uploaded.texture, hostTexture.uploaded.sampler, 0);
+    ASSERT_TRUE(staleUpdate.IsErr());
+    EXPECT_EQ(staleUpdate.GetError().Code(), duct::ErrorCode::InvalidData);
+    auto staleUnregister = host.RequestUnregisterTexture(oldTextureHandle.Unwrap());
+    ASSERT_TRUE(staleUnregister.IsErr());
+    EXPECT_EQ(staleUnregister.GetError().Code(), duct::ErrorCode::InvalidData);
+    auto currentTextureHandle =
+        host.RegisterTexture(hostTexture.uploaded.texture, hostTexture.uploaded.sampler);
+    ASSERT_TRUE(currentTextureHandle.IsOk()) << currentTextureHandle.GetError().Message();
+    EXPECT_NE(currentTextureHandle.Unwrap().generation, oldTextureHandle.Unwrap().generation);
 
     auto renderedSession = host.BeginFrame(window, 1.0F / 60.0F);
     ASSERT_TRUE(renderedSession.IsOk()) << renderedSession.GetError().Message();
-    DrawEmptyHostWindow(renderedSession.Unwrap());
+    DrawHostWindowWithTexture(renderedSession.Unwrap(), currentTextureHandle.Unwrap());
     ASSERT_TRUE(host.FinalizeFrame(std::move(renderedSession).Unwrap()).IsOk());
 
     ASSERT_TRUE(device.BeginFrame().IsOk());

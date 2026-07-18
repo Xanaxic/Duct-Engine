@@ -46,12 +46,18 @@ draw list、font pointer、ImGui flags 和 RHI binding 细节都留在 `.cpp`/pr
 | --- | --- |
 | `ImGuiPlatformInput` | platform event → input capture/native IO |
 | `ImGuiFontRegistry` | asset-backed fonts，实现 `ui_theme::IUiFontResolver` |
-| `ImGuiTextureRegistry` | opaque texture handle、generation、per-frame binding 和显式 budget |
+| `ImGuiTextureRegistry` | opaque texture handle、跨 backend rebuild 单调 generation、per-frame binding 和显式 budget |
 | `ImGuiRhiRenderer` | native draw data 的 RHI translation/submission |
 | `ImGuiBackend` | 上述组件的生命周期 facade |
 
 默认 UI texture budget 是固定值；超限返回显式错误，禁止隐式扩容、每帧 reset descriptor 或
 固定 texture ceiling 由初始化描述显式提供；backend 不会静默扩容，也不拥有任何视觉 quality/effect tier。
+
+`UiTextureHandle` 的失效真实性只由 `ImGuiTextureRegistry` 拥有。registry 的 generation allocator
+贯穿同一 registry 对象的全部 `Initialize()` / `Shutdown()` 周期，不随 DPI rebuild 重置；逻辑
+unregister 立即令旧 handle 失效，slot 复用时分配新 generation。generation 空间耗尽返回
+`PoolExhausted`，禁止 wrap、回到 1 或让旧 generation handle 重新解析到新资源。DGUI 只记录 opaque
+handle，不能维护第二份 generation tracker。
 
 ## 非职责
 

@@ -152,6 +152,10 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
     绘制；DGUI frame 无效、DPI 非法、font 缺失或产品 window scope 未关闭都必须使 finalize 显式失败并
     abort 当前 UI frame。`WindowInteractiveResizeEnd` 只进入 `AwaitingFinalPresent`，必须等最新 framebuffer
     extent 成功 Present 后才能解除 freeze，不能按事件到达或任意旧尺寸 Present 提前恢复 live UI。
+15. Product UI generation 是 backend、runtime、DGUI semantic state 和 resize resources 的生命周期单元，
+    不是对外暴露的装饰性数字。DPI rebuild 继续执行 drain-before-destroy；texture stale-handle identity
+    由 backend registry 单独拥有且跨 rebuild 单调，generation 耗尽必须显式失败，不能由 Host 维护第二份
+    无消费方的 generation 计数器。
 
 ## 验证
 

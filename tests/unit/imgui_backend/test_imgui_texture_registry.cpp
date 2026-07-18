@@ -13,6 +13,18 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
+namespace duct::imgui_backend::detail {
+
+struct ImGuiTextureRegistryTestAccess {
+    static void SetNextGeneration(ImGuiTextureRegistry& registry, std::uint64_t generation) {
+        registry.nextGeneration_ = generation;
+    }
+};
+
+} // namespace duct::imgui_backend::detail
+
 namespace {
 
 using duct::imgui_backend::ImGuiTextureRegistry;
@@ -170,6 +182,47 @@ TEST(ImGuiTextureRegistry, StaleGenerationReturnsError) {
     const UiTextureHandle stale{id.index, id.generation + 100};
     EXPECT_TRUE(registry.ResolveForFrame(stale, 0, 1).IsErr());
     EXPECT_TRUE(registry.Update(stale, pair.texture, pair.sampler, 0).IsErr());
+}
+
+TEST(ImGuiTextureRegistry, ReinitializeDoesNotResurrectPreviousGenerationHandles) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/1).IsOk());
+
+    const auto first = MakeTexPair(device);
+    const UiTextureHandle oldHandle = registry.Register(first.texture, first.sampler).Unwrap();
+    registry.Shutdown();
+
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/1).IsOk());
+    const auto second = MakeTexPair(device);
+    const UiTextureHandle currentHandle =
+        registry.Register(second.texture, second.sampler).Unwrap();
+
+    EXPECT_EQ(currentHandle.index, oldHandle.index);
+    EXPECT_NE(currentHandle.generation, oldHandle.generation);
+    EXPECT_TRUE(registry.ResolveForFrame(oldHandle, 0, 1).IsErr());
+    EXPECT_TRUE(registry.Update(oldHandle, second.texture, second.sampler, 0).IsErr());
+    EXPECT_TRUE(registry.RequestUnregister(oldHandle).IsErr());
+    EXPECT_TRUE(registry.ResolveForFrame(currentHandle, 0, 1).IsOk());
+}
+
+TEST(ImGuiTextureRegistry, GenerationExhaustionFailsInsteadOfAliasingStaleHandles) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/1, /*maxTextures=*/1).IsOk());
+    duct::imgui_backend::detail::ImGuiTextureRegistryTestAccess::SetNextGeneration(
+        registry, std::numeric_limits<std::uint32_t>::max());
+
+    const auto lastPair = MakeTexPair(device);
+    auto lastHandle = registry.Register(lastPair.texture, lastPair.sampler);
+    ASSERT_TRUE(lastHandle.IsOk()) << lastHandle.GetError().Message();
+    EXPECT_EQ(lastHandle.Unwrap().generation, std::numeric_limits<std::uint32_t>::max());
+    ASSERT_TRUE(registry.RequestUnregister(lastHandle.Unwrap()).IsOk());
+
+    const auto exhaustedPair = MakeTexPair(device);
+    auto exhausted = registry.Register(exhaustedPair.texture, exhaustedPair.sampler);
+    ASSERT_TRUE(exhausted.IsErr());
+    EXPECT_EQ(exhausted.GetError().Code(), duct::ErrorCode::PoolExhausted);
 }
 
 TEST(ImGuiTextureRegistry, OutOfRangeIdReturnsError) {
