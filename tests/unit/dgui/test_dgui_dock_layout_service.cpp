@@ -191,7 +191,7 @@ TEST(DguiDockLayoutService, BuiltInLayoutSaveResetLoadRoundTrip) {
     EXPECT_TRUE(dockspace.Unwrap().IsValid());
 
     auto placements = DefaultPlacements();
-    auto applied = service.ApplyBuiltInLayout(dockspace.Unwrap(), placements);
+    auto applied = service.ApplyBuiltInLayout(frame.Context(), dockspace.Unwrap(), placements);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     auto saved = service.SaveLayout();
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
@@ -202,7 +202,7 @@ TEST(DguiDockLayoutService, BuiltInLayoutSaveResetLoadRoundTrip) {
                                            .placement = duct::dgui::DguiDockPlacement::Center,
                                            .open = true},
     };
-    auto reset = service.ResetLayout(dockspace.Unwrap(), resetPlacements);
+    auto reset = service.ResetLayout(frame.Context(), dockspace.Unwrap(), resetPlacements);
     ASSERT_TRUE(reset.IsOk()) << reset.GetError().Message();
 
     auto ended = frame.End();
@@ -229,14 +229,14 @@ TEST(DguiDockLayoutService, BuiltInLayoutSaveResetLoadRoundTrip) {
     EXPECT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
 }
 
-TEST(DguiDockLayoutService, HandleCannotCrossNativeContextGeneration) {
+TEST(DguiDockLayoutService, HandleCannotCrossRuntimeGenerationAfterReset) {
     duct::dgui::DguiDockLayoutService service;
+    duct::dgui::DguiRuntime runtime;
     duct::dgui::DguiDockspaceHandle oldHandle{};
 
     {
         duct::dgui::test::ImGuiContextGuard firstGuard;
         DguiDockFixture fixture;
-        duct::dgui::DguiRuntime runtime;
         BeginNativeWindow();
         auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
         ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -250,9 +250,9 @@ TEST(DguiDockLayoutService, HandleCannotCrossNativeContextGeneration) {
         EndNativeWindow();
     }
 
+    runtime.Reset();
     duct::dgui::test::ImGuiContextGuard secondGuard;
     DguiDockFixture fixture;
-    duct::dgui::DguiRuntime runtime;
     BeginNativeWindow();
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -263,7 +263,7 @@ TEST(DguiDockLayoutService, HandleCannotCrossNativeContextGeneration) {
                                            .placement = duct::dgui::DguiDockPlacement::Center,
                                            .open = true},
     };
-    auto stale = service.ApplyBuiltInLayout(oldHandle, panels);
+    auto stale = service.ApplyBuiltInLayout(frame.Context(), oldHandle, panels);
     EXPECT_TRUE(stale.IsErr());
     EXPECT_EQ(stale.GetError().Code(), duct::ErrorCode::InvalidData);
 
@@ -292,9 +292,11 @@ TEST(EditorLayoutSnapshot, RestoresDockAndPanelStateAcrossDguiGeneration) {
                                                         .deferSubmissionForLayout = true,
                                                     });
         ASSERT_TRUE(dockspace.IsOk()) << dockspace.GetError().Message();
-        auto applied =
-            layout.ApplyBuiltInDefaultLayout(duct::editor_framework::EditorBuiltInDefaultLayoutDesc{
-                .dockspace = dockspace.Unwrap(), .dockService = &service, .panels = &panels});
+        auto applied = layout.ApplyBuiltInDefaultLayout(
+            duct::editor_framework::EditorBuiltInDefaultLayoutDesc{.context = &frame.Context(),
+                                                                   .dockspace = dockspace.Unwrap(),
+                                                                   .dockService = &service,
+                                                                   .panels = &panels});
         ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
         auto inspector = panels.Find("duct.inspector");

@@ -254,7 +254,8 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
             }
             if (needsBuiltInDefault) {
                 auto layout = services.layout->ApplyBuiltInDefaultLayout(
-                    EditorBuiltInDefaultLayoutDesc{.dockspace = dockspace.Unwrap(),
+                    EditorBuiltInDefaultLayoutDesc{.context = &services.dguiFrame->Context(),
+                                                   .dockspace = dockspace.Unwrap(),
                                                    .dockService = services.dockLayout,
                                                    .panels = services.panels});
                 if (layout.IsErr()) {

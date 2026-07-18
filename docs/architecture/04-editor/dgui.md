@@ -41,6 +41,14 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 ## 当前公共合同
 
 - `DguiRuntime::BeginFrame(...)` / `DguiFrame::End()` 是每帧语义边界；frame token 不能跨帧复用。
+- `DguiRuntime` 在首个 frame 为当前 lifecycle 分配进程内单调且不回绕的 generation，`Reset()`
+  使该 generation 失效。generation 空间耗尽返回 `PoolExhausted`，禁止以 native context 地址作为
+  lifecycle identity，因为 allocator 可以在 backend rebuild 后复用同一地址。
+- `DguiDockspaceHandle` 是当前 DGUI generation 与 host frame 内的 opaque capability。
+  `ApplyBuiltInLayout` / `ResetLayout` 必须同时接收活动 `DguiContext`，并校验 runtime generation、
+  host frame serial 与 native context；旧 generation、旧 frame 或其他 context 的 handle 必须显式
+  返回 `InvalidData`。pending native dock layout 也绑定同一 runtime generation，不能泄漏到重建后的
+  context。
 - `DguiWindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
   behavior 以 Duct-owned descriptor 表达。
 - `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动

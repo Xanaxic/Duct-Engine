@@ -35,7 +35,9 @@ command stack，以及 panel/menu/command registries。它持有每帧 borrowed 
   `EditorTextureId` raw seam 已删除。
 - layout manager 只读写 Duct-owned versioned layout blob 和路径，不调用 native DockBuilder/ini
   API。旧无版本/native layout 文件不会被迁移或覆盖；Load 只返回 explicit recovery report，
-  用户后续显式 Save 才写入新格式。
+  用户后续显式 Save 才写入新格式。built-in layout descriptor 必须透传当前活动
+  `DguiContext`，由 DGUI 验证 dockspace capability 的 generation 与 frame 归属；framework 不自行
+  推断 native context identity。
 
 ## 服务与状态
 

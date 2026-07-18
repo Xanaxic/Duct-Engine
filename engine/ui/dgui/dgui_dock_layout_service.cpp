@@ -20,6 +20,8 @@ namespace {
 
 struct NativeDockspaceRecord {
     ImGuiContext* context = nullptr;
+    std::uint64_t runtimeGeneration = 0;
+    std::uint64_t hostFrameSerial = 0;
     ImGuiID nativeId = 0;
     DguiVec2 size{};
     bool submitted = false;
@@ -27,6 +29,7 @@ struct NativeDockspaceRecord {
 
 struct PendingDockLayout {
     ImGuiContext* context = nullptr;
+    std::uint64_t runtimeGeneration = 0;
     std::vector<DguiDockPanelPlacement> panels;
 };
 
@@ -195,6 +198,7 @@ struct PendingDockLayout {
 struct DguiDockLayoutService::Impl {
     std::uint64_t nextHandle = 1;
     ImGuiContext* activeContext = nullptr;
+    std::uint64_t activeRuntimeGeneration = 0;
     std::uint64_t activeHostFrameSerial = 0;
     std::unordered_map<std::uint64_t, NativeDockspaceRecord> dockspaces;
     std::unordered_map<ImGuiID, PendingDockLayout> pendingLayouts;
@@ -230,9 +234,11 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
     }
     ImGuiContext* const nativeContext = ImGui::GetCurrentContext();
     if (impl_->activeContext != nativeContext ||
+        impl_->activeRuntimeGeneration != context.runtimeGeneration_ ||
         impl_->activeHostFrameSerial != context.HostFrameSerial()) {
         impl_->dockspaces.clear();
         impl_->activeContext = nativeContext;
+        impl_->activeRuntimeGeneration = context.runtimeGeneration_;
         impl_->activeHostFrameSerial = context.HostFrameSerial();
     }
     for (auto record = impl_->dockspaces.begin(); record != impl_->dockspaces.end();) {
@@ -245,7 +251,8 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
 
     const auto pending = impl_->pendingLayouts.find(nativeId);
     if (!desc.deferSubmissionForLayout && pending != impl_->pendingLayouts.end()) {
-        if (pending->second.context == nativeContext) {
+        if (pending->second.context == nativeContext &&
+            pending->second.runtimeGeneration == context.runtimeGeneration_) {
             auto applied = BuildDockLayout(nativeId, desc.size, pending->second.panels);
             if (applied.IsErr()) {
                 return Result<DguiDockspaceHandle>::Err(std::move(applied).TakeError());
@@ -266,6 +273,8 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
     }
     impl_->dockspaces.emplace(handleValue,
                               NativeDockspaceRecord{.context = ImGui::GetCurrentContext(),
+                                                    .runtimeGeneration = context.runtimeGeneration_,
+                                                    .hostFrameSerial = context.HostFrameSerial(),
                                                     .nativeId = nativeId,
                                                     .size = desc.size,
                                                     .submitted = !desc.deferSubmissionForLayout});
@@ -274,18 +283,21 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
     return Result<DguiDockspaceHandle>::Ok(handle);
 }
 
-auto DguiDockLayoutService::ApplyBuiltInLayout(DguiDockspaceHandle dockspace,
+auto DguiDockLayoutService::ApplyBuiltInLayout(const DguiContext& context,
+                                               DguiDockspaceHandle dockspace,
                                                std::span<const DguiDockPanelPlacement> panels)
     -> Result<void> {
-    if (!dockspace.IsValid() || !impl_) {
+    if (!context.IsActive() || !dockspace.IsValid() || !impl_) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dock layout requires a valid dockspace handle",
+                                 "DGUI dock layout requires an active context and valid handle",
                                  duct::ErrorSubsystem::Editor);
     }
     auto record = impl_->dockspaces.find(dockspace.value_);
-    if (record == impl_->dockspaces.end() || record->second.context != ImGui::GetCurrentContext()) {
+    if (record == impl_->dockspaces.end() || record->second.context != ImGui::GetCurrentContext() ||
+        record->second.runtimeGeneration != context.runtimeGeneration_ ||
+        record->second.hostFrameSerial != context.HostFrameSerial()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI dockspace handle belongs to another native context",
+                                 "DGUI dockspace handle belongs to another frame or generation",
                                  duct::ErrorSubsystem::Editor);
     }
     auto validPlacements = ValidatePlacements(panels);
@@ -295,6 +307,7 @@ auto DguiDockLayoutService::ApplyBuiltInLayout(DguiDockspaceHandle dockspace,
     if (record->second.submitted) {
         impl_->pendingLayouts[record->second.nativeId] = PendingDockLayout{
             .context = record->second.context,
+            .runtimeGeneration = record->second.runtimeGeneration,
             .panels = std::vector<DguiDockPanelPlacement>(panels.begin(), panels.end()),
         };
         return Result<void>::Ok();
@@ -344,10 +357,10 @@ auto DguiDockLayoutService::SaveLayout() const -> Result<DguiDockLayoutBlob> {
     return Result<DguiDockLayoutBlob>::Ok(std::move(blob));
 }
 
-auto DguiDockLayoutService::ResetLayout(DguiDockspaceHandle dockspace,
+auto DguiDockLayoutService::ResetLayout(const DguiContext& context, DguiDockspaceHandle dockspace,
                                         std::span<const DguiDockPanelPlacement> panels)
     -> Result<void> {
-    return ApplyBuiltInLayout(dockspace, panels);
+    return ApplyBuiltInLayout(context, dockspace, panels);
 }
 
 } // namespace duct::dgui

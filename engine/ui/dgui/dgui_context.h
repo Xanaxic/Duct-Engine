@@ -13,6 +13,7 @@ namespace duct::dgui {
 class DguiRuntime;
 class DguiContext;
 class DguiChildScope;
+class DguiDockLayoutService;
 enum class DguiSemanticTargetKind : std::uint8_t;
 
 namespace detail {
@@ -80,11 +81,13 @@ class DguiContext final {
     ui_runtime::UiDrawContext ui_{};
     DguiStyle style_{};
     std::uint64_t hostFrameSerial_ = 0;
+    std::uint64_t runtimeGeneration_ = 0;
 
     friend auto detail::BuildDguiContext(DguiRuntime&, ui_runtime::UiHostFrameToken,
                                          const ui_runtime::UiDrawContext&) -> Result<DguiContext>;
     friend class DguiFrame;
     friend class DguiChildScope;
+    friend class DguiDockLayoutService;
 };
 
 } // namespace duct::dgui

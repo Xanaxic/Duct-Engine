@@ -137,6 +137,9 @@ class DguiRuntime final {
         -> Result<DguiSemanticTarget>;
 
     std::uint64_t activeSerial_ = 0;
+    // Process-unique lifecycle identity allocated lazily by BeginFrame and
+    // invalidated by Reset. It is consumed by generation-bound DGUI handles.
+    std::uint64_t generation_ = 0;
     std::uint64_t nextScopeId_ = 1;
     std::vector<SemanticScopeRecord> semanticScopes_{};
     std::string activeModalStableId_{};
@@ -147,6 +150,8 @@ class DguiRuntime final {
 
     friend class DguiFrame;
     friend class DguiContext;
+    friend auto detail::BuildDguiContext(DguiRuntime&, ui_runtime::UiHostFrameToken,
+                                         const ui_runtime::UiDrawContext&) -> Result<DguiContext>;
 };
 
 enum class DguiWindowKind : std::uint8_t {

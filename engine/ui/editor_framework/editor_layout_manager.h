@@ -76,6 +76,7 @@ struct EditorLayoutSnapshot {
 };
 
 struct EditorBuiltInDefaultLayoutDesc {
+    const dgui::DguiContext* context = nullptr;
     dgui::DguiDockspaceHandle dockspace{};
     dgui::DguiDockLayoutService* dockService = nullptr;
     EditorPanelRegistry* panels = nullptr;

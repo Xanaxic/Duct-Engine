@@ -126,6 +126,7 @@ auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostTok
     context.ui_ = ui;
     context.style_ = style.Unwrap();
     context.hostFrameSerial_ = hostToken.Serial();
+    context.runtimeGeneration_ = runtime.generation_;
     return Result<DguiContext>::Ok(context);
 }
 

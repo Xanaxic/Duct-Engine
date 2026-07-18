@@ -467,7 +467,8 @@ auto EditorLayoutManager::ResetToBuiltInDefault() -> Result<void> {
 
 auto EditorLayoutManager::ApplyBuiltInDefaultLayout(const EditorBuiltInDefaultLayoutDesc& desc)
     -> Result<void> {
-    if (!desc.dockspace.IsValid() || desc.dockService == nullptr || desc.panels == nullptr) {
+    if (desc.context == nullptr || !desc.dockspace.IsValid() || desc.dockService == nullptr ||
+        desc.panels == nullptr) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "EditorLayoutManager::ApplyBuiltInDefaultLayout: invalid DGUI layout descriptor",
@@ -499,7 +500,7 @@ auto EditorLayoutManager::ApplyBuiltInDefaultLayout(const EditorBuiltInDefaultLa
         });
     }
 
-    auto applied = desc.dockService->ApplyBuiltInLayout(desc.dockspace, placements);
+    auto applied = desc.dockService->ApplyBuiltInLayout(*desc.context, desc.dockspace, placements);
     if (applied.IsErr()) {
         return Result<void>::Err(std::move(applied).TakeError());
     }

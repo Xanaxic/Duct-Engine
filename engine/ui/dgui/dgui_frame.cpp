@@ -9,6 +9,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <exception>
 #include <limits>
@@ -18,6 +19,22 @@
 namespace duct::dgui {
 
 namespace {
+
+std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
+
+[[nodiscard]] auto AllocateRuntimeGeneration() noexcept -> Result<std::uint64_t> {
+    std::uint64_t candidate = gNextRuntimeGeneration.load(std::memory_order_relaxed);
+    while (candidate != 0 &&
+           !gNextRuntimeGeneration.compare_exchange_weak(
+               candidate, candidate + 1, std::memory_order_relaxed, std::memory_order_relaxed)) {
+    }
+    if (candidate == 0) {
+        return Result<std::uint64_t>::Err(ErrorCode::PoolExhausted,
+                                          "DGUI runtime generation space is exhausted",
+                                          duct::ErrorSubsystem::Editor);
+    }
+    return Result<std::uint64_t>::Ok(candidate);
+}
 
 [[nodiscard]] auto IsFiniteNonEmptyRect(DguiRect rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
@@ -145,6 +162,13 @@ auto DguiRuntime::BeginFrame(ui_runtime::UiHostFrameToken hostToken,
                                       "DguiRuntime::BeginFrame requires a native context",
                                       duct::ErrorSubsystem::Editor);
     }
+    if (generation_ == 0) {
+        auto generation = AllocateRuntimeGeneration();
+        if (generation.IsErr()) {
+            return Result<DguiFrame>::Err(std::move(generation).TakeError());
+        }
+        generation_ = generation.Unwrap();
+    }
     if (!activeModalStableId_.empty()) {
         const ImGuiID activeModalId = static_cast<ImGuiID>(activeModalNativeId_);
         bool activeModalIsOpen = false;
@@ -183,6 +207,7 @@ void DguiRuntime::Reset() noexcept {
         TerminateDguiContractViolation();
     }
     nextScopeId_ = 1;
+    generation_ = 0;
     semanticScopes_.clear();
     activeModalStableId_.clear();
     visibleModalStableId_.clear();

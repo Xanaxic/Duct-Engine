@@ -69,14 +69,14 @@ class DguiDockLayoutService final {
     [[nodiscard]] auto BeginDockspace(const DguiContext& context, const DguiDockspaceDesc& desc)
         -> Result<DguiDockspaceHandle>;
 
-    [[nodiscard]] auto ApplyBuiltInLayout(DguiDockspaceHandle dockspace,
+    [[nodiscard]] auto ApplyBuiltInLayout(const DguiContext& context, DguiDockspaceHandle dockspace,
                                           std::span<const DguiDockPanelPlacement> panels)
         -> Result<void>;
 
     [[nodiscard]] auto LoadLayout(const DguiDockLayoutBlob& blob) -> Result<void>;
     [[nodiscard]] auto SaveLayout() const -> Result<DguiDockLayoutBlob>;
 
-    [[nodiscard]] auto ResetLayout(DguiDockspaceHandle dockspace,
+    [[nodiscard]] auto ResetLayout(const DguiContext& context, DguiDockspaceHandle dockspace,
                                    std::span<const DguiDockPanelPlacement> panels) -> Result<void>;
 
   private:
