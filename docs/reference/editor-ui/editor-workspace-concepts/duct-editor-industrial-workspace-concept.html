@@ -1,35 +1,35 @@
 <!doctype html>
-<html lang="en" data-mode="object">
+<html lang="en" data-mode="object" data-workspace="scene">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Duct Editor — Industrial Workspace Concept</title>
+    <title>Duct Editor — Industrial Workspace Concept v2</title>
     <style>
         :root {
             color-scheme: dark;
-            --chrome: #121312;
-            --canvas: #161716;
-            --panel: #1b1c1b;
-            --toolbar: #181918;
-            --raised: #212220;
-            --raised-hover: #2a2c29;
-            --control: #252724;
-            --control-hover: #30322e;
-            --inset: #111211;
-            --border: #343632;
-            --border-strong: #494c45;
-            --divider: #2b2d2a;
-            --text: #dce1df;
-            --text-2: #a1aaa7;
-            --text-3: #69706d;
-            --accent: #f58020;
-            --accent-hi: #ff9a3d;
-            --accent-deep: #9d4b13;
+            /* UE-style flat luminance ladder, one cool steel hue. No shadows, no gradients. */
+            --chrome: #141516;
+            --canvas: #191a1b;
+            --panel: #1d1e1f;
+            --toolbar: #1a1b1c;
+            --raised: #232425;
+            --raised-hover: #2b2c2d;
+            --control: #262728;
+            --control-hover: #303133;
+            --inset: #121314;
+            --border: #2c2d2e;
+            --border-strong: #3a3b3d;
+            --divider: #242526;
+            --text: #d8dcdd;
+            --text-2: #9aa0a2;
+            --text-3: #64696b;
+            /* Brand family: single restrained accent. Orange means state, not decoration. */
+            --accent: #dd5e21;
+            --accent-hi: #ff8a1c;
+            --accent-soft: rgba(221, 94, 33, .16);
+            --accent-border: #8a4a24;
             --steel: #6f8794;
             --steel-hi: #aab8bd;
-            --steel-dark: #32434a;
-            --sand: #b2a078;
-            --sand-hi: #d8c89a;
             --warning: #c9a449;
             --error: #e35d64;
             --success: #73c88a;
@@ -56,7 +56,7 @@
             height: 100%;
             margin: 0;
             overflow: hidden;
-            background: #090a09;
+            background: #0b0c0c;
             color: var(--text);
             font-family: var(--ui);
             font-size: 12px;
@@ -84,8 +84,6 @@
             grid-template-rows: var(--top-h) var(--global-h) var(--context-h) 1fr;
             overflow: hidden;
             background: var(--canvas);
-            border: 1px solid #060706;
-            box-shadow: inset 0 1px #4a4c47;
         }
 
         .svg-defs {
@@ -119,8 +117,7 @@
             grid-template-columns: auto auto 1fr auto auto;
             align-items: stretch;
             background: var(--chrome);
-            border-bottom: 1px solid #050605;
-            box-shadow: inset 0 1px #3b3d39, inset 0 -1px #252724;
+            border-bottom: 1px solid #0e0f0f;
         }
 
         .brand {
@@ -131,17 +128,15 @@
             padding: 0 10px 0 7px;
             border-right: 1px solid var(--divider);
             letter-spacing: .12em;
-            color: #ded8cd;
+            color: var(--text);
         }
 
         .brand-mark {
             position: relative;
             width: 18px;
             height: 18px;
-            border: 1px solid #80776b;
-            background: linear-gradient(145deg, #e1d7c6 0 20%, #9c9488 21% 47%, #e2d8c9 48% 72%, #6a655d 73%);
+            background: var(--accent);
             clip-path: polygon(0 0, 62% 0, 100% 28%, 100% 72%, 62% 100%, 0 100%, 0 68%, 55% 68%, 68% 58%, 68% 42%, 55% 32%, 0 32%);
-            filter: drop-shadow(0 1px 0 #000);
         }
 
         .brand-mark::after {
@@ -151,8 +146,7 @@
             top: 7px;
             width: 10px;
             height: 3px;
-            background: var(--accent);
-            box-shadow: 0 -1px #ffb06b, 0 1px #7f3208;
+            background: #0f1010;
         }
 
         .brand-word {
@@ -179,7 +173,7 @@
             border: 0;
             padding: 0 7px;
             background: transparent;
-            color: #babfbc;
+            color: var(--text-2);
             font-size: 11px;
             cursor: default;
         }
@@ -188,7 +182,7 @@
         .menu-item:focus-visible {
             outline: 0;
             color: #fff;
-            background: #292a28;
+            background: var(--raised-hover);
         }
 
         .document-title {
@@ -197,7 +191,7 @@
             align-items: center;
             justify-content: center;
             gap: 6px;
-            color: #8f9793;
+            color: var(--text-3);
             font-size: 10px;
             letter-spacing: .02em;
             white-space: nowrap;
@@ -209,8 +203,7 @@
             width: 5px;
             height: 5px;
             border-radius: 50%;
-            background: var(--accent);
-            box-shadow: 0 0 0 1px #71340d;
+            background: var(--text-3);
         }
 
         .project-switch {
@@ -219,16 +212,16 @@
             gap: 5px;
             padding: 0 8px;
             border: 0;
-            border-left: 1px solid #262724;
-            border-right: 1px solid #262724;
-            background: #171817;
-            color: #aab0ad;
+            border-left: 1px solid var(--divider);
+            border-right: 1px solid var(--divider);
+            background: #171819;
+            color: var(--text-2);
             font-size: 10px;
         }
 
         .project-switch:hover {
-            background: #222320;
-            color: #e0e4e2;
+            background: var(--raised);
+            color: var(--text);
         }
 
         .window-controls {
@@ -238,20 +231,20 @@
         .window-button {
             width: 38px;
             border: 0;
-            border-left: 1px solid #222321;
+            border-left: 1px solid var(--divider);
             display: grid;
             place-items: center;
             background: transparent;
-            color: #a9afac;
+            color: var(--text-2);
         }
 
         .window-button:hover {
-            background: #2a2b28;
+            background: var(--raised-hover);
             color: #f1f3f2;
         }
 
         .window-button.close:hover {
-            background: #8f2e31;
+            background: #b63c3f;
             color: #fff;
         }
 
@@ -262,13 +255,12 @@
             gap: 3px;
             padding: 2px 5px;
             background: var(--toolbar);
-            border-bottom: 1px solid #090a09;
-            box-shadow: inset 0 1px #30322f, inset 0 -1px #252724;
+            border-bottom: 1px solid var(--divider);
             overflow: hidden;
         }
 
         .context-toolbar {
-            background: #1c1d1b;
+            background: #1e1f20;
         }
 
         .toolbar-group {
@@ -284,10 +276,9 @@
 
         .separator {
             width: 1px;
-            height: 21px;
+            height: 20px;
             margin: 0 4px;
-            background: #080908;
-            box-shadow: 1px 0 #343633;
+            background: var(--border);
             flex: 0 0 auto;
         }
 
@@ -297,11 +288,10 @@
         .compact-button,
         .tab-button {
             position: relative;
-            border: 1px solid #383a36;
-            border-radius: 1px;
-            background: linear-gradient(#292b28, #20221f);
-            box-shadow: inset 0 1px rgba(255, 255, 255, .055), inset 0 -1px rgba(0, 0, 0, .5), 0 1px #080908;
-            color: #b6bcb9;
+            border: 1px solid transparent;
+            border-radius: 3px;
+            background: transparent;
+            color: var(--text-2);
         }
 
         .tool-button:hover,
@@ -309,8 +299,7 @@
         .mode-tab:hover,
         .compact-button:hover,
         .tab-button:hover {
-            border-color: #50534d;
-            background: linear-gradient(#353733, #292b28);
+            background: var(--raised-hover);
             color: #eef1ef;
         }
 
@@ -333,52 +322,123 @@
         .toolbar-button:active,
         .tool-button:active,
         .compact-button:active {
-            background: #171817;
-            box-shadow: inset 0 2px 4px #090a09;
-            transform: translateY(1px);
+            background: var(--inset);
         }
 
         .toolbar-button[aria-pressed="true"],
         .toolbar-button.active,
         .compact-button[aria-pressed="true"] {
-            border-color: #76501f;
-            background: #2c261e;
-            color: #f3c184;
-            box-shadow: inset 0 0 0 1px #3d2c1b, inset 0 1px #6a4822;
+            background: var(--control-hover);
+            color: var(--text);
+        }
+
+        /* Snap / toggle state: icon takes accent tint so on/off reads at a glance,
+           chrome stays neutral. This is the Hammer 2 pattern — state lives in the glyph. */
+        .toolbar-button.is-toggle[aria-pressed="true"] .icon {
+            color: var(--accent-hi);
+        }
+
+        /* Play controls: industry-standard transport colors. Play = go (green),
+           stop = halt (red), pause = hold (amber). Color lives on the glyph only,
+           matching the same "state in the icon, not the chrome" rule as toggles. */
+        .play-controls #playButton .icon {
+            color: var(--success);
+        }
+
+        .play-controls #pauseButton .icon {
+            color: var(--warning);
+        }
+
+        .play-controls #stopButton .icon {
+            color: var(--error);
+        }
+
+        .play-controls .toolbar-button.active {
+            background: var(--control-hover);
+        }
+
+        .play-controls .toolbar-button.active .icon {
+            filter: brightness(1.25);
+        }
+
+        /* DEBUG group: run target + debug glyph + profile select. The text lives
+           in the select, matching the Windows · Vulkan target control. */
+        .debug-group {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .debug-icon-button {
+            width: 28px;
+            min-width: 28px;
+            padding: 0;
+            color: var(--text-2);
+        }
+
+        .debug-icon-button:hover {
+            color: var(--text);
+        }
+
+        .debug-profile-select {
+            min-width: 112px;
+        }
+
+        .viewport-run-slot {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            z-index: 2;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transform: translate(-50%, -50%);
+        }
+
+        .viewport-play-controls {
+            gap: 4px;
+        }
+
+        .viewport-play-controls .toolbar-button {
+            width: 24px;
+            min-width: 24px;
+            height: 23px;
+            padding: 0;
         }
 
         .toolbar-select {
             height: 28px;
             min-width: 88px;
-            padding: 0 26px 0 8px;
-            border: 1px solid #373936;
-            border-radius: 1px;
+            padding: 0 24px 0 8px;
+            border: 1px solid var(--border);
+            border-radius: 3px;
             appearance: none;
-            color: #c5cbc8;
-            background:
-                linear-gradient(45deg, transparent 50%, #7e8682 50%) calc(100% - 11px) 11px / 4px 4px no-repeat,
-                linear-gradient(135deg, #7e8682 50%, transparent 50%) calc(100% - 7px) 11px / 4px 4px no-repeat,
-                linear-gradient(#282a27, #20211f);
-            box-shadow: inset 0 1px rgba(255, 255, 255, .04);
+            color: var(--text-2);
+            background-color: var(--control);
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M0 0l4.5 6L9 0z' fill='%239aa0a2'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 8px center;
+            background-size: 9px 6px;
         }
 
         .toolbar-select:hover,
         .toolbar-select:focus {
             outline: 0;
-            border-color: #51544e;
+            border-color: var(--border-strong);
         }
 
         .mode-tabs {
             display: flex;
             align-items: stretch;
             height: 28px;
+            gap: 2px;
         }
 
         .mode-tab {
             min-width: 82px;
             height: 28px;
             padding: 0 8px;
-            border-radius: 0;
+            border-radius: 3px 3px 0 0;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -389,17 +449,85 @@
             text-transform: uppercase;
         }
 
-        .mode-tab + .mode-tab {
-            margin-left: -1px;
-        }
-
         html[data-mode="object"] .mode-tab[data-mode="object"],
         html[data-mode="geometry"] .mode-tab[data-mode="geometry"] {
-            color: #f1d2ad;
-            background: #2b2925;
-            border-color: #5d5142;
-            box-shadow: inset 0 -2px var(--accent), inset 0 1px #49433a;
-            z-index: 1;
+            color: var(--text);
+            background: var(--raised);
+            box-shadow: inset 0 -2px var(--accent);
+        }
+
+        /* Workspace tabs — Hammer 2 row. Active: accent glyph + bottom line, no background block.
+           The glyph carries the state, chrome stays flat. */
+        .workspace-tabs {
+            display: flex;
+            align-items: stretch;
+            height: 100%;
+        }
+
+        .workspace-tab {
+            position: relative;
+            min-width: 92px;
+            padding: 0 12px;
+            border: 0;
+            border-bottom: 2px solid transparent;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            background: transparent;
+            color: var(--text-3);
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: .04em;
+        }
+
+        .workspace-tab:hover {
+            color: var(--text);
+            background: var(--raised);
+        }
+
+        .workspace-tab.active {
+            color: var(--accent-hi);
+            border-bottom-color: var(--accent);
+        }
+
+        .workspace-tab.active .icon {
+            color: var(--accent-hi);
+        }
+
+        /* Mode tabs and scene-context collapse when not in Scene workspace */
+        html:not([data-workspace="scene"]) .scene-context {
+            display: none;
+        }
+
+        /* Scene tree / inspector only exist in Scene workspace */
+        html:not([data-workspace="scene"]) .right-side {
+            display: none;
+        }
+
+        /* Tool rail and context deck are Scene-editing concepts; other workspaces
+           replace them with their own tool surfaces (placeholder for now). */
+        html:not([data-workspace="scene"]) .tool-rail,
+        html:not([data-workspace="scene"]) .context-deck {
+            display: none;
+        }
+
+        /* When tool rail / deck / right side are hidden by workspace switch, let
+           the viewport region span the full width. */
+        html:not([data-workspace="scene"]) .viewport-region {
+            grid-column: 1 / 5;
+        }
+
+        /* Viewport toolbar (perspective/shading/show/camera) is Scene-only. */
+        html:not([data-workspace="scene"]) .viewport-toolbar {
+            display: none;
+        }
+
+        .scene-context {
+            display: flex;
+            align-items: center;
+            gap: 3px;
+            height: 100%;
         }
 
         .geometry-context {
@@ -415,7 +543,7 @@
         }
 
         .context-label {
-            color: #858d89;
+            color: var(--text-3);
             font-size: 10px;
             padding: 0 3px;
             white-space: nowrap;
@@ -424,32 +552,36 @@
         .segmented {
             display: flex;
             height: 25px;
+            background: var(--inset);
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            padding: 1px;
+            gap: 1px;
         }
 
         .segmented .compact-button {
             min-width: 27px;
-            height: 25px;
-            margin-left: -1px;
-            border-radius: 0;
+            height: 21px;
+            border: 0;
+            border-radius: 2px;
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 4px;
             padding: 0 6px;
-            color: #aeb5b1;
+            color: var(--text-3);
             font-size: 10px;
         }
 
-        .segmented .compact-button:first-child {
-            margin-left: 0;
+        .segmented .compact-button:hover {
+            color: var(--text);
+            background: var(--raised);
         }
 
         .segmented .compact-button[aria-pressed="true"] {
-            color: #f2d1a7;
-            border-color: #6b4b27;
-            background: #34291f;
-            box-shadow: inset 0 -2px var(--accent);
-            z-index: 1;
+            color: var(--text);
+            background: var(--control-hover);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
         }
 
         [data-tooltip]::after {
@@ -462,11 +594,11 @@
             opacity: 0;
             transform: translate(-50%, -2px);
             padding: 5px 7px;
-            border: 1px solid #535650;
-            border-radius: 1px;
-            background: #101110;
+            border: 1px solid var(--border-strong);
+            border-radius: 3px;
+            background: #0f1010;
             color: #d7dcda;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, .75);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, .55);
             font-size: 10px;
             line-height: 1.25;
             white-space: nowrap;
@@ -508,9 +640,8 @@
             gap: 2px;
             padding: 4px 2px;
             overflow: hidden;
-            background: #171817;
-            border-right: 1px solid #080908;
-            box-shadow: inset -1px 0 #2f312e, inset 1px 0 #262724;
+            background: #171819;
+            border-right: 1px solid var(--divider);
         }
 
         .tool-button {
@@ -523,21 +654,19 @@
         }
 
         .tool-button.selected {
-            border-color: #8a581f;
-            background: #33291f;
-            box-shadow: inset 2px 0 var(--accent), inset 0 1px #5d4630, inset 0 -1px #18130f;
+            background: var(--raised-hover);
+            box-shadow: inset 2px 0 var(--accent);
         }
 
         .tool-button.selected .icon {
-            filter: brightness(1.12);
+            color: var(--accent-hi);
         }
 
         .rail-separator {
-            width: 25px;
+            width: 22px;
             height: 1px;
             margin: 3px 0;
-            background: #070807;
-            box-shadow: 0 1px #353734;
+            background: var(--border);
             flex: 0 0 auto;
         }
 
@@ -552,8 +681,7 @@
             min-height: 0;
             overflow: hidden;
             background: var(--panel);
-            border-right: 1px solid #080908;
-            box-shadow: inset -1px 0 #30322f;
+            border-right: 1px solid var(--divider);
             transition: opacity .12s ease;
         }
 
@@ -568,12 +696,13 @@
             align-items: center;
             gap: 6px;
             padding: 0 6px 0 8px;
-            border-bottom: 1px solid #090a09;
-            background: #20211f;
-            box-shadow: inset 0 1px #373936, inset 0 -1px #2b2d2a;
-            color: #c9cecb;
+            border-bottom: 1px solid var(--divider);
+            background: #202122;
+            color: var(--text-2);
+            font-size: 10px;
             font-weight: 600;
-            letter-spacing: .01em;
+            letter-spacing: .04em;
+            text-transform: uppercase;
         }
 
         .panel-heading .panel-title {
@@ -591,21 +720,21 @@
             place-items: center;
             padding: 2px;
             border: 1px solid transparent;
+            border-radius: 3px;
             background: transparent;
-            color: #8b928f;
+            color: var(--text-3);
         }
 
         .panel-icon-button:hover {
-            color: #e1e5e3;
-            border-color: #454742;
-            background: #2a2c29;
+            color: var(--text);
+            background: var(--raised-hover);
         }
 
         .deck-body {
             height: calc(100% - 27px);
             overflow: auto;
             scrollbar-width: thin;
-            scrollbar-color: #51402e #111211;
+            scrollbar-color: var(--border-strong) transparent;
         }
 
         .deck-tool-identity {
@@ -615,7 +744,7 @@
             align-items: center;
             padding: 11px 10px 9px;
             border-bottom: 1px solid var(--divider);
-            background: #191a19;
+            background: #1a1b1c;
         }
 
         .deck-tool-icon {
@@ -623,9 +752,10 @@
             height: 38px;
             display: grid;
             place-items: center;
-            border: 1px solid #494b46;
-            background: linear-gradient(145deg, #2d302d, #171817);
-            box-shadow: inset 0 1px #555850, inset 0 -2px #0d0e0d;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--raised);
+            color: var(--accent-hi);
         }
 
         .deck-tool-icon .icon {
@@ -636,18 +766,18 @@
         .deck-tool-name {
             font-size: 13px;
             font-weight: 650;
-            color: #e0e4e2;
+            color: var(--text);
         }
 
         .deck-tool-shortcut {
             margin-top: 2px;
-            color: var(--accent);
+            color: var(--text-3);
             font-family: var(--mono);
             font-size: 9px;
         }
 
         .deck-section {
-            border-bottom: 1px solid #292b28;
+            border-bottom: 1px solid var(--divider);
         }
 
         .section-header {
@@ -658,8 +788,8 @@
             display: flex;
             align-items: center;
             gap: 5px;
-            background: #20221f;
-            color: #b8bebb;
+            background: #202122;
+            color: var(--text-2);
             font-size: 10px;
             font-weight: 650;
             text-transform: uppercase;
@@ -668,8 +798,8 @@
         }
 
         .section-header:hover {
-            background: #282a27;
-            color: #e5e8e6;
+            background: var(--raised);
+            color: var(--text);
         }
 
         .section-header .chevron {
@@ -683,7 +813,7 @@
 
         .section-content {
             padding: 8px;
-            background: #191a19;
+            background: #1a1b1c;
         }
 
         .deck-section.collapsed .section-content,
@@ -705,7 +835,7 @@
         }
 
         .field-label {
-            color: #8d9591;
+            color: var(--text-3);
             font-size: 10px;
         }
 
@@ -715,21 +845,26 @@
             width: 100%;
             height: 24px;
             min-width: 0;
-            border: 1px solid #343633;
-            border-radius: 1px;
-            background: #101110;
-            color: #d0d5d2;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--inset);
+            color: var(--text);
             padding: 0 6px;
-            box-shadow: inset 0 1px 3px rgba(0, 0, 0, .65), 0 1px rgba(255, 255, 255, .025);
             user-select: text;
+        }
+
+        .field-input:hover,
+        .search-input:hover,
+        .palette-input:hover {
+            border-color: var(--border-strong);
         }
 
         .field-input:focus,
         .search-input:focus,
         .palette-input:focus {
             outline: 0;
-            border-color: #8c5b27;
-            box-shadow: inset 0 1px 3px rgba(0, 0, 0, .65), 0 0 0 1px #4c321b;
+            border-color: var(--accent-border);
+            box-shadow: 0 0 0 1px var(--accent-border);
         }
 
         .axis-fields {
@@ -742,8 +877,9 @@
             display: grid;
             grid-template-columns: 14px 1fr;
             align-items: center;
-            border: 1px solid #343633;
-            background: #101110;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--inset);
             height: 24px;
         }
 
@@ -753,7 +889,7 @@
             font-weight: 700;
         }
 
-        .axis-field.x span { color: #ed6e6e; }
+        .axis-field.x span { color: #e06c60; }
         .axis-field.y span { color: #76cc7e; }
         .axis-field.z span { color: #6ea4e8; }
 
@@ -762,9 +898,9 @@
             min-width: 0;
             height: 21px;
             border: 0;
-            border-left: 1px solid #292b28;
+            border-left: 1px solid var(--border);
             background: transparent;
-            color: #cbd0cd;
+            color: var(--text);
             padding: 0 3px;
             font-family: var(--mono);
             font-size: 9px;
@@ -773,7 +909,7 @@
 
         .axis-field input:focus {
             outline: 0;
-            background: #171917;
+            background: var(--control);
         }
 
         .toggle-row {
@@ -782,7 +918,7 @@
             align-items: center;
             justify-content: space-between;
             gap: 8px;
-            color: #9ea6a2;
+            color: var(--text-2);
             font-size: 10px;
         }
 
@@ -790,10 +926,9 @@
             width: 30px;
             height: 16px;
             position: relative;
-            border: 1px solid #3d3f3b;
+            border: 1px solid var(--border-strong);
             border-radius: 8px;
-            background: #131413;
-            box-shadow: inset 0 1px 3px #070807;
+            background: var(--inset);
         }
 
         .switch::after {
@@ -804,29 +939,28 @@
             top: 2px;
             left: 2px;
             border-radius: 50%;
-            background: #767d79;
-            border: 1px solid #9da39f;
+            background: var(--text-3);
             transition: left .12s ease, background .12s ease;
         }
 
         .switch[aria-pressed="true"] {
-            border-color: #754719;
-            background: #3e2816;
+            border-color: var(--accent-border);
+            background: var(--accent);
         }
 
         .switch[aria-pressed="true"]::after {
             left: 16px;
-            background: var(--accent);
-            border-color: #ffc18b;
+            background: #fff;
         }
 
         .hint-box {
             margin: 8px;
             padding: 8px;
-            border: 1px solid #343633;
-            border-left: 2px solid #6b5436;
-            background: #171817;
-            color: #89918d;
+            border: 1px solid var(--border);
+            border-left: 2px solid var(--border-strong);
+            border-radius: 3px;
+            background: #1a1b1c;
+            color: var(--text-3);
             font-size: 9px;
             line-height: 1.45;
         }
@@ -836,12 +970,10 @@
             min-width: 18px;
             padding: 1px 4px;
             margin: 0 1px;
-            border: 1px solid #444742;
-            border-bottom-color: #252724;
-            border-radius: 2px;
-            background: #272925;
-            color: #cfd4d1;
-            box-shadow: inset 0 1px #555850, 0 1px #080908;
+            border: 1px solid var(--border-strong);
+            border-radius: 3px;
+            background: var(--control);
+            color: var(--text-2);
             font-family: var(--mono);
             font-size: 8px;
             text-align: center;
@@ -854,19 +986,19 @@
             min-height: 0;
             display: grid;
             grid-template-rows: 28px 1fr;
-            background: #0d0e0d;
-            border-right: 1px solid #090a09;
+            background: #101112;
+            border-right: 1px solid var(--divider);
         }
 
         .viewport-toolbar {
+            position: relative;
             min-width: 0;
             display: flex;
             align-items: center;
             gap: 2px;
             padding: 2px 4px;
-            background: #1d1e1c;
-            border-bottom: 1px solid #090a09;
-            box-shadow: inset 0 1px #373936, inset 0 -1px #2a2c29;
+            background: #1e1f20;
+            border-bottom: 1px solid var(--divider);
             overflow: hidden;
         }
 
@@ -887,14 +1019,14 @@
             grid-template-columns: 1fr;
             grid-template-rows: 1fr;
             gap: 0;
-            background: #070807;
+            background: #0b0c0d;
             overflow: hidden;
         }
 
         .viewport-grid.quad {
             grid-template-columns: 1fr 1fr;
             grid-template-rows: 1fr 1fr;
-            gap: 2px;
+            gap: 1px;
         }
 
         .view-cell {
@@ -902,13 +1034,12 @@
             min-width: 0;
             min-height: 0;
             overflow: hidden;
-            border: 1px solid #1a1b1a;
+            border: 1px solid transparent;
             background: #141918;
         }
 
         .view-cell.active {
-            border-color: #99541d;
-            box-shadow: inset 0 0 0 1px rgba(245, 128, 32, .28);
+            border-color: var(--accent-border);
         }
 
         .viewport-grid:not(.quad) .view-cell:not(.perspective) {
@@ -924,21 +1055,21 @@
             align-items: center;
             gap: 1px;
             height: 20px;
-            border: 1px solid rgba(100, 106, 101, .62);
-            background: rgba(17, 19, 18, .88);
-            box-shadow: 0 2px 5px rgba(0, 0, 0, .55), inset 0 1px rgba(255, 255, 255, .05);
+            border: 1px solid rgba(70, 74, 76, .7);
+            border-radius: 3px;
+            background: rgba(18, 20, 21, .88);
         }
 
         .view-cell-header button {
             height: 18px;
             border: 0;
-            border-right: 1px solid #393c38;
+            border-right: 1px solid var(--border);
             padding: 0 5px;
             display: flex;
             align-items: center;
             gap: 3px;
             background: transparent;
-            color: #b3bab6;
+            color: var(--text-2);
             font-size: 9px;
         }
 
@@ -947,7 +1078,7 @@
         }
 
         .view-cell-header button:hover {
-            background: #30322f;
+            background: var(--raised-hover);
             color: #fff;
         }
 
@@ -970,16 +1101,16 @@
             align-items: center;
             gap: 6px;
             padding: 4px 6px;
-            border: 1px solid rgba(75, 81, 77, .75);
-            background: rgba(11, 13, 12, .78);
-            color: #afb7b3;
+            border: 1px solid rgba(70, 74, 76, .7);
+            border-radius: 3px;
+            background: rgba(12, 14, 15, .8);
+            color: var(--text-2);
             font-family: var(--mono);
             font-size: 8px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, .5);
         }
 
         .view-hud strong {
-            color: #f3b77c;
+            color: var(--accent-hi);
             font-weight: 600;
         }
 
@@ -989,9 +1120,10 @@
             right: 8px;
             bottom: 8px;
             padding: 4px 6px;
-            border: 1px solid rgba(75, 81, 77, .55);
-            background: rgba(11, 13, 12, .68);
-            color: #7f8984;
+            border: 1px solid rgba(70, 74, 76, .5);
+            border-radius: 3px;
+            background: rgba(12, 14, 15, .7);
+            color: var(--text-3);
             font-family: var(--mono);
             font-size: 8px;
             line-height: 1.45;
@@ -1005,41 +1137,77 @@
             top: 12px;
             width: 48px;
             height: 48px;
-            filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .7));
             opacity: .9;
+        }
+
+        /* Workspace surfaces: replace the viewport grid when not in Scene workspace.
+           Placeholder panels for now — real surfaces graduate from labs. */
+        .workspace-surface {
+            display: none;
+            min-width: 0;
+            min-height: 0;
+            background: var(--canvas);
+        }
+
+        html[data-workspace="materials"] .viewport-grid,
+        html[data-workspace="animation"] .viewport-grid,
+        html[data-workspace="profiler"] .viewport-grid {
+            display: none;
+        }
+
+        html[data-workspace="materials"] .workspace-surface[data-surface="materials"],
+        html[data-workspace="animation"] .workspace-surface[data-surface="animation"],
+        html[data-workspace="profiler"] .workspace-surface[data-surface="profiler"] {
+            display: grid;
+            place-items: center;
+        }
+
+        .surface-placeholder {
+            text-align: center;
+            color: var(--text-3);
+        }
+
+        .surface-title {
+            margin-top: 12px;
+            color: var(--text-2);
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .surface-desc {
+            margin-top: 4px;
+            font-size: 10px;
         }
 
         .ortho-canvas {
             position: absolute;
             inset: 0;
-            background-color: #171b1a;
+            background-color: #161a1b;
             background-image:
-                linear-gradient(rgba(87, 100, 96, .20) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(87, 100, 96, .20) 1px, transparent 1px),
-                linear-gradient(rgba(87, 100, 96, .08) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(87, 100, 96, .08) 1px, transparent 1px);
+                linear-gradient(rgba(96, 110, 116, .16) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(96, 110, 116, .16) 1px, transparent 1px),
+                linear-gradient(rgba(96, 110, 116, .06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(96, 110, 116, .06) 1px, transparent 1px);
             background-size: 64px 64px, 64px 64px, 16px 16px, 16px 16px;
             background-position: center;
         }
 
         .ortho-shape {
             position: absolute;
-            border: 1px solid #7d8b87;
-            background: rgba(100, 118, 112, .08);
-            box-shadow: inset 0 0 0 1px rgba(10, 12, 11, .6);
+            border: 1px solid #7d8b8d;
+            background: rgba(111, 135, 148, .08);
         }
 
         .ortho-shape.selected {
             border-color: var(--accent);
-            background: rgba(245, 128, 32, .10);
-            box-shadow: 0 0 0 1px rgba(245, 128, 32, .2);
+            background: var(--accent-soft);
         }
 
         .ortho-axis-h,
         .ortho-axis-v {
             position: absolute;
             z-index: 1;
-            background: rgba(126, 151, 142, .35);
+            background: rgba(126, 150, 158, .3);
         }
 
         .ortho-axis-h { left: 0; right: 0; top: 50%; height: 1px; }
@@ -1064,9 +1232,7 @@
 
         .panel-splitter {
             cursor: row-resize;
-            background: #090a09;
-            border-top: 1px solid #353734;
-            border-bottom: 1px solid #2d2f2c;
+            background: var(--divider);
         }
 
         .scene-panel,
@@ -1074,7 +1240,7 @@
             min-width: 0;
             min-height: 0;
             display: grid;
-            background: #191a19;
+            background: #1a1b1c;
         }
 
         .scene-panel {
@@ -1089,9 +1255,8 @@
             display: flex;
             align-items: stretch;
             height: 27px;
-            background: #20211f;
-            border-bottom: 1px solid #080908;
-            box-shadow: inset 0 1px #373936;
+            background: #202122;
+            border-bottom: 1px solid var(--divider);
         }
 
         .panel-tab {
@@ -1099,20 +1264,20 @@
             min-width: 58px;
             padding: 0 10px;
             border: 0;
-            border-right: 1px solid #30322f;
+            border-right: 1px solid var(--divider);
             background: transparent;
-            color: #8f9793;
+            color: var(--text-3);
             font-size: 10px;
         }
 
         .panel-tab:hover {
-            color: #d8ddda;
-            background: #272825;
+            color: var(--text);
+            background: var(--raised);
         }
 
         .panel-tab.active {
-            color: #e1e5e3;
-            background: #191a19;
+            color: var(--text);
+            background: #1a1b1c;
             box-shadow: inset 0 -2px var(--accent);
         }
 
@@ -1125,8 +1290,8 @@
             grid-template-columns: 1fr 24px;
             gap: 3px;
             padding: 3px 4px;
-            border-bottom: 1px solid #2b2d2a;
-            background: #171817;
+            border-bottom: 1px solid var(--divider);
+            background: #1a1b1c;
         }
 
         .search-shell {
@@ -1139,7 +1304,7 @@
             top: 5px;
             width: 14px;
             height: 14px;
-            color: #6d7470;
+            color: var(--text-3);
             pointer-events: none;
         }
 
@@ -1154,7 +1319,7 @@
             overflow: auto;
             padding: 3px 0 8px;
             scrollbar-width: thin;
-            scrollbar-color: #4d3b29 #111211;
+            scrollbar-color: var(--border-strong) transparent;
         }
 
         .tree-row {
@@ -1165,19 +1330,19 @@
             gap: 2px;
             padding: 0 4px 0 calc(5px + var(--depth, 0) * 14px);
             border-left: 2px solid transparent;
-            color: #abb2ae;
+            color: var(--text-2);
             cursor: default;
         }
 
         .tree-row:hover {
-            background: #252724;
-            color: #e0e4e2;
+            background: var(--raised);
+            color: var(--text);
         }
 
         .tree-row.selected {
             border-left-color: var(--accent);
-            background: #2d2822;
-            color: #f0f2f1;
+            background: rgba(221, 94, 33, .22);
+            color: #f0ebe6;
         }
 
         .tree-row .name {
@@ -1187,7 +1352,7 @@
         }
 
         .tree-disclosure {
-            color: #707773;
+            color: var(--text-3);
         }
 
         .tree-action {
@@ -1197,13 +1362,14 @@
             place-items: center;
             padding: 2px;
             border: 0;
+            border-radius: 2px;
             background: transparent;
-            color: #737a76;
+            color: var(--text-3);
         }
 
         .tree-action:hover {
-            color: #e0e4e2;
-            background: #343633;
+            color: var(--text);
+            background: var(--raised-hover);
         }
 
         .inspector-object {
@@ -1213,8 +1379,8 @@
             gap: 8px;
             align-items: center;
             padding: 7px 6px 7px 8px;
-            border-bottom: 1px solid #2c2e2b;
-            background: #181918;
+            border-bottom: 1px solid var(--divider);
+            background: #1a1b1c;
         }
 
         .object-preview-icon {
@@ -1222,9 +1388,10 @@
             height: 38px;
             display: grid;
             place-items: center;
-            border: 1px solid #464944;
-            background: linear-gradient(145deg, #30332f, #171817);
-            box-shadow: inset 0 1px #555850, inset 0 -2px #0b0c0b;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--raised);
+            color: var(--accent-hi);
         }
 
         .object-preview-icon .icon {
@@ -1233,7 +1400,7 @@
         }
 
         .object-name {
-            color: #e1e5e3;
+            color: var(--text);
             font-size: 12px;
             font-weight: 650;
             overflow: hidden;
@@ -1243,7 +1410,7 @@
 
         .object-type {
             margin-top: 2px;
-            color: #7e8782;
+            color: var(--text-3);
             font-size: 9px;
         }
 
@@ -1251,21 +1418,21 @@
             min-height: 0;
             overflow: auto;
             scrollbar-width: thin;
-            scrollbar-color: #4d3b29 #111211;
+            scrollbar-color: var(--border-strong) transparent;
         }
 
         .inspector-section {
-            border-bottom: 1px solid #292b28;
+            border-bottom: 1px solid var(--divider);
         }
 
         .inspector-section .section-header {
             height: 26px;
-            background: #20221f;
+            background: #202122;
         }
 
         .inspector-section .section-content {
             padding: 7px 8px 8px;
-            background: #191a19;
+            background: #1a1b1c;
         }
 
         .material-slot {
@@ -1275,22 +1442,23 @@
             gap: 6px;
             align-items: center;
             padding: 4px;
-            border: 1px solid #343633;
-            background: #141514;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--inset);
         }
 
         .material-swatch {
             width: 30px;
             height: 30px;
-            border: 1px solid #5d625b;
+            border: 1px solid var(--border-strong);
+            border-radius: 2px;
             background:
-                radial-gradient(circle at 34% 30%, #c2b18b 0 7%, #817455 20%, #3c403b 62%, #1a1b1a 100%);
-            box-shadow: inset 0 1px #d4c9ae, inset 0 -2px #111;
+                radial-gradient(circle at 34% 30%, #a8b8bc 0 7%, #6f8794 20%, #3c4549 62%, #1a1d1e 100%);
         }
 
         .material-name {
             min-width: 0;
-            color: #bdc3bf;
+            color: var(--text-2);
             font-size: 9px;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1298,7 +1466,7 @@
         }
 
         .material-type {
-            color: #69706d;
+            color: var(--text-3);
             font-size: 8px;
             margin-top: 2px;
         }
@@ -1310,9 +1478,8 @@
             min-height: 0;
             display: grid;
             grid-template-rows: var(--tray-h) 0;
-            background: #171817;
-            border-top: 1px solid #070807;
-            box-shadow: inset 0 1px #343633;
+            background: #171819;
+            border-top: 1px solid var(--divider);
             transition: grid-template-rows .18s ease;
             overflow: hidden;
             z-index: 6;
@@ -1323,7 +1490,7 @@
             align-self: end;
             height: min(270px, 40vh);
             grid-template-rows: var(--tray-h) 1fr;
-            box-shadow: 0 -5px 14px rgba(0, 0, 0, .5), inset 0 1px #464944;
+            box-shadow: 0 -5px 14px rgba(0, 0, 0, .4);
         }
 
         .tray-tabs {
@@ -1342,20 +1509,20 @@
             gap: 5px;
             padding: 0 8px;
             border: 0;
-            border-right: 1px solid #30322f;
+            border-right: 1px solid var(--divider);
             background: transparent;
-            color: #8e9692;
+            color: var(--text-3);
             font-size: 9px;
         }
 
         .tray-tab:hover {
-            background: #252724;
-            color: #dce1df;
+            background: var(--raised);
+            color: var(--text);
         }
 
         .tray-tab.active {
-            background: #20211f;
-            color: #ebeeec;
+            background: #1f2021;
+            color: var(--text);
             box-shadow: inset 0 2px var(--accent);
         }
 
@@ -1363,13 +1530,18 @@
             min-width: 16px;
             height: 14px;
             padding: 0 4px;
-            border: 1px solid #61441f;
-            background: #352718;
-            color: #f2aa58;
+            border-radius: 7px;
+            background: var(--control-hover);
+            color: var(--text-2);
             font-family: var(--mono);
             font-size: 8px;
-            line-height: 12px;
+            line-height: 14px;
             text-align: center;
+        }
+
+        .tray-tab.active .badge {
+            background: var(--accent);
+            color: #fff;
         }
 
         .tray-tabs .tray-fill {
@@ -1383,15 +1555,15 @@
             align-items: center;
             gap: 6px;
             border: 0;
-            border-left: 1px solid #30322f;
+            border-left: 1px solid var(--divider);
             background: transparent;
-            color: #8e9692;
+            color: var(--text-3);
             font-size: 9px;
         }
 
         .task-summary:hover {
-            background: #252724;
-            color: #e0e4e2;
+            background: var(--raised);
+            color: var(--text);
         }
 
         .task-pulse {
@@ -1399,7 +1571,6 @@
             height: 6px;
             border-radius: 50%;
             background: var(--warning);
-            box-shadow: 0 0 0 2px rgba(201, 164, 73, .12);
             animation: pulse 1.8s ease-in-out infinite;
         }
 
@@ -1411,8 +1582,8 @@
             min-width: 0;
             min-height: 0;
             display: none;
-            background: #151615;
-            border-top: 1px solid #2d2f2c;
+            background: #151617;
+            border-top: 1px solid var(--divider);
         }
 
         .work-tray.open .tray-content.active {
@@ -1426,13 +1597,13 @@
         .asset-sources,
         .asset-details {
             padding: 8px;
-            border-right: 1px solid #30322f;
-            background: #181918;
+            border-right: 1px solid var(--divider);
+            background: #1a1b1c;
         }
 
         .asset-details {
             border-right: 0;
-            border-left: 1px solid #30322f;
+            border-left: 1px solid var(--divider);
         }
 
         .asset-source {
@@ -1441,12 +1612,13 @@
             align-items: center;
             gap: 5px;
             padding: 0 5px;
-            color: #909894;
+            border-radius: 3px;
+            color: var(--text-2);
         }
 
         .asset-source.active {
-            background: #2c2822;
-            color: #e5e8e6;
+            background: var(--raised-hover);
+            color: var(--text);
             box-shadow: inset 2px 0 var(--accent);
         }
 
@@ -1461,8 +1633,8 @@
             align-items: center;
             gap: 4px;
             padding: 4px;
-            border-bottom: 1px solid #2d2f2c;
-            background: #191a19;
+            border-bottom: 1px solid var(--divider);
+            background: #1a1b1c;
         }
 
         .asset-browser-bar .search-shell {
@@ -1486,13 +1658,18 @@
             display: grid;
             grid-template-rows: 57px 1fr;
             border: 1px solid transparent;
-            background: #191a19;
+            border-radius: 3px;
+            background: #1d1e1f;
         }
 
-        .asset-item:hover,
+        .asset-item:hover {
+            border-color: var(--border-strong);
+            background: var(--raised);
+        }
+
         .asset-item.selected {
-            border-color: #6c4a25;
-            background: #26231f;
+            border-color: var(--accent-border);
+            background: var(--raised);
         }
 
         .asset-thumb {
@@ -1500,10 +1677,8 @@
             display: grid;
             place-items: center;
             overflow: hidden;
-            border-bottom: 1px solid #2e302d;
-            background:
-                linear-gradient(135deg, rgba(255,255,255,.035), transparent 45%),
-                #242724;
+            border-bottom: 1px solid var(--divider);
+            background: #222426;
         }
 
         .asset-thumb .icon {
@@ -1513,7 +1688,7 @@
 
         .asset-label {
             padding: 4px 5px;
-            color: #aab1ad;
+            color: var(--text-2);
             font-size: 8px;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1521,7 +1696,7 @@
         }
 
         .asset-details-title {
-            color: #d7dcda;
+            color: var(--text);
             font-weight: 600;
             margin-bottom: 8px;
         }
@@ -1532,13 +1707,13 @@
             gap: 8px;
             min-height: 20px;
             padding: 3px 0;
-            border-bottom: 1px solid #292b28;
-            color: #77807b;
+            border-bottom: 1px solid var(--divider);
+            color: var(--text-3);
             font-size: 8px;
         }
 
         .detail-line span:last-child {
-            color: #adb4b0;
+            color: var(--text-2);
             text-align: right;
         }
 
@@ -1554,8 +1729,8 @@
             align-items: center;
             gap: 5px;
             padding: 4px;
-            border-bottom: 1px solid #2d2f2c;
-            background: #191a19;
+            border-bottom: 1px solid var(--divider);
+            background: #1a1b1c;
         }
 
         .log-lines,
@@ -1574,14 +1749,14 @@
             grid-template-columns: 58px 50px 1fr;
             align-items: center;
             gap: 7px;
-            border-bottom: 1px solid #242623;
-            color: #9ba39f;
+            border-bottom: 1px solid var(--divider);
+            color: var(--text-2);
         }
 
-        .log-line .time { color: #5f6763; }
-        .log-line.info .level { color: #65a6d9; }
-        .log-line.warn .level { color: #d5ae50; }
-        .log-line.error .level { color: #e35d64; }
+        .log-line .time { color: var(--text-3); }
+        .log-line.info .level { color: var(--blue); }
+        .log-line.warn .level { color: var(--warning); }
+        .log-line.error .level { color: var(--error); }
 
         .task-row {
             height: 34px;
@@ -1589,21 +1764,20 @@
             grid-template-columns: 18px minmax(0, 1fr) 160px 45px;
             gap: 8px;
             align-items: center;
-            border-bottom: 1px solid #292b28;
-            color: #a3aba7;
+            border-bottom: 1px solid var(--divider);
+            color: var(--text-2);
         }
 
         .progress-track {
             height: 6px;
-            border: 1px solid #383b37;
-            background: #0f100f;
-            box-shadow: inset 0 1px 2px #050605;
+            border-radius: 3px;
+            background: var(--inset);
         }
 
         .progress-fill {
             height: 100%;
-            background: linear-gradient(90deg, #6d512e, #c48745);
-            box-shadow: inset 0 1px #e2b171;
+            border-radius: 3px;
+            background: var(--accent);
         }
 
         .profiler-graph {
@@ -1617,13 +1791,11 @@
             min-width: 3px;
             max-width: 12px;
             height: var(--h);
-            background: #445c66;
-            border-top: 1px solid #84a4b1;
+            background: #3d565f;
         }
 
         .profiler-bar.hot {
-            background: #8a5528;
-            border-top-color: #e99a50;
+            background: var(--accent);
         }
 
         .status-bar {
@@ -1633,9 +1805,8 @@
             min-width: 0;
             display: flex;
             align-items: stretch;
-            background: #121312;
-            border-top: 1px solid #050605;
-            box-shadow: inset 0 1px #2a2c29;
+            background: var(--chrome);
+            border-top: 1px solid #0e0f0f;
             overflow: hidden;
         }
 
@@ -1645,14 +1816,14 @@
             align-items: center;
             gap: 5px;
             padding: 0 8px;
-            border-right: 1px solid #2a2c29;
-            color: #7f8783;
+            border-right: 1px solid var(--divider);
+            color: var(--text-3);
             font-size: 9px;
             white-space: nowrap;
         }
 
         .status-item strong {
-            color: #b7beba;
+            color: var(--text-2);
             font-weight: 500;
         }
 
@@ -1665,12 +1836,10 @@
             height: 6px;
             border-radius: 50%;
             background: var(--success);
-            box-shadow: 0 0 0 1px #2e5638;
         }
 
         .status-light.playing {
             background: var(--accent);
-            box-shadow: 0 0 0 1px #6f350c, 0 0 6px rgba(245, 128, 32, .45);
         }
 
         .command-trigger {
@@ -1680,15 +1849,15 @@
             gap: 5px;
             padding: 0 8px;
             border: 0;
-            border-left: 1px solid #2a2c29;
+            border-left: 1px solid var(--divider);
             background: transparent;
-            color: #8d9591;
+            color: var(--text-3);
             font-size: 9px;
         }
 
         .command-trigger:hover {
-            background: #252724;
-            color: #e1e5e3;
+            background: var(--raised);
+            color: var(--text);
         }
 
         .command-palette {
@@ -1699,8 +1868,8 @@
             align-items: flex-start;
             justify-content: center;
             padding-top: 11vh;
-            background: rgba(0, 0, 0, .58);
-            backdrop-filter: blur(1px);
+            background: rgba(0, 0, 0, .55);
+            backdrop-filter: blur(2px);
         }
 
         .command-palette.open {
@@ -1709,9 +1878,11 @@
 
         .palette-window {
             width: min(620px, 70vw);
-            border: 1px solid #595d56;
-            background: #181918;
-            box-shadow: 0 18px 50px rgba(0, 0, 0, .75), inset 0 1px #464944;
+            border: 1px solid var(--border-strong);
+            border-radius: 6px;
+            background: #1c1d1e;
+            box-shadow: 0 18px 50px rgba(0, 0, 0, .6);
+            overflow: hidden;
             animation: palette-in .13s ease-out;
         }
 
@@ -1722,21 +1893,22 @@
         .palette-search {
             position: relative;
             padding: 8px;
-            border-bottom: 1px solid #343633;
-            background: #20211f;
+            border-bottom: 1px solid var(--divider);
+            background: #202122;
         }
 
         .palette-search .icon {
             position: absolute;
             left: 17px;
             top: 15px;
-            color: #8b938f;
+            color: var(--text-3);
         }
 
         .palette-input {
             height: 34px;
             padding-left: 38px;
             font-size: 12px;
+            background: var(--inset);
         }
 
         .palette-results {
@@ -1751,18 +1923,19 @@
             align-items: center;
             padding: 0 8px;
             border-left: 2px solid transparent;
-            color: #aab1ad;
+            border-radius: 3px;
+            color: var(--text-2);
         }
 
         .palette-row.selected,
         .palette-row:hover {
             border-left-color: var(--accent);
-            background: #2c2822;
-            color: #e4e7e5;
+            background: var(--raised);
+            color: var(--text);
         }
 
         .palette-row .category {
-            color: #6f7773;
+            color: var(--text-3);
             font-size: 9px;
         }
 
@@ -1772,9 +1945,9 @@
             align-items: center;
             gap: 10px;
             padding: 0 8px;
-            border-top: 1px solid #30322f;
-            color: #737b77;
-            background: #151615;
+            border-top: 1px solid var(--divider);
+            color: var(--text-3);
+            background: #18191a;
             font-size: 8px;
         }
 
@@ -1789,11 +1962,12 @@
             align-items: center;
             gap: 8px;
             padding: 8px 10px;
-            border: 1px solid #5b4a35;
+            border: 1px solid var(--border-strong);
             border-left: 2px solid var(--accent);
-            background: #191a19;
-            color: #bdc4c0;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, .65), inset 0 1px #41433f;
+            border-radius: 4px;
+            background: #1d1e1f;
+            color: var(--text-2);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
             opacity: 0;
             transform: translateY(8px);
             pointer-events: none;
@@ -1834,35 +2008,30 @@
 <body>
     <svg class="svg-defs" aria-hidden="true" focusable="false">
         <defs>
-            <linearGradient id="gSteel" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#c5d0d2"/>
-                <stop offset=".28" stop-color="#7d9299"/>
-                <stop offset=".62" stop-color="#4e6269"/>
-                <stop offset="1" stop-color="#27363b"/>
+            <!-- Monochrome fills keyed to luminance, not hue. Icons read as one family;
+                 hue enters only via CSS color (tint) on state, exactly like the runtime
+                 tint pipeline in engine/ui/dgui/dgui_draw.cpp. -->
+            <linearGradient id="gSteel" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#c9d2d4"/>
+                <stop offset="1" stop-color="#8b9aa0"/>
             </linearGradient>
             <linearGradient id="gSteelSide" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#71868d"/>
-                <stop offset="1" stop-color="#2f4045"/>
+                <stop offset="0" stop-color="#7c8b90"/>
+                <stop offset="1" stop-color="#55636a"/>
             </linearGradient>
-            <linearGradient id="gSand" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#e0d19d"/>
-                <stop offset=".42" stop-color="#aa9668"/>
-                <stop offset="1" stop-color="#5d5038"/>
+            <linearGradient id="gSand" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#aebabe"/>
+                <stop offset="1" stop-color="#6d7c82"/>
             </linearGradient>
             <linearGradient id="gOrange" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#ffad5f"/>
-                <stop offset=".45" stop-color="#e8751b"/>
-                <stop offset="1" stop-color="#853707"/>
+                <stop offset="0" stop-color="#ff9a3d"/>
+                <stop offset="1" stop-color="#dd5e21"/>
             </linearGradient>
             <radialGradient id="gSphere" cx="35%" cy="28%" r="72%">
-                <stop offset="0" stop-color="#d9c999"/>
-                <stop offset=".22" stop-color="#9c8b62"/>
-                <stop offset=".66" stop-color="#526166"/>
-                <stop offset="1" stop-color="#263238"/>
+                <stop offset="0" stop-color="#d4dcdf"/>
+                <stop offset=".4" stop-color="#93a3a9"/>
+                <stop offset="1" stop-color="#4a585e"/>
             </radialGradient>
-            <filter id="iconShadow" x="-25%" y="-25%" width="150%" height="150%">
-                <feDropShadow dx="0" dy="1" stdDeviation=".45" flood-color="#000" flood-opacity=".85"/>
-            </filter>
         </defs>
 
         <symbol id="i-minimize" viewBox="0 0 24 24"><path d="M5 12.5h14" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
@@ -1873,55 +2042,56 @@
         <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></symbol>
         <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15 15l5 5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
         <symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.8 3.5h4.4l.7 2.1 1.7.9 2.1-.5 2.2 3.8-1.5 1.6v1.9l1.5 1.6-2.2 3.8-2.1-.5-1.7 1-.7 2.1H9.8l-.7-2.1-1.7-1-2.1.5-2.2-3.8 1.5-1.6v-1.9L3.1 9.8 5.3 6l2.1.5 1.7-.9z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="12.4" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
-        <symbol id="i-new" viewBox="0 0 24 24"><path d="M5 3.5h9l5 5V20H5z" fill="url(#gSteelSide)" stroke="#1b2427"/><path d="M14 3.5v5h5" fill="#9cafb4" stroke="#2f4147"/><path d="M8 14h8M12 10v8" stroke="#f3c483" stroke-width="1.6"/><path d="M6 5h7" stroke="#d8e0df" opacity=".65"/></symbol>
-        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M2.5 6h7l2 2H21v11H2.5z" fill="url(#gSand)" stroke="#352e20"/><path d="M3.5 9h16.5v2H3.5z" fill="#d1be82" opacity=".8"/><path d="M4 7h5.5l1 1H4z" fill="#eee0b3"/></symbol>
-        <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 3.5h14l2 2V20H4z" fill="url(#gSteel)" stroke="#1d292d"/><path d="M7 4h9v6H7z" fill="#1e2a2e" stroke="#82959a"/><path d="M7 13h10v7H7z" fill="#c8bf9e" stroke="#514b39"/><path d="M9 15h6" stroke="#605b4b"/></symbol>
-        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 7L3.5 11 8 15v-3h5.5c3 0 5 1.3 6.5 4.5-.2-5.2-2.4-8-6.8-8H8z" fill="url(#gSteel)" stroke="#2b3a3f"/><path d="M4.5 10.5h10" stroke="#d4dddc" opacity=".55"/></symbol>
-        <symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 7l4.5 4-4.5 4v-3h-5.5c-3 0-5 1.3-6.5 4.5.2-5.2 2.4-8 6.8-8H16z" fill="url(#gSteel)" stroke="#2b3a3f"/><path d="M19.5 10.5h-10" stroke="#d4dddc" opacity=".55"/></symbol>
-        <symbol id="i-workspace" viewBox="0 0 24 24"><path d="M3 4h8v7H3zm10 0h8v4h-8zM3 13h8v7H3zm10-3h8v10h-8z" fill="url(#gSteelSide)" stroke="#26343a"/><path d="M4 5h6m4 0h6M4 14h6m4-3h6" stroke="#c3d0d1" opacity=".65"/></symbol>
-        <symbol id="i-build" viewBox="0 0 24 24"><path d="M5 4l4.5 4.5-2 2L3 6z" fill="url(#gOrange)" stroke="#6c2f08"/><path d="M8.5 8.5l10.7 10.7-2.1 2.1L6.4 10.6z" fill="url(#gSteel)" stroke="#26363b"/><path d="M13.5 3.5h6l1.5 2-5.5 5.5-4-4z" fill="url(#gSand)" stroke="#493c28"/><path d="M14 5h5" stroke="#f4e7be" opacity=".65"/></symbol>
-        <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5L7 19.5z" fill="url(#gOrange)" stroke="#713108"/><path d="M9 7l7.5 5L9 17z" fill="#ffd09f" opacity=".36"/></symbol>
-        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z" fill="url(#gSteel)" stroke="#27363b"/></symbol>
-        <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="url(#gSteel)" stroke="#27363b"/><path d="M7 7h10" stroke="#dce4e3" opacity=".55"/></symbol>
-        <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2" fill="url(#gSteel)" stroke="#26363b"/><circle cx="18" cy="7" r="2.2" fill="url(#gSand)" stroke="#453a27"/><circle cx="7" cy="19" r="2.2" fill="url(#gSteel)" stroke="#26363b"/><path d="M6 7v7c0 3 1 3 1 3m1-8h5c3 0 5-1 5-2" fill="none" stroke="#9dacab" stroke-width="1.5"/></symbol>
-        <symbol id="i-task" viewBox="0 0 24 24"><path d="M5 3.5h14V20H5z" fill="url(#gSteelSide)" stroke="#26363b"/><path d="M8 8l1.5 1.5L12 7m-4 6l1.5 1.5L12 12m2-3h3m-3 5h3" fill="none" stroke="#e2d3a8" stroke-width="1.3"/><path d="M7 5h10" stroke="#d6e0df" opacity=".55"/></symbol>
-        <symbol id="i-command" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1" fill="url(#gSteelSide)" stroke="#28383d"/><path d="M6 8l3 3-3 3m5 0h6" fill="none" stroke="#d8dfdd" stroke-width="1.4"/></symbol>
-        <symbol id="i-object" viewBox="0 0 24 24"><path d="M12 2.8l8 4.3v9.4L12 21 4 16.5V7.1z" fill="#4c626a" stroke="#1f2c31"/><path d="M12 2.8l8 4.3-8 4.4L4 7.1z" fill="url(#gSteel)"/><path d="M4 7.1l8 4.4V21l-8-4.5z" fill="#34474e"/><path d="M20 7.1l-8 4.4V21l8-4.5z" fill="#60777e"/><path d="M5.5 7.2l6.5 3.5 6.5-3.5" fill="none" stroke="#d7e0df" opacity=".45"/></symbol>
-        <symbol id="i-geometry" viewBox="0 0 24 24"><path d="M12 2.8l8 4.3v9.4L12 21 4 16.5V7.1z" fill="none" stroke="#9ba9a8"/><path d="M4 7.1l8 4.4 8-4.4M12 11.5V21M4 16.5l8-4.2 8 4.2" fill="none" stroke="#637a7f"/><circle cx="4" cy="7" r="1.5" fill="#f58a2d"/><circle cx="12" cy="3" r="1.5" fill="#c6b37f"/><circle cx="20" cy="7" r="1.5" fill="#77939b"/><circle cx="12" cy="21" r="1.5" fill="#f58a2d"/></symbol>
-        <symbol id="i-world" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="url(#gSphere)" stroke="#26363b"/><path d="M3.8 12h16.4M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17" fill="none" stroke="#d5dfdd" stroke-width=".9" opacity=".78"/></symbol>
-        <symbol id="i-pivot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="#879895" stroke-width="1.3"/><circle cx="12" cy="12" r="2.4" fill="url(#gOrange)" stroke="#6e3008"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6" stroke="#c0ccc9" stroke-width="1.2"/></symbol>
-        <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 5h18M3 10h18M3 15h18M3 20h18M5 3v18m5-18v18m5-18v18m5-18v18" stroke="#80918f" stroke-width=".8"/><path d="M3 15h18M15 3v18" stroke="#e2c48b" stroke-width="1.2"/></symbol>
-        <symbol id="i-angle" viewBox="0 0 24 24"><path d="M4 19h16L9 5z" fill="url(#gSand)" stroke="#493c28"/><path d="M7 17h4l-2.6-3.6" fill="none" stroke="#f0e2b8"/><path d="M14 16a5 5 0 00-3-4.5" fill="none" stroke="#ef8a34" stroke-width="1.5"/></symbol>
-        <symbol id="i-vertex" viewBox="0 0 24 24"><path d="M5 18L9 6l10 4-4 9z" fill="none" stroke="#657b80"/><circle cx="5" cy="18" r="2.2" fill="#f58a2d" stroke="#6f3008"/><circle cx="9" cy="6" r="2.2" fill="#d5c28c" stroke="#55472d"/><circle cx="19" cy="10" r="2.2" fill="#7e9aa1" stroke="#31434a"/><circle cx="15" cy="19" r="2.2" fill="#f58a2d" stroke="#6f3008"/></symbol>
-        <symbol id="i-edge" viewBox="0 0 24 24"><circle cx="5" cy="17" r="2.1" fill="#8ea1a3"/><circle cx="19" cy="7" r="2.1" fill="#8ea1a3"/><path d="M6.6 15.8L17.4 8.2" stroke="#f58a2d" stroke-width="3"/><path d="M6.6 14.8L17.4 7.2" stroke="#ffc485" stroke-width=".8"/></symbol>
-        <symbol id="i-face" viewBox="0 0 24 24"><path d="M5 6l13-2 2 13-12 3-5-7z" fill="#a05c27" stroke="#4e2b12"/><path d="M6 7l11-1 1.5 9.5-10 2.3-3.5-5.5z" fill="#e68b3f" opacity=".7"/><path d="M6 7l11-1" stroke="#ffd1a4"/></symbol>
-        <symbol id="i-surface" viewBox="0 0 24 24"><path d="M3 15l7-7 11 2-7 8z" fill="url(#gSteelSide)" stroke="#26363b"/><path d="M4 14l10 2.5 6-6" fill="none" stroke="#c9d5d3" opacity=".7"/><path d="M12 3v9" stroke="#e7842f" stroke-width="1.5"/><path d="M9.5 6L12 3l2.5 3" fill="none" stroke="#f4ba81" stroke-width="1.3"/></symbol>
-        <symbol id="i-xray" viewBox="0 0 24 24"><path d="M3 12c2.5-4 5.5-6 9-6s6.5 2 9 6c-2.5 4-5.5 6-9 6s-6.5-2-9-6z" fill="#445c64" stroke="#26363b"/><circle cx="12" cy="12" r="3.4" fill="url(#gSphere)" stroke="#1e2c31"/><path d="M5 19L19 5" stroke="#f18a34" stroke-width="1.6"/></symbol>
-        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" fill="url(#gSand)" stroke="#4a3e29"/><path d="M8 10V7a4 4 0 018 0v3" fill="none" stroke="#cfc39f" stroke-width="1.8"/><circle cx="12" cy="15" r="1.5" fill="#4f412a"/></symbol>
-        <symbol id="i-select" viewBox="0 0 24 24"><path d="M4 2.5l14 10-7 .8 3.5 6.2-3 1.7L8 15l-4 5z" fill="url(#gSand)" stroke="#312a1d"/><path d="M5.5 4.5l10 7-5.5.6" fill="none" stroke="#f1e5be" opacity=".75"/></symbol>
-        <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 2l3.5 4H13v5h5V8.5l4 3.5-4 3.5V13h-5v5h2.5L12 22l-3.5-4H11v-5H6v2.5L2 12l4-3.5V11h5V6H8.5z" fill="url(#gSteel)" stroke="#27373c"/><path d="M12 4v16M4 12h16" stroke="#dbe4e2" stroke-width=".8" opacity=".62"/><rect x="10.5" y="10.5" width="3" height="3" fill="url(#gOrange)"/></symbol>
-        <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M19 8.5A8 8 0 105.8 17L3 18l1-5 1.8 2A6 6 0 1117 8.2l-2.5.2L18 4l4 4z" fill="url(#gSteel)" stroke="#27373c"/><path d="M7 15a6 6 0 009-7" fill="none" stroke="#dbe4e2" opacity=".6"/></symbol>
-        <symbol id="i-scale" viewBox="0 0 24 24"><path d="M4 15h5v5H4zm11-11h5v5h-5z" fill="url(#gSand)" stroke="#433724"/><path d="M8.5 15.5l7-7M11 6h7v7" fill="none" stroke="#8fa1a2" stroke-width="2"/><path d="M15 5h4" stroke="#f0e1b6"/></symbol>
-        <symbol id="i-create" viewBox="0 0 24 24"><path d="M11 4l7 3.8v8.4L11 20l-7-3.8V7.8z" fill="#566b70" stroke="#26353a"/><path d="M11 4l7 3.8-7 3.8-7-3.8z" fill="url(#gSteel)"/><path d="M4 7.8l7 3.8V20l-7-3.8z" fill="#35484d"/><path d="M18 7.8l-7 3.8V20l7-3.8z" fill="#71878c"/><path d="M18 3v6M15 6h6" stroke="#f58a2d" stroke-width="1.8"/></symbol>
-        <symbol id="i-mesh" viewBox="0 0 24 24"><path d="M4 5l7-2 8 4 1 9-7 5-9-3z" fill="none" stroke="#91a09e"/><path d="M4 5l8 7 7-5M12 12l1 9M4 18l8-6m8 4l-8-4" fill="none" stroke="#526a6f"/><circle cx="4" cy="5" r="1.3" fill="#e17e2c"/><circle cx="19" cy="7" r="1.3" fill="#c8b57d"/><circle cx="13" cy="21" r="1.3" fill="#e17e2c"/></symbol>
-        <symbol id="i-material" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" fill="url(#gSphere)" stroke="#27363b"/><ellipse cx="8.5" cy="8" rx="2.5" ry="1.8" fill="#f2e5bc" opacity=".7"/><path d="M17 17l4 4m-1-5l-4 4" stroke="#e4832f" stroke-width="1.6"/></symbol>
-        <symbol id="i-entity" viewBox="0 0 24 24"><path d="M12 2.5l8.5 5v9L12 21.5l-8.5-5v-9z" fill="url(#gSteelSide)" stroke="#26363b"/><path d="M12 6l4.5 2.7v5.2L12 16.5l-4.5-2.6V8.7z" fill="url(#gSand)" stroke="#4b3f2b"/><circle cx="12" cy="11.5" r="1.5" fill="#f58a2d"/></symbol>
-        <symbol id="i-light" viewBox="0 0 24 24"><path d="M8 14c-1.4-1.2-2.5-3-2.5-5A6.5 6.5 0 0112 2.5 6.5 6.5 0 0118.5 9c0 2-1 3.8-2.5 5l-1.3 2H9.3z" fill="url(#gSand)" stroke="#4a3d28"/><path d="M9.5 18h5m-4 2h3" stroke="#b9c3c0" stroke-width="1.5"/><path d="M9 8.5c.6-1.7 1.7-2.5 3.5-2.7" stroke="#fff2bd" stroke-width="1.2"/><path d="M2 9h2M20 9h2M4.5 3.5L6 5m12-1.5L16.5 5" stroke="#e6a94f"/></symbol>
-        <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 6l8-3 8 3v12l-8 3-8-3z" fill="#4a6b75" opacity=".42" stroke="#7fa1aa" stroke-width="1.2"/><path d="M4 6l8 3 8-3M12 9v12M4 18l8-3 8 3" fill="none" stroke="#a8bec1" opacity=".75"/><path d="M6 7l6-2.2L18 7" stroke="#f0c37d"/></symbol>
-        <symbol id="i-spline" viewBox="0 0 24 24"><path d="M4 18C4 6 10 18 12 8s8 8 8-4" fill="none" stroke="#879a9a" stroke-width="2"/><circle cx="4" cy="18" r="2" fill="url(#gOrange)" stroke="#6e3008"/><circle cx="12" cy="8" r="2" fill="url(#gSand)" stroke="#4b3e28"/><circle cx="20" cy="4" r="2" fill="url(#gSteel)" stroke="#26363b"/></symbol>
-        <symbol id="i-view" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" fill="url(#gSteelSide)" stroke="#26363b"/><path d="M12 3v8l8-3.5M12 11L4 7.5M12 11v10" fill="none" stroke="#d2dddb" opacity=".7"/></symbol>
-        <symbol id="i-shading" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="url(#gSphere)" stroke="#26363b"/><path d="M7 8c1-2 3-3 5-3" fill="none" stroke="#f1e5bc" stroke-width="1.3"/></symbol>
-        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12c2.7-4.2 5.8-6.2 9.5-6.2s6.8 2 9.5 6.2c-2.7 4.2-5.8 6.2-9.5 6.2S5.2 16.2 2.5 12z" fill="url(#gSteelSide)" stroke="#26363b"/><circle cx="12" cy="12" r="3.2" fill="url(#gSand)" stroke="#493d28"/><circle cx="12" cy="12" r="1.2" fill="#172024"/></symbol>
-        <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 7h4l1.5-2h5L16 7h4v12H4z" fill="url(#gSteel)" stroke="#26363b"/><circle cx="12" cy="13" r="4" fill="#26353a" stroke="#aab8ba"/><circle cx="12" cy="13" r="2" fill="url(#gSphere)"/></symbol>
-        <symbol id="i-layout" viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z" fill="url(#gSteelSide)" stroke="#26363b"/><path d="M4 4h6m4 0h6M4 14h6m4 0h6" stroke="#d5dfdd" opacity=".55"/></symbol>
-        <symbol id="i-panel" viewBox="0 0 24 24"><path d="M4 3h16v18H4z" fill="url(#gSteelSide)" stroke="#26363b"/><path d="M7 6h10M7 10h10M7 14h7" stroke="#d1dcda" stroke-width="1.2"/><path d="M17 12v5" stroke="#e3832e" stroke-width="1.5"/></symbol>
-        <symbol id="i-folder-node" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z" fill="#71664a" stroke="#3a3223"/><path d="M4 9h16" stroke="#d5c28b"/></symbol>
-        <symbol id="i-prefab" viewBox="0 0 24 24"><path d="M12 2.5l7 4v8l-7 4-7-4v-8z" fill="url(#gSteelSide)" stroke="#26363b"/><path d="M12 8l5 3-5 3-5-3z" fill="url(#gSand)" stroke="#4b3f2a"/><path d="M12 18.5v3" stroke="#e5822d" stroke-width="1.5"/></symbol>
-        <symbol id="i-audio" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="url(#gSteel)" stroke="#26363b"/><path d="M16 9c2 2 2 4 0 6m2-9c4 4 4 8 0 12" fill="none" stroke="#d5c18a" stroke-width="1.4"/></symbol>
-        <symbol id="i-console" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" fill="url(#gSteelSide)" stroke="#26363b"/><path d="M6 8l3 3-3 3m5 0h6" fill="none" stroke="#d9e1df" stroke-width="1.3"/></symbol>
-        <symbol id="i-import" viewBox="0 0 24 24"><path d="M4 14v6h16v-6" fill="url(#gSteelSide)" stroke="#26363b"/><path d="M12 3v12m-4-4l4 4 4-4" fill="none" stroke="#e1c28a" stroke-width="1.8"/></symbol>
-        <symbol id="i-profiler" viewBox="0 0 24 24"><path d="M3 19h18" stroke="#91a09e"/><rect x="5" y="11" width="3" height="7" fill="#526a70"/><rect x="10.5" y="6" width="3" height="12" fill="#7e969a"/><rect x="16" y="3" width="3" height="15" fill="url(#gOrange)"/></symbol>
-        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="url(#gSteelSide)" stroke="#26363b"/><circle cx="12" cy="7" r="1.2" fill="#e8d4a1"/><path d="M12 10v7" stroke="#e8d4a1" stroke-width="1.7"/></symbol>
+        <symbol id="i-new" viewBox="0 0 24 24"><path d="M5 3.5h9l5 5V20H5z" fill="url(#gSteelSide)"/><path d="M14 3.5v5h5" fill="#a9b8bd"/><path d="M8 14h8M12 10v8" stroke="#e8edef" stroke-width="1.6"/><path d="M6 5h7" stroke="#e8edef" opacity=".5"/></symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M2.5 6h7l2 2H21v11H2.5z" fill="url(#gSteelSide)"/><path d="M3.5 9h16.5v2H3.5z" fill="#a9b8bd" opacity=".6"/><path d="M4 7h5.5l1 1H4z" fill="#c8d4d7"/></symbol>
+        <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 3.5h14l2 2V20H4z" fill="url(#gSteelSide)"/><path d="M7 4h9v6H7z" fill="#3a464b"/><path d="M7 13h10v7H7z" fill="#a9b8bd"/><path d="M9 15h6" stroke="#4a575c"/></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 7L3.5 11 8 15v-3h5.5c3 0 5 1.3 6.5 4.5-.2-5.2-2.4-8-6.8-8H8z" fill="url(#gSteel)"/><path d="M4.5 10.5h10" stroke="#f0f4f4" opacity=".5"/></symbol>
+        <symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 7l4.5 4-4.5 4v-3h-5.5c-3 0-5 1.3-6.5 4.5.2-5.2 2.4-8 6.8-8H16z" fill="url(#gSteel)"/><path d="M19.5 10.5h-10" stroke="#f0f4f4" opacity=".5"/></symbol>
+        <symbol id="i-workspace" viewBox="0 0 24 24"><path d="M3 4h8v7H3zm10 0h8v4h-8zM3 13h8v7H3zm10-3h8v10h-8z" fill="url(#gSteelSide)"/><path d="M4 5h6m4 0h6M4 14h6m4-3h6" stroke="#dde5e6" opacity=".5"/></symbol>
+        <symbol id="i-build" viewBox="0 0 24 24"><path d="M5 4l4.5 4.5-2 2L3 6z" fill="url(#gSteel)"/><path d="M8.5 8.5l10.7 10.7-2.1 2.1L6.4 10.6z" fill="url(#gSteelSide)"/><path d="M13.5 3.5h6l1.5 2-5.5 5.5-4-4z" fill="url(#gSteel)"/><path d="M14 5h5" stroke="#eef2f2" opacity=".55"/></symbol>
+        <symbol id="i-debug" viewBox="0 0 24 24"><path d="M8 8h8l1.5 2v6.5L16 19H8l-1.5-2.5V10z" fill="url(#gSteelSide)"/><path d="M9 5.5l2 2.5m4-2.5L13 8M6.5 11H3.5m17 0h-3m-11 4H3.5m17 0h-3" fill="none" stroke="#b9c6c9" stroke-width="1.3" stroke-linecap="round"/><path d="M10 12h4m-3 3h2" stroke="#eef2f2" stroke-width="1.2" stroke-linecap="round"/><circle cx="9.5" cy="10" r="1" fill="#d6e0e2"/><circle cx="14.5" cy="10" r="1" fill="#d6e0e2"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5L7 19.5z" fill="currentColor"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z" fill="currentColor"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor"/></symbol>
+        <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2" fill="url(#gSteel)"/><circle cx="18" cy="7" r="2.2" fill="url(#gSteelSide)"/><circle cx="7" cy="19" r="2.2" fill="url(#gSteel)"/><path d="M6 7v7c0 3 1 3 1 3m1-8h5c3 0 5-1 5-2" fill="none" stroke="#9dacb1" stroke-width="1.5"/></symbol>
+        <symbol id="i-task" viewBox="0 0 24 24"><path d="M5 3.5h14V20H5z" fill="url(#gSteelSide)"/><path d="M8 8l1.5 1.5L12 7m-4 6l1.5 1.5L12 12m2-3h3m-3 5h3" fill="none" stroke="#dde5e6" stroke-width="1.3"/><path d="M7 5h10" stroke="#dde5e6" opacity=".5"/></symbol>
+        <symbol id="i-command" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1" fill="url(#gSteelSide)"/><path d="M6 8l3 3-3 3m5 0h6" fill="none" stroke="#dde5e6" stroke-width="1.4"/></symbol>
+        <symbol id="i-object" viewBox="0 0 24 24"><path d="M12 2.8l8 4.3-8 4.4L4 7.1z" fill="url(#gSteel)"/><path d="M4 7.1l8 4.4V21l-8-4.5z" fill="#55646a"/><path d="M20 7.1l-8 4.4V21l8-4.5z" fill="#7e9197"/></symbol>
+        <symbol id="i-geometry" viewBox="0 0 24 24"><path d="M12 2.8l8 4.3v9.4L12 21 4 16.5V7.1z" fill="none" stroke="#a9b6ba"/><path d="M4 7.1l8 4.4 8-4.4M12 11.5V21M4 16.5l8-4.2 8 4.2" fill="none" stroke="#6d7f84"/><circle cx="4" cy="7" r="1.5" fill="#cdd8da"/><circle cx="12" cy="3" r="1.5" fill="#8b9aa0"/><circle cx="20" cy="7" r="1.5" fill="#6d7f84"/><circle cx="12" cy="21" r="1.5" fill="#cdd8da"/></symbol>
+        <symbol id="i-world" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="url(#gSphere)"/><path d="M3.8 12h16.4M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17" fill="none" stroke="#dde5e6" stroke-width=".9" opacity=".7"/></symbol>
+        <symbol id="i-pivot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="#93a3a8" stroke-width="1.3"/><circle cx="12" cy="12" r="2.4" fill="url(#gOrange)"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6" stroke="#c2ced1" stroke-width="1.2"/></symbol>
+        <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 5h18M3 10h18M3 15h18M3 20h18M5 3v18m5-18v18m5-18v18m5-18v18" stroke="#8b9aa0" stroke-width=".8"/><path d="M3 15h18M15 3v18" stroke="#d7dfe1" stroke-width="1.2"/></symbol>
+        <symbol id="i-angle" viewBox="0 0 24 24"><path d="M4 19h16L9 5z" fill="url(#gSteelSide)"/><path d="M7 17h4l-2.6-3.6" fill="none" stroke="#dde5e6"/><path d="M14 16a5 5 0 00-3-4.5" fill="none" stroke="url(#gOrange)" stroke-width="1.5"/></symbol>
+        <symbol id="i-vertex" viewBox="0 0 24 24"><path d="M5 18L9 6l10 4-4 9z" fill="none" stroke="#6d7f84"/><circle cx="5" cy="18" r="2.2" fill="#cdd8da"/><circle cx="9" cy="6" r="2.2" fill="#8b9aa0"/><circle cx="19" cy="10" r="2.2" fill="#6d7f84"/><circle cx="15" cy="19" r="2.2" fill="#cdd8da"/></symbol>
+        <symbol id="i-edge" viewBox="0 0 24 24"><circle cx="5" cy="17" r="2.1" fill="#8b9aa0"/><circle cx="19" cy="7" r="2.1" fill="#8b9aa0"/><path d="M6.6 15.8L17.4 8.2" stroke="#cdd8da" stroke-width="3"/><path d="M6.6 14.8L17.4 7.2" stroke="#f0f4f4" stroke-width=".8"/></symbol>
+        <symbol id="i-face" viewBox="0 0 24 24"><path d="M5 6l13-2 2 13-12 3-5-7z" fill="#7e9197"/><path d="M6 7l11-1 1.5 9.5-10 2.3-3.5-5.5z" fill="#a9b8bd" opacity=".7"/><path d="M6 7l11-1" stroke="#dde5e6"/></symbol>
+        <symbol id="i-surface" viewBox="0 0 24 24"><path d="M3 15l7-7 11 2-7 8z" fill="url(#gSteelSide)"/><path d="M4 14l10 2.5 6-6" fill="none" stroke="#dde5e6" opacity=".6"/><path d="M12 3v9" stroke="url(#gOrange)" stroke-width="1.5"/><path d="M9.5 6L12 3l2.5 3" fill="none" stroke="#cdd8da" stroke-width="1.3"/></symbol>
+        <symbol id="i-xray" viewBox="0 0 24 24"><path d="M3 12c2.5-4 5.5-6 9-6s6.5 2 9 6c-2.5 4-5.5 6-9 6s-6.5-2-9-6z" fill="url(#gSteelSide)"/><circle cx="12" cy="12" r="3.4" fill="url(#gSphere)"/><path d="M5 19L19 5" stroke="#e8edef" stroke-width="1.6"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" fill="url(#gSteelSide)"/><path d="M8 10V7a4 4 0 018 0v3" fill="none" stroke="#c2ced1" stroke-width="1.8"/><circle cx="12" cy="15" r="1.5" fill="#3a464b"/></symbol>
+        <symbol id="i-select" viewBox="0 0 24 24"><path d="M4 2.5l14 10-7 .8 3.5 6.2-3 1.7L8 15l-4 5z" fill="url(#gSteel)"/><path d="M5.5 4.5l10 7-5.5.6" fill="none" stroke="#f0f4f4" opacity=".6"/></symbol>
+        <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 2l3.5 4H13v5h5V8.5l4 3.5-4 3.5V13h-5v5h2.5L12 22l-3.5-4H11v-5H6v2.5L2 12l4-3.5V11h5V6H8.5z" fill="url(#gSteel)"/><path d="M12 4v16M4 12h16" stroke="#e8edef" stroke-width=".8" opacity=".55"/><rect x="10.5" y="10.5" width="3" height="3" fill="url(#gOrange)"/></symbol>
+        <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M19 8.5A8 8 0 105.8 17L3 18l1-5 1.8 2A6 6 0 1117 8.2l-2.5.2L18 4l4 4z" fill="url(#gSteel)"/><path d="M7 15a6 6 0 009-7" fill="none" stroke="#e8edef" opacity=".55"/></symbol>
+        <symbol id="i-scale" viewBox="0 0 24 24"><path d="M4 15h5v5H4zm11-11h5v5h-5z" fill="url(#gSteelSide)"/><path d="M8.5 15.5l7-7M11 6h7v7" fill="none" stroke="#93a3a8" stroke-width="2"/><path d="M15 5h4" stroke="#dde5e6"/></symbol>
+        <symbol id="i-create" viewBox="0 0 24 24"><path d="M11 4l7 3.8-7 3.8-7-3.8z" fill="url(#gSteel)"/><path d="M4 7.8l7 3.8V20l-7-3.8z" fill="#55646a"/><path d="M18 7.8l-7 3.8V20l7-3.8z" fill="#7e9197"/><path d="M18 3v6M15 6h6" stroke="url(#gOrange)" stroke-width="1.8"/></symbol>
+        <symbol id="i-mesh" viewBox="0 0 24 24"><path d="M4 5l7-2 8 4 1 9-7 5-9-3z" fill="none" stroke="#a9b6ba"/><path d="M4 5l8 7 7-5M12 12l1 9M4 18l8-6m8 4l-8-4" fill="none" stroke="#6d7f84"/><circle cx="4" cy="5" r="1.3" fill="#cdd8da"/><circle cx="19" cy="7" r="1.3" fill="#8b9aa0"/><circle cx="13" cy="21" r="1.3" fill="#cdd8da"/></symbol>
+        <symbol id="i-material" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" fill="url(#gSphere)"/><ellipse cx="8.5" cy="8" rx="2.5" ry="1.8" fill="#eef2f2" opacity=".6"/><path d="M17 17l4 4m-1-5l-4 4" stroke="#8b9aa0" stroke-width="1.6"/></symbol>
+        <symbol id="i-entity" viewBox="0 0 24 24"><path d="M12 2.5l8.5 5v9L12 21.5l-8.5-5v-9z" fill="url(#gSteelSide)"/><path d="M12 6l4.5 2.7v5.2L12 16.5l-4.5-2.6V8.7z" fill="#55646a"/><circle cx="12" cy="11.5" r="1.5" fill="url(#gOrange)"/></symbol>
+        <symbol id="i-light" viewBox="0 0 24 24"><path d="M8 14c-1.4-1.2-2.5-3-2.5-5A6.5 6.5 0 0112 2.5 6.5 6.5 0 0118.5 9c0 2-1 3.8-2.5 5l-1.3 2H9.3z" fill="url(#gSteel)"/><path d="M9.5 18h5m-4 2h3" stroke="#c2ced1" stroke-width="1.5"/><path d="M9 8.5c.6-1.7 1.7-2.5 3.5-2.7" stroke="#f0f4f4" stroke-width="1.2"/><path d="M2 9h2M20 9h2M4.5 3.5L6 5m12-1.5L16.5 5" stroke="#8b9aa0"/></symbol>
+        <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 6l8-3 8 3v12l-8 3-8-3z" fill="#6d8790" opacity=".4" stroke="#8b9aa0" stroke-width="1.2"/><path d="M4 6l8 3 8-3M12 9v12M4 18l8-3 8 3" fill="none" stroke="#b8c6c9" opacity=".7"/><path d="M6 7l6-2.2L18 7" stroke="#dde5e6"/></symbol>
+        <symbol id="i-spline" viewBox="0 0 24 24"><path d="M4 18C4 6 10 18 12 8s8 8 8-4" fill="none" stroke="#93a3a8" stroke-width="2"/><circle cx="4" cy="18" r="2" fill="url(#gOrange)"/><circle cx="12" cy="8" r="2" fill="url(#gSteelSide)"/><circle cx="20" cy="4" r="2" fill="url(#gSteel)"/></symbol>
+        <symbol id="i-view" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" fill="url(#gSteelSide)"/><path d="M12 3v8l8-3.5M12 11L4 7.5M12 11v10" fill="none" stroke="#dde5e6" opacity=".6"/></symbol>
+        <symbol id="i-shading" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="url(#gSphere)"/><path d="M7 8c1-2 3-3 5-3" fill="none" stroke="#eef2f2" stroke-width="1.3"/></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12c2.7-4.2 5.8-6.2 9.5-6.2s6.8 2 9.5 6.2c-2.7 4.2-5.8 6.2-9.5 6.2S5.2 16.2 2.5 12z" fill="url(#gSteelSide)"/><circle cx="12" cy="12" r="3.2" fill="#55646a"/><circle cx="12" cy="12" r="1.2" fill="#14191b"/></symbol>
+        <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 7h4l1.5-2h5L16 7h4v12H4z" fill="url(#gSteelSide)"/><circle cx="12" cy="13" r="4" fill="#3a464b" stroke="#a9b8bd"/><circle cx="12" cy="13" r="2" fill="url(#gSphere)"/></symbol>
+        <symbol id="i-layout" viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z" fill="url(#gSteelSide)"/><path d="M4 4h6m4 0h6M4 14h6m4 0h6" stroke="#dde5e6" opacity=".5"/></symbol>
+        <symbol id="i-panel" viewBox="0 0 24 24"><path d="M4 3h16v18H4z" fill="url(#gSteelSide)"/><path d="M7 6h10M7 10h10M7 14h7" stroke="#dde5e6" stroke-width="1.2"/><path d="M17 12v5" stroke="url(#gOrange)" stroke-width="1.5"/></symbol>
+        <symbol id="i-folder-node" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z" fill="#6d7f84"/><path d="M4 9h16" stroke="#c8d4d7"/></symbol>
+        <symbol id="i-prefab" viewBox="0 0 24 24"><path d="M12 2.5l7 4v8l-7 4-7-4v-8z" fill="url(#gSteelSide)"/><path d="M12 8l5 3-5 3-5-3z" fill="#55646a"/><path d="M12 18.5v3" stroke="url(#gOrange)" stroke-width="1.5"/></symbol>
+        <symbol id="i-audio" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="url(#gSteelSide)"/><path d="M16 9c2 2 2 4 0 6m2-9c4 4 4 8 0 12" fill="none" stroke="#c2ced1" stroke-width="1.4"/></symbol>
+        <symbol id="i-console" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" fill="url(#gSteelSide)"/><path d="M6 8l3 3-3 3m5 0h6" fill="none" stroke="#dde5e6" stroke-width="1.3"/></symbol>
+        <symbol id="i-import" viewBox="0 0 24 24"><path d="M4 14v6h16v-6" fill="url(#gSteelSide)"/><path d="M12 3v12m-4-4l4 4 4-4" fill="none" stroke="#c8d4d7" stroke-width="1.8"/></symbol>
+        <symbol id="i-profiler" viewBox="0 0 24 24"><path d="M3 19h18" stroke="#a9b6ba"/><rect x="5" y="11" width="3" height="7" fill="#6d7f84"/><rect x="10.5" y="6" width="3" height="12" fill="#8b9aa0"/><rect x="16" y="3" width="3" height="15" fill="url(#gOrange)"/></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="url(#gSteelSide)"/><circle cx="12" cy="7" r="1.2" fill="#dde5e6"/><path d="M12 10v7" stroke="#dde5e6" stroke-width="1.7"/></symbol>
     </svg>
 
     <main class="editor-shell" id="editorShell">
@@ -1967,79 +2137,94 @@
                 <button class="toolbar-button" data-tooltip="Redo  Ctrl+Y"><svg class="icon"><use href="#i-redo"></use></svg></button>
             </div>
             <span class="separator"></span>
-            <select class="toolbar-select" aria-label="Workspace">
-                <option>LEVEL</option>
-                <option>MATERIAL</option>
-                <option>LIGHTING</option>
-                <option>ANIMATION</option>
-                <option>VFX</option>
-                <option>DEBUG</option>
-            </select>
+
+            <!-- Workspace tabs: Hammer 2 pattern in the global toolbar row.
+                 Active = accent glyph + bottom line. -->
+            <div class="workspace-tabs" aria-label="Workspace">
+                <button class="workspace-tab active" data-workspace="scene"><svg class="icon small"><use href="#i-world"></use></svg>Scene</button>
+                <button class="workspace-tab" data-workspace="materials"><svg class="icon small"><use href="#i-material"></use></svg>Materials</button>
+                <button class="workspace-tab" data-workspace="animation"><svg class="icon small"><use href="#i-spline"></use></svg>Animation</button>
+                <button class="workspace-tab" data-workspace="profiler"><svg class="icon small"><use href="#i-profiler"></use></svg>Profiler</button>
+            </div>
             <span class="separator"></span>
-            <select class="toolbar-select" aria-label="Build target">
+
+            <select class="toolbar-select" aria-label="Run target">
                 <option>Windows · Vulkan</option>
                 <option>Windows · D3D12</option>
                 <option>Linux · Vulkan</option>
             </select>
-            <button class="toolbar-button wide" id="buildButton" data-tooltip="Build Current Target">
-                <svg class="icon"><use href="#i-build"></use></svg><span class="button-label">BUILD</span>
-            </button>
-            <span class="separator"></span>
-            <div class="toolbar-group play-controls">
-                <button class="toolbar-button" id="playButton" data-state="play" data-tooltip="Play  F6"><svg class="icon"><use href="#i-play"></use></svg></button>
-                <button class="toolbar-button" id="pauseButton" data-state="pause" data-tooltip="Pause"><svg class="icon"><use href="#i-pause"></use></svg></button>
-                <button class="toolbar-button" id="stopButton" data-state="stop" data-tooltip="Stop  Shift+F6"><svg class="icon"><use href="#i-stop"></use></svg></button>
+
+            <!-- DEBUG: glyph triggers the selected profile; the select carries the
+                 visible profile text so it matches the target dropdown language. -->
+            <div class="debug-group">
+                <button class="toolbar-button debug-icon-button" id="debugButton" aria-label="Start selected debug profile" title="Start selected debug profile" data-tooltip="Start selected debug profile  F5">
+                    <svg class="icon"><use href="#i-debug"></use></svg>
+                </button>
+                <select class="toolbar-select debug-profile-select" id="debugMenu" aria-label="Debug profile">
+                    <option value="profile:editor-debug">Editor Debug</option>
+                    <option value="profile:game-debug">Game Debug</option>
+                    <option value="profile:development">Development</option>
+                    <option value="profile:attach">Attach Editor</option>
+                    <option value="action:build-current">Build Current</option>
+                    <option value="action:rebuild">Rebuild</option>
+                    <option value="action:clean">Clean</option>
+                    <option value="action:cook-resources">Cook Resources</option>
+                </select>
             </div>
+
             <span class="toolbar-spacer"></span>
+
             <button class="toolbar-button" data-tooltip="Source Control · 2 changes"><svg class="icon"><use href="#i-branch"></use></svg></button>
             <button class="toolbar-button" data-tooltip="Task Center · 2 active"><svg class="icon"><use href="#i-task"></use></svg></button>
             <button class="toolbar-button" data-tooltip="Editor Settings"><svg class="icon"><use href="#i-settings"></use></svg></button>
         </section>
 
         <section class="toolbar context-toolbar" aria-label="Context toolbar">
-            <div class="mode-tabs" aria-label="Edit mode">
-                <button class="mode-tab" data-mode="object"><svg class="icon small"><use href="#i-object"></use></svg>Object</button>
-                <button class="mode-tab" data-mode="geometry"><svg class="icon small"><use href="#i-geometry"></use></svg>Geometry</button>
-            </div>
-            <span class="separator"></span>
-            <div class="toolbar-group object-context">
-                <span class="context-label">Transform</span>
-                <div class="segmented" data-exclusive="space">
-                    <button class="compact-button" aria-pressed="true"><svg class="icon tiny"><use href="#i-world"></use></svg>World</button>
-                    <button class="compact-button" aria-pressed="false">Local</button>
+            <div class="scene-context" id="sceneContext">
+                <div class="mode-tabs" aria-label="Edit mode">
+                    <button class="mode-tab" data-mode="object"><svg class="icon small"><use href="#i-object"></use></svg>Object</button>
+                    <button class="mode-tab" data-mode="geometry"><svg class="icon small"><use href="#i-geometry"></use></svg>Geometry</button>
                 </div>
-                <span class="context-label optional">Pivot</span>
-                <div class="segmented" data-exclusive="pivot">
-                    <button class="compact-button" aria-pressed="true"><svg class="icon tiny"><use href="#i-pivot"></use></svg>Pivot</button>
-                    <button class="compact-button" aria-pressed="false">Center</button>
+                <span class="separator"></span>
+                <div class="toolbar-group object-context">
+                    <span class="context-label">Transform</span>
+                    <div class="segmented" data-exclusive="space">
+                        <button class="compact-button" aria-pressed="true"><svg class="icon tiny"><use href="#i-world"></use></svg>World</button>
+                        <button class="compact-button" aria-pressed="false">Local</button>
+                    </div>
+                    <span class="context-label optional">Pivot</span>
+                    <div class="segmented" data-exclusive="pivot">
+                        <button class="compact-button" aria-pressed="true"><svg class="icon tiny"><use href="#i-pivot"></use></svg>Pivot</button>
+                        <button class="compact-button" aria-pressed="false">Center</button>
+                    </div>
                 </div>
-            </div>
-            <div class="toolbar-group geometry-context">
-                <span class="context-label">Select</span>
-                <div class="segmented" data-exclusive="subobject">
-                    <button class="compact-button" aria-pressed="true"><svg class="icon tiny"><use href="#i-vertex"></use></svg>Vertex</button>
-                    <button class="compact-button" aria-pressed="false"><svg class="icon tiny"><use href="#i-edge"></use></svg>Edge</button>
-                    <button class="compact-button" aria-pressed="false"><svg class="icon tiny"><use href="#i-face"></use></svg>Face</button>
+                <div class="toolbar-group geometry-context">
+                    <span class="context-label">Select</span>
+                    <div class="segmented" data-exclusive="subobject">
+                        <button class="compact-button" aria-pressed="true"><svg class="icon tiny"><use href="#i-vertex"></use></svg>Vertex</button>
+                        <button class="compact-button" aria-pressed="false"><svg class="icon tiny"><use href="#i-edge"></use></svg>Edge</button>
+                        <button class="compact-button" aria-pressed="false"><svg class="icon tiny"><use href="#i-face"></use></svg>Face</button>
+                    </div>
+                    <span class="context-label optional">Orientation</span>
+                    <div class="segmented" data-exclusive="normal-space">
+                        <button class="compact-button" aria-pressed="true">Normal</button>
+                        <button class="compact-button" aria-pressed="false">Local</button>
+                    </div>
                 </div>
-                <span class="context-label optional">Orientation</span>
-                <div class="segmented" data-exclusive="normal-space">
-                    <button class="compact-button" aria-pressed="true">Normal</button>
-                    <button class="compact-button" aria-pressed="false">Local</button>
+                <span class="separator"></span>
+                <div class="toolbar-group snap-group">
+                    <button class="toolbar-button is-toggle" aria-pressed="true" data-tooltip="Grid Snap · 16 cm"><svg class="icon"><use href="#i-grid"></use></svg></button>
+                    <select class="toolbar-select" aria-label="Grid size" style="min-width:66px"><option>16 cm</option><option>8 cm</option><option>32 cm</option><option>64 cm</option></select>
+                    <button class="toolbar-button is-toggle" aria-pressed="true" data-tooltip="Angle Snap · 15°"><svg class="icon"><use href="#i-angle"></use></svg></button>
+                    <button class="toolbar-button is-toggle" aria-pressed="false" data-tooltip="Vertex Snap"><svg class="icon"><use href="#i-vertex"></use></svg></button>
+                    <button class="toolbar-button is-toggle geometry-context" aria-pressed="false" data-tooltip="Edge Snap"><svg class="icon"><use href="#i-edge"></use></svg></button>
+                    <button class="toolbar-button is-toggle" aria-pressed="false" data-tooltip="Surface Snap"><svg class="icon"><use href="#i-surface"></use></svg></button>
                 </div>
-            </div>
-            <span class="separator"></span>
-            <div class="toolbar-group snap-group">
-                <button class="toolbar-button is-toggle" aria-pressed="true" data-tooltip="Grid Snap · 16 cm"><svg class="icon"><use href="#i-grid"></use></svg></button>
-                <select class="toolbar-select" aria-label="Grid size" style="min-width:66px"><option>16 cm</option><option>8 cm</option><option>32 cm</option><option>64 cm</option></select>
-                <button class="toolbar-button is-toggle" aria-pressed="true" data-tooltip="Angle Snap · 15°"><svg class="icon"><use href="#i-angle"></use></svg></button>
-                <button class="toolbar-button is-toggle" aria-pressed="false" data-tooltip="Vertex Snap"><svg class="icon"><use href="#i-vertex"></use></svg></button>
-                <button class="toolbar-button is-toggle geometry-context" aria-pressed="false" data-tooltip="Edge Snap"><svg class="icon"><use href="#i-edge"></use></svg></button>
-                <button class="toolbar-button is-toggle" aria-pressed="false" data-tooltip="Surface Snap"><svg class="icon"><use href="#i-surface"></use></svg></button>
-            </div>
-            <span class="separator"></span>
-            <div class="toolbar-group">
-                <button class="toolbar-button is-toggle" aria-pressed="false" data-tooltip="X-Ray"><svg class="icon"><use href="#i-xray"></use></svg></button>
-                <button class="toolbar-button is-toggle" aria-pressed="false" data-tooltip="Lock Selection"><svg class="icon"><use href="#i-lock"></use></svg></button>
+                <span class="separator"></span>
+                <div class="toolbar-group">
+                    <button class="toolbar-button is-toggle" aria-pressed="false" data-tooltip="X-Ray"><svg class="icon"><use href="#i-xray"></use></svg></button>
+                    <button class="toolbar-button is-toggle" aria-pressed="false" data-tooltip="Lock Selection"><svg class="icon"><use href="#i-lock"></use></svg></button>
+                </div>
             </div>
             <span class="toolbar-spacer"></span>
             <span class="context-label" id="modeHint">OBJECT · WORLD</span>
@@ -2141,6 +2326,13 @@
                     <button class="compact-button" data-tooltip="Show Flags"><svg class="icon small"><use href="#i-eye"></use></svg>Show<svg class="icon tiny"><use href="#i-chevron-down"></use></svg></button>
                     <button class="compact-button" data-tooltip="Camera"><svg class="icon small"><use href="#i-camera"></use></svg>Camera<svg class="icon tiny"><use href="#i-chevron-down"></use></svg></button>
                     <span class="toolbar-spacer"></span>
+                    <span class="viewport-run-slot">
+                        <span class="toolbar-group play-controls viewport-play-controls" aria-label="Viewport runtime controls">
+                            <button class="toolbar-button" id="playButton" aria-label="Play" title="Play" data-state="play" data-tooltip="Play  F6"><svg class="icon"><use href="#i-play"></use></svg></button>
+                            <button class="toolbar-button" id="pauseButton" aria-label="Pause" title="Pause" data-state="pause" data-tooltip="Pause"><svg class="icon"><use href="#i-pause"></use></svg></button>
+                            <button class="toolbar-button" id="stopButton" aria-label="Stop" title="Stop" data-state="stop" data-tooltip="Stop  Shift+F6"><svg class="icon"><use href="#i-stop"></use></svg></button>
+                        </span>
+                    </span>
                     <button class="compact-button" id="layoutToggle" data-tooltip="Toggle Single / Four Viewports"><svg class="icon small"><use href="#i-layout"></use></svg><span id="layoutLabel">Single</span></button>
                     <button class="panel-icon-button" id="rightToggle" data-tooltip="Toggle Scene / Inspector"><svg class="icon small"><use href="#i-panel"></use></svg></button>
                 </div>
@@ -2345,6 +2537,30 @@
                         <div class="view-hud"><strong>RIGHT</strong><span>X Locked</span></div>
                     </article>
                 </div>
+
+                <!-- Workspace placeholder surfaces. Only visible when the matching
+                     workspace tab is active; Scene workspace shows the viewport grid. -->
+                <div class="workspace-surface" data-surface="materials">
+                    <div class="surface-placeholder">
+                        <svg class="icon" style="width:48px;height:48px;color:var(--text-3)"><use href="#i-material"></use></svg>
+                        <div class="surface-title">Materials Workspace</div>
+                        <div class="surface-desc">Material graph editor · preview sphere · parameter inspector</div>
+                    </div>
+                </div>
+                <div class="workspace-surface" data-surface="animation">
+                    <div class="surface-placeholder">
+                        <svg class="icon" style="width:48px;height:48px;color:var(--text-3)"><use href="#i-spline"></use></svg>
+                        <div class="surface-title">Animation Workspace</div>
+                        <div class="surface-desc">Timeline · curve editor · skeleton tree · pose preview</div>
+                    </div>
+                </div>
+                <div class="workspace-surface" data-surface="profiler">
+                    <div class="surface-placeholder">
+                        <svg class="icon" style="width:48px;height:48px;color:var(--text-3)"><use href="#i-profiler"></use></svg>
+                        <div class="surface-title">Profiler Workspace</div>
+                        <div class="surface-desc">Frame timing · memory timeline · CPU/GPU hotspots · capture controls</div>
+                    </div>
+                </div>
             </section>
 
             <aside class="right-side" aria-label="Scene and Inspector">
@@ -2431,9 +2647,7 @@
                 <div class="tray-tabs">
                     <button class="tray-tab" data-tray="assets"><svg class="icon small"><use href="#i-folder"></use></svg>Assets</button>
                     <button class="tray-tab" data-tray="console"><svg class="icon small"><use href="#i-console"></use></svg>Console<span class="badge">3</span></button>
-                    <button class="tray-tab" data-tray="build"><svg class="icon small"><use href="#i-build"></use></svg>Build</button>
-                    <button class="tray-tab" data-tray="imports"><svg class="icon small"><use href="#i-import"></use></svg>Imports<span class="badge">2</span></button>
-                    <button class="tray-tab" data-tray="profiler"><svg class="icon small"><use href="#i-profiler"></use></svg>Profiler</button>
+                    <button class="tray-tab" data-tray="output"><svg class="icon small"><use href="#i-task"></use></svg>Output</button>
                     <span class="tray-fill"></span>
                     <button class="task-summary" id="taskSummary"><span class="task-pulse"></span><span>2 background tasks</span><svg class="icon tiny"><use href="#i-chevron-down"></use></svg></button>
                 </div>
@@ -2446,7 +2660,12 @@
                         <div class="asset-source"><svg class="icon small"><use href="#i-folder-node"></use></svg>Favorites</div>
                     </div>
                     <div class="asset-browser">
-                        <div class="asset-browser-bar"><div class="search-shell"><svg class="icon"><use href="#i-search"></use></svg><input class="search-input" placeholder="Search project assets..."></div><button class="compact-button" style="height:23px;padding:0 7px">TYPE</button><button class="panel-icon-button"><svg class="icon small"><use href="#i-layout"></use></svg></button></div>
+                        <div class="asset-browser-bar">
+                            <div class="search-shell"><svg class="icon"><use href="#i-search"></use></svg><input class="search-input" placeholder="Search project assets..."></div>
+                            <button class="compact-button" style="height:23px;padding:0 7px" data-tooltip="Import new asset"><svg class="icon tiny"><use href="#i-import"></use></svg>IMPORT</button>
+                            <button class="compact-button" style="height:23px;padding:0 7px">TYPE</button>
+                            <button class="panel-icon-button"><svg class="icon small"><use href="#i-layout"></use></svg></button>
+                        </div>
                         <div class="asset-grid">
                             <div class="asset-item selected"><div class="asset-thumb"><svg class="icon"><use href="#i-prefab"></use></svg></div><div class="asset-label">PF_CoolingTank_02</div></div>
                             <div class="asset-item"><div class="asset-thumb"><svg class="icon"><use href="#i-object"></use></svg></div><div class="asset-label">SM_Catwalk_A</div></div>
@@ -2460,23 +2679,13 @@
                 </div>
 
                 <div class="tray-content console-content" data-content="console">
-                    <div class="tray-subbar"><button class="compact-button" style="height:22px;padding:0 7px">CLEAR</button><button class="compact-button" style="height:22px;padding:0 7px">FILTER</button><span class="toolbar-spacer"></span><span style="color:#777f7b;font-size:9px">3 messages · current session</span></div>
+                    <div class="tray-subbar"><button class="compact-button" style="height:22px;padding:0 7px">CLEAR</button><button class="compact-button" style="height:22px;padding:0 7px">FILTER</button><span class="toolbar-spacer"></span><span style="color:var(--text-3);font-size:9px">3 messages · current session</span></div>
                     <div class="log-lines"><div class="log-line info"><span class="time">14:31:06</span><span class="level">INFO</span><span>Scene loaded: /Scenes/foundry_blockout.ductscene</span></div><div class="log-line warn"><span class="time">14:31:08</span><span class="level">WARN</span><span>Lightmap UV overlap detected on SM_Catwalk_A (2.8%)</span></div><div class="log-line error"><span class="time">14:31:12</span><span class="level">ERROR</span><span>Missing texture reference × 18 · Open asset report</span></div></div>
                 </div>
 
-                <div class="tray-content build-content" data-content="build">
-                    <div class="tray-subbar"><button class="compact-button" style="height:22px;padding:0 7px">BUILD ALL</button><button class="compact-button" style="height:22px;padding:0 7px">TARGET</button><span class="toolbar-spacer"></span><span style="color:#777f7b;font-size:9px">Windows · Vulkan · Development</span></div>
-                    <div class="task-list"><div class="task-row"><svg class="icon small"><use href="#i-build"></use></svg><span>Cook project resources</span><div class="progress-track"><div class="progress-fill" style="width:74%"></div></div><span>74%</span></div><div class="task-row"><svg class="icon small"><use href="#i-light"></use></svg><span>Validate lighting data</span><div class="progress-track"><div class="progress-fill" style="width:32%"></div></div><span>32%</span></div></div>
-                </div>
-
-                <div class="tray-content imports-content" data-content="imports">
-                    <div class="tray-subbar"><button class="compact-button" style="height:22px;padding:0 7px">IMPORT</button><button class="compact-button" style="height:22px;padding:0 7px">REIMPORT</button><span class="toolbar-spacer"></span><span style="color:#777f7b;font-size:9px">2 active · 1 queued</span></div>
-                    <div class="task-list"><div class="task-row"><svg class="icon small"><use href="#i-object"></use></svg><span>SM_FoundryPipe_Set.glb</span><div class="progress-track"><div class="progress-fill" style="width:61%"></div></div><span>61%</span></div><div class="task-row"><svg class="icon small"><use href="#i-material"></use></svg><span>T_RustedSteel_4K.exr</span><div class="progress-track"><div class="progress-fill" style="width:89%"></div></div><span>89%</span></div></div>
-                </div>
-
-                <div class="tray-content profiler-content" data-content="profiler">
-                    <div class="tray-subbar"><button class="compact-button" style="height:22px;padding:0 7px">CAPTURE</button><button class="compact-button" style="height:22px;padding:0 7px">FRAME</button><span class="toolbar-spacer"></span><span style="color:var(--success);font:9px var(--mono)">6.94 ms · 144 FPS</span></div>
-                    <div class="profiler-graph" aria-label="Frame time graph"><span class="profiler-bar" style="--h:42%"></span><span class="profiler-bar" style="--h:48%"></span><span class="profiler-bar" style="--h:44%"></span><span class="profiler-bar" style="--h:52%"></span><span class="profiler-bar" style="--h:46%"></span><span class="profiler-bar hot" style="--h:81%"></span><span class="profiler-bar" style="--h:51%"></span><span class="profiler-bar" style="--h:47%"></span><span class="profiler-bar" style="--h:55%"></span><span class="profiler-bar" style="--h:43%"></span><span class="profiler-bar" style="--h:49%"></span><span class="profiler-bar hot" style="--h:68%"></span><span class="profiler-bar" style="--h:46%"></span><span class="profiler-bar" style="--h:50%"></span><span class="profiler-bar" style="--h:44%"></span><span class="profiler-bar" style="--h:52%"></span><span class="profiler-bar" style="--h:45%"></span><span class="profiler-bar" style="--h:48%"></span><span class="profiler-bar hot" style="--h:63%"></span><span class="profiler-bar" style="--h:50%"></span><span class="profiler-bar" style="--h:43%"></span><span class="profiler-bar" style="--h:46%"></span><span class="profiler-bar" style="--h:51%"></span><span class="profiler-bar" style="--h:47%"></span><span class="profiler-bar" style="--h:52%"></span><span class="profiler-bar" style="--h:45%"></span><span class="profiler-bar" style="--h:49%"></span><span class="profiler-bar hot" style="--h:72%"></span><span class="profiler-bar" style="--h:48%"></span><span class="profiler-bar" style="--h:44%"></span></div>
+                <div class="tray-content output-content" data-content="output">
+                    <div class="tray-subbar"><button class="compact-button" style="height:22px;padding:0 7px">CLEAR</button><button class="compact-button" style="height:22px;padding:0 7px">FILTER</button><span class="toolbar-spacer"></span><span style="color:var(--text-3);font-size:9px">Build · Windows · Vulkan · Development</span></div>
+                    <div class="log-lines"><div class="log-line info"><span class="time">14:28:41</span><span class="level">INFO</span><span>Cook started: 214 resources</span></div><div class="log-line info"><span class="time">14:29:02</span><span class="level">INFO</span><span>Shader cache hit: 96% (184/192)</span></div><div class="log-line warn"><span class="time">14:29:19</span><span class="level">WARN</span><span>T_RustedSteel_4K.exr exceeds streaming budget (48 MB)</span></div><div class="log-line info"><span class="time">14:29:44</span><span class="level">INFO</span><span>Build completed in 63.2s · 0 errors, 1 warning</span></div></div>
                 </div>
             </section>
 
@@ -2643,10 +2852,48 @@
             };
 
             document.querySelectorAll('.tray-tab').forEach((tab) => tab.addEventListener('click', () => openTray(tab.dataset.tray)));
-            document.getElementById('taskSummary').addEventListener('click', () => openTray('imports'));
-            document.getElementById('buildButton').addEventListener('click', () => {
-                openTray('build');
-                showToast('Build queued for Windows · Vulkan');
+            document.getElementById('taskSummary').addEventListener('click', () => openTray('output'));
+
+            const debugMenu = document.getElementById('debugMenu');
+            let lastDebugProfile = debugMenu.value;
+
+            // DEBUG glyph: triggers the selected profile (F5).
+            document.getElementById('debugButton').addEventListener('click', () => {
+                const profile = debugMenu.selectedOptions[0].textContent;
+                showToast(`${profile} started — see Output`);
+                openTray('output');
+            });
+
+            // Debug profile dropdown: profiles stay selected; build actions run and
+            // return to the previously selected profile so the toolbar keeps context.
+            debugMenu.addEventListener('change', (event) => {
+                const value = event.target.value;
+                const label = event.target.selectedOptions[0].textContent;
+                if (value.startsWith('profile:')) {
+                    lastDebugProfile = value;
+                    showToast(`${label} selected`);
+                    return;
+                }
+                openTray('output');
+                showToast(`${label} started — see Output`);
+                event.target.value = lastDebugProfile;
+            });
+
+            // Workspace tabs: switch the whole center region. Mode tabs and scene
+            // context controls only exist in Scene workspace — Materials/Animation/
+            // Profiler replace the viewport with their own surface (placeholder for now).
+            const setWorkspace = (name) => {
+                root.dataset.workspace = name;
+                document.querySelectorAll('.workspace-tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.workspace === name));
+                const isScene = name === 'scene';
+                document.getElementById('modeHint').textContent = isScene
+                    ? (root.dataset.mode === 'geometry' ? 'GEOMETRY · VERTEX · NORMAL' : 'OBJECT · WORLD')
+                    : `${name.toUpperCase()} WORKSPACE`;
+                showToast(`${name.charAt(0).toUpperCase() + name.slice(1)} workspace`);
+            };
+
+            document.querySelectorAll('.workspace-tab').forEach((tab) => {
+                tab.addEventListener('click', () => setWorkspace(tab.dataset.workspace));
             });
 
             const setPlayState = (state) => {
