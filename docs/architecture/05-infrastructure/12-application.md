@@ -111,6 +111,7 @@ using RenderPathFactory = std::function<Result<RenderPathRuntimeContract>(
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
     std::optional<std::filesystem::path> projectPath;
+    std::optional<core::ProjectId> expectedProjectId;
     std::optional<std::filesystem::path> engineResourceRoot;
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;
@@ -123,6 +124,10 @@ struct ApplicationDesc {
 
 - `configPath`: Legacy UTF-8 TOML config adapter used only when `projectPath` is empty. Missing files use config defaults. The default render mode is `"scene"`, so rendering-enabled default startup requires a valid `/engine` resource root.
 - `projectPath`: Optional owned native `.ductproj` manifest path. When set, `Application::Create()` loads the project, then loads the project-owned native `engine_config` path. Project mode does not silently fall back to default config when the manifest or its engine config is missing.
+- `expectedProjectId`: Optional handoff identity for project mode. When present it requires a
+  non-empty `projectPath` and a non-null ID; `Application::Create()` compares it with the ID from
+  its own manifest load before Platform/Window startup. A mismatch returns `InvalidData` containing
+  both identities and never opens a replacement project silently.
 - `engineResourceRoot`: Optional owned native physical root for built-in engine resources. When the selected render path requires `/engine`, this takes precedence over the UTF-8 `[resources] engine_resource_dir`; missing, invalid, or non-directory paths return `Err(InvalidPath)` and no alternate path is tried. When the selected render path does not require `/engine`, Application does not mount or validate engine resources.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
 - `renderPathRequiresEngineResources`: requirement declaration for custom `renderPathFactory`. Built-in product mode `"scene"` requires `/engine`. `duct_editor_app` sets this field to true because `EditorRenderPath` embeds the render-runtime forward scene owner.
@@ -390,6 +395,8 @@ Application::Create(desc)
   1. If desc.projectPath is set, LoadProject(desc.projectPath)
      - missing/malformed project manifest -> Err
      - missing project-owned engine config -> Err
+     - desc.expectedProjectId mismatch -> InvalidData before Platform startup
+     - expectedProjectId without projectPath, or Null expectedProjectId -> InvalidData
   2. Load EngineConfig
      - project mode uses Project.engineConfigPath
      - no-project mode uses desc.configPath
@@ -651,6 +658,7 @@ contract.
 | Current loop is documented as single-threaded | Prevents stale Main/Render/Worker claims from leaking into current contracts. |
 | SimulationDomain owns fixed-step dt/tick publication | Keeps simulation-system registration out of Application special cases and leaves render-frame interpolation alpha outside fixed-step execution. |
 | Project mode is an Application boundary | `ApplicationDesc::projectPath` centralizes project manifest loading, project-owned engine config, `/project` VFS mount, and the borrowed `EngineContext::project` view so editor/runtime/tools do not invent local content-root conventions. |
+| Project handoff identity is independently revalidated | Bootstrap supplies `expectedProjectId`, but Application still owns and reloads its project snapshot; comparing at that owner boundary closes manifest replacement between bootstrap validation and Platform startup. |
 | No runtime module registry in v0 | CMake and explicit C++ initialization are the current source of truth. |
 | `IRenderPath` remains an app adapter | The renderer-internal product abstraction is `IRenderPipeline` / `RenderPipelineInstance`; keeping `app::IRenderPath` at the Application boundary prevents app loop/event/output concerns from becoming renderer domain logic. |
 | Render-path services use a closed runtime contract | A move-only owner plus typed variant profiles makes product lifecycle/physicalization combinations explicit at creation time and prevents frame-loop RTTI discovery or nullable capability matrices. |

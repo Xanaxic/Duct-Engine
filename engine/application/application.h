@@ -2,6 +2,7 @@
 
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/core/error/result.h"
+#include "engine/core/identity/project_id.h"
 #include "engine/platform/platform.h"
 
 #include <filesystem>
@@ -34,6 +35,9 @@ using RenderPathFactory = std::function<Result<RenderPathRuntimeContract>(
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
     std::optional<std::filesystem::path> projectPath;
+    // When present, Application's independent manifest reload must resolve this exact identity.
+    // Non-workspace callers may omit it; an expected ID without projectPath is invalid.
+    std::optional<core::ProjectId> expectedProjectId;
     std::optional<std::filesystem::path> engineResourceRoot;
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;

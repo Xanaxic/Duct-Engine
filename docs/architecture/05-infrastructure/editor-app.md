@@ -40,8 +40,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 
 ## Product paths
 
-- 无参数启动进入 Project Manager；`--project` 先经 bootstrap 校验，成功才进入 workspace。
-  旧 `--dev-empty-workspace` 已删除。
+- 无参数启动进入 Project Manager；`--project` 由 `ResolveEditorBootstrap()` 只路由为 owned
+  `EditorWorkspaceLaunchCandidate`，coordinator 真正进入 Workspace 状态后才加载并校验 manifest，成功才
+  创建 workspace。旧 `--dev-empty-workspace` 已删除。
 - Project Manager 的 window chrome policy 只在 `RunProjectManager()` 解析一次，并把同一 mode 传给
   `ApplicationDesc` 与 `ProjectManagerRenderPathDesc`：Windows/Linux 均使用
   `CustomEditorChrome`。Workspace Editor policy 保持独立，当前 Windows 使用 custom、Linux 仍使用
@@ -69,14 +70,17 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   执行前接收 route 构造的 validated workspace-transition port。成功 action 通过该 port 提交 owned typed
   request `{ProjectId, canonicalProjectPath, origin}`；coordinator 只有在 sink 接受 request 后才调用
   `IApplicationControl::RequestQuit()`；
-  `RunProjectManager()` 在 local Manager Application 完整析构后才返回该 request。bootstrap 随后重新
-  `LoadProject(path)`，并要求 manifest 中的 ProjectId 与 request identity 一致，校验成功才创建
-  Workspace Application。revalidation failure 携带原 ProjectId/error recovery context 回到新的
-  startup-error Manager；新 product session 在首次 content rebuild 前由 controller 将对应 recent entry
+  `RunProjectManager()` 在 local Manager Application 完整析构后才返回该 request。bootstrap coordinator
+  随后加载 manifest，并要求其中的 ProjectId 与 request identity 一致；校验所得 canonical path 与
+  expected ProjectId 经 `EditorLaunchDesc` 进入 `ApplicationDesc`，Application 在自己的 manifest reload
+  后再次比较身份，才允许 Platform/Workspace 创建。bootstrap validation failure 携带原 ProjectId/error
+  recovery context 回到新的 startup-error Manager；direct CLI candidate 的失败也回 Manager，但不伪造
+  recent/create recovery。新 product session 在首次 content rebuild 前由 controller 将对应 recent entry
   更新为 Missing/Corrupt。index save 失败作为原 handoff error 的 related error 保留，runtime fatal error
   仍直接向上传播。旧 path-only request overload 仅保留为短期 source adapter，不代表正式产品合同。
 - `EditorBootstrapDesc`、`EditorLaunchDesc`、`ApplicationDesc` 的 project/resource-root handoff 均拥有
-  `optional<filesystem::path>`。Windows executable 从 `wmain` 直接取得 native wide path；Linux argv
+  `optional<filesystem::path>`；Workspace launch 还拥有非空 expected ProjectId，Application 不借用
+  bootstrap 的 config snapshot。Windows executable 从 `wmain` 直接取得 native wide path；Linux argv
   按 UTF-8 经 Core codec 解码。Manager selection、bootstrap revalidation 和 Application creation 之间
   不再通过 `string()`/`const char*` 降级，也不进入 Workspace UI 才能验证该接口。
 - Project Manager 的默认/新项目位置使用动态 UTF-8 presentation state，不设 `MAX_PATH` 式 surface

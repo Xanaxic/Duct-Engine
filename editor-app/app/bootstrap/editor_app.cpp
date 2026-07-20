@@ -159,6 +159,7 @@ constexpr log::Category kLogCategory{"EditorApp"};
 auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
     app::ApplicationDesc desc;
     desc.projectPath = launchDesc.projectPath;
+    desc.expectedProjectId = launchDesc.expectedProjectId;
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
     desc.windowChromeMode = DefaultEditorWindowChromeMode();

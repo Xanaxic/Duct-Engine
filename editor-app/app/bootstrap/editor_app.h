@@ -92,6 +92,7 @@ ResolveEditorProductResourceRoot(std::optional<std::filesystem::path> explicitRo
 
 struct EditorLaunchDesc {
     std::optional<std::filesystem::path> projectPath;
+    core::ProjectId expectedProjectId = core::ProjectId::Null();
     std::optional<std::filesystem::path> engineResourceRoot;
 };
 
@@ -109,7 +110,7 @@ struct EditorProjectManagerLaunchDesc {
 /// Build and run the editor application: injects EditorRenderPath via
 /// ApplicationDesc::renderPathFactory and runs the app loop.
 /// Returns the application's run result.
-[[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc = {}) -> duct::Result<void>;
+[[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void>;
 
 [[nodiscard]] auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     -> duct::Result<ProjectManagerRunResult>;

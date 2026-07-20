@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-A pure startup transaction contract passed; execute S1-B bootstrap outcome next
+Status: S1-B project identity handoff passed; execute typed workspace outcome next
 (2026-07-20)
 
 Date: 2026-07-20
@@ -1528,6 +1528,21 @@ S1-A 的纯 contract 已通过；本阶段没有把 transaction 接入任何真�
    recovery；process-bootstrap prerequisite 不伪造为 workspace outcome；
 7. 测 startup failure recovery 一次、已 Show 后失败仍先销毁 Workspace 再关闭 Splash、重复失败无 stale
    recovery、CLI startup error、post-ready fatal。
+
+#### S1-B1 Project identity 执行记录（2026-07-20）
+
+S1-B 的 ProjectId 时间窗已作为独立可验收子任务通过；typed outcome 与 shutdown disposition 仍按本节
+步骤 4—7 继续执行：
+
+- `ResolveEditorBootstrap()` 不再提前 `LoadProject()`，只把 CLI path 或 PM typed request 归一化为 owned
+  `EditorWorkspaceLaunchCandidate`；coordinator 进入 Workspace 状态后才执行 manifest IO；
+- PM candidate 保留 expected ProjectId 与 recent/create origin，CLI candidate 初始不伪造二者；validation
+  失败统一回 Project Manager，且只有真实 PM origin 才附带 recovery；
+- validation 得到的 canonical path 与 ProjectId 经 `EditorLaunchDesc.expectedProjectId` 传入
+  `ApplicationDesc.expectedProjectId`；Application 在自己的 `LoadProject()` 结果上再次比较，identity
+  mismatch 在 Platform startup 前以 `InvalidData` 显式失败并同时报告 expected/loaded ID；
+- MSVC+Ninja 聚焦编译完成，ProjectId/bootstrap 聚焦 CTest 21/21 通过，`duct_runtime` / `duct_editor`
+  完成链接。完整 Application/editor-app label、architecture/tooling gates 作为本子任务提交前证据执行。
 
 完成门：不需要 splash，也能证明启动失败路径已经产品闭合。
 

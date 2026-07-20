@@ -4,7 +4,6 @@
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 #include "editor-app/app/manager/project_manager_startup_error.h"
 
-#include "engine/core/config/project_config.h"
 #include "engine/core/error/result.h"
 
 #include <cstdint>
@@ -48,9 +47,16 @@ struct EditorBootstrapDesc {
     EditorBuildKind buildKind = DefaultEditorBuildKind();
 };
 
+// Internal owned handoff. Project IO happens only when the coordinator enters Workspace.
+struct EditorWorkspaceLaunchCandidate {
+    std::filesystem::path projectPath;
+    std::optional<core::ProjectId> expectedProjectId;
+    std::optional<ProjectManagerWorkspaceLaunchOrigin> projectManagerOrigin;
+};
+
 struct EditorBootstrapPlan {
     EditorBootstrapMode mode = EditorBootstrapMode::ProjectManager;
-    std::optional<config::Project> project;
+    std::optional<EditorWorkspaceLaunchCandidate> workspaceCandidate;
     std::optional<ProjectManagerStartupError> managerStartupError;
     std::optional<ProjectManagerWorkspaceLaunchRecovery> managerWorkspaceRecovery;
 };

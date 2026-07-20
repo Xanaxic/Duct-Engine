@@ -285,6 +285,18 @@ auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builti
 }
 
 auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
+    if (desc.expectedProjectId.has_value() && !desc.projectPath.has_value()) {
+        return Result<Application>::Err(
+            ErrorCode::InvalidData,
+            "Application expected ProjectId requires ApplicationDesc::projectPath",
+            duct::ErrorSubsystem::Application);
+    }
+    if (desc.expectedProjectId.has_value() && desc.expectedProjectId->IsNull()) {
+        return Result<Application>::Err(ErrorCode::InvalidData,
+                                        "Application expected ProjectId must not be Null",
+                                        duct::ErrorSubsystem::Application);
+    }
+
     std::optional<config::Project> project;
     std::filesystem::path configPath;
     if (desc.projectPath.has_value()) {
@@ -294,6 +306,14 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                         "Failed to load project");
         }
         project = std::move(projectResult).Unwrap();
+        if (desc.expectedProjectId.has_value() && project->id != *desc.expectedProjectId) {
+            std::string message = "Application project identity mismatch: expected ";
+            message += core::FormatGuid(*desc.expectedProjectId);
+            message += ", loaded ";
+            message += core::FormatGuid(project->id);
+            return Result<Application>::Err(ErrorCode::InvalidData, std::move(message),
+                                            duct::ErrorSubsystem::Application);
+        }
         configPath = project->engineConfigPath;
     } else {
         auto decodedConfigPath =

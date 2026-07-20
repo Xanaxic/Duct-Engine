@@ -2,6 +2,7 @@
 
 #include "editor_app.h"
 
+#include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
@@ -61,12 +62,12 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
 }
 
 [[nodiscard]] auto
-BuildWorkspaceHandoffFailurePlan(const ProjectManagerWorkspaceLaunchRequest& request, Error failure)
+BuildWorkspaceValidationFailurePlan(const EditorWorkspaceLaunchCandidate& candidate, Error failure)
     -> Result<EditorBootstrapPlan> {
     const auto diagnostic = FormatError(failure);
     DUCT_LOG_WARN(kLogCategory, "Project launch returned to Project Manager: %s",
                   diagnostic.c_str());
-    auto startupError = BuildProjectManagerStartupError(failure, request.canonicalProjectPath);
+    auto startupError = BuildProjectManagerStartupError(failure, candidate.projectPath);
     if (startupError.IsErr()) {
         return Result<EditorBootstrapPlan>::Err(std::move(startupError).TakeError());
     }
@@ -74,11 +75,13 @@ BuildWorkspaceHandoffFailurePlan(const ProjectManagerWorkspaceLaunchRequest& req
     EditorBootstrapPlan plan;
     plan.mode = EditorBootstrapMode::ProjectManager;
     plan.managerStartupError = std::move(startupError).Unwrap();
-    plan.managerWorkspaceRecovery = ProjectManagerWorkspaceLaunchRecovery{
-        .projectId = request.projectId,
-        .origin = request.origin,
-        .failure = std::move(failure),
-    };
+    if (candidate.expectedProjectId.has_value() && candidate.projectManagerOrigin.has_value()) {
+        plan.managerWorkspaceRecovery = ProjectManagerWorkspaceLaunchRecovery{
+            .projectId = *candidate.expectedProjectId,
+            .origin = *candidate.projectManagerOrigin,
+            .failure = std::move(failure),
+        };
+    }
     return Result<EditorBootstrapPlan>::Ok(std::move(plan));
 }
 
@@ -89,25 +92,57 @@ BuildWorkspaceHandoffFailurePlan(const ProjectManagerWorkspaceLaunchRequest& req
         return Result<EditorBootstrapPlan>::Err(std::move(valid).TakeError());
     }
 
-    auto project = config::LoadProject(request.canonicalProjectPath);
-    if (project.IsErr()) {
-        return BuildWorkspaceHandoffFailurePlan(request, std::move(project).TakeError());
-    }
-
-    auto loadedProject = std::move(project).Unwrap();
-    if (loadedProject.id != request.projectId) {
-        std::string message = "Workspace handoff ProjectId mismatch: requested ";
-        message += core::FormatGuid(request.projectId);
-        message += ", loaded ";
-        message += core::FormatGuid(loadedProject.id);
-        return BuildWorkspaceHandoffFailurePlan(
-            request, Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor));
-    }
-
     EditorBootstrapPlan plan;
     plan.mode = EditorBootstrapMode::Workspace;
-    plan.project = std::move(loadedProject);
+    plan.workspaceCandidate = EditorWorkspaceLaunchCandidate{
+        .projectPath = request.canonicalProjectPath,
+        .expectedProjectId = request.projectId,
+        .projectManagerOrigin = request.origin,
+    };
     return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+}
+
+struct ValidatedWorkspaceLaunch final {
+    std::filesystem::path projectPath;
+    core::ProjectId projectId = core::ProjectId::Null();
+};
+
+[[nodiscard]] auto ValidateWorkspaceCandidate(const EditorWorkspaceLaunchCandidate& candidate)
+    -> Result<ValidatedWorkspaceLaunch> {
+    if (candidate.projectPath.empty()) {
+        return Result<ValidatedWorkspaceLaunch>::Err(
+            ErrorCode::InvalidPath, "Workspace project path is empty", ErrorSubsystem::Editor);
+    }
+    if (candidate.expectedProjectId.has_value() != candidate.projectManagerOrigin.has_value()) {
+        return Result<ValidatedWorkspaceLaunch>::Err(ErrorCode::InvalidData,
+                                                     "Workspace candidate expected ProjectId and "
+                                                     "Project Manager origin must appear together",
+                                                     ErrorSubsystem::Editor);
+    }
+    if (candidate.expectedProjectId.has_value() && candidate.expectedProjectId->IsNull()) {
+        return Result<ValidatedWorkspaceLaunch>::Err(
+            ErrorCode::InvalidData, "Workspace candidate expected ProjectId must not be Null",
+            ErrorSubsystem::Editor);
+    }
+
+    auto project = config::LoadProject(candidate.projectPath);
+    if (project.IsErr()) {
+        return Result<ValidatedWorkspaceLaunch>::Err(std::move(project).TakeError());
+    }
+    auto loadedProject = std::move(project).Unwrap();
+    if (candidate.expectedProjectId.has_value() &&
+        loadedProject.id != *candidate.expectedProjectId) {
+        std::string message = "Workspace handoff ProjectId mismatch: expected ";
+        message += core::FormatGuid(*candidate.expectedProjectId);
+        message += ", loaded ";
+        message += core::FormatGuid(loadedProject.id);
+        return Result<ValidatedWorkspaceLaunch>::Err(ErrorCode::InvalidData, std::move(message),
+                                                     ErrorSubsystem::Editor);
+    }
+    return Result<ValidatedWorkspaceLaunch>::Ok(ValidatedWorkspaceLaunch{
+        .projectPath = std::move(loadedProject.projectPath),
+        .projectId = loadedProject.id,
+    });
 }
 
 } // namespace
@@ -148,24 +183,13 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
         return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
-    auto project = config::LoadProject(*desc.projectPath);
-    if (project.IsErr()) {
-        EditorBootstrapPlan plan;
-        plan.mode = EditorBootstrapMode::ProjectManager;
-        const auto diagnostic = FormatError(project.GetError());
-        DUCT_LOG_WARN(kLogCategory, "Project launch returned to Project Manager: %s",
-                      diagnostic.c_str());
-        auto startupError = BuildProjectManagerStartupError(project.GetError(), *desc.projectPath);
-        if (startupError.IsErr()) {
-            return Result<EditorBootstrapPlan>::Err(std::move(startupError).TakeError());
-        }
-        plan.managerStartupError = std::move(startupError).Unwrap();
-        return Result<EditorBootstrapPlan>::Ok(std::move(plan));
-    }
-
     EditorBootstrapPlan plan;
     plan.mode = EditorBootstrapMode::Workspace;
-    plan.project = std::move(project).Unwrap();
+    plan.workspaceCandidate = EditorWorkspaceLaunchCandidate{
+        .projectPath = *desc.projectPath,
+        .expectedProjectId = std::nullopt,
+        .projectManagerOrigin = std::nullopt,
+    };
     return Result<EditorBootstrapPlan>::Ok(std::move(plan));
 }
 
@@ -217,15 +241,14 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 }
                 auto selectedProject =
                     std::move(std::get<ProjectManagerOpenWorkspace>(outcome).projectPath);
-                return ResolveEditorBootstrap(EditorBootstrapDesc{
+                EditorBootstrapPlan workspacePlan;
+                workspacePlan.mode = EditorBootstrapMode::Workspace;
+                workspacePlan.workspaceCandidate = EditorWorkspaceLaunchCandidate{
                     .projectPath = std::move(selectedProject),
-                    .engineResourceRoot = desc.engineResourceRoot,
-                    .pmVisualPreview = false,
-                    .pmVisualPreviewCaptureSync = false,
-                    .pmVisualPreviewScenario = ProjectManagerPreviewScenario::Projects,
-                    .pmVisualPreviewTarget = std::nullopt,
-                    .buildKind = desc.buildKind,
-                });
+                    .expectedProjectId = std::nullopt,
+                    .projectManagerOrigin = std::nullopt,
+                };
+                return Result<EditorBootstrapPlan>::Ok(std::move(workspacePlan));
             }();
             if (handoffPlan.IsErr()) {
                 return Result<void>::Err(std::move(handoffPlan).TakeError());
@@ -234,13 +257,25 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             break;
         }
         case EditorBootstrapMode::Workspace: {
-            if (!plan.project.has_value()) {
+            if (!plan.workspaceCandidate.has_value()) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Workspace bootstrap requires a validated project",
+                                         "Workspace bootstrap requires a launch candidate",
                                          duct::ErrorSubsystem::Editor);
             }
+            auto validated = ValidateWorkspaceCandidate(*plan.workspaceCandidate);
+            if (validated.IsErr()) {
+                auto failurePlan = BuildWorkspaceValidationFailurePlan(
+                    *plan.workspaceCandidate, std::move(validated).TakeError());
+                if (failurePlan.IsErr()) {
+                    return Result<void>::Err(std::move(failurePlan).TakeError());
+                }
+                plan = std::move(failurePlan).Unwrap();
+                break;
+            }
+            auto workspace = std::move(validated).Unwrap();
             return operations.runEditor(EditorLaunchDesc{
-                .projectPath = plan.project->projectPath,
+                .projectPath = std::move(workspace.projectPath),
+                .expectedProjectId = workspace.projectId,
                 .engineResourceRoot = desc.engineResourceRoot,
             });
         }

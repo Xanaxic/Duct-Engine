@@ -55,7 +55,7 @@ TEST(EditorBootstrap, NoProjectOpensProjectManager) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
-    EXPECT_FALSE(plan.project.has_value());
+    EXPECT_FALSE(plan.workspaceCandidate.has_value());
     EXPECT_FALSE(plan.managerStartupError.has_value());
 }
 
@@ -71,30 +71,30 @@ TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
     EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::Workspace);
-    ASSERT_TRUE(plan.project.has_value());
-    EXPECT_EQ(plan.project->projectPath, std::filesystem::weakly_canonical(projectPath));
+    ASSERT_TRUE(plan.workspaceCandidate.has_value());
+    EXPECT_EQ(plan.workspaceCandidate->projectPath, projectPath);
+    EXPECT_FALSE(plan.workspaceCandidate->expectedProjectId.has_value());
+    EXPECT_FALSE(plan.workspaceCandidate->projectManagerOrigin.has_value());
 }
 
-TEST(EditorBootstrap, InvalidProjectOpensManagerWithVisibleError) {
+TEST(EditorBootstrap, MissingProjectRemainsUnvalidatedUntilWorkspaceCoordinator) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_invalid_project").Unwrap();
     const auto missingPath = temp.Subpath("missing.ductproj");
 
     duct::editor::EditorBootstrapDesc desc;
-    const auto missingPathText = missingPath.string();
     desc.projectPath = missingPath;
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectManager);
-    EXPECT_FALSE(plan.project.has_value());
-    ASSERT_TRUE(plan.managerStartupError.has_value());
-    EXPECT_EQ(plan.managerStartupError->summary, "The project file could not be found.");
-    EXPECT_EQ(plan.managerStartupError->detail, missingPathText);
+    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::Workspace);
+    ASSERT_TRUE(plan.workspaceCandidate.has_value());
+    EXPECT_EQ(plan.workspaceCandidate->projectPath, missingPath);
+    EXPECT_FALSE(plan.managerStartupError.has_value());
 }
 
-TEST(EditorBootstrap, CorruptedProjectPreservesDiagnosticAndPathInTypedError) {
+TEST(EditorBootstrapCoordinator, CorruptedCliProjectReturnsToManagerWithoutFakeRecovery) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_corrupted_project").Unwrap();
     const auto projectPath = temp.Subpath("corrupted.ductproj");
     {
@@ -107,14 +107,36 @@ TEST(EditorBootstrap, CorruptedProjectPreservesDiagnosticAndPathInTypedError) {
     const auto projectPathText = projectPath.string();
     desc.projectPath = projectPath;
 
-    auto result = duct::editor::ResolveEditorBootstrap(desc);
+    int managerCalls = 0;
+    int workspaceCalls = 0;
+    duct::editor::detail::EditorBootstrapOperations operations{
+        .runProjectManager = [&](const duct::editor::EditorProjectManagerLaunchDesc& managerDesc)
+            -> duct::Result<duct::editor::ProjectManagerRunResult> {
+            ++managerCalls;
+            EXPECT_TRUE(managerDesc.startupError.has_value());
+            if (managerDesc.startupError.has_value()) {
+                EXPECT_EQ(managerDesc.startupError->summary, "The project file is invalid.");
+                EXPECT_NE(managerDesc.startupError->detail.find("Invalid section header"),
+                          std::string::npos);
+                EXPECT_NE(managerDesc.startupError->detail.find(projectPathText),
+                          std::string::npos);
+            }
+            EXPECT_FALSE(managerDesc.workspaceRecovery.has_value());
+            return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                duct::editor::ProjectManagerUserExit{});
+        },
+        .runEditor =
+            [&](const auto&) {
+                ++workspaceCalls;
+                return duct::Result<void>::Ok();
+            },
+    };
+
+    auto result = duct::editor::detail::RunEditorBootstrapCoordinator(desc, operations);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    const auto& plan = result.Unwrap();
-    ASSERT_TRUE(plan.managerStartupError.has_value());
-    EXPECT_EQ(plan.managerStartupError->summary, "The project file is invalid.");
-    EXPECT_NE(plan.managerStartupError->detail.find("Invalid section header"), std::string::npos);
-    EXPECT_NE(plan.managerStartupError->detail.find(projectPathText), std::string::npos);
+    EXPECT_EQ(managerCalls, 1);
+    EXPECT_EQ(workspaceCalls, 0);
 }
 
 TEST(EditorBootstrap, ReleaseVisualPreviewUsesTypedStartupError) {
@@ -237,6 +259,7 @@ TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorksp
     const auto project = duct::config::LoadProject(projectPath).Unwrap();
     bool managerReturned = false;
     std::filesystem::path startedWorkspacePath;
+    duct::core::ProjectId startedWorkspaceId = duct::core::ProjectId::Null();
     int managerCalls = 0;
     int workspaceCalls = 0;
     duct::editor::detail::EditorBootstrapOperations operations{
@@ -260,6 +283,7 @@ TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorksp
                 if (desc.projectPath.has_value()) {
                     startedWorkspacePath = *desc.projectPath;
                 }
+                startedWorkspaceId = desc.expectedProjectId;
                 return duct::Result<void>::Ok();
             },
     };
@@ -270,6 +294,7 @@ TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorksp
     EXPECT_EQ(managerCalls, 1);
     EXPECT_EQ(workspaceCalls, 1);
     EXPECT_EQ(startedWorkspacePath, std::filesystem::weakly_canonical(projectPath));
+    EXPECT_EQ(startedWorkspaceId, project.id);
 }
 
 TEST(EditorBootstrapCoordinator, InvalidatedHandoffReturnsToManagerWithStartupError) {
@@ -403,6 +428,7 @@ TEST(EditorBootstrapCoordinator, UnicodeNativePathSurvivesManagerToApplicationHa
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     const auto projectPath = created.Unwrap().projectPath;
     std::filesystem::path applicationPath;
+    duct::core::ProjectId applicationProjectId = duct::core::ProjectId::Null();
 
     duct::editor::detail::EditorBootstrapOperations operations{
         .runProjectManager =
@@ -416,6 +442,7 @@ TEST(EditorBootstrapCoordinator, UnicodeNativePathSurvivesManagerToApplicationHa
                 if (desc.projectPath.has_value()) {
                     applicationPath = *desc.projectPath;
                 }
+                applicationProjectId = desc.expectedProjectId;
                 return duct::Result<void>::Ok();
             },
     };
@@ -424,4 +451,5 @@ TEST(EditorBootstrapCoordinator, UnicodeNativePathSurvivesManagerToApplicationHa
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(applicationPath, std::filesystem::weakly_canonical(projectPath));
+    EXPECT_FALSE(applicationProjectId.IsNull());
 }
