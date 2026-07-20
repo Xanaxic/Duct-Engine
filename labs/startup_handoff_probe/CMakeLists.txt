@@ -1,4 +1,6 @@
 add_executable(startup_handoff_probe
+    captured_window_frame.h
+    captured_window_frame.cpp
     main.cpp
     probe_evidence.h
     probe_evidence.cpp
@@ -10,10 +12,13 @@ add_executable(startup_handoff_probe
     win32_probe_support.cpp
     win32_splash_window.h
     win32_splash_window.cpp
+    vulkan_handoff_probe.h
+    vulkan_handoff_probe.cpp
     windows/startup_handoff_probe.manifest
 )
 
 find_package(SDL3 CONFIG REQUIRED)
+find_package(Vulkan REQUIRED)
 
 target_include_directories(startup_handoff_probe PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -37,6 +42,7 @@ target_link_libraries(startup_handoff_probe
             shcore
             user32
             windowscodecs
+            Vulkan::Vulkan
 )
 
 duct_set_target_warnings(startup_handoff_probe)
@@ -53,6 +59,8 @@ add_custom_command(TARGET startup_handoff_probe POST_BUILD
 )
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    captured_window_frame.h
+    captured_window_frame.cpp
     main.cpp
     probe_evidence.h
     probe_evidence.cpp
@@ -64,5 +72,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     win32_probe_support.cpp
     win32_splash_window.h
     win32_splash_window.cpp
+    vulkan_handoff_probe.h
+    vulkan_handoff_probe.cpp
     windows/startup_handoff_probe.manifest
 )

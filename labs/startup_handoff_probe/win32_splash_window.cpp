@@ -9,9 +9,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <future>
 #include <mutex>
 #include <optional>
@@ -118,6 +120,18 @@ struct DecodedImage {
 }
 
 struct SplashWindowState {
+    ~SplashWindowState() {
+        if (brandFont != nullptr) {
+            DeleteObject(brandFont);
+        }
+        if (statusFont != nullptr) {
+            DeleteObject(statusFont);
+        }
+        if (backgroundBitmap != nullptr) {
+            DeleteObject(backgroundBitmap);
+        }
+    }
+
     std::filesystem::path backgroundPath;
     DecodedImage image;
     std::mutex statusMutex;
@@ -126,6 +140,9 @@ struct SplashWindowState {
     std::atomic<HWND> window{nullptr};
     std::atomic<bool> closedByUser{false};
     std::atomic<bool> closeRequested{false};
+    std::atomic<bool> backgroundPainted{false};
+    std::atomic<DWORD> paintError{ERROR_SUCCESS};
+    HBITMAP backgroundBitmap = nullptr;
     HFONT brandFont = nullptr;
     HFONT statusFont = nullptr;
     UINT dpi = 96;
@@ -149,38 +166,48 @@ void PaintSplash(SplashWindowState& state, HWND window) noexcept {
     const int destinationWidth = client.right - client.left;
     const int destinationHeight = client.bottom - client.top;
 
-    BITMAPINFO bitmapInfo{};
-    bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bitmapInfo.bmiHeader.biWidth = static_cast<LONG>(state.image.width);
-    bitmapInfo.bmiHeader.biHeight = -static_cast<LONG>(state.image.height);
-    bitmapInfo.bmiHeader.biPlanes = 1;
-    bitmapInfo.bmiHeader.biBitCount = 32;
-    bitmapInfo.bmiHeader.biCompression = BI_RGB;
-
     std::uint32_t sourceX = 0;
     std::uint32_t sourceY = 0;
     std::uint32_t sourceWidth = state.image.width;
     std::uint32_t sourceHeight = state.image.height;
-    const std::uint64_t sourceScaledWidth =
-        static_cast<std::uint64_t>(sourceHeight) * static_cast<std::uint64_t>(destinationWidth);
-    const std::uint64_t sourceScaledHeight =
+    const std::uint64_t sourceWidthTimesDestinationHeight =
         static_cast<std::uint64_t>(sourceWidth) * static_cast<std::uint64_t>(destinationHeight);
-    if (sourceScaledHeight > sourceScaledWidth) {
-        sourceHeight = static_cast<std::uint32_t>(static_cast<std::uint64_t>(sourceWidth) *
-                                                  destinationHeight / destinationWidth);
-        sourceY = (state.image.height - sourceHeight) / 2U;
-    } else if (sourceScaledWidth > sourceScaledHeight) {
+    const std::uint64_t sourceHeightTimesDestinationWidth =
+        static_cast<std::uint64_t>(sourceHeight) * static_cast<std::uint64_t>(destinationWidth);
+    if (sourceWidthTimesDestinationHeight > sourceHeightTimesDestinationWidth) {
         sourceWidth = static_cast<std::uint32_t>(static_cast<std::uint64_t>(sourceHeight) *
                                                  destinationWidth / destinationHeight);
         sourceX = (state.image.width - sourceWidth) / 2U;
+    } else if (sourceHeightTimesDestinationWidth > sourceWidthTimesDestinationHeight) {
+        sourceHeight = static_cast<std::uint32_t>(static_cast<std::uint64_t>(sourceWidth) *
+                                                  destinationHeight / destinationWidth);
+        sourceY = (state.image.height - sourceHeight) / 2U;
     }
 
+    HDC sourceDeviceContext = CreateCompatibleDC(deviceContext);
+    if (sourceDeviceContext == nullptr) {
+        state.paintError.store(GetLastError());
+        EndPaint(window, &paint);
+        return;
+    }
+    HGDIOBJ previousBitmap = SelectObject(sourceDeviceContext, state.backgroundBitmap);
+    if (previousBitmap == nullptr || previousBitmap == HGDI_ERROR) {
+        state.paintError.store(GetLastError());
+        DeleteDC(sourceDeviceContext);
+        EndPaint(window, &paint);
+        return;
+    }
     SetStretchBltMode(deviceContext, HALFTONE);
     SetBrushOrgEx(deviceContext, 0, 0, nullptr);
-    StretchDIBits(deviceContext, 0, 0, destinationWidth, destinationHeight,
-                  static_cast<int>(sourceX), static_cast<int>(sourceY),
-                  static_cast<int>(sourceWidth), static_cast<int>(sourceHeight),
-                  state.image.pixels.data(), &bitmapInfo, DIB_RGB_COLORS, SRCCOPY);
+    if (!StretchBlt(deviceContext, 0, 0, destinationWidth, destinationHeight, sourceDeviceContext,
+                    static_cast<int>(sourceX), static_cast<int>(sourceY),
+                    static_cast<int>(sourceWidth), static_cast<int>(sourceHeight), SRCCOPY)) {
+        state.paintError.store(GetLastError());
+    } else {
+        state.backgroundPainted.store(true);
+    }
+    SelectObject(sourceDeviceContext, previousBitmap);
+    DeleteDC(sourceDeviceContext);
 
     const int scale = static_cast<int>(state.dpi);
     RECT statusBackground{.left = 0,
@@ -290,6 +317,26 @@ void RunSplashThread(SplashWindowState& state, std::promise<Result<void>> readyP
     }
     state.image = std::move(decoded).Unwrap();
 
+    BITMAPINFO bitmapInfo{};
+    bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bitmapInfo.bmiHeader.biWidth = static_cast<LONG>(state.image.width);
+    bitmapInfo.bmiHeader.biHeight = -static_cast<LONG>(state.image.height);
+    bitmapInfo.bmiHeader.biPlanes = 1;
+    bitmapInfo.bmiHeader.biBitCount = 32;
+    bitmapInfo.bmiHeader.biCompression = BI_RGB;
+    void* bitmapPixels = nullptr;
+    state.backgroundBitmap =
+        CreateDIBSection(nullptr, &bitmapInfo, DIB_RGB_COLORS, &bitmapPixels, nullptr, 0);
+    if (state.backgroundBitmap == nullptr || bitmapPixels == nullptr) {
+        readyPromise.set_value(
+            Result<void>::Err(MakeWin32ProbeError("CreateDIBSection(background)", GetLastError())));
+        CoUninitialize();
+        return;
+    }
+    std::memcpy(bitmapPixels, state.image.pixels.data(), state.image.pixels.size());
+    state.image.pixels.clear();
+    state.image.pixels.shrink_to_fit();
+
     const HINSTANCE instance = GetModuleHandleW(nullptr);
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
@@ -363,16 +410,50 @@ void RunSplashThread(SplashWindowState& state, std::promise<Result<void>> readyP
         readyPromise.set_value(Result<void>::Err(std::move(error)));
         if (state.brandFont != nullptr) {
             DeleteObject(state.brandFont);
+            state.brandFont = nullptr;
         }
         if (state.statusFont != nullptr) {
             DeleteObject(state.statusFont);
+            state.statusFont = nullptr;
         }
         CoUninitialize();
         return;
     }
 
     ShowWindow(window, SW_SHOWNOACTIVATE);
-    UpdateWindow(window);
+    if (!RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW)) {
+        const DWORD errorCode = GetLastError();
+        DestroyWindow(window);
+        readyPromise.set_value(
+            Result<void>::Err(MakeWin32ProbeError("RedrawWindow(background)", errorCode)));
+        CoUninitialize();
+        return;
+    }
+    const auto paintDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    MSG startupMessage{};
+    while (!state.backgroundPainted.load() && std::chrono::steady_clock::now() < paintDeadline) {
+        MsgWaitForMultipleObjectsEx(0, nullptr, 25, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        while (PeekMessageW(&startupMessage, nullptr, 0, 0, PM_REMOVE)) {
+            if (startupMessage.message == WM_QUIT) {
+                state.paintError.store(ERROR_CANCELLED);
+                break;
+            }
+            TranslateMessage(&startupMessage);
+            DispatchMessageW(&startupMessage);
+        }
+        if (state.paintError.load() != ERROR_SUCCESS) {
+            break;
+        }
+    }
+    if (!state.backgroundPainted.load()) {
+        const DWORD errorCode = state.paintError.load();
+        DestroyWindow(window);
+        readyPromise.set_value(Result<void>::Err(
+            MakeWin32ProbeError("StretchBlt(background)",
+                                errorCode == ERROR_SUCCESS ? ERROR_INVALID_DATA : errorCode)));
+        CoUninitialize();
+        return;
+    }
     readyPromise.set_value(Result<void>::Ok());
 
     MSG message{};

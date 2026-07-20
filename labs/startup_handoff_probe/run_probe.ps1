@@ -55,6 +55,17 @@ if (-not (Test-Path -LiteralPath $Background -PathType Leaf)) {
     throw "Probe background not found: $Background"
 }
 
+$resolvedBackground = (Resolve-Path -LiteralPath $Background).Path
+$resolvedOutputRoot = (Resolve-Path -LiteralPath $OutputRoot).Path
+$windowsVersion = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$runCommand = "& '$PSCommandPath' -Mode '$Mode' -Preset '$Preset' -Background '$resolvedBackground' -OutputRoot '$resolvedOutputRoot' -ObservationMilliseconds $ObservationMilliseconds"
+if ($AllowDirtyDiagnostic) {
+    $runCommand += ' -AllowDirtyDiagnostic'
+}
+if ($NoValidation) {
+    $runCommand += ' -NoValidation'
+}
+
 $metadata = [ordered]@{
     schemaVersion = 1
     runId = $runId
@@ -65,17 +76,31 @@ $metadata = [ordered]@{
     dirtyEntries = $dirtyLines
     preset = $Preset
     executable = $executable
-    background = (Resolve-Path -LiteralPath $Background).Path
+    executableSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $executable).Hash
+    background = $resolvedBackground
     backgroundSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $Background).Hash
     observationMilliseconds = $ObservationMilliseconds
     powershell = $PSVersionTable.PSVersion.ToString()
+    windows = [ordered]@{
+        productName = $windowsVersion.ProductName
+        displayVersion = $windowsVersion.DisplayVersion
+        currentBuild = $windowsVersion.CurrentBuild
+        ubr = $windowsVersion.UBR
+        osVersion = [System.Environment]::OSVersion.Version.ToString()
+    }
+    vulkanSdk = $env:VULKAN_SDK
+    replayCommands = [ordered]@{
+        configure = ".\tools\with_msvc_env.ps1 cmake --preset $Preset -DDUCT_BUILD_LABS=ON"
+        build = ".\tools\with_msvc_env.ps1 cmake --build --preset $Preset --target startup_handoff_probe"
+        run = $runCommand
+    }
 }
 $metadata | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $runDirectory 'harness.json') -Encoding utf8
 
 $arguments = @(
     '--mode', $Mode,
-    '--background', (Resolve-Path -LiteralPath $Background).Path,
-    '--output', (Resolve-Path -LiteralPath $OutputRoot).Path,
+    '--background', $resolvedBackground,
+    '--output', $resolvedOutputRoot,
     '--run-id', $runId,
     '--observation-ms', $ObservationMilliseconds.ToString()
 )

@@ -149,6 +149,28 @@ auto ProbeEvidence::WriteSummary(bool succeeded, std::string_view message) -> Re
     return Result<void>::Ok();
 }
 
+auto ProbeEvidence::WriteTextArtifact(std::string_view fileName, std::string_view content)
+    -> Result<void> {
+    if (fileName.empty() || fileName.find_first_of("/\\") != std::string_view::npos) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "probe artifact name must be non-empty and path-separator free",
+                                 ErrorSubsystem::Tooling);
+    }
+    const std::filesystem::path artifactPath = runDirectory_ / std::string{fileName};
+    std::ofstream artifact(artifactPath, std::ios::binary | std::ios::trunc);
+    if (!artifact) {
+        return Result<void>::Err(ErrorCode::PermissionDenied, OpenFailureMessage(artifactPath),
+                                 ErrorSubsystem::IO);
+    }
+    artifact.write(content.data(), static_cast<std::streamsize>(content.size()));
+    artifact.flush();
+    if (!artifact) {
+        return Result<void>::Err(ErrorCode::DiskFull, "failed while writing probe text artifact",
+                                 ErrorSubsystem::IO);
+    }
+    return Result<void>::Ok();
+}
+
 auto ToEvidenceString(bool value) -> std::string {
     return value ? "true" : "false";
 }

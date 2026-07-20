@@ -14,9 +14,10 @@ native Splash remains responsive
 This directory may depend only on `engine/` and external SDKs. Production code must never depend on
 the probe. The target is opt-in through `DUCT_BUILD_LABS=ON`.
 
-The initial `window-only` mode proves the executable manifest, native Splash thread and SDL hidden
-window foundation. Vulkan and D3D12 modes are implemented as subsequent S1-0 units; a mode that has
-not landed fails explicitly instead of silently falling back.
+`window-only` proves the executable manifest, native Splash thread and SDL hidden-window foundation.
+`vulkan` additionally performs a real hidden Present, no-activate reveal, post-show Present,
+surface/extent stability checks, validation-layer capture and composed-frame capture. `d3d12`
+remains an explicit failure until its independent S1-0 unit lands; no mode silently falls back.
 
 ## Build
 
@@ -29,7 +30,7 @@ not landed fails explicitly instead of silently falling back.
 
 ```powershell
 .\labs\startup_handoff_probe\run_probe.ps1 `
-  -Mode window-only `
+  -Mode vulkan `
   -OutputRoot .\build\startup-handoff-evidence `
   -AllowDirtyDiagnostic
 ```

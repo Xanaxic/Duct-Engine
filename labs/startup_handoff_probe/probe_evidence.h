@@ -29,6 +29,8 @@ class ProbeEvidence final {
     [[nodiscard]] auto Record(std::string_view event,
                               std::initializer_list<EvidenceField> fields = {}) -> Result<void>;
     [[nodiscard]] auto WriteSummary(bool succeeded, std::string_view message) -> Result<void>;
+    [[nodiscard]] auto WriteTextArtifact(std::string_view fileName, std::string_view content)
+        -> Result<void>;
     [[nodiscard]] auto RunDirectory() const noexcept -> const std::filesystem::path& {
         return runDirectory_;
     }

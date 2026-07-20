@@ -43,7 +43,8 @@ class SdlWorkspaceWindow final {
     SdlWorkspaceWindow(const SdlWorkspaceWindow&) = delete;
     auto operator=(const SdlWorkspaceWindow&) -> SdlWorkspaceWindow& = delete;
 
-    [[nodiscard]] auto Show() -> Result<void>;
+    [[nodiscard]] auto ShowNoActivate() -> Result<void>;
+    [[nodiscard]] auto Activate() -> Result<void>;
     [[nodiscard]] auto LogicalExtent() const -> Result<PixelExtent>;
     [[nodiscard]] auto PixelExtentValue() const -> Result<PixelExtent>;
     [[nodiscard]] auto NativeHandle() const -> Result<HWND>;

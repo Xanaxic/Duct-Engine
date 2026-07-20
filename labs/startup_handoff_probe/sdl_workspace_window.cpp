@@ -53,6 +53,12 @@ SdlRuntime::~SdlRuntime() {
 }
 
 auto SdlRuntime::Create() -> Result<SdlRuntime> {
+    if (!SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0", SDL_HINT_OVERRIDE)) {
+        return Result<SdlRuntime>::Err(MakeSdlError("SDL_SetHintWithPriority(show no-activate)"));
+    }
+    if (!SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, "1", SDL_HINT_OVERRIDE)) {
+        return Result<SdlRuntime>::Err(MakeSdlError("SDL_SetHintWithPriority(raise activates)"));
+    }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         return Result<SdlRuntime>::Err(MakeSdlError("SDL_Init"));
     }
@@ -159,7 +165,7 @@ auto SdlWorkspaceWindow::Create(ProbeMode mode) -> Result<SdlWorkspaceWindow> {
     return Result<SdlWorkspaceWindow>::Ok(SdlWorkspaceWindow{window});
 }
 
-auto SdlWorkspaceWindow::Show() -> Result<void> {
+auto SdlWorkspaceWindow::ShowNoActivate() -> Result<void> {
     if (window_ == nullptr) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "SDL workspace window is not initialized",
@@ -171,6 +177,23 @@ auto SdlWorkspaceWindow::Show() -> Result<void> {
     }
     if (!SDL_ShowWindow(window_)) {
         return Result<void>::Err(MakeSdlError("SDL_ShowWindow"));
+    }
+    return Result<void>::Ok();
+}
+
+auto SdlWorkspaceWindow::Activate() -> Result<void> {
+    if (window_ == nullptr) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "SDL workspace window is not initialized",
+                                 ErrorSubsystem::Platform);
+    }
+    if ((SDL_GetWindowFlags(window_) & SDL_WINDOW_HIDDEN) != 0) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "SDL workspace window cannot activate while hidden",
+                                 ErrorSubsystem::Platform);
+    }
+    if (!SDL_RaiseWindow(window_)) {
+        return Result<void>::Err(MakeSdlError("SDL_RaiseWindow"));
     }
     return Result<void>::Ok();
 }
