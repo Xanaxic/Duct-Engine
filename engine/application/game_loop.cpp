@@ -144,8 +144,14 @@ auto Run(Application& app) -> Result<void> {
         // runs inside RenderPath::Tick(), at the point where render-time inputs
         // such as the viewport aspect ratio are known.
 
-        // Skip rendering while the window is minimized.
-        if (impl->window_.IsMinimized()) {
+        // Skip rendering while the window is minimized. Query failure is a broken platform
+        // lifecycle contract and must not be mistaken for an ordinary visible frame.
+        auto minimizedResult = impl->window_.IsMinimized();
+        if (minimizedResult.IsErr()) {
+            return duct::PropagateError(std::move(minimizedResult).TakeError(),
+                                        "Window minimized-state query failed");
+        }
+        if (minimizedResult.Unwrap()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             continue;
         }

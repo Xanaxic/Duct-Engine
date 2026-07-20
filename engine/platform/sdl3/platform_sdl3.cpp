@@ -12,7 +12,9 @@
 
 #include <SDL3/SDL.h>
 
+#include <atomic>
 #include <chrono>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +28,193 @@ namespace {
 constexpr log::Category kLogCategory{"Platform"};
 
 constexpr std::size_t kMaxDiscardedWindowEventDiagnosticsPerPoll = 8;
+
+std::atomic_bool gSdlPlatformOwned{false};
+
+class SdlPlatformOwnership final {
+  public:
+    [[nodiscard]] static auto TryAcquire() -> std::unique_ptr<SdlPlatformOwnership> {
+        auto ownership = std::unique_ptr<SdlPlatformOwnership>(new SdlPlatformOwnership());
+        bool expected = false;
+        if (!gSdlPlatformOwned.compare_exchange_strong(expected, true, std::memory_order_acq_rel,
+                                                       std::memory_order_acquire)) {
+            return nullptr;
+        }
+        ownership->owns_ = true;
+        return ownership;
+    }
+
+    ~SdlPlatformOwnership() {
+        if (owns_) {
+            gSdlPlatformOwned.store(false, std::memory_order_release);
+        }
+    }
+
+    SdlPlatformOwnership(const SdlPlatformOwnership&) = delete;
+    auto operator=(const SdlPlatformOwnership&) -> SdlPlatformOwnership& = delete;
+
+  private:
+    SdlPlatformOwnership() = default;
+
+    bool owns_ = false;
+};
+
+class SdlWindowActivationOwnership final {
+  public:
+    [[nodiscard]] static auto TryAcquire()
+        -> Result<std::unique_ptr<SdlWindowActivationOwnership>> {
+        const char* currentShow = SDL_GetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN);
+        std::optional<std::string> originalShow;
+        if (currentShow != nullptr) {
+            originalShow.emplace(currentShow);
+        }
+        const char* currentRaise = SDL_GetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED);
+        std::optional<std::string> originalRaise;
+        if (currentRaise != nullptr) {
+            originalRaise.emplace(currentRaise);
+        }
+
+        auto ownership = std::unique_ptr<SdlWindowActivationOwnership>(
+            new SdlWindowActivationOwnership(std::move(originalShow), std::move(originalRaise)));
+
+        (void)SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
+        if (SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, true)) {
+            return Result<std::unique_ptr<SdlWindowActivationOwnership>>::Err(
+                ErrorCode::PlatformFailure,
+                "SDL show-activation policy is overridden; per-window NoActivate cannot be honored",
+                duct::ErrorSubsystem::Platform);
+        }
+        (void)SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, "1");
+        if (!SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, false)) {
+            return Result<std::unique_ptr<SdlWindowActivationOwnership>>::Err(
+                ErrorCode::PlatformFailure,
+                "SDL raise-activation policy is overridden; per-window Activate cannot be honored",
+                duct::ErrorSubsystem::Platform);
+        }
+        return Result<std::unique_ptr<SdlWindowActivationOwnership>>::Ok(std::move(ownership));
+    }
+
+    ~SdlWindowActivationOwnership() {
+        RestoreHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, originalRaise_, "raise-activation");
+        RestoreHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, originalShow_, "show-activation");
+    }
+
+    SdlWindowActivationOwnership(const SdlWindowActivationOwnership&) = delete;
+    auto operator=(const SdlWindowActivationOwnership&) -> SdlWindowActivationOwnership& = delete;
+
+  private:
+    static void RestoreHint(const char* name, const std::optional<std::string>& original,
+                            const char* label) noexcept {
+        const bool restored =
+            original.has_value() ? SDL_SetHint(name, original->c_str()) : SDL_ResetHint(name);
+        const char* effective = SDL_GetHint(name);
+        const bool effectiveMatches =
+            original.has_value() ? effective != nullptr && std::string_view{effective} == *original
+                                 : effective == nullptr;
+        if (!restored && !effectiveMatches) {
+            DUCT_LOG_ERROR(kLogCategory, "Failed to restore SDL %s policy: %s", label,
+                           SDL_GetError());
+        }
+    }
+
+    SdlWindowActivationOwnership(std::optional<std::string> originalShow,
+                                 std::optional<std::string> originalRaise)
+        : originalShow_(std::move(originalShow)), originalRaise_(std::move(originalRaise)) {}
+
+    std::optional<std::string> originalShow_;
+    std::optional<std::string> originalRaise_;
+};
+
+[[nodiscard]] auto SetCreateBoolean(SDL_PropertiesID properties, const char* name, bool value,
+                                    std::string_view label) -> Result<void> {
+    if (!SDL_SetBooleanProperty(properties, name, value)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL window ") + std::string(label) +
+                                     " property failed: " + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto SetCreateNumber(SDL_PropertiesID properties, const char* name, Sint64 value,
+                                   std::string_view label) -> Result<void> {
+    if (!SDL_SetNumberProperty(properties, name, value)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL window ") + std::string(label) +
+                                     " property failed: " + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto SetCreateString(SDL_PropertiesID properties, const char* name, const char* value,
+                                   std::string_view label) -> Result<void> {
+    if (!SDL_SetStringProperty(properties, name, value)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL window ") + std::string(label) +
+                                     " property failed: " + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ApplyWindowCreateProperties(SDL_PropertiesID properties, const WindowDesc& desc,
+                                               bool hidden, bool utility) -> Result<void> {
+    auto result =
+        SetCreateString(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, desc.title, "title");
+    if (result.IsErr()) {
+        return result;
+    }
+    result = SetCreateNumber(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER,
+                             static_cast<Sint64>(desc.width), "width");
+    if (result.IsErr()) {
+        return result;
+    }
+    result = SetCreateNumber(properties, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER,
+                             static_cast<Sint64>(desc.height), "height");
+    if (result.IsErr()) {
+        return result;
+    }
+    result = SetCreateBoolean(properties, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, desc.resizable,
+                              "resizable");
+    if (result.IsErr()) {
+        return result;
+    }
+    result = SetCreateBoolean(properties, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN,
+                              desc.highDpi, "high-pixel-density");
+    if (result.IsErr()) {
+        return result;
+    }
+    result = SetCreateBoolean(properties, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, hidden, "hidden");
+    if (result.IsErr()) {
+        return result;
+    }
+    result = SetCreateBoolean(properties, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, desc.focusable,
+                              "focusable");
+    if (result.IsErr()) {
+        return result;
+    }
+    result = SetCreateBoolean(properties, SDL_PROP_WINDOW_CREATE_ALWAYS_ON_TOP_BOOLEAN,
+                              desc.alwaysOnTop, "always-on-top");
+    if (result.IsErr()) {
+        return result;
+    }
+    result =
+        SetCreateBoolean(properties, SDL_PROP_WINDOW_CREATE_UTILITY_BOOLEAN, utility, "utility");
+    if (result.IsErr()) {
+        return result;
+    }
+    if (!desc.initialPosition.has_value()) {
+        return Result<void>::Ok();
+    }
+    result = SetCreateNumber(properties, SDL_PROP_WINDOW_CREATE_X_NUMBER,
+                             static_cast<Sint64>(desc.initialPosition->x), "x");
+    if (result.IsErr()) {
+        return result;
+    }
+    return SetCreateNumber(properties, SDL_PROP_WINDOW_CREATE_Y_NUMBER,
+                           static_cast<Sint64>(desc.initialPosition->y), "y");
+}
 
 [[nodiscard]] auto LookupStatusName(detail::SdlWindowEventLookupStatus status) noexcept -> const
     char* {
@@ -58,24 +247,25 @@ constexpr std::size_t kMaxDiscardedWindowEventDiagnosticsPerPoll = 8;
 
 struct Platform::Impl {
     ~Impl() {
-        if (!sdlInitialized_) {
-            return;
+        if (sdlInitialized_) {
+            if (platformLifetime_ && std::this_thread::get_id() != platformLifetime_->ownerThread) {
+                DUCT_LOG_ERROR(
+                    kLogCategory,
+                    "Platform destroyed off its owner thread; SDL cleanup is best-effort");
+            }
+            if (windowRegistry_.GetLeaseCount() != 0) {
+                DUCT_LOG_ERROR(
+                    kLogCategory,
+                    "Platform destroyed with %zu live Window lease(s); owner order violated",
+                    windowRegistry_.GetLeaseCount());
+            }
+            if (platformLifetime_) {
+                platformLifetime_->sdlAlive = false;
+                platformLifetime_->registry = nullptr;
+            }
+            SDL_Quit();
+            sdlInitialized_ = false;
         }
-        if (platformLifetime_ && std::this_thread::get_id() != platformLifetime_->ownerThread) {
-            DUCT_LOG_ERROR(kLogCategory,
-                           "Platform destroyed off its owner thread; SDL cleanup is best-effort");
-        }
-        if (windowRegistry_.GetLeaseCount() != 0) {
-            DUCT_LOG_ERROR(kLogCategory,
-                           "Platform destroyed with %zu live Window lease(s); owner order violated",
-                           windowRegistry_.GetLeaseCount());
-        }
-        if (platformLifetime_) {
-            platformLifetime_->sdlAlive = false;
-            platformLifetime_->registry = nullptr;
-        }
-        SDL_Quit();
-        sdlInitialized_ = false;
     }
 
     bool shouldQuit_ = false;
@@ -85,10 +275,24 @@ struct Platform::Impl {
     Uint32 interactiveResizeEventType_ = 0;
     detail::SdlWindowRegistry windowRegistry_;
     std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime_;
+    std::unique_ptr<SdlPlatformOwnership> sdlOwnership_;
+    std::unique_ptr<SdlWindowActivationOwnership> windowActivationOwnership_;
 };
 
 auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
-    SDL_SetAppMetadata(desc.appName, "0.1.0", "com.duct.engine");
+    auto sdlOwnership = SdlPlatformOwnership::TryAcquire();
+    if (!sdlOwnership) {
+        return Result<Platform>::Err(
+            ErrorCode::AlreadyExists,
+            "Only one live Platform may own SDL initialization and event pumping per process",
+            duct::ErrorSubsystem::Platform);
+    }
+
+    if (desc.appName == nullptr || desc.appName[0] == '\0') {
+        return Result<Platform>::Err(ErrorCode::InvalidData,
+                                     "Platform application name must not be null or empty",
+                                     duct::ErrorSubsystem::Platform);
+    }
 
     auto videoDriverHint = detail::ResolveSdlVideoDriverHint(desc.windowSystemPreference);
     if (videoDriverHint.IsErr()) {
@@ -123,6 +327,21 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     }
 #endif
 
+    if (!SDL_SetAppMetadata(desc.appName, "0.1.0", "com.duct.engine")) {
+        return Result<Platform>::Err(ErrorCode::PlatformFailure,
+                                     std::string("SDL_SetAppMetadata failed: ") + SDL_GetError(),
+                                     duct::ErrorSubsystem::Platform);
+    }
+
+    auto windowActivationOwnership = SdlWindowActivationOwnership::TryAcquire();
+    if (windowActivationOwnership.IsErr()) {
+        return Result<Platform>::Err(std::move(windowActivationOwnership).TakeError());
+    }
+
+    auto impl = std::make_unique<Impl>();
+    impl->windowActivationOwnership_ = std::move(windowActivationOwnership).Unwrap();
+    impl->sdlOwnership_ = std::move(sdlOwnership);
+
     std::uint32_t flags = SDL_INIT_VIDEO | SDL_INIT_EVENTS;
     if (desc.enableGamepad) {
         flags |= SDL_INIT_GAMEPAD;
@@ -133,6 +352,7 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
                                      std::string("SDL_Init failed: ") + SDL_GetError(),
                                      duct::ErrorSubsystem::Platform);
     }
+    impl->sdlInitialized_ = true;
 
 #if defined(DUCT_PLATFORM_LINUX)
     const char* activeVideoDriver = SDL_GetCurrentVideoDriver();
@@ -147,15 +367,12 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     }
 #endif
 
-    auto impl = std::make_unique<Impl>();
     impl->interactiveResizeEventType_ = SDL_RegisterEvents(1);
     if (impl->interactiveResizeEventType_ < SDL_EVENT_USER) {
-        SDL_Quit();
         return Result<Platform>::Err(ErrorCode::PlatformFailure,
                                      std::string("SDL_RegisterEvents failed: ") + SDL_GetError(),
                                      duct::ErrorSubsystem::Platform);
     }
-    impl->sdlInitialized_ = true;
     impl->platformLifetime_ = std::make_shared<detail::SdlPlatformLifetimeState>(
         detail::SdlPlatformLifetimeState{.registry = &impl->windowRegistry_,
                                          .ownerThread = std::this_thread::get_id(),
@@ -188,10 +405,54 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                    duct::ErrorSubsystem::Platform);
     }
 
-    if (desc.width == 0 || desc.height == 0) {
-        return Result<Window>::Err(ErrorCode::InvalidData,
-                                   "Window width and height must be greater than zero",
+    if (desc.title == nullptr) {
+        return Result<Window>::Err(ErrorCode::InvalidData, "Window title must not be null",
                                    duct::ErrorSubsystem::Platform);
+    }
+    if (desc.width == 0 || desc.height == 0 ||
+        desc.width > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
+        desc.height > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+        return Result<Window>::Err(ErrorCode::InvalidData,
+                                   "Window dimensions must fit a positive native int",
+                                   duct::ErrorSubsystem::Platform);
+    }
+
+    bool hidden = false;
+    switch (desc.initialVisibility) {
+    case WindowInitialVisibility::Visible:
+        break;
+    case WindowInitialVisibility::Deferred:
+        hidden = true;
+        break;
+    default:
+        return Result<Window>::Err(ErrorCode::InvalidData,
+                                   "Unknown initial window visibility policy",
+                                   duct::ErrorSubsystem::Platform);
+    }
+
+    bool utility = false;
+    switch (desc.taskbarMode) {
+    case WindowTaskbarMode::Normal:
+        break;
+    case WindowTaskbarMode::Utility:
+        utility = true;
+        break;
+    default:
+        return Result<Window>::Err(ErrorCode::InvalidData, "Unknown window taskbar mode",
+                                   duct::ErrorSubsystem::Platform);
+    }
+
+    if (desc.initialPosition.has_value()) {
+        const char* driver = SDL_GetCurrentVideoDriver();
+        if (driver == nullptr ||
+            !detail::SdlVideoDriverSupportsAbsoluteWindowPosition(std::string_view{driver})) {
+            return Result<Window>::Err(
+                ErrorCode::InvalidData,
+                std::string(
+                    "Initial absolute window position is unsupported by SDL video driver: ") +
+                    (driver != nullptr ? driver : "<none>"),
+                duct::ErrorSubsystem::Platform);
+        }
     }
 
     SDL_PropertiesID props = SDL_CreateProperties();
@@ -200,17 +461,11 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                    std::string("SDL_CreateProperties failed: ") + SDL_GetError(),
                                    duct::ErrorSubsystem::Platform);
     }
-    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, desc.title);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER,
-                          static_cast<Sint64>(desc.width));
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER,
-                          static_cast<Sint64>(desc.height));
-
-    if (desc.resizable) {
-        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
-    }
-    if (desc.highDpi) {
-        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+    auto propertiesResult = ApplyWindowCreateProperties(props, desc, hidden, utility);
+    if (propertiesResult.IsErr()) {
+        Error error = std::move(propertiesResult).TakeError();
+        SDL_DestroyProperties(props);
+        return Result<Window>::Err(std::move(error));
     }
 #if !defined(_WIN32)
     if (desc.chromeMode == WindowChromeMode::CustomEditorChrome &&

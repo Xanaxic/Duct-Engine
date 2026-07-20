@@ -3,9 +3,11 @@
 #include "engine/core/error/result.h"
 #include "event.h"
 #include "window_chrome.h"
+#include "window_types.h"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace duct::platform {
@@ -27,13 +29,6 @@ enum class WindowSystemPreference : std::uint8_t {
     PreferWayland,
 };
 
-/// Rendering-surface capability required when the native window is created.
-/// This is intentionally backend-neutral: Platform must not depend on RHI backend types.
-enum class WindowSurfaceIntent : std::uint8_t {
-    NativeHandleOnly,
-    VulkanSurface,
-};
-
 struct WindowDesc {
     const char* title = "Duct Engine";
     std::uint32_t width = 1280;
@@ -44,6 +39,11 @@ struct WindowDesc {
     WindowSurfaceIntent surfaceIntent = WindowSurfaceIntent::VulkanSurface;
     WindowChromeMode chromeMode = WindowChromeMode::NativeDecorated;
     WindowSizeConstraints sizeConstraints{};
+    WindowInitialVisibility initialVisibility = WindowInitialVisibility::Visible;
+    WindowTaskbarMode taskbarMode = WindowTaskbarMode::Normal;
+    std::optional<WindowLogicalPosition> initialPosition;
+    bool focusable = true;
+    bool alwaysOnTop = false;
 };
 
 struct PlatformInitDesc {

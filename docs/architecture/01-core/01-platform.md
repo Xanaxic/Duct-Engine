@@ -52,26 +52,22 @@ Platform 层是引擎最低层，所有其他模块通过它访问 OS 能力。�
 
 ```
 WindowDesc:
-  title: string              // 窗口标题
+  title: const char*         // 窗口标题；不得为 null
   width: uint32              // 初始宽度（逻辑像素）
   height: uint32             // 初始高度（逻辑像素）
-  minWidth: uint32 = 0       // 最小尺寸限制
-  minHeight: uint32 = 0
-  maxWidth: uint32 = 0       // 0 = 无限制
-  maxHeight: uint32 = 0
-  posX: int32 = SDL_WINDOWPOS_CENTERED
-  posY: int32 = SDL_WINDOWPOS_CENTERED
-  fullscreen: bool = false
-  fullscreenMode: DisplayMode?  // 指定全屏分辨率，null = 桌面分辨率
+  vsync: VsyncMode = Mailbox
   resizable: bool = true
-  borderless: bool = false
-  alwaysOnTop: bool = false
-  vsync: VsyncMode = VsyncMode::Mailbox
   highDPI: bool = true       // 启用 High-DPI 模式
-  transparent: bool = false  // 透明窗口（用于编辑器覆盖层）
   surfaceIntent: WindowSurfaceIntent = VulkanSurface
                             // Vulkan 创建 surface 能力；或仅要求 native handle
+  chromeMode: WindowChromeMode = NativeDecorated
   sizeConstraints: WindowSizeConstraints
+  initialVisibility: WindowInitialVisibility = Visible
+  taskbarMode: WindowTaskbarMode = Normal
+  initialPosition: optional<WindowLogicalPosition>
+                            // virtual-desktop logical coordinates；负坐标合法
+  focusable: bool = true
+  alwaysOnTop: bool = false
 ```
 
 `WindowSurfaceIntent::{NativeHandleOnly, VulkanSurface}` 是 Platform-owned 的窗口创建需求，
@@ -79,6 +75,22 @@ WindowDesc:
 `SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN`；`NativeHandleOnly` 不声明 Vulkan window capability，供
 D3D12 等只消费 native handle 的上层路径使用。未知 intent 在创建 SDL window 前返回 `InvalidData`，
 不得回退 Vulkan。默认值保持 `VulkanSurface`，因此既有调用方和旧配置行为不变。
+
+`WindowInitialVisibility::Deferred` 在 native create property 阶段直接创建 hidden window，避免
+RHI/swapchain/UI 尚未 ready 时窗口抢先曝光。`Window::Show()` / `Hide()` 是严格转换：已经 visible 的窗口
+再次 Show、已经 hidden 的窗口再次 Hide 都返回 `InvalidState`。Platform lifetime 内独占
+`SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN=0` 与 `SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED=1`，销毁时成对恢复
+原值，因此 `Show(NoActivate)` 不偷取焦点，`Show(Activate)` 在成功显示后显式 raise 并请求激活。
+non-focusable window 的 Activate 请求在显示前即失败，
+不会留下半转换的 visible window。由于 SDL init/quit、event pump 与该 hint 都是 process-global，backend
+只允许一个 live Platform owner；竞争创建返回 `AlreadyExists`，原 owner 销毁后才允许下一段 Platform
+lifetime。
+
+窗口位置使用 `WindowLogicalPosition` 表达虚拟桌面 logical coordinates，负坐标合法。当前真实 capability
+只对 Windows SDL backend 与 X11 开放；Wayland、dummy 或未知 backend 的 initial/Get/Set position 均返回
+显式 `InvalidData`，不得以 `(0,0)` 冒充成功。`WindowTaskbarMode::Utility`、focusable、always-on-top 也在
+native create property 阶段设置。title、opacity、always-on-top 的运行时变更全部保留 SDL failure；title
+拒绝 embedded NUL，opacity 拒绝 NaN/Inf 和 `[0,1]` 外值。
 
 `WindowSizeConstraints` 以逻辑像素声明最小尺寸和工作区可达策略。平台默认 `320 x 200`；
 Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor 使用 `960 x 640`。
@@ -222,10 +234,11 @@ mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有�
 
 不引入只转发容器的 `MultiWindowManager`，也不广播原始输入 event。未来跨窗口快捷键由 product command
 owner 基于 focused window 与明确 command scope 决定。当前 Application 产品路径仍只拥有一个 primary
-Window；position/visibility/parent/capability/pointer capture、事件 coalescing 与 ImGui viewport owner 属于
-M1-A 后续批次，不能把 registry 基础误写成产品级 detached viewport 已完成。
+Window；typed position/visibility/state control 已进入 Window 真实路径，但 parent/retirement、display
+capability、pointer capture、事件 coalescing 与 ImGui viewport owner 仍属于 M1-A 后续批次，不能把
+Platform 基础误写成产品级 detached viewport 已完成。
 
-编辑器可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
+完成后，编辑器才可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
 
 #### DPI 感知详解
 
@@ -1163,30 +1176,28 @@ platform.GetFocusedWindow() → Window
 
 Window:
   // 尺寸与位置
-  GetID() → uint32
+  Id() → WindowId
   GetLogicalSize() → Result<int2>             // 逻辑像素
   GetFramebufferSize() → Result<int2>         // 物理像素
-  GetPosition() → int2
-  SetSize(w, h)
-  SetPosition(x, y)
-  GetDisplayScale() → float           // DPI 缩放
+  GetPosition() → Result<WindowLogicalPosition>
+  SetPosition(WindowLogicalPosition) → Result<void>
+  GetDisplayScale() → Result<float>           // DPI 缩放
 
   // 状态
-  IsMinimized() → bool
-  IsMaximized() → bool
-  IsFocused() → bool
-  IsFullscreen() → bool
+  IsVisible() → Result<bool>
+  IsFocused() → Result<bool>
+  IsMinimized() → Result<bool>
+  IsMaximized() → Result<bool>
 
   // 操作
-  Minimize()
-  Maximize()
-  Restore()
-  Raise()                             // 置顶（但不 always-on-top）
-  SetFullscreen(bool)
-  SetVSync(mode: VsyncMode)
-  SetTitle(title: string)
-  SetResizable(bool)
-  SetSizeLimits(minW, minH, maxW, maxH)
+  Show(WindowShowActivation) → Result<void>
+  Hide() → Result<void>
+  Activate() → Result<void>           // 请求置前并获得输入焦点
+  Minimize() → Result<void>
+  MaximizeOrRestore() → Result<void>
+  SetTitle(title: string_view) → Result<void>
+  SetOpacity(float) → Result<void>
+  SetAlwaysOnTop(bool) → Result<void>
 
   // Vulkan 关键接口
   GetNativeHandle() → Result<NativeWindowHandle>  // HWND / X11 Window / Wayland Surface

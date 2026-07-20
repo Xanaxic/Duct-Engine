@@ -3,9 +3,11 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/window_chrome.h"
 #include "engine/platform/window_id.h"
+#include "engine/platform/window_types.h"
 
 #include <cstdint>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 namespace duct::platform {
@@ -50,7 +52,18 @@ class Window {
 
     auto GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
     auto GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
-    bool IsMinimized() const noexcept;
+    [[nodiscard]] auto GetPosition() const -> Result<WindowLogicalPosition>;
+    [[nodiscard]] auto SetPosition(WindowLogicalPosition position) -> Result<void>;
+
+    [[nodiscard]] auto Show(WindowShowActivation activation) -> Result<void>;
+    [[nodiscard]] auto Hide() -> Result<void>;
+    [[nodiscard]] auto Activate() -> Result<void>;
+    [[nodiscard]] auto IsVisible() const -> Result<bool>;
+    [[nodiscard]] auto IsFocused() const -> Result<bool>;
+    [[nodiscard]] auto IsMinimized() const -> Result<bool>;
+    [[nodiscard]] auto SetTitle(std::string_view title) -> Result<void>;
+    [[nodiscard]] auto SetOpacity(float opacity) -> Result<void>;
+    [[nodiscard]] auto SetAlwaysOnTop(bool alwaysOnTop) -> Result<void>;
 
     // Return the native window handle (SDL_Window*) for backend-private surface creation.
     // This is an opaque pointer — cast to SDL_Window* when using SDL3.

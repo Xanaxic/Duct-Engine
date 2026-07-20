@@ -22,6 +22,7 @@ set(DUCT_PLATFORM_HEADERS
     platform.h
     event.h
     window_id.h
+    window_types.h
     window.h
     window_chrome.h
     vulkan_surface.h

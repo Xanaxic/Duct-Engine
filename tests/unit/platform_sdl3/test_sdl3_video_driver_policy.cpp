@@ -26,3 +26,11 @@ TEST(SdlVideoDriverPolicy, UnknownPreferenceFailsVisibly) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
+
+TEST(SdlVideoDriverPolicy, AbsoluteWindowPositionIsLimitedToSupportedDesktopBackends) {
+    EXPECT_TRUE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition("windows"));
+    EXPECT_TRUE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition("x11"));
+    EXPECT_FALSE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition("wayland"));
+    EXPECT_FALSE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition("dummy"));
+    EXPECT_FALSE(duct::platform::detail::SdlVideoDriverSupportsAbsoluteWindowPosition(""));
+}

@@ -229,6 +229,11 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_EQ(desc.sizeConstraints.minimumWidth, 320u);
         EXPECT_EQ(desc.sizeConstraints.minimumHeight, 200u);
         EXPECT_EQ(desc.sizeConstraints.workAreaPolicy, duct::platform::WindowWorkAreaPolicy::None);
+        EXPECT_EQ(desc.initialVisibility, duct::platform::WindowInitialVisibility::Visible);
+        EXPECT_EQ(desc.taskbarMode, duct::platform::WindowTaskbarMode::Normal);
+        EXPECT_FALSE(desc.initialPosition.has_value());
+        EXPECT_TRUE(desc.focusable);
+        EXPECT_FALSE(desc.alwaysOnTop);
     }
 
     // Test 3: PlatformInitDesc defaults
@@ -405,7 +410,17 @@ TEST(PlatformTypes, MigratedCases) {
         // Default-constructed Window has no impl, so failable queries return errors.
         EXPECT_TRUE(window.GetLogicalSize().IsErr());
         EXPECT_TRUE(window.GetFramebufferSize().IsErr());
-        EXPECT_TRUE(window.IsMinimized() == false);
+        EXPECT_TRUE(window.GetPosition().IsErr());
+        EXPECT_TRUE(window.SetPosition({.x = -100, .y = 50}).IsErr());
+        EXPECT_TRUE(window.IsVisible().IsErr());
+        EXPECT_TRUE(window.IsFocused().IsErr());
+        EXPECT_TRUE(window.IsMinimized().IsErr());
+        EXPECT_TRUE(window.Show(duct::platform::WindowShowActivation::NoActivate).IsErr());
+        EXPECT_TRUE(window.Hide().IsErr());
+        EXPECT_TRUE(window.Activate().IsErr());
+        EXPECT_TRUE(window.SetTitle("Duct").IsErr());
+        EXPECT_TRUE(window.SetOpacity(1.0F).IsErr());
+        EXPECT_TRUE(window.SetAlwaysOnTop(true).IsErr());
         // New text-input lifecycle API also returns errors on uninitialised Window.
         EXPECT_TRUE(window.SetTextInputEnabled(true).IsErr());
         EXPECT_TRUE(window.SetTextInputEnabled(false).IsErr());
