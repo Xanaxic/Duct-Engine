@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "event.h"
 #include "window_chrome.h"
+#include "window_id.h"
 #include "window_types.h"
 
 #include <cstdint>
@@ -41,6 +42,7 @@ struct WindowDesc {
     WindowSizeConstraints sizeConstraints{};
     WindowInitialVisibility initialVisibility = WindowInitialVisibility::Visible;
     WindowTaskbarMode taskbarMode = WindowTaskbarMode::Normal;
+    std::optional<WindowId> parent;
     std::optional<WindowLogicalPosition> initialPosition;
     bool focusable = true;
     bool alwaysOnTop = false;

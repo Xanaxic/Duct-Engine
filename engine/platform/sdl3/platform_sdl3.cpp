@@ -30,6 +30,7 @@ constexpr log::Category kLogCategory{"Platform"};
 constexpr std::size_t kMaxDiscardedWindowEventDiagnosticsPerPoll = 8;
 
 std::atomic_bool gSdlPlatformOwned{false};
+detail::SdlWindowGenerationDomain gSdlWindowGenerationDomain;
 
 class SdlPlatformOwnership final {
   public:
@@ -158,8 +159,20 @@ class SdlWindowActivationOwnership final {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto SetCreatePointer(SDL_PropertiesID properties, const char* name, void* value,
+                                    std::string_view label) -> Result<void> {
+    if (!SDL_SetPointerProperty(properties, name, value)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL window ") + std::string(label) +
+                                     " property failed: " + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ApplyWindowCreateProperties(SDL_PropertiesID properties, const WindowDesc& desc,
-                                               bool hidden, bool utility) -> Result<void> {
+                                               bool hidden, bool utility, SDL_Window* parentWindow)
+    -> Result<void> {
     auto result =
         SetCreateString(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, desc.title, "title");
     if (result.IsErr()) {
@@ -204,6 +217,13 @@ class SdlWindowActivationOwnership final {
     if (result.IsErr()) {
         return result;
     }
+    if (parentWindow != nullptr) {
+        result = SetCreatePointer(properties, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, parentWindow,
+                                  "parent");
+        if (result.IsErr()) {
+            return result;
+        }
+    }
     if (!desc.initialPosition.has_value()) {
         return Result<void>::Ok();
     }
@@ -246,6 +266,8 @@ class SdlWindowActivationOwnership final {
 } // namespace
 
 struct Platform::Impl {
+    Impl() : windowRegistry_(&gSdlWindowGenerationDomain) {}
+
     ~Impl() {
         if (sdlInitialized_) {
             if (platformLifetime_ && std::this_thread::get_id() != platformLifetime_->ownerThread) {
@@ -268,6 +290,10 @@ struct Platform::Impl {
         }
     }
 
+    // Declaration order is intentional: the process-global ownership guard must release last,
+    // after outstanding Window generations and scoped SDL hints have been retired/restored.
+    std::unique_ptr<SdlPlatformOwnership> sdlOwnership_;
+    std::unique_ptr<SdlWindowActivationOwnership> windowActivationOwnership_;
     bool shouldQuit_ = false;
     bool sdlInitialized_ = false;
     EventQueue eventQueue_{EventQueue::kDefaultCapacity};
@@ -275,8 +301,6 @@ struct Platform::Impl {
     Uint32 interactiveResizeEventType_ = 0;
     detail::SdlWindowRegistry windowRegistry_;
     std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime_;
-    std::unique_ptr<SdlPlatformOwnership> sdlOwnership_;
-    std::unique_ptr<SdlWindowActivationOwnership> windowActivationOwnership_;
 };
 
 auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
@@ -442,6 +466,17 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                    duct::ErrorSubsystem::Platform);
     }
 
+    SDL_Window* parentWindow = nullptr;
+    if (desc.parent.has_value()) {
+        auto parentResult = impl_->windowRegistry_.ResolveLive(*desc.parent);
+        if (parentResult.IsErr()) {
+            return Result<Window>::Err(std::move(parentResult)
+                                           .TakeError()
+                                           .WithContext("CreateWindow parent validation failed"));
+        }
+        parentWindow = parentResult.Unwrap().get().window;
+    }
+
     if (desc.initialPosition.has_value()) {
         const char* driver = SDL_GetCurrentVideoDriver();
         if (driver == nullptr ||
@@ -461,7 +496,7 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                    std::string("SDL_CreateProperties failed: ") + SDL_GetError(),
                                    duct::ErrorSubsystem::Platform);
     }
-    auto propertiesResult = ApplyWindowCreateProperties(props, desc, hidden, utility);
+    auto propertiesResult = ApplyWindowCreateProperties(props, desc, hidden, utility, parentWindow);
     if (propertiesResult.IsErr()) {
         Error error = std::move(propertiesResult).TakeError();
         SDL_DestroyProperties(props);
@@ -494,6 +529,12 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                        SDL_GetError(),
                                    duct::ErrorSubsystem::Platform);
     }
+    if (desc.parent.has_value() && SDL_GetWindowParent(sdlWindow) != parentWindow) {
+        SDL_DestroyWindow(sdlWindow);
+        return Result<Window>::Err(ErrorCode::PlatformFailure,
+                                   "SDL created a window without the requested parent relation",
+                                   duct::ErrorSubsystem::Platform);
+    }
 
     const SDL_WindowID sdlWindowId = SDL_GetWindowID(sdlWindow);
     if (sdlWindowId == 0) {
@@ -502,7 +543,8 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
         return Result<Window>::Err(ErrorCode::PlatformFailure, message,
                                    duct::ErrorSubsystem::Platform);
     }
-    auto registration = impl_->windowRegistry_.Register(sdlWindow, sdlWindowId, SDL_GetTicksNS());
+    auto registration =
+        impl_->windowRegistry_.Register(sdlWindow, sdlWindowId, SDL_GetTicksNS(), desc.parent);
     if (registration.IsErr()) {
         Error error = std::move(registration).TakeError();
         SDL_DestroyWindow(sdlWindow);

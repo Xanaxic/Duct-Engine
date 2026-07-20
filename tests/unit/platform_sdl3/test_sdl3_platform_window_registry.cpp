@@ -21,6 +21,7 @@ using duct::platform::Platform;
 using duct::platform::PlatformInitDesc;
 using duct::platform::Window;
 using duct::platform::WindowDesc;
+using duct::platform::WindowId;
 using duct::platform::WindowInitialVisibility;
 using duct::platform::WindowLogicalPosition;
 using duct::platform::WindowShowActivation;
@@ -128,6 +129,37 @@ TEST(SdlPlatformWindowRegistry, PlatformExclusivelyOwnsProcessGlobalSdlLifetime)
     platform.reset();
     auto successor = Platform::Create(PlatformInitDesc{.appName = "M1 Successor Platform"});
     ASSERT_TRUE(successor.IsOk()) << successor.GetError().Message();
+}
+
+TEST(SdlPlatformWindowRegistry, WindowIdentityDoesNotAliasAcrossPlatformLifetimes) {
+    WindowId staleId{};
+    {
+        std::optional<Platform> firstPlatform;
+        if (!TryCreatePlatform(firstPlatform)) {
+            GTEST_SKIP() << "No display server; cannot create SDL platform";
+        }
+        auto firstWindowResult = CreateWindow(*firstPlatform, "M1 First Platform Window");
+        ASSERT_TRUE(firstWindowResult.IsOk()) << firstWindowResult.GetError().Message();
+        Window firstWindow = std::move(firstWindowResult).Unwrap();
+        staleId = firstWindow.Id();
+    }
+
+    std::optional<Platform> secondPlatform;
+    ASSERT_TRUE(TryCreatePlatform(secondPlatform));
+    auto secondWindowResult = CreateWindow(*secondPlatform, "M1 Second Platform Window");
+    ASSERT_TRUE(secondWindowResult.IsOk()) << secondWindowResult.GetError().Message();
+    Window secondWindow = std::move(secondWindowResult).Unwrap();
+
+    EXPECT_NE(secondWindow.Id(), staleId);
+    auto staleParentResult = secondPlatform->CreateWindow(WindowDesc{
+        .title = "M1 Cross Platform Stale Parent",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+        .parent = staleId,
+    });
+    EXPECT_TRUE(staleParentResult.IsErr());
 }
 
 TEST(SdlPlatformWindowRegistry, InvalidCreationPoliciesFailBeforeNativeWindowCreation) {
@@ -299,6 +331,161 @@ TEST(SdlPlatformWindowRegistry, WindowPositionUsesDesktopLogicalCoordinatesWhenS
     ASSERT_TRUE(position.IsOk()) << position.GetError().Message();
     EXPECT_EQ(position.Unwrap().x, requested.x);
     EXPECT_EQ(position.Unwrap().y, requested.y);
+}
+
+TEST(SdlPlatformWindowRegistry, ParentRelationTracksNativeWindowAndRejectsInvalidGraphs) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto rootResult = CreateWindow(*platform, "M1 Parent Root");
+    auto alternateResult = CreateWindow(*platform, "M1 Parent Alternate");
+    ASSERT_TRUE(rootResult.IsOk()) << rootResult.GetError().Message();
+    ASSERT_TRUE(alternateResult.IsOk()) << alternateResult.GetError().Message();
+    Window root = std::move(rootResult).Unwrap();
+    Window alternate = std::move(alternateResult).Unwrap();
+
+    auto childResult = platform->CreateWindow(WindowDesc{
+        .title = "M1 Parent Child",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+        .parent = root.Id(),
+    });
+    ASSERT_TRUE(childResult.IsOk()) << childResult.GetError().Message();
+    Window child = std::move(childResult).Unwrap();
+
+    auto grandchildResult = platform->CreateWindow(WindowDesc{
+        .title = "M1 Parent Grandchild",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+        .parent = child.Id(),
+    });
+    ASSERT_TRUE(grandchildResult.IsOk()) << grandchildResult.GetError().Message();
+    Window grandchild = std::move(grandchildResult).Unwrap();
+
+    auto rootNative = root.GetNativeHandle();
+    auto alternateNative = alternate.GetNativeHandle();
+    auto childNative = child.GetNativeHandle();
+    ASSERT_TRUE(rootNative.IsOk()) << rootNative.GetError().Message();
+    ASSERT_TRUE(alternateNative.IsOk()) << alternateNative.GetError().Message();
+    ASSERT_TRUE(childNative.IsOk()) << childNative.GetError().Message();
+    EXPECT_EQ(SDL_GetWindowParent(static_cast<SDL_Window*>(childNative.Unwrap())),
+              static_cast<SDL_Window*>(rootNative.Unwrap()));
+
+    ASSERT_TRUE(child.SetParent(alternate.Id()).IsOk());
+    EXPECT_EQ(SDL_GetWindowParent(static_cast<SDL_Window*>(childNative.Unwrap())),
+              static_cast<SDL_Window*>(alternateNative.Unwrap()));
+    ASSERT_TRUE(child.SetParent(std::nullopt).IsOk());
+    EXPECT_EQ(SDL_GetWindowParent(static_cast<SDL_Window*>(childNative.Unwrap())), nullptr);
+    ASSERT_TRUE(child.SetParent(root.Id()).IsOk());
+
+    auto selfParent = child.SetParent(child.Id());
+    ASSERT_TRUE(selfParent.IsErr());
+    EXPECT_EQ(selfParent.GetError().Code(), duct::ErrorCode::InvalidData);
+    auto cycle = root.SetParent(grandchild.Id());
+    ASSERT_TRUE(cycle.IsErr());
+    EXPECT_EQ(cycle.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    WindowId staleParent{};
+    {
+        auto temporaryResult = CreateWindow(*platform, "M1 Stale Parent");
+        ASSERT_TRUE(temporaryResult.IsOk()) << temporaryResult.GetError().Message();
+        Window temporary = std::move(temporaryResult).Unwrap();
+        staleParent = temporary.Id();
+    }
+    auto stale = child.SetParent(staleParent);
+    ASSERT_TRUE(stale.IsErr());
+}
+
+TEST(SdlPlatformWindowRegistry, RetirementQuarantinesEventsAndRequiresChildFirstOrder) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto parentResult = CreateWindow(*platform, "M1 Retirement Parent");
+    ASSERT_TRUE(parentResult.IsOk()) << parentResult.GetError().Message();
+    Window parent = std::move(parentResult).Unwrap();
+    auto childResult = platform->CreateWindow(WindowDesc{
+        .title = "M1 Retirement Child",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+        .parent = parent.Id(),
+    });
+    ASSERT_TRUE(childResult.IsOk()) << childResult.GetError().Message();
+    Window child = std::move(childResult).Unwrap();
+
+    auto childNative = child.GetNativeHandle();
+    ASSERT_TRUE(childNative.IsOk()) << childNative.GetError().Message();
+    const SDL_WindowID childSdlId = SDL_GetWindowID(static_cast<SDL_Window*>(childNative.Unwrap()));
+    ASSERT_NE(childSdlId, 0U);
+
+    SDL_Event lateResize{};
+    lateResize.type = SDL_EVENT_WINDOW_RESIZED;
+    lateResize.window.timestamp = SDL_GetTicksNS();
+    lateResize.window.windowID = childSdlId;
+    lateResize.window.data1 = 640;
+    lateResize.window.data2 = 480;
+    ASSERT_TRUE(SDL_PushEvent(&lateResize));
+
+    auto parentFirst = parent.BeginRetirement();
+    ASSERT_TRUE(parentFirst.IsErr());
+    EXPECT_EQ(parentFirst.GetError().Code(), duct::ErrorCode::InvalidState);
+    EXPECT_TRUE(parent.IsVisible().IsOk());
+
+    const WindowId retiredChildId = child.Id();
+    ASSERT_TRUE(child.BeginRetirement().IsOk());
+    EXPECT_TRUE(child.IsVisible().IsErr());
+    EXPECT_TRUE(child.SetTitle("retired").IsErr());
+    EXPECT_TRUE(child.GetNativeHandle().IsErr());
+    EXPECT_TRUE(child.IsTextInputEnabled().IsErr());
+    EXPECT_TRUE(child.BeginRetirement().IsErr());
+
+    auto poll = platform->PollEvents();
+    ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
+    EXPECT_EQ(CountEvents(*platform, EventType::WindowResize, retiredChildId), 0U);
+
+    ASSERT_TRUE(parent.BeginRetirement().IsOk());
+    EXPECT_TRUE(parent.IsVisible().IsErr());
+}
+
+TEST(SdlPlatformWindowRegistry, OutOfOrderParentLeaseDestructionKeepsChildNativeWindowSafe) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto parentResult = CreateWindow(*platform, "M1 Destruction Parent");
+    ASSERT_TRUE(parentResult.IsOk()) << parentResult.GetError().Message();
+    std::optional<Window> parent;
+    parent.emplace(std::move(parentResult).Unwrap());
+    auto childResult = platform->CreateWindow(WindowDesc{
+        .title = "M1 Destruction Child",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+        .parent = parent->Id(),
+    });
+    ASSERT_TRUE(childResult.IsOk()) << childResult.GetError().Message();
+    Window child = std::move(childResult).Unwrap();
+    auto childNativeResult = child.GetNativeHandle();
+    ASSERT_TRUE(childNativeResult.IsOk()) << childNativeResult.GetError().Message();
+    auto* childNative = static_cast<SDL_Window*>(childNativeResult.Unwrap());
+
+    parent.reset();
+
+    EXPECT_EQ(SDL_GetWindowParent(childNative), nullptr);
+    auto visible = child.IsVisible();
+    ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
+    EXPECT_FALSE(visible.Unwrap());
 }
 
 TEST(SdlPlatformWindowRegistry, TwoLiveWindowsHaveDistinctTypedIdentitiesAndMoveKeepsLease) {

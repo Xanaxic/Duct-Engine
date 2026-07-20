@@ -231,6 +231,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_EQ(desc.sizeConstraints.workAreaPolicy, duct::platform::WindowWorkAreaPolicy::None);
         EXPECT_EQ(desc.initialVisibility, duct::platform::WindowInitialVisibility::Visible);
         EXPECT_EQ(desc.taskbarMode, duct::platform::WindowTaskbarMode::Normal);
+        EXPECT_FALSE(desc.parent.has_value());
         EXPECT_FALSE(desc.initialPosition.has_value());
         EXPECT_TRUE(desc.focusable);
         EXPECT_FALSE(desc.alwaysOnTop);
@@ -421,10 +422,12 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(window.SetTitle("Duct").IsErr());
         EXPECT_TRUE(window.SetOpacity(1.0F).IsErr());
         EXPECT_TRUE(window.SetAlwaysOnTop(true).IsErr());
+        EXPECT_TRUE(window.SetParent(std::nullopt).IsErr());
+        EXPECT_TRUE(window.BeginRetirement().IsErr());
         // New text-input lifecycle API also returns errors on uninitialised Window.
         EXPECT_TRUE(window.SetTextInputEnabled(true).IsErr());
         EXPECT_TRUE(window.SetTextInputEnabled(false).IsErr());
-        EXPECT_FALSE(window.IsTextInputEnabled());
+        EXPECT_TRUE(window.IsTextInputEnabled().IsErr());
         duct::platform::TextInputRect rect{0, 0, 100, 20};
         EXPECT_TRUE(window.SetTextInputArea(rect, 0).IsErr());
         EXPECT_TRUE(window.GetDisplayScale().IsErr());

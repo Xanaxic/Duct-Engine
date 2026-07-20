@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -64,6 +65,8 @@ class Window {
     [[nodiscard]] auto SetTitle(std::string_view title) -> Result<void>;
     [[nodiscard]] auto SetOpacity(float opacity) -> Result<void>;
     [[nodiscard]] auto SetAlwaysOnTop(bool alwaysOnTop) -> Result<void>;
+    [[nodiscard]] auto SetParent(std::optional<WindowId> parent) -> Result<void>;
+    [[nodiscard]] auto BeginRetirement() -> Result<void>;
 
     // Return the native window handle (SDL_Window*) for backend-private surface creation.
     // This is an opaque pointer — cast to SDL_Window* when using SDL3.
@@ -90,9 +93,9 @@ class Window {
     // SDL_StartTextInput / SDL_StopTextInput failures are returned as Err.
     [[nodiscard]] auto SetTextInputEnabled(bool enabled) -> Result<void>;
 
-    // Returns true if SDL text input is currently active for this window
-    // (i.e. SDL_TextInputActive() returns true).
-    [[nodiscard]] bool IsTextInputEnabled() const noexcept;
+    // Returns whether SDL text input is currently active for this live window.
+    // Retiring, stale, and uninitialized leases return Err rather than masquerading as false.
+    [[nodiscard]] auto IsTextInputEnabled() const -> Result<bool>;
 
     // Set the IME candidate-window hint area (in SDL window/logical coordinates).
     // cursorPos is the text cursor position within the rect (also logical).

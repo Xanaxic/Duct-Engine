@@ -44,12 +44,10 @@ constexpr log::Category kLogCategory{"Platform"};
                              duct::ErrorSubsystem::Platform);
 }
 
-#if !defined(_WIN32)
 [[nodiscard]] auto MakeSdlWindowError(std::string_view operation) -> Error {
     return Error(ErrorCode::PlatformFailure, std::string(operation) + " failed: " + SDL_GetError(),
                  duct::ErrorSubsystem::Platform);
 }
-#endif
 
 [[nodiscard]] auto IsValidHitTestRegion(WindowHitTestRegion region) noexcept -> bool {
     switch (region) {
@@ -186,18 +184,57 @@ Window::Impl::~Impl() {
             SDL_DestroyCursor(cursor);
         }
     }
+    bool nativeDestroySafe = true;
+    while (auto child = platformLifetime_->registry->FindFirstChild(id_)) {
+        DUCT_LOG_ERROR(
+            kLogCategory,
+            "Window lease destroyed before its %s child lease; detaching child to prevent "
+            "recursive native destruction",
+            child->lifecycle == detail::SdlWindowLifecycle::Live ? "live" : "retiring");
+        if (child->window == nullptr || !SDL_SetWindowParent(child->window, nullptr)) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "Failed to detach child window during out-of-order destruction: %s",
+                           SDL_GetError());
+            nativeDestroySafe = false;
+        }
+        if (!platformLifetime_->registry->ClearParentForDestruction(child->id, id_)) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "Failed to clear child relation during out-of-order destruction");
+            nativeDestroySafe = false;
+            break;
+        }
+    }
     try {
         auto release = platformLifetime_->registry->Release(id_, SDL_GetTicksNS());
         if (release.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(kLogCategory, release.GetError());
+            if (platformLifetime_->registry->MatchesLease(id_, window_)) {
+                nativeDestroySafe = false;
+            }
         }
     } catch (const std::exception& exception) {
         DUCT_LOG_ERROR(kLogCategory, "Window registry release threw an exception: %s",
                        exception.what());
+        if (platformLifetime_->registry->MatchesLease(id_, window_)) {
+            nativeDestroySafe = false;
+        }
     } catch (...) {
         DUCT_LOG_ERROR(kLogCategory, "Window registry release threw an unknown exception");
+        if (platformLifetime_->registry->MatchesLease(id_, window_)) {
+            nativeDestroySafe = false;
+        }
     }
-    SDL_DestroyWindow(window_);
+    if (nativeDestroySafe) {
+        SDL_DestroyWindow(window_);
+    } else {
+        if (!SDL_HideWindow(window_)) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "Failed to hide native window after unsafe destruction order: %s",
+                           SDL_GetError());
+        }
+        DUCT_LOG_ERROR(kLogCategory,
+                       "Native window cleanup deferred to Platform SDL shutdown to avoid UAF");
+    }
     window_ = nullptr;
     id_ = {};
 }
@@ -236,15 +273,6 @@ auto Window::Impl::ValidateLive(std::string_view operation) const -> Result<void
                                  duct::ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
-}
-
-auto Window::Impl::CanUseSdl() const noexcept -> bool {
-    if (window_ == nullptr || !id_.IsValid() || !platformLifetime_ ||
-        std::this_thread::get_id() != platformLifetime_->ownerThread ||
-        !platformLifetime_->sdlAlive || platformLifetime_->registry == nullptr) {
-        return false;
-    }
-    return platformLifetime_->registry->MatchesLive(id_, window_);
 }
 
 #if !defined(_WIN32)
@@ -624,6 +652,79 @@ auto Window::SetAlwaysOnTop(bool alwaysOnTop) -> Result<void> {
         return Result<void>::Err(ErrorCode::PlatformFailure,
                                  std::string("SDL_SetWindowAlwaysOnTop failed: ") + SDL_GetError(),
                                  duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::SetParent(std::optional<WindowId> parent) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetParent");
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    auto changeResult = impl_->platformLifetime_->registry->PrepareParentChange(impl_->id_, parent);
+    if (changeResult.IsErr()) {
+        return Result<void>::Err(std::move(changeResult).TakeError());
+    }
+    const detail::SdlWindowParentChange change = changeResult.Unwrap();
+    if (!SDL_SetWindowParent(change.childWindow, change.requestedParentWindow)) {
+        Error error = MakeSdlWindowError("SDL_SetWindowParent");
+        const SDL_Window* observedParent = SDL_GetWindowParent(change.childWindow);
+        if (observedParent != change.previousParentWindow &&
+            !SDL_SetWindowParent(change.childWindow, change.previousParentWindow)) {
+            error = std::move(error).WithRelated(
+                MakeSdlWindowError("SDL_SetWindowParent(rollback after failure)"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    if (SDL_GetWindowParent(change.childWindow) != change.requestedParentWindow) {
+        Error error(ErrorCode::PlatformFailure,
+                    "SDL_SetWindowParent reported success without applying the requested relation",
+                    duct::ErrorSubsystem::Platform);
+        if (!SDL_SetWindowParent(change.childWindow, change.previousParentWindow)) {
+            error = std::move(error).WithRelated(
+                MakeSdlWindowError("SDL_SetWindowParent(rollback after verification failure)"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    if (!impl_->platformLifetime_->registry->CommitParentChange(change)) {
+        Error error(ErrorCode::InvalidState,
+                    "Window parent registry changed during a main-thread native transition",
+                    duct::ErrorSubsystem::Platform);
+        if (!SDL_SetWindowParent(change.childWindow, change.previousParentWindow)) {
+            error = std::move(error).WithRelated(
+                MakeSdlWindowError("SDL_SetWindowParent(rollback after registry failure)"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::BeginRetirement() -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("BeginRetirement");
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    auto quarantine =
+        impl_->platformLifetime_->registry->BeginRetirement(impl_->id_, SDL_GetTicksNS());
+    if (quarantine.IsErr()) {
+        return quarantine;
+    }
+    if ((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_HIDDEN) == 0 &&
+        !SDL_HideWindow(impl_->window_)) {
+        return Result<void>::Err(
+            ErrorCode::PlatformFailure,
+            std::string("Window entered retirement but SDL_HideWindow failed: ") + SDL_GetError(),
+            duct::ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
@@ -1031,11 +1132,16 @@ auto Window::SetTextInputEnabled(bool enabled) -> Result<void> {
     return Result<void>::Ok();
 }
 
-bool Window::IsTextInputEnabled() const noexcept {
-    if (!impl_ || !impl_->CanUseSdl()) {
-        return false;
+auto Window::IsTextInputEnabled() const -> Result<bool> {
+    if (!impl_) {
+        return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
-    return SDL_TextInputActive(impl_->window_);
+    auto validation = impl_->ValidateLive("IsTextInputEnabled");
+    if (validation.IsErr()) {
+        return Result<bool>::Err(std::move(validation).TakeError());
+    }
+    return Result<bool>::Ok(SDL_TextInputActive(impl_->window_));
 }
 
 auto Window::SetTextInputArea(const TextInputRect& rect, std::int32_t cursorPos) -> Result<void> {

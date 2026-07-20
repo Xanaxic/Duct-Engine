@@ -462,9 +462,9 @@ TEST(WindowTextInput, UninitializedWindow_SetEnabledReturnsErr) {
     EXPECT_TRUE(win.SetTextInputEnabled(false).IsErr());
 }
 
-TEST(WindowTextInput, UninitializedWindow_IsTextInputEnabledReturnsFalse) {
+TEST(WindowTextInput, UninitializedWindow_IsTextInputEnabledReturnsErr) {
     duct::platform::Window win;
-    EXPECT_FALSE(win.IsTextInputEnabled());
+    EXPECT_TRUE(win.IsTextInputEnabled().IsErr());
 }
 
 TEST(WindowTextInput, UninitializedWindow_SetTextInputAreaReturnsErr) {
@@ -534,13 +534,17 @@ TEST(WindowTextInputLive, StartStopSuccessPath) {
     auto enableResult = window->SetTextInputEnabled(true);
     EXPECT_TRUE(enableResult.IsOk())
         << (enableResult.IsErr() ? std::string(enableResult.GetError().Message()) : "");
-    EXPECT_TRUE(window->IsTextInputEnabled());
+    auto enabled = window->IsTextInputEnabled();
+    ASSERT_TRUE(enabled.IsOk()) << enabled.GetError().Message();
+    EXPECT_TRUE(enabled.Unwrap());
 
     // Disable text input — success path returns Ok and IsTextInputEnabled() flips false.
     auto disableResult = window->SetTextInputEnabled(false);
     EXPECT_TRUE(disableResult.IsOk())
         << (disableResult.IsErr() ? std::string(disableResult.GetError().Message()) : "");
-    EXPECT_FALSE(window->IsTextInputEnabled());
+    enabled = window->IsTextInputEnabled();
+    ASSERT_TRUE(enabled.IsOk()) << enabled.GetError().Message();
+    EXPECT_FALSE(enabled.Unwrap());
 }
 
 TEST(WindowTextInputLive, SetTextInputAreaSuccessPath) {

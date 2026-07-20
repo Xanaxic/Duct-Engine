@@ -28,9 +28,25 @@ struct SdlWindowRegistryRecord {
     std::uint64_t creationTimestampNs = 0;
     std::uint64_t creationPollEpoch = 0;
     SdlWindowLifecycle lifecycle = SdlWindowLifecycle::Live;
+    std::optional<WindowId> parent;
 #if !defined(_WIN32)
     SdlResizeEventPolicy resizePolicy{};
 #endif
+};
+
+struct SdlWindowParentChange {
+    WindowId childId{};
+    std::optional<WindowId> previousParent;
+    std::optional<WindowId> requestedParent;
+    SDL_Window* childWindow = nullptr;
+    SDL_Window* previousParentWindow = nullptr;
+    SDL_Window* requestedParentWindow = nullptr;
+};
+
+struct SdlWindowChildSnapshot {
+    WindowId id{};
+    SDL_Window* window = nullptr;
+    SdlWindowLifecycle lifecycle = SdlWindowLifecycle::Live;
 };
 
 enum class SdlWindowEventLookupStatus : std::uint8_t {
@@ -48,6 +64,24 @@ struct SdlWindowEventLookup {
 
 class SdlWindowRegistryTestAccess;
 
+/// Process-lifetime generation state for registries created by successive Platform owners.
+/// A bare WindowId must never alias a window from a later Platform lifetime.
+class SdlWindowGenerationDomain {
+  public:
+    SdlWindowGenerationDomain() = default;
+    SdlWindowGenerationDomain(const SdlWindowGenerationDomain&) = delete;
+    auto operator=(const SdlWindowGenerationDomain&) -> SdlWindowGenerationDomain& = delete;
+    SdlWindowGenerationDomain(SdlWindowGenerationDomain&&) = delete;
+    auto operator=(SdlWindowGenerationDomain&&) -> SdlWindowGenerationDomain& = delete;
+
+    [[nodiscard]] auto GenerationForSlot(std::uint32_t slotIndex) -> Result<std::uint32_t>;
+    [[nodiscard]] auto Advance(std::uint32_t slotIndex, std::uint32_t currentGeneration) noexcept
+        -> bool;
+
+  private:
+    std::vector<std::uint32_t> generations_;
+};
+
 /// Platform-owner-thread registry for SDL native-window identities.
 ///
 /// SDL_WindowID may be reused by SDL. The registry therefore combines a generational WindowId,
@@ -55,8 +89,17 @@ class SdlWindowRegistryTestAccess;
 /// The class is intentionally backend-private; SDL identity never crosses the Platform API.
 class SdlWindowRegistry {
   public:
+    explicit SdlWindowRegistry(SdlWindowGenerationDomain* generationDomain = nullptr) noexcept;
+    ~SdlWindowRegistry();
+
+    SdlWindowRegistry(const SdlWindowRegistry&) = delete;
+    auto operator=(const SdlWindowRegistry&) -> SdlWindowRegistry& = delete;
+    SdlWindowRegistry(SdlWindowRegistry&&) = delete;
+    auto operator=(SdlWindowRegistry&&) -> SdlWindowRegistry& = delete;
+
     [[nodiscard]] auto Register(SDL_Window* window, SDL_WindowID sdlId,
-                                std::uint64_t creationTimestampNs) -> Result<WindowId>;
+                                std::uint64_t creationTimestampNs,
+                                std::optional<WindowId> parent = std::nullopt) -> Result<WindowId>;
 
     [[nodiscard]] auto Resolve(WindowId id)
         -> Result<std::reference_wrapper<SdlWindowRegistryRecord>>;
@@ -66,7 +109,16 @@ class SdlWindowRegistry {
         -> Result<std::reference_wrapper<SdlWindowRegistryRecord>>;
     [[nodiscard]] auto ResolveLive(WindowId id) const
         -> Result<std::reference_wrapper<const SdlWindowRegistryRecord>>;
+    [[nodiscard]] auto MatchesLease(WindowId id, const SDL_Window* window) const noexcept -> bool;
     [[nodiscard]] auto MatchesLive(WindowId id, const SDL_Window* window) const noexcept -> bool;
+
+    [[nodiscard]] auto PrepareParentChange(WindowId child, std::optional<WindowId> parent) const
+        -> Result<SdlWindowParentChange>;
+    [[nodiscard]] auto CommitParentChange(const SdlWindowParentChange& change) noexcept -> bool;
+    [[nodiscard]] auto FindFirstChild(WindowId parent) const noexcept
+        -> std::optional<SdlWindowChildSnapshot>;
+    [[nodiscard]] auto ClearParentForDestruction(WindowId child, WindowId expectedParent) noexcept
+        -> bool;
 
     [[nodiscard]] auto BeginRetirement(WindowId id, std::uint64_t timestampNs) -> Result<void>;
     [[nodiscard]] auto Release(WindowId id, std::uint64_t timestampNs) -> Result<void>;
@@ -99,6 +151,7 @@ class SdlWindowRegistry {
 
   private:
     friend class SdlWindowRegistryTestAccess;
+    friend class SdlWindowGenerationDomain;
 
     static constexpr std::uint32_t kInitialGeneration = 1;
 
@@ -130,6 +183,7 @@ class SdlWindowRegistry {
     std::size_t leaseCount_ = 0;
     std::size_t permanentlyRetiredSlotCount_ = 0;
     std::uint64_t pollEpoch_ = 0;
+    SdlWindowGenerationDomain* generationDomain_ = nullptr;
 };
 
 class SdlWindowRegistryTestAccess {

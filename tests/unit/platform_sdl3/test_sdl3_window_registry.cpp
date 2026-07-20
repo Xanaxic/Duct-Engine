@@ -4,11 +4,13 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace {
 
 using duct::platform::WindowId;
 using duct::platform::detail::SdlWindowEventLookupStatus;
+using duct::platform::detail::SdlWindowGenerationDomain;
 using duct::platform::detail::SdlWindowRegistry;
 using duct::platform::detail::SdlWindowRegistryTestAccess;
 
@@ -71,6 +73,23 @@ TEST(SdlWindowRegistry, ReleaseReusesSlotWithNewGenerationAndRejectsStaleId) {
     EXPECT_TRUE(registry.ResolveLive(second).IsOk());
 }
 
+TEST(SdlWindowRegistry, SharedGenerationDomainPreventsCrossRegistryLifetimeAliasing) {
+    SdlWindowGenerationDomain domain;
+    WindowId stale{};
+    {
+        SdlWindowRegistry firstRegistry(&domain);
+        stale = firstRegistry.Register(FakeWindow(1), 7U, 10U).Unwrap();
+    }
+
+    SdlWindowRegistry secondRegistry(&domain);
+    const WindowId current = secondRegistry.Register(FakeWindow(2), 8U, 20U).Unwrap();
+
+    EXPECT_EQ(current.index, stale.index);
+    EXPECT_NE(current.generation, stale.generation);
+    EXPECT_TRUE(secondRegistry.ResolveLive(stale).IsErr());
+    EXPECT_TRUE(secondRegistry.ResolveLive(current).IsOk());
+}
+
 TEST(SdlWindowRegistry, BeginRetirementQuarantinesEventsBeforeNativeRelease) {
     SdlWindowRegistry registry;
     const WindowId id = registry.Register(FakeWindow(1), 7U, 10U).Unwrap();
@@ -80,6 +99,7 @@ TEST(SdlWindowRegistry, BeginRetirementQuarantinesEventsBeforeNativeRelease) {
     EXPECT_TRUE(registry.Resolve(id).IsOk());
     EXPECT_EQ(registry.GetLiveCount(), 0U);
     EXPECT_EQ(registry.GetLeaseCount(), 1U);
+    EXPECT_TRUE(registry.MatchesLease(id, FakeWindow(1)));
     EXPECT_FALSE(registry.MatchesLive(id, FakeWindow(1)));
     auto lookup = registry.ClassifyEvent(7U, 21U);
     ASSERT_TRUE(lookup.IsOk()) << lookup.GetError().Message();
@@ -87,6 +107,68 @@ TEST(SdlWindowRegistry, BeginRetirementQuarantinesEventsBeforeNativeRelease) {
 
     ASSERT_TRUE(registry.Release(id, 30U).IsOk());
     EXPECT_TRUE(registry.Resolve(id).IsErr());
+    EXPECT_FALSE(registry.MatchesLease(id, FakeWindow(1)));
+    EXPECT_EQ(registry.GetLeaseCount(), 0U);
+}
+
+TEST(SdlWindowRegistry, ParentGraphRejectsSelfCycleStaleAndNoOpChanges) {
+    SdlWindowRegistry registry;
+    const WindowId root = registry.Register(FakeWindow(1), 7U, 10U).Unwrap();
+    const WindowId alternate = registry.Register(FakeWindow(2), 8U, 11U).Unwrap();
+    const WindowId child =
+        registry.Register(FakeWindow(3), 9U, 12U, std::optional<WindowId>{root}).Unwrap();
+    const WindowId grandchild =
+        registry.Register(FakeWindow(4), 10U, 13U, std::optional<WindowId>{child}).Unwrap();
+    const WindowId sibling =
+        registry.Register(FakeWindow(5), 11U, 14U, std::optional<WindowId>{root}).Unwrap();
+
+    auto childRecord = registry.ResolveLive(child);
+    ASSERT_TRUE(childRecord.IsOk()) << childRecord.GetError().Message();
+    EXPECT_EQ(childRecord.Unwrap().get().parent, std::optional<WindowId>{root});
+
+    EXPECT_TRUE(registry.PrepareParentChange(child, std::optional<WindowId>{child}).IsErr());
+    EXPECT_TRUE(registry.PrepareParentChange(root, std::optional<WindowId>{grandchild}).IsErr());
+    EXPECT_TRUE(registry.PrepareParentChange(child, std::optional<WindowId>{root}).IsErr());
+    EXPECT_TRUE(registry.PrepareParentChange(child, std::optional<WindowId>{sibling}).IsErr());
+
+    const WindowId stale{.index = 99U, .generation = 1U};
+    EXPECT_TRUE(registry.PrepareParentChange(child, std::optional<WindowId>{stale}).IsErr());
+    EXPECT_TRUE(registry.Register(FakeWindow(6), 12U, 15U, stale).IsErr());
+
+    auto reparent = registry.PrepareParentChange(child, std::optional<WindowId>{alternate});
+    ASSERT_TRUE(reparent.IsOk()) << reparent.GetError().Message();
+    EXPECT_TRUE(registry.CommitParentChange(reparent.Unwrap()));
+    childRecord = registry.ResolveLive(child);
+    ASSERT_TRUE(childRecord.IsOk()) << childRecord.GetError().Message();
+    EXPECT_EQ(childRecord.Unwrap().get().parent, std::optional<WindowId>{alternate});
+
+    auto unparent = registry.PrepareParentChange(child, std::nullopt);
+    ASSERT_TRUE(unparent.IsOk()) << unparent.GetError().Message();
+    EXPECT_TRUE(registry.CommitParentChange(unparent.Unwrap()));
+    EXPECT_FALSE(registry.ResolveLive(child).Unwrap().get().parent.has_value());
+}
+
+TEST(SdlWindowRegistry, ParentRetirementRequiresChildrenToRetireFirst) {
+    SdlWindowRegistry registry;
+    const WindowId root = registry.Register(FakeWindow(1), 7U, 10U).Unwrap();
+    const WindowId child =
+        registry.Register(FakeWindow(2), 8U, 11U, std::optional<WindowId>{root}).Unwrap();
+    const WindowId grandchild =
+        registry.Register(FakeWindow(3), 9U, 12U, std::optional<WindowId>{child}).Unwrap();
+
+    auto rootRetirement = registry.BeginRetirement(root, 20U);
+    ASSERT_TRUE(rootRetirement.IsErr());
+    EXPECT_EQ(rootRetirement.GetError().Code(), duct::ErrorCode::InvalidState);
+    EXPECT_TRUE(registry.ResolveLive(root).IsOk());
+
+    ASSERT_TRUE(registry.BeginRetirement(grandchild, 21U).IsOk());
+    ASSERT_TRUE(registry.BeginRetirement(child, 22U).IsOk());
+    ASSERT_TRUE(registry.BeginRetirement(root, 23U).IsOk());
+
+    EXPECT_TRUE(registry.Release(root, 24U).IsErr());
+    ASSERT_TRUE(registry.Release(grandchild, 25U).IsOk());
+    ASSERT_TRUE(registry.Release(child, 26U).IsOk());
+    ASSERT_TRUE(registry.Release(root, 27U).IsOk());
     EXPECT_EQ(registry.GetLeaseCount(), 0U);
 }
 

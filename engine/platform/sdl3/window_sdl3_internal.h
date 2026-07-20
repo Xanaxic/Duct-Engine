@@ -78,7 +78,6 @@ struct Window::Impl {
     /// Validates the Window lease before any SDL video/window operation. This keeps stale,
     /// retiring, cross-thread, and owner-outlived states from reaching SDL.
     [[nodiscard]] auto ValidateLive(std::string_view operation) const -> Result<void>;
-    [[nodiscard]] auto CanUseSdl() const noexcept -> bool;
 
 #if defined(_WIN32)
     [[nodiscard]] auto EnableWin32CustomChrome() -> Result<void>;

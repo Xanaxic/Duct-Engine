@@ -64,6 +64,7 @@ WindowDesc:
   sizeConstraints: WindowSizeConstraints
   initialVisibility: WindowInitialVisibility = Visible
   taskbarMode: WindowTaskbarMode = Normal
+  parent: optional<WindowId> // 同一 Platform 中的 non-owning typed relation
   initialPosition: optional<WindowLogicalPosition>
                             // virtual-desktop logical coordinates；负坐标合法
   focusable: bool = true
@@ -91,6 +92,19 @@ lifetime。
 显式 `InvalidData`，不得以 `(0,0)` 冒充成功。`WindowTaskbarMode::Utility`、focusable、always-on-top 也在
 native create property 阶段设置。title、opacity、always-on-top 的运行时变更全部保留 SDL failure；title
 拒绝 embedded NUL，opacity 拒绝 NaN/Inf 和 `[0,1]` 外值。
+
+`WindowDesc::parent` 与 `Window::SetParent()` 通过 Platform-owned registry 保存 non-owning typed
+relation，并同时验证真实 `SDL_Window` parent。parent 必须属于当前 registry 且处于 Live；self-parent、
+cycle、stale/retiring parent 与重复设置均显式返回 Err。SDL 明确禁止直接把窗口 reparent 到当前 sibling，
+因此该情况也 fail-closed；调用方必须先 `SetParent(nullopt)`，再设置新 parent。关系变化不转移 Window
+lease 或 presentation target ownership。
+
+`Window::BeginRetirement()` 是不可回滚转换：registry 先移除 live event mapping 并建立 tombstone，再请求
+OS hide；hide 失败仍保持 Retiring。Retiring lease 保留 typed ID 和 native resource lifetime，但除 `Id()` 与
+析构外的 Window 操作全部显式失败。parent 有 Live child 时不得开始 retirement；child 已 reparent 或进入
+Retiring 后才允许 parent retirement。正常 owner 必须按 child-before-parent 释放 lease；若误序析构，backend
+会记录错误并先拆除 native child relation，拆除失败则把 parent native cleanup 延后到最终 SDL shutdown，
+不得让 SDL 的递归 parent destruction 造成 child UAF。
 
 `WindowSizeConstraints` 以逻辑像素声明最小尺寸和工作区可达策略。平台默认 `320 x 200`；
 Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor 使用 `960 x 640`。
@@ -224,7 +238,9 @@ M1-A 已落地第一段真实基础：`Platform::Impl` 是 backend-private SDL w
 `Window` 是携带 typed `WindowId {index, generation}` 的 move-only lease。成功创建后 native pointer、
 `SDL_WindowID` 与 typed ID 同时登记；move 不改变 typed ID；销毁递增 generation，stale ID 不会命中新
 窗口。registry 用 event timestamp 与至少保留到下一次成功 `PollEvents()` 的 tombstone 拒绝 SDL ID
-复用后的迟到事件。`SDL_WindowID` 不越过 backend 边界。
+复用后的迟到事件。process-level per-slot generation domain 跨顺序 Platform lifetime 保留下一代值，
+因此旧 Platform 的 bare `WindowId` 也不会别名到 successor Platform 的窗口。`SDL_WindowID` 不越过
+backend 边界。
 
 `Platform::PollEvents()` 是唯一 SDL event pump。现有 close、resize、framebuffer resize、focus、key、
 mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有效 `WindowId` 进入 public
@@ -234,9 +250,9 @@ mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有�
 
 不引入只转发容器的 `MultiWindowManager`，也不广播原始输入 event。未来跨窗口快捷键由 product command
 owner 基于 focused window 与明确 command scope 决定。当前 Application 产品路径仍只拥有一个 primary
-Window；typed position/visibility/state control 已进入 Window 真实路径，但 parent/retirement、display
-capability、pointer capture、事件 coalescing 与 ImGui viewport owner 仍属于 M1-A 后续批次，不能把
-Platform 基础误写成产品级 detached viewport 已完成。
+Window；typed position/visibility/state control、parent relation 与 retirement quarantine 已进入 Window
+真实路径，但 display capability、pointer capture、事件 coalescing 与 ImGui viewport owner 仍属于 M1-A
+后续批次，不能把 Platform 基础误写成产品级 detached viewport 已完成。
 
 完成后，编辑器才可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
 
@@ -1083,7 +1099,7 @@ WindowId Window::Id() const noexcept;
 
 // ── Window 文本输入生命周期（window.h）─────────────────────────────
 Result<void> SetTextInputEnabled(bool enabled);   // SDL_StartTextInput / StopTextInput
-bool         IsTextInputEnabled() const noexcept;  // SDL_TextInputActive
+Result<bool> IsTextInputEnabled() const;           // SDL_TextInputActive；非法 lease → Err
 Result<void> SetTextInputArea(const TextInputRect& rect, int32_t cursorPos);
                                                    // SDL_SetTextInputArea；逻辑坐标
 // SDL 失败 → Err；未初始化 Window → Err
@@ -1198,6 +1214,8 @@ Window:
   SetTitle(title: string_view) → Result<void>
   SetOpacity(float) → Result<void>
   SetAlwaysOnTop(bool) → Result<void>
+  SetParent(optional<WindowId>) → Result<void>
+  BeginRetirement() → Result<void>         // quarantine events，随后 hidden；不可回滚
 
   // Vulkan 关键接口
   GetNativeHandle() → Result<NativeWindowHandle>  // HWND / X11 Window / Wayland Surface
