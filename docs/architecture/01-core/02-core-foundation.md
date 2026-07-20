@@ -217,6 +217,15 @@ symlinks and symlinks that resolve outside the mount root are rejected as `Inval
 owner-thread only; callers that share it across threads must provide external
 ownership/synchronization.
 
+## Engine Config Contract
+
+`EngineConfig::rendering.backend` uses the Core-owned `RenderingBackend::{Vulkan,D3D12}` enum so
+persisted config parsing does not depend upward on RHI or Platform types. The optional
+`[rendering] backend` string accepts `vulkan` and `d3d12` case-insensitively. An omitted field keeps
+the additive compatibility default `Vulkan`; an unknown or malformed supported value returns
+`FileCorrupted` and never falls back to another backend. Mapping this Core value to window-surface
+intent and RHI backend selection belongs to Application.
+
 ## Project Manifest Contract
 
 Core owns the minimal project manifest parser because editor, runtime, and future tools all need the

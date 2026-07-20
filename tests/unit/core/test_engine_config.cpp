@@ -27,6 +27,7 @@ TEST(EngineConfig, DefaultConfig) {
     EXPECT_TRUE(config.window.height == 720);
     EXPECT_TRUE(config.window.resizable == true);
     EXPECT_TRUE(config.window.highDpi == true);
+    EXPECT_EQ(config.rendering.backend, RenderingBackend::Vulkan);
     EXPECT_TRUE(config.rendering.validation == true);
     EXPECT_TRUE(config.rendering.vsync == "mailbox");
     EXPECT_TRUE(config.rendering.mode == "scene");
@@ -45,6 +46,7 @@ TEST(EngineConfig, LoadValidConfig) {
                        "high_dpi = false\n"
                        "\n"
                        "[rendering]\n"
+                       "backend = \"d3d12\"\n"
                        "clear_color = [0.2, 0.3, 0.4, 1.0]\n"
                        "validation = false\n"
                        "vsync = \"off\"\n"
@@ -60,6 +62,7 @@ TEST(EngineConfig, LoadValidConfig) {
     EXPECT_TRUE(config.window.height == 1080);
     EXPECT_TRUE(config.window.resizable == false);
     EXPECT_TRUE(config.window.highDpi == false);
+    EXPECT_EQ(config.rendering.backend, RenderingBackend::D3D12);
     EXPECT_TRUE(config.rendering.validation == false);
     EXPECT_TRUE(config.rendering.vsync == "off");
     EXPECT_TRUE(config.rendering.mode == "scene");
@@ -105,6 +108,49 @@ TEST(EngineConfig, ClearColorParsing) {
     EXPECT_TRUE(config.rendering.clearColor.y == 0.0F);
     EXPECT_TRUE(config.rendering.clearColor.z == 0.0F);
     EXPECT_TRUE(config.rendering.clearColor.w == 1.0F);
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, RenderingBackendParsingIsAdditiveAndCaseNormalized) {
+    const auto path = MakeTempPath("duct_engine_config_backend.toml");
+
+    WriteFile(path, "[rendering]\nmode = \"scene\"\n");
+    auto legacyResult = LoadEngineConfig(path);
+    ASSERT_TRUE(legacyResult.IsOk());
+    EXPECT_EQ(legacyResult.Unwrap().rendering.backend, RenderingBackend::Vulkan);
+
+    WriteFile(path, "[rendering]\nbackend = \"VULKAN\"\n");
+    auto vulkanResult = LoadEngineConfig(path);
+    ASSERT_TRUE(vulkanResult.IsOk());
+    EXPECT_EQ(vulkanResult.Unwrap().rendering.backend, RenderingBackend::Vulkan);
+
+    WriteFile(path, "[rendering]\nbackend = \"D3D12\"\n");
+    auto d3d12Result = LoadEngineConfig(path);
+    ASSERT_TRUE(d3d12Result.IsOk());
+    EXPECT_EQ(d3d12Result.Unwrap().rendering.backend, RenderingBackend::D3D12);
+
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, UnknownRenderingBackendFailsClosed) {
+    const auto path = MakeTempPath("duct_engine_config_unknown_backend.toml");
+    WriteFile(path, "[rendering]\nbackend = \"metal\"\n");
+
+    auto result = LoadEngineConfig(path);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted);
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, MalformedRenderingBackendFailsClosed) {
+    const auto path = MakeTempPath("duct_engine_config_malformed_backend.toml");
+    WriteFile(path, "[rendering]\nbackend = d3d12\n");
+
+    auto result = LoadEngineConfig(path);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
 

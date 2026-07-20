@@ -30,6 +30,24 @@ auto ParseVsync(std::string_view value) -> Result<std::string> {
                                     duct::ErrorSubsystem::Core);
 }
 
+auto ParseRenderingBackend(std::string_view value) -> Result<RenderingBackend> {
+    auto stringResult = parse::ParseQuotedString(value);
+    if (stringResult.IsErr()) {
+        return Result<RenderingBackend>::Err(std::move(stringResult).TakeError());
+    }
+
+    const std::string normalized = parse::ToLowerAscii(std::move(stringResult).Unwrap());
+    if (normalized == "vulkan") {
+        return Result<RenderingBackend>::Ok(RenderingBackend::Vulkan);
+    }
+    if (normalized == "d3d12") {
+        return Result<RenderingBackend>::Ok(RenderingBackend::D3D12);
+    }
+    return Result<RenderingBackend>::Err(ErrorCode::FileCorrupted,
+                                         "Unsupported rendering backend: " + normalized,
+                                         duct::ErrorSubsystem::Core);
+}
+
 } // anonymous namespace
 
 auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineConfig> {
@@ -135,7 +153,15 @@ auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineCon
                 DUCT_LOG_DEBUG(kLogCat, "Unknown window config key: %s", key.c_str());
             }
         } else if (currentSection == "rendering") {
-            if (key == "clear_color") {
+            if (key == "backend") {
+                auto parsed = ParseRenderingBackend(value);
+                if (parsed.IsErr()) {
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
+                }
+                config.rendering.backend = parsed.Unwrap();
+            } else if (key == "clear_color") {
                 auto parsed = parse::ParseFloat4(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
