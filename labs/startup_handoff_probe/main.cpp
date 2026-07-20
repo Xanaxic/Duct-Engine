@@ -19,6 +19,7 @@
 #include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace duct::startup_handoff_probe {
 
@@ -46,6 +47,17 @@ struct WindowSession final {
 
 [[nodiscard]] auto ExtentText(PixelExtent extent) -> std::string {
     return std::to_string(extent.width) + "x" + std::to_string(extent.height);
+}
+
+[[nodiscard]] auto JoinEvidenceList(const std::vector<std::string>& values) -> std::string {
+    std::string joined;
+    for (std::size_t index = 0; index < values.size(); ++index) {
+        if (index != 0) {
+            joined += ';';
+        }
+        joined += values[index];
+    }
+    return joined;
 }
 
 [[nodiscard]] auto RectText(const RECT& rectangle) -> std::string {
@@ -768,9 +780,19 @@ struct WindowVisibilitySamples final {
          {"deviceId", std::to_string(environment.deviceId)},
          {"driverVersionRaw", std::to_string(environment.driverVersion)},
          {"driverIdRaw", std::to_string(environment.driverId)},
+         {"requestedApiVersion", VulkanVersionText(environment.requestedApiVersion)},
          {"deviceApiVersion", VulkanVersionText(environment.deviceApiVersion)},
          {"loaderApiVersion", VulkanVersionText(environment.loaderApiVersion)},
          {"headerApiVersion", VulkanVersionText(environment.headerApiVersion)},
+         {"enabledInstanceExtensionCount",
+          std::to_string(environment.enabledInstanceExtensions.size())},
+         {"enabledInstanceExtensions", JoinEvidenceList(environment.enabledInstanceExtensions)},
+         {"enabledDeviceExtensionCount",
+          std::to_string(environment.enabledDeviceExtensions.size())},
+         {"enabledDeviceExtensions", JoinEvidenceList(environment.enabledDeviceExtensions)},
+         {"enabledLayerCount", std::to_string(environment.enabledLayers.size())},
+         {"enabledLayers", JoinEvidenceList(environment.enabledLayers)},
+         {"enabledCoreFeatureCount", std::to_string(environment.enabledCoreFeatureCount)},
          {"graphicsQueueFamily", std::to_string(environment.graphicsQueueFamily)},
          {"presentQueueFamily", std::to_string(environment.presentQueueFamily)},
          {"imageCount", std::to_string(environment.imageCount)},

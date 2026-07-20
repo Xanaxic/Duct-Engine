@@ -239,6 +239,15 @@ template <typename Properties>
     });
 }
 
+[[nodiscard]] auto CopyNames(const std::vector<const char*>& names) -> std::vector<std::string> {
+    std::vector<std::string> copies;
+    copies.reserve(names.size());
+    for (const char* name : names) {
+        copies.emplace_back(name);
+    }
+    return copies;
+}
+
 [[nodiscard]] auto QueryLoaderVersion() -> Result<std::uint32_t> {
     std::uint32_t version = VK_API_VERSION_1_0;
     auto enumerateVersion = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
@@ -757,6 +766,8 @@ auto VulkanHandoffProbe::Create(SDL_Window* window, PixelExtent requestedExtent,
             enabledExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         }
     }
+    std::vector<std::string> enabledInstanceExtensionNames = CopyNames(enabledExtensions);
+    std::vector<std::string> enabledLayerNames = CopyNames(enabledLayers);
 
     VkApplicationInfo applicationInfo{};
     applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -823,13 +834,15 @@ auto VulkanHandoffProbe::Create(SDL_Window* window, PixelExtent requestedExtent,
         queueInfos.push_back(queueInfo);
     }
 
-    const char* deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    std::vector<const char*> deviceExtensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    std::vector<std::string> enabledDeviceExtensionNames = CopyNames(deviceExtensions);
     VkDeviceCreateInfo deviceInfo{};
     deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     deviceInfo.queueCreateInfoCount = static_cast<std::uint32_t>(queueInfos.size());
     deviceInfo.pQueueCreateInfos = queueInfos.data();
-    deviceInfo.enabledExtensionCount = 1;
-    deviceInfo.ppEnabledExtensionNames = deviceExtensions;
+    deviceInfo.enabledExtensionCount = static_cast<std::uint32_t>(deviceExtensions.size());
+    deviceInfo.ppEnabledExtensionNames = deviceExtensions.data();
+    deviceInfo.pEnabledFeatures = nullptr;
     result = vkCreateDevice(state->physicalDevice, &deviceInfo, nullptr, &state->device);
     if (result != VK_SUCCESS) {
         return Result<VulkanHandoffProbe>::Err(MakeVulkanProbeError("vkCreateDevice", result));
@@ -938,25 +951,30 @@ auto VulkanHandoffProbe::Create(SDL_Window* window, PixelExtent requestedExtent,
         return Result<VulkanHandoffProbe>::Err(std::move(syncResult).TakeError());
     }
 
-    state->environment =
-        VulkanEnvironmentSnapshot{.deviceName = candidate.properties.deviceName,
-                                  .driverName = {},
-                                  .driverInfo = {},
-                                  .vendorId = candidate.properties.vendorID,
-                                  .deviceId = candidate.properties.deviceID,
-                                  .driverVersion = candidate.properties.driverVersion,
-                                  .driverId = 0,
-                                  .deviceApiVersion = candidate.properties.apiVersion,
-                                  .loaderApiVersion = loaderVersion.Unwrap(),
-                                  .headerApiVersion = VK_HEADER_VERSION_COMPLETE,
-                                  .graphicsQueueFamily = candidate.queues.graphics,
-                                  .presentQueueFamily = candidate.queues.present,
-                                  .imageCount = actualImageCount,
-                                  .deviceType = candidate.properties.deviceType,
-                                  .surfaceFormat = surfaceFormat.format,
-                                  .colorSpace = surfaceFormat.colorSpace,
-                                  .presentMode = presentMode,
-                                  .validationEnabled = enableValidation};
+    state->environment = VulkanEnvironmentSnapshot{
+        .deviceName = candidate.properties.deviceName,
+        .driverName = {},
+        .driverInfo = {},
+        .enabledInstanceExtensions = std::move(enabledInstanceExtensionNames),
+        .enabledDeviceExtensions = std::move(enabledDeviceExtensionNames),
+        .enabledLayers = std::move(enabledLayerNames),
+        .vendorId = candidate.properties.vendorID,
+        .deviceId = candidate.properties.deviceID,
+        .driverVersion = candidate.properties.driverVersion,
+        .driverId = 0,
+        .requestedApiVersion = VK_API_VERSION_1_3,
+        .deviceApiVersion = candidate.properties.apiVersion,
+        .loaderApiVersion = loaderVersion.Unwrap(),
+        .headerApiVersion = VK_HEADER_VERSION_COMPLETE,
+        .graphicsQueueFamily = candidate.queues.graphics,
+        .presentQueueFamily = candidate.queues.present,
+        .imageCount = actualImageCount,
+        .enabledCoreFeatureCount = 0,
+        .deviceType = candidate.properties.deviceType,
+        .surfaceFormat = surfaceFormat.format,
+        .colorSpace = surfaceFormat.colorSpace,
+        .presentMode = presentMode,
+        .validationEnabled = enableValidation};
     VkPhysicalDeviceDriverProperties driverProperties{};
     driverProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
     VkPhysicalDeviceProperties2 properties2{};

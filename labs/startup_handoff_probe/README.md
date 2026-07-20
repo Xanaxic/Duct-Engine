@@ -16,7 +16,8 @@ the probe. The target is opt-in through `DUCT_BUILD_LABS=ON`.
 
 `window-only` proves the executable manifest, native Splash thread and SDL hidden-window foundation.
 `vulkan` additionally performs a real hidden Present, no-activate reveal, post-show Present,
-surface/extent stability checks, validation-layer capture and composed-frame capture. `d3d12`
+surface/extent stability checks, enabled extension/layer/core-feature fingerprinting,
+validation-layer capture and composed-frame capture. `d3d12`
 performs the same handoff through a hardware D3D12 device and flip-discard swapchain. It records the
 raw `Present` HRESULT and back-buffer indices, accepts only exact `S_OK` as Presented, captures the
 D3D12/DXGI debug queues, and never falls back to Vulkan.
