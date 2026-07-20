@@ -69,7 +69,7 @@ namespace detail {
 struct EditorBootstrapOperations {
     std::function<Result<ProjectManagerRunResult>(const EditorProjectManagerLaunchDesc&)>
         runProjectManager;
-    std::function<Result<void>(const EditorLaunchDesc&)> runEditor;
+    std::function<Result<EditorWorkspaceRunOutcome>(const EditorLaunchDesc&)> runEditor;
 };
 
 [[nodiscard]] auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,

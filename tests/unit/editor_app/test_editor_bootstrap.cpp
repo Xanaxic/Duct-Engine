@@ -1,6 +1,7 @@
 #include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/bootstrap/editor_bootstrap.h"
 
+#include "engine/application/startup_transaction.h"
 #include "engine/core/config/project_config.h"
 #include "engine/tools/editor_project/project_template.h"
 #include "tests/shared/temp_dir.h"
@@ -30,6 +31,11 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     ASSERT_TRUE(output.good()) << path;
     output << text;
+}
+
+auto WorkspaceUserExitResult() -> duct::Result<duct::editor::EditorWorkspaceRunOutcome> {
+    return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
+        duct::editor::EditorWorkspaceUserExit{});
 }
 } // namespace
 
@@ -128,7 +134,7 @@ TEST(EditorBootstrapCoordinator, CorruptedCliProjectReturnsToManagerWithoutFakeR
         .runEditor =
             [&](const auto&) {
                 ++workspaceCalls;
-                return duct::Result<void>::Ok();
+                return WorkspaceUserExitResult();
             },
     };
 
@@ -284,7 +290,7 @@ TEST(EditorBootstrapCoordinator, RevalidatesManagerSelectionBeforeStartingWorksp
                     startedWorkspacePath = *desc.projectPath;
                 }
                 startedWorkspaceId = desc.expectedProjectId;
-                return duct::Result<void>::Ok();
+                return WorkspaceUserExitResult();
             },
     };
 
@@ -336,7 +342,7 @@ TEST(EditorBootstrapCoordinator, InvalidatedHandoffReturnsToManagerWithStartupEr
         .runEditor =
             [&](const auto&) {
                 ++workspaceCalls;
-                return duct::Result<void>::Ok();
+                return WorkspaceUserExitResult();
             },
     };
 
@@ -379,7 +385,7 @@ TEST(EditorBootstrapCoordinator, ReplacedManifestIdentityReturnsToOriginalProjec
         .runEditor =
             [&](const auto&) {
                 ++workspaceCalls;
-                return duct::Result<void>::Ok();
+                return WorkspaceUserExitResult();
             },
     };
 
@@ -403,9 +409,9 @@ TEST(EditorBootstrapCoordinator, WorkspaceFatalErrorPropagatesWithoutManagerFall
             },
         .runEditor =
             [&](const auto&) {
-                return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
-                                               "workspace runtime failed",
-                                               duct::ErrorSubsystem::Editor);
+                return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+                    duct::ErrorCode::BackendFailure, "workspace runtime failed",
+                    duct::ErrorSubsystem::Editor);
             },
     };
 
@@ -414,6 +420,188 @@ TEST(EditorBootstrapCoordinator, WorkspaceFatalErrorPropagatesWithoutManagerFall
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::BackendFailure);
     EXPECT_EQ(managerCalls, 1);
+}
+
+TEST(EditorBootstrapCoordinator, WorkspaceStartupFailureReturnsToManagerOnceWithRecovery) {
+    auto temp = duct::tests::TempDir::Create("editor_bootstrap_workspace_startup_failure").Unwrap();
+    const auto projectPath = CreateValidProject(temp);
+    const auto project = duct::config::LoadProject(projectPath).Unwrap();
+    const auto gateId = duct::app::StartupGateId::Parse("workspace.test_startup").Unwrap();
+    const auto expectedFailure =
+        duct::Error(duct::ErrorCode::BackendFailure, "initial present failed",
+                    duct::ErrorSubsystem::Rendering)
+            .WithContext("workspace startup handoff");
+    int managerCalls = 0;
+    int workspaceCalls = 0;
+    duct::editor::detail::EditorBootstrapOperations operations{
+        .runProjectManager =
+            [&](const duct::editor::EditorProjectManagerLaunchDesc& desc) {
+                ++managerCalls;
+                if (managerCalls == 1) {
+                    EXPECT_FALSE(desc.startupError.has_value());
+                    EXPECT_FALSE(desc.workspaceRecovery.has_value());
+                    return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                        duct::editor::ProjectManagerWorkspaceLaunchRequest{
+                            .projectId = project.id,
+                            .canonicalProjectPath = project.projectPath,
+                            .origin = duct::editor::ProjectManagerWorkspaceLaunchOrigin::
+                                RecentProjectOpen,
+                        });
+                }
+
+                EXPECT_TRUE(desc.startupError.has_value());
+                if (desc.startupError.has_value()) {
+                    EXPECT_NE(desc.startupError->detail.find("Startup gate: " +
+                                                             std::string(gateId.Value())),
+                              std::string::npos);
+                    EXPECT_NE(desc.startupError->detail.find(duct::FormatError(expectedFailure)),
+                              std::string::npos);
+                }
+                EXPECT_TRUE(desc.workspaceRecovery.has_value());
+                if (desc.workspaceRecovery.has_value()) {
+                    EXPECT_EQ(desc.workspaceRecovery->projectId, project.id);
+                    EXPECT_EQ(desc.workspaceRecovery->origin,
+                              duct::editor::ProjectManagerWorkspaceLaunchOrigin::RecentProjectOpen);
+                    EXPECT_EQ(desc.workspaceRecovery->failure.Code(),
+                              duct::ErrorCode::BackendFailure);
+                    EXPECT_EQ(duct::FormatError(desc.workspaceRecovery->failure),
+                              duct::FormatError(expectedFailure));
+                }
+                return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                    duct::editor::ProjectManagerUserExit{});
+            },
+        .runEditor =
+            [&](const auto&) {
+                ++workspaceCalls;
+                return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
+                    duct::editor::EditorWorkspaceStartupFailed{
+                        .gateId = gateId,
+                        .failure = expectedFailure,
+                    });
+            },
+    };
+
+    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(managerCalls, 2);
+    EXPECT_EQ(workspaceCalls, 1);
+}
+
+TEST(EditorBootstrapCoordinator, CliWorkspaceStartupFailureReturnsWithoutFakeRecovery) {
+    auto temp = duct::tests::TempDir::Create("editor_bootstrap_cli_startup_failure").Unwrap();
+    const auto projectPath = CreateValidProject(temp);
+    const auto gateId = duct::app::StartupGateId::Parse("workspace.cli_startup").Unwrap();
+    duct::editor::EditorBootstrapDesc desc;
+    desc.projectPath = projectPath;
+    int managerCalls = 0;
+    int workspaceCalls = 0;
+    duct::editor::detail::EditorBootstrapOperations operations{
+        .runProjectManager =
+            [&](const duct::editor::EditorProjectManagerLaunchDesc& managerDesc) {
+                ++managerCalls;
+                EXPECT_TRUE(managerDesc.startupError.has_value());
+                if (managerDesc.startupError.has_value()) {
+                    EXPECT_NE(managerDesc.startupError->detail.find(gateId.Value()),
+                              std::string::npos);
+                }
+                EXPECT_FALSE(managerDesc.workspaceRecovery.has_value());
+                return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                    duct::editor::ProjectManagerUserExit{});
+            },
+        .runEditor =
+            [&](const auto&) {
+                ++workspaceCalls;
+                return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
+                    duct::editor::EditorWorkspaceStartupFailed{
+                        .gateId = gateId,
+                        .failure =
+                            duct::Error(duct::ErrorCode::BackendFailure, "CLI startup failed",
+                                        duct::ErrorSubsystem::Rendering),
+                    });
+            },
+    };
+
+    auto result = duct::editor::detail::RunEditorBootstrapCoordinator(desc, operations);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(managerCalls, 1);
+    EXPECT_EQ(workspaceCalls, 1);
+}
+
+TEST(EditorBootstrapCoordinator, RepeatedStartupFailuresReplaceRecoveryWithoutStaleState) {
+    auto firstTemp = duct::tests::TempDir::Create("editor_bootstrap_repeat_first").Unwrap();
+    auto secondTemp = duct::tests::TempDir::Create("editor_bootstrap_repeat_second").Unwrap();
+    const auto first = duct::config::LoadProject(CreateValidProject(firstTemp)).Unwrap();
+    const auto second = duct::config::LoadProject(CreateValidProject(secondTemp)).Unwrap();
+    const auto firstGate = duct::app::StartupGateId::Parse("workspace.first_failure").Unwrap();
+    const auto secondGate = duct::app::StartupGateId::Parse("workspace.second_failure").Unwrap();
+    int managerCalls = 0;
+    int workspaceCalls = 0;
+    duct::editor::detail::EditorBootstrapOperations operations{
+        .runProjectManager =
+            [&](const duct::editor::EditorProjectManagerLaunchDesc& desc) {
+                ++managerCalls;
+                if (managerCalls == 1) {
+                    return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                        duct::editor::ProjectManagerWorkspaceLaunchRequest{
+                            .projectId = first.id,
+                            .canonicalProjectPath = first.projectPath,
+                            .origin = duct::editor::ProjectManagerWorkspaceLaunchOrigin::
+                                RecentProjectOpen,
+                        });
+                }
+                EXPECT_TRUE(desc.startupError.has_value());
+                EXPECT_TRUE(desc.workspaceRecovery.has_value());
+                if (managerCalls == 2) {
+                    if (desc.startupError.has_value()) {
+                        EXPECT_NE(desc.startupError->detail.find(firstGate.Value()),
+                                  std::string::npos);
+                    }
+                    if (desc.workspaceRecovery.has_value()) {
+                        EXPECT_EQ(desc.workspaceRecovery->projectId, first.id);
+                    }
+                    return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                        duct::editor::ProjectManagerWorkspaceLaunchRequest{
+                            .projectId = second.id,
+                            .canonicalProjectPath = second.projectPath,
+                            .origin =
+                                duct::editor::ProjectManagerWorkspaceLaunchOrigin::ProjectCreation,
+                        });
+                }
+                if (desc.startupError.has_value()) {
+                    EXPECT_NE(desc.startupError->detail.find(secondGate.Value()),
+                              std::string::npos);
+                    EXPECT_EQ(desc.startupError->detail.find(firstGate.Value()), std::string::npos);
+                }
+                if (desc.workspaceRecovery.has_value()) {
+                    EXPECT_EQ(desc.workspaceRecovery->projectId, second.id);
+                    EXPECT_EQ(desc.workspaceRecovery->origin,
+                              duct::editor::ProjectManagerWorkspaceLaunchOrigin::ProjectCreation);
+                }
+                return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                    duct::editor::ProjectManagerUserExit{});
+            },
+        .runEditor =
+            [&](const auto&) {
+                ++workspaceCalls;
+                const auto& gate = workspaceCalls == 1 ? firstGate : secondGate;
+                const char* message =
+                    workspaceCalls == 1 ? "first startup failed" : "second startup failed";
+                return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
+                    duct::editor::EditorWorkspaceStartupFailed{
+                        .gateId = gate,
+                        .failure = duct::Error(duct::ErrorCode::BackendFailure, message,
+                                               duct::ErrorSubsystem::Rendering),
+                    });
+            },
+    };
+
+    auto result = duct::editor::detail::RunEditorBootstrapCoordinator({}, operations);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(managerCalls, 3);
+    EXPECT_EQ(workspaceCalls, 2);
 }
 
 TEST(EditorBootstrapCoordinator, UnicodeNativePathSurvivesManagerToApplicationHandoff) {
@@ -443,7 +631,7 @@ TEST(EditorBootstrapCoordinator, UnicodeNativePathSurvivesManagerToApplicationHa
                     applicationPath = *desc.projectPath;
                 }
                 applicationProjectId = desc.expectedProjectId;
-                return duct::Result<void>::Ok();
+                return WorkspaceUserExitResult();
             },
     };
 

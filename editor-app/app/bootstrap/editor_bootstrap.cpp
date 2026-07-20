@@ -61,8 +61,8 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
     return Result<ProjectManagerStartupError>::Ok(std::move(startupError));
 }
 
-[[nodiscard]] auto
-BuildWorkspaceValidationFailurePlan(const EditorWorkspaceLaunchCandidate& candidate, Error failure)
+[[nodiscard]] auto BuildWorkspaceFailurePlan(const EditorWorkspaceLaunchCandidate& candidate,
+                                             Error failure, const app::StartupGateId* startupGateId)
     -> Result<EditorBootstrapPlan> {
     const auto diagnostic = FormatError(failure);
     DUCT_LOG_WARN(kLogCategory, "Project launch returned to Project Manager: %s",
@@ -72,9 +72,23 @@ BuildWorkspaceValidationFailurePlan(const EditorWorkspaceLaunchCandidate& candid
         return Result<EditorBootstrapPlan>::Err(std::move(startupError).TakeError());
     }
 
+    auto startupErrorValue = std::move(startupError).Unwrap();
+    if (startupGateId != nullptr) {
+        std::string detail = "Startup gate: ";
+        detail += startupGateId->Value();
+        detail += "\n";
+        detail += diagnostic;
+        if (!startupErrorValue.detail.empty() &&
+            diagnostic.find(startupErrorValue.detail) == std::string::npos) {
+            detail += "\n";
+            detail += startupErrorValue.detail;
+        }
+        startupErrorValue.detail = std::move(detail);
+    }
+
     EditorBootstrapPlan plan;
     plan.mode = EditorBootstrapMode::ProjectManager;
-    plan.managerStartupError = std::move(startupError).Unwrap();
+    plan.managerStartupError = std::move(startupErrorValue);
     if (candidate.expectedProjectId.has_value() && candidate.projectManagerOrigin.has_value()) {
         plan.managerWorkspaceRecovery = ProjectManagerWorkspaceLaunchRecovery{
             .projectId = *candidate.expectedProjectId,
@@ -264,8 +278,8 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             }
             auto validated = ValidateWorkspaceCandidate(*plan.workspaceCandidate);
             if (validated.IsErr()) {
-                auto failurePlan = BuildWorkspaceValidationFailurePlan(
-                    *plan.workspaceCandidate, std::move(validated).TakeError());
+                auto failurePlan = BuildWorkspaceFailurePlan(
+                    *plan.workspaceCandidate, std::move(validated).TakeError(), nullptr);
                 if (failurePlan.IsErr()) {
                     return Result<void>::Err(std::move(failurePlan).TakeError());
                 }
@@ -273,11 +287,28 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 break;
             }
             auto workspace = std::move(validated).Unwrap();
-            return operations.runEditor(EditorLaunchDesc{
+            auto runResult = operations.runEditor(EditorLaunchDesc{
                 .projectPath = std::move(workspace.projectPath),
                 .expectedProjectId = workspace.projectId,
                 .engineResourceRoot = desc.engineResourceRoot,
             });
+            if (runResult.IsErr()) {
+                return Result<void>::Err(std::move(runResult).TakeError());
+            }
+            auto outcome = std::move(runResult).Unwrap();
+            if (std::holds_alternative<EditorWorkspaceUserExit>(outcome)) {
+                return Result<void>::Ok();
+            }
+
+            auto startupFailure = std::move(std::get<EditorWorkspaceStartupFailed>(outcome));
+            auto failurePlan = BuildWorkspaceFailurePlan(*plan.workspaceCandidate,
+                                                         std::move(startupFailure.failure),
+                                                         &startupFailure.gateId);
+            if (failurePlan.IsErr()) {
+                return Result<void>::Err(std::move(failurePlan).TakeError());
+            }
+            plan = std::move(failurePlan).Unwrap();
+            break;
         }
         default:
             return Result<void>::Err(ErrorCode::InvalidData, "Unknown editor bootstrap mode",

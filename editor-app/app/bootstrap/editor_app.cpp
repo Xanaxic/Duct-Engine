@@ -156,7 +156,7 @@ constexpr log::Category kLogCategory{"EditorApp"};
 }
 } // namespace
 
-auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
+auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspaceRunOutcome> {
     app::ApplicationDesc desc;
     desc.projectPath = launchDesc.projectPath;
     desc.expectedProjectId = launchDesc.expectedProjectId;
@@ -185,10 +185,14 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        return Result<void>::Err(std::move(appResult).TakeError());
+        return Result<EditorWorkspaceRunOutcome>::Err(std::move(appResult).TakeError());
     }
     auto application = std::move(appResult).Unwrap();
-    return application.Run();
+    auto runResult = application.Run();
+    if (runResult.IsErr()) {
+        return Result<EditorWorkspaceRunOutcome>::Err(std::move(runResult).TakeError());
+    }
+    return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
 }
 
 auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)

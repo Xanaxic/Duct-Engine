@@ -1,7 +1,7 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-B shutdown disposition contract passed; execute typed workspace outcome next
-(2026-07-20)
+Status: S1-B typed workspace outcome consumer passed; execute startup-session producer next
+(2026-07-21)
 
 Date: 2026-07-20
 
@@ -1561,6 +1561,23 @@ S1-B 的 cleanup/commit 分离已作为第二个独立子任务通过；typed pr
 - MSVC+Ninja 聚焦 policy/contract CTest 5/5 通过，runtime/editor、两项 labs、Application GPU test target
   和受影响单测 target 均完成编译链接；默认 MSVC+Ninja 全量 build 344/344 完成；Application/editor-app
   标签 297/297 通过，另 2 项 configured GPU test 保持显式 disabled；include/UI/error policy、build graph、
+  ArchMap source/generated/tests 与 `git diff --check` 全部通过。
+
+#### S1-B3 Typed workspace outcome consumer 执行记录（2026-07-21）
+
+S1-B 的 typed downstream route 已作为第三个独立子任务通过；startup transaction producer、有序 teardown
+与真实 `StartupFailed` disposition 选择仍按步骤 5、7 继续执行：
+
+- `RunEditor()` 与 `EditorBootstrapOperations::runEditor` 一次迁移为 closed
+  `Result<EditorWorkspaceRunOutcome>`；成功 application run 映射为 `EditorWorkspaceUserExit`，当前没有
+  readiness 证据的 Application create/run error 继续作为外层 `Err`，不猜测 pre-ready；
+- coordinator 消费 `EditorWorkspaceStartupFailed{gateId, failure}` 后构造新的 PM plan；startup error detail
+  保留稳定 gate ID 与完整 `FormatError(failure)`，PM-origin 保留原 ProjectId/origin/error recovery，direct
+  CLI 不伪造 recovery；
+- user exit 终止 coordinator，outer `Err` 直接向上传播；连续 typed startup failure 每次替换 plan，第二轮
+  Manager 不得看到第一轮 gate/recovery；
+- `duct_test_editor_bootstrap` 聚焦 build 与 `duct_editor` 链接完成，bootstrap CTest 21/21 通过；默认
+  MSVC+Ninja 全量增量 build 29/29 完成，editor-app label 203/203 通过；include/UI/error policy、build graph、
   ArchMap source/generated/tests 与 `git diff --check` 全部通过。
 
 完成门：不需要 splash，也能证明启动失败路径已经产品闭合。

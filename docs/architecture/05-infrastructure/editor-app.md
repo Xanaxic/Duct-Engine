@@ -75,9 +75,15 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   expected ProjectId 经 `EditorLaunchDesc` 进入 `ApplicationDesc`，Application 在自己的 manifest reload
   后再次比较身份，才允许 Platform/Workspace 创建。bootstrap validation failure 携带原 ProjectId/error
   recovery context 回到新的 startup-error Manager；direct CLI candidate 的失败也回 Manager，但不伪造
-  recent/create recovery。新 product session 在首次 content rebuild 前由 controller 将对应 recent entry
-  更新为 Missing/Corrupt。index save 失败作为原 handoff error 的 related error 保留，runtime fatal error
-  仍直接向上传播。旧 path-only request overload 仅保留为短期 source adapter，不代表正式产品合同。
+  recent/create recovery。`RunEditor()` 与 coordinator test seam 已返回 typed
+  `EditorWorkspaceRunOutcome`：coordinator 消费 `EditorWorkspaceStartupFailed` 时把稳定 gate ID 与完整
+  formatted `Error` 交给新的 startup-error Manager，只有真实 PM request 才同时生成 workspace recovery；
+  repeated failure 每次替换 plan，不得泄漏旧 recovery。当前真实 `RunEditor()` 尚未接入 startup transaction，
+  因此只产生 `EditorWorkspaceUserExit` 或外层 `Err`；pre-ready producer、`StartupFailed` disposition 与有序
+  teardown 仍属于后续 S1 接线，不能把任意 Application error 猜成 startup failure。新 product session 在首次
+  content rebuild 前由 controller 将对应 recent entry更新为 Missing/Corrupt。index save 失败作为原 handoff
+  error 的 related error 保留，runtime fatal error 仍直接向上传播。旧 path-only request overload 仅保留为
+  短期 source adapter，不代表正式产品合同。
 - `EditorBootstrapDesc`、`EditorLaunchDesc`、`ApplicationDesc` 的 project/resource-root handoff 均拥有
   `optional<filesystem::path>`；Workspace launch 还拥有非空 expected ProjectId，Application 不借用
   bootstrap 的 config snapshot。Windows executable 从 `wmain` 直接取得 native wide path；Linux argv
@@ -164,6 +170,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
     `NormalExit` / `RuntimeFailure` 保持 `PersistUserState`，`StartupFailed` 使用
     `DiscardTransientState`；未知 disposition 显式失败。Workbench 不依赖 `StartupTransaction`，且
     `editor_settings.toml` 的唯一 commit point 已收敛到 shutdown，启动中相机调速只更新内存状态。
+17. Workspace run outcome 是 closed variant：`EditorWorkspaceUserExit` 结束 coordinator；
+    `EditorWorkspaceStartupFailed` 必须携 typed gate ID 与原始 `Error` 并回到 Manager；外层 `Err` 保持 fatal。
+    direct CLI failure 不得生成虚假 recent/create recovery，连续失败不得复用上一轮 recovery。
 
 ## 验证
 
