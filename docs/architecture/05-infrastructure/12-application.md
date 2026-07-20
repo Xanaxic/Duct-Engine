@@ -46,7 +46,7 @@ Application
 │                       time::GameClock / time::FixedStepAccumulator
 ├── duct_platform    -> Platform, Window, Input, Timer, Event
 ├── duct_rhi         -> RHIDevice / RHIConfig / RHICommandList
-├── duct_rhi_vulkan  -> concrete Vulkan RHIDevice factory
+├── duct_rhi_dispatch -> config-selected Vulkan / D3D12 device factory
 ├── duct_render_core -> RF-01 RenderSetup / RenderFrameLifecycle product entry contract
 ├── duct_frame_graph -> product frame driver graph build/compile/execute
 ├── duct_gpu_runtime  -> app-owned GpuRuntime
@@ -75,6 +75,7 @@ Application
 | `engine/application/application.h` | `duct::app` | Public `Application` / `ApplicationDesc` API and move-only owner type. |
 | `engine/application/application.cpp` | `duct::app` | `Create()`, move operations, destructor, `Run()`, `RequestQuit()`, scene-only product render path creation. |
 | `engine/application/internal/application_internal.h` | `duct::app` | Internal `Application::Impl`, `ApplicationRuntimeState`, and `BuildEngineContext()`. |
+| `engine/application/rendering_backend_selection.h/.cpp` | `duct::app::detail` | Single config-to-Window/RHI backend selection contract; exposed for pure contract tests and rejects unknown Core enum values before platform startup. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
 | `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
@@ -124,6 +125,23 @@ struct ApplicationDesc {
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
 - `renderPathRequiresEngineResources`: requirement declaration for custom `renderPathFactory`. Built-in product mode `"scene"` requires `/engine`. `duct_editor_app` sets this field to true because `EditorRenderPath` embeds the render-runtime forward scene owner.
 - `renderPathFactory`: optional injection point for a custom render path. See **RenderPathFactory contract** below.
+
+### Rendering backend selection contract
+
+`Application::Create()` resolves `config.rendering.backend` exactly once through
+`RenderingBackendSelection` before Platform/Window/RHI creation:
+
+| Core config | `WindowDesc::surfaceIntent` | `RHIConfig::preferredBackend` |
+|---|---|---|
+| `RenderingBackend::Vulkan` | `WindowSurfaceIntent::VulkanSurface` | `rhi::Backend::Vulkan` |
+| `RenderingBackend::D3D12` | `WindowSurfaceIntent::NativeHandleOnly` | `rhi::Backend::D3D12` |
+
+The two downstream values come from the same selection object; callers must not independently map
+them. Unknown enum values return `InvalidData` before platform startup. The RHI dispatch remains the
+owner of build/platform availability: a D3D12 request on a disabled or unsupported build returns its
+explicit `BackendFailure` and never falls back to Vulkan. After device creation, Application verifies
+`RHIDevice::GetBackend()` equals the configured selection before continuing. Missing `backend` in an
+older config remains Vulkan through the additive Core config default.
 
 ### RenderPathFactory Contract
 
@@ -345,25 +363,28 @@ Application::Create(desc)
      - no-project mode uses desc.configPath
      - missing no-project config file -> defaults
      - malformed config file -> Err
-  3. Resolve built-in/custom render path engine-resource requirement
+  3. Resolve rendering backend once into Window surface intent + RHI preferred backend
+     - unknown value -> Err before Platform startup
+     - disabled/unsupported backend -> explicit RHI dispatch Err; no fallback
+  4. Resolve built-in/custom render path engine-resource requirement
      - scene -> required
      - external factory -> ApplicationDesc::renderPathRequiresEngineResources
-  4. If required, resolve and validate engine resource root before Platform/Window/RHI startup
+  5. If required, resolve and validate engine resource root before Platform/Window/RHI startup
      - ApplicationDesc::engineResourceRoot overrides config
      - configured missing/non-directory root -> Err
-  5. Init profiler
+  6. Init profiler
      - failure logs WARN and continues
-  6. Create Platform
-  7. Create Window
-  8. Create RHI Device when rendering is enabled
-  9. Resolve shader directory
-10. Create ApplicationRuntimeState
-11. Initialize runtime VFS mounts
+  7. Create Platform
+  8. Create Window with the selected surface intent
+  9. Create the selected RHI Device when rendering is enabled; verify actual backend
+ 10. Resolve shader directory
+ 11. Create ApplicationRuntimeState
+ 12. Initialize runtime VFS mounts
      - VFS
      - if required, mount configured engine resources at /engine and register built-in assets
      - project mode mounts Project.contentRoot at /project
-12. Initialize JobSystem
-13. Create runtime services
+ 13. Initialize JobSystem
+ 14. Create runtime services
      - VFS
      - AssetRegistry
      - ResourceRegistry
@@ -371,10 +392,10 @@ Application::Create(desc)
      - SceneWorld
      - ComputeWorldTransforms
      - CameraSystem
-14. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
-15. Create GpuRuntime when RHI exists
-16. Build temporary EngineContext and create configured render path
-17. Assemble Application::Impl and return Ok
+ 15. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
+ 16. Create GpuRuntime when RHI exists
+ 17. Build temporary EngineContext and create configured render path
+ 18. Assemble Application::Impl and return Ok
 ```
 
 Initialization failures return `Result<Application>::Err` and rely on RAII to clean already-created values.
@@ -526,6 +547,8 @@ is available as an Application-owned service, but only opt-in renderer culling c
 ### `Create()`
 
 - Project manifest/config parse, Platform, Window, JobSystem, RHI, GPU Runtime, and render path creation failures return `Err`.
+- Configured backend selection is fail-closed. Disabled/unsupported D3D12 errors propagate from
+  `duct_rhi_dispatch`; Application never retries Vulkan.
 - Profiler initialization failure is non-fatal and logs `WARN`.
 - No initialization step should silently substitute a half-initialized service.
 
@@ -586,6 +609,7 @@ contract.
 | 决策 | 理由 |
 |---|---|
 | Application remains the current top-level runtime owner | The engine has no separate module runtime owner yet; keeping ownership explicit avoids service locator drift. |
+| Backend selection is resolved once in Application | Core owns persisted vocabulary, Platform owns surface intent, and RHI owns backend execution; one Application mapping object prevents Window/RHI drift without introducing reverse dependencies. |
 | `EngineContext` is borrowed and callback-scoped | Render paths need service access without reversing dependencies or extending lifetimes. |
 | v0 shutdown waits idle before releasing render path/GPU Runtime | It is simple and correct for current in-flight GPU lifetime; future per-frame retirement should use fences/timelines. |
 | Application owns the v0 JobSystem | Renderer CPU culling needs a real engine job substrate; ownership and explicit shutdown belong at the top-level runtime owner, not inside render paths. |
@@ -606,7 +630,7 @@ contract.
 
 ## CMake 目标
 
-`duct_application` is a static library. It exposes the public Application API and privately wires core config/project manifests, platform, RHI, frame graph, GPU Runtime, JobSystem, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
+`duct_application` is a static library. It exposes the public Application API and privately wires core config/project manifests, platform, RHI dispatch, frame graph, GPU Runtime, JobSystem, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
 
 ## 当前限制与后续计划
 

@@ -1,0 +1,26 @@
+find_package(SDL3 CONFIG REQUIRED)
+
+if(DUCT_ENABLE_GPU_TESTS)
+    set(DUCT_APPLICATION_GPU_TEST_DISABLED 0)
+else()
+    set(DUCT_APPLICATION_GPU_TEST_DISABLED 1)
+endif()
+
+duct_add_gtest(duct_test_application_backend_selection_gpu
+    SOURCES test_application_backend_selection_gpu.cpp
+    LIBS
+        duct_application
+        duct_core
+        duct_platform
+        duct_rhi
+        SDL3::SDL3
+    LABELS "integration;application;gpu;window"
+    PROPERTIES
+        DISABLED ${DUCT_APPLICATION_GPU_TEST_DISABLED}
+)
+
+if(WIN32 AND DUCT_RHI_ENABLE_D3D12)
+    target_compile_definitions(duct_test_application_backend_selection_gpu PRIVATE
+        DUCT_TEST_APPLICATION_D3D12_PRESENT_READY=1
+    )
+endif()

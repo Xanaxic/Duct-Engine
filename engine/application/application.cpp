@@ -2,6 +2,7 @@
 #include "app_scene_render_path_adapter.h"
 #include "create_render_path.h"
 #include "engine/application/internal/application_internal.h"
+#include "engine/application/rendering_backend_selection.h"
 #include "engine_resources.h"
 #include "game_loop.h"
 
@@ -335,6 +336,13 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                     "Failed to load engine config");
     }
 
+    auto backendSelectionResult =
+        detail::ResolveRenderingBackendSelection(config.rendering.backend);
+    if (backendSelectionResult.IsErr()) {
+        return Result<Application>::Err(std::move(backendSelectionResult).TakeError());
+    }
+    const detail::RenderingBackendSelection backendSelection = backendSelectionResult.Unwrap();
+
     auto engineResourcesRequiredResult =
         ApplicationRequiresEngineResources(desc, config.rendering.mode);
     if (engineResourcesRequiredResult.IsErr()) {
@@ -376,6 +384,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         .vsync = ToPlatformVsync(config.rendering.vsync),
         .resizable = config.window.resizable,
         .highDpi = config.window.highDpi,
+        .surfaceIntent = backendSelection.windowSurfaceIntent,
         .chromeMode = desc.windowChromeMode,
         .sizeConstraints = desc.windowSizeConstraints,
     });
@@ -394,12 +403,20 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .enableDebugLabels = config.rendering.validation,
             .maxFramesInFlight = 2,
             .preferredPresentMode = ToRhiPresentMode(config.rendering.vsync),
+            .preferredBackend = backendSelection.rhiBackend,
         };
 
         auto deviceResult = rhi::CreateRHIDevice(rhiConfig, window);
         if (deviceResult.IsOk()) {
             rhiDevice = std::move(deviceResult).Unwrap();
-            DUCT_LOG_INFO(kLogCategory, "RHI device created");
+            if (rhiDevice->GetBackend() != backendSelection.rhiBackend) {
+                return Result<Application>::Err(
+                    ErrorCode::BackendFailure,
+                    "RHI device backend does not match the configured rendering backend",
+                    duct::ErrorSubsystem::Application);
+            }
+            DUCT_LOG_INFO(kLogCategory, "RHI device created (backend: %s)",
+                          rhi::BackendName(rhiDevice->GetBackend()));
         } else {
             DUCT_LOG_ERROR(kLogCategory, "RHI device creation failed: %s",
                            std::string(deviceResult.GetError().Message()).c_str());

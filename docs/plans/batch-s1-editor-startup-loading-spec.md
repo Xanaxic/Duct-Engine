@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-0 clean dual-backend admission passed; execute S1-P product entry closure next
+Status: S1-P product backend/window/RHI entry closure passed; execute S1-A startup contract next
 (2026-07-20)
 
 Date: 2026-07-20
@@ -135,8 +135,8 @@ legacy `<dpiAware>true/pm</dpiAware>` 与有序 `<dpiAwareness>PerMonitorV2, Per
 | `Application::Create()` 显式同步初始化 | `engine/application/application.cpp` | 阶段报告包裹真实顺序，不建立另一套执行器 |
 | Workspace window 当前创建即显示 | `engine/platform/window.h`、`sdl3/window_sdl3.cpp` | 需补 initial visibility/show/activate contract，消除 Splash 后方窗口闪烁 |
 | SDL3 create path 未设置 hidden，且当前无 show API | `engine/platform/sdl3/platform_sdl3.cpp`、SDL3 官方 contract | 默认会隐式显示；S1 必须显式设置 hidden/deferred policy，不能靠启动时序碰运气 |
-| SDL create path 当前无条件设置 Vulkan window property | `platform_sdl3.cpp` | D3D12 虽有真实 backend，也不能假设 deferred present 与 Vulkan 相同；S1-0 必须双 backend 实测 |
-| Application 当前没有产品 backend 选择入口 | `application.cpp` 构造 `RHIConfig` 时未设置 `preferredBackend`；`rhi_config.h` 默认 Vulkan | 双 backend lab 通过不等于 Editor 产品入口闭合；S1-P 必须补 config -> surface intent -> RHI 选择链 |
+| SDL create path 已按 `WindowSurfaceIntent` 设置 capability | `platform.h`、`window_surface_policy_sdl3_internal.cpp` | Vulkan 才设置 SDL Vulkan property；D3D12/native-handle-only 不再被强制声明 Vulkan |
+| Application 产品 backend 选择入口已闭合 | `rendering_backend_selection.cpp`、`application.cpp`、双 backend Application GPU integration | config 在单点同时决定 surface intent 与 RHI preferred backend，并核验实际 device backend；不允许 fallback |
 | RenderPath factory 只有 context + shaderDir | `engine/application/application.h`、`create_render_path.h` | 用 creation-scoped context move owner-scoped gate writer；完整 transaction 不进入 RenderPath/`EngineContext` |
 | shader package 是预编译 bytecode + reflection/variant | `engine/rendering/shader_system/shader_library.*` | 文案使用 Loading/Validating packages，不得使用 Compiling shaders |
 | pipeline/module 在 render runtime 创建期建立 | `editor-app/app/render/editor_render_path.cpp` | 首帧 required pipeline 失败是 startup fatal |
@@ -1404,9 +1404,9 @@ raw artifacts、逐文件 SHA-256 与适用边界以
 
 ### S1-P — 产品 backend selection 与 Window surface intent 前置闭环
 
-原因：当前 `Application::Create()` 构造 `RHIConfig` 时没有设置 `preferredBackend`，默认只走 Vulkan；
-`Platform::CreateWindow()` 又无条件设置 SDL Vulkan property。S1-0 的 direct-RHI lab 证据不能冒充
-Editor 产品入口。
+启动时基线原因（现已由本节闭合）：S1-P 前 `Application::Create()` 构造 `RHIConfig` 时没有设置
+`preferredBackend`，默认只走 Vulkan；`Platform::CreateWindow()` 又无条件设置 SDL Vulkan property。
+S1-0 的 direct-RHI lab 证据不能冒充 Editor 产品入口。
 
 改动：
 
@@ -1432,6 +1432,28 @@ Editor 产品入口。
 
 完成门：同一正式 Application 创建链能由 config 确定地进入 Vulkan 或 D3D12，且不存在
 “配置 D3D12、实际 Vulkan”或 D3D12 window 仍被强制声明 Vulkan 的状态。未闭合不得进入 S1-A。
+
+#### S1-P 执行记录（2026-07-20）
+
+S1-P 已通过，后续阶段必须复用这里落地的单一选择链，禁止在 Editor/bootstrap/local lab 再做第二套
+backend 映射：
+
+- Core config 在 `1492ccd9` 增加 additive `rendering.backend`；缺字段保持 Vulkan，未知/未加引号值
+  fail-closed；
+- Platform 在 `ff318a27` 增加 `WindowSurfaceIntent` 与唯一 SDL property policy；纯属性测试证明
+  `NativeHandleOnly` 不产生 Vulkan property、`VulkanSurface` 才产生，未知 intent 返回 `InvalidData`；
+- Application 通过 `RenderingBackendSelection` 一次性生成 Window surface intent 和
+  `RHIConfig::preferredBackend`，并在 device 创建后核验 `RHIDevice::GetBackend()`；D3D12
+  disabled/unsupported 仍由 dispatch 返回显式 `BackendFailure`，Application 没有 Vulkan retry；
+- `duct_test_application_backend_selection` 3/3、Application unit label 74/74、相关 Platform tests
+  54/54、D3D12-enabled dispatch 4/4 通过；`duct_runtime`、`duct_editor` 与双后端 integration target
+  在 MSVC+Ninja `/W4 /WX` 下编译通过；
+- 同一 Ninja tree 临时以 `DUCT_RHI_ENABLE_D3D12=OFF` 重配置后，dispatch 4/4 通过，正式
+  Application D3D12 负向用例收到 `BackendFailure: D3D12 backend is disabled in this build`，factory
+  未被调用且没有 Vulkan fallback；随后已显式恢复 `DUCT_RHI_ENABLE_D3D12=ON` 并重建最终目标；
+- opt-in `duct_test_application_backend_selection_gpu` 2/2 通过：临时 Vulkan TOML 得到实际 Vulkan
+  device 且 SDL window 含 Vulkan flag；临时 D3D12 TOML 得到实际 D3D12 device 且 SDL window 不含
+  Vulkan flag。两条都从正式 `Application::Create()` 入口执行，不使用 direct-RHI lab 代替。
 
 ### S1-A — Startup contract
 
