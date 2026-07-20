@@ -17,12 +17,14 @@ the probe. The target is opt-in through `DUCT_BUILD_LABS=ON`.
 `window-only` proves the executable manifest, native Splash thread and SDL hidden-window foundation.
 `vulkan` additionally performs a real hidden Present, no-activate reveal, post-show Present,
 surface/extent stability checks, validation-layer capture and composed-frame capture. `d3d12`
-remains an explicit failure until its independent S1-0 unit lands; no mode silently falls back.
+performs the same handoff through a hardware D3D12 device and flip-discard swapchain. It records the
+raw `Present` HRESULT and back-buffer indices, accepts only exact `S_OK` as Presented, captures the
+D3D12/DXGI debug queues, and never falls back to Vulkan.
 
-The Vulkan admission mechanism is `sdl-hidden`: `SDL_ShowWindow()` is followed by a Win32
+The dual-backend admission mechanism is `sdl-hidden`: `SDL_ShowWindow()` is followed by a Win32
 no-activate Z-order raise so visibility and activation remain separate facts. DWM-cloak,
-offscreen-visible and layered-alpha variants exist only for dirty-tree diagnostics and the harness
-rejects them for clean admission evidence.
+offscreen-visible and layered-alpha variants exist only for Vulkan dirty-tree diagnostics; D3D12
+rejects them. The harness rejects every alternative mechanism for clean admission evidence.
 
 Desktop BitBlt captures can otherwise photograph an unrelated foreground/topmost window and label
 that occlusion as a Workspace frame. The probe samples the top-level HWND at four client corners;
@@ -43,7 +45,7 @@ policy denies it after the Workspace is already visible with a confirmed post-sh
 
 ```powershell
 .\labs\startup_handoff_probe\run_probe.ps1 `
-  -Mode vulkan `
+  -Mode d3d12 `
   -RevealMechanism sdl-hidden `
   -OutputRoot .\build\startup-handoff-evidence `
   -AllowDirtyDiagnostic

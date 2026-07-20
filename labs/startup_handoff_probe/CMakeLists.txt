@@ -1,6 +1,8 @@
 add_executable(startup_handoff_probe
     captured_window_frame.h
     captured_window_frame.cpp
+    d3d12_handoff_probe.h
+    d3d12_handoff_probe.cpp
     main.cpp
     probe_evidence.h
     probe_evidence.cpp
@@ -20,6 +22,13 @@ add_executable(startup_handoff_probe
 find_package(SDL3 CONFIG REQUIRED)
 find_package(Vulkan REQUIRED)
 
+set(DUCT_PROBE_WINDOWS_SDK_VERSION "$ENV{WindowsSDKVersion}")
+string(REGEX REPLACE "[/\\\\]+$" "" DUCT_PROBE_WINDOWS_SDK_VERSION
+    "${DUCT_PROBE_WINDOWS_SDK_VERSION}")
+if(DUCT_PROBE_WINDOWS_SDK_VERSION STREQUAL "")
+    set(DUCT_PROBE_WINDOWS_SDK_VERSION "unknown")
+endif()
+
 target_include_directories(startup_handoff_probe PRIVATE
     ${PROJECT_SOURCE_DIR}
 )
@@ -31,16 +40,21 @@ target_compile_definitions(startup_handoff_probe PRIVATE
     WIN32_LEAN_AND_MEAN
     UNICODE
     _UNICODE
+    DUCT_PROBE_WINDOWS_SDK_VERSION="${DUCT_PROBE_WINDOWS_SDK_VERSION}"
 )
 
 target_link_libraries(startup_handoff_probe
     PRIVATE duct_core
             SDL3::SDL3
+            d3d12
             dwmapi
+            dxgi
+            dxguid
             gdi32
             ole32
             shcore
             user32
+            version
             windowscodecs
             Vulkan::Vulkan
 )
@@ -61,6 +75,8 @@ add_custom_command(TARGET startup_handoff_probe POST_BUILD
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     captured_window_frame.h
     captured_window_frame.cpp
+    d3d12_handoff_probe.h
+    d3d12_handoff_probe.cpp
     main.cpp
     probe_evidence.h
     probe_evidence.cpp

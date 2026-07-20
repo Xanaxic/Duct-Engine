@@ -1,4 +1,5 @@
 #include "captured_window_frame.h"
+#include "d3d12_handoff_probe.h"
 #include "probe_evidence.h"
 #include "probe_options.h"
 #include "sdl_workspace_window.h"
@@ -125,6 +126,7 @@ struct DwmCloakOperation final {
          {"msvcFullVersion", std::to_string(_MSC_FULL_VER)},
          {"cplusplusMacro", std::to_string(__cplusplus)},
          {"msvcLanguage", std::to_string(_MSVC_LANG)},
+         {"windowsSdkVersion", DUCT_PROBE_WINDOWS_SDK_VERSION},
          {"windowsMonitorCount", std::to_string(GetSystemMetrics(SM_CMONITORS))}});
     if (processEvent.IsErr()) {
         return processEvent;
@@ -393,6 +395,51 @@ struct DwmCloakOperation final {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto HresultHex(HRESULT result) -> std::string {
+    std::ostringstream stream;
+    stream << "0x" << std::hex << std::uppercase << static_cast<std::uint32_t>(result);
+    return stream.str();
+}
+
+[[nodiscard]] auto D3D12DriverVersionText(const D3D12EnvironmentSnapshot& environment)
+    -> std::string {
+    return std::to_string(HIWORD(environment.driverVersionHigh)) + "." +
+           std::to_string(LOWORD(environment.driverVersionHigh)) + "." +
+           std::to_string(HIWORD(environment.driverVersionLow)) + "." +
+           std::to_string(LOWORD(environment.driverVersionLow));
+}
+
+[[nodiscard]] auto RecordD3D12Present(ProbeEvidence& evidence, std::string_view eventName,
+                                      const D3D12PresentObservation& observation) -> Result<void> {
+    return evidence.Record(
+        eventName,
+        {{"presentHresult", std::to_string(static_cast<std::int32_t>(observation.presentResult))},
+         {"presentHresultHex", HresultHex(observation.presentResult)},
+         {"classifiedOutcome", D3D12PresentDispositionName(observation.disposition)},
+         {"backBufferIndexBefore", std::to_string(observation.backBufferIndexBefore)},
+         {"backBufferIndexAfter", std::to_string(observation.backBufferIndexAfter)},
+         {"fenceValue", std::to_string(observation.fenceValue)},
+         {"targetExtent", ExtentText(observation.targetExtent)},
+         {"windowIdentity", std::to_string(observation.windowIdentity)},
+         {"swapchainIdentity", std::to_string(observation.swapchainIdentity)},
+         {"surfaceGeneration", std::to_string(observation.surfaceGeneration)}});
+}
+
+[[nodiscard]] auto RequireD3D12Presented(const D3D12PresentObservation& observation,
+                                         std::string_view phase) -> Result<void> {
+    if (observation.disposition == D3D12PresentDisposition::Presented) {
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(
+        Error(ErrorCode::BackendFailure,
+              std::string(phase) + " did not produce an exact D3D12 S_OK Present; outcome=" +
+                  D3D12PresentDispositionName(observation.disposition) +
+                  ", HRESULT=" + HresultHex(observation.presentResult),
+              ErrorSubsystem::Rendering,
+              NativeErrorCode{.domain = NativeErrorDomain::HResult,
+                              .value = static_cast<std::int64_t>(observation.presentResult)}));
+}
+
 struct ComposedFrameAssessment final {
     bool expectedColorMatched = false;
     bool workspaceObservable = false;
@@ -604,6 +651,67 @@ struct WindowVisibilitySamples final {
     if (warningCount != 0 || errorCount != 0) {
         return Result<void>::Err(ErrorCode::BackendFailure,
                                  "Vulkan validation reported one or more warnings/errors",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto WriteD3D12DebugEvidence(ProbeEvidence& evidence, const D3D12HandoffProbe& d3d12)
+    -> Result<void> {
+    auto messagesResult = d3d12.CopyDebugMessages();
+    if (messagesResult.IsErr()) {
+        return Result<void>::Err(std::move(messagesResult).TakeError());
+    }
+    const std::vector<D3D12DebugMessage> messages = std::move(messagesResult).Unwrap();
+    std::uint32_t corruptionCount = 0;
+    std::uint32_t errorCount = 0;
+    std::uint32_t warningCount = 0;
+    std::ostringstream rawLog;
+    for (std::size_t index = 0; index < messages.size(); ++index) {
+        const D3D12DebugMessage& message = messages[index];
+        if (message.severity == D3D12_MESSAGE_SEVERITY_CORRUPTION) {
+            ++corruptionCount;
+        } else if (message.severity == D3D12_MESSAGE_SEVERITY_ERROR) {
+            ++errorCount;
+        } else if (message.severity == D3D12_MESSAGE_SEVERITY_WARNING) {
+            ++warningCount;
+        }
+        rawLog << '[' << index << "] source=" << message.source
+               << " severity=" << D3D12MessageSeverityName(message.severity)
+               << " category=" << message.category << " id=" << message.id << '\n'
+               << message.description << "\n\n";
+        auto messageEvent = evidence.Record(
+            "d3d12.debug_message", {{"index", std::to_string(index)},
+                                    {"source", message.source},
+                                    {"severity", D3D12MessageSeverityName(message.severity)},
+                                    {"category", std::to_string(message.category)},
+                                    {"id", std::to_string(message.id)},
+                                    {"message", message.description}});
+        if (messageEvent.IsErr()) {
+            return messageEvent;
+        }
+    }
+    if (messages.empty()) {
+        rawLog << "No D3D12 or DXGI debug messages were emitted.\n";
+    }
+    auto artifactResult = evidence.WriteTextArtifact("d3d12-debug.log", rawLog.str());
+    if (artifactResult.IsErr()) {
+        return artifactResult;
+    }
+    auto summaryEvent =
+        evidence.Record("d3d12.debug_summary",
+                        {{"enabled", ToEvidenceString(d3d12.Environment().debugLayerEnabled)},
+                         {"messageCount", std::to_string(messages.size())},
+                         {"corruptionCount", std::to_string(corruptionCount)},
+                         {"errorCount", std::to_string(errorCount)},
+                         {"warningCount", std::to_string(warningCount)},
+                         {"artifact", "d3d12-debug.log"}});
+    if (summaryEvent.IsErr()) {
+        return summaryEvent;
+    }
+    if (corruptionCount != 0 || errorCount != 0 || warningCount != 0) {
+        return Result<void>::Err(ErrorCode::BackendFailure,
+                                 "D3D12/DXGI debug layers reported warnings or errors",
                                  ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
@@ -1199,6 +1307,302 @@ struct WindowVisibilitySamples final {
     return evidence.Record("vulkan.handoff_complete");
 }
 
+[[nodiscard]] auto RunD3D12Handoff(const ProbeOptions& options, ProbeEvidence& evidence)
+    -> Result<void> {
+    if (options.revealMechanism != DeferredRevealMechanism::SdlHidden) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 admission is defined only for the SDL-hidden reveal mechanism",
+            ErrorSubsystem::Tooling);
+    }
+
+    auto sessionResult =
+        CreateWindowSession(options, evidence, L"Creating D3D12 hidden presentation surface");
+    if (sessionResult.IsErr()) {
+        return Result<void>::Err(std::move(sessionResult).TakeError());
+    }
+    auto session = std::move(sessionResult).Unwrap();
+
+    auto drawableExtent = session.workspace.PixelExtentValue();
+    if (drawableExtent.IsErr()) {
+        return Result<void>::Err(std::move(drawableExtent).TakeError());
+    }
+    auto d3d12Result = D3D12HandoffProbe::Create(session.workspaceHandle, drawableExtent.Unwrap(),
+                                                 options.enableValidation);
+    if (d3d12Result.IsErr()) {
+        return Result<void>::Err(std::move(d3d12Result).TakeError());
+    }
+    auto d3d12 = std::move(d3d12Result).Unwrap();
+
+    const D3D12EnvironmentSnapshot& environment = d3d12.Environment();
+    auto createEvent = evidence.Record(
+        "d3d12.backend_created",
+        {{"adapterName", environment.adapterName},
+         {"d3d12RuntimePath", environment.d3d12RuntimePath},
+         {"d3d12RuntimeVersion", environment.d3d12RuntimeVersion},
+         {"dxgiRuntimePath", environment.dxgiRuntimePath},
+         {"dxgiRuntimeVersion", environment.dxgiRuntimeVersion},
+         {"vendorId", std::to_string(environment.vendorId)},
+         {"deviceId", std::to_string(environment.deviceId)},
+         {"subsystemId", std::to_string(environment.subsystemId)},
+         {"revision", std::to_string(environment.revision)},
+         {"dedicatedVideoMemory", std::to_string(environment.dedicatedVideoMemory)},
+         {"dedicatedSystemMemory", std::to_string(environment.dedicatedSystemMemory)},
+         {"sharedSystemMemory", std::to_string(environment.sharedSystemMemory)},
+         {"adapterLuidHigh", std::to_string(environment.adapterLuidHigh)},
+         {"adapterLuidLow", std::to_string(environment.adapterLuidLow)},
+         {"driverVersion", D3D12DriverVersionText(environment)},
+         {"driverVersionHighRaw", std::to_string(environment.driverVersionHigh)},
+         {"driverVersionLowRaw", std::to_string(environment.driverVersionLow)},
+         {"requestedFeatureLevel", D3D12FeatureLevelName(environment.requestedFeatureLevel)},
+         {"requestedFeatureLevelRaw",
+          std::to_string(static_cast<std::uint32_t>(environment.requestedFeatureLevel))},
+         {"maximumFeatureLevel", D3D12FeatureLevelName(environment.maximumFeatureLevel)},
+         {"maximumFeatureLevelRaw",
+          std::to_string(static_cast<std::uint32_t>(environment.maximumFeatureLevel))},
+         {"swapchainFormat", DxgiFormatName(environment.swapchainFormat)},
+         {"swapchainFormatRaw",
+          std::to_string(static_cast<std::uint32_t>(environment.swapchainFormat))},
+         {"swapEffect", DxgiSwapEffectName(environment.swapEffect)},
+         {"swapEffectRaw", std::to_string(static_cast<std::uint32_t>(environment.swapEffect))},
+         {"swapchainFlags", std::to_string(environment.swapchainFlags)},
+         {"bufferCount", std::to_string(environment.bufferCount)},
+         {"syncInterval", std::to_string(environment.syncInterval)},
+         {"tearingSupported", ToEvidenceString(environment.tearingSupported)},
+         {"debugLayerEnabled", ToEvidenceString(environment.debugLayerEnabled)},
+         {"dxgiFactoryDebugEnabled", ToEvidenceString(environment.dxgiFactoryDebugEnabled)},
+         {"swapchainExtent", ExtentText(d3d12.Extent())},
+         {"windowIdentity", std::to_string(d3d12.WindowIdentity())},
+         {"swapchainIdentity", std::to_string(d3d12.SwapchainIdentity())},
+         {"surfaceGeneration", std::to_string(d3d12.SurfaceGeneration())}});
+    if (createEvent.IsErr()) {
+        return createEvent;
+    }
+
+    auto statusResult =
+        session.splash.UpdateStatus(L"Presenting prepared D3D12 frame while SDL-hidden");
+    if (statusResult.IsErr()) {
+        return statusResult;
+    }
+    auto preparedPresent = d3d12.PresentClearFrame(kPreparedClearColor);
+    if (preparedPresent.IsErr()) {
+        return Result<void>::Err(std::move(preparedPresent).TakeError());
+    }
+    auto preparedEvent =
+        RecordD3D12Present(evidence, "d3d12.hidden_present", preparedPresent.Unwrap());
+    if (preparedEvent.IsErr()) {
+        return preparedEvent;
+    }
+    auto preparedRequired = RequireD3D12Presented(preparedPresent.Unwrap(), "hidden D3D12 frame");
+    if (preparedRequired.IsErr()) {
+        return preparedRequired;
+    }
+    if (!session.workspace.IsHidden() || IsWindowVisible(session.workspaceHandle)) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace became visible before the hidden D3D12 Present",
+                                 ErrorSubsystem::Platform);
+    }
+    if (preparedPresent.Unwrap().windowIdentity != d3d12.WindowIdentity() ||
+        preparedPresent.Unwrap().swapchainIdentity != d3d12.SwapchainIdentity() ||
+        preparedPresent.Unwrap().surfaceGeneration != d3d12.SurfaceGeneration() ||
+        preparedPresent.Unwrap().targetExtent.width != drawableExtent.Unwrap().width ||
+        preparedPresent.Unwrap().targetExtent.height != drawableExtent.Unwrap().height) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "hidden D3D12 Present did not target the created window, swapchain, and extent",
+            ErrorSubsystem::Rendering);
+    }
+
+    auto preRevealClient = QueryWindowClientExtent(session.workspaceHandle);
+    if (preRevealClient.IsErr()) {
+        return Result<void>::Err(std::move(preRevealClient).TakeError());
+    }
+    auto preRevealDrawable = session.workspace.PixelExtentValue();
+    if (preRevealDrawable.IsErr()) {
+        return Result<void>::Err(std::move(preRevealDrawable).TakeError());
+    }
+    const HWND foregroundBeforeShow = GetForegroundWindow();
+    const std::uint64_t windowBeforeShow = d3d12.WindowIdentity();
+    const std::uint64_t swapchainBeforeShow = d3d12.SwapchainIdentity();
+    const std::uint64_t generationBeforeShow = d3d12.SurfaceGeneration();
+
+    statusResult = session.splash.UpdateStatus(L"Revealing prepared D3D12 Workspace");
+    if (statusResult.IsErr()) {
+        return statusResult;
+    }
+    auto showResult = session.workspace.ShowNoActivate();
+    if (showResult.IsErr()) {
+        return showResult;
+    }
+    auto revealPump = session.sdl.ObserveFor(std::chrono::milliseconds{120});
+    if (revealPump.IsErr()) {
+        return revealPump;
+    }
+    if (session.workspace.IsHidden() || !IsWindowVisible(session.workspaceHandle)) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "SDL accepted Show but D3D12 Workspace did not become visible",
+                                 ErrorSubsystem::Platform);
+    }
+
+    auto postRevealClient = QueryWindowClientExtent(session.workspaceHandle);
+    if (postRevealClient.IsErr()) {
+        return Result<void>::Err(std::move(postRevealClient).TakeError());
+    }
+    auto postRevealDrawable = session.workspace.PixelExtentValue();
+    if (postRevealDrawable.IsErr()) {
+        return Result<void>::Err(std::move(postRevealDrawable).TakeError());
+    }
+    const bool extentStable =
+        preRevealClient.Unwrap().width == postRevealClient.Unwrap().width &&
+        preRevealClient.Unwrap().height == postRevealClient.Unwrap().height &&
+        preRevealDrawable.Unwrap().width == postRevealDrawable.Unwrap().width &&
+        preRevealDrawable.Unwrap().height == postRevealDrawable.Unwrap().height &&
+        postRevealDrawable.Unwrap().width == d3d12.Extent().width &&
+        postRevealDrawable.Unwrap().height == d3d12.Extent().height;
+    const bool identityStable = windowBeforeShow == d3d12.WindowIdentity() &&
+                                swapchainBeforeShow == d3d12.SwapchainIdentity() &&
+                                generationBeforeShow == d3d12.SurfaceGeneration();
+    const HWND foregroundAfterShow = GetForegroundWindow();
+    const bool noActivatePreserved = foregroundBeforeShow == foregroundAfterShow;
+    auto revealEvent = evidence.Record(
+        "workspace.revealed",
+        {{"mechanism", DeferredRevealMechanismName(options.revealMechanism)},
+         {"backend", "d3d12"},
+         {"showActivation", "no-activate"},
+         {"visible", ToEvidenceString(IsWindowVisible(session.workspaceHandle) != FALSE)},
+         {"preClientExtent", ExtentText(preRevealClient.Unwrap())},
+         {"postClientExtent", ExtentText(postRevealClient.Unwrap())},
+         {"preDrawableExtent", ExtentText(preRevealDrawable.Unwrap())},
+         {"postDrawableExtent", ExtentText(postRevealDrawable.Unwrap())},
+         {"swapchainExtent", ExtentText(d3d12.Extent())},
+         {"extentStable", ToEvidenceString(extentStable)},
+         {"surfaceIdentityStable", ToEvidenceString(identityStable)},
+         {"foregroundBeforeShow", HandleText(foregroundBeforeShow)},
+         {"foregroundAfterShow", HandleText(foregroundAfterShow)},
+         {"noActivatePreserved", ToEvidenceString(noActivatePreserved)}});
+    if (revealEvent.IsErr()) {
+        return revealEvent;
+    }
+    if (!extentStable || !identityStable) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "D3D12 reveal changed client/drawable extent or window/swapchain identity",
+            ErrorSubsystem::Rendering);
+    }
+    if (!noActivatePreserved) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "no-activate D3D12 Workspace reveal changed foreground ownership",
+                                 ErrorSubsystem::Platform);
+    }
+
+    auto preparedCapture = CaptureAndRecord(
+        evidence, session.workspaceHandle, session.splash.NativeHandle(),
+        "d3d12.reveal_first_composed_frame", "d3d12-reveal-prepared.bmp", kPreparedCaptureColor);
+    if (preparedCapture.IsErr()) {
+        return Result<void>::Err(std::move(preparedCapture).TakeError());
+    }
+    const ComposedFrameAssessment preparedFrame = preparedCapture.Unwrap();
+
+    statusResult = session.splash.UpdateStatus(L"Confirming post-show D3D12 Present");
+    if (statusResult.IsErr()) {
+        return statusResult;
+    }
+    auto visiblePresent = d3d12.PresentClearFrame(kVisibleClearColor);
+    if (visiblePresent.IsErr()) {
+        return Result<void>::Err(std::move(visiblePresent).TakeError());
+    }
+    auto visibleEvent =
+        RecordD3D12Present(evidence, "d3d12.post_show_present", visiblePresent.Unwrap());
+    if (visibleEvent.IsErr()) {
+        return visibleEvent;
+    }
+    auto visibleRequired = RequireD3D12Presented(visiblePresent.Unwrap(), "post-show D3D12 frame");
+    if (visibleRequired.IsErr()) {
+        return visibleRequired;
+    }
+    if (visiblePresent.Unwrap().windowIdentity != windowBeforeShow ||
+        visiblePresent.Unwrap().swapchainIdentity != swapchainBeforeShow ||
+        visiblePresent.Unwrap().surfaceGeneration != generationBeforeShow ||
+        visiblePresent.Unwrap().targetExtent.width != postRevealDrawable.Unwrap().width ||
+        visiblePresent.Unwrap().targetExtent.height != postRevealDrawable.Unwrap().height) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "post-show D3D12 Present did not target the stable revealed swapchain and extent",
+            ErrorSubsystem::Rendering);
+    }
+    auto visibleCapture = CaptureAndRecord(
+        evidence, session.workspaceHandle, session.splash.NativeHandle(),
+        "d3d12.post_show_composed_frame", "d3d12-post-show-present.bmp", kVisibleCaptureColor);
+    if (visibleCapture.IsErr()) {
+        return Result<void>::Err(std::move(visibleCapture).TakeError());
+    }
+    const ComposedFrameAssessment visibleFrame = visibleCapture.Unwrap();
+    if (visibleFrame.workspaceObservable && !visibleFrame.expectedColorMatched) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "post-show D3D12 control frame did not contain enough expected clear-color pixels",
+            ErrorSubsystem::Rendering);
+    }
+
+    auto debugResult = WriteD3D12DebugEvidence(evidence, d3d12);
+    if (debugResult.IsErr()) {
+        return debugResult;
+    }
+    auto closeResult = session.splash.Close();
+    if (closeResult.IsErr()) {
+        return closeResult;
+    }
+    auto activateResult = session.workspace.Activate();
+    if (activateResult.IsErr()) {
+        return activateResult;
+    }
+    auto activationPump = session.sdl.ObserveFor(options.observationDuration);
+    if (activationPump.IsErr()) {
+        return activationPump;
+    }
+    const HWND foregroundAfterActivate = GetForegroundWindow();
+    const bool workspaceOwnsForeground = foregroundAfterActivate == session.workspaceHandle;
+    auto focusEvent =
+        evidence.Record("workspace.focus_handoff",
+                        {{"requested", "true"},
+                         {"workspaceIdentity", HandleText(session.workspaceHandle)},
+                         {"foregroundAfterActivate", HandleText(foregroundAfterActivate)},
+                         {"workspaceOwnsForeground", ToEvidenceString(workspaceOwnsForeground)},
+                         {"failurePolicy", "warning-after-visible"}});
+    if (focusEvent.IsErr()) {
+        return focusEvent;
+    }
+    if (!workspaceOwnsForeground) {
+        auto warningEvent = evidence.Record(
+            "workspace.focus_warning",
+            {{"message", "OS foreground policy denied the final focus request; Workspace remains "
+                         "visible with a confirmed presented frame"}});
+        if (warningEvent.IsErr()) {
+            return warningEvent;
+        }
+    }
+    auto activatedCapture = CaptureAndRecord(evidence, session.workspaceHandle, nullptr,
+                                             "d3d12.activated_composed_frame",
+                                             "d3d12-activated-present.bmp", kVisibleCaptureColor);
+    if (activatedCapture.IsErr()) {
+        return Result<void>::Err(std::move(activatedCapture).TakeError());
+    }
+    if (!activatedCapture.Unwrap().workspaceObservable ||
+        !activatedCapture.Unwrap().expectedColorMatched) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "activated D3D12 Workspace was not observable with the post-show presented frame",
+            ErrorSubsystem::Rendering);
+    }
+    if (preparedFrame.workspaceObservable && !preparedFrame.expectedColorMatched) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "observable pre-reveal D3D12 Workspace did not contain the prepared clear color",
+            ErrorSubsystem::Rendering);
+    }
+    return evidence.Record("d3d12.handoff_complete");
+}
+
 } // namespace
 
 } // namespace duct::startup_handoff_probe
@@ -1257,11 +1661,8 @@ int wmain(int argc, wchar_t** argv) {
         successMessage = "Vulkan startup handoff completed";
         break;
     case ProbeMode::D3D12:
-        runResult =
-            duct::Result<void>::Err(duct::ErrorCode::InvalidState,
-                                    "D3D12 execution is not part of the Vulkan handoff unit yet; "
-                                    "use --mode window-only or vulkan",
-                                    duct::ErrorSubsystem::Tooling);
+        runResult = RunD3D12Handoff(options, evidence);
+        successMessage = "D3D12 startup handoff completed";
         break;
     }
     if (runResult.IsErr()) {
