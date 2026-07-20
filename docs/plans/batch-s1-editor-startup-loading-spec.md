@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: joint architecture review complete; execute S1-0 proof before production implementation
+Status: S1-0 clean dual-backend admission passed; execute S1-P product entry closure next
 (2026-07-20)
 
 Date: 2026-07-20
@@ -1376,6 +1376,31 @@ repo-relative locator 或 durable URI、capture tool/version 和 SHA-256；本�
 surface-stable、post-show Present 成功，probe 进程内 native/SDL 窗口 DPI awareness 一致，且小型 Splash
 可移动；evidence ledger 的环境 fingerprint、命令和原始 artifacts 完整可复核。任一 backend 不成立，停止
 Track S 并报告证据；不得先实现后赌。
+
+#### S1-0 执行记录（2026-07-20）
+
+S1-0 已在 clean commit `9a2e3216d8201ad7b0af660b5276d44d03bae9d4` 通过。详细环境、命令、
+raw artifacts、逐文件 SHA-256 与适用边界以
+[`docs/reference/startup-handoff-probe-baseline.md`](../reference/startup-handoff-probe-baseline.md)
+为准。
+
+- 胜出机制固定为双 backend 共用 `sdl-hidden`：final geometry hidden create -> backend create ->
+  prepared Present -> `SDL_ShowWindow` + no-activate Z-order -> event pump/settle -> post-show Present ->
+  close Splash -> activate。production 不得静默替换为另一套顺序；
+- D3D12 hidden/post-show `Present` 都返回精确 `S_OK`（raw HRESULT `0x0`），flip-discard back-buffer
+  index 分别 `0 -> 1`、`1 -> 2`；只有精确 `S_OK` 被分类为 Presented；
+- Vulkan hidden/post-show 的 acquire、queue Present、per-swapchain result 与 queue idle 都是
+  `VK_SUCCESS`；实际启用 instance extensions 为 `VK_KHR_surface`、`VK_KHR_win32_surface`、
+  `VK_EXT_debug_utils`，device extension 为 `VK_KHR_swapchain`，optional core feature count 为 0；
+- 两条路径 reveal 前后 client/drawable/swapchain extent 都保持 `1280 x 720`，window/surface、
+  swapchain 与 generation identity 稳定；clean run 均保持 foreground owner 不变，后续 focus handoff 成功；
+- D3D12/DXGI debug 为 0 warning/0 error；Vulkan validation 为 0 warning/0 error；prepared、post-show、
+  activated 三帧截图均通过 HWND ownership 与预期 clear-color 检查，并经人工复核无黑/白 Workspace 帧；
+- `dwm-cloak`、`offscreen-visible`、`layered-alpha` 只保留为 Vulkan dirty diagnostic，不准入、不进入
+  production。未带 HWND ownership sampling 的 Desktop BitBlt 证据方式已被拒绝；capture-only Z-order
+  override 不是 reveal 机制；
+- 该结论只覆盖基线账本记录的单一 OS/driver/SDK/runtime/GPU/display/presentation-policy 组合。环境变化
+  必须重跑；direct-RHI lab 通过不代表正式 Editor 已有 D3D12 backend selection 或正确 surface intent。
 
 ### S1-P — 产品 backend selection 与 Window surface intent 前置闭环
 

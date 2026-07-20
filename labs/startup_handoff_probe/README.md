@@ -56,3 +56,6 @@ Omit `-AllowDirtyDiagnostic` for admission evidence; the harness rejects a dirty
 records the exact commit, input hash and artifact hashes. Generated evidence remains diagnostic
 until the corresponding backend run is repeated from a clean, inspectable commit and promoted into
 the S1-0 baseline ledger.
+
+The admitted dual-backend run, environment boundary, raw-result summary and durable artifact
+archives are recorded in `docs/reference/startup-handoff-probe-baseline.md`.
