@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/window_chrome.h"
+#include "engine/platform/window_id.h"
 
 #include <cstdint>
 #include <memory>
@@ -44,6 +45,8 @@ class Window {
 
     Window(const Window&) = delete;
     auto operator=(const Window&) -> Window& = delete;
+
+    [[nodiscard]] auto Id() const noexcept -> WindowId;
 
     auto GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
     auto GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;

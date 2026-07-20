@@ -2,31 +2,52 @@
 
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
+#include "engine/platform/sdl3/platform_lifetime_sdl3_internal.h"
 #include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
 #include "engine/platform/sdl3/sdl3_event_converter.h"
 #include "engine/platform/sdl3/video_driver_policy_sdl3_internal.h"
+#include "engine/platform/sdl3/window_registry_sdl3_internal.h"
 #include "engine/platform/sdl3/window_sdl3_internal.h"
 #include "engine/platform/sdl3/window_surface_policy_sdl3_internal.h"
 
 #include <SDL3/SDL.h>
 
 #include <chrono>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
+#include <thread>
 #include <vector>
 
 namespace duct::platform {
 
 namespace {
-#if defined(DUCT_PLATFORM_LINUX)
 constexpr log::Category kLogCategory{"Platform"};
-#endif
+
+constexpr std::size_t kMaxDiscardedWindowEventDiagnosticsPerPoll = 8;
+
+[[nodiscard]] auto LookupStatusName(detail::SdlWindowEventLookupStatus status) noexcept -> const
+    char* {
+    switch (status) {
+    case detail::SdlWindowEventLookupStatus::Live:
+        return "live";
+    case detail::SdlWindowEventLookupStatus::Unknown:
+        return "unknown";
+    case detail::SdlWindowEventLookupStatus::Retired:
+        return "retired";
+    case detail::SdlWindowEventLookupStatus::PredatesLiveWindow:
+        return "predates-live-window";
+    case detail::SdlWindowEventLookupStatus::AmbiguousAfterReuse:
+        return "ambiguous-after-reuse";
+    }
+    return "invalid";
+}
 
 #if !defined(_WIN32)
-[[nodiscard]] auto IsPrimaryPointerButtonPressedForWindow(std::uint32_t windowId) noexcept -> bool {
+[[nodiscard]] auto IsPrimaryPointerButtonPressedForWindow(SDL_Window* window) noexcept -> bool {
     SDL_Window* mouseFocus = SDL_GetMouseFocus();
-    if (mouseFocus == nullptr || SDL_GetWindowID(mouseFocus) != windowId) {
+    if (mouseFocus == nullptr || mouseFocus != window) {
         return false;
     }
     const SDL_MouseButtonFlags buttons = SDL_GetGlobalMouseState(nullptr, nullptr);
@@ -36,14 +57,34 @@ constexpr log::Category kLogCategory{"Platform"};
 } // namespace
 
 struct Platform::Impl {
+    ~Impl() {
+        if (!sdlInitialized_) {
+            return;
+        }
+        if (platformLifetime_ && std::this_thread::get_id() != platformLifetime_->ownerThread) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "Platform destroyed off its owner thread; SDL cleanup is best-effort");
+        }
+        if (windowRegistry_.GetLeaseCount() != 0) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "Platform destroyed with %zu live Window lease(s); owner order violated",
+                           windowRegistry_.GetLeaseCount());
+        }
+        if (platformLifetime_) {
+            platformLifetime_->sdlAlive = false;
+            platformLifetime_->registry = nullptr;
+        }
+        SDL_Quit();
+        sdlInitialized_ = false;
+    }
+
     bool shouldQuit_ = false;
     bool sdlInitialized_ = false;
     EventQueue eventQueue_{EventQueue::kDefaultCapacity};
     std::vector<Event> frameEvents_;
     Uint32 interactiveResizeEventType_ = 0;
-#if !defined(_WIN32)
-    std::unordered_map<std::uint32_t, detail::SdlResizeEventPolicy> resizePolicies_;
-#endif
+    detail::SdlWindowRegistry windowRegistry_;
+    std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime_;
 };
 
 auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
@@ -107,7 +148,6 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
 #endif
 
     auto impl = std::make_unique<Impl>();
-    impl->sdlInitialized_ = true;
     impl->interactiveResizeEventType_ = SDL_RegisterEvents(1);
     if (impl->interactiveResizeEventType_ < SDL_EVENT_USER) {
         SDL_Quit();
@@ -115,6 +155,11 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
                                      std::string("SDL_RegisterEvents failed: ") + SDL_GetError(),
                                      duct::ErrorSubsystem::Platform);
     }
+    impl->sdlInitialized_ = true;
+    impl->platformLifetime_ = std::make_shared<detail::SdlPlatformLifetimeState>(
+        detail::SdlPlatformLifetimeState{.registry = &impl->windowRegistry_,
+                                         .ownerThread = std::this_thread::get_id(),
+                                         .sdlAlive = true});
     return Result<Platform>::Ok(Platform(std::move(impl)));
 }
 
@@ -129,15 +174,17 @@ auto Platform::operator=(Platform&& other) noexcept -> Platform& {
     return *this;
 }
 
-Platform::~Platform() {
-    if (impl_ && impl_->sdlInitialized_) {
-        SDL_Quit();
-    }
-}
+Platform::~Platform() = default;
 
 auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (!impl_ || !impl_->sdlInitialized_) {
         return Result<Window>::Err(ErrorCode::NotInitialized, "Platform not initialized",
+                                   duct::ErrorSubsystem::Platform);
+    }
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
+        return Result<Window>::Err(ErrorCode::InvalidState,
+                                   "CreateWindow must run on the Platform owner thread",
                                    duct::ErrorSubsystem::Platform);
     }
 
@@ -193,11 +240,29 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                    duct::ErrorSubsystem::Platform);
     }
 
-    Window window{std::make_unique<Window::Impl>(sdlWindow, impl_->interactiveResizeEventType_)};
+    const SDL_WindowID sdlWindowId = SDL_GetWindowID(sdlWindow);
+    if (sdlWindowId == 0) {
+        const std::string message = std::string("SDL_GetWindowID failed: ") + SDL_GetError();
+        SDL_DestroyWindow(sdlWindow);
+        return Result<Window>::Err(ErrorCode::PlatformFailure, message,
+                                   duct::ErrorSubsystem::Platform);
+    }
+    auto registration = impl_->windowRegistry_.Register(sdlWindow, sdlWindowId, SDL_GetTicksNS());
+    if (registration.IsErr()) {
+        Error error = std::move(registration).TakeError();
+        SDL_DestroyWindow(sdlWindow);
+        return Result<Window>::Err(std::move(error));
+    }
+
+    Window window{std::make_unique<Window::Impl>(sdlWindow, impl_->interactiveResizeEventType_,
+                                                 registration.Unwrap(), impl_->platformLifetime_)};
 #if !defined(_WIN32)
-    detail::SdlResizeEventPolicy initialResizePolicy;
-    initialResizePolicy.SuppressInitialConfigure(detail::SdlResizeEventPolicy::Clock::now());
-    impl_->resizePolicies_.insert_or_assign(SDL_GetWindowID(sdlWindow), initialResizePolicy);
+    auto record = impl_->windowRegistry_.ResolveLive(window.Id());
+    if (record.IsErr()) {
+        return Result<Window>::Err(std::move(record).TakeError());
+    }
+    record.Unwrap().get().resizePolicy.SuppressInitialConfigure(
+        detail::SdlResizeEventPolicy::Clock::now());
 #endif
     auto constraints = window.SetSizeConstraints(desc.sizeConstraints);
     if (constraints.IsErr()) {
@@ -223,6 +288,12 @@ auto Platform::PollEvents() -> Result<void> {
     if (!impl_) {
         return Result<void>::Ok();
     }
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "PollEvents must run on the Platform owner thread",
+                                 duct::ErrorSubsystem::Platform);
+    }
 
     impl_->eventQueue_.Clear();
 
@@ -232,37 +303,121 @@ auto Platform::PollEvents() -> Result<void> {
     std::string firstError;
     bool hadError = false;
     bool queueFull = false;
+    std::size_t discardedWindowEvents = 0;
+
+    const auto rememberError = [&](const Error& error, const char* operation) {
+        if (!hadError) {
+            hadError = true;
+            firstError = std::string(error.Message());
+        }
+        DUCT_LOG_WARN(kLogCategory, "%s: %s", operation, std::string(error.Message()).c_str());
+    };
+
+    const auto resolveWindowContext =
+        [&](SDL_WindowID sdlId,
+            std::uint64_t timestampNs) -> Result<std::optional<sdl3::SdlEventWindowContext>> {
+        if (sdlId == 0) {
+            return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+                ErrorCode::InvalidData, "Targeted SDL event has a zero window ID",
+                duct::ErrorSubsystem::Platform);
+        }
+
+        auto lookupResult = impl_->windowRegistry_.ClassifyEvent(sdlId, timestampNs);
+        if (lookupResult.IsErr()) {
+            return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+                std::move(lookupResult).TakeError());
+        }
+        const detail::SdlWindowEventLookup lookup = lookupResult.Unwrap();
+        if (lookup.status != detail::SdlWindowEventLookupStatus::Live) {
+            ++discardedWindowEvents;
+            if (discardedWindowEvents <= kMaxDiscardedWindowEventDiagnosticsPerPoll) {
+                DUCT_LOG_WARN(kLogCategory, "Discarded targeted SDL event: nativeId=%u status=%s",
+                              static_cast<unsigned>(sdlId), LookupStatusName(lookup.status));
+            } else if (discardedWindowEvents == kMaxDiscardedWindowEventDiagnosticsPerPoll + 1U) {
+                DUCT_LOG_WARN(kLogCategory,
+                              "Further discarded targeted SDL events suppressed for this poll");
+            }
+            return Result<std::optional<sdl3::SdlEventWindowContext>>::Ok(std::nullopt);
+        }
+
+        auto recordResult = impl_->windowRegistry_.ResolveLive(lookup.windowId);
+        if (recordResult.IsErr()) {
+            return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+                std::move(recordResult).TakeError());
+        }
+        const detail::SdlWindowRegistryRecord& record = recordResult.Unwrap().get();
+        if (record.window == nullptr) {
+            return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+                ErrorCode::InvalidState, "Live SDL window registry record has no native window",
+                duct::ErrorSubsystem::Platform);
+        }
+        return Result<std::optional<sdl3::SdlEventWindowContext>>::Ok(sdl3::SdlEventWindowContext{
+            .id = record.id,
+            .nativeId = record.sdlId,
+            .window = record.window,
+        });
+    };
 
     SDL_Event sdlEvent;
     while (!queueFull && SDL_PollEvent(&sdlEvent)) {
         converted.clear();
         Result<void> convertResult = Result<void>::Ok();
-        if (sdlEvent.type == impl_->interactiveResizeEventType_) {
-#if !defined(_WIN32)
+        const bool customResizeEvent = sdlEvent.type == impl_->interactiveResizeEventType_;
+        const SDL_WindowID nativeWindowId =
+            customResizeEvent ? sdlEvent.user.windowID : sdl3::NativeWindowIdForEvent(sdlEvent);
+        sdl3::SdlEventWindowContext windowContext{};
+        if (nativeWindowId != 0) {
+            auto contextResult = resolveWindowContext(nativeWindowId, sdlEvent.common.timestamp);
+            if (contextResult.IsErr()) {
+                rememberError(contextResult.GetError(), "SDL event window lookup failed");
+                continue;
+            }
+            auto context = std::move(contextResult).Unwrap();
+            if (!context.has_value()) {
+                continue;
+            }
+            windowContext = *context;
+        } else if (customResizeEvent) {
+            rememberError(Error(ErrorCode::InvalidData,
+                                "Interactive resize event has a zero SDL window ID",
+                                duct::ErrorSubsystem::Platform),
+                          "SDL event window lookup failed");
+            continue;
+        }
+
+        if (customResizeEvent) {
             const auto code = static_cast<detail::SdlResizeUserEventCode>(sdlEvent.user.code);
+#if !defined(_WIN32)
             if (code == detail::SdlResizeUserEventCode::NonInteractiveTransition) {
-                auto& policy = impl_->resizePolicies_[sdlEvent.user.windowID];
+                auto recordResult = impl_->windowRegistry_.ResolveLive(windowContext.id);
+                if (recordResult.IsErr()) {
+                    rememberError(recordResult.GetError(), "Resize policy lookup failed");
+                    continue;
+                }
+                auto& policy = recordResult.Unwrap().get().resizePolicy;
                 const auto action =
                     policy.Observe(detail::SdlResizeSignal::NonInteractiveTransition,
                                    detail::SdlResizeEventPolicy::Clock::now());
                 if (action == detail::SdlResizeAction::EndInteractive) {
                     Event event{};
                     event.type = EventType::WindowInteractiveResizeEnd;
-                    event.windowId = sdlEvent.user.windowID;
+                    event.windowId = windowContext.id;
                     converted.push_back(event);
                 }
-            } else if (code == detail::SdlResizeUserEventCode::InteractiveBegin ||
-                       code == detail::SdlResizeUserEventCode::InteractiveEnd)
+            } else
 #endif
-            {
+                if (code == detail::SdlResizeUserEventCode::InteractiveBegin ||
+                    code == detail::SdlResizeUserEventCode::InteractiveEnd) {
                 Event event{};
-                event.type =
-                    sdlEvent.user.code ==
-                            static_cast<Sint32>(detail::SdlResizeUserEventCode::InteractiveBegin)
-                        ? EventType::WindowInteractiveResizeBegin
-                        : EventType::WindowInteractiveResizeEnd;
-                event.windowId = sdlEvent.user.windowID;
+                event.type = code == detail::SdlResizeUserEventCode::InteractiveBegin
+                                 ? EventType::WindowInteractiveResizeBegin
+                                 : EventType::WindowInteractiveResizeEnd;
+                event.windowId = windowContext.id;
                 converted.push_back(event);
+            } else {
+                convertResult = Result<void>::Err(ErrorCode::InvalidData,
+                                                  "Unknown interactive resize event code",
+                                                  duct::ErrorSubsystem::Platform);
             }
         } else {
 #if !defined(_WIN32)
@@ -274,48 +429,54 @@ auto Platform::PollEvents() -> Result<void> {
                 sdlEvent.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN ||
                 sdlEvent.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED;
             if (nonInteractiveTransition) {
-                auto& policy = impl_->resizePolicies_[sdlEvent.window.windowID];
+                auto recordResult = impl_->windowRegistry_.ResolveLive(windowContext.id);
+                if (recordResult.IsErr()) {
+                    rememberError(recordResult.GetError(), "Resize policy lookup failed");
+                    continue;
+                }
+                auto& policy = recordResult.Unwrap().get().resizePolicy;
                 const auto action =
                     policy.Observe(detail::SdlResizeSignal::NonInteractiveTransition,
                                    detail::SdlResizeEventPolicy::Clock::now());
                 if (action == detail::SdlResizeAction::EndInteractive) {
                     Event resizeEnd{};
                     resizeEnd.type = EventType::WindowInteractiveResizeEnd;
-                    resizeEnd.windowId = sdlEvent.window.windowID;
+                    resizeEnd.windowId = windowContext.id;
                     converted.push_back(resizeEnd);
                 }
             }
             const bool resizeEvent = sdlEvent.type == SDL_EVENT_WINDOW_RESIZED ||
                                      sdlEvent.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
             if (resizeEvent) {
-                auto& policy = impl_->resizePolicies_[sdlEvent.window.windowID];
-                const auto action = policy.Observe(
-                    detail::SdlResizeSignal::SizeChanged,
-                    detail::SdlResizeEventPolicy::Clock::now(),
-                    IsPrimaryPointerButtonPressedForWindow(sdlEvent.window.windowID));
+                auto recordResult = impl_->windowRegistry_.ResolveLive(windowContext.id);
+                if (recordResult.IsErr()) {
+                    rememberError(recordResult.GetError(), "Resize policy lookup failed");
+                    continue;
+                }
+                auto& record = recordResult.Unwrap().get();
+                auto& policy = record.resizePolicy;
+                const auto action =
+                    policy.Observe(detail::SdlResizeSignal::SizeChanged,
+                                   detail::SdlResizeEventPolicy::Clock::now(),
+                                   IsPrimaryPointerButtonPressedForWindow(record.window));
                 if (action == detail::SdlResizeAction::BeginInteractive) {
                     Event resizeBegin{};
                     resizeBegin.type = EventType::WindowInteractiveResizeBegin;
-                    resizeBegin.windowId = sdlEvent.window.windowID;
+                    resizeBegin.windowId = windowContext.id;
                     converted.push_back(resizeBegin);
                 }
             }
 #endif
-            convertResult = sdl3::ConvertEvent(sdlEvent, converted);
+            convertResult = sdl3::ConvertEvent(sdlEvent, windowContext, converted);
         }
 
         if (convertResult.IsErr()) {
-            if (!hadError) {
-                hadError = true;
-                firstError = std::string(convertResult.GetError().Message());
-            }
-            DUCT_LOG_WARN(log::Category{"Platform"}, "SDL event converter error: %s",
-                          std::string(convertResult.GetError().Message()).c_str());
+            rememberError(convertResult.GetError(), "SDL event converter error");
             continue;
         }
 
         for (const Event& event : converted) {
-            if (event.type == EventType::Quit || event.type == EventType::WindowClose) {
+            if (event.type == EventType::Quit) {
                 impl_->shouldQuit_ = true;
             }
 
@@ -336,21 +497,21 @@ auto Platform::PollEvents() -> Result<void> {
 #if !defined(_WIN32)
     constexpr auto kResizeQuietPeriod = std::chrono::milliseconds(120);
     const auto now = detail::SdlResizeEventPolicy::Clock::now();
-    for (auto& [windowId, policy] : impl_->resizePolicies_) {
-        const bool primaryPointerPressed = IsPrimaryPointerButtonPressedForWindow(windowId);
-        if (policy.ObservePrimaryPointerButton(primaryPointerPressed) ==
+    impl_->windowRegistry_.ForEachLive([&](detail::SdlWindowRegistryRecord& record) {
+        const bool primaryPointerPressed = IsPrimaryPointerButtonPressedForWindow(record.window);
+        if (record.resizePolicy.ObservePrimaryPointerButton(primaryPointerPressed) ==
             detail::SdlResizeAction::EndInteractive) {
             Event resizeEnd{};
             resizeEnd.type = EventType::WindowInteractiveResizeEnd;
-            resizeEnd.windowId = windowId;
+            resizeEnd.windowId = record.id;
             auto pushResult = impl_->eventQueue_.Push(resizeEnd);
             if (pushResult.IsErr() && !hadError) {
                 hadError = true;
                 firstError = std::string(pushResult.GetError().Message());
             }
         }
-        (void)policy.ObserveQuietPeriod(now, kResizeQuietPeriod);
-    }
+        (void)record.resizePolicy.ObserveQuietPeriod(now, kResizeQuietPeriod);
+    });
 #endif
 
     impl_->frameEvents_ = impl_->eventQueue_.Drain();
@@ -358,6 +519,10 @@ auto Platform::PollEvents() -> Result<void> {
     if (hadError) {
         return Result<void>::Err(ErrorCode::PlatformFailure, std::move(firstError),
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto completedPoll = impl_->windowRegistry_.CompleteSuccessfulPoll();
+    if (completedPoll.IsErr()) {
+        return completedPoll;
     }
     return Result<void>::Ok();
 }

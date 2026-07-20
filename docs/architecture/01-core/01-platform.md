@@ -208,18 +208,22 @@ DisplayMode:
 
 #### 多窗口支持
 
-为编辑器场景设计——主视口 + 分离面板窗口：
+M1-A 已落地第一段真实基础：`Platform::Impl` 是 backend-private SDL window registry 的唯一 owner，
+`Window` 是携带 typed `WindowId {index, generation}` 的 move-only lease。成功创建后 native pointer、
+`SDL_WindowID` 与 typed ID 同时登记；move 不改变 typed ID；销毁递增 generation，stale ID 不会命中新
+窗口。registry 用 event timestamp 与至少保留到下一次成功 `PollEvents()` 的 tombstone 拒绝 SDL ID
+复用后的迟到事件。`SDL_WindowID` 不越过 backend 边界。
 
-```
-MultiWindowManager:
-  windows: Window[]
-  mainWindow: Window         // 主窗口（关闭 = 退出引擎）
+`Platform::PollEvents()` 是唯一 SDL event pump。现有 close、resize、framebuffer resize、focus、key、
+mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有效 `WindowId` 进入 public
+`Event`；unknown/stale/retired native target 只做有界诊断并丢弃。process `Quit` 的 typed ID 无效，且
+只有 process `Quit` 设置 `Platform::ShouldQuit()`；`WindowClose` 只产生 targeted event，由上层 owner
+决定 primary/auxiliary close policy。
 
-  CreateAuxWindow(desc) → Window
-  FocusWindow(window)
-  GetFocusedWindow() → Window
-  BroadcastEvent(event)      // 向所有窗口推送事件（如全局快捷键）
-```
+不引入只转发容器的 `MultiWindowManager`，也不广播原始输入 event。未来跨窗口快捷键由 product command
+owner 基于 focused window 与明确 command scope 决定。当前 Application 产品路径仍只拥有一个 primary
+Window；position/visibility/parent/capability/pointer capture、事件 coalescing 与 ImGui viewport owner 属于
+M1-A 后续批次，不能把 registry 基础误写成产品级 detached viewport 已完成。
 
 编辑器可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
 
@@ -1034,15 +1038,35 @@ struct WindowDisplayScaleData {
 
 // ── SDL event converter（sdl3/sdl3_event_converter.h）──────────────
 // 从单输出 bool 改为 0..N 输出 + Result<void>：
-Result<void> ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents);
+struct SdlEventWindowContext {
+    WindowId id;
+    SDL_WindowID nativeId;
+    SDL_Window* window;  // backend-private resolved native pointer
+};
+Result<void> ConvertEvent(const SDL_Event& sdlEvent,
+                          const SdlEventWindowContext& windowContext,
+                          std::vector<Event>& outEvents);
 // unsupported event → 0 outputs, Ok()
 // SDL_EVENT_TEXT_INPUT  → 1..N TextInput events (split on code-point boundary)
 // SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED → 1 event if scale != 0.0f, else Err
+// targeted event 缺 resolved WindowId 或 native ID 与 context 不一致 → Err；converter 不自行查 registry。
 
 // ── Platform::PollEvents()（platform.h）────────────────────────────
 Result<void> PollEvents();
 // 转换器 Err 和 event queue overflow 均作为显式 Err 返回，不再 warn-and-drop。
-// Quit/WindowClose 检测在 push 失败时也能进行（quit state 先于 push 更新）。
+// 只有 process Quit 设置 Platform::ShouldQuit()；WindowClose 只产生 targeted event。
+// unknown/stale/retired SDL window target 做有界 diagnostic 后丢弃，不广播、不退出。
+
+// ── M1-A typed window identity（window_id.h / window.h）────────────
+struct WindowId {
+    uint32_t index;
+    uint32_t generation;
+    bool IsValid() const noexcept;
+};
+WindowId Window::Id() const noexcept;
+// WindowId 只在当前进程 lifetime 内有效，不持久化；Window move 保持 ID，moved-from Window ID 无效。
+// 所有 SDL video/window API 在 Platform owner thread 校验后调用；stale、retiring、cross-thread 或
+// owner-outlived Window 操作不会触碰 SDL。
 
 // ── Window 文本输入生命周期（window.h）─────────────────────────────
 Result<void> SetTextInputEnabled(bool enabled);   // SDL_StartTextInput / StopTextInput

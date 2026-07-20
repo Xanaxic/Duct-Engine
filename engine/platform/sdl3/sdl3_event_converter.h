@@ -4,8 +4,10 @@
 // This header is internal; public API consumers should use platform.h only.
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_id.h"
 
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_video.h>
 #include <vector>
 
 namespace duct::platform {
@@ -13,6 +15,17 @@ namespace duct::platform {
 struct Event;
 
 namespace sdl3 {
+
+struct SdlEventWindowContext {
+    WindowId id{};
+    SDL_WindowID nativeId = 0;
+    SDL_Window* window = nullptr;
+};
+
+/// Returns the backend-private SDL identity for events converted by ConvertEvent. Process-level
+/// and unsupported events return zero. The caller must resolve a non-zero ID through the Platform
+/// registry before conversion.
+[[nodiscard]] auto NativeWindowIdForEvent(const SDL_Event& sdlEvent) noexcept -> SDL_WindowID;
 
 // Convert a single SDL_Event into zero or more duct::platform::Events.
 //
@@ -23,6 +36,7 @@ namespace sdl3 {
 // - Returns Err only if an internal conversion error occurs (e.g. a text payload cannot be
 //   represented at all).  Queue-push failures are the caller's responsibility.
 [[nodiscard]] auto ConvertEvent(const SDL_Event& sdlEvent,
+                                const SdlEventWindowContext& windowContext,
                                 std::vector<Event>& outEvents) -> Result<void>;
 
 } // namespace sdl3

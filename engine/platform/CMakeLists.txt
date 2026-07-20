@@ -38,6 +38,7 @@ set(DUCT_PLATFORM_HEADERS
 set(DUCT_PLATFORM_PRIVATE_HEADERS
     native_dialog_backend_internal.h
     window_chrome_internal.h
+    sdl3/platform_lifetime_sdl3_internal.h
     sdl3/resize_event_policy_sdl3_internal.h
     sdl3/video_driver_policy_sdl3_internal.h
     sdl3/window_registry_sdl3_internal.h

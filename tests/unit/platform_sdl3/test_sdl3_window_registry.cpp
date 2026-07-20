@@ -27,7 +27,10 @@ TEST(SdlWindowRegistry, RegisterCreatesLiveGenerationOneIdentity) {
     const WindowId id = registered.Unwrap();
     EXPECT_EQ(id, (WindowId{.index = 0, .generation = 1}));
     EXPECT_EQ(registry.GetLiveCount(), 1U);
+    EXPECT_EQ(registry.GetLeaseCount(), 1U);
     EXPECT_EQ(registry.GetSlotCount(), 1U);
+    EXPECT_TRUE(registry.MatchesLive(id, FakeWindow(1)));
+    EXPECT_FALSE(registry.MatchesLive(id, FakeWindow(2)));
 
     auto resolved = registry.ResolveLive(id);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
@@ -75,12 +78,16 @@ TEST(SdlWindowRegistry, BeginRetirementQuarantinesEventsBeforeNativeRelease) {
     ASSERT_TRUE(registry.BeginRetirement(id, 20U).IsOk());
     EXPECT_TRUE(registry.ResolveLive(id).IsErr());
     EXPECT_TRUE(registry.Resolve(id).IsOk());
+    EXPECT_EQ(registry.GetLiveCount(), 0U);
+    EXPECT_EQ(registry.GetLeaseCount(), 1U);
+    EXPECT_FALSE(registry.MatchesLive(id, FakeWindow(1)));
     auto lookup = registry.ClassifyEvent(7U, 21U);
     ASSERT_TRUE(lookup.IsOk()) << lookup.GetError().Message();
     EXPECT_EQ(lookup.Unwrap().status, SdlWindowEventLookupStatus::Retired);
 
     ASSERT_TRUE(registry.Release(id, 30U).IsOk());
     EXPECT_TRUE(registry.Resolve(id).IsErr());
+    EXPECT_EQ(registry.GetLeaseCount(), 0U);
 }
 
 TEST(SdlWindowRegistry, EventTimestampCannotCrossAReusedSdlIdentity) {

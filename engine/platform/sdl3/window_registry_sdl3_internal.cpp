@@ -91,6 +91,7 @@ auto SdlWindowRegistry::Register(SDL_Window* window, SDL_WindowID sdlId,
     }
 
     ++liveCount_;
+    ++leaseCount_;
     return Result<WindowId>::Ok(id);
 }
 
@@ -187,6 +188,16 @@ auto SdlWindowRegistry::ResolveLive(WindowId id) const
     return recordResult;
 }
 
+auto SdlWindowRegistry::MatchesLive(WindowId id, const SDL_Window* window) const noexcept -> bool {
+    if (!id.IsValid() || window == nullptr || id.index >= slots_.size()) {
+        return false;
+    }
+    const Slot& slot = slots_[id.index];
+    return slot.generation == id.generation && slot.record.has_value() &&
+           slot.record->lifecycle == SdlWindowLifecycle::Live && slot.record->id == id &&
+           slot.record->window == window;
+}
+
 void SdlWindowRegistry::RemoveLiveMappings(const SdlWindowRegistryRecord& record) noexcept {
     const auto sdlIt = liveBySdlId_.find(record.sdlId);
     if (sdlIt != liveBySdlId_.end() && sdlIt->second == record.id) {
@@ -228,21 +239,41 @@ auto SdlWindowRegistry::Release(WindowId id, std::uint64_t timestampNs) -> Resul
 
     Slot& slot = slotResult.Unwrap().get();
     SdlWindowRegistryRecord& record = *slot.record;
+    bool tombstonePreserved = true;
     if (record.lifecycle == SdlWindowLifecycle::Live) {
-        RecordTombstone(record, timestampNs);
+        // Quarantine routing before the only potentially allocating operation. If tombstone
+        // allocation fails, the native lease can still be destroyed without leaving a live map
+        // entry that points at released SDL state.
         RemoveLiveMappings(record);
+        record.lifecycle = SdlWindowLifecycle::Retiring;
         --liveCount_;
+        try {
+            RecordTombstone(record, timestampNs);
+        } catch (...) {
+            tombstonePreserved = false;
+        }
     }
 
     slot.record.reset();
+    --leaseCount_;
     if (slot.generation == std::numeric_limits<std::uint32_t>::max()) {
         slot.permanentlyRetired = true;
         ++permanentlyRetiredSlotCount_;
+        if (!tombstonePreserved) {
+            return Result<void>::Err(
+                RegistryError(ErrorCode::PoolExhausted,
+                              "SDL window released without a tombstone after allocation failure"));
+        }
         return Result<void>::Ok();
     }
 
     ++slot.generation;
     freeSlots_.push_back(id.index);
+    if (!tombstonePreserved) {
+        return Result<void>::Err(
+            RegistryError(ErrorCode::PoolExhausted,
+                          "SDL window released without a tombstone after allocation failure"));
+    }
     return Result<void>::Ok();
 }
 

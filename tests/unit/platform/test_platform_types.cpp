@@ -304,7 +304,7 @@ TEST(PlatformTypes, MigratedCases) {
     // Test 6: Event struct default initialization
     {
         duct::platform::Event event;
-        EXPECT_TRUE(event.windowId == 0);
+        EXPECT_FALSE(event.windowId.IsValid());
     }
 
     // Test 6b: Window chrome contract types
@@ -365,7 +365,7 @@ TEST(PlatformTypes, MigratedCases) {
     {
         duct::platform::Event event;
         event.type = duct::platform::EventType::WindowResize;
-        event.windowId = 1;
+        event.windowId = duct::platform::WindowId{.index = 1U, .generation = 1U};
         event.data.windowResize.width = 1920;
         event.data.windowResize.height = 1080;
         EXPECT_TRUE(event.data.windowResize.width == 1920);

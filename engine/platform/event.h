@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_id.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -135,7 +136,7 @@ struct WindowDisplayScaleData {
 
 struct Event {
     EventType type = EventType::Quit;
-    std::uint32_t windowId = 0;
+    WindowId windowId{};
 
     union Data {
         WindowResizeData windowResize;

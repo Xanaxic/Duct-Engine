@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/platform/sdl3/platform_lifetime_sdl3_internal.h"
 #include "engine/platform/window.h"
 
 #include <SDL3/SDL.h>
@@ -27,7 +28,9 @@
 #endif
 
 #include <array>
+#include <memory>
 #include <optional>
+#include <string_view>
 
 namespace duct::platform::sdl3 {
 
@@ -50,6 +53,8 @@ struct Window::Impl {
     bool interactiveResizeActive_ = false;
     std::optional<WindowHitTestProvider> hitTestProvider_;
     WindowChromeCapabilities chromeCapabilities_{};
+    WindowId id_{};
+    std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime_;
 
 #if defined(_WIN32)
     HWND hwnd_ = nullptr;
@@ -63,11 +68,17 @@ struct Window::Impl {
     HWND interactiveResizeOverlayHwnd_ = nullptr;
 #endif
 
-    explicit Impl(SDL_Window* w, Uint32 interactiveResizeEventType);
+    explicit Impl(SDL_Window* w, Uint32 interactiveResizeEventType, WindowId id,
+                  std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime);
     ~Impl();
 
     Impl(const Impl&) = delete;
     auto operator=(const Impl&) -> Impl& = delete;
+
+    /// Validates the Window lease before any SDL video/window operation. This keeps stale,
+    /// retiring, cross-thread, and owner-outlived states from reaching SDL.
+    [[nodiscard]] auto ValidateLive(std::string_view operation) const -> Result<void>;
+    [[nodiscard]] auto CanUseSdl() const noexcept -> bool;
 
 #if defined(_WIN32)
     [[nodiscard]] auto EnableWin32CustomChrome() -> Result<void>;
