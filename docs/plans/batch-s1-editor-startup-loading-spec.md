@@ -137,10 +137,10 @@ legacy `<dpiAware>true/pm</dpiAware>` 与有序 `<dpiAwareness>PerMonitorV2, Per
 | SDL3 create path 未设置 hidden，且当前无 show API | `engine/platform/sdl3/platform_sdl3.cpp`、SDL3 官方 contract | 默认会隐式显示；S1 必须显式设置 hidden/deferred policy，不能靠启动时序碰运气 |
 | SDL create path 当前无条件设置 Vulkan window property | `platform_sdl3.cpp` | D3D12 虽有真实 backend，也不能假设 deferred present 与 Vulkan 相同；S1-0 必须双 backend 实测 |
 | Application 当前没有产品 backend 选择入口 | `application.cpp` 构造 `RHIConfig` 时未设置 `preferredBackend`；`rhi_config.h` 默认 Vulkan | 双 backend lab 通过不等于 Editor 产品入口闭合；S1-P 必须补 config -> surface intent -> RHI 选择链 |
-| RenderPath factory 只有 context + shaderDir | `engine/application/application.h`、`create_render_path.h` | 用 creation-scoped context 借用 transaction，禁止塞入长寿命 `EngineContext` |
+| RenderPath factory 只有 context + shaderDir | `engine/application/application.h`、`create_render_path.h` | 用 creation-scoped context move owner-scoped gate writer；完整 transaction 不进入 RenderPath/`EngineContext` |
 | shader package 是预编译 bytecode + reflection/variant | `engine/rendering/shader_system/shader_library.*` | 文案使用 Loading/Validating packages，不得使用 Compiling shaders |
 | pipeline/module 在 render runtime 创建期建立 | `editor-app/app/render/editor_render_path.cpp` | 首帧 required pipeline 失败是 startup fatal |
-| UI backend/font/icon/layout 在 Workbench 第一帧懒初始化 | `editor_render_path.cpp` | create-only transaction 借用无法合法覆盖这些子步骤；首帧必须使用 Application-owned umbrella readiness gate |
+| UI backend/font/icon/layout 在 Workbench 第一帧懒初始化 | `editor_render_path.cpp` | create-only gate writer 无法合法覆盖这些 frame-time 子步骤；首帧必须使用 Application-owned umbrella readiness gate |
 | `RenderOneFrame()->Ok` 不等于 present | `render_frame_transaction.cpp` 对 `RhiSwapchainOutOfDateSubmission` 完成 retire 后返回 `Ok`；现有 unit test 固定该语义 | product frame driver 必须返回 typed completion；readiness 只接受 `Presented`，out-of-date 继续下一帧 |
 | acquire-time out-of-date 当前反而是 fatal Err | Vulkan `AcquireNextImage()` 把 `VK_ERROR_OUT_OF_DATE_KHR` 变成 `ErrorCode::SwapchainOutOfDate`；`RenderFrameTransaction` 对任何 `BeginFrame()` Err 都 abort 并向外返回 Err | RHI v3 `BeginPresentationBatch` 必须返回 typed per-target availability；预提交 out-of-date 清理后返回 `RenderFrameNotPresented`，不能回 PM |
 | RHI `Presented` 自身仍需 native-status 审计 | D3D12 当前把所有非失败 HRESULT 构造成 `RhiPresentedSubmission`；Vulkan 当前又把 present-time `VK_ERROR_OUT_OF_DATE_KHR` 吞成 `Result<void>::Ok()` 后构造成 Presented | S1-0/S1-C 间必须让只有可证实的 native present success 进入 `Presented`；out-of-date/occluded 映射到已提交但未 present 的 typed outcome，未知 status fail closed |
@@ -206,7 +206,7 @@ Loading 提前消失并露出未准备窗口。
 | P0 | Vulkan acquire-time out-of-date 从 `BeginFrame()` 作为 Err 上浮 | 正常 resize/recreate 可能被当 workspace startup failure 回 PM | RHI v3 batch 增加 typed per-target availability；无 GPU submission 的 unavailable 与 post-submit not-present 在 frame reason 中明确区分 |
 | P0 | 原分段让 S1-C 使用 `Window::Show`，S1-D 才实现该接口 | 执行批次有前向依赖，无法逐批 build/test | S1-C 只落 native->RHI->frame typed completion 与 visible-window readiness；S1-D 落 Window/presentation；S1-E 才组合 deferred show handoff |
 | P0 | native Splash 可能在 SDL 前创建首个 HWND，但 executable 没有 DPI manifest | CLI 与 PM 路径可能锁定不同 process DPI mode；后续调用无法可靠补救 | editor executable manifest 在进程启动时声明 Per-Monitor V2；lab 先验证 native/SDL 窗口，S1-D 再验证真实 PM/CLI/Splash/Workspace |
-| P1 | 一处要求 Workbench 借用 transaction，另一处又禁止 Workbench API 出现 startup 类型 | 真实 scene/document/model 三段 gate 没有可达接口 | 只允许 editor-app creation context 中的 create-call-only borrow；禁止存储，也禁止向 DGUI/panel/layout/widget 下传 |
+| P1 | 一处要求 Workbench 借用完整 transaction，另一处又禁止 Workbench API 出现该类型 | 真实 scene/document/model 三段 gate 没有可达接口，直接下传又泄漏 terminal authority | 只允许 editor-app creation context 中的 owner-scoped `StartupGateWriter`；禁止存储，也禁止向 DGUI/panel/layout/widget 下传 |
 | P1 | 仅用安全边距缩放时，800 DIP 在低有效分辨率/高 DPI 屏上仍接近全屏 | 形式上不是 fullscreen，实际仍违背“小型 UE 式窗口” | 增加不超过目标 monitor usable work area 70% 的硬上限，保持 16:9 等比缩小 |
 | P1 | hidden present 后的 reveal 可能触发 drawable/surface generation 变化 | pre-show Presented 可能不再对应用户最终看到的 surface | S1-0 必须证明选定 hidden/cloak reveal 机制 surface-stable；不稳定机制不得进入生产，不能靠小 Splash 遮黑窗 |
 | P0 | 当前 Workbench 在 RHI/swapchain 创建后才恢复 persisted window placement | 首个 Present 可能成功在旧 framebuffer extent 上；随后 show 仍会闪 resize/旧帧 | `RenderFramePresented` 携实际 presented extent；initial resize settle + current framebuffer extent 相等后才允许 Show/Ready |
@@ -296,7 +296,7 @@ RunEditorBootstrap
        -> load engine config
        -> resolve rendering.backend + WindowSurfaceIntent + RHIConfig
        -> app-owned stages
-       -> RenderPathFactory(RenderPathCreateContext + transaction borrow)
+       -> RenderPathFactory(RenderPathCreateContext + owner-scoped StartupGateWriter)
              -> EditorRenderPath::Create
              -> ShaderLibrary / render runtime / Workbench stages
   -> Application::Run
@@ -365,8 +365,9 @@ Planned | Running | GateRunning
 9. `MarkReady()` 仅在全部 gate 已处理、无 active gate 且最终 gate 为 Succeeded/Recovered 后允许；
    否则返回 Err。
 10. bootstrap/session/Application 通过 `shared_ptr<StartupTransaction>` 显式共享跨 startup handoff 生命周期；
-    RenderPath/Workbench 只在 create 调用栈中借用，`Ready`/`Failed`/`Aborted` 后 Application 立即释放其引用；
-    session 可保留 terminal record 到 `RunEditor()` 返回，但 transaction 已解绑 observer/native resource。
+    下层 RenderPath/Workbench 只在 create 调用栈中接收 editor segment 的窄 writer；
+    `Ready`/`Failed`/`Aborted` 后 Application 立即释放 transaction 引用；session 可保留 terminal record 到
+    `RunEditor()` 返回，但 transaction 已解绑 observer/native resource。
 11. observer/presentation 自身失败不能改变真实 startup transaction；调用方显式记录 warning 后
     降级为 headless progress，不能 silent fallback。
 
@@ -397,7 +398,7 @@ duct_startup_presentation
 - `duct_startup_presentation` 不依赖 `duct_platform` 的 SDL lifetime、application、editor UI 或 RHI；
 - `duct_application` 不硬编码 Duct Editor 文案/几何/颜色；
 - transaction 不进入长寿命 `EngineContext`；
-- render-path adapter 不接管 shader/pipeline 策略；它只把 creation-scoped transaction 传给真实 owner；
+- render-path adapter 不接管 shader/pipeline 策略；它只把 creation-scoped、owner-segment writer 传给真实 owner；
 - engine/resource/runtime 不依赖 startup presentation；
 - 任何 production target 不依赖 `labs/`。
 
@@ -469,16 +470,33 @@ class IStartupProgressObserver {
     virtual auto OnStartupTerminal(const StartupProgressSnapshot& finalSnapshot) -> Result<void> = 0;
 };
 
-class StartupTransaction final {
+class StartupTransaction;
+
+class StartupGateWriter final {
   public:
-    static auto Create(std::vector<StartupGateSpec> plan,
-                       std::shared_ptr<IStartupProgressObserver> observer)
-        -> Result<std::shared_ptr<StartupTransaction>>;
+    StartupGateWriter(StartupGateWriter&&) noexcept = default;
+    auto operator=(StartupGateWriter&&) noexcept -> StartupGateWriter& = default;
+    StartupGateWriter(const StartupGateWriter&) = delete;
+    auto operator=(const StartupGateWriter&) -> StartupGateWriter& = delete;
+
     auto BeginGate(const StartupGateId& id, std::string_view detail = {}) -> Result<void>;
     auto UpdateGateDetail(std::string_view detail) -> Result<void>;
     auto UpdateGate(StartupGateProgress progress, std::string_view detail = {}) -> Result<void>;
     auto CompleteGate() -> Result<void>;
     auto RecoverGate(const Error& diagnostic) -> Result<void>;
+
+  private:
+    friend class StartupTransaction;
+    StartupGateWriter() = default;
+};
+
+class StartupTransaction final {
+  public:
+    static auto Create(std::vector<StartupGateSpec> plan,
+                       std::shared_ptr<IStartupProgressObserver> observer)
+        -> Result<std::shared_ptr<StartupTransaction>>;
+    auto CreateGateWriter(std::span<const StartupGateSpec> orderedOwnerSegment)
+        -> Result<StartupGateWriter>;
     auto Fail(const Error& cause) -> Result<void>;
     auto Abort(StartupAbortReason reason, std::string_view detail = {}) -> Result<void>;
     auto MarkReady() -> Result<void>;
@@ -498,8 +516,42 @@ control。该 control 只能在主线程修改 observer 的 owned subject/model�
 `StartupWindow::Update()` 或分配 sequence；下一次 transaction emission 由 observer 合成完整 visual
 snapshot。Observer 拥有 `StartupWindow`，但不反向拥有 session/transaction；terminal 时
 transaction detach observer，因此即使 session 为返回 outcome 保留 terminal transaction，也不会保留
-thread/COM/HWND。`RenderPathCreateContext` 只借用 transaction，`EditorRenderPath`/Workbench 不得存储。
+thread/COM/HWND。`RenderPathCreateContext` 只 move 一个 owner-scoped writer；`EditorRenderPath`/Workbench
+不取得完整 transaction，也不得存储 writer。
 所有 snapshot 字符串和 ID 必须是 owned copy，不能让 presentation thread 持有调用栈 `string_view`。
+
+`StartupGateWriter` 是 transaction 为一个**已经进入 frozen plan 的连续 owner segment**签发的
+move-only、非 owning capability，不是第二个状态机：
+
+- `CreateGateWriter()` 必须验证传入 segment 与 frozen plan 中的 ID、顺序和连续范围完全一致；空 segment、
+  不属于 plan、重叠签发或重复签发都是 `Err`；
+- 每次 writer mutation 都同时验证 capability token、当前/下一 gate 仍属于该 segment，并继续服从 transaction
+  的全局顺序；segment 已处理完或全局 active gate 属于其他 segment 时必须返回 `Err`，不能越界操作；
+- writer 只暴露 begin/detail/local-progress/complete/recover，没有 `Fail()`、`Abort()`、`MarkReady()`、
+  observer failure 或 transaction state 权限；唯一 terminal authority 仍属于 session/Application；
+- writer 内部必须使用可安全失效的 weak control（例如 `weak_ptr` control block + segment token），不能只存
+  raw pointer/reference；它在静止时不延长 transaction、observer、线程或 HWND 生命周期，transaction 终态或
+  销毁后继续调用必须返回显式 invalid-state `Err`，不能产生悬空访问；
+- writer 仍只允许 editor bootstrap/Application 的同一主线程上的同步真实 owner 调用；它不执行 work、
+  不保存 callback，也不把 transaction 变成 multi-producer task framework；
+- creation owner 可以在同步 create/initialize 调用栈内把 writer 引用继续传给同一 editor-owned segment 的
+  子步骤，但不得把 writer 存入 RenderPath runtime、Workbench 成员、DGUI、panel/layout/widget 或 frame API。
+
+因此，Application/bootstrap composition 持有完整 transaction 并签发窄 writer；RenderPath/Workbench
+从未取得完整 `StartupTransaction` 权限。即使未来实现错误地让 writer 逃逸，它也不能保活 startup native
+resource 或越权 terminalize；source-boundary review 仍必须把这种逃逸当作实现缺陷。
+
+首版签发拓扑固定为四个互不重叠 segment，不能因为都在主线程就合并权限：
+
+1. bootstrap 持有 gate 1 writer，只覆盖 workspace request validation；
+2. Application create 持有 gates 2-12 writer，只覆盖自身同步创建；
+3. Application 把 gates 13-17 writer move 给 `RenderPathCreateContext`，factory 成功返回前必须耗尽；
+4. Application 持有 gate 18 writer，且**只有这个 writer**可存入 Application-private pre-ready readiness state，
+   用于跨多帧 present/show/retry；它不进入 `EngineContext`、RenderPath、Workbench 或 UI/frame context，并在
+   `Ready`/`Failed`/`Aborted` 时与 transaction 引用一起 reset。
+
+Application-private handoff writer 是状态机 owner 自己的跨帧 capability，不属于 lower-owner escape；其余三个
+creation writer 均不得越过各自同步 owner boundary。
 
 `observer == nullptr` 是合法的 headless transaction：Linux capability unavailable 或 native Create
 failure 时，gate 状态机仍完整运行。null observer 不是错误，也不产生假 gate；presentation
@@ -519,9 +571,10 @@ startup gate 不因 splash 绘制失败而失败。调用方通过 `TakeObserver
 `OnStartupTerminal()` 允许同步 `Close()`/join presentation。terminal callback 结束后 transaction 立即
 detach observer，任何 observer 都不能回调 engine/application。
 
-transaction 是 Application 主线程对象，不做 multi-producer 锁模型；S1 的
-begin/detail/progress/complete/fail/abort 都在真实同步调用路径上发生。未来 worker 产出的进度必须先汇总
-回真实 owner/main thread，再调用 transaction，不得让任意后台线程直接写 state machine。
+transaction 与其签发的 writers 都属于 editor bootstrap/Application 共用的主线程，不做 multi-producer
+锁模型；S1 的 writer begin/detail/progress/complete/recover 和 transaction fail/abort/ready 都在真实同步
+调用路径上发生。未来 worker 产出的进度必须先汇总回真实 owner/main thread，再调用对应 writer，不得让
+任意后台线程直接写 state machine。
 
 transaction invariant error（plan 越序、重复 terminal、非法 fraction）是产品代码缺陷，必须中止当前
 startup 并保留原始 operation error 作为 cause，不得当 warning 吞掉。
@@ -593,8 +646,8 @@ deferred policy 的 prepared Presented + Show + visible Presented 成功前天�
    未来 IPC/telemetry 必须新增 versioned wire DTO + adapter，不能直接序列化该 C++ 类型。
 5. **Future providers：** 当前没有 plugin/module registry，不预留 callback ABI。未来只有在
    `StartupTransaction::Create()` 之前已知的 product capability 才能贡献 data-only gate segment；
-   project/plugin 运行中发现的工作进入预先声明的 owner umbrella gate。Transaction 永远不执行
-   provider work。
+   对应真实 owner 只接收其精确 segment 的 `StartupGateWriter`，不接收 transaction。project/plugin 运行中
+   发现的工作进入预先声明的 owner umbrella gate。Transaction 永远不执行 provider work。
 6. **Presentation：** Editor UI 重做只替换 `EditorStartupTextCatalog`/visual spec 或 workspace 内部实现；
    `StartupTransaction`、typed Present boundary 和 `duct_startup_presentation` 不依赖 DGUI/Workbench。
 7. **Config/persistence：** `[rendering] backend` 是 additive 字段；旧配置缺字段继续得到 Vulkan，未知值
@@ -725,7 +778,8 @@ run/creation owner 处记录唯一 disposition，不让 Editor 猜 transaction �
 ## 10. Creation-scoped RenderPath 接口
 
 `ApplicationDesc` 接收 `std::shared_ptr<StartupTransaction>`，Application 只持有到 startup terminal。
-不得把 transaction 塞进 `EngineContext`，也不得让 `EditorRenderPath` 在正常 runtime 保存它。
+不得把 transaction 塞进 `EngineContext` 或传给 RenderPath/Workbench；下层只接收 owner-scoped
+`StartupGateWriter`，也不得让 `EditorRenderPath` 在正常 runtime 保存 writer。
 
 将现有 factory 参数收敛为 creation-scoped context：
 
@@ -733,7 +787,7 @@ run/creation owner 处记录唯一 disposition，不让 Editor 猜 transaction �
 struct RenderPathCreateContext {
     EngineContext& engine;
     std::string_view shaderDirectory;
-    StartupTransaction* startup; // nullable borrow; create call only
+    std::optional<StartupGateWriter> startupGates; // move-only capability; create call only
 };
 
 using RenderPathFactory =
@@ -741,13 +795,19 @@ using RenderPathFactory =
 ```
 
 - built-in `CreateRenderPath`、`ResolveRenderPath` 和 editor factory 同步迁移；
-- `EditorRenderPath::Create` 可通过 editor-app-owned creation context 把 transaction 继续借给
+- bootstrap composition 从 frozen `EditorRenderPathStartupGates()` segment 签发 writer，并 move 进
+  `RenderPathCreateContext`；非 Workspace/built-in 路径保持 `std::nullopt`，不构造假 capability；
+- `EditorRenderPath::Create` 只在当前同步调用栈消费 writer，可把 writer 引用继续传给
   `EditorWorkbench::Create/Initialize`，以覆盖 document services -> scene -> workspace model 的真实内部
-  顺序；所有 create/initialize 函数返回前不得存储该 pointer，也不得继续下传给 DGUI、panel、layout、
-  widget 或 frame-time 对象；
+  顺序；Workbench 不 include/接收 `StartupTransaction`，所有 create/initialize 函数返回前不得存储 writer，
+  也不得继续下传给 DGUI、panel、layout、widget 或 frame-time 对象；
+- factory 返回成功前，Application 必须验证 editor segment 已全部 Succeeded/Recovered、无 active gate；
+  未耗尽 segment 是 product invariant `Err`。因此即使错误实现让 writer 逃逸，后续调用也没有可操作 gate；
 - shader/render runtime gate 的 begin/end 留在 `EditorRenderPath::Create` 对真实 owner 调用的边界；
-  S1 不把 application transaction 下传进 `shader_system` 或 pipeline owner，也不伪造包/descriptor 子进度；
-- factory contract tests 必须覆盖 null/empty custom path 与 transaction borrow 不逃逸。
+  S1 不把 writer/transaction 下传进 `shader_system` 或 pipeline owner，也不伪造包/descriptor 子进度；
+- contract tests 必须覆盖 null/empty custom path、segment 越界/重叠签发失败、writer 无 terminal surface、
+  terminal/expired writer fail-closed 且不保活 observer；source audit 证明 RenderPath runtime/Workbench members、
+  DGUI、panel/layout/widget 与 frame API 不存储 writer 或引用 `StartupTransaction`。
 
 ## 11. First-present readiness 与主窗口交接
 
@@ -868,13 +928,16 @@ Application 内部保存 transaction `shared_ptr` 和 one-shot
    `WindowResizeCoordinator` 增加只读 `HasPendingExtent()`/event generation，Application 不窥视其 private
    state。当前 framebuffer 与已知 RHI extent 不一致时，通过 v3 target-specific extent-change 路径请求重建，再
    执行正常 `RenderOneFrame()`；其中首个 Tick 完成 UI backend/layout；
-4. 若 Err：transaction Fail，Workspace 析构，回 PM；错误 context 保留真正失败子系统；
+4. 若 Err：捕获 active gate 与 root error，返回给唯一 terminalizer；外层按
+   destroy Workspace/Application -> transaction `Fail()`/关闭 Splash -> 回 PM 的固定顺序收口，错误 context
+   保留真正失败子系统；
 5. 若 `RenderFrameNotPresented`：保持 gate Running，记录 typed reason 与 bounded
    diagnostic/detail，正常处理 resize/
    swapchain recreate 后进入下一帧；不得 complete、show 或 Ready，也不设任意 retry 次数伪造 fatal。
    `PresentationOccludedAfterSubmission` 必须走 platform event wait 或与既有 minimized path 等价的有界 CPU pacing，
    不能因 Present 立即返回而 busy-spin；这种让步不改变事实进度，也不是为了播放动画的 sleep；
-6. 若 `RenderFrameNoRenderDevice` 且 policy 要求首帧：这是 invalid Application state，Fail；
+6. 若 `RenderFrameNoRenderDevice` 且 policy 要求首帧：这是 invalid Application state，作为 Err 返回唯一
+   terminalizer，不在 Application 内抢先 `Fail()`；
 7. 若 `RenderFramePresented.presentedExtent` 与当前 `Window::GetFramebufferSize()` 不同，或
    `WindowResizeCoordinator` 仍有 initialization-time pending extent：保持 gate Running，先提交真实 resize
    并重渲染；不得 Show/Ready。Workbench persisted placement 因而不能让旧 extent 的成功帧通过；
@@ -896,9 +959,9 @@ Application 内部保存 transaction `shared_ptr` 和 one-shot
 presentation 并正常退出；不得把系统退出伪装成项目加载失败。为 stuck diagnosis，transaction 对每个 gate
 记录 monotonic begin/end duration 并写结构化日志，但不把墙钟/ETA 塞进 public snapshot。
 
-`EditorRenderPath`/Workbench 不持有 transaction，也不在第一次 Tick 中尝试开始更早的独立 gate。UI backend
+`EditorRenderPath`/Workbench 不持有 transaction 或 writer，也不在第一次 Tick 中尝试开始更早的独立 gate。UI backend
 或 layout invariant 的精确原因来自既有 `Error` context；layout missing/corrupt 的恢复由既有 owner 记录
-diagnostic，umbrella gate 最终仍可成功。这消除了 create-only borrow 与 first-Tick 上报无法同时成立的矛盾。
+diagnostic，umbrella gate 最终仍可成功。这消除了 create-only writer 与 first-Tick 上报无法同时成立的矛盾。
 
 ### 11.2 Platform Window contract 扩展
 
@@ -945,7 +1008,8 @@ probe 中验证 DWM cloak 或等价 platform-private 机制；由证据决定 `D
 
 S1/M1 向未来 Editor UI 留五条稳定接缝：
 
-1. 新 Editor render path 在同步创建期可借用 `StartupTransaction*`，只报告其真实 required gate；
+1. 新 Editor render path 在同步创建期只接收 owner-scoped `StartupGateWriter`，报告 frozen plan 中属于它的
+   真实 required gate；不取得 terminal、observer 或 transaction lifetime 权限；
 2. 新 UI 的首次 backend/layout/model 工作留在第一次 `RenderOneFrame()` 内，并通过既有
    `Result<void>` 错误链向 Application 传播，不直接依赖 Splash；
 3. Application 继续以 `workspace.complete_startup_handoff` 作为唯一产品 readiness gate；Immediate policy
@@ -955,8 +1019,9 @@ S1/M1 向未来 Editor UI 留五条稳定接缝：
    supplemental-window/ImGui viewport contract；不修改 S1 gate plan，也不让 aux Present 推进 Ready。
 
 反向约束：唯一允许进入当前 Workbench 的 startup 类型，是 editor-app creation context 中
-create-call-only 的 `StartupTransaction*` borrow，用于报告其内部真实顺序；它不得存储，也不得进入
-DGUI、panel/layout/widget 或 frame API。S1 不引入任何 `StartupWindow`/视觉类型，不把当前类名写入
+create-call-only 的 owner-scoped `StartupGateWriter` 引用，用于报告其内部真实顺序；Workbench 不接触
+`StartupTransaction`，writer 不得存储，也不得进入 DGUI、panel/layout/widget 或 frame API。S1 不引入任何
+`StartupWindow`/视觉类型，不把当前类名写入
 stable gate ID，也不为未来 UI 设计布局、toolbar、dock 或错误页面。将来 UI 推翻时，允许替换
 `editor.initialize_workspace_model` 的 owner 和最终 readiness gate 内部全部 Editor 实现，但不得绕开
 Application 的 typed Presented/show/visible-Present/Ready 边界。
@@ -1274,8 +1339,9 @@ UE 官方没有强制 Splash 像素尺寸。Duct S1 的产品决定是 **800 × 
 Workspace 对用户不可见、后台完成真实 first present、surface-stable reveal 后直接显示已准备帧、随后
 可再完成一帧 visible Present”在 Vulkan 与 D3D12 都成立。
 
-允许改动仅限可删除的 `labs/startup_handoff_probe/`、对应 lab CMake 登记和该 probe 的证据文档；lab
-只向下依赖 `engine/`，production 不得依赖 lab。probe 不创建最终 public API，不修改受保护 Editor UI。
+允许改动仅限可删除的 `labs/startup_handoff_probe/`、对应 lab CMake 登记、lab README 和
+`docs/reference/startup-handoff-probe-baseline.md`；lab 只向下依赖 `engine/`，production 不得依赖 lab。
+probe 不创建最终 public API，不修改受保护 Editor UI。
 
 按顺序执行：
 
@@ -1297,10 +1363,19 @@ Workspace 对用户不可见、后台完成真实 first present、surface-stable
    不用 lab 窗口冒充产品证据；
 8. 把胜出机制、失败机制、原始 native status 和状态顺序回写本规格，再进入 S1-P。
 
+每条 S1-0 证据必须记录 stable run ID/UTC time、repo commit + dirty status、完整 configure/build/run 命令、
+compiler/toolset 与 Windows/Vulkan SDK/runtime 版本、Windows build、GPU vendor/device/driver、Vulkan
+loader/API/extension/feature 或 D3D12 feature level/DXGI swap effect+flags、显示器拓扑/refresh/DPI、实际
+present mode、原始 validation/debug-layer 输出，以及录屏/逐帧截图 artifact。每个 artifact 必须有可移交的
+repo-relative locator 或 durable URI、capture tool/version 和 SHA-256；本机临时绝对路径不能作为唯一证据。
+证据只认证该环境与明确 capability 组合；OS、driver、SDK/runtime 或 presentation policy 变化后必须重跑，
+不能把单机绿色结果写成所有 Windows 设备的普遍事实。dirty-tree run 只能用于诊断；满足 S1-0 完成门的
+准入 run 必须在可检出的 clean commit 上重跑。
+
 完成门：两个 backend 都无黑/白 Workspace 帧、无先 show 后 prepared present，reveal 前后
 surface-stable、post-show Present 成功，probe 进程内 native/SDL 窗口 DPI awareness 一致，且小型 Splash
-可移动。任一 backend 不成立，停止 Track S 并报告
-证据；不得先实现后赌。
+可移动；evidence ledger 的环境 fingerprint、命令和原始 artifacts 完整可复核。任一 backend 不成立，停止
+Track S 并报告证据；不得先实现后赌。
 
 ### S1-P — 产品 backend selection 与 Window surface intent 前置闭环
 
@@ -1345,14 +1420,20 @@ Editor 产品入口。
 
 按顺序执行：
 
-1. 先写 invalid plan、duplicate ID、out-of-order gate、local fraction、terminal state 的失败测试；
-2. 实现 `StartupGateId` validation、plan validation 与 transaction state machine；
+1. 先写 invalid plan、duplicate ID、out-of-order gate、local fraction、terminal state，以及 writer
+   empty/unknown/non-contiguous/overlapping/duplicate segment 签发、cross-segment mutation、foreign active gate
+   mutation 与 exhausted writer reuse 的失败测试；
+2. 实现 `StartupGateId` validation、plan validation、transaction state machine 与 move-only
+   `StartupGateWriter`；writer 使用 weak control + segment token，gate mutation 只存在于 writer，terminal
+   mutation 只存在于 transaction；
 3. 实现普通 snapshot/terminal callback 分离、observer error detach；
 4. 实现有界有理数 progress snapshot；
-5. 补 ready/fail/abort one-shot、shared lifetime 和 terminal close/detach 测试；
+5. 补 ready/fail/abort one-shot、shared lifetime、terminal close/detach、writer terminal/expired fail-closed、
+   writer 不保活 observer/native resource 和 compile-time 无 terminal surface 测试；
 6. 补 module-owned gate constant 与 product text-catalog completeness test。
 
-完成门：不接任何真实启动代码时，纯 contract 已能证明全部状态不变量。
+完成门：不接任何真实启动代码时，纯 contract 已能证明全部状态不变量、segment authority 与 terminal
+authority 不可由同一个下层 capability 获得。
 
 ### S1-B — Bootstrap outcome 与项目身份
 
@@ -1418,9 +1499,11 @@ M1-B 列出的 per-target registry、backend/factory、retirement 与 integratio
 
 1. 增加 application/editor module-owned gate constants、ordered spans 与 plan-order/text-catalog test；按真实
    Workbench 顺序固定 document services -> startup scene -> workspace model；
-2. 把 factory 改为 `RenderPathCreateContext`，全仓一次性迁移；不保留双签名 shim；
-3. 在每个真实创建调用周围 begin/complete/recover，Err 原样上传给唯一 terminal
-   owner；shader/pipeline 不下传 application transaction；
+2. 把 factory 改为 move-only `RenderPathCreateContext`，只携 editor owner segment 的
+   `StartupGateWriter`，全仓一次性迁移；不保留双签名 shim，也不把完整 transaction 传给 RenderPath/Workbench；
+3. 真实 owner 通过对应 writer 在每个真实创建调用周围 begin/complete/recover，Err 原样上传给唯一
+   terminal owner；factory 成功返回前验证 editor segment 已耗尽；shader/pipeline 不下传 writer 或
+   application transaction；
 4. 给 startup scene 实现精确 Recovered/Fatal 分类；
 5. 把 `StartupFailed` shutdown 映射为 Workbench `DiscardTransientState`；验证 first-Tick/present/show 失败
    不写 editor settings/layout，正常退出保持既有 persist；
@@ -1548,7 +1631,10 @@ Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 pro
 - 最终 startup-handoff gate 完成前小于 100%，完成后恰为 100%，终态后上报拒绝；
 - `Ready`/`Failed`/`Aborted` 互斥；普通 callback 不 join，terminal callback 一次 close/join；
 - product text catalog 对 frozen plan 全覆盖，unknown ID 在 session Create 失败；
-- Application 与 session 的 shared lifetime、terminal reset 和 RenderPath borrow 不逃逸。
+- writer 的 unknown/non-contiguous/overlap/duplicate segment 签发、cross-segment/foreign-active mutation、
+  exhausted reuse 全部拒绝；
+- Application 与 session 的 shared lifetime、terminal reset、writer weak-control expired fail-closed、editor
+  segment factory-return exhaustion 和 RenderPath/Workbench 无 runtime escape。
 
 ### 16.2 Bootstrap/application
 
@@ -1731,8 +1817,8 @@ Linux contract/portability：
    transaction 三层返回诚实的 typed acquired/unavailable/Presented/not-present 与该次 Presented extent，只能从
    `Result<void>::Ok`、`FAILED` 的反面、事后 extent 查询或 Editor UI 状态猜测；
 4. 需要修改 Project Manager 视觉、custom chrome 绘制或 Workspace UI 才能继续；
-5. 需要把 transaction 放入 `EngineContext`、全局 singleton、generic callback registry，或让
-   RenderPath/Workbench 把 create-only borrow 带进 Tick；
+5. 需要把 transaction 放入 `EngineContext`、传给 RenderPath/Workbench、做成全局 singleton/generic
+   callback registry，或让 RenderPath/Workbench 把 create-only writer 带进 Tick；
 6. 需要把 tool-side Asset Database 链进 editor/runtime；
 7. 需要把 shader/pipeline owner 上移到 Application adapter；
 8. 失败等级无法由当前代码/架构证据决定，且两个方向会形成不同产品契约；
@@ -1806,3 +1892,9 @@ S1 只有同时满足以下条件才完成：
     临时 single-swapchain v3。
 16. multi-viewports 在 S1 Ready 前保持 Disabled；Loading 不属于 Platform registry、ImGui viewport 或
     RHI presentation target。
+17. 完整 `StartupTransaction` 只存在于 session/Application authority；bootstrap/application/editor owner
+    通过互不重叠的 frozen-segment `StartupGateWriter` 报告 gate，RenderPath/Workbench 无 terminal 权限、
+    不保活 transaction/native resource；gates 13-17 writer 不逃逸 factory，只有 gate 18 writer 可暂存在
+    Application-private pre-ready state，并在 startup terminal reset。
+18. `docs/reference/startup-handoff-probe-baseline.md` 记录完整机器/driver/capability fingerprint、可复跑命令
+    与原始 artifact provenance；S1-0 准入结论只覆盖已验证环境，环境或 presentation policy 改变后重跑。

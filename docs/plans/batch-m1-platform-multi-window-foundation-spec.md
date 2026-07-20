@@ -94,8 +94,15 @@ M1 的产品政策固定如下：
   <https://wiki.libsdl.org/SDL3/SDL_WaitEventTimeout>
 - Vulkan `VK_KHR_swapchain`：
   <https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_swapchain.html>
+- Vulkan per-swapchain present result、destruction-safe present fence 与 optional present wait：
+  <https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentInfoKHR.html>、
+  <https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainPresentFenceInfoKHR.html>、
+  <https://docs.vulkan.org/refpages/latest/refpages/source/vkWaitForPresentKHR.html>
 - DXGI `CreateSwapChainForHwnd`：
   <https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgifactory2-createswapchainforhwnd>
+- DXGI `Present` 与 frame-latency waitable object：
+  <https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-present>、
+  <https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject>
 
 本规格把官方 ImGui SDL3/Vulkan backend 当作**行为 oracle**，不把它们并排编译进 Duct。Duct 已有自定义
 Platform/RHI backend；若再引入官方 backend，会产生第二套 event/window/surface owner，并直接失去
@@ -1530,6 +1537,28 @@ S1-0 startup handoff proof
 - version、public headers、两个 backend、mock、Application transaction、tests 与 architecture docs
   同时闭合。
 
+### 12.1 RHI v3 单次 public cutover 协议
+
+“原子迁移”不等于把全部工作挤进一个无法审查的巨型 commit；它表示 **public frame protocol 只翻转一次**。
+执行必须按以下三段组织，并在提交说明中标明当前所处阶段：
+
+1. **Private scaffolding：** 先在 backend-private/internal 文件中加入 target registry、native
+   acquire/present classifier、per-target sync/retirement primitives 与纯单元测试；这些提交继续让 v2 成为
+   唯一 product/public frame path，不新增第二套可由产品调用的 public Begin/Submit protocol，也不让
+   production 依赖 probe helper；
+2. **Public cutover：** 在一个 buildable cutover commit 中同时切换 `kRhiApiVersion`、public headers、
+   Vulkan/D3D12 implementations、dispatch/factory、FrameGraph attachment/physicalization、mock、Application
+   transaction、S1 primary readiness 和直接消费者；同一 commit 删除 v2 implicit signatures/attachments，
+   不用 deprecated alias、compat wrapper 或“先保编译”的双路 dispatch；
+3. **Closure/certification：** cutover 后的每个 commit 仍必须 build；运行全仓旧符号审计、one-target/four-target
+   contract、双 backend GPU integration、archmap/docs 和 include-boundary checks。只允许修复新 v3 路径，
+   不得恢复 v2 shim。任何 review/merge/交接 completion point 都必须已经通过本段完成门。
+
+允许在 cutover 前用多个小 commit 吸收 backend 私有复杂度；不允许把“新 public API 已声明但任一 backend、
+mock、FrameGraph 或 Application 尚未迁移”的中间状态提交为可交接节点。如果完成 private scaffolding 后仍
+无法形成一次 buildable public cutover，停止 S1-C/M1-B，重新收窄 scaffolding 或修订 contract，不能靠
+临时 adapter 穿过门禁。
+
 ## 13. 分段执行计划
 
 ### M1-0 — Native multi-window presentation feasibility
@@ -1541,7 +1570,7 @@ present pacing 在 Windows Vulkan/D3D12 都可行。
 
 - `labs/multi_window_presentation_probe/**`
 - `labs/CMakeLists.txt`
-- probe evidence 文档
+- `docs/reference/multi-window-presentation-probe-baseline.md`
 
 probe 可使用隔离的实验性 native/backend code；production 不依赖它，M1-B 落地后不把 probe helper
 复制进 engine。按顺序：
@@ -1565,6 +1594,28 @@ probe 可使用隔离的实验性 native/backend code；production 不依赖它�
     extent/surface stable；
 12. 把 batch/pacing/retirement/first-show 证据回写本规格。
 
+`docs/reference/multi-window-presentation-probe-baseline.md` 是环境作用域明确、可重复追加的证据账本。
+每个 backend/scenario run 至少记录：
+
+- stable run ID/UTC time、repo commit + dirty status、CMake preset/options、完整 build/run 命令、
+  compiler/toolset/Windows SDK 与 probe build identity；
+- Windows build、GPU adapter name/vendor/device ID、driver version；
+- Vulkan loader/API version、实际启用的 WSI extension/feature、queue family 与 present mode；或 D3D12
+  feature level、DXGI swap effect/flags、frame-latency waitable policy 与 actual present mode；
+- monitor topology、每屏 refresh/DPI/坐标，以及 1/2/4 visible-window scenario；
+- CPU frame time、每个 acquire/Present duration、GPU completion、WSI destruction-safe completion、显式
+  drain hitch 的 median/p95/max 和原始样本/artifact 路径；
+- validation/debug-layer 原始输出、逐帧录屏/截图与失败注入结果；原始数值优先存 CSV/JSON；每个 artifact
+  记录 repo-relative locator 或 durable URI、capture tool/version 和 SHA-256，本机临时绝对路径不能作为
+  唯一证据；
+- 最终 capability 裁决、采用的 pacing/retirement mode、不可用原因和 fallback safe-point policy。
+
+这里的“WSI completion”必须按用途记录：Vulkan present fence 可作为规范允许的 swapchain destruction-safe
+证据，但不等于 scanout；present-id/wait、DXGI waitable object 或其他机制分别记录其真实保证，不能压成一个
+`presented=true`。证据只认证所记录的 OS/driver/runtime/capability 组合；环境或策略变化后必须重跑，单机
+绿色结果不能冒充所有 Windows 设备认证。dirty-tree run 只能用于诊断；冻结 M1-B contract 的准入 run
+必须在可检出的 clean commit 上重跑。阈值仍由 baseline 实测后冻结，本规格不预填性能数字。
+
 完成门：
 
 - Vulkan/D3D12 都能 1 submit 驱动 4 targets；
@@ -1574,6 +1625,7 @@ probe 可使用隔离的实验性 native/backend code；production 不依赖它�
 - fallback retirement 不会永久 pending；任何 shared queue drain 都只发生在显式 safe point 且有 timing
   evidence，否则 capability 为 unavailable；
 - hidden aux 的 first Presented -> Show 无空 backbuffer flash，Show 不破坏 surface/extent；
+- evidence ledger 字段完整，命令、机器/driver/capability 与原始 artifacts 可复核；
 - 证据足以冻结 M1-B contract。
 
 任一 backend 失败，停在 proof，不先铺 production API。
@@ -1636,21 +1688,24 @@ probe 可使用隔离的实验性 native/backend code；production 不依赖它�
 
 按顺序：
 
-1. 先写 public contract compile/unit tests：stale target、duplicate request、Inactive/Active、exactly-once
-   terminalization、per-target outcome；
-2. 新增 target handle/desc/info/factory result，迁移 primary factory；
-3. 把 implicit Swapchain attachment、`ImportBackbuffer`、output kind 与 `GetSwapchain` query 一次改为
+1. 先完成 12.1 的 private scaffolding：两个 backend 的 registry/classifier、target-local
+   sync/retirement、device-frame-ring 解耦与不依赖新 public protocol 的纯单元测试；每个 scaffolding commit
+   继续走 v2 唯一产品路径；
+2. 在同一个未拆分的 cutover change set 中先写 public contract compile/unit tests：stale target、duplicate
+   request、Inactive/Active、exactly-once terminalization、per-target outcome；
+3. 在该 change set 新增 target handle/desc/info/factory result，并迁移 primary factory；
+4. 同时把 implicit Swapchain attachment、`ImportBackbuffer`、output kind 与 `GetSwapchain` query 改为
    explicit target；
-4. 把 device frame ring 与唯一 swapchain image count 解耦；
-5. Vulkan 抽 per-target surface/swapchain/sync，完成 batch acquire/one submit/multi-present；
-6. D3D12 抽 per-target HWND/swapchain/RTV/state，完成 one execute/one signal/multi-present；
-7. 实现 target-local resize/recreate/status classifier；
-8. 实现 release ticket/retirement queue 与 PollOnly/explicit AllowPresentQueueDrain service；不在 normal
-   close wait-idle，也不产生永不完成的 fallback ticket；
-9. 迁移所有 RHI implementations、mocks、labs、FrameGraph 与 Application；
-10. S1 primary-only path 改为 one-target batch，并从 primary target outcome 构造 typed readiness；
-11. `kRhiApiVersion = 3`，静态审计旧 API/implicit Swapchain 为零；
-12. 运行两个 backend 真 GPU integration。
+5. 接通 Vulkan per-target surface/swapchain/sync 与 batch acquire/one submit/multi-present；
+6. 接通 D3D12 per-target HWND/swapchain/RTV/state 与 one execute/one signal/multi-present；
+7. 接通 target-local resize/recreate/status classifier，以及 release ticket/retirement queue 与
+   PollOnly/explicit AllowPresentQueueDrain service；normal close 不 wait-idle，也不产生永不完成的 fallback ticket；
+8. 在同一 cutover change set 迁移所有 RHI implementations、mocks、labs、FrameGraph、Application 与 S1
+   primary-only readiness；primary 从 one-target batch outcome 构造 typed readiness；
+9. 删除旧 API/implicit Swapchain，设置 `kRhiApiVersion = 3`；只有整个 change set build/test 后才形成一次
+   public cutover commit，不把步骤 2-8 的任何中间工作树状态作为 commit/交接点；
+10. cutover 后执行 closure：静态审计旧 API/implicit Swapchain 为零，运行 one/four-target contract、两个
+    backend 真 GPU integration、docs/ArchMap/include-boundary checks；失败只修 v3，不恢复 shim。
 
 完成门：one-target S1 与 four-target M1 使用同一 public API；所有 submission 都有一个 common progress
 和完整 target outcome 集；旧 `BeginFrame/OnFramebufferResize/GetSwapchain/implicit Swapchain` 调用为零。
@@ -2011,7 +2066,8 @@ M1-0/M1-E target 落地时写入对应 README，不在 API 尚未存在时编造
 9. target/window shutdown order无法由 GPU + WSI completion ticket 证明；
 10. 一次 UI frame 必须用多个独立 frame slots/submission serial 才能绘制；
 11. RHI v3 只能保留 implicit primary swapchain 才能让旧代码 build；
-12. S1-C 与 M1-B 无法在一个 buildable migration 中闭合；
+12. S1-C 与 M1-B 在完成 private scaffolding 后仍无法形成一次 buildable public cutover，或只能靠 v2/v3
+    双 public protocol、compat wrapper/alias 才能闭合；
 13. primary readiness 只能从任意 aux Present 或 outer Result Ok 猜测；
 14. Wayland capability 不足却准备 silent enable；
 15. 需要修改当前 Editor panel、dock layout、toolbar、custom chrome 或 Project Manager 才能继续；
@@ -2070,4 +2126,9 @@ M1 只有同时满足以下条件才完成：
 20. Loading 仍是小型独立 startup presentation，不属于 SDL/ImGui/RHI multi-window；
 21. 当前 Editor UI、Project Manager、custom chrome、Workbench layout 未被设计或改造；
 22. build/unit/integration/manual/validation evidence 完整，未运行项有精确说明；
-23. architecture docs、ArchMap 与 CODEBASE_REALITY 只反映真实落地状态。
+23. architecture docs、ArchMap 与 CODEBASE_REALITY 只反映真实落地状态；
+24. S1-C/M1-B 严格按 private scaffolding -> one buildable public cutover -> closure/certification
+    完成 RHI v3 迁移；旧 public frame symbols 全仓归零，不存在 v2 shim、双 dispatch 或双 public protocol；
+25. `docs/reference/multi-window-presentation-probe-baseline.md` 具备机器/驱动/capability fingerprint、
+    原始 artifact provenance 与可复跑命令，并把 capability、pacing、retirement 和 fallback 结论限定在
+    已验证环境内。

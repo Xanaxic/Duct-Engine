@@ -174,8 +174,10 @@ Running -> Aborted(OS/Workspace quit before Ready) -> process exit, no PM recove
 ```
 
 硬约束：gate ID 唯一；计划在执行前冻结；事件序号递增；进度不得回退；`Ready` 只发送一次；
-终态后拒绝新事件。create-time transaction borrow 不逃逸创建调用；跨第一帧 readiness observer 使用
-显式共享所有权，并在 `Ready`/`Failed`/`Aborted` 后从 transaction 解绑。Application
+终态后拒绝新事件。完整 `StartupTransaction` 只由 session/Application 持有；create-time lower owner
+只能得到 frozen owner segment 对应的 move-only、非 owning `StartupGateWriter`，没有 terminal/observer
+权限，不能进入 runtime object。跨第一帧 readiness observer 使用显式共享所有权，并在
+`Ready`/`Failed`/`Aborted` 后从 transaction 解绑。Application
 立即释放它的引用；product session 可仅保留无 native resource 的 terminal record 到
 `RunEditor()` 返回。普通 snapshot callback 只能投递 mailbox；
 独立 terminal callback 才允许同步 close/join presentation。
@@ -286,6 +288,12 @@ S1-0
 或“multi-target headers 已落地、Application 仍走旧 BeginFrame”的合入状态。S1 的 primary-only path
 从第一天就是 one-target batch，避免二次推翻。
 
+该原子边界按 **private scaffolding -> one buildable public cutover -> closure/certification** 执行：cutover
+前只允许 backend-private registry/classifier/retirement groundwork，v2 仍是唯一 public product path；cutover
+commit 同时迁移 public version/header、两个 backend、dispatch、FrameGraph、mock、Application/S1 consumer
+并删除 v2 implicit API；cutover 后只验证/修复 v3，不恢复 shim。原子表示 public contract 只翻转一次，
+不表示制造一个无法 review 的全量巨型提交。
+
 ## 5. 未来兼容，但不进入 S1/M1
 
 | 能力 | 未来正确接入点 | S1/M1 决策 |
@@ -306,7 +314,8 @@ S1-0
 不保留旧/新双签名；一旦发布，
 gate ID 作为日志与诊断身份不得改名或复用，显示文案仍由 editor product catalog 独立演进；in-process
 snapshot 不做虚假的 schema version，未来若进入 IPC/持久 telemetry，再新增版本化 DTO adapter。新增
-preload owner 只能贡献冻结前的 data-only gate segment，不能向 transaction 注册执行 callback。
+preload owner 只能贡献冻结前的 data-only gate segment，并只拿该 segment 的 `StartupGateWriter`；不能取得
+完整 transaction 或向 transaction 注册执行 callback。
 这里的“冻结前”只包括 transaction Create 前已知的 product/platform/build capability；启动中才从
 manifest/config 发现的工作必须落入预先存在的 owner umbrella gate，不能动态插 gate 或改变本次百分比。
 
@@ -377,3 +386,9 @@ Track W 只有在用户明确重新开启后，才按新 UI 方向另写 batch s
     启用；aux 首次可见像素来自已 Presented target，无空窗 flash；Disabled 下当前产品无行为漂移。
 18. Windows required；X11 只有实测后 opt in；Wayland explicit unavailable。
 19. Loading 从未进入 Platform registry/ImGui/RHI multi-window，并且 primary Ready 前不创建 aux viewport。
+20. 完整 `StartupTransaction` 只停留在 startup session/Application owner；下层 owner 只得到冻结且
+    互不重叠 segment 的 move-only、非 owning `StartupGateWriter`，不能取得 terminal/observer 权限，
+    也不能把 writer 存入任何 runtime UI/渲染对象。
+21. RHI v3 按 private scaffolding -> one buildable public cutover -> closure/certification 一次切换；
+    不保留 v2 shim 或双 public protocol。S1/M1 探针账本记录机器、驱动、capability 与原始证据，结论只对
+    已验证环境成立。
