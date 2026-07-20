@@ -1,5 +1,6 @@
 #pragma once
 
+#include "display.h"
 #include "engine/core/error/result.h"
 #include "event.h"
 #include "window_chrome.h"
@@ -58,7 +59,7 @@ class Platform {
   public:
     static auto Create(const PlatformInitDesc& desc) -> Result<Platform>;
 
-    Platform() noexcept = default;
+    Platform() noexcept;
     Platform(Platform&& other) noexcept;
     auto operator=(Platform&& other) noexcept -> Platform&;
     ~Platform();
@@ -79,6 +80,13 @@ class Platform {
 
     // Returns the events accumulated during the last PollEvents() call.
     [[nodiscard]] const std::vector<Event>& GetEvents() const noexcept;
+
+    // Returns a newly owned snapshot on every call. Call again after display topology events;
+    // no SDL-owned pointer escapes this boundary.
+    [[nodiscard]] auto GetDisplays() const -> Result<std::vector<DisplaySnapshot>>;
+
+    // Returns the truthful capability surface for the active SDL video backend.
+    [[nodiscard]] auto GetMultiWindowCapabilities() const -> Result<MultiWindowCapabilities>;
 
   private:
     struct Impl;

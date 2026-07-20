@@ -132,6 +132,7 @@ endif()
 # into depfiles on non-English toolchains. Keep layout-sensitive platform headers
 # as explicit object prerequisites for targets that include them.
 set(DUCT_PLATFORM_ABI_HEADERS
+    "${PROJECT_SOURCE_DIR}/engine/platform/display.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/event.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/input.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/platform.h"

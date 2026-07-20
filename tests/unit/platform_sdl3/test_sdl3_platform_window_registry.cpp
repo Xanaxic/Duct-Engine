@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <string>
@@ -160,6 +162,97 @@ TEST(SdlPlatformWindowRegistry, WindowIdentityDoesNotAliasAcrossPlatformLifetime
         .parent = staleId,
     });
     EXPECT_TRUE(staleParentResult.IsErr());
+}
+
+TEST(SdlPlatformWindowRegistry, DisplayQueryReturnsFreshOwnedValidatedSnapshots) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot query SDL display topology";
+    }
+
+    auto firstResult = platform->GetDisplays();
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetError().Message();
+    auto first = std::move(firstResult).Unwrap();
+    ASSERT_FALSE(first.empty());
+
+    std::size_t primaryCount = 0;
+    for (std::size_t index = 0; index < first.size(); ++index) {
+        const auto& display = first[index];
+        EXPECT_TRUE(display.id.IsValid());
+        EXPECT_GT(display.bounds.width, 0U);
+        EXPECT_GT(display.bounds.height, 0U);
+        EXPECT_GT(display.usableBounds.width, 0U);
+        EXPECT_GT(display.usableBounds.height, 0U);
+        EXPECT_TRUE(std::isfinite(display.dpiScale));
+        EXPECT_GT(display.dpiScale, 0.0F);
+        primaryCount += display.primary ? 1U : 0U;
+        for (std::size_t other = index + 1; other < first.size(); ++other) {
+            EXPECT_NE(display.id, first[other].id);
+        }
+    }
+    EXPECT_EQ(primaryCount, 1U);
+
+    const auto firstDisplayId = first.front().id;
+    first.front().bounds.width = 0U;
+    auto secondResult = platform->GetDisplays();
+    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetError().Message();
+    const auto second = std::move(secondResult).Unwrap();
+    const auto matching =
+        std::find_if(second.begin(), second.end(),
+                     [firstDisplayId](const auto& d) { return d.id == firstDisplayId; });
+    if (matching != second.end()) {
+        EXPECT_GT(matching->bounds.width, 0U);
+    }
+}
+
+TEST(SdlPlatformWindowRegistry, CapabilityQueryMatchesActiveVideoBackend) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot query SDL video capabilities";
+    }
+
+    auto result = platform->GetMultiWindowCapabilities();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto capabilities = result.Unwrap();
+    const std::string_view driver =
+        SDL_GetCurrentVideoDriver() != nullptr ? SDL_GetCurrentVideoDriver() : "";
+    if (driver == "windows") {
+        EXPECT_TRUE(capabilities.topLevelWindows);
+        EXPECT_TRUE(capabilities.absoluteWindowPosition);
+        EXPECT_FALSE(capabilities.globalMousePosition);
+        EXPECT_FALSE(capabilities.hoveredWindowIdentity);
+        EXPECT_FALSE(capabilities.crossWindowPointerCapture);
+        EXPECT_FALSE(capabilities.pointerInputPassthrough);
+        EXPECT_TRUE(capabilities.perWindowDpi);
+        EXPECT_TRUE(capabilities.utilityWindows);
+        EXPECT_TRUE(capabilities.parentWindows);
+    }
+}
+
+TEST(SdlPlatformWindowRegistry, DisplayAndCapabilityQueriesRejectNonOwnerThread) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot validate SDL query thread affinity";
+    }
+
+    std::optional<duct::ErrorCode> displaysError;
+    std::optional<duct::ErrorCode> capabilitiesError;
+    std::thread worker([&]() {
+        auto displays = platform->GetDisplays();
+        if (displays.IsErr()) {
+            displaysError = displays.GetError().Code();
+        }
+        auto capabilities = platform->GetMultiWindowCapabilities();
+        if (capabilities.IsErr()) {
+            capabilitiesError = capabilities.GetError().Code();
+        }
+    });
+    worker.join();
+
+    ASSERT_TRUE(displaysError.has_value());
+    EXPECT_EQ(*displaysError, duct::ErrorCode::InvalidState);
+    ASSERT_TRUE(capabilitiesError.has_value());
+    EXPECT_EQ(*capabilitiesError, duct::ErrorCode::InvalidState);
 }
 
 TEST(SdlPlatformWindowRegistry, InvalidCreationPoliciesFailBeforeNativeWindowCreation) {

@@ -205,6 +205,44 @@ TEST(PlatformWindowChrome, ResolvesNativeCaptionButtonCommandFromHitTest) {
 }
 #endif
 
+TEST(PlatformDisplayTypes, DefaultsAreInvalidOrUnsupported) {
+    const duct::platform::DisplayId displayId;
+    EXPECT_FALSE(displayId.IsValid());
+    EXPECT_FALSE(static_cast<bool>(displayId));
+
+    const duct::platform::DesktopLogicalRect rect;
+    EXPECT_EQ(rect.x, 0);
+    EXPECT_EQ(rect.y, 0);
+    EXPECT_EQ(rect.width, 0U);
+    EXPECT_EQ(rect.height, 0U);
+
+    const duct::platform::DisplaySnapshot display;
+    EXPECT_FALSE(display.id.IsValid());
+    EXPECT_EQ(display.dpiScale, 1.0F);
+    EXPECT_FALSE(display.primary);
+
+    const duct::platform::MultiWindowCapabilities capabilities;
+    EXPECT_FALSE(capabilities.topLevelWindows);
+    EXPECT_FALSE(capabilities.absoluteWindowPosition);
+    EXPECT_FALSE(capabilities.globalMousePosition);
+    EXPECT_FALSE(capabilities.hoveredWindowIdentity);
+    EXPECT_FALSE(capabilities.crossWindowPointerCapture);
+    EXPECT_FALSE(capabilities.pointerInputPassthrough);
+    EXPECT_FALSE(capabilities.perWindowDpi);
+    EXPECT_FALSE(capabilities.utilityWindows);
+    EXPECT_FALSE(capabilities.parentWindows);
+}
+
+TEST(PlatformDisplayTypes, UninitializedPlatformQueriesFailExplicitly) {
+    const duct::platform::Platform platform;
+    const auto displays = platform.GetDisplays();
+    ASSERT_TRUE(displays.IsErr());
+    EXPECT_EQ(displays.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto capabilities = platform.GetMultiWindowCapabilities();
+    ASSERT_TRUE(capabilities.IsErr());
+    EXPECT_EQ(capabilities.GetError().Code(), duct::ErrorCode::NotInitialized);
+}
+
 TEST(PlatformTypes, MigratedCases) {
     // Test 1: VsyncMode values
     {

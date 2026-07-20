@@ -2,6 +2,8 @@
 
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
+#include "engine/platform/sdl3/display_snapshot_sdl3_internal.h"
+#include "engine/platform/sdl3/multi_window_capabilities_sdl3_internal.h"
 #include "engine/platform/sdl3/platform_lifetime_sdl3_internal.h"
 #include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
 #include "engine/platform/sdl3/sdl3_event_converter.h"
@@ -406,6 +408,8 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
 
 Platform::Platform(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
+Platform::Platform() noexcept = default;
+
 Platform::Platform(Platform&& other) noexcept : impl_(std::move(other.impl_)) {}
 
 auto Platform::operator=(Platform&& other) noexcept -> Platform& {
@@ -416,6 +420,42 @@ auto Platform::operator=(Platform&& other) noexcept -> Platform& {
 }
 
 Platform::~Platform() = default;
+
+auto Platform::GetDisplays() const -> Result<std::vector<DisplaySnapshot>> {
+    if (!impl_ || !impl_->sdlInitialized_) {
+        return Result<std::vector<DisplaySnapshot>>::Err(
+            ErrorCode::NotInitialized, "Platform not initialized", duct::ErrorSubsystem::Platform);
+    }
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
+        return Result<std::vector<DisplaySnapshot>>::Err(
+            ErrorCode::InvalidState, "GetDisplays must run on the Platform owner thread",
+            duct::ErrorSubsystem::Platform);
+    }
+    return detail::QuerySdlDisplaySnapshots();
+}
+
+auto Platform::GetMultiWindowCapabilities() const -> Result<MultiWindowCapabilities> {
+    if (!impl_ || !impl_->sdlInitialized_) {
+        return Result<MultiWindowCapabilities>::Err(
+            ErrorCode::NotInitialized, "Platform not initialized", duct::ErrorSubsystem::Platform);
+    }
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
+        return Result<MultiWindowCapabilities>::Err(
+            ErrorCode::InvalidState,
+            "GetMultiWindowCapabilities must run on the Platform owner thread",
+            duct::ErrorSubsystem::Platform);
+    }
+    const char* videoDriver = SDL_GetCurrentVideoDriver();
+    if (videoDriver == nullptr || videoDriver[0] == '\0') {
+        return Result<MultiWindowCapabilities>::Err(ErrorCode::PlatformFailure,
+                                                    "SDL active video driver is unavailable",
+                                                    duct::ErrorSubsystem::Platform);
+    }
+    return Result<MultiWindowCapabilities>::Ok(
+        detail::ResolveSdlMultiWindowCapabilities(videoDriver));
+}
 
 auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (!impl_ || !impl_->sdlInitialized_) {

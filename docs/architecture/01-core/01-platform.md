@@ -205,32 +205,25 @@ SDL3 使用 Properties API 替代旧版 flag 系统，所有窗口属性通过 `
 
 每个状态转换产生对应 `WindowEvent`，引擎上层可订阅处理（如 minimized 时暂停渲染）。
 
-#### Display 管理
+#### Display 快照与多窗口能力
 
-```
-DisplayManager:
-  EnumerateDisplays() → DisplayInfo[]
-    DisplayInfo:
-      id: DisplayID
-      name: string (如 "DELL U2723QE")
-      bounds: Rect (虚拟桌面坐标)
-      usableBounds: Rect (减去任务栏)
-      isPrimary: bool
-      currentMode: DisplayMode
-      supportedModes: DisplayMode[] (按刷新率排序)
-      dpiScale: float
-      hdrSupported: bool
+M1-A 的真实 public contract 位于 `display.h`。`DisplayId` 是显示器连接期间有效的 process-local
+identity，不是可持久化资产 ID；`DesktopLogicalRect` 的 origin 使用虚拟桌面 logical coordinates，允许
+负坐标，已验证快照的 width/height 必须为正。
 
-  GetPrimaryDisplay() → DisplayInfo
-  FindDisplayAt(point: int2) → DisplayInfo?  // 根据坐标找显示器
+`Platform::GetDisplays() -> Result<vector<DisplaySnapshot>>` 每次调用都重新查询 SDL，并返回完全 owned 的
+`id/bounds/usableBounds/dpiScale/primary` value snapshot；SDL array/pointer 不越过 backend 边界。调用方在
+display hotplug/topology event 后重新调用即可得到新拓扑，不缓存 SDL 指针。查询要求 Platform owner thread；
+未初始化、跨线程、空拓扑、无 primary、重复/无效 ID、非正 extent、NaN/Inf/非正 DPI 或任一 SDL 查询失败
+都返回显式 Error。snapshot 保证恰好一个 primary，100%/150%/200% fractional scale 与负坐标有纯 fixture
+覆盖，真实 SDL 查询也验证 owned refresh。
 
-DisplayMode:
-  width: uint32
-  height: uint32
-  refreshRate: float (Hz, 如 144.0)
-  pixelDensity: float
-  format: PixelFormat
-```
+`Platform::GetMultiWindowCapabilities() -> Result<MultiWindowCapabilities>` 返回当前 Duct public path 已闭合
+的能力，而不是 SDL/native 理论上可能支持的能力。false 是 fail-closed 合同。当前 Windows 与 X11 声明
+top-level window、absolute position、per-window DPI、utility 与 parent；Wayland 声明 top-level、per-window
+DPI 与 parent，但明确不声明 absolute position/utility。global pointer、hovered-window identity、cross-window
+capture 与 pointer passthrough 在相应 M1-A public operation 完成前所有 backend 都保持 false；未知 backend
+全部 false。因此本批 capability query 不能被误用为“Required multi-viewports 已 ready”。
 
 #### 多窗口支持
 
@@ -250,9 +243,9 @@ mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有�
 
 不引入只转发容器的 `MultiWindowManager`，也不广播原始输入 event。未来跨窗口快捷键由 product command
 owner 基于 focused window 与明确 command scope 决定。当前 Application 产品路径仍只拥有一个 primary
-Window；typed position/visibility/state control、parent relation 与 retirement quarantine 已进入 Window
-真实路径，但 display capability、pointer capture、事件 coalescing 与 ImGui viewport owner 仍属于 M1-A
-后续批次，不能把 Platform 基础误写成产品级 detached viewport 已完成。
+Window；typed position/visibility/state control、parent relation、retirement quarantine、owned display snapshot
+与 fail-closed capability query 已进入真实路径，但 global pointer/capture、事件 coalescing 与 ImGui viewport
+owner 仍属于 M1-A 后续批次，不能把 Platform 基础误写成产品级 detached viewport 已完成。
 
 完成后，编辑器才可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
 
@@ -291,7 +284,9 @@ editor/application 代码只传 `platform::Window*` owner、title、filters、in
 filename，不直接 include SDL/Win32。
 
 平台实现文件按 backend-private 边界拆分：`sdl3/platform_sdl3.cpp` 拥有 SDL init/shutdown、
-event pump 和 `Platform::CreateWindow()` composition；`sdl3/window_sdl3.cpp` 拥有 `Window`
+event pump 和 `Platform::CreateWindow()` composition；`sdl3/display_snapshot_sdl3_internal.*` 负责 display
+查询、归一化与 invariant validation，`sdl3/multi_window_capabilities_sdl3_internal.*` 负责 active video
+backend 的 fail-closed capability resolution；`sdl3/window_sdl3.cpp` 拥有 `Window`
 lifecycle、placement、text input、display scale 和 chrome-mode public glue；`sdl3/cursor_sdl3.cpp`
 拥有 SDL cursor cache；`native_dialog.cpp` 拥有 SDL3 dialog wrapper；`sdl3/sdl3_event_converter.cpp`
 是唯一 SDL event → `platform::Event` 转换点；`sdl3/vulkan_surface_sdl3.cpp` 拥有 SDL Vulkan
