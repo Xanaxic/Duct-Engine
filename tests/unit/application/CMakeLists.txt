@@ -16,6 +16,14 @@ duct_add_gtest(duct_test_application_backend_selection
     LABELS "unit;application"
 )
 
+duct_add_gtest(duct_test_startup_transaction
+    SOURCES test_startup_transaction.cpp
+    LIBS
+        duct_application
+        duct_core
+    LABELS "unit;application;startup"
+)
+
 duct_add_gtest(duct_test_application_render_path
     SOURCES test_application_render_path_lifecycle.cpp
     LIBS

@@ -27,6 +27,7 @@ Application 是当前 runtime 的最外层生命周期 owner 和 game loop drive
 3. 关闭流程编排：停止新 frame work，等待 GPU 完成，按依赖逆序释放 render path、GPU Runtime、RHI 和基础服务。
 4. 生命周期所有权：持有 `Application::Impl` 和 `ApplicationRuntimeState`，并为 render path 构造 borrowed `EngineContext`。
 5. 内置 runtime 资源入口：当 render path 声明需要 engine-owned built-in assets 时，从显式配置的 engine resource root 挂载 `/engine`，注册 BRDF LUT、默认 Poly Haven environment、preview sample mesh/texture/material，让 scene/editor paths 通过正常 VFS/AssetRegistry/ResourceRegistry 路径加载，而不是硬编码文件、运行时临时写资产或 fallback。
+6. 提供与产品 presentation 解耦的 `StartupTransaction` 纯 contract：冻结有序 gate plan、签发连续 owner segment 的窄 writer capability，并把 gate mutation 与 terminal authority 分离。S1-A 只实现 contract；真实 bootstrap/Application/first-present 接线仍属于后续 S1 阶段。
 
 Application 可以依赖下层 engine modules 并编排它们；下层模块不得 include application 头文件、反向持有 Application 状态，或缓存 `EngineContext` 指针。
 
@@ -76,6 +77,7 @@ Application
 | `engine/application/application.cpp` | `duct::app` | `Create()`, move operations, destructor, `Run()`, `RequestQuit()`, scene-only product render path creation. |
 | `engine/application/internal/application_internal.h` | `duct::app` | Internal `Application::Impl`, `ApplicationRuntimeState`, and `BuildEngineContext()`. |
 | `engine/application/rendering_backend_selection.h/.cpp` | `duct::app::detail` | Single config-to-Window/RHI backend selection contract; exposed for pure contract tests and rejects unknown Core enum values before platform startup. |
+| `engine/application/startup_transaction.h/.cpp` | `duct::app` | Owner-thread startup state machine, frozen gate plan, owned progress snapshots, observer lifetime/error policy, and move-only weak segment writer capability. It does not execute startup work or own product text/presentation. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
 | `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
@@ -142,6 +144,36 @@ owner of build/platform availability: a D3D12 request on a disabled or unsupport
 explicit `BackendFailure` and never falls back to Vulkan. After device creation, Application verifies
 `RHIDevice::GetBackend()` equals the configured selection before continuing. Missing `backend` in an
 older config remains Vulkan through the additive Core config default.
+
+### Startup transaction contract
+
+`StartupTransaction::Create()` accepts a non-empty ordered plan of unique `StartupGateId` values and
+freezes an owned copy. IDs are parsed once as an ASCII lower-snake dotted namespace with at least two
+segments and a 96-byte upper bound. The first snapshot is `Planned` with session-local sequence `1`;
+every successful visible mutation publishes a strictly newer owned snapshot. Gate-local progress is
+kept as an exact `uint64_t` rational, validates `total > 0 && completed <= total`, and retains the
+greatest reported fraction without floating-point accumulation or cross-multiplication overflow.
+
+`CreateGateWriter()` matches a caller-owned ordered span against one exact contiguous range in the
+frozen plan. Empty, unknown, non-contiguous, duplicate, and overlapping claims fail explicitly. The
+returned `StartupGateWriter` is move-only and holds only a weak control plus an unforgeable
+transaction-local segment token. It may begin/update/complete/recover only the next gate in its own
+segment and cannot expose `Fail()`, `Abort()`, or `MarkReady()`. A foreign active gate, exhausted
+segment, moved-from writer, terminal transaction, destroyed transaction, foreign thread, or observer
+reentrancy all fail closed with `InvalidState`.
+
+The transaction alone owns terminal authority. `Fail()` requires an active gate and never advances
+completed progress; `Abort()` is valid from pre-terminal Planned/Running states; `MarkReady()` requires
+all frozen gates complete and no active gate. Ready/Failed/Aborted are mutually exclusive one-shot
+states. Normal progress uses `OnStartupProgress()`; terminal state uses `OnStartupTerminal()` exactly
+once and then detaches the observer. A null observer is a valid headless path. The first observer
+failure is retained for `TakeObserverFailure()`, the observer is detached, and the real startup state
+machine continues unchanged.
+
+The contract is owner-thread-only and is not a task executor, global service, persisted DTO, product
+text catalog, or presentation implementation. S1-A deliberately does not add it to `EngineContext` or
+wire it into current `Application::Create()`; those real-owner integrations require the later S1
+bootstrap/readiness migration.
 
 ### RenderPathFactory Contract
 
@@ -549,6 +581,8 @@ is available as an Application-owned service, but only opt-in renderer culling c
 - Project manifest/config parse, Platform, Window, JobSystem, RHI, GPU Runtime, and render path creation failures return `Err`.
 - Configured backend selection is fail-closed. Disabled/unsupported D3D12 errors propagate from
   `duct_rhi_dispatch`; Application never retries Vulkan.
+- `StartupTransaction` invariant mutations fail explicitly and never degrade to warnings. Observer
+  failures are captured/detached without changing the underlying startup result.
 - Profiler initialization failure is non-fatal and logs `WARN`.
 - No initialization step should silently substitute a half-initialized service.
 
@@ -610,6 +644,7 @@ contract.
 |---|---|
 | Application remains the current top-level runtime owner | The engine has no separate module runtime owner yet; keeping ownership explicit avoids service locator drift. |
 | Backend selection is resolved once in Application | Core owns persisted vocabulary, Platform owns surface intent, and RHI owns backend execution; one Application mapping object prevents Window/RHI drift without introducing reverse dependencies. |
+| Startup gate and terminal authority are separate capabilities | Lower owners receive only a weak, contiguous-segment writer; bootstrap/Application composition retains the transaction terminal surface, preventing a render-path or UI owner from failing/readying the whole startup session. |
 | `EngineContext` is borrowed and callback-scoped | Render paths need service access without reversing dependencies or extending lifetimes. |
 | v0 shutdown waits idle before releasing render path/GPU Runtime | It is simple and correct for current in-flight GPU lifetime; future per-frame retirement should use fences/timelines. |
 | Application owns the v0 JobSystem | Renderer CPU culling needs a real engine job substrate; ownership and explicit shutdown belong at the top-level runtime owner, not inside render paths. |

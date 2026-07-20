@@ -1,0 +1,583 @@
+#include "engine/application/startup_transaction.h"
+
+#include "engine/core/error/error_code.h"
+
+#include <algorithm>
+#include <limits>
+#include <thread>
+#include <utility>
+
+namespace duct::app {
+
+namespace detail {
+
+struct StartupTransactionControl final {
+    struct ActiveGate final {
+        std::size_t planIndex;
+        std::uint64_t writerToken;
+        std::string detail;
+        std::optional<StartupGateProgress> visibleLocalProgress;
+    };
+
+    struct SegmentClaim final {
+        std::uint64_t token;
+        std::size_t begin;
+        std::size_t end;
+    };
+
+    std::vector<StartupGateSpec> plan;
+    std::vector<bool> claimedGates;
+    std::vector<SegmentClaim> segmentClaims;
+    std::shared_ptr<IStartupProgressObserver> observer;
+    std::optional<Error> observerFailure;
+    std::vector<Error> recoveredDiagnostics;
+    std::optional<Error> terminalFailure;
+    std::optional<StartupAbortReason> abortReason;
+    std::string abortDetail;
+    std::optional<ActiveGate> activeGate;
+    StartupTransactionState state = StartupTransactionState::Planned;
+    std::uint64_t sequence = 0;
+    std::uint64_t nextWriterToken = 1;
+    std::uint32_t completedGates = 0;
+    std::thread::id ownerThread;
+    bool notifyingObserver = false;
+};
+
+} // namespace detail
+
+namespace {
+
+constexpr std::size_t kMaximumStartupGateIdBytes = 96;
+
+template <typename Value>
+[[nodiscard]] auto StartupError(ErrorCode code, std::string message) -> Result<Value> {
+    return Result<Value>::Err(code, std::move(message), ErrorSubsystem::Application);
+}
+
+[[nodiscard]] auto IsAsciiLower(char value) noexcept -> bool {
+    return value >= 'a' && value <= 'z';
+}
+
+[[nodiscard]] auto IsAsciiDigit(char value) noexcept -> bool {
+    return value >= '0' && value <= '9';
+}
+
+[[nodiscard]] auto IsValidGateId(std::string_view text) noexcept -> bool {
+    if (text.empty() || text.size() > kMaximumStartupGateIdBytes) {
+        return false;
+    }
+
+    std::size_t segmentCount = 1;
+    bool atSegmentStart = true;
+    bool previousWasUnderscore = false;
+    for (const char value : text) {
+        const auto byte = static_cast<unsigned char>(value);
+        if (byte > 0x7fU) {
+            return false;
+        }
+        if (value == '.') {
+            if (atSegmentStart || previousWasUnderscore) {
+                return false;
+            }
+            ++segmentCount;
+            atSegmentStart = true;
+            previousWasUnderscore = false;
+            continue;
+        }
+        if (atSegmentStart) {
+            if (!IsAsciiLower(value)) {
+                return false;
+            }
+            atSegmentStart = false;
+            previousWasUnderscore = false;
+            continue;
+        }
+        if (value == '_') {
+            if (previousWasUnderscore) {
+                return false;
+            }
+            previousWasUnderscore = true;
+            continue;
+        }
+        if (!IsAsciiLower(value) && !IsAsciiDigit(value)) {
+            return false;
+        }
+        previousWasUnderscore = false;
+    }
+    return segmentCount >= 2 && !atSegmentStart && !previousWasUnderscore;
+}
+
+[[nodiscard]] auto IsTerminal(StartupTransactionState state) noexcept -> bool {
+    return state == StartupTransactionState::Ready || state == StartupTransactionState::Failed ||
+           state == StartupTransactionState::Aborted;
+}
+
+[[nodiscard]] auto IsValidAbortReason(StartupAbortReason reason) noexcept -> bool {
+    switch (reason) {
+    case StartupAbortReason::UserQuit:
+    case StartupAbortReason::OperatingSystemShutdown:
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] auto ValidateMutationContext(const detail::StartupTransactionControl& control)
+    -> Result<void> {
+    if (std::this_thread::get_id() != control.ownerThread) {
+        return StartupError<void>(ErrorCode::InvalidState,
+                                  "Startup transaction mutation must run on its owner thread");
+    }
+    if (control.notifyingObserver) {
+        return StartupError<void>(
+            ErrorCode::InvalidState,
+            "Startup transaction cannot be mutated from an observer callback");
+    }
+    if (IsTerminal(control.state)) {
+        return StartupError<void>(ErrorCode::InvalidState,
+                                  "Startup transaction is already terminal");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ReserveSequence(const detail::StartupTransactionControl& control)
+    -> Result<std::uint64_t> {
+    if (control.sequence == std::numeric_limits<std::uint64_t>::max()) {
+        return StartupError<std::uint64_t>(ErrorCode::PoolExhausted,
+                                           "Startup snapshot sequence is exhausted");
+    }
+    return Result<std::uint64_t>::Ok(control.sequence + 1);
+}
+
+[[nodiscard]] auto BuildSnapshot(const detail::StartupTransactionControl& control)
+    -> StartupProgressSnapshot {
+    std::optional<StartupActiveGateSnapshot> activeGate;
+    if (control.activeGate.has_value()) {
+        const auto& active = *control.activeGate;
+        activeGate.emplace(StartupActiveGateSnapshot{
+            .id = control.plan[active.planIndex].id,
+            .detail = active.detail,
+            .localProgress = active.visibleLocalProgress,
+        });
+    }
+    return StartupProgressSnapshot{
+        .sequence = control.sequence,
+        .transactionState = control.state,
+        .completedGates = control.completedGates,
+        .totalGates = static_cast<std::uint32_t>(control.plan.size()),
+        .activeGate = std::move(activeGate),
+    };
+}
+
+void RecordObserverFailure(detail::StartupTransactionControl& control, Error error) {
+    if (!control.observerFailure.has_value()) {
+        control.observerFailure.emplace(std::move(error));
+    }
+}
+
+void EmitProgress(detail::StartupTransactionControl& control, std::uint64_t sequence) {
+    control.sequence = sequence;
+    if (control.observer == nullptr) {
+        return;
+    }
+
+    const StartupProgressSnapshot snapshot = BuildSnapshot(control);
+    control.notifyingObserver = true;
+    auto result = control.observer->OnStartupProgress(snapshot);
+    control.notifyingObserver = false;
+    if (result.IsErr()) {
+        RecordObserverFailure(control, std::move(result).TakeError());
+        control.observer.reset();
+    }
+}
+
+void EmitTerminal(detail::StartupTransactionControl& control, std::uint64_t sequence) {
+    control.sequence = sequence;
+    if (control.observer == nullptr) {
+        return;
+    }
+
+    auto observer = std::move(control.observer);
+    const StartupProgressSnapshot snapshot = BuildSnapshot(control);
+    control.notifyingObserver = true;
+    auto result = observer->OnStartupTerminal(snapshot);
+    control.notifyingObserver = false;
+    if (result.IsErr()) {
+        RecordObserverFailure(control, std::move(result).TakeError());
+    }
+}
+
+// Exact comparison without cross multiplication, so uint64_t owner-local totals cannot overflow.
+[[nodiscard]] auto CompareFractions(StartupGateProgress left, StartupGateProgress right) noexcept
+    -> int {
+    int direction = 1;
+    while (true) {
+        const std::uint64_t leftQuotient = left.completed / left.total;
+        const std::uint64_t rightQuotient = right.completed / right.total;
+        if (leftQuotient != rightQuotient) {
+            return (leftQuotient < rightQuotient ? -1 : 1) * direction;
+        }
+
+        const std::uint64_t leftRemainder = left.completed % left.total;
+        const std::uint64_t rightRemainder = right.completed % right.total;
+        if (leftRemainder == 0 || rightRemainder == 0) {
+            if (leftRemainder == rightRemainder) {
+                return 0;
+            }
+            return (leftRemainder == 0 ? -1 : 1) * direction;
+        }
+
+        left = StartupGateProgress{.completed = left.total, .total = leftRemainder};
+        right = StartupGateProgress{.completed = right.total, .total = rightRemainder};
+        direction = -direction;
+    }
+}
+
+[[nodiscard]] auto FindClaim(const detail::StartupTransactionControl& control, std::uint64_t token)
+    -> const detail::StartupTransactionControl::SegmentClaim* {
+    const auto claim =
+        std::find_if(control.segmentClaims.begin(), control.segmentClaims.end(),
+                     [token](const detail::StartupTransactionControl::SegmentClaim& candidate) {
+                         return candidate.token == token;
+                     });
+    return claim == control.segmentClaims.end() ? nullptr : &*claim;
+}
+
+} // namespace
+
+auto StartupGateId::Parse(std::string_view text) -> Result<StartupGateId> {
+    if (!IsValidGateId(text)) {
+        return StartupError<StartupGateId>(
+            ErrorCode::InvalidData,
+            "Startup gate ID must be an ASCII lower-snake dotted identity of 2 or more segments "
+            "and at most 96 bytes");
+    }
+    return Result<StartupGateId>::Ok(StartupGateId(std::string(text)));
+}
+
+StartupGateWriter::StartupGateWriter(std::weak_ptr<detail::StartupTransactionControl> control,
+                                     std::uint64_t token, std::size_t segmentBegin,
+                                     std::size_t segmentEnd) noexcept
+    : control_(std::move(control)), token_(token), segmentBegin_(segmentBegin),
+      segmentEnd_(segmentEnd), nextGateIndex_(segmentBegin) {}
+
+auto StartupGateWriter::LockControl() const
+    -> Result<std::shared_ptr<detail::StartupTransactionControl>> {
+    auto control = control_.lock();
+    if (control == nullptr) {
+        return StartupError<std::shared_ptr<detail::StartupTransactionControl>>(
+            ErrorCode::InvalidState,
+            "Startup gate writer is moved-from or its transaction expired");
+    }
+    auto mutationContext = ValidateMutationContext(*control);
+    if (mutationContext.IsErr()) {
+        return Result<std::shared_ptr<detail::StartupTransactionControl>>::Err(
+            std::move(mutationContext).TakeError());
+    }
+    const auto* claim = FindClaim(*control, token_);
+    if (claim == nullptr || claim->begin != segmentBegin_ || claim->end != segmentEnd_) {
+        return StartupError<std::shared_ptr<detail::StartupTransactionControl>>(
+            ErrorCode::InvalidState, "Startup gate writer capability token is invalid");
+    }
+    return Result<std::shared_ptr<detail::StartupTransactionControl>>::Ok(std::move(control));
+}
+
+auto StartupGateWriter::BeginGate(const StartupGateId& id, std::string_view detail)
+    -> Result<void> {
+    auto controlResult = LockControl();
+    if (controlResult.IsErr()) {
+        return Result<void>::Err(std::move(controlResult).TakeError());
+    }
+    auto control = std::move(controlResult).Unwrap();
+    if (nextGateIndex_ >= segmentEnd_) {
+        return StartupError<void>(ErrorCode::InvalidState,
+                                  "Startup gate writer segment is exhausted");
+    }
+    if (control->activeGate.has_value()) {
+        return StartupError<void>(ErrorCode::InvalidState, "A startup gate is already active");
+    }
+    if (control->completedGates != nextGateIndex_) {
+        return StartupError<void>(ErrorCode::InvalidState,
+                                  "Startup gate writer segment is not next in the frozen plan");
+    }
+    if (control->plan[nextGateIndex_].id != id) {
+        return StartupError<void>(
+            ErrorCode::InvalidState,
+            "Startup gate begin is out of frozen plan order or outside the writer segment");
+    }
+    auto sequence = ReserveSequence(*control);
+    if (sequence.IsErr()) {
+        return Result<void>::Err(std::move(sequence).TakeError());
+    }
+
+    if (control->state == StartupTransactionState::Planned) {
+        control->state = StartupTransactionState::Running;
+    }
+    control->activeGate.emplace(detail::StartupTransactionControl::ActiveGate{
+        .planIndex = nextGateIndex_,
+        .writerToken = token_,
+        .detail = std::string(detail),
+        .visibleLocalProgress = std::nullopt,
+    });
+    EmitProgress(*control, sequence.Unwrap());
+    return Result<void>::Ok();
+}
+
+auto StartupGateWriter::UpdateGateDetail(std::string_view detail) -> Result<void> {
+    auto controlResult = LockControl();
+    if (controlResult.IsErr()) {
+        return Result<void>::Err(std::move(controlResult).TakeError());
+    }
+    auto control = std::move(controlResult).Unwrap();
+    if (!control->activeGate.has_value() || control->activeGate->writerToken != token_ ||
+        control->activeGate->planIndex != nextGateIndex_) {
+        return StartupError<void>(ErrorCode::InvalidState,
+                                  "Startup gate writer does not own the active gate");
+    }
+    auto sequence = ReserveSequence(*control);
+    if (sequence.IsErr()) {
+        return Result<void>::Err(std::move(sequence).TakeError());
+    }
+
+    control->activeGate->detail = std::string(detail);
+    EmitProgress(*control, sequence.Unwrap());
+    return Result<void>::Ok();
+}
+
+auto StartupGateWriter::UpdateGate(StartupGateProgress progress, std::string_view detail)
+    -> Result<void> {
+    auto controlResult = LockControl();
+    if (controlResult.IsErr()) {
+        return Result<void>::Err(std::move(controlResult).TakeError());
+    }
+    auto control = std::move(controlResult).Unwrap();
+    if (!control->activeGate.has_value() || control->activeGate->writerToken != token_ ||
+        control->activeGate->planIndex != nextGateIndex_) {
+        return StartupError<void>(ErrorCode::InvalidState,
+                                  "Startup gate writer does not own the active gate");
+    }
+    if (progress.total == 0 || progress.completed > progress.total) {
+        return StartupError<void>(
+            ErrorCode::InvalidData,
+            "Startup gate progress must satisfy 0 <= completed <= total and total > 0");
+    }
+    auto sequence = ReserveSequence(*control);
+    if (sequence.IsErr()) {
+        return Result<void>::Err(std::move(sequence).TakeError());
+    }
+
+    auto& visibleProgress = control->activeGate->visibleLocalProgress;
+    if (!visibleProgress.has_value() || CompareFractions(progress, *visibleProgress) > 0) {
+        visibleProgress = progress;
+    }
+    control->activeGate->detail = std::string(detail);
+    EmitProgress(*control, sequence.Unwrap());
+    return Result<void>::Ok();
+}
+
+auto StartupGateWriter::FinishActiveGate(const Error* recoveredDiagnostic) -> Result<void> {
+    auto controlResult = LockControl();
+    if (controlResult.IsErr()) {
+        return Result<void>::Err(std::move(controlResult).TakeError());
+    }
+    auto control = std::move(controlResult).Unwrap();
+    if (!control->activeGate.has_value() || control->activeGate->writerToken != token_ ||
+        control->activeGate->planIndex != nextGateIndex_) {
+        return StartupError<void>(ErrorCode::InvalidState,
+                                  "Startup gate writer does not own an active gate to finish");
+    }
+    auto sequence = ReserveSequence(*control);
+    if (sequence.IsErr()) {
+        return Result<void>::Err(std::move(sequence).TakeError());
+    }
+
+    if (recoveredDiagnostic != nullptr) {
+        control->recoveredDiagnostics.push_back(*recoveredDiagnostic);
+    }
+    control->activeGate.reset();
+    ++control->completedGates;
+    ++nextGateIndex_;
+    EmitProgress(*control, sequence.Unwrap());
+    return Result<void>::Ok();
+}
+
+auto StartupGateWriter::CompleteGate() -> Result<void> {
+    return FinishActiveGate(nullptr);
+}
+
+auto StartupGateWriter::RecoverGate(const Error& diagnostic) -> Result<void> {
+    return FinishActiveGate(&diagnostic);
+}
+
+auto StartupTransaction::Create(std::vector<StartupGateSpec> plan,
+                                std::shared_ptr<IStartupProgressObserver> observer)
+    -> Result<std::shared_ptr<StartupTransaction>> {
+    if (plan.empty()) {
+        return StartupError<std::shared_ptr<StartupTransaction>>(
+            ErrorCode::InvalidData, "Startup transaction plan cannot be empty");
+    }
+    if (plan.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return StartupError<std::shared_ptr<StartupTransaction>>(
+            ErrorCode::InvalidData, "Startup transaction plan exceeds snapshot gate capacity");
+    }
+    for (std::size_t index = 0; index < plan.size(); ++index) {
+        if (!IsValidGateId(plan[index].id.Value())) {
+            return StartupError<std::shared_ptr<StartupTransaction>>(
+                ErrorCode::InvalidData, "Startup transaction plan contains an invalid gate ID");
+        }
+        for (std::size_t previous = 0; previous < index; ++previous) {
+            if (plan[previous].id == plan[index].id) {
+                return StartupError<std::shared_ptr<StartupTransaction>>(
+                    ErrorCode::InvalidData,
+                    "Startup transaction plan contains a duplicate gate ID");
+            }
+        }
+    }
+
+    auto control = std::make_shared<detail::StartupTransactionControl>();
+    control->plan = std::move(plan);
+    control->claimedGates.resize(control->plan.size(), false);
+    control->observer = std::move(observer);
+    control->ownerThread = std::this_thread::get_id();
+    EmitProgress(*control, 1);
+    return Result<std::shared_ptr<StartupTransaction>>::Ok(
+        std::shared_ptr<StartupTransaction>(new StartupTransaction(std::move(control))));
+}
+
+auto StartupTransaction::CreateGateWriter(std::span<const StartupGateSpec> orderedOwnerSegment)
+    -> Result<StartupGateWriter> {
+    auto mutationContext = ValidateMutationContext(*control_);
+    if (mutationContext.IsErr()) {
+        return Result<StartupGateWriter>::Err(std::move(mutationContext).TakeError());
+    }
+    if (orderedOwnerSegment.empty()) {
+        return StartupError<StartupGateWriter>(ErrorCode::InvalidData,
+                                               "Startup gate writer segment cannot be empty");
+    }
+
+    const auto first = std::find_if(control_->plan.begin(), control_->plan.end(),
+                                    [&](const StartupGateSpec& candidate) {
+                                        return candidate.id == orderedOwnerSegment[0].id;
+                                    });
+    if (first == control_->plan.end()) {
+        return StartupError<StartupGateWriter>(
+            ErrorCode::InvalidData, "Startup gate writer segment is not in the frozen plan");
+    }
+    const std::size_t begin = static_cast<std::size_t>(first - control_->plan.begin());
+    const std::size_t end = begin + orderedOwnerSegment.size();
+    if (end > control_->plan.size()) {
+        return StartupError<StartupGateWriter>(
+            ErrorCode::InvalidData, "Startup gate writer segment extends past the frozen plan");
+    }
+    for (std::size_t offset = 0; offset < orderedOwnerSegment.size(); ++offset) {
+        if (control_->plan[begin + offset].id != orderedOwnerSegment[offset].id) {
+            return StartupError<StartupGateWriter>(
+                ErrorCode::InvalidData,
+                "Startup gate writer segment must match a contiguous frozen plan range");
+        }
+        if (control_->claimedGates[begin + offset]) {
+            return StartupError<StartupGateWriter>(
+                ErrorCode::AlreadyExists,
+                "Startup gate writer segment overlaps an already-issued capability");
+        }
+    }
+    if (control_->nextWriterToken == 0 ||
+        control_->nextWriterToken == std::numeric_limits<std::uint64_t>::max()) {
+        return StartupError<StartupGateWriter>(ErrorCode::PoolExhausted,
+                                               "Startup gate writer token space is exhausted");
+    }
+
+    const std::uint64_t token = control_->nextWriterToken++;
+    for (std::size_t index = begin; index < end; ++index) {
+        control_->claimedGates[index] = true;
+    }
+    control_->segmentClaims.push_back(detail::StartupTransactionControl::SegmentClaim{
+        .token = token, .begin = begin, .end = end});
+    return Result<StartupGateWriter>::Ok(StartupGateWriter(control_, token, begin, end));
+}
+
+auto StartupTransaction::Fail(const Error& cause) -> Result<void> {
+    auto mutationContext = ValidateMutationContext(*control_);
+    if (mutationContext.IsErr()) {
+        return mutationContext;
+    }
+    if (control_->state != StartupTransactionState::Running || !control_->activeGate.has_value()) {
+        return StartupError<void>(ErrorCode::InvalidState,
+                                  "Startup transaction Fail requires an active running gate");
+    }
+    auto sequence = ReserveSequence(*control_);
+    if (sequence.IsErr()) {
+        return Result<void>::Err(std::move(sequence).TakeError());
+    }
+
+    control_->terminalFailure = cause;
+    control_->state = StartupTransactionState::Failed;
+    EmitTerminal(*control_, sequence.Unwrap());
+    return Result<void>::Ok();
+}
+
+auto StartupTransaction::Abort(StartupAbortReason reason, std::string_view detail) -> Result<void> {
+    auto mutationContext = ValidateMutationContext(*control_);
+    if (mutationContext.IsErr()) {
+        return mutationContext;
+    }
+    if (!IsValidAbortReason(reason)) {
+        return StartupError<void>(ErrorCode::InvalidData,
+                                  "Startup transaction received an unknown abort reason");
+    }
+    auto sequence = ReserveSequence(*control_);
+    if (sequence.IsErr()) {
+        return Result<void>::Err(std::move(sequence).TakeError());
+    }
+
+    control_->abortReason = reason;
+    control_->abortDetail = std::string(detail);
+    if (control_->activeGate.has_value() && !detail.empty()) {
+        control_->activeGate->detail = std::string(detail);
+    }
+    control_->state = StartupTransactionState::Aborted;
+    EmitTerminal(*control_, sequence.Unwrap());
+    return Result<void>::Ok();
+}
+
+auto StartupTransaction::MarkReady() -> Result<void> {
+    auto mutationContext = ValidateMutationContext(*control_);
+    if (mutationContext.IsErr()) {
+        return mutationContext;
+    }
+    if (control_->state != StartupTransactionState::Running || control_->activeGate.has_value() ||
+        control_->completedGates != control_->plan.size()) {
+        return StartupError<void>(
+            ErrorCode::InvalidState,
+            "Startup transaction Ready requires every frozen-plan gate to be completed");
+    }
+    auto sequence = ReserveSequence(*control_);
+    if (sequence.IsErr()) {
+        return Result<void>::Err(std::move(sequence).TakeError());
+    }
+
+    control_->state = StartupTransactionState::Ready;
+    EmitTerminal(*control_, sequence.Unwrap());
+    return Result<void>::Ok();
+}
+
+auto StartupTransaction::State() const noexcept -> StartupTransactionState {
+    return control_->state;
+}
+
+auto StartupTransaction::ActiveGateId() const -> std::optional<StartupGateId> {
+    if (!control_->activeGate.has_value()) {
+        return std::nullopt;
+    }
+    return control_->plan[control_->activeGate->planIndex].id;
+}
+
+auto StartupTransaction::TakeObserverFailure() -> std::optional<Error> {
+    if (!control_->observerFailure.has_value()) {
+        return std::nullopt;
+    }
+    auto failure = std::move(control_->observerFailure);
+    control_->observerFailure.reset();
+    return failure;
+}
+
+} // namespace duct::app

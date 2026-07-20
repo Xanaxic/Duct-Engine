@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-P product backend/window/RHI entry closure passed; execute S1-A startup contract next
+Status: S1-A pure startup transaction contract passed; execute S1-B bootstrap outcome next
 (2026-07-20)
 
 Date: 2026-07-20
@@ -1481,6 +1481,27 @@ backend 映射：
 
 完成门：不接任何真实启动代码时，纯 contract 已能证明全部状态不变量、segment authority 与 terminal
 authority 不可由同一个下层 capability 获得。
+
+#### S1-A 执行记录（2026-07-20）
+
+S1-A 的纯 contract 已通过；本阶段没有把 transaction 接入任何真实启动路径，也没有创建假 gate：
+
+- 新增 `StartupGateId`、冻结 `StartupGateSpec` plan、`StartupTransaction`、owned snapshot、普通/terminal
+  observer callback，以及 move-only `StartupGateWriter`；
+- ID 统一校验 ASCII lower-snake dotted namespace、至少两段与 96-byte 上限；空 plan、重复 ID 和非法 ID
+  fail-closed；
+- writer 只持 weak control + transaction-local segment token，空/unknown/non-contiguous/overlap/duplicate
+  签发、越序、跨 segment、foreign active gate、exhausted、moved-from、terminal、expired、foreign-thread 与
+  observer-reentrant mutation 全部返回显式错误；编译期断言证明 writer 没有 Fail/Abort/MarkReady surface；
+- local progress 使用 `uint64_t` 有理数和无乘法溢出的精确比较，拒绝 zero-total/over-total，并对 owner
+  回退样本保持 monotonic visible fraction；snapshot 的 ID/detail 都是 owned copy，sequence 从 1 严格递增；
+- Ready/Failed/Aborted 互斥且 one-shot；Fail 必须绑定 active gate 且不增加 completed count；null observer
+  保持完整 headless state machine；observer 首错被保存并立即 detach，terminal callback 最多一次且结束后
+  不再保活 observer/native resource；writer 本身不延长 transaction/observer lifetime；
+- `duct_test_startup_transaction` 在 MSVC+Ninja `/W4 /WX` 下 18/18 通过，Application unit label
+  92/92 通过，`duct_runtime` / `duct_editor` 完成链接。产品 module-owned gate
+  constants、text catalog 与真实执行点仍按 7.3 的同 patch 规则在 S1-C 接线时一起落地，禁止提前制造只在
+  plan 中存在的假事实。
 
 ### S1-B — Bootstrap outcome 与项目身份
 
