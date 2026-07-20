@@ -10,6 +10,7 @@ set(DUCT_PLATFORM_SOURCES
     sdl3/platform_sdl3.cpp
     sdl3/resize_event_policy_sdl3_internal.cpp
     sdl3/video_driver_policy_sdl3_internal.cpp
+    sdl3/window_registry_sdl3_internal.cpp
     sdl3/window_surface_policy_sdl3_internal.cpp
     sdl3/window_sdl3.cpp
     sdl3/cursor_sdl3.cpp
@@ -20,6 +21,7 @@ set(DUCT_PLATFORM_SOURCES
 set(DUCT_PLATFORM_HEADERS
     platform.h
     event.h
+    window_id.h
     window.h
     window_chrome.h
     vulkan_surface.h
@@ -38,6 +40,7 @@ set(DUCT_PLATFORM_PRIVATE_HEADERS
     window_chrome_internal.h
     sdl3/resize_event_policy_sdl3_internal.h
     sdl3/video_driver_policy_sdl3_internal.h
+    sdl3/window_registry_sdl3_internal.h
     sdl3/window_surface_policy_sdl3_internal.h
 )
 

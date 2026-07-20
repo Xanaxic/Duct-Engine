@@ -137,6 +137,7 @@ set(DUCT_PLATFORM_ABI_HEADERS
     "${PROJECT_SOURCE_DIR}/engine/platform/platform.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/timer.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/vulkan_surface.h"
+    "${PROJECT_SOURCE_DIR}/engine/platform/window_id.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/window.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/sdl3/sdl3_event_converter.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/sdl3/sdl3_platform.h"
