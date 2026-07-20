@@ -13,6 +13,9 @@ param(
 
     [int]$ObservationMilliseconds = 1500,
 
+    [ValidateSet('sdl-hidden', 'dwm-cloak', 'offscreen-visible', 'layered-alpha')]
+    [string]$RevealMechanism = 'sdl-hidden',
+
     [switch]$AllowDirtyDiagnostic,
 
     [switch]$NoValidation
@@ -28,10 +31,13 @@ $isDirty = $dirtyLines.Count -gt 0
 if ($isDirty -and -not $AllowDirtyDiagnostic) {
     throw 'Admission evidence requires a clean repository. Use -AllowDirtyDiagnostic only for development runs.'
 }
+if ($RevealMechanism -ne 'sdl-hidden' -and -not $AllowDirtyDiagnostic) {
+    throw 'Only the evidence-backed sdl-hidden mechanism may produce admission evidence. Alternative mechanisms are diagnostic-only.'
+}
 
 $utc = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
 $runKind = if ($isDirty) { 'dirty-diagnostic' } else { 'admission' }
-$runId = "s1-0-$Mode-$utc-$shortCommit-$runKind"
+$runId = "s1-0-$Mode-$RevealMechanism-$utc-$shortCommit-$runKind"
 $runDirectory = Join-Path $OutputRoot $runId
 New-Item -ItemType Directory -Force -Path $runDirectory | Out-Null
 
@@ -58,7 +64,7 @@ if (-not (Test-Path -LiteralPath $Background -PathType Leaf)) {
 $resolvedBackground = (Resolve-Path -LiteralPath $Background).Path
 $resolvedOutputRoot = (Resolve-Path -LiteralPath $OutputRoot).Path
 $windowsVersion = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-$runCommand = "& '$PSCommandPath' -Mode '$Mode' -Preset '$Preset' -Background '$resolvedBackground' -OutputRoot '$resolvedOutputRoot' -ObservationMilliseconds $ObservationMilliseconds"
+$runCommand = "& '$PSCommandPath' -Mode '$Mode' -Preset '$Preset' -Background '$resolvedBackground' -OutputRoot '$resolvedOutputRoot' -ObservationMilliseconds $ObservationMilliseconds -RevealMechanism '$RevealMechanism'"
 if ($AllowDirtyDiagnostic) {
     $runCommand += ' -AllowDirtyDiagnostic'
 }
@@ -71,6 +77,7 @@ $metadata = [ordered]@{
     runId = $runId
     utc = [DateTime]::UtcNow.ToString('o')
     mode = $Mode
+    revealMechanism = $RevealMechanism
     commit = $commit
     dirty = $isDirty
     dirtyEntries = $dirtyLines
@@ -102,7 +109,8 @@ $arguments = @(
     '--background', $resolvedBackground,
     '--output', $resolvedOutputRoot,
     '--run-id', $runId,
-    '--observation-ms', $ObservationMilliseconds.ToString()
+    '--observation-ms', $ObservationMilliseconds.ToString(),
+    '--reveal-mechanism', $RevealMechanism
 )
 if ($NoValidation) {
     $arguments += '--no-validation'

@@ -10,6 +10,7 @@
 #include "engine/core/io/path_codec.h"
 
 #include <Windows.h>
+#include <dwmapi.h>
 
 #include <array>
 #include <chrono>
@@ -53,6 +54,49 @@ struct WindowSession final {
 
 [[nodiscard]] auto HandleText(HWND handle) -> std::string {
     return std::to_string(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(handle)));
+}
+
+struct DwmCloakSnapshot final {
+    HRESULT queryResult = E_FAIL;
+    DWORD flags = 0;
+
+    [[nodiscard]] bool IsCloaked() const noexcept { return flags != 0; }
+};
+
+struct DwmCloakOperation final {
+    HRESULT setResult = E_FAIL;
+    HRESULT flushResult = E_FAIL;
+    DwmCloakSnapshot snapshot;
+};
+
+[[nodiscard]] auto QueryDwmCloak(HWND window) -> Result<DwmCloakSnapshot> {
+    DWORD flags = 0;
+    const HRESULT result = DwmGetWindowAttribute(window, DWMWA_CLOAKED, &flags, sizeof(flags));
+    if (FAILED(result)) {
+        return Result<DwmCloakSnapshot>::Err(
+            MakeHresultProbeError("DwmGetWindowAttribute(DWMWA_CLOAKED)", result));
+    }
+    return Result<DwmCloakSnapshot>::Ok(DwmCloakSnapshot{.queryResult = result, .flags = flags});
+}
+
+[[nodiscard]] auto SetDwmCloak(HWND window, bool cloaked) -> Result<DwmCloakOperation> {
+    const BOOL value = cloaked ? TRUE : FALSE;
+    const HRESULT setResult = DwmSetWindowAttribute(window, DWMWA_CLOAK, &value, sizeof(value));
+    if (FAILED(setResult)) {
+        return Result<DwmCloakOperation>::Err(
+            MakeHresultProbeError("DwmSetWindowAttribute(DWMWA_CLOAK)", setResult));
+    }
+    const HRESULT flushResult = DwmFlush();
+    if (FAILED(flushResult)) {
+        return Result<DwmCloakOperation>::Err(
+            MakeHresultProbeError("DwmFlush(cloak)", flushResult));
+    }
+    auto snapshot = QueryDwmCloak(window);
+    if (snapshot.IsErr()) {
+        return Result<DwmCloakOperation>::Err(std::move(snapshot).TakeError());
+    }
+    return Result<DwmCloakOperation>::Ok(DwmCloakOperation{
+        .setResult = setResult, .flushResult = flushResult, .snapshot = snapshot.Unwrap()});
 }
 
 [[nodiscard]] auto RecordFailure(ProbeEvidence& evidence, const Error& error) -> int {
@@ -349,13 +393,134 @@ struct WindowSession final {
     return Result<void>::Ok();
 }
 
+struct ComposedFrameAssessment final {
+    bool expectedColorMatched = false;
+    bool workspaceObservable = false;
+};
+
+struct WindowVisibilitySamples final {
+    std::uint32_t workspace = 0;
+    std::uint32_t allowedOverlay = 0;
+    std::uint32_t other = 0;
+    std::string topLevelHandles;
+};
+
+[[nodiscard]] auto SampleWindowVisibility(HWND workspaceHandle, HWND allowedOverlay)
+    -> Result<WindowVisibilitySamples> {
+    RECT client{};
+    if (!GetClientRect(workspaceHandle, &client)) {
+        return Result<WindowVisibilitySamples>::Err(
+            MakeWin32ProbeError("GetClientRect(visibility samples)", GetLastError()));
+    }
+    constexpr LONG kInset = 16;
+    const LONG right = std::max(client.left, client.right - kInset - 1);
+    const LONG bottom = std::max(client.top, client.bottom - kInset - 1);
+    std::array<POINT, 4> points = {
+        POINT{.x = client.left + kInset, .y = client.top + kInset},
+        POINT{.x = right, .y = client.top + kInset},
+        POINT{.x = client.left + kInset, .y = bottom},
+        POINT{.x = right, .y = bottom},
+    };
+
+    WindowVisibilitySamples samples;
+    for (std::size_t index = 0; index < points.size(); ++index) {
+        if (!ClientToScreen(workspaceHandle, &points[index])) {
+            return Result<WindowVisibilitySamples>::Err(
+                MakeWin32ProbeError("ClientToScreen(visibility sample)", GetLastError()));
+        }
+        const HWND sampled = WindowFromPoint(points[index]);
+        const HWND topLevel = sampled == nullptr ? nullptr : GetAncestor(sampled, GA_ROOT);
+        if (index != 0) {
+            samples.topLevelHandles += ',';
+        }
+        samples.topLevelHandles += HandleText(topLevel);
+        if (topLevel == workspaceHandle) {
+            ++samples.workspace;
+        } else if (allowedOverlay != nullptr && topLevel == allowedOverlay) {
+            ++samples.allowedOverlay;
+        } else {
+            ++samples.other;
+        }
+    }
+    return Result<WindowVisibilitySamples>::Ok(std::move(samples));
+}
+
 [[nodiscard]] auto CaptureAndRecord(ProbeEvidence& evidence, HWND workspaceHandle,
-                                    std::string_view eventName, std::string_view fileName,
-                                    CaptureColor expectedColor) -> Result<void> {
+                                    HWND allowedOverlay, std::string_view eventName,
+                                    std::string_view fileName, CaptureColor expectedColor)
+    -> Result<ComposedFrameAssessment> {
+    constexpr std::uint32_t kRequiredWorkspaceSamples = 3;
+    auto initialVisibilityResult = SampleWindowVisibility(workspaceHandle, allowedOverlay);
+    if (initialVisibilityResult.IsErr()) {
+        return Result<ComposedFrameAssessment>::Err(std::move(initialVisibilityResult).TakeError());
+    }
+    const WindowVisibilitySamples initialVisibility = initialVisibilityResult.Unwrap();
+    WindowVisibilitySamples visibility = initialVisibility;
+    const bool initialWorkspaceObservable =
+        initialVisibility.workspace >= kRequiredWorkspaceSamples;
+    const bool workspaceWasTopmost =
+        (GetWindowLongPtrW(workspaceHandle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    const HWND foregroundBeforeCapture = GetForegroundWindow();
+    bool visibilityOverrideApplied = false;
+    HRESULT overrideFlushResult = S_OK;
+    if (!initialWorkspaceObservable) {
+        visibilityOverrideApplied = true;
+        if (!SetWindowPos(workspaceHandle, HWND_TOPMOST, 0, 0, 0, 0,
+                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
+            return Result<ComposedFrameAssessment>::Err(
+                MakeWin32ProbeError("SetWindowPos(capture visibility override)", GetLastError()));
+        }
+        if (allowedOverlay != nullptr && IsWindow(allowedOverlay) &&
+            !SetWindowPos(allowedOverlay, HWND_TOPMOST, 0, 0, 0, 0,
+                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
+            (void)SetWindowPos(workspaceHandle, workspaceWasTopmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                               0, 0, 0, 0,
+                               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            return Result<ComposedFrameAssessment>::Err(
+                MakeWin32ProbeError("SetWindowPos(capture overlay order)", GetLastError()));
+        }
+        overrideFlushResult = DwmFlush();
+        if (FAILED(overrideFlushResult)) {
+            (void)SetWindowPos(workspaceHandle, workspaceWasTopmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                               0, 0, 0, 0,
+                               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            return Result<ComposedFrameAssessment>::Err(MakeHresultProbeError(
+                "DwmFlush(capture visibility override)", overrideFlushResult));
+        }
+        auto captureVisibilityResult = SampleWindowVisibility(workspaceHandle, allowedOverlay);
+        if (captureVisibilityResult.IsErr()) {
+            (void)SetWindowPos(workspaceHandle, workspaceWasTopmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                               0, 0, 0, 0,
+                               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            return Result<ComposedFrameAssessment>::Err(
+                std::move(captureVisibilityResult).TakeError());
+        }
+        visibility = captureVisibilityResult.Unwrap();
+    }
+    const bool workspaceObservable = visibility.workspace >= kRequiredWorkspaceSamples;
     const std::filesystem::path outputPath = evidence.RunDirectory() / std::string{fileName};
     auto captureResult = CaptureWindowClientBmp(workspaceHandle, outputPath, expectedColor, 16);
+    bool visibilityRestoreSucceeded = true;
+    if (visibilityOverrideApplied) {
+        visibilityRestoreSucceeded =
+            SetWindowPos(workspaceHandle, workspaceWasTopmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0,
+                         0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) != FALSE;
+        if (allowedOverlay != nullptr && IsWindow(allowedOverlay)) {
+            visibilityRestoreSucceeded = SetWindowPos(allowedOverlay, HWND_TOPMOST, 0, 0, 0, 0,
+                                                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                                                          SWP_NOOWNERZORDER) != FALSE &&
+                                         visibilityRestoreSucceeded;
+        }
+    }
+    const bool foregroundPreserved = foregroundBeforeCapture == GetForegroundWindow();
     if (captureResult.IsErr()) {
-        return Result<void>::Err(std::move(captureResult).TakeError());
+        return Result<ComposedFrameAssessment>::Err(std::move(captureResult).TakeError());
+    }
+    if (!visibilityRestoreSucceeded) {
+        return Result<ComposedFrameAssessment>::Err(
+            ErrorCode::PlatformFailure, "failed to restore capture-only Workspace Z-order",
+            ErrorSubsystem::Platform);
     }
     const CapturedWindowFrame capture = captureResult.Unwrap();
     const std::uint64_t matchPermille =
@@ -369,18 +534,30 @@ struct WindowSession final {
                     {"matchingPixels", std::to_string(capture.matchingPixelCount)},
                     {"totalPixels", std::to_string(capture.totalPixelCount)},
                     {"matchPermille", std::to_string(matchPermille)},
-                    {"requiredMatchPermille", std::to_string(kRequiredCaptureMatchPermille)}});
+                    {"requiredMatchPermille", std::to_string(kRequiredCaptureMatchPermille)},
+                    {"initialWorkspaceObservable", ToEvidenceString(initialWorkspaceObservable)},
+                    {"visibilityOverrideApplied", ToEvidenceString(visibilityOverrideApplied)},
+                    {"captureOverrideDwmFlushHresult", std::to_string(overrideFlushResult)},
+                    {"workspaceObservable", ToEvidenceString(workspaceObservable)},
+                    {"workspaceVisibilitySamples", std::to_string(visibility.workspace)},
+                    {"allowedOverlaySamples", std::to_string(visibility.allowedOverlay)},
+                    {"otherWindowSamples", std::to_string(visibility.other)},
+                    {"sampledTopLevelHandles", visibility.topLevelHandles},
+                    {"zOrderRestoreSucceeded", ToEvidenceString(visibilityRestoreSucceeded)},
+                    {"foregroundPreserved", ToEvidenceString(foregroundPreserved)}});
     if (eventResult.IsErr()) {
-        return eventResult;
+        return Result<ComposedFrameAssessment>::Err(std::move(eventResult).TakeError());
     }
-    if (matchPermille < kRequiredCaptureMatchPermille) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 std::string(eventName) +
-                                     " did not contain enough expected clear-color pixels; "
-                                     "possible black/white/occluded frame",
-                                 ErrorSubsystem::Rendering);
+    if (!workspaceObservable || !foregroundPreserved) {
+        return Result<ComposedFrameAssessment>::Err(
+            ErrorCode::InvalidState,
+            "capture visibility override did not expose Workspace without changing foreground",
+            ErrorSubsystem::Platform);
     }
-    return Result<void>::Ok();
+    return Result<ComposedFrameAssessment>::Ok(ComposedFrameAssessment{
+        .expectedColorMatched = matchPermille >= kRequiredCaptureMatchPermille,
+        .workspaceObservable = workspaceObservable,
+    });
 }
 
 [[nodiscard]] auto WriteVulkanValidationEvidence(ProbeEvidence& evidence,
@@ -445,12 +622,33 @@ struct WindowSession final {
     if (drawableExtent.IsErr()) {
         return Result<void>::Err(std::move(drawableExtent).TakeError());
     }
+    if (options.revealMechanism == DeferredRevealMechanism::LayeredAlpha) {
+        const LONG_PTR originalStyle = GetWindowLongPtrW(session.workspaceHandle, GWL_EXSTYLE);
+        SetLastError(ERROR_SUCCESS);
+        const LONG_PTR previousStyle =
+            SetWindowLongPtrW(session.workspaceHandle, GWL_EXSTYLE, originalStyle | WS_EX_LAYERED);
+        if (previousStyle == 0 && GetLastError() != ERROR_SUCCESS) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("SetWindowLongPtrW(WS_EX_LAYERED)", GetLastError()));
+        }
+        constexpr BYTE kDeferredAlpha = 1;
+        if (!SetLayeredWindowAttributes(session.workspaceHandle, 0, kDeferredAlpha, LWA_ALPHA)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("SetLayeredWindowAttributes(deferred)", GetLastError()));
+        }
+    }
     auto vulkanResult = VulkanHandoffProbe::Create(session.workspace.Get(), drawableExtent.Unwrap(),
                                                    options.enableValidation);
     if (vulkanResult.IsErr()) {
         return Result<void>::Err(std::move(vulkanResult).TakeError());
     }
     auto vulkan = std::move(vulkanResult).Unwrap();
+    RECT finalWorkspaceRect{};
+    if (!GetWindowRect(session.workspaceHandle, &finalWorkspaceRect)) {
+        return Result<void>::Err(
+            MakeWin32ProbeError("GetWindowRect(final Workspace geometry)", GetLastError()));
+    }
+    const UINT workspaceDpiAtCreate = GetDpiForWindow(session.workspaceHandle);
     const VulkanEnvironmentSnapshot& environment = vulkan.Environment();
     auto createEvent = evidence.Record(
         "vulkan.backend_created",
@@ -481,8 +679,184 @@ struct WindowSession final {
         return createEvent;
     }
 
-    auto statusResult =
-        session.splash.UpdateStatus(L"Presenting prepared Vulkan frame while hidden");
+    const std::uint64_t surfaceAtCreate = vulkan.SurfaceIdentity();
+    const std::uint64_t swapchainAtCreate = vulkan.SwapchainIdentity();
+    const std::uint64_t generationAtCreate = vulkan.SurfaceGeneration();
+    if (options.revealMechanism == DeferredRevealMechanism::DwmCloak) {
+        auto cloakStatusResult =
+            session.splash.UpdateStatus(L"Preparing compositor-cloaked Workspace");
+        if (cloakStatusResult.IsErr()) {
+            return cloakStatusResult;
+        }
+        auto cloakResult = SetDwmCloak(session.workspaceHandle, true);
+        if (cloakResult.IsErr()) {
+            return Result<void>::Err(std::move(cloakResult).TakeError());
+        }
+        const HWND foregroundBeforeDeferredShow = GetForegroundWindow();
+        auto showResult = session.workspace.ShowNoActivate();
+        if (showResult.IsErr()) {
+            return showResult;
+        }
+        auto deferredPump = session.sdl.ObserveFor(std::chrono::milliseconds{120});
+        if (deferredPump.IsErr()) {
+            return deferredPump;
+        }
+        auto cloakedSnapshot = QueryDwmCloak(session.workspaceHandle);
+        if (cloakedSnapshot.IsErr()) {
+            return Result<void>::Err(std::move(cloakedSnapshot).TakeError());
+        }
+        const HWND foregroundAfterDeferredShow = GetForegroundWindow();
+        const bool identityStable = surfaceAtCreate == vulkan.SurfaceIdentity() &&
+                                    swapchainAtCreate == vulkan.SwapchainIdentity() &&
+                                    generationAtCreate == vulkan.SurfaceGeneration();
+        auto deferredEvent = evidence.Record(
+            "workspace.compositor_deferred",
+            {{"mechanism", DeferredRevealMechanismName(options.revealMechanism)},
+             {"dwmSetHresult", std::to_string(cloakResult.Unwrap().setResult)},
+             {"dwmFlushHresult", std::to_string(cloakResult.Unwrap().flushResult)},
+             {"dwmInitialQueryHresult", std::to_string(cloakResult.Unwrap().snapshot.queryResult)},
+             {"dwmInitialCloakFlags", std::to_string(cloakResult.Unwrap().snapshot.flags)},
+             {"dwmVisibleQueryHresult", std::to_string(cloakedSnapshot.Unwrap().queryResult)},
+             {"dwmVisibleCloakFlags", std::to_string(cloakedSnapshot.Unwrap().flags)},
+             {"nativeVisible", ToEvidenceString(IsWindowVisible(session.workspaceHandle) != FALSE)},
+             {"sdlHidden", ToEvidenceString(session.workspace.IsHidden())},
+             {"surfaceIdentityStable", ToEvidenceString(identityStable)},
+             {"foregroundBeforeShow", HandleText(foregroundBeforeDeferredShow)},
+             {"foregroundAfterShow", HandleText(foregroundAfterDeferredShow)},
+             {"noActivatePreserved",
+              ToEvidenceString(foregroundBeforeDeferredShow == foregroundAfterDeferredShow)}});
+        if (deferredEvent.IsErr()) {
+            return deferredEvent;
+        }
+        if (!IsWindowVisible(session.workspaceHandle) || session.workspace.IsHidden() ||
+            !cloakedSnapshot.Unwrap().IsCloaked() || !identityStable ||
+            foregroundBeforeDeferredShow != foregroundAfterDeferredShow) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "DWM-cloaked deferred Workspace did not preserve visibility, identity, or focus "
+                "invariants",
+                ErrorSubsystem::Platform);
+        }
+    } else if (options.revealMechanism == DeferredRevealMechanism::OffscreenVisible) {
+        const int virtualTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        const int windowHeight = finalWorkspaceRect.bottom - finalWorkspaceRect.top;
+        constexpr int kOffscreenMargin = 64;
+        const int offscreenY = virtualTop - windowHeight - kOffscreenMargin;
+        if (!SetWindowPos(session.workspaceHandle, nullptr, finalWorkspaceRect.left, offscreenY, 0,
+                          0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("SetWindowPos(offscreen deferred Workspace)", GetLastError()));
+        }
+        RECT offscreenRect{};
+        if (!GetWindowRect(session.workspaceHandle, &offscreenRect)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("GetWindowRect(offscreen Workspace)", GetLastError()));
+        }
+        const HWND foregroundBeforeDeferredShow = GetForegroundWindow();
+        auto showResult = session.workspace.ShowNoActivate();
+        if (showResult.IsErr()) {
+            return showResult;
+        }
+        auto deferredPump = session.sdl.ObserveFor(std::chrono::milliseconds{120});
+        if (deferredPump.IsErr()) {
+            return deferredPump;
+        }
+        const HWND foregroundAfterDeferredShow = GetForegroundWindow();
+        const bool entirelyOutsideVirtualDesktop = offscreenRect.bottom <= virtualTop;
+        const bool identityStable = surfaceAtCreate == vulkan.SurfaceIdentity() &&
+                                    swapchainAtCreate == vulkan.SwapchainIdentity() &&
+                                    generationAtCreate == vulkan.SurfaceGeneration();
+        const bool dpiStable = GetDpiForWindow(session.workspaceHandle) == workspaceDpiAtCreate;
+        auto deferredEvent = evidence.Record(
+            "workspace.offscreen_deferred",
+            {{"mechanism", DeferredRevealMechanismName(options.revealMechanism)},
+             {"finalWindowRect", RectText(finalWorkspaceRect)},
+             {"offscreenWindowRect", RectText(offscreenRect)},
+             {"virtualDesktopTop", std::to_string(virtualTop)},
+             {"entirelyOutsideVirtualDesktop", ToEvidenceString(entirelyOutsideVirtualDesktop)},
+             {"nativeVisible", ToEvidenceString(IsWindowVisible(session.workspaceHandle) != FALSE)},
+             {"sdlHidden", ToEvidenceString(session.workspace.IsHidden())},
+             {"surfaceIdentityStable", ToEvidenceString(identityStable)},
+             {"dpiStable", ToEvidenceString(dpiStable)},
+             {"foregroundBeforeShow", HandleText(foregroundBeforeDeferredShow)},
+             {"foregroundAfterShow", HandleText(foregroundAfterDeferredShow)},
+             {"noActivatePreserved",
+              ToEvidenceString(foregroundBeforeDeferredShow == foregroundAfterDeferredShow)}});
+        if (deferredEvent.IsErr()) {
+            return deferredEvent;
+        }
+        if (!entirelyOutsideVirtualDesktop || !IsWindowVisible(session.workspaceHandle) ||
+            session.workspace.IsHidden() || !identityStable || !dpiStable ||
+            foregroundBeforeDeferredShow != foregroundAfterDeferredShow) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "offscreen-visible deferred Workspace did not preserve geometry, identity, DPI, "
+                "or focus invariants",
+                ErrorSubsystem::Platform);
+        }
+    } else if (options.revealMechanism == DeferredRevealMechanism::LayeredAlpha) {
+        const HWND foregroundBeforeDeferredShow = GetForegroundWindow();
+        auto showResult = session.workspace.ShowNoActivate();
+        if (showResult.IsErr()) {
+            return showResult;
+        }
+        auto deferredPump = session.sdl.ObserveFor(std::chrono::milliseconds{120});
+        if (deferredPump.IsErr()) {
+            return deferredPump;
+        }
+        COLORREF colorKey = 0;
+        BYTE alpha = 0;
+        DWORD layeredFlags = 0;
+        if (!GetLayeredWindowAttributes(session.workspaceHandle, &colorKey, &alpha,
+                                        &layeredFlags)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("GetLayeredWindowAttributes(deferred)", GetLastError()));
+        }
+        const HWND foregroundAfterDeferredShow = GetForegroundWindow();
+        const bool identityStable = surfaceAtCreate == vulkan.SurfaceIdentity() &&
+                                    swapchainAtCreate == vulkan.SwapchainIdentity() &&
+                                    generationAtCreate == vulkan.SurfaceGeneration();
+        const bool dpiStable = GetDpiForWindow(session.workspaceHandle) == workspaceDpiAtCreate;
+        constexpr BYTE kExpectedDeferredAlpha = 1;
+        const bool alphaDeferred =
+            (layeredFlags & LWA_ALPHA) != 0 && alpha == kExpectedDeferredAlpha;
+        auto deferredEvent = evidence.Record(
+            "workspace.layered_alpha_deferred",
+            {{"mechanism", DeferredRevealMechanismName(options.revealMechanism)},
+             {"alpha", std::to_string(alpha)},
+             {"layeredFlags", std::to_string(layeredFlags)},
+             {"alphaDeferred", ToEvidenceString(alphaDeferred)},
+             {"nativeVisible", ToEvidenceString(IsWindowVisible(session.workspaceHandle) != FALSE)},
+             {"sdlHidden", ToEvidenceString(session.workspace.IsHidden())},
+             {"surfaceIdentityStable", ToEvidenceString(identityStable)},
+             {"dpiStable", ToEvidenceString(dpiStable)},
+             {"foregroundBeforeShow", HandleText(foregroundBeforeDeferredShow)},
+             {"foregroundAfterShow", HandleText(foregroundAfterDeferredShow)},
+             {"noActivatePreserved",
+              ToEvidenceString(foregroundBeforeDeferredShow == foregroundAfterDeferredShow)}});
+        if (deferredEvent.IsErr()) {
+            return deferredEvent;
+        }
+        if (!alphaDeferred || !IsWindowVisible(session.workspaceHandle) ||
+            session.workspace.IsHidden() || !identityStable || !dpiStable ||
+            foregroundBeforeDeferredShow != foregroundAfterDeferredShow) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "layered-alpha deferred Workspace did not preserve alpha, identity, DPI, or "
+                "focus invariants",
+                ErrorSubsystem::Platform);
+        }
+    }
+
+    const wchar_t* preparedStatus = L"Presenting prepared Vulkan frame offscreen";
+    if (options.revealMechanism == DeferredRevealMechanism::SdlHidden) {
+        preparedStatus = L"Presenting prepared Vulkan frame while SDL-hidden";
+    } else if (options.revealMechanism == DeferredRevealMechanism::DwmCloak) {
+        preparedStatus = L"Presenting prepared Vulkan frame while DWM-cloaked";
+    } else if (options.revealMechanism == DeferredRevealMechanism::LayeredAlpha) {
+        preparedStatus = L"Presenting prepared Vulkan frame at deferred alpha";
+    }
+    auto statusResult = session.splash.UpdateStatus(preparedStatus);
     if (statusResult.IsErr()) {
         return statusResult;
     }
@@ -490,8 +864,15 @@ struct WindowSession final {
     if (preparedPresent.IsErr()) {
         return Result<void>::Err(std::move(preparedPresent).TakeError());
     }
-    auto preparedEvent =
-        RecordVulkanPresent(evidence, "vulkan.hidden_present", preparedPresent.Unwrap());
+    const char* preparedEventName = "vulkan.offscreen_present";
+    if (options.revealMechanism == DeferredRevealMechanism::SdlHidden) {
+        preparedEventName = "vulkan.hidden_present";
+    } else if (options.revealMechanism == DeferredRevealMechanism::DwmCloak) {
+        preparedEventName = "vulkan.cloaked_present";
+    } else if (options.revealMechanism == DeferredRevealMechanism::LayeredAlpha) {
+        preparedEventName = "vulkan.layered_alpha_present";
+    }
+    auto preparedEvent = RecordVulkanPresent(evidence, preparedEventName, preparedPresent.Unwrap());
     if (preparedEvent.IsErr()) {
         return preparedEvent;
     }
@@ -499,10 +880,54 @@ struct WindowSession final {
     if (preparedRequired.IsErr()) {
         return preparedRequired;
     }
-    if (!session.workspace.IsHidden() || IsWindowVisible(session.workspaceHandle)) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Workspace became visible before the hidden Vulkan Present",
-                                 ErrorSubsystem::Platform);
+    if (options.revealMechanism == DeferredRevealMechanism::SdlHidden) {
+        if (!session.workspace.IsHidden() || IsWindowVisible(session.workspaceHandle)) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Workspace became visible before the hidden Vulkan Present",
+                                     ErrorSubsystem::Platform);
+        }
+    } else if (options.revealMechanism == DeferredRevealMechanism::DwmCloak) {
+        auto cloakedSnapshot = QueryDwmCloak(session.workspaceHandle);
+        if (cloakedSnapshot.IsErr()) {
+            return Result<void>::Err(std::move(cloakedSnapshot).TakeError());
+        }
+        if (session.workspace.IsHidden() || !IsWindowVisible(session.workspaceHandle) ||
+            !cloakedSnapshot.Unwrap().IsCloaked()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Workspace was not compositor-cloaked during the prepared Vulkan Present",
+                ErrorSubsystem::Platform);
+        }
+    } else if (options.revealMechanism == DeferredRevealMechanism::OffscreenVisible) {
+        RECT offscreenRect{};
+        if (!GetWindowRect(session.workspaceHandle, &offscreenRect)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("GetWindowRect(prepared offscreen Workspace)", GetLastError()));
+        }
+        const int virtualTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        if (session.workspace.IsHidden() || !IsWindowVisible(session.workspaceHandle) ||
+            offscreenRect.bottom > virtualTop) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Workspace was not entirely offscreen during the prepared Vulkan Present",
+                ErrorSubsystem::Platform);
+        }
+    } else if (options.revealMechanism == DeferredRevealMechanism::LayeredAlpha) {
+        COLORREF colorKey = 0;
+        BYTE alpha = 0;
+        DWORD layeredFlags = 0;
+        if (!GetLayeredWindowAttributes(session.workspaceHandle, &colorKey, &alpha,
+                                        &layeredFlags)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("GetLayeredWindowAttributes(prepared)", GetLastError()));
+        }
+        if (session.workspace.IsHidden() || !IsWindowVisible(session.workspaceHandle) ||
+            (layeredFlags & LWA_ALPHA) == 0 || alpha != 1) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Workspace was not alpha-deferred during the prepared Vulkan Present",
+                ErrorSubsystem::Platform);
+        }
     }
 
     auto preRevealClient = QueryWindowClientExtent(session.workspaceHandle);
@@ -522,9 +947,90 @@ struct WindowSession final {
     if (statusResult.IsErr()) {
         return statusResult;
     }
-    auto showResult = session.workspace.ShowNoActivate();
-    if (showResult.IsErr()) {
-        return showResult;
+    if (options.revealMechanism == DeferredRevealMechanism::SdlHidden) {
+        auto showResult = session.workspace.ShowNoActivate();
+        if (showResult.IsErr()) {
+            return showResult;
+        }
+    } else if (options.revealMechanism == DeferredRevealMechanism::DwmCloak) {
+        auto uncloakResult = SetDwmCloak(session.workspaceHandle, false);
+        if (uncloakResult.IsErr()) {
+            return Result<void>::Err(std::move(uncloakResult).TakeError());
+        }
+        auto uncloakEvent = evidence.Record(
+            "workspace.compositor_revealed",
+            {{"mechanism", DeferredRevealMechanismName(options.revealMechanism)},
+             {"dwmSetHresult", std::to_string(uncloakResult.Unwrap().setResult)},
+             {"dwmFlushHresult", std::to_string(uncloakResult.Unwrap().flushResult)},
+             {"dwmQueryHresult", std::to_string(uncloakResult.Unwrap().snapshot.queryResult)},
+             {"dwmCloakFlags", std::to_string(uncloakResult.Unwrap().snapshot.flags)}});
+        if (uncloakEvent.IsErr()) {
+            return uncloakEvent;
+        }
+        if (uncloakResult.Unwrap().snapshot.IsCloaked()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "DWM reported Workspace still cloaked after reveal",
+                                     ErrorSubsystem::Platform);
+        }
+    } else if (options.revealMechanism == DeferredRevealMechanism::OffscreenVisible) {
+        if (!SetWindowPos(session.workspaceHandle, nullptr, finalWorkspaceRect.left,
+                          finalWorkspaceRect.top, 0, 0,
+                          SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("SetWindowPos(reveal offscreen Workspace)", GetLastError()));
+        }
+        RECT revealedRect{};
+        if (!GetWindowRect(session.workspaceHandle, &revealedRect)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("GetWindowRect(revealed Workspace)", GetLastError()));
+        }
+        const bool positionRestored = revealedRect.left == finalWorkspaceRect.left &&
+                                      revealedRect.top == finalWorkspaceRect.top &&
+                                      revealedRect.right == finalWorkspaceRect.right &&
+                                      revealedRect.bottom == finalWorkspaceRect.bottom;
+        auto positionEvent =
+            evidence.Record("workspace.offscreen_revealed",
+                            {{"mechanism", DeferredRevealMechanismName(options.revealMechanism)},
+                             {"requestedWindowRect", RectText(finalWorkspaceRect)},
+                             {"revealedWindowRect", RectText(revealedRect)},
+                             {"positionRestored", ToEvidenceString(positionRestored)}});
+        if (positionEvent.IsErr()) {
+            return positionEvent;
+        }
+        if (!positionRestored) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "offscreen Workspace reveal did not restore final geometry",
+                                     ErrorSubsystem::Platform);
+        }
+    } else {
+        constexpr BYTE kVisibleAlpha = 255;
+        if (!SetLayeredWindowAttributes(session.workspaceHandle, 0, kVisibleAlpha, LWA_ALPHA)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("SetLayeredWindowAttributes(reveal)", GetLastError()));
+        }
+        COLORREF colorKey = 0;
+        BYTE alpha = 0;
+        DWORD layeredFlags = 0;
+        if (!GetLayeredWindowAttributes(session.workspaceHandle, &colorKey, &alpha,
+                                        &layeredFlags)) {
+            return Result<void>::Err(
+                MakeWin32ProbeError("GetLayeredWindowAttributes(reveal)", GetLastError()));
+        }
+        const bool alphaVisible = (layeredFlags & LWA_ALPHA) != 0 && alpha == kVisibleAlpha;
+        auto alphaEvent =
+            evidence.Record("workspace.layered_alpha_revealed",
+                            {{"mechanism", DeferredRevealMechanismName(options.revealMechanism)},
+                             {"alpha", std::to_string(alpha)},
+                             {"layeredFlags", std::to_string(layeredFlags)},
+                             {"alphaVisible", ToEvidenceString(alphaVisible)}});
+        if (alphaEvent.IsErr()) {
+            return alphaEvent;
+        }
+        if (!alphaVisible) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "layered-alpha Workspace reveal did not restore opaque alpha",
+                                     ErrorSubsystem::Platform);
+        }
     }
     auto revealPump = session.sdl.ObserveFor(std::chrono::milliseconds{120});
     if (revealPump.IsErr()) {
@@ -558,7 +1064,8 @@ struct WindowSession final {
     const bool noActivatePreserved = foregroundBeforeShow == foregroundAfterShow;
     auto revealEvent = evidence.Record(
         "workspace.revealed",
-        {{"showActivation", "no-activate"},
+        {{"mechanism", DeferredRevealMechanismName(options.revealMechanism)},
+         {"showActivation", "no-activate"},
          {"visible", ToEvidenceString(IsWindowVisible(session.workspaceHandle) != FALSE)},
          {"preClientExtent", ExtentText(preRevealClient.Unwrap())},
          {"postClientExtent", ExtentText(postRevealClient.Unwrap())},
@@ -584,12 +1091,13 @@ struct WindowSession final {
                                  "no-activate Workspace reveal changed foreground ownership",
                                  ErrorSubsystem::Platform);
     }
-    auto preparedCapture =
-        CaptureAndRecord(evidence, session.workspaceHandle, "vulkan.reveal_first_composed_frame",
-                         "vulkan-reveal-prepared.bmp", kPreparedCaptureColor);
+    auto preparedCapture = CaptureAndRecord(
+        evidence, session.workspaceHandle, session.splash.NativeHandle(),
+        "vulkan.reveal_first_composed_frame", "vulkan-reveal-prepared.bmp", kPreparedCaptureColor);
     if (preparedCapture.IsErr()) {
-        return preparedCapture;
+        return Result<void>::Err(std::move(preparedCapture).TakeError());
     }
+    const ComposedFrameAssessment preparedFrame = preparedCapture.Unwrap();
 
     statusResult = session.splash.UpdateStatus(L"Confirming post-show Vulkan Present");
     if (statusResult.IsErr()) {
@@ -618,11 +1126,18 @@ struct WindowSession final {
             "post-show Vulkan Present did not target the stable revealed surface and extent",
             ErrorSubsystem::Rendering);
     }
-    auto visibleCapture =
-        CaptureAndRecord(evidence, session.workspaceHandle, "vulkan.post_show_composed_frame",
-                         "vulkan-post-show-present.bmp", kVisibleCaptureColor);
+    auto visibleCapture = CaptureAndRecord(
+        evidence, session.workspaceHandle, session.splash.NativeHandle(),
+        "vulkan.post_show_composed_frame", "vulkan-post-show-present.bmp", kVisibleCaptureColor);
     if (visibleCapture.IsErr()) {
-        return visibleCapture;
+        return Result<void>::Err(std::move(visibleCapture).TakeError());
+    }
+    const ComposedFrameAssessment visibleFrame = visibleCapture.Unwrap();
+    if (visibleFrame.workspaceObservable && !visibleFrame.expectedColorMatched) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "post-show Vulkan control frame did not contain enough expected clear-color pixels",
+            ErrorSubsystem::Rendering);
     }
 
     auto validationResult = WriteVulkanValidationEvidence(evidence, vulkan);
@@ -642,20 +1157,44 @@ struct WindowSession final {
         return activationPump;
     }
     const HWND foregroundAfterActivate = GetForegroundWindow();
+    const bool workspaceOwnsForeground = foregroundAfterActivate == session.workspaceHandle;
     auto focusEvent =
         evidence.Record("workspace.focus_handoff",
                         {{"requested", "true"},
                          {"workspaceIdentity", HandleText(session.workspaceHandle)},
                          {"foregroundAfterActivate", HandleText(foregroundAfterActivate)},
-                         {"workspaceOwnsForeground",
-                          ToEvidenceString(foregroundAfterActivate == session.workspaceHandle)}});
+                         {"workspaceOwnsForeground", ToEvidenceString(workspaceOwnsForeground)},
+                         {"failurePolicy", "warning-after-visible"}});
     if (focusEvent.IsErr()) {
         return focusEvent;
     }
-    if (foregroundAfterActivate != session.workspaceHandle) {
-        return Result<void>::Err(ErrorCode::PlatformFailure,
-                                 "Workspace did not own foreground after final focus handoff",
-                                 ErrorSubsystem::Platform);
+    if (!workspaceOwnsForeground) {
+        auto warningEvent = evidence.Record(
+            "workspace.focus_warning",
+            {{"message", "OS foreground policy denied the final focus request; Workspace remains "
+                         "visible with a confirmed presented frame"}});
+        if (warningEvent.IsErr()) {
+            return warningEvent;
+        }
+    }
+    auto activatedCapture = CaptureAndRecord(evidence, session.workspaceHandle, nullptr,
+                                             "vulkan.activated_composed_frame",
+                                             "vulkan-activated-present.bmp", kVisibleCaptureColor);
+    if (activatedCapture.IsErr()) {
+        return Result<void>::Err(std::move(activatedCapture).TakeError());
+    }
+    if (!activatedCapture.Unwrap().workspaceObservable ||
+        !activatedCapture.Unwrap().expectedColorMatched) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "activated Vulkan Workspace was not observable with the post-show presented frame",
+            ErrorSubsystem::Rendering);
+    }
+    if (preparedFrame.workspaceObservable && !preparedFrame.expectedColorMatched) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "observable pre-reveal Vulkan Workspace did not contain the prepared clear color",
+            ErrorSubsystem::Rendering);
     }
     return evidence.Record("vulkan.handoff_complete");
 }
@@ -694,11 +1233,12 @@ int wmain(int argc, wchar_t** argv) {
     if (outputPath.IsErr()) {
         return RecordFailure(evidence, outputPath.GetError());
     }
-    auto startEvent = evidence.Record("probe.started",
-                                      {{"mode", ProbeModeName(options.mode)},
-                                       {"background", backgroundPath.Unwrap()},
-                                       {"runDirectory", outputPath.Unwrap()},
-                                       {"validation", ToEvidenceString(options.enableValidation)}});
+    auto startEvent = evidence.Record(
+        "probe.started", {{"mode", ProbeModeName(options.mode)},
+                          {"revealMechanism", DeferredRevealMechanismName(options.revealMechanism)},
+                          {"background", backgroundPath.Unwrap()},
+                          {"runDirectory", outputPath.Unwrap()},
+                          {"validation", ToEvidenceString(options.enableValidation)}});
     if (startEvent.IsErr()) {
         return RecordFailure(evidence, startEvent.GetError());
     }

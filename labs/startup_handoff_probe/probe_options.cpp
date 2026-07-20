@@ -148,6 +148,26 @@ auto ParseProbeOptions(int argc, wchar_t** argv) -> Result<ProbeOptions> {
                 return Result<ProbeOptions>::Err(std::move(duration).TakeError());
             }
             options.observationDuration = duration.Unwrap();
+        } else if (argument == L"--reveal-mechanism") {
+            auto value = requireValue(argument);
+            if (value.IsErr()) {
+                return Result<ProbeOptions>::Err(std::move(value).TakeError());
+            }
+            if (value.Unwrap() == L"sdl-hidden") {
+                options.revealMechanism = DeferredRevealMechanism::SdlHidden;
+            } else if (value.Unwrap() == L"dwm-cloak") {
+                options.revealMechanism = DeferredRevealMechanism::DwmCloak;
+            } else if (value.Unwrap() == L"offscreen-visible") {
+                options.revealMechanism = DeferredRevealMechanism::OffscreenVisible;
+            } else if (value.Unwrap() == L"layered-alpha") {
+                options.revealMechanism = DeferredRevealMechanism::LayeredAlpha;
+            } else {
+                return Result<ProbeOptions>::Err(
+                    ErrorCode::InvalidData,
+                    "--reveal-mechanism must be sdl-hidden, dwm-cloak, offscreen-visible, or "
+                    "layered-alpha",
+                    ErrorSubsystem::Tooling);
+            }
         } else if (argument == L"--no-validation") {
             options.enableValidation = false;
         } else if (argument == L"--help" || argument == L"-h") {
@@ -180,10 +200,26 @@ auto ProbeModeName(ProbeMode mode) noexcept -> const char* {
     return "unknown";
 }
 
+auto DeferredRevealMechanismName(DeferredRevealMechanism mechanism) noexcept -> const char* {
+    switch (mechanism) {
+    case DeferredRevealMechanism::SdlHidden:
+        return "sdl-hidden";
+    case DeferredRevealMechanism::DwmCloak:
+        return "dwm-cloak";
+    case DeferredRevealMechanism::OffscreenVisible:
+        return "offscreen-visible";
+    case DeferredRevealMechanism::LayeredAlpha:
+        return "layered-alpha";
+    }
+    return "unknown";
+}
+
 void PrintProbeUsage() {
     std::fputs("usage: startup_handoff_probe [--mode window-only|vulkan|d3d12] "
                "[--background <path>] [--output <directory>] [--run-id <id>] "
-               "[--observation-ms <milliseconds>] [--no-validation]\n",
+               "[--observation-ms <milliseconds>] "
+               "[--reveal-mechanism sdl-hidden|dwm-cloak|offscreen-visible|layered-alpha] "
+               "[--no-validation]\n",
                stderr);
 }
 

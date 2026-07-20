@@ -19,6 +19,19 @@ the probe. The target is opt-in through `DUCT_BUILD_LABS=ON`.
 surface/extent stability checks, validation-layer capture and composed-frame capture. `d3d12`
 remains an explicit failure until its independent S1-0 unit lands; no mode silently falls back.
 
+The Vulkan admission mechanism is `sdl-hidden`: `SDL_ShowWindow()` is followed by a Win32
+no-activate Z-order raise so visibility and activation remain separate facts. DWM-cloak,
+offscreen-visible and layered-alpha variants exist only for dirty-tree diagnostics and the harness
+rejects them for clean admission evidence.
+
+Desktop BitBlt captures can otherwise photograph an unrelated foreground/topmost window and label
+that occlusion as a Workspace frame. The probe samples the top-level HWND at four client corners;
+when the Workspace is occluded, capture instrumentation temporarily raises only its Z-order,
+preserves foreground ownership, captures the composed frame, then restores the original topmost
+state. This capture-only override is evidence instrumentation, not the deferred-reveal mechanism.
+The final activation request is recorded as a non-fatal warning when Windows foreground-stealing
+policy denies it after the Workspace is already visible with a confirmed post-show frame.
+
 ## Build
 
 ```powershell
@@ -31,6 +44,7 @@ remains an explicit failure until its independent S1-0 unit lands; no mode silen
 ```powershell
 .\labs\startup_handoff_probe\run_probe.ps1 `
   -Mode vulkan `
+  -RevealMechanism sdl-hidden `
   -OutputRoot .\build\startup-handoff-evidence `
   -AllowDirtyDiagnostic
 ```

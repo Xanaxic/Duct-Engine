@@ -178,6 +178,15 @@ auto SdlWorkspaceWindow::ShowNoActivate() -> Result<void> {
     if (!SDL_ShowWindow(window_)) {
         return Result<void>::Err(MakeSdlError("SDL_ShowWindow"));
     }
+    auto handleResult = NativeHandle();
+    if (handleResult.IsErr()) {
+        return Result<void>::Err(std::move(handleResult).TakeError());
+    }
+    if (!SetWindowPos(handleResult.Unwrap(), HWND_TOP, 0, 0, 0, 0,
+                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
+        return Result<void>::Err(
+            MakeWin32ProbeError("SetWindowPos(show and raise without activation)", GetLastError()));
+    }
     return Result<void>::Ok();
 }
 
