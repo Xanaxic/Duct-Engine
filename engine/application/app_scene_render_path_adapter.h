@@ -34,7 +34,7 @@ class AppSceneRenderPathAdapter final : public IRenderPath,
     auto BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> override;
     void OnFramebufferResized(EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;
-    void Shutdown(EngineContext& engine) override;
+    void Shutdown(RenderPathShutdownContext context) override;
 
     [[nodiscard]] auto BeginRenderFrame(EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BindFrameResourceContext(RenderFrameResourceContext context)

@@ -80,7 +80,7 @@ Application
 | `engine/application/startup_transaction.h/.cpp` | `duct::app` | Owner-thread startup state machine, frozen gate plan, owned progress snapshots, observer lifetime/error policy, and move-only weak segment writer capability. It does not execute startup work or own product text/presentation. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
-| `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
+| `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, typed shutdown context) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
 | `engine/application/render_path_runtime_contract.*` | `duct::app` | Move-only render-path owner plus a closed lifecycle/physicalization service profile selected at creation time. |
 | `engine/application/render_frame_resource_binding.*` | `duct::app` | Shared RF-02 guard that validates a bound RHI frame context matches the active `RenderFrameLifecycle` token, serial, slot, and negotiated frames-in-flight before app/editor paths expose per-frame descriptor slots. |
 | `engine/application/app_scene_render_path_adapter.*` | `duct::app` | RF-02 product scene adapter: builds/validates `RenderSetupDesc`, owns `RenderFrameLifecycle`, and delegates current scene drawing to `duct_render_runtime`. |
@@ -283,6 +283,17 @@ enum class EventRouteResult : std::uint8_t {
     Consumed = 1,
 };
 
+enum class RenderPathShutdownDisposition : std::uint8_t {
+    NormalExit,
+    StartupFailed,
+    RuntimeFailure,
+};
+
+struct RenderPathShutdownContext {
+    EngineContext& engine;
+    RenderPathShutdownDisposition disposition;
+};
+
 class IRenderPath {
   public:
     // ... existing interface ...
@@ -448,7 +459,7 @@ Application::~Application()
   3. If RHI exists:
      - `RHIDevice::WaitIdle()`
      - build borrowed EngineContext
-     - `renderPath->Shutdown(context)`
+     - `renderPath->Shutdown(RenderPathShutdownContext{context, disposition})`
      - reset renderPath
      - reset GpuRuntime
      - reset RHIDevice
@@ -456,6 +467,12 @@ Application::~Application()
   5. Let remaining runtime state, Window, Platform, and config values destruct by ownership.
   6. Shutdown profiler.
 ```
+
+Application owns one `RenderPathShutdownDisposition`: a successful `Run()` records `NormalExit`, and a
+failed run records `RuntimeFailure`. `StartupFailed` is already a closed neutral contract but is not yet
+selected by the product path; the remaining S1-B typed startup outcome will classify pre-ready failure at
+the Application owner. Render paths may map the disposition into local cleanup/commit policy, but may not
+inspect `StartupTransaction` or infer readiness themselves.
 
 This v0 path intentionally uses `WaitIdle()` during shutdown before releasing render path and GPU Runtime resources. Long-term GPU retirement should move to fence/timeline-managed release queues as described by `foundation-lifetime.md`; `WaitIdle()` should remain a shutdown/resize/simplification tool, not normal per-frame resource retirement.
 
@@ -652,6 +669,7 @@ contract.
 | Application remains the current top-level runtime owner | The engine has no separate module runtime owner yet; keeping ownership explicit avoids service locator drift. |
 | Backend selection is resolved once in Application | Core owns persisted vocabulary, Platform owns surface intent, and RHI owns backend execution; one Application mapping object prevents Window/RHI drift without introducing reverse dependencies. |
 | Startup gate and terminal authority are separate capabilities | Lower owners receive only a weak, contiguous-segment writer; bootstrap/Application composition retains the transaction terminal surface, preventing a render-path or UI owner from failing/readying the whole startup session. |
+| Render-path teardown separates cleanup from commit | Application owns a neutral `NormalExit` / `StartupFailed` / `RuntimeFailure` disposition and passes it in one shutdown context; product adapters translate it to local persistence policy without importing startup-transaction state. |
 | `EngineContext` is borrowed and callback-scoped | Render paths need service access without reversing dependencies or extending lifetimes. |
 | v0 shutdown waits idle before releasing render path/GPU Runtime | It is simple and correct for current in-flight GPU lifetime; future per-frame retirement should use fences/timelines. |
 | Application owns the v0 JobSystem | Renderer CPU culling needs a real engine job substrate; ownership and explicit shutdown belong at the top-level runtime owner, not inside render paths. |

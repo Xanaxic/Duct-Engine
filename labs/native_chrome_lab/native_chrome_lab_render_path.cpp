@@ -519,7 +519,7 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
 void NativeChromeLabRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
                                                      std::uint32_t) {}
 
-void NativeChromeLabRenderPath::Shutdown(app::EngineContext&) {
+void NativeChromeLabRenderPath::Shutdown(app::RenderPathShutdownContext) {
     if (impl_->imguiInitialized) {
         impl_->imgui.Shutdown();
         impl_->imguiInitialized = false;

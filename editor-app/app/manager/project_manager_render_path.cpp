@@ -678,7 +678,8 @@ void ProjectManagerRenderPath::OnFramebufferResized(app::EngineContext& engine, 
     }
 }
 
-void ProjectManagerRenderPath::Shutdown(app::EngineContext& engine) {
+void ProjectManagerRenderPath::Shutdown(app::RenderPathShutdownContext context) {
+    auto& engine = context.engine;
     if (impl_->surfaceRoute) {
         impl_->surfaceRoute->CancelActiveProjectScan();
     }

@@ -44,7 +44,7 @@ class BareRenderPath final : public IRenderPath {
         return Result<void>::Ok();
     }
     void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(EngineContext&) override {}
+    void Shutdown(RenderPathShutdownContext) override {}
 };
 
 class ControlledRenderPath final : public IRenderPath {
@@ -61,7 +61,7 @@ class ControlledRenderPath final : public IRenderPath {
         return Result<void>::Ok();
     }
     void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(EngineContext&) override {}
+    void Shutdown(RenderPathShutdownContext) override {}
 
     auto HandleEvent(EngineContext&, const Event& /*event*/) -> Result<EventRouteResult> override {
         ++handleEventCallCount;

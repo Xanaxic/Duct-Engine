@@ -160,6 +160,10 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
     不是对外暴露的装饰性数字。DPI rebuild 继续执行 drain-before-destroy；texture stale-handle identity
     由 backend registry 单独拥有且跨 rebuild 单调，generation 耗尽必须显式失败，不能由 Host 维护第二份
     无消费方的 generation 计数器。
+16. `EditorRenderPath` 只把 Application-owned shutdown disposition 映射成 Workbench policy：
+    `NormalExit` / `RuntimeFailure` 保持 `PersistUserState`，`StartupFailed` 使用
+    `DiscardTransientState`；未知 disposition 显式失败。Workbench 不依赖 `StartupTransaction`，且
+    `editor_settings.toml` 的唯一 commit point 已收敛到 shutdown，启动中相机调速只更新内存状态。
 
 ## 验证
 

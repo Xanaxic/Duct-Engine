@@ -35,7 +35,7 @@ class BackendObservationRenderPath final : public duct::app::IRenderPath {
     }
 
     void OnFramebufferResized(duct::app::EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(duct::app::EngineContext&) override {}
+    void Shutdown(duct::app::RenderPathShutdownContext) override {}
 };
 
 struct BackendObservation {

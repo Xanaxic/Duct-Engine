@@ -31,6 +31,7 @@ using duct::app::IRenderPath;
 using duct::app::PhysicalizedFrameAbortReason;
 using duct::app::RenderFrameResourceContext;
 using duct::app::RenderPathRuntimeContract;
+using duct::app::RenderPathShutdownContext;
 using duct::render::FrameBackPressurePolicy;
 using duct::render::FramesInFlightConfig;
 using duct::render::FrameToken;
@@ -162,7 +163,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
 
     void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
 
-    void Shutdown(EngineContext&) override {}
+    void Shutdown(RenderPathShutdownContext) override {}
 
     auto BeginRenderFrame(EngineContext&) -> Result<void> override {
         auto token = lifecycle_->BeginFrame(RenderFrameBeginDesc{

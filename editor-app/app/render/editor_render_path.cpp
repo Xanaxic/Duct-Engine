@@ -44,6 +44,22 @@
 
 namespace duct::editor {
 
+auto ResolveEditorWorkbenchShutdownPolicy(app::RenderPathShutdownDisposition disposition)
+    -> Result<EditorWorkbenchShutdownPolicy> {
+    switch (disposition) {
+    case app::RenderPathShutdownDisposition::NormalExit:
+    case app::RenderPathShutdownDisposition::RuntimeFailure:
+        return Result<EditorWorkbenchShutdownPolicy>::Ok(
+            EditorWorkbenchShutdownPolicy::PersistUserState);
+    case app::RenderPathShutdownDisposition::StartupFailed:
+        return Result<EditorWorkbenchShutdownPolicy>::Ok(
+            EditorWorkbenchShutdownPolicy::DiscardTransientState);
+    }
+    return Result<EditorWorkbenchShutdownPolicy>::Err(
+        ErrorCode::InvalidData, "Editor render path shutdown disposition is invalid",
+        ErrorSubsystem::Editor);
+}
+
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
 constexpr render::OwnerThreadToken kEditorRenderOwner{1};
@@ -930,7 +946,14 @@ void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uin
     // metrics queried from the platform::Window, so nothing else is needed here.
 }
 
-void EditorRenderPath::Shutdown(app::EngineContext& engine) {
+void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
+    auto shutdownPolicy = ResolveEditorWorkbenchShutdownPolicy(context.disposition);
+    if (shutdownPolicy.IsErr()) {
+        DUCT_LOG_FATAL(kLogCategory, "Editor render path shutdown disposition failed: %s",
+                       std::string(shutdownPolicy.GetError().Message()).c_str());
+        std::terminate();
+    }
+    auto& engine = context.engine;
     if (impl_->uiHost) {
         if (impl_->uiHost->HasFinalizedFrame()) {
             auto discarded = impl_->uiHost->DiscardFinalizedFrame();
@@ -949,10 +972,10 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
             std::terminate();
         }
     }
-    // Workbench teardown persists settings and therefore runs while the native
+    // Workbench teardown resolves the explicit user-state commit/discard policy while the native
     // UI generation is still alive, but only after the GPU has drained.
     if (impl_->workbench) {
-        impl_->workbench->Shutdown(engine);
+        impl_->workbench->Shutdown(engine, shutdownPolicy.Unwrap());
     }
     if (impl_->uiHost) {
         if (impl_->uiHostRetirementSubscriberRegistered) {

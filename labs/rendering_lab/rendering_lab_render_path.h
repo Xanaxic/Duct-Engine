@@ -47,7 +47,7 @@ class RenderingLabRenderPath final : public app::IRenderPath {
         -> Result<void> override;
     void OnFramebufferResized(app::EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;
-    void Shutdown(app::EngineContext& engine) override;
+    void Shutdown(app::RenderPathShutdownContext context) override;
 
     [[nodiscard]] auto ActiveScreen() const noexcept -> RenderingLabScreen;
     [[nodiscard]] auto SetActiveScreen(RenderingLabScreen screen) -> Result<void>;

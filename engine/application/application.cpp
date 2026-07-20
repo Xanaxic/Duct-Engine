@@ -573,7 +573,10 @@ Application::~Application() {
         impl_->rhiDevice_->WaitIdle();
         auto context = impl_->BuildEngineContext();
         if (impl_->renderPathRuntime_) {
-            impl_->renderPathRuntime_->Path().Shutdown(context);
+            impl_->renderPathRuntime_->Path().Shutdown(RenderPathShutdownContext{
+                context,
+                impl_->renderPathShutdownDisposition_,
+            });
             impl_->renderPathRuntime_.reset();
         }
         impl_->runtimeState_->gpuRuntime.reset();
@@ -605,7 +608,14 @@ auto Application::Run() -> Result<void> {
         return Result<void>::Err(ErrorCode::NotInitialized, "Application not initialized",
                                  duct::ErrorSubsystem::Application);
     }
-    return game_loop::Run(*this);
+    // Runtime failure remains the fail-closed teardown default until the loop proves a normal
+    // return. Startup-aware ownership may refine this to StartupFailed before destruction.
+    impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::RuntimeFailure;
+    auto runResult = game_loop::Run(*this);
+    if (runResult.IsOk()) {
+        impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::NormalExit;
+    }
+    return runResult;
 }
 
 // RequestQuit

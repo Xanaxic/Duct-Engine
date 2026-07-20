@@ -18,6 +18,12 @@
 
 namespace duct::editor {
 
+enum class EditorWorkbenchShutdownPolicy : std::uint8_t;
+
+[[nodiscard]] auto
+ResolveEditorWorkbenchShutdownPolicy(duct::app::RenderPathShutdownDisposition disposition)
+    -> duct::Result<EditorWorkbenchShutdownPolicy>;
+
 class EditorRenderPath final : public duct::app::IRenderPath,
                                public duct::app::IRenderFrameLifecyclePath,
                                public duct::app::IRenderFramePhysicalizationPath {
@@ -41,7 +47,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> duct::Result<void> override;
     void OnFramebufferResized(duct::app::EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;
-    void Shutdown(duct::app::EngineContext& engine) override;
+    void Shutdown(duct::app::RenderPathShutdownContext context) override;
     auto OnCloseRequested(duct::app::EngineContext& engine)
         -> duct::Result<duct::app::CloseDecision> override;
     auto HandleEvent(duct::app::EngineContext& engine, const duct::platform::Event& event)

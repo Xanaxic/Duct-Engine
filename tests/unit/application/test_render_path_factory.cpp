@@ -9,6 +9,7 @@
 //   3. External factory returning Err → that Err is propagated
 //   4. Invalid owned paths cannot form a runtime contract
 //   5. External factory returning a valid contract → path and service profile are preserved
+//   6. Render-path shutdown carries the Application-owned disposition
 //
 // Tests 1–2 call CreateRenderPath() directly via the internal header.
 // Tests 3–5 call ResolveRenderPath() which is the real dispatch code used by
@@ -47,7 +48,11 @@ class FakeRenderPath final : public IRenderPath {
         return Result<void>::Ok();
     }
     void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(EngineContext&) override {}
+    void Shutdown(RenderPathShutdownContext context) override {
+        shutdownDisposition = context.disposition;
+    }
+
+    std::optional<RenderPathShutdownDisposition> shutdownDisposition;
 };
 
 } // namespace
@@ -71,6 +76,16 @@ TEST(RenderPathRuntimeContract, OwnsLabOrTestPathWithoutOptionalServices) {
     auto runtime = std::move(contract).Unwrap();
     EXPECT_EQ(runtime.Path().Name(), "fake");
     EXPECT_TRUE(std::holds_alternative<LabOrTestFrameServices>(runtime.Services()));
+}
+
+TEST(RenderPathShutdownContract, CarriesApplicationOwnedDisposition) {
+    FakeRenderPath path;
+    EngineContext engine;
+
+    path.Shutdown(RenderPathShutdownContext{engine, RenderPathShutdownDisposition::StartupFailed});
+
+    ASSERT_TRUE(path.shutdownDisposition.has_value());
+    EXPECT_EQ(*path.shutdownDisposition, RenderPathShutdownDisposition::StartupFailed);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

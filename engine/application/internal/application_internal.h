@@ -74,6 +74,8 @@ struct Application::Impl final : IApplicationControl {
     std::unique_ptr<rhi::RHIDevice> rhiDevice_;
     std::unique_ptr<ApplicationRuntimeState> runtimeState_;
     std::optional<RenderPathRuntimeContract> renderPathRuntime_;
+    RenderPathShutdownDisposition renderPathShutdownDisposition_ =
+        RenderPathShutdownDisposition::NormalExit;
     bool shouldQuit_ = false;
 };
 

@@ -225,14 +225,13 @@ struct EditorWorkbench::Impl {
         }
     }
 
-    void PersistCameraTuning(platform::Window* window) { PersistEditorSettings(window); }
-
     /// Drive the RMB fly camera from this frame's input snapshot.
     /// Gated on: input present, ImGui not capturing keyboard text, and the
     /// viewport panel hovered (so navigation only starts over the 3D view).
-    /// Persists tuning when the wheel changed move speed this frame.
-    [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds,
-                                              platform::Window* window) -> Result<void> {
+    /// Tuning remains in memory until shutdown. Centralizing the only settings commit point lets
+    /// StartupFailed teardown discard all state produced by a partial workspace lifetime.
+    [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds)
+        -> Result<void> {
         if (!inputSystem.has_value()) {
             return Result<void>::Ok();
         }
@@ -271,9 +270,6 @@ struct EditorWorkbench::Impl {
 
         navTool.Tick(navDesc, viewportController.Camera(), cameraTuning);
 
-        if (navTool.IsSpeedDirty()) {
-            PersistCameraTuning(window);
-        }
         return Result<void>::Ok();
     }
 
@@ -810,8 +806,7 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     impl_->frameActionStates.clear();
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
     if (frame.input != nullptr) {
-        if (auto navResult = impl_->TickViewportNavigation(*frame.input, impl_->frameDeltaSeconds,
-                                                           engine.window);
+        if (auto navResult = impl_->TickViewportNavigation(*frame.input, impl_->frameDeltaSeconds);
             navResult.IsErr()) {
             auto aborted = abortFrame();
             if (aborted.IsErr()) {
@@ -1094,11 +1089,21 @@ auto EditorWorkbench::PendingDocumentAction() const noexcept
     return impl_->documentController.PendingDocumentAction();
 }
 
-void EditorWorkbench::Shutdown(app::EngineContext& engine) noexcept {
+void EditorWorkbench::Shutdown(app::EngineContext& engine,
+                               EditorWorkbenchShutdownPolicy policy) noexcept {
     if (!impl_) {
         return;
     }
-    impl_->PersistEditorSettings(engine.window);
+    switch (policy) {
+    case EditorWorkbenchShutdownPolicy::PersistUserState:
+        impl_->PersistEditorSettings(engine.window);
+        break;
+    case EditorWorkbenchShutdownPolicy::DiscardTransientState:
+        break;
+    default:
+        DUCT_LOG_FATAL(kLogCategory, "EditorWorkbench shutdown policy is invalid");
+        std::terminate();
+    }
     if (impl_->dguiFrame != nullptr) {
         DUCT_LOG_FATAL(kLogCategory, "EditorWorkbench shutdown with an active DGUI frame");
         impl_->frameServices.reset();

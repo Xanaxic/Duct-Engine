@@ -1,4 +1,5 @@
 #include "editor-app/app/render/editor_product_ui_host.h"
+#include "editor-app/app/render/editor_render_path.h"
 #include "editor-app/app/workbench/editor_workbench.h"
 
 #include "engine/application/engine_context.h"
@@ -16,6 +17,31 @@ template <typename T>
 concept HasPublicFontResolver = requires(T& host) { host.FontResolver(); };
 
 static_assert(!HasPublicFontResolver<duct::editor::EditorProductUiHost>);
+
+TEST(EditorRenderPathShutdownPolicy, StartupFailureDiscardsTransientUserState) {
+    auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(
+        duct::app::RenderPathShutdownDisposition::StartupFailed);
+
+    ASSERT_TRUE(policy.IsOk()) << policy.GetError().Message();
+    EXPECT_EQ(policy.Unwrap(), duct::editor::EditorWorkbenchShutdownPolicy::DiscardTransientState);
+}
+
+TEST(EditorRenderPathShutdownPolicy, ExistingNormalAndRuntimeFailurePersistenceIsPreserved) {
+    for (const auto disposition : {duct::app::RenderPathShutdownDisposition::NormalExit,
+                                   duct::app::RenderPathShutdownDisposition::RuntimeFailure}) {
+        auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(disposition);
+        ASSERT_TRUE(policy.IsOk()) << policy.GetError().Message();
+        EXPECT_EQ(policy.Unwrap(), duct::editor::EditorWorkbenchShutdownPolicy::PersistUserState);
+    }
+}
+
+TEST(EditorRenderPathShutdownPolicy, UnknownDispositionFailsClosed) {
+    auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(
+        static_cast<duct::app::RenderPathShutdownDisposition>(0xFF));
+
+    ASSERT_TRUE(policy.IsErr());
+    EXPECT_EQ(policy.GetError().Code(), duct::ErrorCode::InvalidData);
+}
 
 TEST(EditorProductUiHost, BeginFrameBeforeInitializeIsRejected) {
     duct::editor::EditorProductUiHost host;
@@ -117,7 +143,7 @@ TEST(EditorWorkbenchInitialization, DoesNotRequireFrameScopedTheme) {
     auto initialized = workbench.Initialize(engine, {});
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
-    workbench.Shutdown(engine);
+    workbench.Shutdown(engine, duct::editor::EditorWorkbenchShutdownPolicy::PersistUserState);
 }
 
 } // namespace

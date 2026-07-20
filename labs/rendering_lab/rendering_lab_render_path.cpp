@@ -171,7 +171,7 @@ auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& contex
 void RenderingLabRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
                                                   std::uint32_t) {}
 
-void RenderingLabRenderPath::Shutdown(app::EngineContext&) {
+void RenderingLabRenderPath::Shutdown(app::RenderPathShutdownContext) {
     DUCT_LOG_INFO(kLogCategory, "Rendering Lab render path shut down");
 }
 

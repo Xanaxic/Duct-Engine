@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-B project identity handoff passed; execute typed workspace outcome next
+Status: S1-B shutdown disposition contract passed; execute typed workspace outcome next
 (2026-07-20)
 
 Date: 2026-07-20
@@ -1543,6 +1543,25 @@ S1-B 的 ProjectId 时间窗已作为独立可验收子任务通过；typed outc
   mismatch 在 Platform startup 前以 `InvalidData` 显式失败并同时报告 expected/loaded ID；
 - MSVC+Ninja 聚焦编译完成，ProjectId/bootstrap 聚焦 CTest 21/21 通过，`duct_runtime` / `duct_editor`
   完成链接。完整 Application/editor-app label、architecture/tooling gates 作为本子任务提交前证据执行。
+
+#### S1-B2 Shutdown disposition 执行记录（2026-07-20）
+
+S1-B 的 cleanup/commit 分离已作为第二个独立子任务通过；typed pre-ready outcome 仍按步骤 4、6、7
+继续执行：
+
+- `IRenderPath::Shutdown` 全仓一次性迁移到 `RenderPathShutdownContext`，由 Application 持有并传递
+  `RenderPathShutdownDisposition::{NormalExit, StartupFailed, RuntimeFailure}`；无双签名 compatibility shim；
+- 当前 Application 对成功 `Run()` 记录 `NormalExit`，对失败记录 `RuntimeFailure`；`StartupFailed` 已是
+  closed contract，但只有下一子任务的 startup-aware owner 才能选择，Editor 不猜 transaction state；
+- `EditorRenderPath` 把 Normal/Runtime 映射为 `EditorWorkbenchShutdownPolicy::PersistUserState`，把
+  StartupFailed 映射为 `DiscardTransientState`，未知 enum 返回 `InvalidData`；Workbench 不依赖
+  `StartupTransaction`；
+- `editor_settings.toml` 写入从 frame 内滚轮调速路径收敛到唯一 shutdown commit point，因此 discard
+  路径没有更早的 settings write 可穿透；当前没有产品 layout shutdown writer；
+- MSVC+Ninja 聚焦 policy/contract CTest 5/5 通过，runtime/editor、两项 labs、Application GPU test target
+  和受影响单测 target 均完成编译链接；默认 MSVC+Ninja 全量 build 344/344 完成；Application/editor-app
+  标签 297/297 通过，另 2 项 configured GPU test 保持显式 disabled；include/UI/error policy、build graph、
+  ArchMap source/generated/tests 与 `git diff --check` 全部通过。
 
 完成门：不需要 splash，也能证明启动失败路径已经产品闭合。
 

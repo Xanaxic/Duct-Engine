@@ -44,6 +44,11 @@ namespace duct::editor {
 
 class EditorToolManager;
 
+enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
+    PersistUserState,
+    DiscardTransientState,
+};
+
 struct EditorWorkbenchDesc {
     ui_theme::UiThemeId themeId = ui_theme::UiThemeId::PreviewGraphite;
     float dpiScale = 1.0F;
@@ -127,7 +132,7 @@ class EditorWorkbench {
     [[nodiscard]] auto PendingDocumentAction() const noexcept
         -> const std::optional<EditorPendingDocumentActionState>&;
 
-    void Shutdown(app::EngineContext& engine) noexcept;
+    void Shutdown(app::EngineContext& engine, EditorWorkbenchShutdownPolicy policy) noexcept;
 
     void SetInputCaptureState(EditorInputCaptureState state) noexcept;
 

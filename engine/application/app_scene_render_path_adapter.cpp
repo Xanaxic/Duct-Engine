@@ -253,7 +253,7 @@ void AppSceneRenderPathAdapter::OnFramebufferResized(EngineContext&, std::uint32
     impl_->renderRuntime->OnFramebufferResized(width, height);
 }
 
-void AppSceneRenderPathAdapter::Shutdown(EngineContext& engine) {
+void AppSceneRenderPathAdapter::Shutdown(RenderPathShutdownContext context) {
     if (impl_ && impl_->renderRuntime) {
         if (impl_->activeToken.has_value()) {
             auto abortResult = AbortRenderFrame(render::RenderFrameAbortReason::Shutdown);
@@ -262,7 +262,7 @@ void AppSceneRenderPathAdapter::Shutdown(EngineContext& engine) {
                               std::string(abortResult.GetError().Message()).c_str());
             }
         }
-        (void)engine;
+        (void)context;
         impl_->renderRuntime->Shutdown();
         impl_->renderRuntime.reset();
     }
