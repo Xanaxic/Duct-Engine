@@ -16,4 +16,5 @@ add_subdirectory(native_chrome_lab)
 
 if(WIN32)
     add_subdirectory(startup_handoff_probe)
+    add_subdirectory(multi_window_presentation_probe)
 endif()
