@@ -224,6 +224,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(desc.vsync == duct::platform::VsyncMode::Mailbox);
         EXPECT_TRUE(desc.resizable == true);
         EXPECT_TRUE(desc.highDpi == true);
+        EXPECT_EQ(desc.surfaceIntent, duct::platform::WindowSurfaceIntent::VulkanSurface);
         EXPECT_TRUE(desc.chromeMode == duct::platform::WindowChromeMode::NativeDecorated);
         EXPECT_EQ(desc.sizeConstraints.minimumWidth, 320u);
         EXPECT_EQ(desc.sizeConstraints.minimumHeight, 200u);

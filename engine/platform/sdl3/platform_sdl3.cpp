@@ -6,6 +6,7 @@
 #include "engine/platform/sdl3/sdl3_event_converter.h"
 #include "engine/platform/sdl3/video_driver_policy_sdl3_internal.h"
 #include "engine/platform/sdl3/window_sdl3_internal.h"
+#include "engine/platform/sdl3/window_surface_policy_sdl3_internal.h"
 
 #include <SDL3/SDL.h>
 
@@ -147,6 +148,11 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     }
 
     SDL_PropertiesID props = SDL_CreateProperties();
+    if (props == 0) {
+        return Result<Window>::Err(ErrorCode::PlatformFailure,
+                                   std::string("SDL_CreateProperties failed: ") + SDL_GetError(),
+                                   duct::ErrorSubsystem::Platform);
+    }
     SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, desc.title);
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER,
                           static_cast<Sint64>(desc.width));
@@ -170,8 +176,12 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     }
 #endif
 
-    // Current runtime surface path is Vulkan; future backends must add explicit surface plumbing.
-    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
+    auto surfaceIntent = detail::ApplySdlWindowSurfaceIntent(props, desc.surfaceIntent);
+    if (surfaceIntent.IsErr()) {
+        Error error = std::move(surfaceIntent).TakeError();
+        SDL_DestroyProperties(props);
+        return Result<Window>::Err(std::move(error));
+    }
 
     SDL_Window* sdlWindow = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);

@@ -69,8 +69,16 @@ WindowDesc:
   vsync: VsyncMode = VsyncMode::Mailbox
   highDPI: bool = true       // 启用 High-DPI 模式
   transparent: bool = false  // 透明窗口（用于编辑器覆盖层）
+  surfaceIntent: WindowSurfaceIntent = VulkanSurface
+                            // Vulkan 创建 surface 能力；或仅要求 native handle
   sizeConstraints: WindowSizeConstraints
 ```
+
+`WindowSurfaceIntent::{NativeHandleOnly, VulkanSurface}` 是 Platform-owned 的窗口创建需求，
+不引用也不复制 `rhi::Backend`。SDL3 backend 只在 `VulkanSurface` 时设置
+`SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN`；`NativeHandleOnly` 不声明 Vulkan window capability，供
+D3D12 等只消费 native handle 的上层路径使用。未知 intent 在创建 SDL window 前返回 `InvalidData`，
+不得回退 Vulkan。默认值保持 `VulkanSurface`，因此既有调用方和旧配置行为不变。
 
 `WindowSizeConstraints` 以逻辑像素声明最小尺寸和工作区可达策略。平台默认 `320 x 200`；
 Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor 使用 `960 x 640`。
@@ -1042,6 +1050,19 @@ bool         IsTextInputEnabled() const noexcept;  // SDL_TextInputActive
 Result<void> SetTextInputArea(const TextInputRect& rect, int32_t cursorPos);
                                                    // SDL_SetTextInputArea；逻辑坐标
 // SDL 失败 → Err；未初始化 Window → Err
+
+// ── Window surface intent（platform.h）─────────────────────────────
+enum class WindowSurfaceIntent : uint8_t {
+    NativeHandleOnly,  // 创建普通 native window；不声明 SDL Vulkan capability
+    VulkanSurface,     // SDL window 必须可用于 Vulkan surface 创建
+};
+
+struct WindowDesc {
+    // existing title/size/vsync/highDpi/chrome fields...
+    WindowSurfaceIntent surfaceIntent = WindowSurfaceIntent::VulkanSurface;
+};
+// Platform::CreateWindow 是唯一 intent -> SDL property 映射点。
+// 未知 intent = InvalidData；SDL property 设置失败 = PlatformFailure；均不静默 fallback。
 
 // ── Window OS 光标生命周期（window.h）───────────────────────────────
 enum class CursorShape : uint8_t {

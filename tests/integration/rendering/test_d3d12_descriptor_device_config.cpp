@@ -53,6 +53,7 @@ struct D3D12DeviceTestSetup {
         .height = 64,
         .resizable = false,
         .highDpi = false,
+        .surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly,
     });
     if (windowResult.IsErr()) {
         return Result<D3D12DeviceTestSetup>::Err(std::move(windowResult).TakeError());

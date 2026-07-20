@@ -70,6 +70,7 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     windowDesc.width = 800;
     windowDesc.height = 600;
     windowDesc.resizable = true;
+    windowDesc.surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
 
     auto windowResult = platform.CreateWindow(windowDesc);
     if (windowResult.IsErr()) {

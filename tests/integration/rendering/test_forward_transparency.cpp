@@ -107,6 +107,7 @@ struct LogScope {
     windowDesc.height = desc.height;
     windowDesc.resizable = desc.resizable;
     windowDesc.vsync = duct::platform::VsyncMode::Off;
+    windowDesc.surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
     auto windowResult = result.context.platform->CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;

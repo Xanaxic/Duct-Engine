@@ -225,6 +225,7 @@ CreateRealModelGpuWindowTestContext(const duct::tests::rendering::GpuWindowTestC
     windowDesc.width = desc.width;
     windowDesc.height = desc.height;
     windowDesc.resizable = desc.resizable;
+    windowDesc.surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
     auto windowResult = result.context.platform->CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;

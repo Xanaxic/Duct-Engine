@@ -27,6 +27,13 @@ enum class WindowSystemPreference : std::uint8_t {
     PreferWayland,
 };
 
+/// Rendering-surface capability required when the native window is created.
+/// This is intentionally backend-neutral: Platform must not depend on RHI backend types.
+enum class WindowSurfaceIntent : std::uint8_t {
+    NativeHandleOnly,
+    VulkanSurface,
+};
+
 struct WindowDesc {
     const char* title = "Duct Engine";
     std::uint32_t width = 1280;
@@ -34,6 +41,7 @@ struct WindowDesc {
     VsyncMode vsync = VsyncMode::Mailbox;
     bool resizable = true;
     bool highDpi = true;
+    WindowSurfaceIntent surfaceIntent = WindowSurfaceIntent::VulkanSurface;
     WindowChromeMode chromeMode = WindowChromeMode::NativeDecorated;
     WindowSizeConstraints sizeConstraints{};
 };

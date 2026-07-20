@@ -10,6 +10,7 @@ set(DUCT_PLATFORM_SOURCES
     sdl3/platform_sdl3.cpp
     sdl3/resize_event_policy_sdl3_internal.cpp
     sdl3/video_driver_policy_sdl3_internal.cpp
+    sdl3/window_surface_policy_sdl3_internal.cpp
     sdl3/window_sdl3.cpp
     sdl3/cursor_sdl3.cpp
     sdl3/sdl3_event_converter.cpp
@@ -37,6 +38,7 @@ set(DUCT_PLATFORM_PRIVATE_HEADERS
     window_chrome_internal.h
     sdl3/resize_event_policy_sdl3_internal.h
     sdl3/video_driver_policy_sdl3_internal.h
+    sdl3/window_surface_policy_sdl3_internal.h
 )
 
 add_library(duct_platform STATIC

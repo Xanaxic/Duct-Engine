@@ -45,6 +45,7 @@ struct LiveD3D12Device {
         .vsync = duct::platform::VsyncMode::Off,
         .resizable = false,
         .highDpi = false,
+        .surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly,
     });
     if (windowResult.IsErr()) {
         return duct::Result<LiveD3D12Device>::Err(std::move(windowResult).TakeError());
