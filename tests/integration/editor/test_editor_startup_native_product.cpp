@@ -1,3 +1,4 @@
+#include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/startup/editor_startup_visual_spec.h"
 
 #include "engine/platform/startup_presentation/startup_window_internal.h"
@@ -7,10 +8,11 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <utility>
 
-#ifndef DUCT_ENGINE_RESOURCE_DIR
-#error "DUCT_ENGINE_RESOURCE_DIR must identify the repo-run engine resource root"
+#ifndef DUCT_REPO_ROOT
+#error "DUCT_REPO_ROOT must identify the source checkout used by this repo-run test"
 #endif
 
 namespace {
@@ -57,8 +59,14 @@ void ExpectLayout(const startup_detail::StartupPhysicalLayout& layout, std::uint
 }
 
 TEST(EditorStartupNativeProduct, LoadsProductAssetsRendersUnicodeAndSwitchesDpiTiers) {
-    auto visualSpec =
-        duct::editor::BuildEditorStartupVisualSpec(std::filesystem::path{DUCT_ENGINE_RESOURCE_DIR});
+    const std::filesystem::path repoRoot = std::filesystem::weakly_canonical(DUCT_REPO_ROOT);
+    auto resourceRoot = duct::editor::ResolveEditorProductResourceRoot(
+        std::nullopt, repoRoot / "config" / "engine.toml");
+    ASSERT_TRUE(resourceRoot.IsOk()) << resourceRoot.GetError().Message();
+    EXPECT_EQ(resourceRoot.Unwrap(),
+              std::filesystem::weakly_canonical(repoRoot / "resources" / "engine"));
+
+    auto visualSpec = duct::editor::BuildEditorStartupVisualSpec(resourceRoot.Unwrap());
     ASSERT_TRUE(visualSpec.IsOk()) << visualSpec.GetError().Message();
 
     auto created = startup_detail::StartupWindowTestAccess::CreateWithInitialDpi(

@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 and 5-7 passed; step 4 automated dual-backend handoff passed, manual product/visual evidence and step 8 remain (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3, 5-7 and 9 passed; step 4 automated dual-backend handoff passed, step 8 visual gate remains, step 10 reality sync is next (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1918,6 +1918,12 @@ Direct2D hidden HWND 解码产品 1x/2x/4x JPEG 与两套产品字体。它先�
 成功/失败/快速/Unicode/DPI 矩阵 CTest 59/59、asset checker 7/7 通过；同一工作树上步骤 6 的 Vulkan/
 D3D12 backend + handoff/extent-drift 真窗口矩阵 4/4 通过，总计 70 个定向自动 case。该矩阵证明产品资源
 可被 native owner 消费，不替代步骤 8 的正式可见 Splash 视觉 oracle 或第 18 节人工焦点/黑白帧 gate。
+
+步骤 9 已于 2026-07-22 通过：product-native integration 不再直接注入 bundle 子目录，而是从当前 checkout
+的 `config/engine.toml` 调用真实 `ResolveEditorProductResourceRoot()`，断言 canonical 结果恰为 repo
+`resources/engine`，再沿正式 visual-spec/native-window 路径完成实际解码与绘制；定向 test 1/1 通过。
+全仓 CMake 当前仍无 `install()`/CPack/package staging 路径，`resources/engine/README.md` 与 startup bundle
+README 已明确只关闭 repo-run availability；因此 installed distribution readiness 仍未实现，也不得对外宣称。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 

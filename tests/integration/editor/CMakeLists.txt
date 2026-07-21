@@ -33,6 +33,6 @@ if(WIN32)
     )
 
     target_compile_definitions(duct_test_editor_startup_native_product PRIVATE
-        DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
+        DUCT_REPO_ROOT="${PROJECT_SOURCE_DIR}"
     )
 endif()
