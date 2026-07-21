@@ -815,14 +815,23 @@ auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
         return Result<void>::Ok();
     }
     if (mode == WindowChromeMode::NativeDecorated) {
+        if (impl_->chromeMode_ == WindowChromeMode::Borderless) {
+            if (!SDL_SetWindowBordered(impl_->window_, true)) {
+                return Result<void>::Err(ErrorCode::PlatformFailure,
+                                         std::string("SDL_SetWindowBordered(true) failed: ") +
+                                             SDL_GetError(),
+                                         duct::ErrorSubsystem::Platform);
+            }
+        } else {
 #if defined(_WIN32)
-        impl_->DisableWin32CustomChrome();
+            impl_->DisableWin32CustomChrome();
 #else
-        auto disabled = impl_->DisableSdlCustomChrome();
-        if (disabled.IsErr()) {
-            return disabled;
-        }
+            auto disabled = impl_->DisableSdlCustomChrome();
+            if (disabled.IsErr()) {
+                return disabled;
+            }
 #endif
+        }
         impl_->hitTestProvider_.reset();
         impl_->chromeMode_ = WindowChromeMode::NativeDecorated;
         impl_->chromeCapabilities_ = WindowChromeCapabilities{
@@ -833,8 +842,43 @@ auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
         };
         return Result<void>::Ok();
     }
+    if (mode == WindowChromeMode::Borderless) {
+        if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+#if defined(_WIN32)
+            impl_->DisableWin32CustomChrome();
+#else
+            auto disabled = impl_->DisableSdlCustomChrome();
+            if (disabled.IsErr()) {
+                return disabled;
+            }
+#endif
+            impl_->hitTestProvider_.reset();
+        }
+        if (!SDL_SetWindowBordered(impl_->window_, false)) {
+            return Result<void>::Err(ErrorCode::PlatformFailure,
+                                     std::string("SDL_SetWindowBordered(false) failed: ") +
+                                         SDL_GetError(),
+                                     duct::ErrorSubsystem::Platform);
+        }
+        impl_->chromeMode_ = WindowChromeMode::Borderless;
+        impl_->chromeCapabilities_ = WindowChromeCapabilities{
+            .nativeDecorated = false,
+            .borderless = true,
+            .nativeHandleAvailable = true,
+            .videoDriver = CurrentVideoDriverName(),
+            .diagnostic = "Borderless SDL3 window",
+        };
+        return Result<void>::Ok();
+    }
     if (mode != WindowChromeMode::CustomEditorChrome) {
         return Result<void>::Err(ErrorCode::InvalidData, "Unsupported window chrome mode",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (impl_->chromeMode_ == WindowChromeMode::Borderless &&
+        !SDL_SetWindowBordered(impl_->window_, true)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL_SetWindowBordered(true) failed: ") +
+                                     SDL_GetError(),
                                  duct::ErrorSubsystem::Platform);
     }
 #if defined(_WIN32)

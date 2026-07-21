@@ -692,6 +692,40 @@ TEST(SdlPlatformWindowRegistry, WindowPositionReportsNativeDesktopLogicalCoordin
     // coordinates, and X11 defers a hidden window's pending position until its first mapping.
 }
 
+TEST(SdlPlatformWindowRegistry, BorderlessChromeIsGenericAndReversible) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto windowResult = platform->CreateWindow(WindowDesc{
+        .title = "M1 Borderless Auxiliary Window",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .chromeMode = duct::platform::WindowChromeMode::Borderless,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+    });
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    Window window = std::move(windowResult).Unwrap();
+
+    auto native = window.GetNativeHandle();
+    ASSERT_TRUE(native.IsOk()) << native.GetError().Message();
+    auto* sdlWindow = static_cast<SDL_Window*>(native.Unwrap());
+    EXPECT_NE(SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_BORDERLESS, 0U);
+
+    auto capabilities = window.GetChromeCapabilities();
+    ASSERT_TRUE(capabilities.IsOk()) << capabilities.GetError().Message();
+    EXPECT_TRUE(capabilities.Unwrap().borderless);
+    EXPECT_FALSE(capabilities.Unwrap().customEditorChrome);
+
+    ASSERT_TRUE(window.SetChromeMode(duct::platform::WindowChromeMode::NativeDecorated).IsOk());
+    EXPECT_EQ(SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_BORDERLESS, 0U);
+
+    ASSERT_TRUE(window.SetChromeMode(duct::platform::WindowChromeMode::Borderless).IsOk());
+    EXPECT_NE(SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_BORDERLESS, 0U);
+}
+
 TEST(SdlPlatformWindowRegistry, ParentRelationTracksNativeWindowAndRejectsInvalidGraphs) {
     std::optional<Platform> platform;
     if (!TryCreatePlatform(platform)) {

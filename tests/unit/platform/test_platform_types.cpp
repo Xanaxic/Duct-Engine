@@ -384,6 +384,8 @@ TEST(PlatformTypes, MigratedCases) {
     {
         auto mode = duct::platform::WindowChromeMode::NativeDecorated;
         (void)mode;
+        mode = duct::platform::WindowChromeMode::Borderless;
+        (void)mode;
         mode = duct::platform::WindowChromeMode::CustomEditorChrome;
         (void)mode;
 
@@ -422,6 +424,7 @@ TEST(PlatformTypes, MigratedCases) {
 
         duct::platform::WindowChromeCapabilities capabilities;
         EXPECT_TRUE(capabilities.nativeDecorated);
+        EXPECT_FALSE(capabilities.borderless);
         EXPECT_FALSE(capabilities.customEditorChrome);
         EXPECT_FALSE(capabilities.clientChromeHitTest);
         EXPECT_EQ(capabilities.maximizeButtonActionOwner,

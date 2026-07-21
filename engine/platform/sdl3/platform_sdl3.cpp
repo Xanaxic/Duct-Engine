@@ -738,7 +738,8 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
         return Result<Window>::Err(std::move(error));
     }
 #if !defined(_WIN32)
-    if (desc.chromeMode == WindowChromeMode::CustomEditorChrome &&
+    if ((desc.chromeMode == WindowChromeMode::Borderless ||
+         desc.chromeMode == WindowChromeMode::CustomEditorChrome) &&
         !SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true)) {
         const std::string message =
             std::string("SDL window borderless property failed: ") + SDL_GetError();

@@ -818,6 +818,7 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
 
     chromeMode_ = WindowChromeMode::CustomEditorChrome;
     chromeCapabilities_.nativeDecorated = false;
+    chromeCapabilities_.borderless = false;
     chromeCapabilities_.customEditorChrome = true;
     chromeCapabilities_.stylePreserved = false;
     chromeCapabilities_.snapLayoutHitTest = true;
