@@ -1,5 +1,7 @@
 #include "editor_bootstrap.h"
 
+#include "editor-app/app/startup/editor_startup_session.h"
+#include "editor-app/app/startup/editor_startup_visual_spec.h"
 #include "editor_app.h"
 #include "editor_startup_gates.h"
 
@@ -115,6 +117,7 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
         .projectPath = request.canonicalProjectPath,
         .expectedProjectId = request.projectId,
         .projectManagerOrigin = request.origin,
+        .startupLaunchSource = EditorStartupLaunchSource::ProjectManager,
     };
     return Result<EditorBootstrapPlan>::Ok(std::move(plan));
 }
@@ -122,6 +125,7 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
 struct ValidatedWorkspaceLaunch final {
     std::filesystem::path projectPath;
     core::ProjectId projectId = core::ProjectId::Null();
+    std::string projectName;
 };
 
 [[nodiscard]] auto ValidateWorkspaceCandidate(const EditorWorkspaceLaunchCandidate& candidate)
@@ -159,7 +163,20 @@ struct ValidatedWorkspaceLaunch final {
     return Result<ValidatedWorkspaceLaunch>::Ok(ValidatedWorkspaceLaunch{
         .projectPath = std::move(loadedProject.projectPath),
         .projectId = loadedProject.id,
+        .projectName = std::move(loadedProject.name),
     });
+}
+
+void LogStartupPresentationDiagnostics(EditorStartupSession& session) {
+    while (true) {
+        auto diagnostic = session.TakePresentationDiagnostic();
+        if (!diagnostic.has_value()) {
+            return;
+        }
+        const std::string formatted = FormatError(*diagnostic);
+        DUCT_LOG_WARN(kLogCategory, "Editor startup presentation continued headless: %s",
+                      formatted.c_str());
+    }
 }
 
 } // namespace
@@ -206,6 +223,7 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
         .projectPath = *desc.projectPath,
         .expectedProjectId = std::nullopt,
         .projectManagerOrigin = std::nullopt,
+        .startupLaunchSource = EditorStartupLaunchSource::CommandLine,
     };
     return Result<EditorBootstrapPlan>::Ok(std::move(plan));
 }
@@ -214,7 +232,8 @@ namespace detail {
 
 auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                                    const EditorBootstrapOperations& operations) -> Result<void> {
-    if (!operations.runProjectManager || !operations.runEditor) {
+    if (!operations.runProjectManager || !operations.runEditor ||
+        !operations.createStartupSession) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor bootstrap operations are incomplete",
                                  duct::ErrorSubsystem::Editor);
@@ -264,6 +283,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                     .projectPath = std::move(selectedProject),
                     .expectedProjectId = std::nullopt,
                     .projectManagerOrigin = std::nullopt,
+                    .startupLaunchSource = EditorStartupLaunchSource::ProjectManager,
                 };
                 return Result<EditorBootstrapPlan>::Ok(std::move(workspacePlan));
             }();
@@ -283,12 +303,14 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             if (startupPlan.IsErr()) {
                 return Result<void>::Err(std::move(startupPlan).TakeError());
             }
-            auto transactionResult =
-                app::StartupTransaction::Create(std::move(startupPlan).Unwrap(), nullptr);
-            if (transactionResult.IsErr()) {
-                return Result<void>::Err(std::move(transactionResult).TakeError());
+            auto startupSessionResult = operations.createStartupSession(
+                std::move(startupPlan).Unwrap(), plan.workspaceCandidate->startupLaunchSource);
+            if (startupSessionResult.IsErr()) {
+                return Result<void>::Err(std::move(startupSessionResult).TakeError());
             }
-            auto startupTransaction = std::move(transactionResult).Unwrap();
+            auto startupSession = std::move(startupSessionResult).Unwrap();
+            auto startupTransaction = startupSession.ShareTransaction();
+            LogStartupPresentationDiagnostics(startupSession);
 
             const std::array bootstrapSegment{EditorBootstrapValidationGate()};
             auto bootstrapWriterResult = startupTransaction->CreateGateWriter(bootstrapSegment);
@@ -300,6 +322,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             if (beginValidation.IsErr()) {
                 return Result<void>::Err(std::move(beginValidation).TakeError());
             }
+            LogStartupPresentationDiagnostics(startupSession);
 
             auto validated = ValidateWorkspaceCandidate(*plan.workspaceCandidate);
             if (validated.IsErr()) {
@@ -311,6 +334,28 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                             "Workspace validation startup terminalization failed"));
                     return Result<void>::Err(std::move(failure));
                 }
+                LogStartupPresentationDiagnostics(startupSession);
+                auto failurePlan =
+                    BuildWorkspaceFailurePlan(*plan.workspaceCandidate, std::move(failure),
+                                              &EditorBootstrapValidationGate().id);
+                if (failurePlan.IsErr()) {
+                    return Result<void>::Err(std::move(failurePlan).TakeError());
+                }
+                plan = std::move(failurePlan).Unwrap();
+                break;
+            }
+            auto workspace = std::move(validated).Unwrap();
+            auto subjectUpdate = startupSession.UpdateProjectSubject(workspace.projectName);
+            if (subjectUpdate.IsErr()) {
+                auto failure = std::move(subjectUpdate).TakeError();
+                auto terminal = startupTransaction->Fail(failure);
+                if (terminal.IsErr()) {
+                    failure =
+                        std::move(failure).WithRelated(std::move(terminal).TakeError().WithContext(
+                            "Workspace subject startup terminalization failed"));
+                    return Result<void>::Err(std::move(failure));
+                }
+                LogStartupPresentationDiagnostics(startupSession);
                 auto failurePlan =
                     BuildWorkspaceFailurePlan(*plan.workspaceCandidate, std::move(failure),
                                               &EditorBootstrapValidationGate().id);
@@ -324,13 +369,14 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             if (validationComplete.IsErr()) {
                 return Result<void>::Err(std::move(validationComplete).TakeError());
             }
-            auto workspace = std::move(validated).Unwrap();
+            LogStartupPresentationDiagnostics(startupSession);
             auto runResult = operations.runEditor(EditorLaunchDesc{
                 .projectPath = std::move(workspace.projectPath),
                 .expectedProjectId = workspace.projectId,
                 .engineResourceRoot = desc.engineResourceRoot,
                 .startupTransaction = startupTransaction,
             });
+            LogStartupPresentationDiagnostics(startupSession);
             if (runResult.IsErr()) {
                 return Result<void>::Err(std::move(runResult).TakeError());
             }
@@ -354,6 +400,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                                        "Workspace startup terminalization failed"));
                 return Result<void>::Err(std::move(failure));
             }
+            LogStartupPresentationDiagnostics(startupSession);
             auto failurePlan = BuildWorkspaceFailurePlan(*plan.workspaceCandidate,
                                                          std::move(startupFailure.failure),
                                                          &startupFailure.gateId);
@@ -379,6 +426,7 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     }
     auto resolvedDesc = desc;
     resolvedDesc.engineResourceRoot = std::move(resourceRoot).Unwrap();
+    const std::filesystem::path startupResourceRoot = *resolvedDesc.engineResourceRoot;
 
     return detail::RunEditorBootstrapCoordinator(
         resolvedDesc,
@@ -388,6 +436,16 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
                     return RunProjectManager(launchDesc);
                 },
             .runEditor = [](const EditorLaunchDesc& launchDesc) { return RunEditor(launchDesc); },
+            .createStartupSession =
+                [startupResourceRoot](std::vector<app::StartupGateSpec> productPlan,
+                                      EditorStartupLaunchSource launchSource) {
+                    auto visualSpec = BuildEditorStartupVisualSpec(startupResourceRoot);
+                    if (visualSpec.IsErr()) {
+                        return Result<EditorStartupSession>::Err(std::move(visualSpec).TakeError());
+                    }
+                    return EditorStartupSession::Create(
+                        std::move(productPlan), std::move(visualSpec).Unwrap(), launchSource);
+                },
         });
 }
 

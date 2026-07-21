@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 passed (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 passed; step 4 bootstrap composition passed, handoff invariant closure in progress (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1863,10 +1863,23 @@ subject。gate 文案按 frozen plan 预验证并持有 owned copy；总进度�
 三 limb 算法避免依赖 compiler-specific `uint128`，确实无法装入 presentation `uint64_t` contract 时显式
 记录 observer diagnostic 并转 headless。capability/Create/update/terminal-close failure 均不改变真实 startup
 transaction；用户关闭 presentation 后只关闭/join window 并继续 headless；Ready/Failed/Aborted terminal
-全部同步 close exactly once。16 个无窗口 session cases 覆盖 PM/CLI 文案、0→1 sequence、subject 单一发布、
+全部同步 close exactly once。17 个无窗口 session cases 覆盖 PM/CLI 文案、0→1 sequence、subject 单一发布、
 local fraction 极值、failure detach、user close、headless capability、terminal 与跨线程拒绝；MSVC Ninja target
 编译且 17/17 通过，既有 transaction/gate/visual-spec 合并回归为 43/43。build-graph 与 include boundary
 仍为 0 error/0 warning。
+
+步骤 4 的 bootstrap composition 切片已于 2026-07-22 通过，完整 deferred handoff 终态门仍在进行：
+coordinator 对 CLI 与 Project Manager 两条 workspace 候选路径统一在 manifest validation 前创建
+`EditorStartupSession`，production factory 只使用 bootstrap 已解析的 physical engine resource root 构造
+visual spec，并分别发布 `CommandLine` / `ProjectManager` action。manifest 验证成功后，真实 `Project.name`
+先更新 observer product model，再由 validation complete 的 transaction emission 统一发布；验证失败与
+workspace typed startup failure 继续走既有 terminal/recovery 语义。presentation capability、update 与 close
+diagnostic 被显式 drain + warning 后继续 headless，不改变 startup transaction。新增/扩充 bootstrap tests
+证明 CLI/PM source、Unicode-ready manifest subject、sequence 1—3、1/18 progress、validation failure terminal
+close exactly once；bootstrap 22/22，transaction/gate/visual-spec/session/bootstrap 合并回归 65/65，且
+build-graph audit、include-boundary scan、`git diff --check` 全部通过。以上测试均未创建或显示 native window；
+`RunEditor` 成功返回时的 Ready/Aborted 终态 invariant、真实 hidden/post-show Presented 组合与 backend/视觉
+matrix 仍是后续完成门，当前不宣称步骤 4 整体完成。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 
