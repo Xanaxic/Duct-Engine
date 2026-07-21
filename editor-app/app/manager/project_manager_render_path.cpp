@@ -161,6 +161,9 @@ auto detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
     case ET::WindowInteractiveResizeEnd:
     case ET::WindowFocus:
     case ET::WindowDisplayScaleChanged:
+    case ET::WindowMoved:
+    case ET::WindowMinimized:
+    case ET::WindowRestored:
         return false;
     case ET::KeyDown:
     case ET::KeyUp:
@@ -169,6 +172,8 @@ auto detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
     case ET::MouseButtonUp:
     case ET::MouseWheel:
     case ET::TextInput:
+    case ET::WindowPointerEnter:
+    case ET::WindowPointerLeave:
         return true;
     }
     return true;
