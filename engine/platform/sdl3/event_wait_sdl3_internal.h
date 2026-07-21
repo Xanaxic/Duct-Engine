@@ -13,6 +13,7 @@ namespace duct::platform::detail {
 /// Injectable SDL boundary for deterministic wait outcome and native-error tests.
 struct SdlEventWaitOperations {
     decltype(&SDL_WaitEventTimeout) waitEventTimeout = &SDL_WaitEventTimeout;
+    decltype(&SDL_FlushEvent) flushEvent = &SDL_FlushEvent;
     decltype(&SDL_ClearError) clearError = &SDL_ClearError;
     decltype(&SDL_GetError) getError = &SDL_GetError;
 };

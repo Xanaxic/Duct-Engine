@@ -15,23 +15,38 @@ auto WaitForSdlEvent(std::chrono::milliseconds timeout, SdlEventWaitOperations o
             "Event wait timeout must fit a non-negative SDL millisecond timeout",
             ErrorSubsystem::Platform);
     }
-    if (operations.waitEventTimeout == nullptr || operations.clearError == nullptr ||
-        operations.getError == nullptr) {
+    if (operations.waitEventTimeout == nullptr || operations.flushEvent == nullptr ||
+        operations.clearError == nullptr || operations.getError == nullptr) {
         return Result<PlatformEventWaitOutcome>::Err(ErrorCode::InvalidState,
                                                      "SDL event-wait operations are incomplete",
                                                      ErrorSubsystem::Platform);
     }
 
     operations.clearError();
-    if (operations.waitEventTimeout(nullptr, static_cast<Sint32>(timeout.count()))) {
+    const bool eventAvailable =
+        operations.waitEventTimeout(nullptr, static_cast<Sint32>(timeout.count()));
+    std::string nativeError;
+    if (!eventAvailable) {
+        const char* errorText = operations.getError();
+        if (errorText != nullptr) {
+            nativeError = errorText;
+        }
+    }
+
+    // SDL implements its poll/wait cycle with SDL_EVENT_POLL_SENTINEL. A non-consuming wait can
+    // leave that sentinel in the queue; an event enqueued after the wait would then sit behind the
+    // sentinel and SDL_PollEvent would not expose it until the following poll cycle. PollEvents is
+    // Duct's only consumer, so remove only SDL's internal cycle marker before returning.
+    operations.flushEvent(SDL_EVENT_POLL_SENTINEL);
+
+    if (eventAvailable) {
         return Result<PlatformEventWaitOutcome>::Ok(PlatformEventWaitOutcome::EventAvailable);
     }
 
-    const char* nativeError = operations.getError();
-    if (nativeError != nullptr && nativeError[0] != '\0') {
-        return Result<PlatformEventWaitOutcome>::Err(
-            ErrorCode::PlatformFailure, std::string("SDL_WaitEventTimeout failed: ") + nativeError,
-            ErrorSubsystem::Platform);
+    if (!nativeError.empty()) {
+        return Result<PlatformEventWaitOutcome>::Err(ErrorCode::PlatformFailure,
+                                                     "SDL_WaitEventTimeout failed: " + nativeError,
+                                                     ErrorSubsystem::Platform);
     }
     return Result<PlatformEventWaitOutcome>::Ok(PlatformEventWaitOutcome::TimedOut);
 }

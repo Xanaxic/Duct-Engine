@@ -933,9 +933,11 @@ TEST(SdlPlatformWindowRegistry, BoundedWaitPreservesTargetedCloseForExactlyOnePo
 
     auto initialPoll = platform->PollEvents();
     ASSERT_TRUE(initialPoll.IsOk()) << initialPoll.GetError().Message();
-    auto timedOut = platform->WaitForEvents(std::chrono::milliseconds(0));
-    ASSERT_TRUE(timedOut.IsOk()) << timedOut.GetError().Message();
-    EXPECT_EQ(timedOut.Unwrap(), PlatformEventWaitOutcome::TimedOut);
+    // Window creation may publish an asynchronous native event after the initial poll. The
+    // deterministic event-wait unit test owns timeout classification; this real-window test only
+    // needs to finish the initial wait cycle before injecting the close event.
+    auto initialWait = platform->WaitForEvents(std::chrono::milliseconds(0));
+    ASSERT_TRUE(initialWait.IsOk()) << initialWait.GetError().Message();
 
     auto nativeResult = window.GetNativeHandle();
     ASSERT_TRUE(nativeResult.IsOk()) << nativeResult.GetError().Message();

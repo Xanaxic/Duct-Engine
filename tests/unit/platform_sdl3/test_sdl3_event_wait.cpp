@@ -33,8 +33,10 @@ struct FakeWaitState {
     bool eventAvailable = false;
     bool clearCalled = false;
     int waitCalls = 0;
+    int flushCalls = 0;
     SDL_Event* receivedEvent = reinterpret_cast<SDL_Event*>(1);
     Sint32 receivedTimeout = -1;
+    Uint32 flushedEventType = 0;
     std::string errorAfterWait;
     std::string currentError;
 };
@@ -58,6 +60,13 @@ auto SDLCALL FakeClearError() -> bool {
     return true;
 }
 
+void SDLCALL FakeFlushEvent(Uint32 type) {
+    if (gFakeWaitState != nullptr) {
+        ++gFakeWaitState->flushCalls;
+        gFakeWaitState->flushedEventType = type;
+    }
+}
+
 auto SDLCALL FakeGetError() -> const char* {
     return gFakeWaitState != nullptr ? gFakeWaitState->currentError.c_str() : "missing fake state";
 }
@@ -65,6 +74,7 @@ auto SDLCALL FakeGetError() -> const char* {
 [[nodiscard]] auto FakeOperations() -> SdlEventWaitOperations {
     return SdlEventWaitOperations{
         .waitEventTimeout = &FakeWaitEventTimeout,
+        .flushEvent = &FakeFlushEvent,
         .clearError = &FakeClearError,
         .getError = &FakeGetError,
     };
@@ -82,6 +92,8 @@ TEST(SdlEventWait, ReportsAvailableWithoutSupplyingAConsumerBuffer) {
     EXPECT_EQ(state.waitCalls, 1);
     EXPECT_EQ(state.receivedEvent, nullptr);
     EXPECT_EQ(state.receivedTimeout, 37);
+    EXPECT_EQ(state.flushCalls, 1);
+    EXPECT_EQ(state.flushedEventType, SDL_EVENT_POLL_SENTINEL);
 }
 
 TEST(SdlEventWait, DistinguishesTimeoutFromNativeFailure) {
@@ -98,6 +110,7 @@ TEST(SdlEventWait, DistinguishesTimeoutFromNativeFailure) {
     EXPECT_EQ(failed.GetError().Code(), duct::ErrorCode::PlatformFailure);
     EXPECT_NE(std::string(failed.GetError().Message()).find(state.errorAfterWait),
               std::string::npos);
+    EXPECT_EQ(state.flushCalls, 2);
 }
 
 TEST(SdlEventWait, RejectsInfiniteOrNarrowingTimeoutsBeforeCallingSdl) {
