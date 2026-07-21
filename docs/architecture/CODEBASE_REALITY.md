@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 生成日期：2026-07-21（全局与本批涉及模块 LOC 已按磁盘重新枚举：engine 总计 112,859 LOC / 747 个 `.h/.cpp` 文件）
+> 生成日期：2026-07-21（全局与本批涉及模块 LOC 已按磁盘重新枚举：engine 总计 112,951 LOC / 747 个 `.h/.cpp` 文件）
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前 `engine/` 已有 **112,859 LOC / 747 个 engine `.h/.cpp` 文件**，`engine/` 下有 **40 个真实
+当前 `engine/` 已有 **112,951 LOC / 747 个 engine `.h/.cpp` 文件**，`engine/` 下有 **40 个真实
 静态库 target**（含 E6 新增的 `duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、
 `duct_editor_project`（位于 `engine/tools/`），E7 新增的 `duct_ui_runtime` 与 `duct_dgui`、`duct_editor_surfaces`，以及
 RF-05~RF-11 新增/硬化的 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、
@@ -96,7 +96,7 @@ L3  ECS/序列化
      🟡 ecs(1358)             🟢 serialization(2232)
 
 L2 渲染 RHI
-     🟢 rhi(2897)             🟢 rhi-dispatch(102)     🟢 vulkan backend(11158, VMA-backed)
+     🟢 rhi(2897)             🟢 rhi-dispatch(102)     🟢 vulkan backend(11250, VMA-backed)
      🔵 d3d12 backend RF-11 resource/draw slice(9621, D3D12MA-backed)
      🟡 gpu-runtime(3142, RF-10 closure)  🟢 shader-system(1281, RF-08)
      🔵 frame-graph(3481, RF-09/RF-11.2 industrialized planning)
@@ -118,7 +118,7 @@ L0 平台
 | 模块 | 状态 | LOC | 测试入口 | 它真正做了什么 | 已知简化 / 需要改 |
 |------|------|----:|----------|----------------|-------------------|
 | **core** | 🟢 | 15001 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、`.ductproj` Project manifest parser、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有；`SimulationStep` 单例已落地；ProjectId/Project parser 是最小 seam，不含 project manager/template UI |
-| **rendering/vulkan** | 🟢 | 11158 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、Texture2D/TextureCube、Sync2、backend-private VMA-backed GPU allocator boundary、backing/placed buffer/texture seam；RF-11.2 prep 已拆出 backend-private `VulkanFrameExecutor`、`VulkanResourceManager`、`VulkanDescriptorBinder`、`VulkanPipelineManager` 和 `VulkanCopyService`，`VulkanDevice` 保留 RHIDevice adapter/composition root；resource manager 通过真实 Vulkan buffer/image memory requirements 暴露 placed-resource preflight query，并被 FrameGraph transient physicalization planner 消费；暴露 backend-neutral 具名 Vulkan 工厂、adapter 枚举和 adapter/window presentation 查询 | descriptor pools 有上限增长和预算诊断；VMA budget sampling 依赖 `VK_EXT_memory_budget`，缺失时显式 unsupported diagnostic；上传仍多为同步 submit+wait；无 pipeline cache；Texture3D/array texture public path 仍未完整接通 |
+| **rendering/vulkan** | 🟢 | 11250 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、Texture2D/TextureCube、Sync2、backend-private VMA-backed GPU allocator boundary、backing/placed buffer/texture seam；RF-11.2 prep 已拆出 backend-private `VulkanFrameExecutor`、`VulkanResourceManager`、`VulkanDescriptorBinder`、`VulkanPipelineManager` 和 `VulkanCopyService`，`VulkanDevice` 保留 RHIDevice adapter/composition root；resource manager 通过真实 Vulkan buffer/image memory requirements 暴露 placed-resource preflight query，并被 FrameGraph transient physicalization planner 消费；M1-B private `vk_swapchain_status.h` 已把 acquire 的 acquired/suboptimal、not-ready、timeout、out-of-date、surface-lost、device-lost 与其他 failure，以及 present 的 presented/suboptimal、out-of-date、surface-lost、device-lost 与其他 failure 分成封闭 typed status 并保留原始 `VkResult`；当前 v2 product path 仅经 backend-private 临时桥接保持原行为，typed per-target outcome 等待一次性 RHI v3 cutover；暴露 backend-neutral 具名 Vulkan 工厂、adapter 枚举和 adapter/window presentation 查询 | descriptor pools 有上限增长和预算诊断；VMA budget sampling 依赖 `VK_EXT_memory_budget`，缺失时显式 unsupported diagnostic；上传仍多为同步 submit+wait；无 pipeline cache；Texture3D/array texture public path 仍未完整接通 |
 | **resource** | 🟢 | 4908 | `unit/resource` | AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue、mesh/material/texture/environment 资源；`.ducttexture` CPU-side format 支持 RGBA8、RGBA16F、R16G16F；`.ductenv` 保存 RGBA16F cube/irradiance/prefilter payload；demo HDRI 可由 CPU IBL baker `tools/generate_ductenv_from_hdr.py` 生成并写出 provenance sidecar；RF-06 已 finalize mesh geometry resources 与 material system | 无热重载、无异步、无依赖卸载追踪；project-level environment import/cook UI 仍未实现 |
 | **application** | 🟢 | 2841 | `unit/application` + opt-in backend GPU integration | Application ownership、outer game loop、EngineContext、product render frame driver、render path adapter 装配、事件路由、JobSystem ownership、GPU Runtime ownership、`ApplicationDesc::projectPath` / `engineResourceRoot`、项目 `/project` VFS mount、按 render-path requirement 挂载 `/engine` built-ins、scene-only built-in mode、给 render path 借用的窄 `IApplicationControl::RequestQuit()` 生命周期边界；`rendering.backend` 在 Application 单点映射成一致的 Window surface intent 与 RHI preferred backend，并对实际 device backend 做 postcondition 验证，D3D12 disabled/unsupported 不回退 Vulkan；S1-A 已实现未接产品路径的 `StartupTransaction` 纯 contract：冻结 plan、强类型 gate ID、owner-thread 状态机、连续 segment 的 move-only weak writer、精确有理数 progress、observer detach/error capture 与独占 terminal authority；S1-B2 已把 `IRenderPath::Shutdown` 迁移为 Application-owned context，携 `NormalExit` / `StartupFailed` / `RuntimeFailure` neutral disposition，当前成功/失败 Run 分别记录 Normal/Runtime；render path 创建返回 move-only `RenderPathRuntimeContract`，以 closed variant profile 明确 lifecycle/imported-only/physicalization 服务，不再由 frame loop `dynamic_cast`；`Quit` / `WindowClose` 先询问 `IRenderPath::OnCloseRequested()`，支持 proceed/defer/fail-open close seam；`ApplicationDesc::window.chromeMode` 把产品 window chrome policy 传给 platform window | StartupTransaction 尚未接入 bootstrap/Application/Editor/first-present，`StartupFailed` disposition 尚待 typed pre-ready outcome 选择，产品 gate constants、文案 catalog、真实 gate execution 与 terminal recovery 属于后续 S1；fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；product frame sequence 由 move-only `RenderFrameTransaction` 驱动，显式 phase 与唯一 cleanup table 绑定 RHI、`RenderFrameLifecycle`、physicalization submit/abort/retirement；imported-only profile 若编译出 transient graph 会在 Execute 前显式失败；事务仍由当前单线程 Application owner 持有，迁移需先具备 immutable render snapshot、RHI/thread handoff、device-loss/shutdown owner 和等价产品路径证据；legacy clear/triangle/textured_quad 仅保留为 labs/tests/backend smoke |
 | **serialization** | 🟢 | 2232 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
@@ -284,9 +284,9 @@ L0 平台
 >   末尾的 LF 产生一个空 segment，LOC 偏高约 639 行，同样不标准。
 > - 跨 shell 验证（Linux/Bash 可直接复现）：`wc -l $(find engine -name '*.h' -o -name '*.cpp')`。
 
-- `engine/` 自写代码：**112,859 LOC**，**747** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**226,112 LOC**，**1,212** 个 `.h/.cpp` 文件。
-     - 口径拆分：`engine/` 112,859 + `editor-app/` 11,676 + `runtime-app/` 108 + `tests/` 82,575 + `labs/` 11,236 + `tools/` 4,411 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
+- `engine/` 自写代码：**112,951 LOC**，**747** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**226,300 LOC**，**1,212** 个 `.h/.cpp` 文件。
+     - 口径拆分：`engine/` 112,951 + `editor-app/` 11,676 + `runtime-app/` 108 + `tests/` 82,671 + `labs/` 11,236 + `tools/` 4,411 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
 - `engine/` 静态库 target：**40** 个（含 E6 新增：`duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`（位于 `engine/tools/`），E7 新增 `duct_ui_runtime`、`duct_dgui`、`duct_editor_surfaces`，RF-05~RF-11/E8 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **4** 个 opt-in lab（`rendering_lab`、`native_chrome_lab`、`startup_handoff_probe`、`multi_window_presentation_probe`，需 `DUCT_BUILD_LABS=ON`）。

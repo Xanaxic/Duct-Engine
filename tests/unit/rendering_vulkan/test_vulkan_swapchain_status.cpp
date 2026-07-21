@@ -13,9 +13,13 @@ using duct::rhi::vulkan::detail::ChooseSwapchainPresentMode;
 using duct::rhi::vulkan::detail::ChooseSwapchainRequestedImageCount;
 using duct::rhi::vulkan::detail::ClassifySwapchainAcquireResult;
 using duct::rhi::vulkan::detail::ClassifySwapchainPresentResult;
+using duct::rhi::vulkan::detail::ClassifyVulkanAcquireResult;
+using duct::rhi::vulkan::detail::ClassifyVulkanPresentResult;
 using duct::rhi::vulkan::detail::RequestsSwapchainRecreation;
 using duct::rhi::vulkan::detail::ResolveSwapchainFrameSlotCount;
 using duct::rhi::vulkan::detail::SwapchainResultAction;
+using duct::rhi::vulkan::detail::VulkanAcquireDisposition;
+using duct::rhi::vulkan::detail::VulkanPresentDisposition;
 
 TEST(VulkanError, PreservesNativeMetadataAndDistinguishesHostAndDeviceMemory) {
     const auto hostError = MakeVkError("host allocation", VK_ERROR_OUT_OF_HOST_MEMORY);
@@ -44,7 +48,121 @@ TEST(VulkanError, UsesOperationFallbackWithoutMaskingSpecificResults) {
     EXPECT_EQ(deviceLost.Code(), duct::ErrorCode::DeviceLost);
 }
 
-TEST(VulkanSwapchainStatus, AcquireSuccessContinuesWithoutRecreation) {
+TEST(VulkanAcquireStatus, SuccessIsTheOnlyOptimalAcquiredImage) {
+    const auto status = ClassifyVulkanAcquireResult(VK_SUCCESS);
+
+    EXPECT_EQ(status.disposition, VulkanAcquireDisposition::Acquired);
+    EXPECT_EQ(status.nativeResult, VK_SUCCESS);
+    EXPECT_TRUE(status.HasAcquiredImage());
+    EXPECT_FALSE(status.RequestsRecreation());
+}
+
+TEST(VulkanAcquireStatus, SuboptimalStillAcquiresImageAndRequestsRecreation) {
+    const auto status = ClassifyVulkanAcquireResult(VK_SUBOPTIMAL_KHR);
+
+    EXPECT_EQ(status.disposition, VulkanAcquireDisposition::AcquiredSuboptimal);
+    EXPECT_EQ(status.nativeResult, VK_SUBOPTIMAL_KHR);
+    EXPECT_TRUE(status.HasAcquiredImage());
+    EXPECT_TRUE(status.RequestsRecreation());
+}
+
+TEST(VulkanAcquireStatus, NonBlockingUnavailableResultsNeverFabricateImage) {
+    const auto notReady = ClassifyVulkanAcquireResult(VK_NOT_READY);
+    EXPECT_EQ(notReady.disposition, VulkanAcquireDisposition::NotReady);
+    EXPECT_EQ(notReady.nativeResult, VK_NOT_READY);
+    EXPECT_FALSE(notReady.HasAcquiredImage());
+    EXPECT_FALSE(notReady.RequestsRecreation());
+
+    const auto timedOut = ClassifyVulkanAcquireResult(VK_TIMEOUT);
+    EXPECT_EQ(timedOut.disposition, VulkanAcquireDisposition::TimedOut);
+    EXPECT_EQ(timedOut.nativeResult, VK_TIMEOUT);
+    EXPECT_FALSE(timedOut.HasAcquiredImage());
+    EXPECT_FALSE(timedOut.RequestsRecreation());
+}
+
+TEST(VulkanAcquireStatus, OutOfDateRequestsRecreationWithoutAcquiringImage) {
+    const auto status = ClassifyVulkanAcquireResult(VK_ERROR_OUT_OF_DATE_KHR);
+
+    EXPECT_EQ(status.disposition, VulkanAcquireDisposition::OutOfDate);
+    EXPECT_EQ(status.nativeResult, VK_ERROR_OUT_OF_DATE_KHR);
+    EXPECT_FALSE(status.HasAcquiredImage());
+    EXPECT_TRUE(status.RequestsRecreation());
+}
+
+TEST(VulkanAcquireStatus, SurfaceAndDeviceLossRemainDistinct) {
+    const auto surfaceLost = ClassifyVulkanAcquireResult(VK_ERROR_SURFACE_LOST_KHR);
+    EXPECT_EQ(surfaceLost.disposition, VulkanAcquireDisposition::SurfaceLost);
+    EXPECT_EQ(surfaceLost.nativeResult, VK_ERROR_SURFACE_LOST_KHR);
+    EXPECT_FALSE(surfaceLost.HasAcquiredImage());
+    EXPECT_FALSE(surfaceLost.RequestsRecreation());
+
+    const auto deviceLost = ClassifyVulkanAcquireResult(VK_ERROR_DEVICE_LOST);
+    EXPECT_EQ(deviceLost.disposition, VulkanAcquireDisposition::DeviceLost);
+    EXPECT_EQ(deviceLost.nativeResult, VK_ERROR_DEVICE_LOST);
+    EXPECT_FALSE(deviceLost.HasAcquiredImage());
+    EXPECT_FALSE(deviceLost.RequestsRecreation());
+}
+
+TEST(VulkanAcquireStatus, UnknownFailurePreservesNativeResult) {
+    const auto status = ClassifyVulkanAcquireResult(VK_ERROR_INITIALIZATION_FAILED);
+
+    EXPECT_EQ(status.disposition, VulkanAcquireDisposition::Failed);
+    EXPECT_EQ(status.nativeResult, VK_ERROR_INITIALIZATION_FAILED);
+    EXPECT_FALSE(status.HasAcquiredImage());
+    EXPECT_FALSE(status.RequestsRecreation());
+}
+
+TEST(VulkanPresentStatus, SuccessIsPresentedWithoutRecreation) {
+    const auto status = ClassifyVulkanPresentResult(VK_SUCCESS);
+
+    EXPECT_EQ(status.disposition, VulkanPresentDisposition::Presented);
+    EXPECT_EQ(status.nativeResult, VK_SUCCESS);
+    EXPECT_TRUE(status.IsPresented());
+    EXPECT_FALSE(status.RequestsRecreation());
+}
+
+TEST(VulkanPresentStatus, SuboptimalIsPresentedAndRequestsRecreation) {
+    const auto status = ClassifyVulkanPresentResult(VK_SUBOPTIMAL_KHR);
+
+    EXPECT_EQ(status.disposition, VulkanPresentDisposition::PresentedSuboptimal);
+    EXPECT_EQ(status.nativeResult, VK_SUBOPTIMAL_KHR);
+    EXPECT_TRUE(status.IsPresented());
+    EXPECT_TRUE(status.RequestsRecreation());
+}
+
+TEST(VulkanPresentStatus, OutOfDateIsNotPresentedAndRequestsRecreation) {
+    const auto status = ClassifyVulkanPresentResult(VK_ERROR_OUT_OF_DATE_KHR);
+
+    EXPECT_EQ(status.disposition, VulkanPresentDisposition::OutOfDate);
+    EXPECT_EQ(status.nativeResult, VK_ERROR_OUT_OF_DATE_KHR);
+    EXPECT_FALSE(status.IsPresented());
+    EXPECT_TRUE(status.RequestsRecreation());
+}
+
+TEST(VulkanPresentStatus, SurfaceAndDeviceLossRemainDistinct) {
+    const auto surfaceLost = ClassifyVulkanPresentResult(VK_ERROR_SURFACE_LOST_KHR);
+    EXPECT_EQ(surfaceLost.disposition, VulkanPresentDisposition::SurfaceLost);
+    EXPECT_EQ(surfaceLost.nativeResult, VK_ERROR_SURFACE_LOST_KHR);
+    EXPECT_FALSE(surfaceLost.IsPresented());
+    EXPECT_FALSE(surfaceLost.RequestsRecreation());
+
+    const auto deviceLost = ClassifyVulkanPresentResult(VK_ERROR_DEVICE_LOST);
+    EXPECT_EQ(deviceLost.disposition, VulkanPresentDisposition::DeviceLost);
+    EXPECT_EQ(deviceLost.nativeResult, VK_ERROR_DEVICE_LOST);
+    EXPECT_FALSE(deviceLost.IsPresented());
+    EXPECT_FALSE(deviceLost.RequestsRecreation());
+}
+
+TEST(VulkanPresentStatus, UnknownFailurePreservesNativeResult) {
+    const auto status = ClassifyVulkanPresentResult(VK_ERROR_INITIALIZATION_FAILED);
+
+    EXPECT_EQ(status.disposition, VulkanPresentDisposition::Failed);
+    EXPECT_EQ(status.nativeResult, VK_ERROR_INITIALIZATION_FAILED);
+    EXPECT_FALSE(status.IsPresented());
+    EXPECT_FALSE(status.RequestsRecreation());
+}
+
+TEST(VulkanSwapchainStatusV2Bridge, AcquireSuccessContinuesWithoutRecreation) {
     const auto action = ClassifySwapchainAcquireResult(VK_SUCCESS);
 
     EXPECT_EQ(action, SwapchainResultAction::ContinueFrame);
@@ -52,7 +170,7 @@ TEST(VulkanSwapchainStatus, AcquireSuccessContinuesWithoutRecreation) {
     EXPECT_FALSE(RequestsSwapchainRecreation(action));
 }
 
-TEST(VulkanSwapchainStatus, AcquireSuboptimalContinuesAndRequestsRecreation) {
+TEST(VulkanSwapchainStatusV2Bridge, AcquireSuboptimalContinuesAndRequestsRecreation) {
     const auto action = ClassifySwapchainAcquireResult(VK_SUBOPTIMAL_KHR);
 
     EXPECT_EQ(action, SwapchainResultAction::ContinueFrameAndRequestRecreation);
@@ -60,7 +178,7 @@ TEST(VulkanSwapchainStatus, AcquireSuboptimalContinuesAndRequestsRecreation) {
     EXPECT_TRUE(RequestsSwapchainRecreation(action));
 }
 
-TEST(VulkanSwapchainStatus, AcquireOutOfDateStopsAndRequestsRecreation) {
+TEST(VulkanSwapchainStatusV2Bridge, AcquireOutOfDateStopsAndRequestsRecreation) {
     const auto action = ClassifySwapchainAcquireResult(VK_ERROR_OUT_OF_DATE_KHR);
 
     EXPECT_EQ(action, SwapchainResultAction::StopFrameAndRequestRecreation);
@@ -68,7 +186,7 @@ TEST(VulkanSwapchainStatus, AcquireOutOfDateStopsAndRequestsRecreation) {
     EXPECT_TRUE(RequestsSwapchainRecreation(action));
 }
 
-TEST(VulkanSwapchainStatus, AcquireOtherErrorsFailWithoutRecreationRequest) {
+TEST(VulkanSwapchainStatusV2Bridge, AcquireOtherErrorsFailWithoutRecreationRequest) {
     const auto action = ClassifySwapchainAcquireResult(VK_ERROR_DEVICE_LOST);
 
     EXPECT_EQ(action, SwapchainResultAction::Fail);
@@ -76,7 +194,7 @@ TEST(VulkanSwapchainStatus, AcquireOtherErrorsFailWithoutRecreationRequest) {
     EXPECT_FALSE(RequestsSwapchainRecreation(action));
 }
 
-TEST(VulkanSwapchainStatus, PresentSuccessContinuesWithoutRecreation) {
+TEST(VulkanSwapchainStatusV2Bridge, PresentSuccessContinuesWithoutRecreation) {
     const auto action = ClassifySwapchainPresentResult(VK_SUCCESS);
 
     EXPECT_EQ(action, SwapchainResultAction::ContinueFrame);
@@ -84,7 +202,7 @@ TEST(VulkanSwapchainStatus, PresentSuccessContinuesWithoutRecreation) {
     EXPECT_FALSE(RequestsSwapchainRecreation(action));
 }
 
-TEST(VulkanSwapchainStatus, PresentSuboptimalContinuesAndRequestsRecreation) {
+TEST(VulkanSwapchainStatusV2Bridge, PresentSuboptimalContinuesAndRequestsRecreation) {
     const auto action = ClassifySwapchainPresentResult(VK_SUBOPTIMAL_KHR);
 
     EXPECT_EQ(action, SwapchainResultAction::ContinueFrameAndRequestRecreation);
@@ -92,7 +210,7 @@ TEST(VulkanSwapchainStatus, PresentSuboptimalContinuesAndRequestsRecreation) {
     EXPECT_TRUE(RequestsSwapchainRecreation(action));
 }
 
-TEST(VulkanSwapchainStatus, PresentOutOfDateContinuesAndRequestsRecreation) {
+TEST(VulkanSwapchainStatusV2Bridge, PresentOutOfDateContinuesAndRequestsRecreation) {
     const auto action = ClassifySwapchainPresentResult(VK_ERROR_OUT_OF_DATE_KHR);
 
     EXPECT_EQ(action, SwapchainResultAction::ContinueFrameAndRequestRecreation);
@@ -100,7 +218,7 @@ TEST(VulkanSwapchainStatus, PresentOutOfDateContinuesAndRequestsRecreation) {
     EXPECT_TRUE(RequestsSwapchainRecreation(action));
 }
 
-TEST(VulkanSwapchainStatus, PresentOtherErrorsFailWithoutRecreationRequest) {
+TEST(VulkanSwapchainStatusV2Bridge, PresentOtherErrorsFailWithoutRecreationRequest) {
     const auto action = ClassifySwapchainPresentResult(VK_ERROR_DEVICE_LOST);
 
     EXPECT_EQ(action, SwapchainResultAction::Fail);

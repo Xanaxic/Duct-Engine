@@ -36,8 +36,12 @@ standards:
 > PushConstants、SubmitAndPresent，以及 Forward product path 使用的 DXIL shader package；
 > M1-B private scaffolding 已新增 backend-private `d3d12_present_status.h`：只把 `S_OK` 认作
 > Presented/允许刷新 back-buffer index，并分别保留 occluded、still-drawing、unknown-success 与 failure；
-> 该 classifier 已有纯单元测试，但在 RHI v3 原子 cutover 前不新增第二套 public frame protocol，也尚未
-> 替换当前 v2 product mapping；
+> Vulkan `vk_swapchain_status.h` 也已新增分阶段 acquire/present typed classifier：acquire 明确区分
+> acquired/suboptimal、not-ready、timeout、out-of-date、surface-lost、device-lost 与其他 failure，present
+> 明确区分 presented/suboptimal、out-of-date、surface-lost、device-lost 与其他 failure，且都保留原始
+> `VkResult`；两套 classifier 均有纯单元测试，但在 RHI v3 原子 cutover 前不新增第二套 public frame
+> protocol，也尚未把 typed status 接成 public per-target outcome；当前 Vulkan v2 product path 只通过
+> backend-private 临时桥接保持既有行为，该桥接将在 cutover 时删除；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链
