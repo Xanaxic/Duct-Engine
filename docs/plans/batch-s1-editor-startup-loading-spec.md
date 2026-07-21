@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 passed; step 4 automated dual-backend handoff passed, manual product/visual evidence in progress (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 and 5 passed; step 4 automated dual-backend handoff passed, manual product/visual evidence and step 6 remain (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1893,6 +1893,13 @@ Application + test-render-path + handoff gate plan 启动；test render path 在
 handoff cases 各 1/1、既有 backend-selection cases 2/2 通过。测试窗口为短时 320 × 200 真窗口；该证据
 关闭了步骤 4 的自动双 backend Application handoff gate，但不替代正式 Editor + Splash 的人工视觉 oracle、
 焦点/黑白帧观察与 150% Project Manager gate。
+
+步骤 5 已于 2026-07-22 通过自动组合门：visual spec 的 120 ms reveal policy 现在由 session factory seam
+锁定为不改写地交给 presentation owner；native hidden-window case 证明 deadline 前 terminal close 保持
+`Waiting` 且从未尝试 native Show。session 18/18 cases 同时锁定 `Ready`/`Failed`/`Aborted` terminal update +
+close exactly once、用户关闭后 headless continuation，以及 capability/Create/update/terminal-close failure 只产生
+一次可 drain diagnostic、不改变真实 transaction。组合定向回归 19/19 通过，其中 native case 使用受抑制的
+hidden HWND，未显示 Splash。正式产品快速启动后的 Workspace focus 仍属于第 18 节人工 gate，不由该自动门代替。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 

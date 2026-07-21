@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -71,6 +72,7 @@ class RecordingPresentation final : public duct::editor::detail::IEditorStartupP
 
 struct RecordingFactoryState final {
     std::size_t calls = 0;
+    std::optional<startup::StartupSplashSpec> visualSpec;
     std::optional<startup::StartupSplashSnapshot> initialSnapshot;
     std::shared_ptr<RecordingPresentationState> presentation =
         std::make_shared<RecordingPresentationState>();
@@ -79,9 +81,11 @@ struct RecordingFactoryState final {
 
 [[nodiscard]] auto MakeFactory(const std::shared_ptr<RecordingFactoryState>& state)
     -> duct::editor::detail::EditorStartupPresentationFactory {
-    return [state](startup::StartupSplashSpec, startup::StartupSplashSnapshot initialSnapshot)
+    return [state](startup::StartupSplashSpec visualSpec,
+                   startup::StartupSplashSnapshot initialSnapshot)
                -> duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>> {
         ++state->calls;
+        state->visualSpec.emplace(std::move(visualSpec));
         state->initialSnapshot.emplace(std::move(initialSnapshot));
         if (state->failCreation) {
             return duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>>::
@@ -152,6 +156,20 @@ TEST(EditorStartupSessionTest, CommandLineUsesItsProductAction) {
     EXPECT_EQ(factoryState->initialSnapshot->action, "STARTING EDITOR");
     ASSERT_EQ(factoryState->presentation->updates.size(), 1U);
     EXPECT_EQ(factoryState->presentation->updates[0].action, "STARTING EDITOR");
+}
+
+TEST(EditorStartupSessionTest, ForwardsRevealPolicyToPresentationFactoryUnchanged) {
+    auto factoryState = std::make_shared<RecordingFactoryState>();
+    startup::StartupSplashSpec visualSpec;
+    visualSpec.revealDelay = std::chrono::milliseconds{120};
+
+    auto result = duct::editor::detail::EditorStartupSessionFactory::CreateWithFactory(
+        BootstrapOnlyPlan(), std::move(visualSpec),
+        duct::editor::EditorStartupLaunchSource::ProjectManager, MakeFactory(factoryState));
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_TRUE(factoryState->visualSpec.has_value());
+    EXPECT_EQ(factoryState->visualSpec->revealDelay, std::chrono::milliseconds{120});
 }
 
 TEST(EditorStartupSessionTest, ProjectSubjectPublishesOnlyOnNextTransactionEmission) {
