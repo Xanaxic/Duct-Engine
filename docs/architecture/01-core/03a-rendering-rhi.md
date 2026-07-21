@@ -50,7 +50,12 @@ standards:
 > command pool/command buffer/fence ring 位于 `VulkanFrameExecutor`，target 只拥有 surface/swapchain 与
 > target-local acquire/render-finished sync；D3D12 device/queue/allocator/fence ring 同样与每个 DXGI target
 > owner 分离。公共 v2 frame symbols、隐式 attachment 和兼容 shim 已删除。真实 1/4-window 双 backend GPU
-> certification 仍须在 hidden-safe/clean-commit gate 中执行，不能由编译和纯单元测试替代。
+> certification 已由 `duct_test_vulkan_hidden_multi_target_presentation` 与
+> `duct_test_d3d12_hidden_multi_target_presentation` 在 public v3 路径通过：原生窗口全程保持 deferred/hidden，
+> 一个 batch 只产生一个 common progress，并返回完整逐 target `Presented` facts；frame completion 与
+> follower-before-primary 的 GPU + WSI retirement 同样受门禁约束。Vulkan gate 启用 validation；D3D12 gate
+> 沿用现有 production-path GPU 测试策略，在缺少 Windows SDK DXGI debug components 的机器上关闭 validation，
+> D3D12 debug availability/cleanliness 仍由独立 diagnostics gate 负责。
 
 > 现代化边界（2026-06-02）：本文保留 L2a 的 RHI/Frame Graph 总览，但 descriptor/bindless、pipeline
 > cache、GPU memory、frame-resource sync 的细化合约分别以 `03e-descriptor-bindless.md`、

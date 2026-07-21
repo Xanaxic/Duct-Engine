@@ -7,6 +7,22 @@ else()
 endif()
 
 if(DUCT_RHI_ENABLE_D3D12)
+    duct_add_gtest(duct_test_d3d12_hidden_multi_target_presentation
+        SOURCES test_rhi_hidden_multi_target_presentation.cpp
+        LIBS
+        duct_core
+        duct_platform
+        SDL3::SDL3
+        duct_rhi
+        duct_rhi_dispatch
+        LABELS "integration;d3d12;gpu;window;multi-target"
+        PROPERTIES
+        DISABLED ${DUCT_GPU_TEST_DISABLED}
+    )
+    target_compile_definitions(duct_test_d3d12_hidden_multi_target_presentation PRIVATE
+        DUCT_RHI_MULTI_TARGET_TEST_BACKEND_D3D12=1
+    )
+
     duct_add_gtest(duct_test_d3d12_clear
         SOURCES test_d3d12_clear.cpp
         LIBS
@@ -105,6 +121,22 @@ if(DUCT_RHI_ENABLE_D3D12)
         DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12=1
     )
 endif()
+
+duct_add_gtest(duct_test_vulkan_hidden_multi_target_presentation
+    SOURCES test_rhi_hidden_multi_target_presentation.cpp
+    LIBS
+    duct_core
+    duct_platform
+    SDL3::SDL3
+    duct_rhi
+    duct_rhi_dispatch
+    LABELS "integration;vulkan;gpu;window;multi-target"
+    PROPERTIES
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+target_compile_definitions(duct_test_vulkan_hidden_multi_target_presentation PRIVATE
+    DUCT_RHI_MULTI_TARGET_TEST_BACKEND_VULKAN=1
+)
 
 duct_add_gtest(duct_test_vulkan_clear
     SOURCES test_vulkan_clear.cpp
