@@ -1,5 +1,6 @@
 set(DUCT_EDITOR_APP_SOURCES
     bootstrap/editor_app.h
+    bootstrap/editor_app_internal.h
     bootstrap/editor_app.cpp
     bootstrap/editor_bootstrap.h
     bootstrap/editor_bootstrap.cpp

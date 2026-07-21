@@ -6,7 +6,7 @@ status: v1
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime]
+depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -89,12 +89,17 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   跨帧 handoff gate；`EditorRenderPath` 只在同步 factory call 内消费 move-only gates 13-17 writer。
   `RunEditor()` 只在 transaction 仍有 active gate 时把 Application create/run failure 转成
   `EditorWorkspaceStartupFailed`；Ready 后的 runtime error 仍保持 outer `Err`，不能猜成 startup failure。
+  `Application::Run()` 返回 `Ok` 后，`RunEditor()` 只接受 unmanaged、`Ready` 或显式 `Aborted` transaction；
+  `Planned` / `Running` / `Failed` 是 product invariant `Err`，不得伪装成普通 user exit。
   pre-ready shutdown 使用 `StartupFailed` disposition，使 Workbench 丢弃 transient settings/layout；正常退出
   与 post-ready runtime failure 保留既有 persist policy。Windows Workspace 在 transaction 存在时使用 deferred
   primary visibility，经 hidden Presented -> `Show(NoActivate)` -> event/resize settle -> matching post-show
-  Presented 后才 Ready/activate；其他当前产品路径保持 Immediate。独立 native startup presentation 与背景
-  asset 尚未接入，因此这些 gate 目前由 headless observer 运行，不能宣称 Loading 视觉已完成。新 product session 在首次
-  content rebuild 前由 controller 将对应 recent entry更新为 Missing/Corrupt。index save 失败作为原 handoff
+  Presented 后才 Ready/activate；其他当前产品路径保持 Immediate。bootstrap coordinator 已在 manifest
+  validation 前为 CLI/Project Manager 两条路径创建 `EditorStartupSession`，从解析后的 physical engine
+  resource root 构造独立视觉规格并接入 native startup presentation；capability/update/close failure 显式记录
+  diagnostic 后只退为 headless，不改变真实 transaction。manifest 的 `Project.name` 由下一次 transaction
+  emission 发布，terminal snapshot 负责 close/join presentation。新 product session 在首次 content rebuild
+  前由 controller 将对应 recent entry更新为 Missing/Corrupt。index save 失败作为原 handoff
   error 的 related error 保留，runtime fatal error 仍直接向上传播。旧 path-only request overload 仅保留为
   短期 source adapter，不代表正式产品合同。
 - `EditorBootstrapDesc`、`EditorLaunchDesc`、`ApplicationDesc` 的 project/resource-root handoff 均拥有
@@ -185,7 +190,8 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
     `editor_settings.toml` 的唯一 commit point 已收敛到 shutdown，启动中相机调速只更新内存状态。
 17. Workspace run outcome 是 closed variant：`EditorWorkspaceUserExit` 结束 coordinator；
     `EditorWorkspaceStartupFailed` 必须携 typed gate ID 与原始 `Error` 并回到 Manager；外层 `Err` 保持 fatal。
-    direct CLI failure 不得生成虚假 recent/create recovery，连续失败不得复用上一轮 recovery。
+    direct CLI failure 不得生成虚假 recent/create recovery，连续失败不得复用上一轮 recovery。managed
+    Application 成功返回时 transaction 必须已经 `Ready` 或 `Aborted`；其他状态是 invariant failure。
 18. Editor startup gate IDs/text catalog 与 frozen plan 一一对应；render-path writer 必须在 factory 返回前
     耗尽且不得存入 RenderPath/Workbench。只有 Application-owned handoff writer 可以跨帧；Ready/Failed/
     Aborted 后 transaction 不再保活任何 Application、Window 或未来 startup-presentation resource。

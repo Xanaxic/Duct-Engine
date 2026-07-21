@@ -1525,7 +1525,8 @@
         "dgui",
         "imgui-backend",
         "ui-theme",
-        "ui-runtime"
+        "ui-runtime",
+        "startup-presentation"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -2977,6 +2978,11 @@
     {
       "from": "editor-app",
       "to": "ui-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "startup-presentation",
       "kind": "depends_on"
     },
     {

@@ -1,4 +1,5 @@
 #include "editor_app.h"
+#include "editor_app_internal.h"
 
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/manager/project_manager_render_path.h"
@@ -157,6 +158,38 @@ constexpr log::Category kLogCategory{"EditorApp"};
 }
 } // namespace
 
+auto detail::ResolveSuccessfulEditorRunOutcome(
+    const std::shared_ptr<app::StartupTransaction>& startupTransaction)
+    -> Result<EditorWorkspaceRunOutcome> {
+    if (startupTransaction == nullptr) {
+        return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+    }
+
+    switch (startupTransaction->State()) {
+    case app::StartupTransactionState::Ready:
+    case app::StartupTransactionState::Aborted:
+        return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+    case app::StartupTransactionState::Planned:
+        return Result<EditorWorkspaceRunOutcome>::Err(
+            ErrorCode::InvalidState,
+            "Editor application returned success while startup was still Planned",
+            ErrorSubsystem::Editor);
+    case app::StartupTransactionState::Running:
+        return Result<EditorWorkspaceRunOutcome>::Err(
+            ErrorCode::InvalidState,
+            "Editor application returned success while startup was still Running",
+            ErrorSubsystem::Editor);
+    case app::StartupTransactionState::Failed:
+        return Result<EditorWorkspaceRunOutcome>::Err(
+            ErrorCode::InvalidState, "Editor application returned success after startup had Failed",
+            ErrorSubsystem::Editor);
+    }
+
+    return Result<EditorWorkspaceRunOutcome>::Err(
+        ErrorCode::InvalidData, "Editor application returned an unknown startup transaction state",
+        ErrorSubsystem::Editor);
+}
+
 auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspaceRunOutcome> {
     app::ApplicationDesc desc;
     desc.projectPath = launchDesc.projectPath;
@@ -221,7 +254,7 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
         }
         return Result<EditorWorkspaceRunOutcome>::Err(std::move(runResult).TakeError());
     }
-    return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+    return detail::ResolveSuccessfulEditorRunOutcome(launchDesc.startupTransaction);
 }
 
 auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)

@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 passed; step 4 bootstrap composition passed, handoff invariant closure in progress (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 passed; step 4 bootstrap composition and successful-run terminal invariant passed, handoff evidence in progress (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1878,8 +1878,13 @@ diagnostic 被显式 drain + warning 后继续 headless，不改变 startup tran
 证明 CLI/PM source、Unicode-ready manifest subject、sequence 1—3、1/18 progress、validation failure terminal
 close exactly once；bootstrap 22/22，transaction/gate/visual-spec/session/bootstrap 合并回归 65/65，且
 build-graph audit、include-boundary scan、`git diff --check` 全部通过。以上测试均未创建或显示 native window；
-`RunEditor` 成功返回时的 Ready/Aborted 终态 invariant、真实 hidden/post-show Presented 组合与 backend/视觉
-matrix 仍是后续完成门，当前不宣称步骤 4 整体完成。
+`RunEditor` 的 successful-Application-run 分类现已只接受 unmanaged、`Ready` 或显式 `Aborted`；managed
+transaction 若仍为 `Planned` / `Running` 或已经 `Failed`，一律返回 product invariant `Err`，不能伪装成
+普通 user exit。该判断位于真实 `RunEditor` 成功返回口，独立 6/6 无窗口 cases 覆盖全部合法/非法终态。
+startup 组合回归 71/71、editor-app 全标签 235/235、MSVC Ninja Debug 全量增量构建 68/68 通过；
+editor-app 对 `startup-presentation` 的真实 CMake 依赖已登记进 architecture front-matter 并重新生成
+ArchMap，build-graph、include-boundary、ArchMap source check 与 9/9 ArchMap tests 均通过。
+真实 hidden/post-show Presented 组合与 backend/视觉 matrix 仍是后续完成门，当前不宣称步骤 4 整体完成。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 
