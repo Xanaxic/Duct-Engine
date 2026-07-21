@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3, 5-7 and 9 passed; step 4 automated dual-backend handoff passed, step 8 visual gate remains, step 10 reality sync is next (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3, 5-7 and 9-10 passed; step 4 automated dual-backend handoff passed, step 8 and formal visible/manual completion gates remain (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1924,6 +1924,18 @@ D3D12 backend + handoff/extent-drift 真窗口矩阵 4/4 通过，总计 70 个�
 `resources/engine`，再沿正式 visual-spec/native-window 路径完成实际解码与绘制；定向 test 1/1 通过。
 全仓 CMake 当前仍无 `install()`/CPack/package staging 路径，`resources/engine/README.md` 与 startup bundle
 README 已明确只关闭 repo-run availability；因此 installed distribution readiness 仍未实现，也不得对外宣称。
+
+步骤 10 已于 2026-07-22 通过：`startup-presentation.md`、`editor-app.md` 与
+`CODEBASE_REALITY.md` 已按真实 owner 路径同步为 bootstrap resource-root + `EditorStartupSession` → native
+presentation，以及并行的 `StartupTransaction` → Application → EditorRenderPath → deferred handoff；
+presentation failure 只转 headless diagnostic，Ready 仍只来自 Application 的 typed matching Present。
+`12-application.md` 复核后已准确描述同一 readiness owner 与双 backend extent-drift 证据，无需为本批制造
+重复修改。现实快照按 `Measure-Object -Line` 重算：engine 121,381 LOC/777 files、application 4,626 LOC、
+editor-app 12,899 LOC、tests 87,562 LOC，全口径 240,847 LOC/1,270 files，测试源码 358 files。
+`archmap check`、`archmap generate`、`archmap check --generated` 全部 clean，ArchMap 9/9 tests 通过；本批未改
+front-matter，因此生成图零差异。include/UI architecture boundaries、build-graph audit 均 0 error/0 warning，
+startup asset checker 7/7、产品 bootstrap/session/visual/native/DPI 的无窗口 CTest 45/45、
+`git diff --check` 通过。最终可见 Splash 视觉/focus/黑白帧、真实 150% PM 和 installed staging 继续明确开放。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 

@@ -41,7 +41,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 ## Product paths
 
 - Windows `duct_editor.exe` 通过 linker-embedded application manifest 在任何 Duct-owned HWND 前声明
-  process-wide Per-Monitor V2，并保留 legacy `true/pm` fallback；Platform、SDL glue 和后续 native
+  process-wide Per-Monitor V2，并保留 legacy `true/pm` fallback；Platform、SDL glue 和 native
   startup presentation 均不得调用 process DPI setter 争抢全局状态。集成专用
   `--diagnose-process-dpi-awareness` 在 `wmain` 首段、进入 bootstrap/SDL 前无窗口早退，同时验证 manifest
   resource ID 1 的两代 declaration 与 effective thread context，不能用独立 test executable 冒充真实
@@ -98,7 +98,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   validation 前为 CLI/Project Manager 两条路径创建 `EditorStartupSession`，从解析后的 physical engine
   resource root 构造独立视觉规格并接入 native startup presentation；capability/update/close failure 显式记录
   diagnostic 后只退为 headless，不改变真实 transaction。manifest 的 `Project.name` 由下一次 transaction
-  emission 发布，terminal snapshot 负责 close/join presentation。新 product session 在首次 content rebuild
+  emission 发布，terminal snapshot 负责 close/join presentation。产品 visual spec 单点冻结 800×450 DIP、
+  固定文字/进度 slots、独立 palette、120 ms reveal，以及 bootstrap loose bundle 的 1x/2x/4x JPEG、
+  JetBrains Mono/Inter 字体路径；它不读取 DGUI/Workbench/theme，也不假设 VFS 已挂载。新 product session 在首次 content rebuild
   前由 controller 将对应 recent entry更新为 Missing/Corrupt。index save 失败作为原 handoff
   error 的 related error 保留，runtime fatal error 仍直接向上传播。旧 path-only request overload 仅保留为
   短期 source adapter，不代表正式产品合同。
@@ -205,3 +207,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 候选只能生成在 `build/`，批准与提升是独立人工步骤。全量
 CMake/CTest、include-boundary checker、UI architecture checker 和 icon-role generator check
 必须通过。
+
+Startup 产品组合的自动证据包括：`duct_test_editor_startup_visual_spec` 3/3、
+`duct_test_editor_startup_session` 18/18、`duct_test_editor_bootstrap` 22/22、Windows-only
+`duct_test_editor_startup_native_product` 1/1、repo asset checker 7/7，以及真实 executable 的
+`duct_test_editor_process_dpi_awareness` 1/1。opt-in `duct_test_application_startup_handoff_gpu` 在 Vulkan/D3D12
+各覆盖基本 deferred handoff 与 reveal-adjacent extent drift，共 4/4；它证明 Application readiness，不替代
+正式 Editor + Splash 的可见视觉、focus、黑/白帧人工门。真实 150% Project Manager 视觉门与
+install/package asset staging 仍未完成，当前只宣称 repo-run Windows 产品接线；Linux presentation 保持
+typed-unavailable/headless。

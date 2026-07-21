@@ -31,7 +31,9 @@ resolver、初始 cursor-monitor/真实 DPI/native placement/selected-tier compo
 transactional target/tier rebuild、delayed reveal、background safe-zone native drag 与 `WM_EXITSIZEMOVE`
 monitor/layout 归一化。pure animation owner 以调用方提供的单调时间生成 400 ms 省略号、120 ms 事实进度
 插值和当前 gate 的低亮活动光；native message loop 只在下一相位边界唤醒并重绘。Linux backend 已以
-typed `StartupWindowUnavailable` 闭合；产品 composition 路径尚未实现。
+typed `StartupWindowUnavailable` 闭合。S1-E 已由上层 `duct_editor_app` 在真实 CLI/Project Manager →
+Workspace bootstrap 路径消费本模块；产品 session、visual spec、资源根解析和 readiness 仍归各自上层 owner，
+不进入本模块。
 
 ## 依赖
 
@@ -163,14 +165,17 @@ Windows `StartupWindow` 额外固定：
 - Win32 create fault、user close、async failure 与 responsiveness 使用 internal deterministic seam 测试；
   seam 不进入 public API；
 - runtime 已拥有 selected-tier 文件存在性、container/decode、actual dimensions 与 DirectWrite font
-  load；全 catalog hash、16:9、ICC/sRGB、opaque pixel、license/provenance 仍由后续 repo asset gate 拥有；
+  load；repo asset gate 已对完整 1x/2x/4x catalog 的 hash、16:9、ICC/sRGB、opaque pixel、density、字体授权和
+  provenance 执行版本化校验。该 gate 属于产品 loose bundle，不上移到 platform module；
 - `duct_platform` 保持零 2D compositor link。任何 production reverse dependency 都是架构违规。
 
 ## 当前缺口
 
-尚未实现 Editor product session/link，以及专用 startup background/font bundle。因此当前只能宣称 Windows
-native compositor + transactional DPI + delayed reveal + native drag + activity foundation，以及 Linux typed
-unavailable capability；不能宣称产品 Loading 或最终视觉已完成。
+Windows repo-run 产品路径已经拥有 `EditorStartupSession`、固定 visual spec、专用 1x/2x/4x clean-plate/font
+bundle 和真实 bootstrap 接线；Linux 继续显式 typed-unavailable 并 headless 执行同一 startup transaction。
+仍未关闭的是正式可见 Splash 的视觉 oracle、焦点与黑/白帧人工门，真实 150% Project Manager 视觉门，
+以及 install/package staging。Linux native compositor/deferred-show 也未实现；因此不能宣称最终视觉或
+installed distribution 已完成。
 
 ## 验证
 
@@ -199,4 +204,13 @@ variant、diagnostic code/subsystem/message、无 native code，以及 Create �
 `tools/check_include_boundaries.py` 与 `tools/build_test/audit_build_graph.py` 分别执行 source include 与 CMake
 link contract，均已接入 Linux CI/WSL verification。7 个新增 checker fixtures 覆盖允许路径及非法 include、
 consumer、PUBLIC product exposure、upper-layer/SDL dependency 和 `duct_platform` native-library leak；Python
-tools 全套 166/166 cases 通过，当前仓库实扫为 0 error/0 warning。
+tools 全套 175/175 cases 通过，当前仓库实扫为 0 error/0 warning。
+
+产品消费证据位于上层而不是本模块：`duct_test_editor_startup_session` 18 个无窗口 cases 锁定 transaction
+snapshot → 产品文案/subject/progress → presentation update 与 terminal close；
+`duct_test_editor_startup_visual_spec` 3 个 cases 锁定 800×450 DIP、固定 slots、palette、120 ms reveal 和
+loose asset catalog；Windows-only `duct_test_editor_startup_native_product` 通过真实
+`config/engine.toml` → `ResolveEditorProductResourceRoot()` 路径，在始终抑制显示的 Per-Monitor V2 HWND 上
+用 WIC/DirectWrite/Direct2D 解码正式 1x/2x/4x JPEG 与字体、绘制 Unicode，并验证 96/144/192/288 DPI 的
+800×450/1200×675/1344×756/2400×1350 physical layout 与 1x/2x/2x/4x tier。repo asset checker 另有
+7/7 cases；这些自动证据不替代上述可见人工门。
