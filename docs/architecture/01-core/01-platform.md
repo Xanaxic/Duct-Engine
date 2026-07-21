@@ -324,6 +324,12 @@ detached viewport 已完成。
 
 **Platform 层策略**：
 
+Windows Editor 的 process default DPI awareness 由 `duct_editor.exe` 自己的 embedded application
+manifest 在进程入口前确定，不由 Platform lifetime 所有。`duct_platform`、SDL backend 与独立 native
+startup presentation 都不得调用 `SetProcessDpiAwarenessContext()` 或其他 process setter；它们只消费并
+验证既定 Per-Monitor V2 contract，避免 Project Manager、CLI 与 native-first 启动路径因首个 HWND
+创建顺序得到不同的进程模式。
+
 | 概念 | 含义 | 用途 |
 |------|------|------|
 | Window Size | 逻辑像素（用户感知的窗口大小） | UI 布局、鼠标坐标 |

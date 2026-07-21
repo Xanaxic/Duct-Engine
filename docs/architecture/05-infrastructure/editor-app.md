@@ -40,6 +40,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 
 ## Product paths
 
+- Windows `duct_editor.exe` 通过 linker-embedded application manifest 在任何 Duct-owned HWND 前声明
+  process-wide Per-Monitor V2，并保留 legacy `true/pm` fallback；Platform、SDL glue 和后续 native
+  startup presentation 均不得调用 process DPI setter 争抢全局状态。集成专用
+  `--diagnose-process-dpi-awareness` 在 `wmain` 首段、进入 bootstrap/SDL 前无窗口早退，同时验证 manifest
+  resource ID 1 的两代 declaration 与 effective thread context，不能用独立 test executable 冒充真实
+  Editor 进程证据。
 - 无参数启动进入 Project Manager；`--project` 由 `ResolveEditorBootstrap()` 只路由为 owned
   `EditorWorkspaceLaunchCandidate`，coordinator 真正进入 Workspace 状态后才加载并校验 manifest，成功才
   创建 workspace。旧 `--dev-empty-workspace` 已删除。

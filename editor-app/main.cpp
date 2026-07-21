@@ -2,8 +2,19 @@
 #include "engine/core/core.h"
 #include "engine/core/io/path_codec.h"
 
+#if defined(DUCT_PLATFORM_WINDOWS)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#endif
+
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,6 +27,64 @@ using NativeArgChar = wchar_t;
 #else
 using NativeArgChar = char;
 #define DUCT_NATIVE_ARG(text) text
+#endif
+
+#if defined(DUCT_PLATFORM_WINDOWS)
+constexpr std::wstring_view kProcessDpiAwarenessDiagnosticArgument =
+    L"--diagnose-process-dpi-awareness";
+constexpr std::string_view kLegacyPerMonitorManifestValue = "true/pm";
+constexpr std::string_view kModernPerMonitorV2ManifestValue = "PerMonitorV2, PerMonitor";
+constexpr WORD kEditorManifestResourceId = 1;
+constexpr WORD kManifestResourceType = 24;
+
+// This integration seam runs at the executable entry point before bootstrap, SDL, or any
+// Duct-owned HWND creation. It validates both the embedded process manifest resource and the
+// effective default awareness established by Windows from that manifest.
+[[nodiscard]] auto TryRunProcessDpiAwarenessDiagnostic(int argc, wchar_t** argv)
+    -> std::optional<int> {
+    if (argc != 2 || argv[1] == nullptr ||
+        std::wstring_view{argv[1]} != kProcessDpiAwarenessDiagnosticArgument) {
+        return std::nullopt;
+    }
+
+    const HMODULE executableModule = GetModuleHandleW(nullptr);
+    if (executableModule == nullptr) {
+        std::cerr << "editor process DPI diagnostic failed: executable module unavailable\n";
+        return 2;
+    }
+
+    const HRSRC manifest =
+        FindResourceW(executableModule, MAKEINTRESOURCEW(kEditorManifestResourceId),
+                      MAKEINTRESOURCEW(kManifestResourceType));
+    if (manifest == nullptr) {
+        std::cerr << "editor process DPI diagnostic failed: embedded manifest resource missing\n";
+        return 3;
+    }
+
+    const HGLOBAL loadedManifest = LoadResource(executableModule, manifest);
+    const DWORD manifestSize = SizeofResource(executableModule, manifest);
+    const void* manifestBytes = loadedManifest == nullptr ? nullptr : LockResource(loadedManifest);
+    if (manifestBytes == nullptr || manifestSize == 0) {
+        std::cerr << "editor process DPI diagnostic failed: embedded manifest is unreadable\n";
+        return 4;
+    }
+
+    const std::string_view manifestXml{static_cast<const char*>(manifestBytes), manifestSize};
+    if (manifestXml.find(kLegacyPerMonitorManifestValue) == std::string_view::npos ||
+        manifestXml.find(kModernPerMonitorV2ManifestValue) == std::string_view::npos) {
+        std::cerr << "editor process DPI diagnostic failed: required DPI declarations missing\n";
+        return 5;
+    }
+
+    const DPI_AWARENESS_CONTEXT context = GetThreadDpiAwarenessContext();
+    if (!AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+        std::cerr << "editor process DPI diagnostic failed: expected Per-Monitor V2 awareness\n";
+        return 6;
+    }
+
+    std::cout << "editor.process_dpi_awareness=per-monitor-v2\n";
+    return 0;
+}
 #endif
 
 [[nodiscard]] auto ParsePathArgument(const NativeArgChar* value)
@@ -149,6 +218,10 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstr
 
 #if defined(DUCT_PLATFORM_WINDOWS)
 int wmain(int argc, wchar_t** argv) {
+    if (const auto diagnosticExitCode = TryRunProcessDpiAwarenessDiagnostic(argc, argv);
+        diagnosticExitCode.has_value()) {
+        return diagnosticExitCode.value();
+    }
 #else
 int main(int argc, char** argv) {
 #endif

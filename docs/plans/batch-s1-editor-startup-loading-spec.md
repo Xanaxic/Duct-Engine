@@ -1,7 +1,7 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-B typed workspace outcome consumer passed; execute startup-session producer next
-(2026-07-21)
+Status: S1-D step 1 passed (editor Per-Monitor V2 process manifest + no-window executable gate);
+execute S1-D step 2 visual model/mailbox next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -146,7 +146,7 @@ legacy `<dpiAware>true/pm</dpiAware>` 与有序 `<dpiAwareness>PerMonitorV2, Per
 | RHI `Presented` 自身仍需 native-status 审计 | D3D12 当前把所有非失败 HRESULT 构造成 `RhiPresentedSubmission`；Vulkan 当前又把 present-time `VK_ERROR_OUT_OF_DATE_KHR` 吞成 `Result<void>::Ok()` 后构造成 Presented | S1-0/S1-C 间必须让只有可证实的 native present success 进入 `Presented`；out-of-date/occluded 映射到已提交但未 present 的 typed outcome，未知 status fail closed |
 | RHI `Presented` 当前只携 GPU progress，不携该次 swapchain extent | `rhi_device.h` 的 `RhiPresentedSubmission` 只有 `GpuProgressValue`；Application 若事后查询 swapchain，拿到的不再是与该次 Present 原子绑定的事实 | RHI v3 的 per-target Presented alternative 必须携带提交时捕获的非零 extent，Application 只做类型映射，不从 layout/Window/事后查询猜测 |
 | `FramebufferExtent` 已由 resize coordinator 定义 | `engine/application/window_resize_coordinator.h` | app frame completion 复用现有 `app::FramebufferExtent`，禁止在新 header 再定义同名结构 |
-| Editor 没有进程级 DPI manifest | `resources/windows/editor.rc` 只有 icon/version；native Splash 在 CLI 路径可能先于 SDL 创建 HWND | S1-D 必须由 editor executable manifest 在任何 HWND 前声明 Per-Monitor V2，并验证 PM/CLI/Splash/Workspace awareness 一致；presentation target 不调用进程 DPI setter |
+| Editor 已有进程级 DPI manifest | `resources/windows/editor.manifest` 作为 `duct_editor` linker manifest 输入；无窗口 executable integration gate 在 bootstrap/SDL/HWND 前同时验证 resource ID 1 内的 legacy `true/pm`、modern `PerMonitorV2, PerMonitor` 与 effective Per-Monitor V2 context | S1-D 后续仍须验证 PM/CLI/Splash/Workspace window awareness 一致；presentation target 不调用进程 DPI setter |
 | startup scene 缺失会创建未保存场景；现存文件损坏返回 Err | `editor-app/app/workbench/document/editor_scene_binding.cpp` | 缺失是 recovered；损坏在无错误文档 UI 的 S1 中是 fatal |
 | layout 缺失/数据损坏可诊断恢复，但 invariant 错误仍返回 Err | layout manager / DGUI dock layout path | 只允许明确的 recovered，禁止“一律静默默认” |
 | 当前 Asset Database 是 tool-side offline target | `tools/asset_database/`、resource architecture docs | S1 不把它接入 Editor runtime |
@@ -1691,6 +1691,11 @@ multi-target public/backend migration 同时 build/test 闭合。
    `duct_platform` 不链接 d2d1/dwrite/windowscodecs；
 9. 跑受保护 Project Manager 的既有 DPI/visual contract，任何像素或交互漂移都是 stop gate，不改 baseline
    掩盖 manifest 回归。
+
+步骤 1 已于 2026-07-21 通过：`duct_test_editor_process_dpi_awareness` 启动真实
+`duct_editor.exe --diagnose-process-dpi-awareness`，该入口在 `wmain` 的 bootstrap/SDL/HWND 之前早退，
+同时验证嵌入 manifest 的两代 DPI declaration 与 Windows 建立的 effective Per-Monitor V2 context；测试
+标记为 `no_window`，不会触发产品窗口或受保护 Project Manager baseline。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

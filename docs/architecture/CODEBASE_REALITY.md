@@ -163,7 +163,7 @@ L0 平台
 - `duct_editor` + `duct_editor_app`：编辑器入口与 L12 装配层，当前能运行 editor workspace render path 和 Project Manager render path；`EditorRenderPath`
   通过 backend token + DGUI frame/canvas 组合 ScenePreview/viewport texture/frame-graph 边界，editor state 由 `EditorWorkbench`
   组合并拆成 Document/Command/Viewport/Chrome/Settings sub-owner（theme/reflection/editContext/panels/menus/commands/input/tools/projectSession/documents 仍通过 `EditorServices` 暴露）。
-  支持 `--project <path>` / `--engine-resource-root <path>` / `--pm-visual-preview` / `--pm-visual-preview-scenario <id>` / capture-sync typed `--pm-visual-preview-target <id>`（preview/capture 参数 dev-only）；
+  支持 `--project <path>` / `--engine-resource-root <path>` / `--pm-visual-preview` / `--pm-visual-preview-scenario <id>` / capture-sync typed `--pm-visual-preview-target <id>`（preview/capture 参数 dev-only）；Windows executable 已嵌入同时含 legacy `true/pm` 与 modern `PerMonitorV2, PerMonitor` 的 process manifest，integration-only `--diagnose-process-dpi-awareness` 在 bootstrap/SDL/HWND 前无窗口验证真实 executable resource 与 effective context；
   `EditorBootstrap` 决策启动模式：`--project` 先形成 owned candidate，coordinator 进入 Workspace 状态后
   才校验项目；无参数启动进入 Project Manager；项目校验失败进入 Project Manager 并显示 startup error。
   无参数、startup-error 与 dev-only
