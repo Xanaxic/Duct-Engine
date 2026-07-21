@@ -36,9 +36,9 @@ Platform 层是引擎最低层，所有其他模块通过它访问 OS 能力。�
 |------|------|
 | **零渲染逻辑** | 不创建 Vulkan Instance/Device/Swapchain，只透传 native handle |
 | **平台无关接口** | 上层代码不 `#include <SDL3/SDL.h>`，全部通过 `duct::platform` 命名空间 |
-| **线程安全边界** | 窗口/输入 API 仅主线程调用；事件队列为 SPSC ring buffer |
-| **可替换后端** | 接口纯虚或 PIMPL，SDL3 是实现细节 |
-| **启动即用** | Init() 后所有子系统就绪，无额外初始化步骤 |
+| **线程安全边界** | Window/Platform event API 仅 Platform owner thread；内部 queue 同线程转换、合并、Drain |
+| **可替换后端** | public value/PIMPL contract 不泄漏 SDL identity；SDL3 是 backend 实现细节 |
+| **显式生命周期** | `Platform::Create()` 与每个 `CreateWindow()` 分别返回 `Result`；窗口由 move-only lease 持有 |
 
 ---
 
@@ -209,7 +209,9 @@ SDL3 使用 Properties API 替代旧版 flag 系统，所有窗口属性通过 `
   [Closing] → [Destroyed]
 ```
 
-每个状态转换产生对应 `WindowEvent`，引擎上层可订阅处理（如 minimized 时暂停渲染）。
+并非每个理论状态都已经拥有 public event。当前 `EventType` 明确提供 close、logical/framebuffer resize、
+interactive-resize begin/end、focus、move、pointer enter/leave、minimized/restored 与 display-scale facts；
+上层只能顺序读取 `Platform::GetEvents()`，不存在 Platform raw-event subscription/broadcast API。
 
 #### Display 快照与多窗口能力
 
@@ -810,58 +812,41 @@ InputContext.Replace("Editor", "Gameplay")  // 从编辑切换到游戏
 
 ---
 
-### 3. Event Bus
+### 3. Event Pipeline
 
-将 SDL3 原始事件转换为引擎统一事件，并以高效、线程安全的方式分发。
+`Platform::PollEvents()` 是唯一 SDL product event pump：先通过 registry 把 backend identity 解析为
+generation-checked `WindowId`，再转换为 Duct `Event`、执行有界合并，最后发布只读的当帧 ordered snapshot。
+Platform 不订阅、不广播，也不决定 primary/auxiliary 的产品语义。
 
 #### 事件类型体系
 
+```text
+Event { EventType type, WindowId windowId, fixed union payload }
+
+process event（invalid WindowId）:
+  Quit
+
+targeted window facts:
+  WindowClose
+  WindowResize { logical width, height }
+  WindowFramebufferResize { physical width, height }
+  WindowInteractiveResizeBegin / WindowInteractiveResizeEnd
+  WindowFocus { gained }
+  WindowDisplayScaleChanged { scale }
+  WindowMoved { virtual-desktop logical x, y }
+  WindowPointerEnter / WindowPointerLeave
+  WindowMinimized / WindowRestored
+
+targeted input:
+  KeyDown / KeyUp { key, normalized modifiers, backend diagnostic mask, repeat }
+  MouseMove { PointerEventPositionData, dx, dy }
+  MouseButtonDown / MouseButtonUp { PointerEventPositionData, button }
+  MouseWheel { PointerEventPositionData, dx, dy }
+  TextInput { bounded UTF-8 bytes }
 ```
-Event (variant):
-  // 窗口事件
-  WindowResize { windowId, width, height }
-  WindowMoved { windowId, x, y }
-  WindowFocus { windowId, gained: bool }
-  WindowPointerEnter { windowId }
-  WindowPointerLeave { windowId }
-  WindowMinimized { windowId }
-  WindowMaximized { windowId }
-  WindowRestored { windowId }
-  WindowClose { windowId }
-  WindowDPIChanged { windowId, scale, newFramebufferSize }
-  WindowEnterFullscreen { windowId }
-  WindowLeaveFullscreen { windowId }
 
-  // 输入事件
-  KeyDown { windowId, key, mods, repeat: bool }
-  KeyUp { windowId, key, mods }
-  TextInput { windowId, text: string }
-  MouseMove { windowId, position: PointerEventPositionData, dx, dy }
-  MouseButtonDown { windowId, button, position: PointerEventPositionData }
-  MouseButtonUp { windowId, button, position: PointerEventPositionData }
-  MouseWheel { windowId, position: PointerEventPositionData, dx, dy, precise: bool }
-  GamepadConnected { which: uint32, type: GamepadType }
-  GamepadDisconnected { which: uint32 }
-  GamepadButtonDown { which, button }
-  GamepadButtonUp { which, button }
-  GamepadAxisMotion { which, axis, value }
-  GamepadTouchpadMotion { which, finger, x, y, pressure }
-  GamepadSensorUpdate { which, sensor, data }
-
-  // 显示事件
-  DisplayConnected { displayId }
-  DisplayDisconnected { displayId }
-  DisplayContentScaleChanged { displayId, newScale }
-
-  // 应用事件
-  Quit { exitCode: int }
-  LowMemory                    // OS 内存压力警告（移动平台为主）
-  AppWillEnterBackground       // App 即将进入后台（移动/休眠）
-  AppDidEnterForeground        // App 回到前台
-
-  // 拖放事件（预留，Phase 0 不实现）
-  FileDrop { windowId, filePaths: string[] }
-```
+这份列表就是当前 `event.h` contract；gamepad/display-hotplug/app-background/file-drop 等理论事件不在
+当前 public `EventType` 中，不能从本章其余 planned prose 推断为已实现。
 
 `PointerEventPositionData` 是 mouse motion/button/wheel 的统一坐标合同：
 
@@ -910,30 +895,32 @@ EventQueue (固定大小 ring buffer):
 
 #### 事件消费模型
 
+当前没有 `EventDispatcher`、`Subscribe` 或 `BroadcastEvent`。事件由 owner 按确定顺序直接调用 consumer。
+
+| source / consumer | 当前真实路径 | WindowId 政策 | M1 边界裁决 |
+|---|---|---|---|
+| SDL close/resize/focus/key/mouse/text | `sdl3_event_converter.cpp` 在 registry resolve 后构造 `Event` | process Quit 之外必须是 live typed target | Platform boundary 已闭合 |
+| Win32 / generic interactive resize | native/custom signal 先携 SDL window ID 回到 `Platform::PollEvents()`，再走同一 registry | begin/end 也必须 targeted | Platform boundary 已闭合 |
+| `Window::RequestClose()` | 只向 SDL queue 注入该 lease 的 native close request；converter 再生成 typed close | 不直接设置 process quit | Platform boundary 已闭合 |
+| `Platform::ShouldQuit()` | 只在 `SDL_EVENT_QUIT` 后为 true | `WindowClose` 永不修改 | Platform boundary 已闭合 |
+| `application/event_routing.cpp` | 当前把任一 `WindowClose` 当产品 close | 仅因 Application 目前只拥有一个 primary Window 才成立 | M1-C 接入 aux 前必须按 primary ID 分流 |
+| `WindowResizeCoordinator` / `RHIDevice::OnFramebufferResize()` | 当前观察同一全局 stream 并作用于唯一 swapchain | 尚未筛 primary/target | M1-C/RHI v3 接入 aux 前必须替换 |
+| Editor UI host / current ImGui input | UI 先处理，未消费 input 才进入 global `Input` | 当前未按 target 切 primary/supplemental | 仅 single-product-window 合法；M1-C 必须 fail-closed 分流 |
+| `labs/*` 自有 SDL loop | isolated executable 自己 pump raw SDL | 不进入 `duct_platform` 产品 stream | deletable leaf，不是产品 source |
+
+因此 M1-A 允许 Platform contract test 直接创建 2/4 个 hidden ordinary windows，但在 M1-C 建立
+primary/supplemental owner map 之前，Application/Editor 产品路径不得接入第二个 Window。不得通过新增
+Platform broadcast 或让 global `Input` 接收所有 target 来绕过这个 gate。
+
+```text
+当前单产品窗口 Application 顺序:
+  Platform::PollEvents
+    -> for Event in Platform::GetEvents()
+       -> WindowResizeCoordinator::Observe
+       -> render path / UI HandleEvent
+       -> if unconsumed: Input::ApplyEvent
+       -> close decision / primary quit
 ```
-EventDispatcher:
-  subscribers: EventSubscriber[]
-
-  EventSubscriber:
-    filter: EventTypeMask       // 订阅的事件类型掩码
-    priority: int               // 处理优先级（低值优先）
-    callback: (Event) → bool    // 返回 true = 消费此事件，停止传播
-
-  分发顺序:
-    1. 按 priority 升序排列订阅者
-    2. 对每个事件，依次传递给匹配的订阅者
-    3. 某订阅者返回 true → 事件被消费，不再传递给后续订阅者
-    4. 无订阅者消费 → 事件丢弃
-```
-
-**内置订阅者优先级**：
-
-| 优先级 | 订阅者 | 说明 |
-|--------|--------|------|
-| 0 | ImGui 层 | UI 优先消费鼠标/键盘事件 |
-| 100 | Input System | 将原始输入事件转换为设备状态快照 |
-| 200 | Editor Viewport | 编辑器视口操作 |
-| 300 | Gameplay | 游戏逻辑输入（最低优先级） |
 
 #### 线程安全
 
@@ -1069,43 +1056,13 @@ Clipboard:
 
 ---
 
-### 6. Platform Backend 抽象
+### 6. Platform Backend 边界
 
-为未来可能切换到其他平台后端（如 GLFW、Win32 原生）预留：
-
-```
-IPlatformBackend (接口):
-  Init(desc: PlatformInitDesc) → Result<void>
-  Shutdown() → void
-
-  // 窗口
-  CreateWindow(desc: WindowDesc) → Result<WindowHandle>
-  DestroyWindow(handle: WindowHandle)
-  GetNativeWindowHandle(handle: WindowHandle) → NativeHandle
-
-  // 事件
-  PollEvents() → Event[]
-  PostEvent(event: Event)         // 注入事件（用于自动化测试）
-
-  // 输入
-  GetKeyboardState() → KeyboardState
-  GetMouseState() → MouseState
-  GetGamepadStates() → GamepadState[]
-  SetMouseMode(mode: MouseMode)
-
-  // 计时
-  GetPerformanceCounter() → uint64
-  GetPerformanceFrequency() → uint64
-
-  // 显示
-  GetDisplayInfo() → DisplayInfo[]
-
-  // 剪贴板
-  GetClipboardText() → string
-  SetClipboardText(text: string)
-```
-
-当前唯一实现：`SDL3PlatformBackend`，在 `src/platform/sdl3/` 下。
+当前没有 public `IPlatformBackend` 或可注入 mock backend。`Platform` / `Window` 通过 PIMPL
+隔离 SDL，backend-private policy 通过 `detail` internal headers 做纯测试。未来若替换 SDL，也必须
+保持同一 public `Result`、move-only Window lease、typed identity、owner-thread、ordered event 与
+bounded-budget 合同；不得借替换 backend 新增第二个 raw event pump、public `PostEvent` 或 broadcast
+seam。
 
 ---
 
@@ -1271,9 +1228,8 @@ Platform::Create(desc: PlatformInitDesc) → Result<Platform>
 // ═══════════════════════════════════════════
 
 platform.CreateWindow(desc: WindowDesc) → Result<Window>
-platform.GetMainWindow() → Window
-platform.GetAllWindows() → Window[]
-platform.GetFocusedWindow() → Window
+platform.GetEvents() → const vector<Event>&
+// Platform 不指定 main/focused product owner，也不返回可复制 Window 集合；上层持有 move-only leases。
 
 Window:
   // 尺寸与位置
@@ -1328,11 +1284,11 @@ Platform pointer routing:
 // 事件
 // ═══════════════════════════════════════════
 
-EventBus:
-  PollEvents() → Event[]              // 收集本帧所有待处理事件
-  Subscribe(filter: EventTypeMask, priority: int, callback) → SubscriptionID
-  Unsubscribe(subscriptionID)
-  PostEvent(event: Event)             // 注入事件（测试/脚本用）
+Platform event pipeline:
+  PollEvents() → Result<void>         // owner-thread-only；唯一 native event consumer
+  GetEvents() → const vector<Event>&  // 上次成功/失败 Poll 已转换出的 bounded ordered snapshot
+  ShouldQuit() → bool                 // 只代表 process Quit
+  // 无 Subscribe / BroadcastEvent / PostEvent public API
 
 // ═══════════════════════════════════════════
 // 输入 — 原始设备
@@ -1422,55 +1378,25 @@ Clipboard:
 
 ### 初始化流程
 
-```
-auto result = Platform::Init(desc);
-if (!result) {
-    // SDL_Init 失败已由 Fatal() 处理；其他初始化失败返回 Err
-    return result.GetError();
-}
-auto& platform = *result;
+`Platform::Create(desc)` 是唯一初始化入口：
 
-Platform::Init() 内部流程:
-  1. SDL_SetAppMetadata(appName, appVersion, appIdentifier)
-       // SDL3 新增：设置应用元数据（影响窗口类名、日志标签）
+1. 获取进程内唯一 SDL ownership；并验证 `appName`、正数 event budget、窗口系统与 pointer routing
+   policy。
+2. 保存并应用由 Platform 生命周期独占的 SDL hints，随后设置 SDL app metadata。
+3. 创建 PIMPL、固定容量 `EventQueue` 与 generation domain-backed window registry。
+4. 调用 `SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | optional SDL_INIT_GAMEPAD)`；任一步失败均返回
+   `Result<Platform>::Err`。
+5. 根据实际 video driver 配置 pointer capability，注册内部 interactive-resize event type，并发布
+   owner-thread lifetime witness。
 
-  2. SDL_Init(flags):
-       SDL_INIT_VIDEO      // 窗口 + 渲染 surface
-       SDL_INIT_GAMEPAD    // Gamepad 支持
-       SDL_INIT_HAPTIC     // 震动（预留）
-       SDL_INIT_AUDIO      // 音频（可选，或由 Audio 模块自行初始化）
-       SDL_INIT_EVENTS     // 事件系统
-       // 失败时 Fatal("Platform", "SDL_Init failed")
-
-  3. 初始化 DisplayManager：枚举所有显示器
-
-  4. 创建主窗口：
-       auto windowResult = platform.CreateWindow(mainWindowDesc);
-       if (!windowResult) { return windowResult.GetError(); }
-
-  5. 初始化 EventQueue（ring buffer）
-
-  6. 初始化 Input System：
-       - 加载默认 ActionMap：
-           auto actionResult = InputActionManager::LoadActionMap("default_actions.json");
-           if (!actionResult) { /* LOG_WARN + 使用默认绑定 */ }
-       - 初始化 InputContextStack（push "Global" context）
-       - 初始化 Gamepad 子系统
-
-  7. 初始化 Timer（高精度性能计数器）
-
-  8. 初始化 Clipboard
-```
+`Application` 在 Platform 创建成功后另行调用 `CreateWindow()` 创建 primary Window。Platform 创建过程
+不会隐式创建主窗口，也不负责初始化 `Input`、`Timer`、`ActionMap` 或 Clipboard facade。
 
 ### 关闭流程
 
-```
-Platform::Shutdown() → void:
-  1. 保存当前 ActionMap 配置（若有修改）
-  2. 销毁所有窗口（SDL_DestroyWindow）
-  3. 注销事件订阅
-  4. SDL_Quit()
-```
+所有 move-only Window lease 必须先于 Platform 释放。Platform 析构时在 owner thread 释放 pointer
+capture、使 lifetime witness/registry link 失效、诊断仍存活的 lease、调用 `SDL_Quit()`，最后恢复它
+接管前的 process-global SDL hints。不存在需要注销的 event subscription。
 
 ---
 
@@ -1480,19 +1406,17 @@ Platform::Shutdown() → void:
 
 | 场景 | 处理 |
 |------|------|
-| SDL_Init 失败 | `Fatal("Platform", "SDL_Init failed")` — 引擎无法继续运行 |
+| 重复 Platform ownership、非法创建参数或不支持的窗口系统 policy | `Result<Platform>::Err`，不创建半初始化 Platform |
+| SDL metadata / hint / init / private-event 注册失败 | `Result<Platform>::Err(ErrorCode::PlatformFailure, ...)` |
+| 启用 Gamepad 后 SDL 子系统初始化失败 | 整体 `Platform::Create()` 返回 `Err`，不静默降级 |
 | 窗口创建失败 | `Result<Window>::Err(ErrorCode::PlatformFailure, "Window creation failed")` |
 | Vulkan surface 创建失败 | `Result<VkSurfaceKHR>::Err(ErrorCode::PlatformFailure, "Vulkan surface creation failed")` — 透传给调用方 |
-| Gamepad 初始化失败 | 非致命，`DUCT_LOG_WARN`，继续运行 |
-| ActionMap JSON 解析失败 | `Result<ActionMap>::Err(ErrorCode::FileCorrupted, ...)` + 使用默认绑定 |
-| ActionMap 热重载失败 | `Result<void>::Err(ErrorCode::HotReloadFailed, ...)` + 保留旧绑定 |
 | 事件队列超预算（安全合并后仍满） | 保留已有有序事件，拒绝新事件并返回包含 type/window/count/capacity 的显式 Error |
+| Window / Platform owner-thread 违规 | 返回 `ErrorCode::InvalidState`；析构路径记录可诊断错误 |
 | DPI 变化 | 非错误，正常事件处理 |
 
-**调试构建中的额外检查**：
-- 所有 public API 调用时检查 Platform 是否已初始化
-- Ring Buffer 超预算在所有构建配置中返回显式 Error，不依赖 debug-only assert
-- Window/Platform owner-thread 违规在所有构建配置中返回显式 Error
+Ring Buffer 超预算与 owner-thread 违规在所有构建配置中都是显式错误，不依赖 debug-only assert。
+销毁顺序违规同样会留下包含 live lease 数量的诊断，不允许被无声吞掉。
 
 ---
 
@@ -1501,10 +1425,9 @@ Platform::Shutdown() → void:
 | 子系统 | 线程约束 | 说明 |
 |--------|----------|------|
 | Window | 主线程 only | SDL3 窗口操作必须在创建线程 |
-| Input Device State | 主线程 only | 每帧末由 EventBus 更新 |
+| Input Device State | Application owner thread only | `BeginFrame()` 后只应用 product owner 选中的 input event |
 | ActionMap 查询 | 主线程 only | 查询设备状态快照，无锁 |
 | EventQueue (内部) | Platform owner thread only | 同一 `PollEvents()` 内转换、合并、Drain |
-| EventBus Subscribe | 主线程 only | 注册回调，启动后不修改 |
 | Timer | 主线程 only | Tick() 在帧初调用 |
 | Clipboard | 主线程 only | SDL 剪贴板 API 可在任意线程，但简化限制 |
 
@@ -1516,19 +1439,19 @@ Platform::Shutdown() → void:
 
 | 决策 | 理由 |
 |------|------|
-| SDL3 而非 GLFW | SDL3 事件系统更现代，Gamepad 子系统极佳，SDL_GPU 后续扩展可能统一 GPU 抽象；Properties API 替代旧 flag 系统；任意线程 poll 事件 |
+| SDL3 而非 GLFW | SDL3 同时提供窗口、事件、Gamepad 与 native handle bridge；Duct 仍将全部窗口/event pump 操作限定在 Platform owner thread |
 | Action Map 而非原始输入 | 解耦按键绑定与游戏逻辑；方便编辑器可视化配置；多设备输入自动统一；玩家可自定义键位 |
-| 事件用 Ring Buffer 而非 Callback | 无虚函数开销；Cache 友好；单生产者单消费者模型简单；完全控制事件处理时序 |
+| 事件用固定容量 Ring Buffer 而非 Callback | owner thread 完全控制时序；连续预分配 storage 不因 flood 增长；仅安全白名单 fact 可在同一 Poll epoch 合并 |
 | DPI 感知内置 | 4K 显示器必须；FrameBufferSize 与 WindowSize 分离；DPI 变化时自动通知上层重建 Swapchain |
 | InputContext Stack | 解决"同一按键不同模式"问题；栈模型直观；层级化覆盖（Global → Gameplay → UI → PauseMenu） |
 | 输入设备状态"帧快照"模型 | 每帧初采集所有设备状态为不可变快照；帧内所有查询基于同一快照，保证一致性；避免"同一帧内，按键在 ECS System A 是 pressed，在 System B 是 released" |
 | 固定时间步进累加器（Free the Physics） | 物理确定性；可变帧率下渲染平滑（插值 alpha）；防螺旋（clamp 累加器上限） |
-| Platform Backend 接口抽象 | 未来可替换 SDL3 为 GLFW 或 OS 原生；单元测试可注入 Mock Backend；但 Phase 0 不实现多后端 |
+| PIMPL + internal policy seam，而非 public backend interface | 隔离 SDL implementation detail；纯 policy 可测试；避免为了假想替换面扩散 public mock/broadcast API |
 | 主线程限定几乎所有 API | 与 SDL3 的线程模型兼容；简化同步逻辑（无锁）；游戏引擎天然的主线程驱动架构 |
 | SDL3 Gamepad API（统一按钮标签） | 自动映射不同手柄到标准布局；无需每个手柄品牌单独适配；触摸板/陀螺仪等高级功能可访问 |
 | TEXTINPUT 与 KeyDown 分离 | IME 组合输入（中文/日文）不能简单映射为按键；编辑器文本输入需独立处理 |
-| 事件优先级分发 | ImGui 优先消费 UI 交互；编辑器视口次之；游戏逻辑最低——自然的"UI 优先"输入模型 |
-| 不实现 Input Recording/Replay（Phase 0） | 复杂度高；测试需求可通过 ActionMap 注入和 PostEvent 满足；后续 Phase 添加确定性的输入录制系统 |
+| owner 直接分发，而非 EventBus 优先级/广播 | source 只产出 typed target；产品 owner 按 UI → global Input → close decision 的确定顺序调用 consumer；M1-C 负责多窗口 owner map |
+| 不实现 Input Recording/Replay（Phase 0） | 复杂度高；当前用纯 converter fixture 与受控 SDL hidden-window integration test 提供确定证据，不增加 public event injection seam |
 
 ---
 
@@ -1536,9 +1459,9 @@ Platform::Shutdown() → void:
 
 - `02-core-foundation.md` — I/O 和 Threading 部分通过虚拟接口间接依赖
 - `03a-rendering-rhi.md` — 渲染需 Window 的 native handle 创建 Vulkan surface + swapchain 尺寸
-- `12-application.md` — Game Loop 直接调用 `PollEvents()` / `Timer.Tick()` / `Input.GetAction()`
+- `12-application.md` — Application 拥有 Platform/primary Window，直接 `PollEvents()` 并按产品顺序分发 typed event
 - `24-camera.md` — 相机控制使用 `Input.GetAction()` / `Input.GetMouseDelta()`
-- `11-editor.md` — 编辑器视口操作、面板窗口、快捷键
+- `11-editor.md` — 编辑器宿主、视口操作与快捷键消费 primary Window event；M1-C 后才允许 supplemental Window
 - `10-scripting.md` — Lua 脚本通过 ActionMap 查询输入
-- `13-runtime-ui.md` — ImGui 通过 EventBus 优先消费鼠标/键盘事件
+- `13-runtime-ui.md` — 当前 ImGui consumer 由 Application/render path 直接调用，先于 global `Input::ApplyEvent`
 - `30-debugging.md` — ImGui 控制台和 CVar 通过 ActionMap 绑定快捷键（如 `~` 键）

@@ -1019,6 +1019,103 @@ TEST(SdlPlatformWindowRegistry, ResizeEventsRetainTheirOwningWindowIdentity) {
     EXPECT_EQ(CountEvents(*platform, EventType::WindowResize, second.Id()), 1U);
 }
 
+TEST(SdlPlatformWindowRegistry, InputEventsRetainOwningWindowIdentityWithoutBroadcast) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto firstResult = CreateWindow(*platform, "M1 Input First");
+    auto secondResult = CreateWindow(*platform, "M1 Input Second");
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetError().Message();
+    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetError().Message();
+    Window first = std::move(firstResult).Unwrap();
+    Window second = std::move(secondResult).Unwrap();
+
+    auto firstNativeResult = first.GetNativeHandle();
+    auto secondNativeResult = second.GetNativeHandle();
+    ASSERT_TRUE(firstNativeResult.IsOk()) << firstNativeResult.GetError().Message();
+    ASSERT_TRUE(secondNativeResult.IsOk()) << secondNativeResult.GetError().Message();
+    const SDL_WindowID firstNativeId =
+        SDL_GetWindowID(static_cast<SDL_Window*>(firstNativeResult.Unwrap()));
+    const SDL_WindowID secondNativeId =
+        SDL_GetWindowID(static_cast<SDL_Window*>(secondNativeResult.Unwrap()));
+    ASSERT_NE(firstNativeId, 0U);
+    ASSERT_NE(secondNativeId, 0U);
+
+    auto initialPoll = platform->PollEvents();
+    ASSERT_TRUE(initialPoll.IsOk()) << initialPoll.GetError().Message();
+
+    SDL_Event keyDown{};
+    keyDown.key.type = SDL_EVENT_KEY_DOWN;
+    keyDown.key.timestamp = SDL_GetTicksNS();
+    keyDown.key.windowID = firstNativeId;
+    keyDown.key.key = SDLK_A;
+    ASSERT_TRUE(SDL_PushEvent(&keyDown));
+
+    SDL_Event keyUp{};
+    keyUp.key.type = SDL_EVENT_KEY_UP;
+    keyUp.key.timestamp = SDL_GetTicksNS();
+    keyUp.key.windowID = secondNativeId;
+    keyUp.key.key = SDLK_B;
+    ASSERT_TRUE(SDL_PushEvent(&keyUp));
+
+    SDL_Event motion{};
+    motion.motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.timestamp = SDL_GetTicksNS();
+    motion.motion.windowID = firstNativeId;
+    motion.motion.x = 12.0F;
+    motion.motion.y = 34.0F;
+    motion.motion.xrel = 1.0F;
+    motion.motion.yrel = -2.0F;
+    ASSERT_TRUE(SDL_PushEvent(&motion));
+
+    SDL_Event wheel{};
+    wheel.wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.timestamp = SDL_GetTicksNS();
+    wheel.wheel.windowID = secondNativeId;
+    wheel.wheel.x = 0.0F;
+    wheel.wheel.y = 1.0F;
+    wheel.wheel.mouse_x = 56.0F;
+    wheel.wheel.mouse_y = 78.0F;
+    ASSERT_TRUE(SDL_PushEvent(&wheel));
+
+    SDL_Event textInput{};
+    textInput.text.type = SDL_EVENT_TEXT_INPUT;
+    textInput.text.timestamp = SDL_GetTicksNS();
+    textInput.text.windowID = firstNativeId;
+    textInput.text.text = "x";
+    ASSERT_TRUE(SDL_PushEvent(&textInput));
+
+    SDL_Event focus{};
+    focus.window.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    focus.window.timestamp = SDL_GetTicksNS();
+    focus.window.windowID = secondNativeId;
+    ASSERT_TRUE(SDL_PushEvent(&focus));
+
+    auto poll = platform->PollEvents();
+    ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
+
+    const auto findEvent = [&](EventType type, WindowId id) {
+        return std::find_if(
+            platform->GetEvents().begin(), platform->GetEvents().end(),
+            [&](const Event& event) { return event.type == type && event.windowId == id; });
+    };
+    EXPECT_NE(findEvent(EventType::KeyDown, first.Id()), platform->GetEvents().end());
+    EXPECT_EQ(findEvent(EventType::KeyDown, second.Id()), platform->GetEvents().end());
+    EXPECT_NE(findEvent(EventType::KeyUp, second.Id()), platform->GetEvents().end());
+    EXPECT_EQ(findEvent(EventType::KeyUp, first.Id()), platform->GetEvents().end());
+    EXPECT_NE(findEvent(EventType::MouseMove, first.Id()), platform->GetEvents().end());
+    EXPECT_EQ(findEvent(EventType::MouseMove, second.Id()), platform->GetEvents().end());
+    EXPECT_NE(findEvent(EventType::MouseWheel, second.Id()), platform->GetEvents().end());
+    EXPECT_EQ(findEvent(EventType::MouseWheel, first.Id()), platform->GetEvents().end());
+    EXPECT_NE(findEvent(EventType::TextInput, first.Id()), platform->GetEvents().end());
+    EXPECT_EQ(findEvent(EventType::TextInput, second.Id()), platform->GetEvents().end());
+    EXPECT_NE(findEvent(EventType::WindowFocus, second.Id()), platform->GetEvents().end());
+    EXPECT_EQ(findEvent(EventType::WindowFocus, first.Id()), platform->GetEvents().end());
+    EXPECT_FALSE(platform->ShouldQuit());
+}
+
 class SdlPlatformCoalescingStormTest : public testing::TestWithParam<std::size_t> {};
 
 TEST_P(SdlPlatformCoalescingStormTest, ResizeAndMouseMotionRemainOrderedWithinBudget) {

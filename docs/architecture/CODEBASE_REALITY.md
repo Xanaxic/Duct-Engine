@@ -285,8 +285,8 @@ L0 平台
 > - 跨 shell 验证（Linux/Bash 可直接复现）：`wc -l $(find engine -name '*.h' -o -name '*.cpp')`。
 
 - `engine/` 自写代码：**112,791 LOC**，**746** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**225,916 LOC**，**1,210** 个 `.h/.cpp` 文件。
-     - 口径拆分：`engine/` 112,791 + `editor-app/` 11,676 + `runtime-app/` 108 + `tests/` 82,447 + `labs/` 11,236 + `tools/` 4,411 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
+- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**226,001 LOC**，**1,210** 个 `.h/.cpp` 文件。
+     - 口径拆分：`engine/` 112,791 + `editor-app/` 11,676 + `runtime-app/` 108 + `tests/` 82,532 + `labs/` 11,236 + `tools/` 4,411 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
 - `engine/` 静态库 target：**40** 个（含 E6 新增：`duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`（位于 `engine/tools/`），E7 新增 `duct_ui_runtime`、`duct_dgui`、`duct_editor_surfaces`，RF-05~RF-11/E8 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **4** 个 opt-in lab（`rendering_lab`、`native_chrome_lab`、`startup_handoff_probe`、`multi_window_presentation_probe`，需 `DUCT_BUILD_LABS=ON`）。
