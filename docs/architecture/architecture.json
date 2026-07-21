@@ -128,6 +128,28 @@
       }
     },
     {
+      "id": "startup-presentation",
+      "layer": 1,
+      "title": "Startup Presentation",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_startup_presentation"
+      ],
+      "doc": "01-core/startup-presentation.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "threading-model",
       "layer": 1,
       "title": "Threading Model",
@@ -1718,6 +1740,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "startup-presentation",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
       "from": "threading-model",
       "to": "core",
       "kind": "depends_on"
@@ -3083,6 +3110,7 @@
     "1": [
       "job-system",
       "platform",
+      "startup-presentation",
       "threading-model"
     ],
     "2": [

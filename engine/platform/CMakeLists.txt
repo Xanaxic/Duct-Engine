@@ -87,3 +87,5 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     ${DUCT_PLATFORM_HEADERS}
     ${DUCT_PLATFORM_PRIVATE_HEADERS}
 )
+
+add_subdirectory(startup_presentation)

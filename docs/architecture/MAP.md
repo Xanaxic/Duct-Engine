@@ -13,6 +13,7 @@ flowchart TB
   subgraph L1[L1]
     m_job_system["Job System"]
     m_platform["Platform"]
+    m_startup_presentation["Startup Presentation"]
     m_threading_model["Threading Model"]
   end
   subgraph L2[L2]
@@ -105,6 +106,7 @@ flowchart TB
   m_identity_handles --> m_foundation_lifetime
   m_job_system --> m_core
   m_platform --> m_core
+  m_startup_presentation --> m_core
   m_threading_model --> m_core
   m_threading_model --> m_foundation_lifetime
   m_threading_model --> m_job_system
@@ -392,6 +394,8 @@ flowchart TB
   click m_job_system "01-core/job-system.md" "Job System"
   class m_platform v0
   click m_platform "01-core/01-platform.md" "Platform"
+  class m_startup_presentation v0
+  click m_startup_presentation "01-core/startup-presentation.md" "Startup Presentation"
   class m_threading_model v0
   click m_threading_model "01-core/threading-model.md" "Threading Model"
   class m_descriptor_bindless planned
@@ -530,6 +534,7 @@ flowchart TB
 | identity-handles | L0 | Identity And Handles | v0 |  | [01-core/identity-handles.md](01-core/identity-handles.md) | core, foundation-lifetime |
 | job-system | L1 | Job System | v0 | duct_jobs | [01-core/job-system.md](01-core/job-system.md) | core |
 | platform | L1 | Platform | v0 | duct_platform | [01-core/01-platform.md](01-core/01-platform.md) | core |
+| startup-presentation | L1 | Startup Presentation | v0 | duct_startup_presentation | [01-core/startup-presentation.md](01-core/startup-presentation.md) | core |
 | threading-model | L1 | Threading Model | v0 |  | [01-core/threading-model.md](01-core/threading-model.md) | core, foundation-lifetime, job-system |
 | descriptor-bindless | L2 | Descriptor And Bindless | planned |  | [01-core/03e-descriptor-bindless.md](01-core/03e-descriptor-bindless.md) | core, rendering-rhi, gpu-feature-profile |
 | frame-resources-sync | L2 | Frame Resources And Sync | planned |  | [01-core/03h-frame-resources-sync.md](01-core/03h-frame-resources-sync.md) | core, rendering-rhi, gpu-feature-profile |

@@ -1,7 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D step 1 passed (editor Per-Monitor V2 process manifest + no-window executable gate);
-execute S1-D step 2 visual model/mailbox next (2026-07-21)
+Status: S1-D steps 1-3 passed; execute step 4 Win32 thread/lifetime next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1696,6 +1695,14 @@ multi-target public/backend migration 同时 build/test 闭合。
 `duct_editor.exe --diagnose-process-dpi-awareness`，该入口在 `wmain` 的 bootstrap/SDL/HWND 之前早退，
 同时验证嵌入 manifest 的两代 DPI declaration 与 Windows 建立的 effective Per-Monitor V2 context；测试
 标记为 `no_window`，不会触发产品窗口或受保护 Project Manager baseline。
+
+步骤 2 已于 2026-07-21 通过：独立 `duct_startup_presentation` target 已建立纯数据 visual contract、
+完整 spec/snapshot validation 与跨线程 owned latest-wins mailbox；`duct_test_startup_window_model` 覆盖
+100/200/400 density metadata、固定 slot、颜色/字体/typography/placement/reveal delay、单行 UTF-8、
+bootstrap sequence 0、stale/duplicate/invalid/regressing update、跨线程 ownership 与无溢出有理数比较。
+此切片尚无 public native window/Win32 compositor，也未链接产品路径。步骤 3 的
+`Deferred` / `Show(NoActivate|Activate)` / `Hide` / visibility/focus query / `Activate` contract 与 SDL policy
+tests 已由 M1 平台地基先行落地，因此下一执行点是步骤 4，不重复造第二套 visibility API。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，
