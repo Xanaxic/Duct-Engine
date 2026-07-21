@@ -30,6 +30,8 @@ struct SdlEventWindowContext {
 // Convert a single SDL_Event into zero or more duct::platform::Events.
 //
 // - Unsupported SDL event types produce zero outputs (not an error).
+// - Window move, pointer enter/leave, minimized, and restored events retain the resolved typed
+//   identity; move coordinates are virtual-desktop logical coordinates.
 // - A single SDL text-input event whose text exceeds TextInputData::kMaxUtf8Bytes is split
 //   into multiple TextInput events on UTF-8 code-point boundaries.  Splitting a code point
 //   in half is never allowed; silent truncation is never allowed.

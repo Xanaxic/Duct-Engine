@@ -1011,6 +1011,68 @@ TEST(SdlPlatformWindowRegistry, ResizeEventsRetainTheirOwningWindowIdentity) {
     EXPECT_EQ(CountEvents(*platform, EventType::WindowResize, second.Id()), 1U);
 }
 
+TEST(SdlPlatformWindowRegistry, LifecycleEventsRetainOwningWindowIdentity) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto firstResult = CreateWindow(*platform, "M1 Lifecycle First");
+    auto secondResult = CreateWindow(*platform, "M1 Lifecycle Second");
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetError().Message();
+    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetError().Message();
+    Window first = std::move(firstResult).Unwrap();
+    Window second = std::move(secondResult).Unwrap();
+
+    auto firstNativeResult = first.GetNativeHandle();
+    auto secondNativeResult = second.GetNativeHandle();
+    ASSERT_TRUE(firstNativeResult.IsOk()) << firstNativeResult.GetError().Message();
+    ASSERT_TRUE(secondNativeResult.IsOk()) << secondNativeResult.GetError().Message();
+    const SDL_WindowID firstNativeId =
+        SDL_GetWindowID(static_cast<SDL_Window*>(firstNativeResult.Unwrap()));
+    const SDL_WindowID secondNativeId =
+        SDL_GetWindowID(static_cast<SDL_Window*>(secondNativeResult.Unwrap()));
+    ASSERT_NE(firstNativeId, 0U);
+    ASSERT_NE(secondNativeId, 0U);
+
+    auto initialPoll = platform->PollEvents();
+    ASSERT_TRUE(initialPoll.IsOk()) << initialPoll.GetError().Message();
+
+    const auto pushWindowEvent = [](SDL_EventType type, SDL_WindowID nativeId, Sint32 data1 = 0,
+                                    Sint32 data2 = 0) {
+        SDL_Event event{};
+        event.window.type = type;
+        event.window.timestamp = SDL_GetTicksNS();
+        event.window.windowID = nativeId;
+        event.window.data1 = data1;
+        event.window.data2 = data2;
+        return SDL_PushEvent(&event);
+    };
+
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_MOVED, firstNativeId, -1280, 64));
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_MOUSE_ENTER, secondNativeId));
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_MOUSE_LEAVE, firstNativeId));
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_MINIMIZED, secondNativeId));
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_RESTORED, firstNativeId));
+
+    auto poll = platform->PollEvents();
+    ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
+    EXPECT_EQ(CountEvents(*platform, EventType::WindowMoved, first.Id()), 1U);
+    EXPECT_EQ(CountEvents(*platform, EventType::WindowPointerEnter, second.Id()), 1U);
+    EXPECT_EQ(CountEvents(*platform, EventType::WindowPointerLeave, first.Id()), 1U);
+    EXPECT_EQ(CountEvents(*platform, EventType::WindowMinimized, second.Id()), 1U);
+    EXPECT_EQ(CountEvents(*platform, EventType::WindowRestored, first.Id()), 1U);
+    EXPECT_FALSE(platform->ShouldQuit());
+
+    const auto moved = std::find_if(
+        platform->GetEvents().begin(), platform->GetEvents().end(), [&](const Event& event) {
+            return event.type == EventType::WindowMoved && event.windowId == first.Id();
+        });
+    ASSERT_NE(moved, platform->GetEvents().end());
+    EXPECT_EQ(moved->data.windowMoved.x, -1280);
+    EXPECT_EQ(moved->data.windowMoved.y, 64);
+}
+
 TEST(SdlPlatformWindowRegistry, LateEventForDestroyedWindowIsDiscarded) {
     std::optional<Platform> platform;
     if (!TryCreatePlatform(platform)) {

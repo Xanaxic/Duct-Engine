@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/window_id.h"
+#include "engine/platform/window_types.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,12 @@ enum class EventType : std::uint8_t {
     TextInput,
     // Window display/content scale changed (e.g. window moved to a different DPI monitor).
     WindowDisplayScaleChanged,
+    // Targeted lifecycle facts required by multi-window owners.
+    WindowMoved,
+    WindowPointerEnter,
+    WindowPointerLeave,
+    WindowMinimized,
+    WindowRestored,
 };
 
 enum class KeyModifier : std::uint8_t {
@@ -141,6 +148,7 @@ struct Event {
     union Data {
         WindowResizeData windowResize;
         WindowFramebufferResizeData windowFramebufferResize;
+        WindowLogicalPosition windowMoved;
         WindowFocusData windowFocus;
         KeyData key;
         MouseMoveData mouseMove;

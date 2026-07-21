@@ -333,6 +333,16 @@ TEST(PlatformTypes, MigratedCases) {
         (void)t;
         t = duct::platform::EventType::WindowDisplayScaleChanged;
         (void)t;
+        t = duct::platform::EventType::WindowMoved;
+        (void)t;
+        t = duct::platform::EventType::WindowPointerEnter;
+        (void)t;
+        t = duct::platform::EventType::WindowPointerLeave;
+        (void)t;
+        t = duct::platform::EventType::WindowMinimized;
+        (void)t;
+        t = duct::platform::EventType::WindowRestored;
+        (void)t;
     }
 
     // Test 5: CursorShape enum values
@@ -442,6 +452,15 @@ TEST(PlatformTypes, MigratedCases) {
         event.data.key.mods = 0;
         event.data.key.repeat = false;
         EXPECT_TRUE(event.data.key.key == 65);
+    }
+
+    // Test 8a: Event with virtual-desktop WindowMoved position
+    {
+        duct::platform::Event event;
+        event.type = duct::platform::EventType::WindowMoved;
+        event.data.windowMoved = duct::platform::WindowLogicalPosition{.x = -1920, .y = 75};
+        EXPECT_EQ(event.data.windowMoved.x, -1920);
+        EXPECT_EQ(event.data.windowMoved.y, 75);
     }
 
     // Test 9: Event with MouseMoveData

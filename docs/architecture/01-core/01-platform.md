@@ -278,6 +278,10 @@ mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有�
 只有 process `Quit` 设置 `Platform::ShouldQuit()`；`WindowClose` 只产生 targeted event，由上层 owner
 决定 primary/auxiliary close policy。
 
+多窗口 lifecycle facts 同样经过 registry：`WindowMoved` 携 virtual-desktop logical position（负值合法），
+`WindowPointerEnter` / `WindowPointerLeave`、`WindowMinimized` / `WindowRestored` 携 typed target。它们从
+SDL window event 一次转换进入同一 ordered event stream，不通过每帧 window-flag 猜测替代。
+
 `Platform::WaitForEvents(timeout)` 只接受可表示为 SDL signed-millisecond timeout 的非负有界值，并在
 Platform owner thread 上与 `PollEvents()` 共享不可重入 event-pump guard。backend 调用
 `SDL_WaitEventTimeout(nullptr, timeout)`：只探测 availability，不取走产品 event；返回值明确区分
@@ -287,8 +291,9 @@ Platform owner thread 上与 `PollEvents()` 共享不可重入 event-pump guard�
 不引入只转发容器的 `MultiWindowManager`，也不广播原始输入 event。未来跨窗口快捷键由 product command
 owner 基于 focused window 与明确 command scope 决定。当前 Application 产品路径仍只拥有一个 primary
 Window；typed position/visibility/state control、parent relation、retirement quarantine、owned display snapshot、
-pointer query/capture/passthrough、bounded wait 与 fail-closed capability query 已进入真实 Platform path，
-但事件 lifecycle/coalescing 与 ImGui viewport owner 仍属于 M1-A 后续批次，不能把 Platform 基础误写成产品级
+pointer query/capture/passthrough、bounded wait、targeted lifecycle events 与 fail-closed capability query
+已进入真实 Platform path，但 event coalescing 与 ImGui viewport owner 仍属于 M1-A 后续批次，不能把
+Platform 基础误写成产品级
 detached viewport 已完成。
 
 完成后，编辑器才可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
@@ -797,8 +802,10 @@ InputContext.Replace("Editor", "Gameplay")  // 从编辑切换到游戏
 Event (variant):
   // 窗口事件
   WindowResize { windowId, width, height }
-  WindowMove { windowId, x, y }
+  WindowMoved { windowId, x, y }
   WindowFocus { windowId, gained: bool }
+  WindowPointerEnter { windowId }
+  WindowPointerLeave { windowId }
   WindowMinimized { windowId }
   WindowMaximized { windowId }
   WindowRestored { windowId }
@@ -1091,11 +1098,22 @@ IPlatformBackend (接口):
 // 新增于 E1-A：
 EventType::TextInput                   // UTF-8 文本输入
 EventType::WindowDisplayScaleChanged   // 显示缩放变化
+EventType::WindowMoved                 // 虚拟桌面 logical position
+EventType::WindowPointerEnter
+EventType::WindowPointerLeave
+EventType::WindowMinimized
+EventType::WindowRestored
+
+// WindowMoved payload 复用统一坐标类型：
+union Event::Data {
+    WindowLogicalPosition windowMoved;
+    // ...其他 payload
+};
 
 // ── TextInputData（POD，event.h）───────────────────────────────────
 struct TextInputData {
     static constexpr uint8_t kMaxUtf8Bytes = 32;
-    char utf8[32] = {};      // 有效 UTF-8 字节（固定缓冲，非指针）
+    char utf8[kMaxUtf8Bytes + 1] = {}; // payload + 尾部 NUL
     uint8_t length = 0;      // 有效字节数，永远 <= kMaxUtf8Bytes
 };
 // 长文本按 code-point 边界拆成多个 TextInput event；禁止拆半个 code point；禁止静默截断。

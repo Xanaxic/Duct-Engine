@@ -153,10 +153,13 @@ enum class SdlWindowIdSource : std::uint8_t {
 [[nodiscard]] auto WindowIdSourceForEvent(Uint32 type) noexcept -> SdlWindowIdSource {
     switch (type) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+    case SDL_EVENT_WINDOW_MOVED:
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
     case SDL_EVENT_WINDOW_MAXIMIZED:
     case SDL_EVENT_WINDOW_RESTORED:
@@ -234,6 +237,18 @@ auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& window
         return Result<void>::Ok();
     }
 
+    case SDL_EVENT_WINDOW_MOVED: {
+        Event ev{};
+        ev.type = EventType::WindowMoved;
+        ev.windowId = windowContext.id;
+        ev.data.windowMoved = WindowLogicalPosition{
+            .x = static_cast<std::int32_t>(sdlEvent.window.data1),
+            .y = static_cast<std::int32_t>(sdlEvent.window.data2),
+        };
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
     case SDL_EVENT_WINDOW_RESIZED: {
         Event ev{};
         ev.type = EventType::WindowResize;
@@ -268,6 +283,38 @@ auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& window
         ev.type = EventType::WindowFocus;
         ev.windowId = windowContext.id;
         ev.data.windowFocus.gained = false;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_WINDOW_MOUSE_ENTER: {
+        Event ev{};
+        ev.type = EventType::WindowPointerEnter;
+        ev.windowId = windowContext.id;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE: {
+        Event ev{};
+        ev.type = EventType::WindowPointerLeave;
+        ev.windowId = windowContext.id;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_WINDOW_MINIMIZED: {
+        Event ev{};
+        ev.type = EventType::WindowMinimized;
+        ev.windowId = windowContext.id;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_WINDOW_RESTORED: {
+        Event ev{};
+        ev.type = EventType::WindowRestored;
+        ev.windowId = windowContext.id;
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }

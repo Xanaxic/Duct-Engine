@@ -345,6 +345,48 @@ TEST(Sdl3EventConverter, TargetedEventRejectsMismatchedResolvedNativeIdentity) {
     EXPECT_TRUE(out.empty());
 }
 
+TEST(Sdl3EventConverter, WindowMovedPreservesNegativeVirtualDesktopPositionAndTarget) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_WINDOW_MOVED;
+    sdl.window.windowID = 23U;
+    sdl.window.data1 = -1920;
+    sdl.window.data2 = 75;
+
+    std::vector<Event> out;
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
+    ASSERT_EQ(out.size(), 1U);
+    EXPECT_EQ(out[0].type, EventType::WindowMoved);
+    EXPECT_EQ(out[0].windowId, kConvertedWindowId);
+    EXPECT_EQ(out[0].data.windowMoved.x, -1920);
+    EXPECT_EQ(out[0].data.windowMoved.y, 75);
+}
+
+TEST(Sdl3EventConverter, WindowLifecycleFactsPreserveTheirTypedTarget) {
+    struct LifecycleCase {
+        Uint32 nativeType;
+        EventType expectedType;
+    };
+    constexpr LifecycleCase kCases[] = {
+        {SDL_EVENT_WINDOW_MOUSE_ENTER, EventType::WindowPointerEnter},
+        {SDL_EVENT_WINDOW_MOUSE_LEAVE, EventType::WindowPointerLeave},
+        {SDL_EVENT_WINDOW_MINIMIZED, EventType::WindowMinimized},
+        {SDL_EVENT_WINDOW_RESTORED, EventType::WindowRestored},
+    };
+
+    for (const LifecycleCase& lifecycleCase : kCases) {
+        SCOPED_TRACE(lifecycleCase.nativeType);
+        SDL_Event sdl{};
+        sdl.type = lifecycleCase.nativeType;
+        sdl.window.windowID = 29U;
+
+        std::vector<Event> out;
+        ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
+        ASSERT_EQ(out.size(), 1U);
+        EXPECT_EQ(out[0].type, lifecycleCase.expectedType);
+        EXPECT_EQ(out[0].windowId, kConvertedWindowId);
+    }
+}
+
 // ── Standard events produce exactly one output ───────────────────────────────
 
 TEST(Sdl3EventConverter, QuitEvent) {
