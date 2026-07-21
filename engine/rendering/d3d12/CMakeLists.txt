@@ -22,6 +22,8 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_pipeline.h
     d3d12_pipeline.cpp
     d3d12_present_status.h
+    d3d12_presentation_target.h
+    d3d12_presentation_target.cpp
     d3d12_resource_registry.h
     d3d12_resource_registry.cpp
     d3d12_resource_state.h
@@ -83,6 +85,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_pipeline.h
     d3d12_pipeline.cpp
     d3d12_present_status.h
+    d3d12_presentation_target.h
+    d3d12_presentation_target.cpp
     d3d12_resource_registry.h
     d3d12_resource_registry.cpp
     d3d12_resource_state.h

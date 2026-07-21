@@ -1,11 +1,42 @@
+#include "engine/rendering/d3d12/d3d12_presentation_target.h"
 #include "engine/rendering/d3d12/d3d12_present_status.h"
 
 #include <gtest/gtest.h>
 
 namespace {
 
+using duct::ErrorCode;
+using duct::rhi::PresentMode;
+using duct::rhi::d3d12::ResolveD3D12PresentationBufferCount;
+using duct::rhi::d3d12::ResolveD3D12PresentationMode;
 using duct::rhi::d3d12::detail::ClassifyD3D12PresentResult;
 using duct::rhi::d3d12::detail::D3D12PresentDisposition;
+
+TEST(D3D12PresentationTargetPolicy, BufferCountStaysWithinFlipModelBounds) {
+    EXPECT_EQ(ResolveD3D12PresentationBufferCount(1), 2U);
+    EXPECT_EQ(ResolveD3D12PresentationBufferCount(2), 2U);
+    EXPECT_EQ(ResolveD3D12PresentationBufferCount(4), 4U);
+    EXPECT_EQ(ResolveD3D12PresentationBufferCount(8), 8U);
+    EXPECT_EQ(ResolveD3D12PresentationBufferCount(9), 8U);
+}
+
+TEST(D3D12PresentationTargetPolicy, PresentModeFallbackIsExplicitAndUnknownFailsClosed) {
+    auto immediate = ResolveD3D12PresentationMode(PresentMode::Immediate);
+    ASSERT_TRUE(immediate.IsOk()) << immediate.GetError().Message();
+    EXPECT_EQ(immediate.Unwrap(), PresentMode::Immediate);
+
+    auto fifo = ResolveD3D12PresentationMode(PresentMode::Fifo);
+    ASSERT_TRUE(fifo.IsOk()) << fifo.GetError().Message();
+    EXPECT_EQ(fifo.Unwrap(), PresentMode::Fifo);
+
+    auto mailbox = ResolveD3D12PresentationMode(PresentMode::Mailbox);
+    ASSERT_TRUE(mailbox.IsOk()) << mailbox.GetError().Message();
+    EXPECT_EQ(mailbox.Unwrap(), PresentMode::Fifo);
+
+    auto unknown = ResolveD3D12PresentationMode(static_cast<PresentMode>(0xFF));
+    ASSERT_TRUE(unknown.IsErr());
+    EXPECT_EQ(unknown.GetError().Code(), ErrorCode::InvalidData);
+}
 
 TEST(D3D12PresentStatus, OnlySOkProvesPresentedAndAdvancesBackBufferIndex) {
     const auto status = ClassifyD3D12PresentResult(S_OK);

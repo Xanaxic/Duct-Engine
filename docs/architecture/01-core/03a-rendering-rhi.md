@@ -30,7 +30,9 @@ standards:
 > DXIL shader module/reflection seam（owned DXC blob lifetime），D1 minimal bounded descriptor storage +
 > root-signature/graphics-PSO production path、backend-private D3D12 device-lost/debug helper，
 > 并已接通 public D3D12 present-capable device path（backend-private SDL HWND 提取、D3D12
-> device/queue/per-frame allocator/fence slot、DXGI swapchain、RTV backbuffer、resize）、
+> device/queue/per-frame allocator/fence slot，以及单目标 `D3D12PresentationTarget` 所有权边界）；
+> target 独占 DXGI swapchain、target RTV heap/backbuffers、extent/present mode 与 pending resize，
+> device 保留 device/queue/frame executor，并在 resize 前显式完成 device-global GPU idle 证明；
 > D3D12MA-backed committed/backing/placed resource path、blocking copy/readback helper、
 > command-list recording、texture/buffer/swapchain barriers、SetBindGroup、Draw/DrawIndexed、
 > PushConstants、SubmitAndPresent，以及 Forward product path 使用的 DXIL shader package；
@@ -57,9 +59,10 @@ standards:
 > Vulkan private scaffolding 已把 device-global command pool/command buffer/submission-fence ring 从
 > `VulkanSwapchain` 移入 `VulkanFrameExecutor`：唯一 frame-slot cursor 由 executor 推进；swapchain 只保留
 > 按 device slot 索引的 target-local acquire semaphore 与按 acquired image 索引的 render-finished
-> semaphore，recreate 冻结协商后的 device slot 数且不重置 device ring。D3D12 原有 frame executor 已是
-> device allocator/fence ring owner；两后端仍通过 public RHI v2 单 target path 工作，multi-target batch
-> wiring 留在原子 v3 cutover；
+> semaphore，recreate 冻结协商后的 device slot 数且不重置 device ring。D3D12 frame executor 同样是
+> device allocator/fence ring owner，backend-private `D3D12PresentationTarget` 只拥有 target-local
+> swapchain/RTV/backbuffers/extent/resize 状态且自身不等待或 drain queue；两后端仍通过 public RHI v2
+> 单 target path 工作，multi-target batch wiring 留在原子 v3 cutover；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链
