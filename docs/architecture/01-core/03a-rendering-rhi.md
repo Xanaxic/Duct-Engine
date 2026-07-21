@@ -42,6 +42,14 @@ standards:
 > `VkResult`；两套 classifier 均有纯单元测试，但在 RHI v3 原子 cutover 前不新增第二套 public frame
 > protocol，也尚未把 typed status 接成 public per-target outcome；当前 Vulkan v2 product path 只通过
 > backend-private 临时桥接保持既有行为，该桥接将在 cutover 时删除；
+> M1-B private scaffolding 另新增 `presentation_target_registry_internal.*` 作为两后端共享的 device-owned
+> identity/lifecycle policy：以两阶段 reserve/commit/rollback 保证 typed `WindowId` 唯一、device lifetime
+> 至多一个且 committed 后不可替换的 primary（恰好一个由后续 product factory 接线保证）、follower 依附 live
+> primary、Creating/Live/Retiring 身份隔离、release 后 live
+> lookup 立即失效、primary 最后退休、retirement key 与 generation fail-closed 且 generation 不回绕；查询
+> 只暴露 const record，状态只能经 registry 方法迁移。该 policy 当前不保存 native target payload、不证明
+> GPU/WSI completion，也未接入 v2 product path；两个 backend 的 native record/batch/retirement service 仍待
+> RHI v3 cutover 接线；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链

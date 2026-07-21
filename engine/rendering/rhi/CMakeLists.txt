@@ -1,4 +1,6 @@
 add_library(duct_rhi STATIC
+    presentation_target_registry_internal.h
+    presentation_target_registry_internal.cpp
     rhi.cpp
     rhi_adapter.h
     rhi_device.h
@@ -23,11 +25,14 @@ target_include_directories(duct_rhi PUBLIC
 
 target_compile_features(duct_rhi PUBLIC cxx_std_20)
 target_link_libraries(duct_rhi PUBLIC duct_core)
+target_link_libraries(duct_rhi PRIVATE duct_platform)
 
 duct_set_target_warnings(duct_rhi)
 duct_target_precompiled_headers(duct_rhi)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
+    presentation_target_registry_internal.h
+    presentation_target_registry_internal.cpp
     rhi.cpp
     rhi_adapter.h
     rhi_device.h

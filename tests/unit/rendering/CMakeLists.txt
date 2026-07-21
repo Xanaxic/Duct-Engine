@@ -22,6 +22,14 @@ duct_add_gtest(duct_test_rhi_device_lost
     LABELS unit
 )
 
+duct_add_gtest(duct_test_presentation_target_registry
+    SOURCES test_presentation_target_registry.cpp
+    LIBS
+        duct_core
+        duct_rhi
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_rhi_dispatch
     SOURCES test_rhi_dispatch.cpp
     LIBS
@@ -542,6 +550,7 @@ set(DUCT_TEST_RHI_TARGETS
     duct_test_rhi_types
     duct_test_rhi_adapter
     duct_test_rhi_device_lost
+    duct_test_presentation_target_registry
     duct_test_rhi_dispatch
     duct_test_rhi_resource_desc
     duct_test_rhi_bind_groups

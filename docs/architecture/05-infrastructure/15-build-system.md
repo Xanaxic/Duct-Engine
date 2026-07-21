@@ -509,20 +509,24 @@ duct_set_target_warnings(duct_platform)
 
 ```cmake
 add_library(duct_rhi STATIC
+    presentation_target_registry_internal.h
+    presentation_target_registry_internal.cpp
     rhi/headers...
 )
 
 target_include_directories(duct_rhi PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_rhi PUBLIC cxx_std_20)
 target_link_libraries(duct_rhi PUBLIC duct_core)
+target_link_libraries(duct_rhi PRIVATE duct_platform)
 duct_set_target_warnings(duct_rhi)
 ```
 
 `duct_rhi` owns only backend-neutral contracts: handles, bind group descriptors, shader bytecode
 format, feature profile, resource states, adapter info/selection helpers, device-lost observer
-types, rendering structs, command-list interface, and swapchain interface. It declares public
-factory/adapter functions but does not define them. It must not link Vulkan, D3D12, SDL, or platform
-backend details.
+types, rendering structs, command-list interface, and swapchain interface. M1-B 另加入不公开的
+presentation-target identity/lifecycle registry policy；它只复用 Platform 的 typed `WindowId`，因此
+`duct_platform` 是 private abstraction dependency，不暴露 native Window 或 SDL。`duct_rhi` 声明 public
+factory/adapter functions 但不定义它们；不得链接 Vulkan、D3D12、SDL 或 platform backend details。
 
 #### duct_rhi_vulkan (L2a: Vulkan RHI Backend)
 
