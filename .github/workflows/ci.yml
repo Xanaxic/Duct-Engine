@@ -91,6 +91,9 @@ jobs:
       - name: Check dependency boundaries
         run: python3 tools/check_include_boundaries.py --root .
 
+      - name: Check build graph boundaries
+        run: python3 tools/build_test/audit_build_graph.py --root .
+
       - name: Check error policy
         run: python3 tools/check_error_policy.py --root .
 

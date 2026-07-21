@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-7 passed; execute machine-enforced boundaries next (2026-07-21)
+Status: S1-D steps 1-8 passed; execute protected Project Manager gate next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1790,6 +1790,16 @@ capability variant、diagnostic code/subsystem/message/native-code absence 与 C
 target link，Linux startup-presentation 26/26 `no_window` cases 通过。下一执行点是步骤 8 machine-enforced
 include/link boundaries。
 
+步骤 8 dependency boundaries 已于 2026-07-21 通过：`check_include_boundaries.py` 对
+`engine/platform/startup_presentation/**` 禁止 Application、editor/runtime product、`engine/ui`、全部
+rendering、SDL backend/direct SDL 与 Dear ImGui include；`audit_build_graph.py` 对 CMake 冻结三条 link
+contract：startup target 自身只能链接 `duct_core` 和审定的 Win32 compositor libraries，production consumer
+只允许 `duct_editor_app` 且必须 PRIVATE，unit-test CMake 可直链；`duct_platform` 显式禁止
+`d2d1`/`dwrite`/`windowscodecs`。checker 已进入 Linux CI build matrix 与 WSL full-verification script；7 个新增
+正/反例 fixture 会实际注入非法 include、consumer、visibility、upper-layer/SDL dependency 和 native-library
+leak，工具全套 166/166 cases 通过，仓库实扫 0 error/0 warning。下一执行点是步骤 9 protected Project
+Manager DPI/visual contract gate。
+
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，
 受保护 Project Manager 没有视觉/交互回归。
@@ -1962,6 +1972,7 @@ Windows 至少覆盖：
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure
 python tools/check_include_boundaries.py --root .
+python tools/build_test/audit_build_graph.py --root .
 python tools/check_error_policy.py --root .
 python tools/check_ui_architecture_boundaries.py --root .
 python -m pytest tools/tests tools/build_test/tests -q

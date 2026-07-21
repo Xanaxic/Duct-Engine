@@ -133,6 +133,10 @@ Windows `StartupWindow` 额外固定：
 16. Linux 不伪造可用 backend：`QueryCapability()` 返回携带 Platform diagnostic 的 typed
     `StartupWindowUnavailable`，`Create()` 返回同一显式 Err；不会创建假的 headless handle、native thread，
     不读取 startup assets，也不把 presentation 缺失注册成被跳过的 engine startup 工作量。
+17. dependency boundary 必须机器执行：startup source 不得 include Application、product app、editor UI、
+    rendering/RHI、SDL 或 Dear ImGui；startup target 只链接 `duct_core` 与审定 Win32 compositor libraries；
+    production 仅 `duct_editor_app` 可 PRIVATE 消费，unit tests 可直链；`duct_platform` 不得链接 startup target
+    或 `d2d1`/`dwrite`/`windowscodecs`。
 
 ## 设计决策
 
@@ -191,3 +195,8 @@ cases 各 repeat-until-fail 10 轮，共 230 次通过；所有用例经 target-
 Linux target 在 GCC 与 Clang 下均链接；同一 test executable 运行 24 个 pure model/layout/animation/mailbox
 cases，加 2 个 Linux-only capability/Create cases，共 26/26 `no_window` cases。Linux-only cases 核对 typed
 variant、diagnostic code/subsystem/message、无 native code，以及 Create 不返回伪成功 handle。
+
+`tools/check_include_boundaries.py` 与 `tools/build_test/audit_build_graph.py` 分别执行 source include 与 CMake
+link contract，均已接入 Linux CI/WSL verification。7 个新增 checker fixtures 覆盖允许路径及非法 include、
+consumer、PUBLIC product exposure、upper-layer/SDL dependency 和 `duct_platform` native-library leak；Python
+tools 全套 166/166 cases 通过，当前仓库实扫为 0 error/0 warning。

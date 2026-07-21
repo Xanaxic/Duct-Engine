@@ -23,7 +23,7 @@ def _write_source(root: Path, rel_path: str) -> Path:
 
 def _write_source_with_include(root: Path, rel_path: str, include_text: str) -> Path:
     path = root / rel_path
-    path.parent.mkdir(parents=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         f"#include {include_text}\n",
         encoding="utf-8",
@@ -77,3 +77,46 @@ def test_dgui_native_bridge_may_include_dear_imgui_headers(tmp_path: Path) -> No
     source = _write_source_with_include(tmp_path, "engine/ui/dgui/dgui_native.cpp", "<imgui.h>")
 
     assert module.check_file(source, tmp_path) == []
+
+
+def test_startup_presentation_rejects_upper_layer_and_sdl_includes(tmp_path: Path) -> None:
+    module = _load_module()
+    forbidden_includes = (
+        '"engine/application/application.h"',
+        '"engine/ui/dgui/dgui.h"',
+        '"engine/rendering/rhi/rhi_device.h"',
+        '"engine/platform/sdl3/sdl3_platform.h"',
+        '"editor-app/app/bootstrap/editor_app.h"',
+        '"runtime-app/runtime_app.h"',
+        "<SDL3/SDL.h>",
+        "<imgui.h>",
+    )
+
+    for index, include_text in enumerate(forbidden_includes):
+        source = _write_source_with_include(
+            tmp_path,
+            f"engine/platform/startup_presentation/illegal_dependency_{index}.cpp",
+            include_text,
+        )
+        violations = module.check_file(source, tmp_path)
+        assert any(
+            "startup presentation" in description
+            for _file, _line, _include, description in violations
+        ), include_text
+
+
+def test_startup_presentation_allows_core_and_owned_headers(tmp_path: Path) -> None:
+    module = _load_module()
+    core_source = _write_source_with_include(
+        tmp_path,
+        "engine/platform/startup_presentation/core_dependency.cpp",
+        '"engine/core/error/result.h"',
+    )
+    owned_source = _write_source_with_include(
+        tmp_path,
+        "engine/platform/startup_presentation/owned_dependency.cpp",
+        '"engine/platform/startup_presentation/startup_window.h"',
+    )
+
+    assert module.check_file(core_source, tmp_path) == []
+    assert module.check_file(owned_source, tmp_path) == []

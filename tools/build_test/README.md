@@ -5,7 +5,8 @@ This directory owns local build and test diagnostics that should not be scattere
 Current tools:
 
 - `profile_build.ps1`: profile configure/build/CTest phases and write JSON diagnostics.
-- `audit_build_graph.py`: audit conservative build graph policy signals before adding broad rebuild workarounds.
+- `audit_build_graph.py`: audit conservative build graph policy signals and CMake dependency
+  allowlists before adding broad rebuild workarounds or product links.
 - `report_test_topology.py`: report CTest/GoogleTest executable topology and bundle candidates.
 
 Tool tests live in `tools/build_test/tests` and are included in the CTest-registered
