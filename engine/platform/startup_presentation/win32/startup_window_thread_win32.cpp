@@ -1,0 +1,431 @@
+#include "engine/platform/startup_presentation/win32/startup_window_win32_internal.h"
+
+#include "engine/core/error/error_code.h"
+
+#if defined(DUCT_PLATFORM_WINDOWS)
+
+#include <objbase.h>
+
+#include <exception>
+#include <new>
+#include <string>
+#include <utility>
+
+namespace duct::startup_presentation::detail::win32 {
+
+auto MakeWin32Error(std::string_view operation, DWORD nativeCode) -> Error {
+    return Error(ErrorCode::PlatformFailure,
+                 std::string(operation) + " failed with Win32 error " + std::to_string(nativeCode),
+                 ErrorSubsystem::Platform,
+                 NativeErrorCode{.domain = NativeErrorDomain::Win32,
+                                 .value = static_cast<std::int64_t>(nativeCode)});
+}
+
+auto MakeHResultError(std::string_view operation, HRESULT nativeCode) -> Error {
+    return Error(ErrorCode::PlatformFailure,
+                 std::string(operation) + " failed with HRESULT " +
+                     std::to_string(static_cast<std::int64_t>(nativeCode)),
+                 ErrorSubsystem::Platform,
+                 NativeErrorCode{.domain = NativeErrorDomain::HResult,
+                                 .value = static_cast<std::int64_t>(nativeCode)});
+}
+
+auto MakeStateError(std::string message) -> Error {
+    return Error(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Platform);
+}
+
+auto MakeThreadExceptionError(std::string_view prefix, const std::exception* exception) -> Error {
+    std::string message(prefix);
+    if (exception != nullptr) {
+        message += ": ";
+        message += exception->what();
+    }
+    return Error(ErrorCode::PlatformFailure, std::move(message), ErrorSubsystem::Platform);
+}
+
+auto HasPerMonitorV2Awareness() noexcept -> bool {
+    const DPI_AWARENESS_CONTEXT context = GetThreadDpiAwarenessContext();
+    return context != nullptr &&
+           AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+}
+
+NativeStartupWindowState::NativeStartupWindowState(StartupSplashSpec startupSpec,
+                                                   std::thread::id owner)
+    : spec(std::move(startupSpec)), ownerThread(owner) {}
+
+NativeStartupWindowState::~NativeStartupWindowState() {
+    closeRequested.store(true, std::memory_order_release);
+    if (closeEvent != nullptr) {
+        (void)SetEvent(closeEvent);
+    }
+    if (thread.joinable()) {
+        thread.join();
+    }
+    if (closeEvent != nullptr) {
+        (void)CloseHandle(closeEvent);
+        closeEvent = nullptr;
+    }
+}
+
+void NativeStartupWindowState::CompleteHandshake(std::optional<Error> error) {
+    {
+        std::scoped_lock lock(handshakeMutex);
+        handshakeError = std::move(error);
+        handshakeComplete = true;
+    }
+    handshakeCondition.notify_one();
+}
+
+auto NativeStartupWindowState::WaitForHandshake() -> Result<void> {
+    std::unique_lock lock(handshakeMutex);
+    handshakeCondition.wait(lock, [this] { return handshakeComplete; });
+    if (handshakeError.has_value()) {
+        return Result<void>::Err(std::move(*handshakeError));
+    }
+    return Result<void>::Ok();
+}
+
+auto NativeStartupWindowState::ValidateOwnerThread(std::string_view operation) const
+    -> Result<void> {
+    if (std::this_thread::get_id() != ownerThread) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(operation) +
+                                     " must run on the StartupWindow creator thread",
+                                 ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto NativeStartupWindowState::PostThreadCommand(UINT message, std::string_view operation) const
+    -> Result<void> {
+    const DWORD targetThread = nativeThreadId.load(std::memory_order_acquire);
+    if (targetThread == 0) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(operation) + ": native startup thread is unavailable",
+                                 ErrorSubsystem::Platform);
+    }
+    if (!PostThreadMessageW(targetThread, message, 0, 0)) {
+        return Result<void>::Err(MakeWin32Error(operation, GetLastError()));
+    }
+    return Result<void>::Ok();
+}
+
+void NativeStartupWindowState::RequestCloseNoThrow() noexcept {
+    closeRequested.store(true, std::memory_order_release);
+    if (closeEvent != nullptr) {
+        (void)SetEvent(closeEvent);
+    }
+}
+
+namespace {
+
+[[nodiscard]] auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void>;
+
+LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam,
+                                        LPARAM lParam) noexcept {
+    auto* state =
+        reinterpret_cast<NativeStartupWindowState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+        state = static_cast<NativeStartupWindowState*>(create->lpCreateParams);
+        SetLastError(ERROR_SUCCESS);
+        const LONG_PTR previous =
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+        if (previous == 0 && GetLastError() != ERROR_SUCCESS) {
+            return FALSE;
+        }
+    }
+
+    switch (message) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT paint{};
+        const HDC deviceContext = BeginPaint(window, &paint);
+        if (deviceContext != nullptr) {
+            EndPaint(window, &paint);
+        }
+        return 0;
+    }
+    case WM_CLOSE:
+        if (state == nullptr) {
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+        if (!DestroyWindow(window)) {
+            state->terminal.ReportFailure(
+                MakeWin32Error("DestroyWindow(user close)", GetLastError()));
+            PostQuitMessage(0);
+            return 0;
+        }
+        if (!state->closeRequested.load(std::memory_order_acquire)) {
+            state->terminal.ReportClosedByUser();
+        }
+        return 0;
+    case WM_DESTROY:
+        if (state != nullptr) {
+            state->window = nullptr;
+        }
+        PostQuitMessage(0);
+        return 0;
+    default:
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+}
+
+auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.lpfnWndProc = StartupWindowProcedure;
+    windowClass.hInstance = instance;
+    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.lpszClassName = kStartupWindowClassName;
+    if (windowClass.hCursor == nullptr) {
+        return Result<void>::Err(MakeWin32Error("LoadCursorW", GetLastError()));
+    }
+
+    if (RegisterClassExW(&windowClass) != 0) {
+        return Result<void>::Ok();
+    }
+
+    const DWORD nativeCode = GetLastError();
+    if (nativeCode != ERROR_CLASS_ALREADY_EXISTS) {
+        return Result<void>::Err(MakeWin32Error("RegisterClassExW", nativeCode));
+    }
+
+    WNDCLASSEXW existingClass{};
+    existingClass.cbSize = sizeof(existingClass);
+    if (!GetClassInfoExW(instance, kStartupWindowClassName, &existingClass)) {
+        return Result<void>::Err(MakeWin32Error("GetClassInfoExW", GetLastError()));
+    }
+    if (existingClass.lpfnWndProc != StartupWindowProcedure) {
+        return Result<void>::Err(ErrorCode::AlreadyExists,
+                                 "Startup window class name is owned by a different procedure",
+                                 ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto InitializeNativeWindow(NativeStartupWindowState& state) -> Result<void> {
+    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(comResult)) {
+        return Result<void>::Err(MakeHResultError("CoInitializeEx", comResult));
+    }
+    state.comInitialized = true;
+
+    if (!HasPerMonitorV2Awareness()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Startup native thread requires the executable Per-Monitor V2 manifest contract",
+            ErrorSubsystem::Platform);
+    }
+
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
+    if (instance == nullptr) {
+        return Result<void>::Err(MakeWin32Error("GetModuleHandleW", GetLastError()));
+    }
+    auto classResult = RegisterStartupWindowClass(instance);
+    if (classResult.IsErr()) {
+        return classResult;
+    }
+
+    state.window = CreateWindowExW(WS_EX_TOOLWINDOW, kStartupWindowClassName, kStartupWindowTitle,
+                                   WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, instance, &state);
+    if (state.window == nullptr) {
+        return Result<void>::Err(MakeWin32Error("CreateWindowExW", GetLastError()));
+    }
+
+    auto initialSnapshot = state.snapshots.TakeLatest();
+    if (!initialSnapshot.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Startup native thread did not receive the validated bootstrap snapshot",
+            ErrorSubsystem::Platform);
+    }
+    state.currentSnapshot = std::move(initialSnapshot);
+
+    if (state.initializationFailure.has_value()) {
+        return Result<void>::Err(std::move(state.initializationFailure->error));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto CleanupNativeWindow(NativeStartupWindowState& state) -> Result<void> {
+    std::optional<Error> cleanupError;
+    if (state.window != nullptr) {
+        if (!DestroyWindow(state.window)) {
+            cleanupError = MakeWin32Error("DestroyWindow(cleanup)", GetLastError());
+        }
+        state.window = nullptr;
+    }
+    if (state.comInitialized) {
+        CoUninitialize();
+        state.comInitialized = false;
+    }
+    if (cleanupError.has_value()) {
+        return Result<void>::Err(std::move(*cleanupError));
+    }
+    return Result<void>::Ok();
+}
+
+void CompleteResponsivenessProbe(NativeStartupWindowState& state) {
+    {
+        std::scoped_lock lock(state.responsivenessMutex);
+        state.completedProbe = state.requestedProbe;
+    }
+    state.responsivenessCondition.notify_all();
+}
+
+void ConsumeLatestSnapshot(NativeStartupWindowState& state) {
+    auto latest = state.snapshots.TakeLatest();
+    if (latest.has_value()) {
+        state.currentSnapshot = std::move(latest);
+    }
+}
+
+void ConsumeInjectedFailure(NativeStartupWindowState& state) {
+    std::optional<Error> failure;
+    {
+        std::scoped_lock lock(state.injectedFailureMutex);
+        failure = std::move(state.pendingInjectedFailure);
+        state.pendingInjectedFailure.reset();
+    }
+    if (failure.has_value()) {
+        state.terminal.ReportFailure(std::move(*failure));
+        if (state.window != nullptr) {
+            if (!DestroyWindow(state.window)) {
+                state.terminal.ReportFailure(
+                    MakeWin32Error("DestroyWindow(async failure)", GetLastError()));
+                PostQuitMessage(0);
+            }
+        } else {
+            PostQuitMessage(0);
+        }
+    }
+}
+
+[[nodiscard]] auto RunNativeMessageLoop(NativeStartupWindowState& state) -> Result<void> {
+    HANDLE waitHandles[] = {state.closeEvent};
+    bool running = true;
+    while (running) {
+        const DWORD waitResult =
+            MsgWaitForMultipleObjectsEx(1, waitHandles, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (waitResult == WAIT_OBJECT_0) {
+            break;
+        }
+        if (waitResult == WAIT_FAILED) {
+            return Result<void>::Err(MakeWin32Error("MsgWaitForMultipleObjectsEx", GetLastError()));
+        }
+        if (waitResult != WAIT_OBJECT_0 + 1) {
+            return Result<void>::Err(ErrorCode::PlatformFailure,
+                                     "Startup native message wait returned an unknown state",
+                                     ErrorSubsystem::Platform);
+        }
+
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            if (message.message == WM_QUIT) {
+                running = false;
+                break;
+            }
+            if (message.hwnd == nullptr) {
+                switch (message.message) {
+                case kSnapshotAvailableMessage:
+                    ConsumeLatestSnapshot(state);
+                    continue;
+                case kResponsivenessProbeMessage:
+                    CompleteResponsivenessProbe(state);
+                    continue;
+                case kRequestUserCloseTestMessage:
+                    if (state.window != nullptr) {
+                        (void)SendMessageW(state.window, WM_CLOSE, 0, 0);
+                    }
+                    continue;
+                case kInjectAsyncFailureTestMessage:
+                    ConsumeInjectedFailure(state);
+                    continue;
+                default:
+                    break;
+                }
+            }
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+void NativeThreadMain(NativeStartupWindowState& state) noexcept {
+    state.nativeThreadId.store(GetCurrentThreadId(), std::memory_order_release);
+    bool handshakeCompleted = false;
+    try {
+        auto initialize = InitializeNativeWindow(state);
+        if (initialize.IsErr()) {
+            Error error = std::move(initialize).TakeError();
+            auto cleanup = CleanupNativeWindow(state);
+            if (cleanup.IsErr()) {
+                error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+            }
+            state.nativeThreadId.store(0, std::memory_order_release);
+            state.CompleteHandshake(std::move(error));
+            return;
+        }
+
+        state.CompleteHandshake(std::nullopt);
+        handshakeCompleted = true;
+
+        auto loop = RunNativeMessageLoop(state);
+        auto cleanup = CleanupNativeWindow(state);
+        if (loop.IsErr()) {
+            Error error = std::move(loop).TakeError();
+            if (cleanup.IsErr()) {
+                error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+            }
+            state.terminal.ReportFailure(std::move(error));
+        } else if (cleanup.IsErr()) {
+            state.terminal.ReportFailure(std::move(cleanup).TakeError());
+        }
+    } catch (const std::bad_alloc&) {
+        Error error(ErrorCode::OutOfMemory, "Startup native thread ran out of memory",
+                    ErrorSubsystem::Platform);
+        auto cleanup = CleanupNativeWindow(state);
+        if (cleanup.IsErr()) {
+            error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+        }
+        if (handshakeCompleted) {
+            state.terminal.ReportFailure(std::move(error));
+        } else {
+            state.CompleteHandshake(std::move(error));
+        }
+    } catch (const std::exception& exception) {
+        Error error =
+            MakeThreadExceptionError("Startup native thread threw an exception", &exception);
+        auto cleanup = CleanupNativeWindow(state);
+        if (cleanup.IsErr()) {
+            error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+        }
+        if (handshakeCompleted) {
+            state.terminal.ReportFailure(std::move(error));
+        } else {
+            state.CompleteHandshake(std::move(error));
+        }
+    } catch (...) {
+        Error error =
+            MakeThreadExceptionError("Startup native thread threw a non-standard exception");
+        auto cleanup = CleanupNativeWindow(state);
+        if (cleanup.IsErr()) {
+            error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+        }
+        if (handshakeCompleted) {
+            state.terminal.ReportFailure(std::move(error));
+        } else {
+            state.CompleteHandshake(std::move(error));
+        }
+    }
+    state.nativeThreadId.store(0, std::memory_order_release);
+}
+
+} // namespace duct::startup_presentation::detail::win32
+
+#endif

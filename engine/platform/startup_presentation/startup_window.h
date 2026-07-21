@@ -1,12 +1,21 @@
 #pragma once
 
+#include "engine/core/error/result.h"
+
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace duct::startup_presentation {
+
+namespace detail {
+class StartupWindowFactory;
+class StartupWindowTestAccess;
+} // namespace detail
 
 struct PixelSize {
     std::uint32_t width = 0;
@@ -123,6 +132,46 @@ struct StartupSplashSnapshot {
     bool activityWithinCurrentGate = false;
 
     auto operator==(const StartupSplashSnapshot&) const -> bool = default;
+};
+
+struct StartupWindowAvailable {};
+
+struct StartupWindowUnavailable {
+    Error diagnostic;
+};
+
+using StartupWindowCapability = std::variant<StartupWindowAvailable, StartupWindowUnavailable>;
+
+enum class StartupWindowUpdateOutcome : std::uint8_t {
+    Applied,
+    ClosedByUser,
+};
+
+class StartupWindow final {
+  public:
+    [[nodiscard]] static auto QueryCapability() -> StartupWindowCapability;
+    [[nodiscard]] static auto Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot)
+        -> Result<StartupWindow>;
+
+    StartupWindow(StartupWindow&&) noexcept;
+    auto operator=(StartupWindow&&) noexcept -> StartupWindow&;
+    ~StartupWindow();
+
+    StartupWindow(const StartupWindow&) = delete;
+    auto operator=(const StartupWindow&) -> StartupWindow& = delete;
+
+    [[nodiscard]] auto Update(StartupSplashSnapshot snapshot) -> Result<StartupWindowUpdateOutcome>;
+    [[nodiscard]] auto Close() -> Result<void>;
+
+  private:
+    struct State;
+
+    explicit StartupWindow(std::unique_ptr<State> state) noexcept;
+
+    std::unique_ptr<State> state_;
+
+    friend class detail::StartupWindowFactory;
+    friend class detail::StartupWindowTestAccess;
 };
 
 } // namespace duct::startup_presentation

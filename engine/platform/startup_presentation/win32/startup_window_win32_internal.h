@@ -1,0 +1,94 @@
+#pragma once
+
+#include "engine/platform/startup_presentation/startup_window_internal.h"
+
+#if defined(DUCT_PLATFORM_WINDOWS)
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <exception>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+
+namespace duct::startup_presentation::detail::win32 {
+
+inline constexpr wchar_t kStartupWindowClassName[] = L"Duct.StartupPresentation.Window.v1";
+inline constexpr wchar_t kStartupWindowTitle[] = L"Duct Engine Startup";
+inline constexpr UINT kSnapshotAvailableMessage = WM_APP + 0x150U;
+inline constexpr UINT kResponsivenessProbeMessage = WM_APP + 0x151U;
+inline constexpr UINT kRequestUserCloseTestMessage = WM_APP + 0x152U;
+inline constexpr UINT kInjectAsyncFailureTestMessage = WM_APP + 0x153U;
+
+[[nodiscard]] auto MakeWin32Error(std::string_view operation, DWORD nativeCode) -> Error;
+[[nodiscard]] auto MakeHResultError(std::string_view operation, HRESULT nativeCode) -> Error;
+[[nodiscard]] auto MakeStateError(std::string message) -> Error;
+[[nodiscard]] auto MakeThreadExceptionError(std::string_view prefix,
+                                            const std::exception* exception = nullptr) -> Error;
+[[nodiscard]] auto HasPerMonitorV2Awareness() noexcept -> bool;
+
+// Shared target-private state. Product/main-thread fields and native-thread-only fields are kept
+// in distinct groups; cross-thread communication is restricted to the explicit synchronized
+// mailboxes, atomics, handshake, and probe seam below.
+class NativeStartupWindowState {
+  public:
+    NativeStartupWindowState(StartupSplashSpec startupSpec, std::thread::id owner);
+    ~NativeStartupWindowState();
+
+    NativeStartupWindowState(const NativeStartupWindowState&) = delete;
+    auto operator=(const NativeStartupWindowState&) -> NativeStartupWindowState& = delete;
+
+    void CompleteHandshake(std::optional<Error> error);
+    [[nodiscard]] auto WaitForHandshake() -> Result<void>;
+    [[nodiscard]] auto ValidateOwnerThread(std::string_view operation) const -> Result<void>;
+    [[nodiscard]] auto PostThreadCommand(UINT message, std::string_view operation) const
+        -> Result<void>;
+    void RequestCloseNoThrow() noexcept;
+
+    StartupSplashSpec spec;
+    LatestStartupSnapshotMailbox snapshots;
+    StartupWindowTerminalMailbox terminal;
+    const std::thread::id ownerThread;
+
+    HANDLE closeEvent = nullptr;
+    std::thread thread;
+    std::atomic<DWORD> nativeThreadId{0};
+    std::atomic<bool> closeRequested{false};
+    bool joined = false;
+
+    std::mutex handshakeMutex;
+    std::condition_variable handshakeCondition;
+    bool handshakeComplete = false;
+    std::optional<Error> handshakeError;
+
+    std::mutex responsivenessMutex;
+    std::condition_variable responsivenessCondition;
+    std::uint64_t requestedProbe = 0;
+    std::uint64_t completedProbe = 0;
+
+    std::mutex injectedFailureMutex;
+    std::optional<Error> pendingInjectedFailure;
+    std::optional<InjectedStartupWindowInitializationFailure> initializationFailure;
+
+    // Native-thread-owned after the Create handshake starts.
+    HWND window = nullptr;
+    bool comInitialized = false;
+    std::optional<StartupSplashSnapshot> currentSnapshot;
+};
+
+void NativeThreadMain(NativeStartupWindowState& state) noexcept;
+
+} // namespace duct::startup_presentation::detail::win32
+
+#endif

@@ -360,4 +360,38 @@ auto LatestStartupSnapshotMailbox::TakeLatest() -> std::optional<StartupSplashSn
     return latest;
 }
 
+void StartupWindowTerminalMailbox::ReportClosedByUser() {
+    std::scoped_lock lock(mutex_);
+    if (!kind_.has_value()) {
+        kind_ = StartupWindowTerminalKind::ClosedByUser;
+    }
+}
+
+void StartupWindowTerminalMailbox::ReportFailure(Error error) {
+    std::scoped_lock lock(mutex_);
+    if (!kind_.has_value()) {
+        kind_ = StartupWindowTerminalKind::Failed;
+        failure_ = std::move(error);
+    }
+}
+
+auto StartupWindowTerminalMailbox::Take() -> std::optional<StartupWindowTerminalEvent> {
+    std::scoped_lock lock(mutex_);
+    if (!kind_.has_value() || consumed_) {
+        return std::nullopt;
+    }
+
+    consumed_ = true;
+    StartupWindowTerminalEvent event{.kind = kind_.value()};
+    if (event.kind == StartupWindowTerminalKind::Failed) {
+        event.failure = std::move(failure_);
+    }
+    return event;
+}
+
+auto StartupWindowTerminalMailbox::IsTerminal() const -> bool {
+    std::scoped_lock lock(mutex_);
+    return kind_.has_value();
+}
+
 } // namespace duct::startup_presentation::detail

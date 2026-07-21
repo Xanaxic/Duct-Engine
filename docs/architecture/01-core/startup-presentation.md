@@ -24,22 +24,26 @@ standards:
 终态确定性收口 native 资源。它不是通用 UI renderer，不拥有 Editor/Application/RHI 工作，也不执行
 startup transaction。
 
-当前 S1-D foundation 只落纯数据 visual contract、创建前 validation 和跨线程 latest-wins mailbox；尚无
-public native window handle 或产品接线。
+当前 S1-D foundation 已落纯数据 visual contract、创建前 validation、跨线程 latest-wins mailbox，以及
+Windows move-only handle、专用 native thread、隐藏 HWND/message loop、create handshake、sticky terminal
+failure 与确定性 close/join；尚无 native compositor 或产品接线。
 
 ## 依赖
 
-- PUBLIC/PRIVATE 代码只依赖 `duct_core` 的 `Result<T>` / `Error` contract；
+- Duct module 只依赖 `duct_core` 的 `Result<T>` / `Error` contract；
 - 不依赖 `duct_platform`、SDL、Application、Editor UI、DGUI/ImGui 或 RHI；
-- 当前不链接 WIC、DirectWrite、Direct2D 或 DWM。Windows native backend 落地后，这些系统库只能
-  PRIVATE 链入本 target，禁止进入 `duct_platform`。
+- Windows lifecycle backend 仅 PRIVATE 链接 `user32` / `ole32`；当前不链接 WIC、DirectWrite、Direct2D
+  或 DWM。后续 compositor 系统库只能 PRIVATE 链入本 target，禁止进入 `duct_platform`。
 
 ## 模块划分
 
-- `startup_window.h`：platform-neutral owned data model；
-- `startup_window_internal.h`：validation 与 owner-only mailbox；
-- `startup_window.cpp`：纯 validation、UTF-8 contract、sequence/progress mailbox 实现；
-- 未来 `win32/`：dedicated thread、HWND/message loop、COM 与 native compositor owner。
+- `startup_window.h`：platform-neutral owned data model、capability 和 move-only opaque handle；
+- `startup_window_internal.h`：validation、owner-only snapshot/terminal mailbox 与窄 integration test seam；
+- `startup_window.cpp`：纯 validation、UTF-8 contract、sequence/progress/terminal mailbox 实现；
+- `win32/startup_window_win32.cpp`：creator-thread public handle/factory、terminal observation、test seam；
+- `win32/startup_window_thread_win32.cpp`：dedicated STA thread、隐藏 HWND/message loop、create handshake 与
+  native cleanup；`startup_window_win32_internal.h` 是两者 target-private state contract。后续 compositor
+  继续挂在 native thread owner，不回塞 public handle 文件。
 
 ## 当前接口与不变量
 
@@ -57,6 +61,19 @@ activity fact。当前 validation 固定：
 7. mailbox 只保留最新 pending owned snapshot，consumer `TakeLatest()` 后 slot 为空。fraction 比较不做
    cross multiplication，避免 `uint64_t` 溢出。
 
+Windows `StartupWindow` 额外固定：
+
+1. capability 和 native thread 都验证 executable 已通过 manifest 建立 Per-Monitor V2 awareness，不调用
+   process/thread DPI setter 篡改全局 contract；
+2. `Create` 在 creator thread 校验 spec/sequence 0 snapshot，专用 STA thread 完成 COM、window class、隐藏
+   `WS_POPUP + WS_EX_TOOLWINDOW` HWND 与 initial snapshot ownership 后，才通过一次性 handshake 返回；
+3. main thread 不读写 HWND，只向 native thread queue 投递 snapshot notification；close event 可在消息队列
+   空闲时立即唤醒 thread，message loop 不 busy-spin；
+4. `Update/Close` 强制 creator-thread affinity。用户关闭和异步 failure first-wins、单次交付；failure 保留
+   原始 `NativeErrorCode`，没有后续 Update 消费时由 terminal `Close` 在 join 后返回；
+5. 首次 `Close` 无论 terminal success/failure 都先 join；重复 Close 为 Ok；显式 Close 后 Update 为
+   `InvalidState`；析构与 move assignment 具有 no-throw close/join fallback。
+
 ## 设计决策
 
 - layout 在 Create 前验证和冻结；运行期不能注册任意 element/callback；
@@ -64,18 +81,24 @@ activity fact。当前 validation 固定：
   仍用显式长度的 native conversion；
 - mailbox 的 mutex 是 product/main producer 与 native window consumer 之间的唯一数据共享面；native
   thread 永不回调 Application/Editor；
+- hidden HWND 是 compositor/sizing/reveal 接入前的真实 lifetime owner，不调用 `ShowWindow`，也不伪装成
+  已完成视觉；public main thread 只知道 opaque state；
+- Win32 create fault、user close、async failure 与 responsiveness 使用 internal deterministic seam 测试；
+  seam 不进入 public API；
 - background/font 文件存在性、decode、像素内容、色彩空间和 provenance 不属于当前纯模型切片，后续由
   runtime selected-tier validation 与 repo asset gate 分别拥有；
 - `duct_platform` 保持零 2D compositor link。任何 production reverse dependency 都是架构违规。
 
 ## 当前缺口
 
-尚未实现 `StartupWindow` move-only handle/capability、Win32 create handshake/message loop、sticky async
-failure/ClosedByUser、close/join、WIC/DirectWrite/Direct2D/DWM composition、DPI/multi-monitor sizing、Linux
-typed Unavailable、Editor product session/link，以及背景/font assets。因此当前只能宣称 visual/model
-foundation，不能宣称 native Loading 或最终视觉已完成。
+尚未实现 WIC background decode、DirectWrite private fonts/text、Direct2D/DWM composition、fixed-slot
+physical layout、drag/reveal delay/30 Hz activity animation、DPI/multi-monitor sizing 与 density tier runtime
+selection、Linux typed Unavailable、Editor product session/link，以及背景/font assets。因此当前只能宣称
+Windows native lifetime foundation，不能宣称可见 Loading 或最终视觉已完成。
 
 ## 验证
 
-`duct_test_startup_window_model` 覆盖完整 spec/snapshot validation、bootstrap sequence 0、latest-wins、
-duplicate/stale/invalid/regressing update、跨线程 owned transfer 与最大 `uint64_t` rational 比较。
+`duct_test_startup_window_model` 共 22 个 `no_window` cases：除完整 model/mailbox contract 外，还用嵌入同款
+Per-Monitor V2 manifest 的真实隐藏 HWND 覆盖 capability、message-loop responsiveness、move-only/owner
+thread、Update、幂等 Close、RAII fallback、部分初始化失败 handshake join、ClosedByUser、sticky native
+failure 的 Update/Close 两条消费路径与原始 HRESULT；9 个 Win32 cases 额外 repeat-until-fail 20 轮通过。

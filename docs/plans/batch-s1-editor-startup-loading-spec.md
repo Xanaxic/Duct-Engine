@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-3 passed; execute step 4 Win32 thread/lifetime next (2026-07-21)
+Status: S1-D steps 1-4 passed; execute step 5 native compositor next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1702,7 +1702,17 @@ multi-target public/backend migration 同时 build/test 闭合。
 bootstrap sequence 0、stale/duplicate/invalid/regressing update、跨线程 ownership 与无溢出有理数比较。
 此切片尚无 public native window/Win32 compositor，也未链接产品路径。步骤 3 的
 `Deferred` / `Show(NoActivate|Activate)` / `Hide` / visibility/focus query / `Activate` contract 与 SDL policy
-tests 已由 M1 平台地基先行落地，因此下一执行点是步骤 4，不重复造第二套 visibility API。
+tests 已由 M1 平台地基先行落地，不重复造第二套 visibility API。
+
+步骤 4 已于 2026-07-21 通过：public `StartupWindow` 已是 move-only opaque RAII handle；Windows backend
+在 creator-thread contract 下，用 dedicated STA thread 独占隐藏 `WS_POPUP + WS_EX_TOOLWINDOW` HWND 与
+message loop，Create handshake 在 COM/Per-Monitor V2/HWND/initial owned snapshot 成功后才返回。Update 只向
+latest-wins mailbox + native thread queue 投递，Close 用 event 唤醒并确定性 join；ClosedByUser/async failure
+first-wins 且 single-delivery，未被 Update 消费的原始 native error 由 Close 在 join 后返回，重复 Close
+幂等，析构兜底 no-throw 收口。`duct_test_startup_window_model` 22/22 通过，其中 9 个真实隐藏 HWND 的
+`no_window` Win32 cases repeat-until-fail 20 轮通过，覆盖部分初始化失败、响应性、thread affinity、move、
+user close、sticky HRESULT、Update/Close 两条 error observation 与 RAII。当前绝不调用 ShowWindow；下一
+执行点是步骤 5 WIC/DirectWrite/Direct2D compositor，仍未进入产品路径。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

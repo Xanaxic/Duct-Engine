@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/startup_presentation/startup_window.h"
 
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -34,5 +35,69 @@ class LatestStartupSnapshotMailbox final {
     std::uint64_t lastProgressNumerator_ = 0;
     std::uint64_t lastProgressDenominator_ = 1;
 };
+
+enum class StartupWindowTerminalKind : std::uint8_t {
+    ClosedByUser,
+    Failed,
+};
+
+struct StartupWindowTerminalEvent {
+    StartupWindowTerminalKind kind = StartupWindowTerminalKind::ClosedByUser;
+    std::optional<Error> failure;
+};
+
+// The first native terminal event wins. It is delivered at most once to Update or Close, while
+// IsTerminal remains true afterward so a closed presentation cannot accept more snapshots.
+class StartupWindowTerminalMailbox final {
+  public:
+    StartupWindowTerminalMailbox() = default;
+
+    StartupWindowTerminalMailbox(const StartupWindowTerminalMailbox&) = delete;
+    auto operator=(const StartupWindowTerminalMailbox&) -> StartupWindowTerminalMailbox& = delete;
+    StartupWindowTerminalMailbox(StartupWindowTerminalMailbox&&) = delete;
+    auto operator=(StartupWindowTerminalMailbox&&) -> StartupWindowTerminalMailbox& = delete;
+
+    void ReportClosedByUser();
+    void ReportFailure(Error error);
+    [[nodiscard]] auto Take() -> std::optional<StartupWindowTerminalEvent>;
+    [[nodiscard]] auto IsTerminal() const -> bool;
+
+  private:
+    mutable std::mutex mutex_;
+    std::optional<StartupWindowTerminalKind> kind_;
+    std::optional<Error> failure_;
+    bool consumed_ = false;
+};
+
+#if defined(DUCT_PLATFORM_WINDOWS)
+
+struct InjectedStartupWindowInitializationFailure {
+    Error error;
+};
+
+class StartupWindowFactory final {
+  public:
+    [[nodiscard]] static auto
+    Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+           std::optional<InjectedStartupWindowInitializationFailure> injectedFailure = std::nullopt)
+        -> Result<StartupWindow>;
+};
+
+// Narrow integration seam for deterministic no-window lifetime and failure-path tests.
+class StartupWindowTestAccess final {
+  public:
+    [[nodiscard]] static auto CreateWithInitializationFailure(StartupSplashSpec spec,
+                                                              StartupSplashSnapshot snapshot,
+                                                              Error error) -> Result<StartupWindow>;
+    [[nodiscard]] static auto ProbeResponsive(StartupWindow& window,
+                                              std::chrono::milliseconds timeout) -> Result<void>;
+    [[nodiscard]] static auto RequestUserClose(StartupWindow& window) -> Result<void>;
+    [[nodiscard]] static auto InjectAsyncFailure(StartupWindow& window, Error error)
+        -> Result<void>;
+    [[nodiscard]] static auto WaitForTerminal(StartupWindow& window,
+                                              std::chrono::milliseconds timeout) -> Result<void>;
+};
+
+#endif
 
 } // namespace duct::startup_presentation::detail
