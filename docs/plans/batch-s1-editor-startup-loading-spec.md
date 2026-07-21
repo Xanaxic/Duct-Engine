@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E step 1 passed (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-2 passed (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1846,6 +1846,14 @@ versioned `editor_startup_assets.json` 锁定实际尺寸、媒体类型、ICC p
 WSL 聚焦测试均为 7/7，Windows Python tools 全量为 175/175。当前只声明 repo-run bootstrap loose
 bundle；install/package staging 继续明确为未实现。S1-D 的真实 150% Project Manager 视觉门仍保留，
 未修改或提升任何受保护 baseline。
+
+步骤 2 已于 2026-07-22 通过：`editor_startup_visual_spec.*` 成为 800 × 450 DIP client、固定文字/进度
+slots、100/200/400 density loose paths、JetBrains Mono/Inter 路径、120 ms reveal delay 与
+`EditorStartupPalette` 的单一产品构造点。该实现只接收 bootstrap 已解析的 absolute physical engine
+resource root，不依赖已挂载 VFS、DGUI、Workbench 或 Editor UI theme；相对/空 root fail closed。新增
+3 个产品单测锁定全量 asset catalog、geometry、palette、typography、placement 与 delay；MSVC Ninja target
+编译通过且 3/3 cases 通过，build-graph audit 与 include-boundary scan 均为 0 error/0 warning。测试未创建
+或显示任何 native window。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 

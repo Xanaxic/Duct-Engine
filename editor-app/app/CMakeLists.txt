@@ -7,6 +7,8 @@ set(DUCT_EDITOR_APP_SOURCES
     bootstrap/editor_project_paths.cpp
     bootstrap/editor_startup_gates.h
     bootstrap/editor_startup_gates.cpp
+    startup/editor_startup_visual_spec.h
+    startup/editor_startup_visual_spec.cpp
     manager/project_manager_controller.h
     manager/project_manager_controller.cpp
     manager/project_manager_dialogs.h
@@ -104,6 +106,7 @@ target_link_libraries(duct_editor_app
             duct_render_pipeline_forward_runtime_provider
             duct_ui_runtime
             duct_shader_system
+            duct_startup_presentation
 )
 
 duct_set_target_warnings(duct_editor_app)
