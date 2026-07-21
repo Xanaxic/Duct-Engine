@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; execute protected Project Manager gate next (2026-07-21)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E step 1 passed (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1835,6 +1835,17 @@ Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 pro
 9. 增加 repo-run asset-root test；明确记录当前无 install/package staging，禁止声称 installed distribution
    已完成；
 10. 更新架构事实、生成图和 codebase reality。
+
+步骤 1 已于 2026-07-22 通过：用户提供的 provisional clean plate 已按明确 provenance 导入为
+3200 × 1800 lossless sRGB master，并由固定文件名生成 800 × 450、1600 × 900、3200 × 1800 三档
+opaque 16:9 JPEG。master、runtime tiers、独立 JetBrains Mono/Inter 字体副本与 OFL 文本全部由
+versioned `editor_startup_assets.json` 锁定实际尺寸、媒体类型、ICC profile SHA-256 与文件 SHA-256；
+原始 2752 × 1536 JPEG 无嵌入 profile、居中裁切/重采样参数、用户提供的使用依据和未来 3200 × 1800
+最终图替换政策均已显式记录。Pillow 12.1.1 generator 的第二次执行对 6 个生成/metadata 输出产生
+0 个 hash 变化；标准库 checker 拒绝 hash、ICC、density、font/license 与 repo path 漂移。Windows 与
+WSL 聚焦测试均为 7/7，Windows Python tools 全量为 175/175。当前只声明 repo-run bootstrap loose
+bundle；install/package staging 继续明确为未实现。S1-D 的真实 150% Project Manager 视觉门仍保留，
+未修改或提升任何受保护 baseline。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 

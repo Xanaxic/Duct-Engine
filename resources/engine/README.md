@@ -2,6 +2,15 @@
 
 These resources are mounted at `/engine` by `duct_application`.
 
+## Startup bootstrap loose bundle
+
+`startup/editor/` is deliberately resolved as a physical bootstrap loose bundle before
+Application mounts `/engine`. It contains the Editor startup presentation's 1x/2x/4x backgrounds,
+private font copies, licenses, provenance, and the versioned asset manifest. The bundle is validated
+by `tools/startup_assets/check_editor_startup_assets.py`; it is repo-run complete but this repository
+does not yet implement install/package staging. It must not be hidden inside a VFS archive that is
+unavailable during bootstrap.
+
 ## `brdf_lut.ducttexture`
 
 - Generated with:
