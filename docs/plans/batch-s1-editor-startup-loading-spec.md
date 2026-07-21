@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 and 5-6 passed; step 4 automated dual-backend handoff passed, manual product/visual evidence and step 7 remain (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 and 5-7 passed; step 4 automated dual-backend handoff passed, manual product/visual evidence and step 8 remain (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1909,6 +1909,15 @@ target 确认为 384 × 240 且再次 Presented 后才 Ready。双 backend 基�
 `BackendFailure`、`mock present failed` message 和 Application context，失败不被假 Ready 或泛化错误吞掉。
 surface generation 不泄漏进 platform public API，surface-stable reveal 的 backend-private 证据仍以 S1-0 clean
 baseline ledger 为准；本次结果同样只认证当前记录环境，不外推所有 Windows 设备。
+
+步骤 7 已于 2026-07-22 通过自动矩阵：新增 Windows-only product-native integration target，从 repo-run
+engine resource root 构造正式 visual spec，并以 executable Per-Monitor V2 manifest、真实 WIC/DirectWrite/
+Direct2D hidden HWND 解码产品 1x/2x/4x JPEG 与两套产品字体。它先在 96 DPI 绘制中文 + emoji snapshot，
+再通过有序 native-thread barrier 依次提交 144/192/288 DPI，锁定 800 × 450/1x、1200 × 675/2x、
+1344 × 756/2x、2400 × 1350/4x 布局与 density tier；测试 factory 始终 suppress reveal，不显示窗口。
+成功/失败/快速/Unicode/DPI 矩阵 CTest 59/59、asset checker 7/7 通过；同一工作树上步骤 6 的 Vulkan/
+D3D12 backend + handoff/extent-drift 真窗口矩阵 4/4 通过，总计 70 个定向自动 case。该矩阵证明产品资源
+可被 native owner 消费，不替代步骤 8 的正式可见 Splash 视觉 oracle 或第 18 节人工焦点/黑白帧 gate。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 
