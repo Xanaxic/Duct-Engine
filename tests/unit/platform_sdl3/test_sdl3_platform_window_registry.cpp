@@ -29,6 +29,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -101,6 +102,13 @@ TEST(SdlPlatformWindowRegistry, PlatformRejectsInvalidApplicationMetadata) {
     });
     ASSERT_TRUE(invalidPointerPolicy.IsErr());
     EXPECT_EQ(invalidPointerPolicy.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto zeroEventBudget = Platform::Create(PlatformInitDesc{
+        .appName = "M1 Zero Event Budget",
+        .eventQueueCapacity = 0,
+    });
+    ASSERT_TRUE(zeroEventBudget.IsErr());
+    EXPECT_EQ(zeroEventBudget.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(SdlPlatformWindowRegistry, ShowActivationHintIsScopedToPlatformLifetime) {
@@ -1009,6 +1017,128 @@ TEST(SdlPlatformWindowRegistry, ResizeEventsRetainTheirOwningWindowIdentity) {
     ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
     EXPECT_EQ(CountEvents(*platform, EventType::WindowResize, first.Id()), 1U);
     EXPECT_EQ(CountEvents(*platform, EventType::WindowResize, second.Id()), 1U);
+}
+
+class SdlPlatformCoalescingStormTest : public testing::TestWithParam<std::size_t> {};
+
+TEST_P(SdlPlatformCoalescingStormTest, ResizeAndMouseMotionRemainOrderedWithinBudget) {
+    const std::size_t windowCount = GetParam();
+    auto platformResult = Platform::Create(PlatformInitDesc{
+        .appName = "M1 Event Coalescing Storm Test",
+        .eventQueueCapacity = windowCount * 2U,
+    });
+    if (platformResult.IsErr()) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+    Platform platform = std::move(platformResult).Unwrap();
+
+    std::vector<Window> windows;
+    std::vector<SDL_WindowID> nativeIds;
+    windows.reserve(windowCount);
+    nativeIds.reserve(windowCount);
+    for (std::size_t index = 0; index < windowCount; ++index) {
+        auto windowResult = CreateWindow(platform, "M1 Hidden Coalescing Window");
+        ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+        windows.push_back(std::move(windowResult).Unwrap());
+        auto nativeResult = windows.back().GetNativeHandle();
+        ASSERT_TRUE(nativeResult.IsOk()) << nativeResult.GetError().Message();
+        const SDL_WindowID nativeId =
+            SDL_GetWindowID(static_cast<SDL_Window*>(nativeResult.Unwrap()));
+        ASSERT_NE(nativeId, 0U);
+        nativeIds.push_back(nativeId);
+    }
+
+    auto initialPoll = platform.PollEvents();
+    ASSERT_TRUE(initialPoll.IsOk()) << initialPoll.GetError().Message();
+
+    constexpr std::size_t kStormIterations = 320;
+    for (std::size_t iteration = 0; iteration < kStormIterations; ++iteration) {
+        for (std::size_t index = 0; index < windowCount; ++index) {
+            SDL_Event resize{};
+            resize.window.type = SDL_EVENT_WINDOW_RESIZED;
+            resize.window.timestamp = SDL_GetTicksNS();
+            resize.window.windowID = nativeIds[index];
+            resize.window.data1 = static_cast<Sint32>(640U + iteration + index);
+            resize.window.data2 = static_cast<Sint32>(480U + iteration + index);
+            ASSERT_TRUE(SDL_PushEvent(&resize));
+
+            SDL_Event motion{};
+            motion.motion.type = SDL_EVENT_MOUSE_MOTION;
+            motion.motion.timestamp = SDL_GetTicksNS();
+            motion.motion.windowID = nativeIds[index];
+            motion.motion.x = static_cast<float>(iteration + index);
+            motion.motion.y = static_cast<float>(iteration * 2U + index);
+            motion.motion.xrel = 1.0F;
+            motion.motion.yrel = -0.5F;
+            ASSERT_TRUE(SDL_PushEvent(&motion));
+        }
+    }
+
+    auto poll = platform.PollEvents();
+    ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
+    ASSERT_EQ(platform.GetEvents().size(), windowCount * 2U);
+    for (std::size_t index = 0; index < windowCount; ++index) {
+        const Event& resize = platform.GetEvents()[index * 2U];
+        EXPECT_EQ(resize.type, EventType::WindowResize);
+        EXPECT_EQ(resize.windowId, windows[index].Id());
+        EXPECT_EQ(resize.data.windowResize.width,
+                  640U + static_cast<std::uint32_t>(kStormIterations - 1U + index));
+        EXPECT_EQ(resize.data.windowResize.height,
+                  480U + static_cast<std::uint32_t>(kStormIterations - 1U + index));
+
+        const Event& motion = platform.GetEvents()[index * 2U + 1U];
+        EXPECT_EQ(motion.type, EventType::MouseMove);
+        EXPECT_EQ(motion.windowId, windows[index].Id());
+        EXPECT_FLOAT_EQ(motion.data.mouseMove.position.local.x,
+                        static_cast<float>(kStormIterations - 1U + index));
+        EXPECT_FLOAT_EQ(motion.data.mouseMove.position.local.y,
+                        static_cast<float>((kStormIterations - 1U) * 2U + index));
+        EXPECT_FLOAT_EQ(motion.data.mouseMove.dx, static_cast<float>(kStormIterations));
+        EXPECT_FLOAT_EQ(motion.data.mouseMove.dy, static_cast<float>(kStormIterations) * -0.5F);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(WindowCounts, SdlPlatformCoalescingStormTest,
+                         testing::Values(std::size_t{1}, std::size_t{2}, std::size_t{4}));
+
+TEST(SdlPlatformWindowRegistry, EventBudgetFailureNamesTypeWindowAndCounts) {
+    auto platformResult = Platform::Create(PlatformInitDesc{
+        .appName = "M1 Event Budget Diagnostic Test",
+        .eventQueueCapacity = 2,
+    });
+    if (platformResult.IsErr()) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+    Platform platform = std::move(platformResult).Unwrap();
+
+    auto windowResult = CreateWindow(platform, "M1 Hidden Event Budget Window");
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    Window window = std::move(windowResult).Unwrap();
+    auto nativeResult = window.GetNativeHandle();
+    ASSERT_TRUE(nativeResult.IsOk()) << nativeResult.GetError().Message();
+    const SDL_WindowID nativeId = SDL_GetWindowID(static_cast<SDL_Window*>(nativeResult.Unwrap()));
+    ASSERT_NE(nativeId, 0U);
+
+    auto initialPoll = platform.PollEvents();
+    ASSERT_TRUE(initialPoll.IsOk()) << initialPoll.GetError().Message();
+    for (std::int32_t key = 1; key <= 3; ++key) {
+        SDL_Event event{};
+        event.key.type = SDL_EVENT_KEY_DOWN;
+        event.key.timestamp = SDL_GetTicksNS();
+        event.key.windowID = nativeId;
+        event.key.key = key;
+        ASSERT_TRUE(SDL_PushEvent(&event));
+    }
+
+    auto poll = platform.PollEvents();
+    ASSERT_TRUE(poll.IsErr());
+    const std::string message{poll.GetError().Message()};
+    EXPECT_NE(message.find("type=KeyDown"), std::string::npos);
+    EXPECT_NE(message.find("window={index=" + std::to_string(window.Id().index) +
+                           ",generation=" + std::to_string(window.Id().generation) + "}"),
+              std::string::npos);
+    EXPECT_NE(message.find("count=2"), std::string::npos);
+    EXPECT_NE(message.find("capacity=2"), std::string::npos);
 }
 
 TEST(SdlPlatformWindowRegistry, LifecycleEventsRetainOwningWindowIdentity) {

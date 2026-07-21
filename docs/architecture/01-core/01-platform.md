@@ -291,6 +291,15 @@ mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有�
 `WindowPointerEnter` / `WindowPointerLeave`、`WindowMinimized` / `WindowRestored` 携 typed target。它们从
 SDL window event 一次转换进入同一 ordered event stream，不通过每帧 window-flag 猜测替代。
 
+每次 `Platform::PollEvents()` 开始时清空上一 epoch 的内部 queue；`PlatformInitDesc::eventQueueCapacity`
+提供正数 fixed budget，默认 256，创建时一次分配，帧内不增长。queue 只对有效且相同 `WindowId` 的
+`WindowMoved`、logical/framebuffer resize、display-scale 与 `MouseMove` 做合并：新 payload 保留最后
+absolute fact，mouse motion 仅在旧、新和相加后的 relative delta 都为 finite 时累加。合并项被移动到其
+最后一次出现的位置，因此交错窗口仍按最后 occurrence 保序。close、interactive-resize begin/end、focus、
+key、button、wheel、text、pointer enter/leave、minimize/restore 和 process Quit 都是 hard ordering barrier，
+禁止跨越。无法安全合并且 budget 已满时，`PollEvents()` 返回显式 Error，消息包含 event type、typed window
+index/generation、当前 count 与 capacity；不得静默丢弃或改用无界容器。
+
 `Platform::WaitForEvents(timeout)` 只接受可表示为 SDL signed-millisecond timeout 的非负有界值，并在
 Platform owner thread 上与 `PollEvents()` 共享不可重入 event-pump guard。backend 调用
 `SDL_WaitEventTimeout(nullptr, timeout)`：只探测 availability，不取走产品 event；返回值明确区分
@@ -301,8 +310,8 @@ Platform owner thread 上与 `PollEvents()` 共享不可重入 event-pump guard�
 owner 基于 focused window 与明确 command scope 决定。当前 Application 产品路径仍只拥有一个 primary
 Window；typed position/visibility/state control、parent relation、retirement quarantine、owned display snapshot、
 pointer query/capture/passthrough、bounded wait、targeted lifecycle events 与 fail-closed capability query
-已进入真实 Platform path，但 event coalescing 与 ImGui viewport owner 仍属于 M1-A 后续批次，不能把
-Platform 基础误写成产品级
+以及 bounded event coalescing 已进入真实 Platform path，但 ImGui viewport owner 仍属于 M1 后续批次，
+不能把 Platform 基础误写成产品级
 detached viewport 已完成。
 
 完成后，编辑器才可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
@@ -871,33 +880,33 @@ button-only legacy event 保持两项 validity 为 false，consumer 只更新按
 
 #### Ring Buffer 设计
 
-事件队列采用固定大小的 Ring Buffer（环形缓冲区），零动态分配，cache 友好：
+事件队列采用固定大小的 Ring Buffer（环形缓冲区）。storage 在 Platform 创建时按正数 budget 一次分配，
+`PollEvents()` 内不会扩容：
 
 ```
 EventQueue (固定大小 ring buffer):
-  capacity: 4096               // 可容纳事件数
+  capacity: PlatformInitDesc.eventQueueCapacity  // default 256
   events: Event[capacity]
-  writeIndex: atomic<uint32>   // 生产者写入位置
-  readIndex: uint32            // 消费者读取位置
+  head/tail/count: size_t      // Platform owner thread only
 
   写入（主线程，帧内）:
-    poll SDL events → push to queue → writeIndex++
+    poll SDL events → PushCoalescing(event)
+    仅白名单 window fact 在同一 barrier segment 内按 (EventType, WindowId) 合并
+    合并成功 → 保留最后 payload/position，并把 retained fact 移到最后 occurrence
+    无法合并且 count == capacity → explicit PoolExhausted diagnostic
 
-  读取（主线程 + 子系统，帧内）:
-    while readIndex < writeIndex:
-      event = events[readIndex % capacity]
-      readIndex++
-      if event 未被消费 → 传递给下一订阅者
+  读取（主线程，PollEvents 尾部）:
+    Drain() → bounded frameEvents snapshot，保持 queue order
 
-  帧末：
-    重置 readIndex = writeIndex = 0，清空队列
+  下一 Poll epoch 开始：
+    Clear() → head = tail = count = 0
 ```
 
 **设计选择——为何不用 Callback？**
 - Push-based callback 需要在注册/注销时做同步，且无法控制消费顺序
 - Ring Buffer 让主循环完全控制事件处理时机和顺序
-- 无虚函数：Event 是 variant，消费逻辑是 if-else / switch
-- Cache 友好：所有事件连续存储在固定内存块中
+- 无虚函数：Event 是固定布局 value type，消费逻辑是 switch
+- 所有事件存储在创建时固定的连续内存块中，不把 event flood 转化为内存增长
 
 #### 事件消费模型
 
@@ -930,16 +939,13 @@ EventDispatcher:
 
 ```
 线程模型:
-  - 事件写入：仅主线程（SDL_PollEvent 必须在主线程调用）
-  - 事件读取：仅主线程 + 主线程启动的子 Job（帧内同步）
-  - 不跨帧：每帧末队列清空，不暴露给 Job System 的 Worker 线程
-
-跨线程事件（如资源加载完成回调）:
-  - 使用独立的 MPSC（多生产者单消费者）队列
-  - 非主线程 post 事件 → 主线程帧末消费
+  - 事件 pump/转换/合并/Drain：仅 Platform owner thread
+  - 不跨 Poll epoch：下一次 PollEvents 开始时清空内部 queue
+  - EventQueue 不暴露给 Job System worker，也不是跨线程消息通道
 ```
 
-**SDL3 的事件线程模型改进**：SDL3 允许在任意线程 poll 事件（SDL2 必须主线程），但 Platform 层强制主线程调用以简化逻辑。
+不论 SDL backend 的理论线程能力如何，Duct contract 都要求 `PollEvents()` 与 `WaitForEvents()` 在创建
+Platform 的 owner thread 上调用，并用同一个 non-reentrant pump guard 串行化。
 
 ---
 
@@ -1252,17 +1258,13 @@ Input::GetModifiers() -> KeyModifierFlags;
 // 生命周期
 // ═══════════════════════════════════════════
 
-Platform::Init(desc: PlatformInitDesc) → Result<Platform>
+Platform::Create(desc: PlatformInitDesc) → Result<Platform>
   PlatformInitDesc:
-    appName: string
-    appVersion: int3 (major, minor, patch)
-    enableAudio: bool = false       // SDL 音频子系统
-    enableGamepad: bool = true      // Gamepad 子系统
-    enableHID: bool = false         // HID 设备
+    appName: const char* = "Duct Engine"
+    enableGamepad: bool = false
+    windowSystemPreference: WindowSystemPreference = Automatic
     pointerRouting: PointerRoutingPolicy = SingleWindowDefault
-
-Platform::Shutdown() → void
-Platform::IsRunning() → bool
+    eventQueueCapacity: size_t = 256 // 每个 Poll epoch 的 fixed positive budget
 
 // ═══════════════════════════════════════════
 // 窗口
@@ -1484,13 +1486,13 @@ Platform::Shutdown() → void:
 | Gamepad 初始化失败 | 非致命，`DUCT_LOG_WARN`，继续运行 |
 | ActionMap JSON 解析失败 | `Result<ActionMap>::Err(ErrorCode::FileCorrupted, ...)` + 使用默认绑定 |
 | ActionMap 热重载失败 | `Result<void>::Err(ErrorCode::HotReloadFailed, ...)` + 保留旧绑定 |
-| 事件队列溢出（ring buffer 满） | 丢弃最旧事件 + `DUCT_LOG_WARN`（极罕见） |
+| 事件队列超预算（安全合并后仍满） | 保留已有有序事件，拒绝新事件并返回包含 type/window/count/capacity 的显式 Error |
 | DPI 变化 | 非错误，正常事件处理 |
 
 **调试构建中的额外检查**：
 - 所有 public API 调用时检查 Platform 是否已初始化
-- Ring Buffer 写入时 assert 不溢出（Debug 构建增大容量到 8192）
-- 主线程断言：窗口/输入 API 调用时 assert 在主线程
+- Ring Buffer 超预算在所有构建配置中返回显式 Error，不依赖 debug-only assert
+- Window/Platform owner-thread 违规在所有构建配置中返回显式 Error
 
 ---
 
@@ -1501,13 +1503,12 @@ Platform::Shutdown() → void:
 | Window | 主线程 only | SDL3 窗口操作必须在创建线程 |
 | Input Device State | 主线程 only | 每帧末由 EventBus 更新 |
 | ActionMap 查询 | 主线程 only | 查询设备状态快照，无锁 |
-| EventQueue (内部) | SPSC | 生产者(主线程) → 消费者(主线程帧内) |
+| EventQueue (内部) | Platform owner thread only | 同一 `PollEvents()` 内转换、合并、Drain |
 | EventBus Subscribe | 主线程 only | 注册回调，启动后不修改 |
 | Timer | 主线程 only | Tick() 在帧初调用 |
 | Clipboard | 主线程 only | SDL 剪贴板 API 可在任意线程，但简化限制 |
-| PostEvent (测试) | 任意线程 | MPSC 队列，线程安全 |
 
-**核心原则**：Platform 的几乎所有 API 都限定在主线程调用。这简化了设计，且与游戏引擎的"主线程驱动"模型完全一致。唯一的跨线程路径是测试注入事件的 `PostEvent()`。
+**核心原则**：Platform window/event API 由创建 Platform 的 owner thread 驱动；跨线程调用显式失败。
 
 ---
 

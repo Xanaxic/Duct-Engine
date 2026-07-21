@@ -276,7 +276,8 @@ class SdlWindowActivationOwnership final {
 } // namespace
 
 struct Platform::Impl {
-    Impl() : windowRegistry_(&gSdlWindowGenerationDomain) {}
+    explicit Impl(std::size_t eventQueueCapacity)
+        : eventQueue_(eventQueueCapacity), windowRegistry_(&gSdlWindowGenerationDomain) {}
 
     ~Impl() {
         if (sdlInitialized_) {
@@ -322,7 +323,7 @@ struct Platform::Impl {
     bool eventPumpActive_ = false;
     bool shouldQuit_ = false;
     bool sdlInitialized_ = false;
-    EventQueue eventQueue_{EventQueue::kDefaultCapacity};
+    EventQueue eventQueue_;
     std::vector<Event> frameEvents_;
     Uint32 interactiveResizeEventType_ = 0;
     detail::SdlWindowRegistry windowRegistry_;
@@ -341,6 +342,11 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     if (desc.appName == nullptr || desc.appName[0] == '\0') {
         return Result<Platform>::Err(ErrorCode::InvalidData,
                                      "Platform application name must not be null or empty",
+                                     duct::ErrorSubsystem::Platform);
+    }
+    if (desc.eventQueueCapacity == 0) {
+        return Result<Platform>::Err(ErrorCode::InvalidData,
+                                     "Platform event queue capacity must be greater than zero",
                                      duct::ErrorSubsystem::Platform);
     }
 
@@ -393,7 +399,7 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
         return Result<Platform>::Err(std::move(windowActivationOwnership).TakeError());
     }
 
-    auto impl = std::make_unique<Impl>();
+    auto impl = std::make_unique<Impl>(desc.eventQueueCapacity);
     impl->windowActivationOwnership_ = std::move(windowActivationOwnership).Unwrap();
     impl->pointerRoutingOwnership_ = std::move(pointerRoutingOwnership).Unwrap();
     impl->pointerRouting_ = desc.pointerRouting;
@@ -1085,7 +1091,7 @@ auto Platform::PollEvents() -> Result<void> {
                 impl_->shouldQuit_ = true;
             }
 
-            auto pushResult = impl_->eventQueue_.Push(event);
+            auto pushResult = impl_->eventQueue_.PushCoalescing(event);
             if (pushResult.IsErr()) {
                 if (!hadError) {
                     hadError = true;
@@ -1117,7 +1123,7 @@ auto Platform::PollEvents() -> Result<void> {
             Event resizeEnd{};
             resizeEnd.type = EventType::WindowInteractiveResizeEnd;
             resizeEnd.windowId = record.id;
-            auto pushResult = impl_->eventQueue_.Push(resizeEnd);
+            auto pushResult = impl_->eventQueue_.PushCoalescing(resizeEnd);
             if (pushResult.IsErr() && !hadError) {
                 hadError = true;
                 firstError = std::string(pushResult.GetError().Message());

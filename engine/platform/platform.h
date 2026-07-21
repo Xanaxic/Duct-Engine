@@ -8,6 +8,7 @@
 #include "window_types.h"
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -61,6 +62,9 @@ struct PlatformInitDesc {
     bool enableGamepad = false;
     WindowSystemPreference windowSystemPreference = WindowSystemPreference::Automatic;
     PointerRoutingPolicy pointerRouting = PointerRoutingPolicy::SingleWindowDefault;
+    // Fixed per-Poll event budget. Coalescing absorbs redundant window/pointer bursts; events that
+    // cannot be safely merged fail explicitly when this budget is exhausted.
+    std::size_t eventQueueCapacity = EventQueue::kDefaultCapacity;
 };
 
 class Platform {

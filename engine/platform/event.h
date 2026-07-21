@@ -181,7 +181,8 @@ struct Event {
 
 // ── Event Queue ────────────────────────────────────────────────────
 // Fixed-capacity ring buffer. Main-thread only.
-// When full, Push rejects the new event and returns an explicit error.
+// PushCoalescing applies the PollEvents burst policy without growing the queue.
+// When full, pushes reject the new event and return an explicit budget diagnostic.
 
 class EventQueue {
   public:
@@ -197,6 +198,10 @@ class EventQueue {
 
     [[nodiscard]] auto Push(const Event& event) -> Result<void>;
     [[nodiscard]] auto Push(Event&& event) -> Result<void>;
+
+    // Coalesces only redundant move/resize/display-scale/mouse-motion events for the same valid
+    // WindowId within the current queue segment. Every other event is an ordering barrier.
+    [[nodiscard]] auto PushCoalescing(const Event& event) -> Result<void>;
 
     // Drain all events and clear the queue. Returns events in FIFO order.
     [[nodiscard]] std::vector<Event> Drain();

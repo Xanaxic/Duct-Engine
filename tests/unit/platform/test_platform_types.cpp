@@ -299,6 +299,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(std::string(desc.appName) == "Duct Engine");
         EXPECT_TRUE(desc.enableGamepad == false);
         EXPECT_EQ(desc.pointerRouting, duct::platform::PointerRoutingPolicy::SingleWindowDefault);
+        EXPECT_EQ(desc.eventQueueCapacity, duct::platform::EventQueue::kDefaultCapacity);
     }
 
     // Test 4: EventType enum values

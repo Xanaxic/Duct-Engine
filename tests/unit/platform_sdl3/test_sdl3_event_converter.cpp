@@ -502,9 +502,9 @@ TEST(Sdl3EventConverter, MouseWheelEvent) {
 // ── Queue overflow becomes explicit Err ──────────────────────────────────────
 // Verifies the converter→queue-push overflow propagation path:
 //   ConvertEvent produces events, they are pushed into a bounded EventQueue,
-//   and when the queue is full the next Push returns an explicit Result::Err.
+//   and when the queue is full the next PushCoalescing returns an explicit Result::Err.
 // This mirrors exactly the loop in Platform::PollEvents (platform.cpp):
-//   auto pushResult = impl_->eventQueue_.Push(event);
+//   auto pushResult = impl_->eventQueue_.PushCoalescing(event);
 //   if (pushResult.IsErr()) { hadError = true; ... }
 // test_event_queue.cpp Test 5 verifies Push isolation only; this test verifies
 // the full converter→queue integration path, as required by the E1 spec.
@@ -531,10 +531,10 @@ TEST(Sdl3EventConverter, QueueOverflow_ExplicitError) {
     ASSERT_EQ(out3.size(), 1u);
 
     // Push first two events — must succeed.
-    auto r1 = q.Push(out1[0]);
+    auto r1 = q.PushCoalescing(out1[0]);
     EXPECT_TRUE(r1.IsOk()) << "First push should succeed";
 
-    auto r2 = q.Push(out2[0]);
+    auto r2 = q.PushCoalescing(out2[0]);
     EXPECT_TRUE(r2.IsOk()) << "Second push should succeed";
 
     // Queue is now full (count == capacity == 2).
@@ -542,7 +542,7 @@ TEST(Sdl3EventConverter, QueueOverflow_ExplicitError) {
     EXPECT_EQ(q.GetCapacity(), 2u);
 
     // Third push — queue overflow must return explicit Err, not silently drop.
-    auto r3 = q.Push(out3[0]);
+    auto r3 = q.PushCoalescing(out3[0]);
     EXPECT_TRUE(r3.IsErr()) << "Overflow push must return Err";
 
     // The queue count must remain 2 — overflow event was not added.
