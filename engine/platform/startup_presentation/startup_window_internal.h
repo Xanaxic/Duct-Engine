@@ -95,6 +95,9 @@ class StartupWindowTestAccess final {
                                                    std::uint32_t dpi) -> Result<StartupWindow>;
     [[nodiscard]] static auto CurrentPhysicalLayout(StartupWindow& window)
         -> Result<StartupPhysicalLayout>;
+    [[nodiscard]] static auto RequestDpiChangeForTest(StartupWindow& window, std::uint32_t dpi,
+                                                      StartupMonitorWorkArea workArea)
+        -> Result<void>;
     [[nodiscard]] static auto ProbeResponsive(StartupWindow& window,
                                               std::chrono::milliseconds timeout) -> Result<void>;
     [[nodiscard]] static auto RequestUserClose(StartupWindow& window) -> Result<void>;

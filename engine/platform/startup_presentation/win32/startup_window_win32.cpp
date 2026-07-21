@@ -23,6 +23,7 @@ namespace {
 using detail::win32::HasPerMonitorV2Awareness;
 using detail::win32::kInjectAsyncFailureTestMessage;
 using detail::win32::kInjectEndDrawRecreateTestMessage;
+using detail::win32::kRequestDpiChangeTestMessage;
 using detail::win32::kRequestUserCloseTestMessage;
 using detail::win32::kResponsivenessProbeMessage;
 using detail::win32::kSnapshotAvailableMessage;
@@ -268,6 +269,40 @@ auto StartupWindowTestAccess::CurrentPhysicalLayout(StartupWindow& window)
             ErrorSubsystem::Platform);
     }
     return Result<StartupPhysicalLayout>::Ok(*window.state_->physicalLayout);
+}
+
+auto StartupWindowTestAccess::RequestDpiChangeForTest(StartupWindow& window, std::uint32_t dpi,
+                                                      StartupMonitorWorkArea workArea)
+    -> Result<void> {
+    if (window.state_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
+                                 ErrorSubsystem::Platform);
+    }
+    auto owner = window.state_->ValidateOwnerThread("StartupWindow DPI-change test request");
+    if (owner.IsErr()) {
+        return owner;
+    }
+    auto validated = ResolveStartupPhysicalLayout(window.state_->spec, workArea, dpi);
+    if (validated.IsErr()) {
+        return Result<void>::Err(std::move(validated).TakeError());
+    }
+    {
+        std::scoped_lock lock(window.state_->dpiChangeTestMutex);
+        if (window.state_->pendingInjectedDpiChange.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "A startup DPI-change test request is already pending",
+                                     ErrorSubsystem::Platform);
+        }
+        window.state_->pendingInjectedDpiChange =
+            detail::win32::InjectedStartupDpiChangeRequest{.workArea = workArea, .dpi = dpi};
+    }
+    auto post = window.state_->PostThreadCommand(kRequestDpiChangeTestMessage,
+                                                 "PostThreadMessageW(DPI-change test)");
+    if (post.IsErr()) {
+        std::scoped_lock lock(window.state_->dpiChangeTestMutex);
+        window.state_->pendingInjectedDpiChange.reset();
+    }
+    return post;
 }
 
 auto StartupWindowTestAccess::ProbeResponsive(StartupWindow& window,

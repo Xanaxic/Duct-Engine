@@ -126,6 +126,37 @@ constexpr log::Category kLogCategory{"StartupPresentation"};
 
 [[nodiscard]] auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void>;
 void ClosePresentationForFailure(NativeStartupWindowState& state, Error error);
+[[nodiscard]] auto ProcessDpiChange(NativeStartupWindowState& state,
+                                    StartupDpiChangeRequest request) -> Result<void>;
+
+[[nodiscard]] auto MakeDpiChangeRequest(WPARAM wParam, LPARAM lParam)
+    -> Result<StartupDpiChangeRequest> {
+    const std::uint32_t dpiX = LOWORD(wParam);
+    const std::uint32_t dpiY = HIWORD(wParam);
+    if (dpiX == 0 || dpiY == 0 || dpiX != dpiY) {
+        return Result<StartupDpiChangeRequest>::Err(ErrorCode::InvalidData,
+                                                    "WM_DPICHANGED supplied an invalid startup DPI",
+                                                    ErrorSubsystem::Platform);
+    }
+    if (lParam == 0) {
+        return Result<StartupDpiChangeRequest>::Err(
+            ErrorCode::InvalidData, "WM_DPICHANGED omitted suggested startup bounds",
+            ErrorSubsystem::Platform);
+    }
+
+    const auto* suggestedBounds = reinterpret_cast<const RECT*>(lParam);
+    auto selectedMonitor = SelectStartupMonitorForSuggestedBounds(*suggestedBounds);
+    if (selectedMonitor.IsErr()) {
+        return Result<StartupDpiChangeRequest>::Err(std::move(selectedMonitor).TakeError());
+    }
+    const StartupMonitorSelection& selection = selectedMonitor.Unwrap();
+    return Result<StartupDpiChangeRequest>::Ok(StartupDpiChangeRequest{
+        .monitor = selection.monitor,
+        .workArea = selection.workArea,
+        .dpi = dpiX,
+        .verifyNativeDpi = true,
+    });
+}
 
 LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam,
                                         LPARAM lParam) noexcept {
@@ -172,6 +203,21 @@ LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam
         }
         if (state != nullptr && paintError.has_value()) {
             ClosePresentationForFailure(*state, std::move(*paintError));
+        }
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        if (state == nullptr) {
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+        auto request = MakeDpiChangeRequest(wParam, lParam);
+        if (request.IsErr()) {
+            ClosePresentationForFailure(*state, std::move(request).TakeError());
+            return 0;
+        }
+        auto changed = ProcessDpiChange(*state, std::move(request).Unwrap());
+        if (changed.IsErr()) {
+            ClosePresentationForFailure(*state, std::move(changed).TakeError());
         }
         return 0;
     }
@@ -281,7 +327,9 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
     if (physicalLayout.IsErr()) {
         return Result<void>::Err(std::move(physicalLayout).TakeError());
     }
-    const StartupPhysicalLayout layout = physicalLayout.Unwrap();
+    const StartupAppliedWindowLayout appliedLayout = physicalLayout.Unwrap();
+    const StartupPhysicalLayout layout = appliedLayout.layout;
+    state.currentDpi = appliedLayout.dpi;
     {
         std::scoped_lock lock(state.physicalLayoutMutex);
         state.physicalLayout = layout;
@@ -316,6 +364,8 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
     std::optional<Error> cleanupError;
     state.compositor.reset();
     state.monitor = nullptr;
+    state.currentDpi = 0;
+    state.deferredDpiChange.reset();
     {
         std::scoped_lock lock(state.physicalLayoutMutex);
         state.physicalLayout.reset();
@@ -355,6 +405,116 @@ void CompleteResponsivenessProbe(NativeStartupWindowState& state) {
             MakeStateError("Startup snapshot arrived without an active compositor"));
     }
     return state.compositor->Draw(*state.currentSnapshot, StartupRedrawScope::Overlay);
+}
+
+class ScopedDpiReconfiguration final {
+  public:
+    explicit ScopedDpiReconfiguration(bool& active) noexcept : active_(active) { active_ = true; }
+    ~ScopedDpiReconfiguration() noexcept { active_ = false; }
+
+    ScopedDpiReconfiguration(const ScopedDpiReconfiguration&) = delete;
+    auto operator=(const ScopedDpiReconfiguration&) -> ScopedDpiReconfiguration& = delete;
+
+  private:
+    bool& active_;
+};
+
+[[nodiscard]] auto ApplySingleDpiChange(NativeStartupWindowState& state,
+                                        const StartupDpiChangeRequest& request) -> Result<void> {
+    if (state.window == nullptr || state.compositor == nullptr ||
+        !state.currentSnapshot.has_value() || request.monitor == nullptr || request.dpi == 0) {
+        return Result<void>::Err(
+            MakeStateError("Startup DPI change requires a live native presentation"));
+    }
+
+    auto resolved = ResolveStartupPhysicalLayout(state.spec, request.workArea, request.dpi);
+    if (resolved.IsErr()) {
+        return Result<void>::Err(std::move(resolved).TakeError());
+    }
+    const StartupPhysicalLayout nextLayout = resolved.Unwrap();
+
+    std::optional<StartupPhysicalLayout> currentLayout;
+    {
+        std::scoped_lock lock(state.physicalLayoutMutex);
+        currentLayout = state.physicalLayout;
+    }
+    if (!currentLayout.has_value()) {
+        return Result<void>::Err(
+            MakeStateError("Startup DPI change lost the current physical layout"));
+    }
+    if (state.monitor == request.monitor && state.currentDpi == request.dpi &&
+        *currentLayout == nextLayout) {
+        return Result<void>::Ok();
+    }
+
+    auto prepared = state.compositor->PrepareReconfiguration(nextLayout);
+    if (prepared.IsErr()) {
+        return Result<void>::Err(std::move(prepared).TakeError());
+    }
+    auto reconfiguration = std::move(prepared).Unwrap();
+
+    auto applied = ApplyStartupWindowLayout(
+        state.window, nextLayout, request.monitor,
+        request.verifyNativeDpi ? std::optional<std::uint32_t>{request.dpi} : std::nullopt);
+    if (applied.IsErr()) {
+        return applied;
+    }
+
+    auto committed =
+        state.compositor->CommitReconfiguration(std::move(reconfiguration), *state.currentSnapshot);
+    if (committed.IsErr()) {
+        return committed;
+    }
+
+    state.monitor = request.monitor;
+    state.currentDpi = request.dpi;
+    {
+        std::scoped_lock lock(state.physicalLayoutMutex);
+        state.physicalLayout = nextLayout;
+    }
+    return Result<void>::Ok();
+}
+
+auto ProcessDpiChange(NativeStartupWindowState& state, StartupDpiChangeRequest request)
+    -> Result<void> {
+    if (state.dpiReconfigurationActive) {
+        state.deferredDpiChange = std::move(request);
+        return Result<void>::Ok();
+    }
+
+    ScopedDpiReconfiguration reconfigurationScope(state.dpiReconfigurationActive);
+    std::optional<StartupDpiChangeRequest> current = std::move(request);
+    while (current.has_value()) {
+        state.deferredDpiChange.reset();
+        auto applied = ApplySingleDpiChange(state, *current);
+        if (applied.IsErr()) {
+            return applied;
+        }
+        current = std::exchange(state.deferredDpiChange, std::nullopt);
+    }
+    return Result<void>::Ok();
+}
+
+void ConsumeInjectedDpiChange(NativeStartupWindowState& state) {
+    std::optional<InjectedStartupDpiChangeRequest> injected;
+    {
+        std::scoped_lock lock(state.dpiChangeTestMutex);
+        injected = std::move(state.pendingInjectedDpiChange);
+        state.pendingInjectedDpiChange.reset();
+    }
+    if (!injected.has_value() || state.monitor == nullptr) {
+        ClosePresentationForFailure(
+            state, MakeStateError("Startup DPI-change injection lost its native request"));
+        return;
+    }
+
+    auto changed = ProcessDpiChange(state, StartupDpiChangeRequest{.monitor = state.monitor,
+                                                                   .workArea = injected->workArea,
+                                                                   .dpi = injected->dpi,
+                                                                   .verifyNativeDpi = false});
+    if (changed.IsErr()) {
+        ClosePresentationForFailure(state, std::move(changed).TakeError());
+    }
 }
 
 void ClosePresentationForFailure(NativeStartupWindowState& state, Error error) {
@@ -451,6 +611,9 @@ void ConsumeEndDrawRecreateInjection(NativeStartupWindowState& state) {
                     continue;
                 case kInjectEndDrawRecreateTestMessage:
                     ConsumeEndDrawRecreateInjection(state);
+                    continue;
+                case kRequestDpiChangeTestMessage:
+                    ConsumeInjectedDpiChange(state);
                     continue;
                 default:
                     break;

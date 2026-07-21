@@ -5,6 +5,7 @@
 
 #if defined(DUCT_PLATFORM_WINDOWS)
 
+#include <climits>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -78,6 +79,18 @@ auto SelectInitialStartupMonitor(StartupWindowPlacement placement)
     return DescribeMonitor(monitor, std::move(fallbackDiagnostic));
 }
 
+auto SelectStartupMonitorForSuggestedBounds(const RECT& suggestedBounds)
+    -> Result<StartupMonitorSelection> {
+    if (suggestedBounds.right <= suggestedBounds.left ||
+        suggestedBounds.bottom <= suggestedBounds.top) {
+        return Result<StartupMonitorSelection>::Err(
+            ErrorCode::InvalidData, "WM_DPICHANGED supplied empty suggested startup bounds",
+            ErrorSubsystem::Platform);
+    }
+    const HMONITOR monitor = MonitorFromRect(&suggestedBounds, MONITOR_DEFAULTTONEAREST);
+    return DescribeMonitor(monitor, std::nullopt);
+}
+
 auto QueryStartupWindowDpi(HWND window) -> Result<std::uint32_t> {
     if (window == nullptr) {
         return Result<std::uint32_t>::Err(
@@ -92,67 +105,93 @@ auto QueryStartupWindowDpi(HWND window) -> Result<std::uint32_t> {
     return Result<std::uint32_t>::Ok(dpi);
 }
 
-auto ApplyInitialStartupWindowLayout(HWND window, const StartupSplashSpec& spec,
-                                     const StartupMonitorSelection& monitor,
-                                     std::optional<std::uint32_t> dpiOverride)
-    -> Result<StartupPhysicalLayout> {
-    Result<std::uint32_t> windowDpi = dpiOverride.has_value()
-                                          ? Result<std::uint32_t>::Ok(*dpiOverride)
-                                          : QueryStartupWindowDpi(window);
-    if (windowDpi.IsErr()) {
-        return Result<StartupPhysicalLayout>::Err(std::move(windowDpi).TakeError());
+auto ApplyStartupWindowLayout(HWND window, const StartupPhysicalLayout& layout,
+                              HMONITOR expectedMonitor, std::optional<std::uint32_t> expectedDpi)
+    -> Result<void> {
+    if (window == nullptr || expectedMonitor == nullptr) {
+        return Result<void>::Err(
+            MakeStateError("Startup physical layout application requires live native handles"));
     }
-    const std::uint32_t resolvedDpi = windowDpi.Unwrap();
-    auto physicalLayout = ResolveStartupPhysicalLayout(spec, monitor.workArea, resolvedDpi);
-    if (physicalLayout.IsErr()) {
-        return Result<StartupPhysicalLayout>::Err(std::move(physicalLayout).TakeError());
+    if (layout.clientSize.width == 0 || layout.clientSize.height == 0 ||
+        layout.clientSize.width > static_cast<std::uint32_t>(INT_MAX) ||
+        layout.clientSize.height > static_cast<std::uint32_t>(INT_MAX) ||
+        (expectedDpi.has_value() && *expectedDpi == 0)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Startup physical layout application received invalid native facts",
+            ErrorSubsystem::Platform);
     }
-    const StartupPhysicalLayout layout = physicalLayout.Unwrap();
     if (!SetWindowPos(window, nullptr, layout.windowLeft, layout.windowTop,
                       static_cast<int>(layout.clientSize.width),
                       static_cast<int>(layout.clientSize.height),
                       SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER)) {
-        return Result<StartupPhysicalLayout>::Err(
+        return Result<void>::Err(
             MakeWin32Error("SetWindowPos(startup physical layout)", GetLastError()));
     }
 
     RECT client{};
     if (!GetClientRect(window, &client)) {
-        return Result<StartupPhysicalLayout>::Err(
+        return Result<void>::Err(
             MakeWin32Error("GetClientRect(startup physical layout)", GetLastError()));
     }
     if (client.right - client.left != static_cast<LONG>(layout.clientSize.width) ||
         client.bottom - client.top != static_cast<LONG>(layout.clientSize.height)) {
-        return Result<StartupPhysicalLayout>::Err(
+        return Result<void>::Err(
             MakeStateError("Startup HWND did not accept the resolved physical client size"));
     }
 
     RECT windowBounds{};
     if (!GetWindowRect(window, &windowBounds)) {
-        return Result<StartupPhysicalLayout>::Err(
+        return Result<void>::Err(
             MakeWin32Error("GetWindowRect(startup physical layout)", GetLastError()));
     }
     if (windowBounds.left != layout.windowLeft || windowBounds.top != layout.windowTop ||
         windowBounds.right - windowBounds.left != static_cast<LONG>(layout.clientSize.width) ||
         windowBounds.bottom - windowBounds.top != static_cast<LONG>(layout.clientSize.height)) {
-        return Result<StartupPhysicalLayout>::Err(
+        return Result<void>::Err(
             MakeStateError("Startup HWND did not accept the resolved physical window bounds"));
     }
-    if (MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != monitor.monitor) {
-        return Result<StartupPhysicalLayout>::Err(
-            MakeStateError("Startup HWND did not remain on the selected cursor monitor"));
+    if (MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != expectedMonitor) {
+        return Result<void>::Err(
+            MakeStateError("Startup HWND did not remain on the selected monitor"));
     }
-    if (!dpiOverride.has_value()) {
+    if (expectedDpi.has_value()) {
         auto finalDpi = QueryStartupWindowDpi(window);
         if (finalDpi.IsErr()) {
-            return Result<StartupPhysicalLayout>::Err(std::move(finalDpi).TakeError());
+            return Result<void>::Err(std::move(finalDpi).TakeError());
         }
-        if (finalDpi.Unwrap() != resolvedDpi) {
-            return Result<StartupPhysicalLayout>::Err(MakeStateError(
-                "Startup HWND DPI changed while applying its initial physical layout"));
+        if (finalDpi.Unwrap() != *expectedDpi) {
+            return Result<void>::Err(
+                MakeStateError("Startup HWND DPI differs from the applied physical layout"));
         }
     }
-    return Result<StartupPhysicalLayout>::Ok(layout);
+    return Result<void>::Ok();
+}
+
+auto ApplyInitialStartupWindowLayout(HWND window, const StartupSplashSpec& spec,
+                                     const StartupMonitorSelection& monitor,
+                                     std::optional<std::uint32_t> dpiOverride)
+    -> Result<StartupAppliedWindowLayout> {
+    Result<std::uint32_t> windowDpi = dpiOverride.has_value()
+                                          ? Result<std::uint32_t>::Ok(*dpiOverride)
+                                          : QueryStartupWindowDpi(window);
+    if (windowDpi.IsErr()) {
+        return Result<StartupAppliedWindowLayout>::Err(std::move(windowDpi).TakeError());
+    }
+    const std::uint32_t resolvedDpi = windowDpi.Unwrap();
+    auto physicalLayout = ResolveStartupPhysicalLayout(spec, monitor.workArea, resolvedDpi);
+    if (physicalLayout.IsErr()) {
+        return Result<StartupAppliedWindowLayout>::Err(std::move(physicalLayout).TakeError());
+    }
+    const StartupPhysicalLayout layout = physicalLayout.Unwrap();
+    auto applied = ApplyStartupWindowLayout(
+        window, layout, monitor.monitor,
+        dpiOverride.has_value() ? std::nullopt : std::optional<std::uint32_t>{resolvedDpi});
+    if (applied.IsErr()) {
+        return Result<StartupAppliedWindowLayout>::Err(std::move(applied).TakeError());
+    }
+    return Result<StartupAppliedWindowLayout>::Ok(
+        StartupAppliedWindowLayout{.layout = layout, .dpi = resolvedDpi});
 }
 
 } // namespace duct::startup_presentation::detail::win32

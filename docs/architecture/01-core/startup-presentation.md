@@ -27,8 +27,8 @@ startup transaction。
 当前 S1-D foundation 已落纯数据 visual contract、创建前 validation、跨线程 latest-wins mailbox，以及
 Windows move-only handle、专用 native thread、隐藏 HWND/message loop、create handshake、sticky terminal
 failure、确定性 close/join 和 target-private WIC/DirectWrite/Direct2D compositor。步骤 6 已闭合 pure physical
-resolver 与初始 cursor-monitor/真实 DPI/native placement/selected-tier compositor 接入；窗口仍保持隐藏，
-运行中 DPI/monitor rebuild、reveal/activity 和产品路径尚未实现。
+resolver、初始 cursor-monitor/真实 DPI/native placement/selected-tier compositor，以及运行中
+`WM_DPICHANGED` transactional target/tier rebuild；窗口仍保持隐藏，drag、reveal/activity 和产品路径尚未实现。
 
 ## 依赖
 
@@ -49,13 +49,14 @@ resolver 与初始 cursor-monitor/真实 DPI/native placement/selected-tier comp
 - `win32/startup_window_thread_win32.cpp`：dedicated STA thread、隐藏 HWND/message loop、create handshake 与
   native cleanup；`startup_window_win32_internal.h` 是 public handle、thread 与 compositor 的 target-private
   state contract；
-- `win32/startup_window_monitor_win32.*`：cursor-monitor/primary fallback、signed physical work area、HWND DPI
-  查询、初始 physical layout 应用与 postcondition；
+- `win32/startup_window_monitor_win32.*`：cursor-monitor/primary fallback、`WM_DPICHANGED` suggested-bounds
+  monitor resolution、signed physical work area、HWND DPI 查询、physical layout 应用与 postcondition；
 - `win32/startup_window_image_win32.*`：只解码当前选中 tier 的 cache-on-load WIC PNG/JPEG 并核对实际像素；
 - `win32/startup_window_text_win32.*`：隔离 DirectWrite factory、per-font private collection、UTF-8→UTF-16
   转换、format/trimming 与 Unicode draw；
-- `win32/startup_window_compositor_win32.*`：D2D HWND target、device-dependent bitmap/brush、dirty-slot redraw
-  和 bounded recreate policy。三个技术 owner 都只由 native thread 创建、访问和销毁。
+- `win32/startup_window_compositor_win32.*`：D2D HWND target、device-dependent bitmap/brush、dirty-slot redraw、
+  move-only staged reconfiguration 和 bounded recreate policy。三个技术 owner 都只由 native thread 创建、
+  访问和销毁。
 
 ## 当前接口与不变量
 
@@ -102,7 +103,11 @@ Windows `StartupWindow` 额外固定：
     physical dirty slots，再在同一 physical scale 下绘制动态 overlay；bitmap 和 target 均钉在 96 DPI，
     避免图片 metadata 引入隐性单位换算、source crop 或二次缩放；
 11. `EndDraw == D2DERR_RECREATE_TARGET` 只允许一次 device-dependent resource rebuild + full-frame retry；
-     同一 draw 第二次失败立即进入 sticky terminal，保留失败 HRESULT，不无限重试。
+    同一 draw 第二次失败立即进入 sticky terminal，保留失败 HRESULT，不无限重试；
+12. `WM_DPICHANGED` 必须提供相等的非零 X/Y DPI 与有效 suggested bounds；native thread 从 bounds 解析目标
+    monitor/work area，latest-wins 收拢同步重入，再解析 layout。tier 改变时先把新 WIC image 解码到 move-only
+    staging owner，之后才应用 HWND geometry；D2D resize 与新 bitmap 均成功后才交换 live layout/image/bitmap，
+    被替换资源保留到首次 full draw 返回。任何阶段失败都关闭 presentation、保留首个 diagnostic 并转 headless。
 
 ## 设计决策
 
@@ -115,6 +120,8 @@ Windows `StartupWindow` 额外固定：
   `ShowWindow`，也不伪装成已完成视觉；public main thread 只知道 opaque state；
 - physical resolver 是 platform-neutral pure policy：100%/150%/200%/300% 等 catalog 扩展都走同一
   lower-bound selection，不读取任何图片；Win32 monitor owner 把选择结果交给 WIC/compositor；
+- DPI reconfiguration 不靠 rollback 伪装可恢复：prepare 失败不改 HWND/live resources；apply/commit 失败后
+  presentation 立即 terminal，不允许半更新 state 继续服务；
 - Win32 create fault、user close、async failure 与 responsiveness 使用 internal deterministic seam 测试；
   seam 不进入 public API；
 - runtime 已拥有 selected-tier 文件存在性、container/decode、actual dimensions 与 DirectWrite font
@@ -123,17 +130,18 @@ Windows `StartupWindow` 额外固定：
 
 ## 当前缺口
 
-尚未实现 `WM_DPICHANGED`/跨 monitor 后的 transactional target+tier rebuild；drag、reveal delay、30 Hz
-activity animation、Linux typed Unavailable、Editor product session/link，以及专用 startup background/font
-bundle 也未完成。因此当前只能宣称 Windows hidden native compositor + initial physical integration，不能
-宣称可见 Loading 或最终视觉已完成。
+尚未实现同 DPI monitor 拖动后的 owner/layout 归一化、background safe-zone drag、reveal delay、30 Hz activity
+animation、Linux typed Unavailable、Editor product session/link，以及专用 startup background/font bundle。
+因此当前只能宣称 Windows hidden native compositor + transactional DPI foundation，不能宣称可见 Loading
+或最终视觉已完成。
 
 ## 验证
 
-`duct_test_startup_window_model` 共 34 个 `no_window` cases：5 个 pure layout cases 覆盖规格表全部 sizing
+`duct_test_startup_window_model` 共 36 个 `no_window` cases：5 个 pure layout cases 覆盖规格表全部 sizing
 fixtures、严格 16:9/70% cap、负坐标居中、额外 150% tier lower-bound selection、固定 slot transform 和
 invalid/unusable monitor facts；其余 cases 用进程唯一临时 fixture 生成 1×/2×/4× PNG、JPEG/BMP、复制真实
 TTF，并在嵌入同款 Per-Monitor V2 manifest 的隐藏 HWND 上覆盖真实 cursor-monitor/DPI layout 与 covering
-tier、PNG/JPEG decode、container/size rejection、missing image/invalid font cleanup、Unicode draw、bounded
-target recreate，以及 responsiveness、move-only/owner thread、Close/RAII/terminal observation。当前 16 个
-Win32 cases 各 repeat-until-fail 10 轮，共 160 次通过；所有用例均不调用 `ShowWindow`。
+tier、96→144 DPI staged reconfiguration、缺失新 tier 的 sticky WIC HRESULT/headless close、PNG/JPEG decode、
+container/size rejection、missing image/invalid font cleanup、Unicode draw、bounded target recreate，以及
+responsiveness、move-only/owner thread、Close/RAII/terminal observation。当前 18 个 Win32 cases 各
+repeat-until-fail 10 轮，共 180 次通过；所有用例均不调用 `ShowWindow`。

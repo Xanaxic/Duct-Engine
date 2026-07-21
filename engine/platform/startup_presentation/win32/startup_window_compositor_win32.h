@@ -24,6 +24,29 @@ enum class StartupRedrawScope : std::uint8_t {
     Overlay,
 };
 
+// Move-only staging object. A density-tier image is decoded into this object before HWND geometry
+// changes; abandoning the object releases only staged resources and leaves the live compositor
+// untouched.
+class StartupWindowCompositorReconfiguration final {
+  public:
+    StartupWindowCompositorReconfiguration(StartupWindowCompositorReconfiguration&&) noexcept;
+    auto operator=(StartupWindowCompositorReconfiguration&&) noexcept
+        -> StartupWindowCompositorReconfiguration&;
+    ~StartupWindowCompositorReconfiguration();
+
+    StartupWindowCompositorReconfiguration(const StartupWindowCompositorReconfiguration&) = delete;
+    auto operator=(const StartupWindowCompositorReconfiguration&)
+        -> StartupWindowCompositorReconfiguration& = delete;
+
+  private:
+    struct Impl;
+
+    explicit StartupWindowCompositorReconfiguration(std::unique_ptr<Impl> impl) noexcept;
+
+    friend class StartupWindowCompositor;
+    std::unique_ptr<Impl> impl_;
+};
+
 // Native-thread-only compositor. The public presentation contract never exposes WIC, DirectWrite,
 // Direct2D, or HWND drawing objects.
 class StartupWindowCompositor final {
@@ -41,6 +64,11 @@ class StartupWindowCompositor final {
 
     [[nodiscard]] auto Draw(const StartupSplashSnapshot& snapshot, StartupRedrawScope scope)
         -> Result<void>;
+    [[nodiscard]] auto PrepareReconfiguration(StartupPhysicalLayout nextLayout)
+        -> Result<StartupWindowCompositorReconfiguration>;
+    [[nodiscard]] auto
+    CommitReconfiguration(StartupWindowCompositorReconfiguration&& reconfiguration,
+                          const StartupSplashSnapshot& snapshot) -> Result<void>;
 
     // Target-private deterministic seam for the bounded D2D device-loss retry tests.
     void InjectEndDrawRecreateFailuresForTest(std::uint32_t count) noexcept;

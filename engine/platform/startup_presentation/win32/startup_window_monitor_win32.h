@@ -26,13 +26,24 @@ struct StartupMonitorSelection final {
     std::optional<Error> fallbackDiagnostic;
 };
 
+struct StartupAppliedWindowLayout final {
+    StartupPhysicalLayout layout{};
+    std::uint32_t dpi = 0;
+};
+
 [[nodiscard]] auto SelectInitialStartupMonitor(StartupWindowPlacement placement)
     -> Result<StartupMonitorSelection>;
+[[nodiscard]] auto SelectStartupMonitorForSuggestedBounds(const RECT& suggestedBounds)
+    -> Result<StartupMonitorSelection>;
 [[nodiscard]] auto QueryStartupWindowDpi(HWND window) -> Result<std::uint32_t>;
+[[nodiscard]] auto ApplyStartupWindowLayout(HWND window, const StartupPhysicalLayout& layout,
+                                            HMONITOR expectedMonitor,
+                                            std::optional<std::uint32_t> expectedDpi)
+    -> Result<void>;
 [[nodiscard]] auto ApplyInitialStartupWindowLayout(HWND window, const StartupSplashSpec& spec,
                                                    const StartupMonitorSelection& monitor,
                                                    std::optional<std::uint32_t> dpiOverride)
-    -> Result<StartupPhysicalLayout>;
+    -> Result<StartupAppliedWindowLayout>;
 
 } // namespace duct::startup_presentation::detail::win32
 

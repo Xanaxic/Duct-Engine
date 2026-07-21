@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -25,7 +26,9 @@ using duct::Result;
 using duct::startup_presentation::StartupWindow;
 using duct::startup_presentation::StartupWindowAvailable;
 using duct::startup_presentation::StartupWindowUpdateOutcome;
+using duct::startup_presentation::detail::StartupMonitorWorkArea;
 using duct::startup_presentation::detail::StartupWindowTestAccess;
+using duct::startup_presentation::test::FixturePath;
 using duct::startup_presentation::test::MakeSnapshot;
 using duct::startup_presentation::test::MakeValidSpec;
 using duct::startup_presentation::test::StartupWindowWin32Fixture;
@@ -40,6 +43,21 @@ static_assert(std::is_nothrow_move_assignable_v<StartupWindow>);
     snapshot.progressNumerator = sequence;
     snapshot.progressDenominator = 1'000;
     return snapshot;
+}
+
+[[nodiscard]] auto MakeSyntheticFullHdWorkAreaCenteredOn(
+    const duct::startup_presentation::detail::StartupPhysicalLayout& layout)
+    -> StartupMonitorWorkArea {
+    constexpr std::int64_t kHalfWidth = 960;
+    constexpr std::int64_t kHalfHeight = 540;
+    const std::int64_t centerX = static_cast<std::int64_t>(layout.windowLeft) +
+                                 static_cast<std::int64_t>(layout.clientSize.width / 2U);
+    const std::int64_t centerY = static_cast<std::int64_t>(layout.windowTop) +
+                                 static_cast<std::int64_t>(layout.clientSize.height / 2U);
+    return StartupMonitorWorkArea{.left = static_cast<std::int32_t>(centerX - kHalfWidth),
+                                  .top = static_cast<std::int32_t>(centerY - kHalfHeight),
+                                  .right = static_cast<std::int32_t>(centerX + kHalfWidth),
+                                  .bottom = static_cast<std::int32_t>(centerY + kHalfHeight)};
 }
 
 TEST_F(StartupWindowWin32Fixture, ManifestMakesPerMonitorV2CapabilityAvailable) {
@@ -69,6 +87,54 @@ TEST_F(StartupWindowWin32Fixture, InitialCursorMonitorLayoutSelectsACoveringDens
     ASSERT_NE(selected, spec.assets.backgrounds.end());
     EXPECT_GE(selected->expectedPixels.width, layout.clientSize.width);
     EXPECT_GE(selected->expectedPixels.height, layout.clientSize.height);
+    EXPECT_TRUE(window.Close().IsOk());
+}
+
+TEST_F(StartupWindowWin32Fixture, DynamicDpiChangeCommitsNewLayoutAndDensityTier) {
+    auto created =
+        StartupWindowTestAccess::CreateWithInitialDpi(MakeValidSpec(), MakeSnapshot(), 96);
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+
+    auto initial = StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    const StartupMonitorWorkArea workArea = MakeSyntheticFullHdWorkAreaCenteredOn(initial.Unwrap());
+
+    ASSERT_TRUE(StartupWindowTestAccess::RequestDpiChangeForTest(window, 144, workArea).IsOk());
+    ASSERT_TRUE(StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{5}).IsOk());
+
+    auto changed = StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(changed.IsOk()) << changed.GetError().Message();
+    const auto& layout = changed.Unwrap();
+    EXPECT_EQ(layout.designScaleGridQ, 75U);
+    EXPECT_EQ(layout.clientSize.width, 1'200U);
+    EXPECT_EQ(layout.clientSize.height, 675U);
+    EXPECT_EQ(layout.backgroundScalePercent, 200U);
+    EXPECT_EQ(layout.windowLeft, workArea.left + 360);
+    EXPECT_EQ(layout.windowTop, workArea.top + 202);
+    EXPECT_TRUE(window.Close().IsOk());
+}
+
+TEST_F(StartupWindowWin32Fixture, DynamicDpiTierDecodeFailureIsStickyAndClosesHeadless) {
+    auto spec = MakeValidSpec();
+    spec.assets.backgrounds[1].physicalPath = FixturePath("missing_2x.png");
+    auto created =
+        StartupWindowTestAccess::CreateWithInitialDpi(std::move(spec), MakeSnapshot(), 96);
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+
+    auto initial = StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    const StartupMonitorWorkArea workArea = MakeSyntheticFullHdWorkAreaCenteredOn(initial.Unwrap());
+    ASSERT_TRUE(StartupWindowTestAccess::RequestDpiChangeForTest(window, 144, workArea).IsOk());
+    ASSERT_TRUE(StartupWindowTestAccess::WaitForTerminal(window, std::chrono::seconds{5}).IsOk());
+
+    auto closed = window.Close();
+    ASSERT_TRUE(closed.IsErr());
+    EXPECT_EQ(closed.GetError().Code(), ErrorCode::PlatformFailure);
+    EXPECT_NE(closed.GetError().Message().find("CreateDecoderFromFilename"), std::string::npos);
+    ASSERT_TRUE(closed.GetError().NativeCode().has_value());
+    EXPECT_EQ(closed.GetError().NativeCode()->domain, NativeErrorDomain::HResult);
     EXPECT_TRUE(window.Close().IsOk());
 }
 

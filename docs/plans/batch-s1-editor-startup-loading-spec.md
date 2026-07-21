@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-5 + step 6a/6b initial physical integration passed; execute dynamic DPI rebuild next (2026-07-21)
+Status: S1-D steps 1-5 + step 6a/6b/6c transactional DPI passed; execute drag/reveal next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1741,6 +1741,16 @@ window bounds、monitor 与 DPI postcondition。compositor 只解码 resolved ti
 client，六个 fixed slots 与 overlay 统一使用 `q/50` 变换；未选 tier 不预读。34/34 `no_window` cases 通过，
 16 个真实隐藏 Win32 cases 各重复 10 轮共 160 次通过，MSVC 与 clang-cl `/W4 /WX` target 均编译。该子批
 仍不调用 `ShowWindow`；`WM_DPICHANGED` transactional target/tier rebuild 尚未实现，是下一执行点。
+
+步骤 6c transactional DPI rebuild 已于 2026-07-21 通过：`WM_DPICHANGED` 校验非零且一致的 X/Y DPI，
+从 suggested bounds 解析目标 monitor/work area，并以 latest-wins 处理同步重入。compositor 先在 move-only
+transaction 中按需解码新 tier；成功后才改 HWND geometry、resize D2D target 并创建 staged bitmap，所有
+device resource 成功后才交换 live layout/image/bitmap，被替换资源保留到首次 full draw 返回。任一 prepare/
+apply/commit/draw 失败都沿既有 first-wins terminal 关闭 presentation，不保留半更新可用状态。确定性 seam
+覆盖 96→144 DPI 后 `q=75`/1200×675/2× tier 成功提交，以及 2× 文件缺失时保留原 WIC HRESULT 并 headless
+收口；36/36 `no_window` cases 通过，18 个真实隐藏 Win32 cases 各重复 10 轮共 180 次通过，MSVC 与
+clang-cl `/W4 /WX` target 均编译。仍不调用 `ShowWindow`；下一执行点是同 DPI monitor/drag、reveal delay
+与 30 Hz activity。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

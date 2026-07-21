@@ -32,6 +32,19 @@ inline constexpr UINT kResponsivenessProbeMessage = WM_APP + 0x151U;
 inline constexpr UINT kRequestUserCloseTestMessage = WM_APP + 0x152U;
 inline constexpr UINT kInjectAsyncFailureTestMessage = WM_APP + 0x153U;
 inline constexpr UINT kInjectEndDrawRecreateTestMessage = WM_APP + 0x154U;
+inline constexpr UINT kRequestDpiChangeTestMessage = WM_APP + 0x155U;
+
+struct StartupDpiChangeRequest final {
+    HMONITOR monitor = nullptr;
+    StartupMonitorWorkArea workArea{};
+    std::uint32_t dpi = 0;
+    bool verifyNativeDpi = true;
+};
+
+struct InjectedStartupDpiChangeRequest final {
+    StartupMonitorWorkArea workArea{};
+    std::uint32_t dpi = 0;
+};
 
 class StartupWindowCompositor;
 
@@ -89,12 +102,18 @@ class NativeStartupWindowState {
     std::optional<std::uint32_t> pendingEndDrawRecreateFailures;
     std::optional<std::uint32_t> initialDpiOverride;
 
+    std::mutex dpiChangeTestMutex;
+    std::optional<InjectedStartupDpiChangeRequest> pendingInjectedDpiChange;
+
     std::mutex physicalLayoutMutex;
     std::optional<StartupPhysicalLayout> physicalLayout;
 
     // Native-thread-owned after the Create handshake starts.
     HWND window = nullptr;
     HMONITOR monitor = nullptr;
+    std::uint32_t currentDpi = 0;
+    bool dpiReconfigurationActive = false;
+    std::optional<StartupDpiChangeRequest> deferredDpiChange;
     bool comInitialized = false;
     std::optional<StartupSplashSnapshot> currentSnapshot;
     std::unique_ptr<StartupWindowCompositor> compositor;

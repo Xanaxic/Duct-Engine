@@ -56,6 +56,12 @@ using Microsoft::WRL::ComPtr;
 
 } // namespace
 
+struct StartupWindowCompositorReconfiguration::Impl final {
+    StartupPhysicalLayout layout{};
+    PixelSize backgroundPixels{};
+    std::unique_ptr<StartupBackgroundImage> backgroundImage;
+};
+
 struct StartupWindowCompositor::Impl final {
     Impl(HWND nativeWindow, const StartupSplashSpec& startupSpec,
          StartupPhysicalLayout physicalLayout)
@@ -122,27 +128,50 @@ struct StartupWindowCompositor::Impl final {
         injectedRecreateFailures = count;
     }
 
-    [[nodiscard]] auto CreateDeviceResources() -> Result<void> {
+    [[nodiscard]] auto QueryValidatedClientSize(const StartupPhysicalLayout& expectedLayout)
+        -> Result<D2D1_SIZE_U> {
         RECT client{};
         if (!GetClientRect(window, &client)) {
-            return Result<void>::Err(
+            return Result<D2D1_SIZE_U>::Err(
                 MakeWin32Error("GetClientRect(startup compositor)", GetLastError()));
         }
         const LONG width = client.right - client.left;
         const LONG height = client.bottom - client.top;
         if (width <= 0 || height <= 0 ||
-            static_cast<std::uint32_t>(width) != layout.clientSize.width ||
-            static_cast<std::uint32_t>(height) != layout.clientSize.height) {
-            return Result<void>::Err(InvalidCompositorData(
+            static_cast<std::uint32_t>(width) != expectedLayout.clientSize.width ||
+            static_cast<std::uint32_t>(height) != expectedLayout.clientSize.height) {
+            return Result<D2D1_SIZE_U>::Err(InvalidCompositorData(
                 "Startup compositor client area does not match the resolved physical layout"));
+        }
+        return Result<D2D1_SIZE_U>::Ok(
+            D2D1::SizeU(static_cast<UINT32>(width), static_cast<UINT32>(height)));
+    }
+
+    [[nodiscard]] auto CreateBitmapForImage(StartupBackgroundImage& image,
+                                            ComPtr<ID2D1Bitmap>& destination) -> Result<void> {
+        const D2D1_BITMAP_PROPERTIES bitmapProperties = D2D1::BitmapProperties(
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0F,
+            96.0F);
+        const HRESULT result = renderTarget->CreateBitmapFromWicBitmap(
+            image.Bitmap(), &bitmapProperties, destination.ReleaseAndGetAddressOf());
+        if (FAILED(result)) {
+            return Result<void>::Err(
+                MakeHResultError("ID2D1RenderTarget::CreateBitmapFromWicBitmap", result));
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto CreateDeviceResources() -> Result<void> {
+        auto clientSize = QueryValidatedClientSize(layout);
+        if (clientSize.IsErr()) {
+            return Result<void>::Err(std::move(clientSize).TakeError());
         }
 
         const D2D1_RENDER_TARGET_PROPERTIES targetProperties = D2D1::RenderTargetProperties(
             D2D1_RENDER_TARGET_TYPE_DEFAULT,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0F, 96.0F);
         const D2D1_HWND_RENDER_TARGET_PROPERTIES hwndProperties = D2D1::HwndRenderTargetProperties(
-            window, D2D1::SizeU(static_cast<UINT32>(width), static_cast<UINT32>(height)),
-            D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS);
+            window, clientSize.Unwrap(), D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS);
 
         HRESULT result =
             d2dFactory->CreateHwndRenderTarget(targetProperties, hwndProperties, &renderTarget);
@@ -151,15 +180,10 @@ struct StartupWindowCompositor::Impl final {
                 MakeHResultError("ID2D1Factory::CreateHwndRenderTarget", result));
         }
 
-        const D2D1_BITMAP_PROPERTIES bitmapProperties = D2D1::BitmapProperties(
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0F,
-            96.0F);
-        result = renderTarget->CreateBitmapFromWicBitmap(backgroundImage->Bitmap(),
-                                                         &bitmapProperties, &backgroundBitmap);
-        if (FAILED(result)) {
+        auto bitmap = CreateBitmapForImage(*backgroundImage, backgroundBitmap);
+        if (bitmap.IsErr()) {
             DiscardDeviceResources();
-            return Result<void>::Err(
-                MakeHResultError("ID2D1RenderTarget::CreateBitmapFromWicBitmap", result));
+            return bitmap;
         }
         auto brushes = CreateBrushes();
         if (brushes.IsErr()) {
@@ -167,6 +191,48 @@ struct StartupWindowCompositor::Impl final {
             return brushes;
         }
         return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto
+    CommitReconfiguration(StartupPhysicalLayout nextLayout,
+                          std::unique_ptr<StartupBackgroundImage> replacementBackgroundImage,
+                          PixelSize replacementBackgroundPixels,
+                          const StartupSplashSnapshot& snapshot) -> Result<void> {
+        if (renderTarget == nullptr || backgroundImage == nullptr || backgroundBitmap == nullptr) {
+            return Result<void>::Err(
+                MakeStateError("Startup compositor cannot reconfigure without live resources"));
+        }
+
+        auto clientSize = QueryValidatedClientSize(nextLayout);
+        if (clientSize.IsErr()) {
+            return Result<void>::Err(std::move(clientSize).TakeError());
+        }
+        if (nextLayout.clientSize != layout.clientSize) {
+            const D2D1_SIZE_U nextClientSize = clientSize.Unwrap();
+            const HRESULT resized = renderTarget->Resize(&nextClientSize);
+            if (FAILED(resized)) {
+                return Result<void>::Err(
+                    MakeHResultError("ID2D1HwndRenderTarget::Resize(DPI change)", resized));
+            }
+        }
+
+        ComPtr<ID2D1Bitmap> replacementBitmap;
+        if (replacementBackgroundImage != nullptr) {
+            auto bitmap = CreateBitmapForImage(*replacementBackgroundImage, replacementBitmap);
+            if (bitmap.IsErr()) {
+                return bitmap;
+            }
+        }
+
+        layout = nextLayout;
+        if (replacementBackgroundImage != nullptr) {
+            backgroundImage.swap(replacementBackgroundImage);
+            backgroundPixels = replacementBackgroundPixels;
+            std::swap(backgroundBitmap, replacementBitmap);
+        }
+        // The replaced image/bitmap stay alive in the local staging owners through the first full
+        // draw. They are released only when this commit returns.
+        return Draw(snapshot, StartupRedrawScope::Full);
     }
 
     [[nodiscard]] auto CreateBrushes() -> Result<void> {
@@ -315,6 +381,19 @@ StartupWindowCompositor::StartupWindowCompositor(std::unique_ptr<Impl> impl) noe
 
 StartupWindowCompositor::~StartupWindowCompositor() = default;
 
+StartupWindowCompositorReconfiguration::StartupWindowCompositorReconfiguration(
+    std::unique_ptr<Impl> impl) noexcept
+    : impl_(std::move(impl)) {}
+
+StartupWindowCompositorReconfiguration::StartupWindowCompositorReconfiguration(
+    StartupWindowCompositorReconfiguration&&) noexcept = default;
+
+auto StartupWindowCompositorReconfiguration::operator=(
+    StartupWindowCompositorReconfiguration&&) noexcept
+    -> StartupWindowCompositorReconfiguration& = default;
+
+StartupWindowCompositorReconfiguration::~StartupWindowCompositorReconfiguration() = default;
+
 auto StartupWindowCompositor::Draw(const StartupSplashSnapshot& snapshot, StartupRedrawScope scope)
     -> Result<void> {
     try {
@@ -323,6 +402,61 @@ auto StartupWindowCompositor::Draw(const StartupSplashSnapshot& snapshot, Startu
         return Result<void>::Err(ErrorCode::OutOfMemory,
                                  "Unable to allocate startup compositor failure diagnostics",
                                  ErrorSubsystem::Platform);
+    }
+}
+
+auto StartupWindowCompositor::PrepareReconfiguration(StartupPhysicalLayout nextLayout)
+    -> Result<StartupWindowCompositorReconfiguration> {
+    try {
+        if (nextLayout.clientSize.width == 0 || nextLayout.clientSize.height == 0 ||
+            nextLayout.designScaleGridQ == 0 || nextLayout.backgroundScalePercent == 0) {
+            return Result<StartupWindowCompositorReconfiguration>::Err(
+                InvalidCompositorData("Startup compositor received an invalid reconfiguration"));
+        }
+
+        auto staged = std::make_unique<StartupWindowCompositorReconfiguration::Impl>();
+        staged->layout = nextLayout;
+        if (nextLayout.backgroundScalePercent != impl_->layout.backgroundScalePercent) {
+            auto selected = FindBackground(impl_->spec, nextLayout.backgroundScalePercent);
+            if (selected.IsErr()) {
+                return Result<StartupWindowCompositorReconfiguration>::Err(
+                    std::move(selected).TakeError());
+            }
+            const StartupImageVariant& selectedVariant = selected.Unwrap();
+            auto decoded = StartupBackgroundImage::Decode(selectedVariant);
+            if (decoded.IsErr()) {
+                return Result<StartupWindowCompositorReconfiguration>::Err(
+                    std::move(decoded).TakeError());
+            }
+            staged->backgroundPixels = selectedVariant.expectedPixels;
+            staged->backgroundImage = std::move(decoded).Unwrap();
+        }
+        return Result<StartupWindowCompositorReconfiguration>::Ok(
+            StartupWindowCompositorReconfiguration(std::move(staged)));
+    } catch (const std::bad_alloc&) {
+        return Result<StartupWindowCompositorReconfiguration>::Err(
+            ErrorCode::OutOfMemory,
+            "Unable to allocate startup compositor reconfiguration resources",
+            ErrorSubsystem::Platform);
+    }
+}
+
+auto StartupWindowCompositor::CommitReconfiguration(
+    StartupWindowCompositorReconfiguration&& reconfiguration, const StartupSplashSnapshot& snapshot)
+    -> Result<void> {
+    if (reconfiguration.impl_ == nullptr) {
+        return Result<void>::Err(
+            MakeStateError("Startup compositor reconfiguration was already consumed"));
+    }
+    try {
+        auto staged = std::move(reconfiguration.impl_);
+        return impl_->CommitReconfiguration(staged->layout, std::move(staged->backgroundImage),
+                                            staged->backgroundPixels, snapshot);
+    } catch (const std::bad_alloc&) {
+        return Result<void>::Err(
+            ErrorCode::OutOfMemory,
+            "Unable to allocate startup compositor reconfiguration diagnostics",
+            ErrorSubsystem::Platform);
     }
 }
 
