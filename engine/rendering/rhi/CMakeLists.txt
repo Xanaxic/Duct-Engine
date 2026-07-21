@@ -1,4 +1,6 @@
 add_library(duct_rhi STATIC
+    presentation_target_retirement_internal.h
+    presentation_target_retirement_internal.cpp
     presentation_target_registry_internal.h
     presentation_target_registry_internal.cpp
     rhi.cpp
@@ -31,6 +33,8 @@ duct_set_target_warnings(duct_rhi)
 duct_target_precompiled_headers(duct_rhi)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
+    presentation_target_retirement_internal.h
+    presentation_target_retirement_internal.cpp
     presentation_target_registry_internal.h
     presentation_target_registry_internal.cpp
     rhi.cpp

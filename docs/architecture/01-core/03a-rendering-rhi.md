@@ -47,9 +47,13 @@ standards:
 > 至多一个且 committed 后不可替换的 primary（恰好一个由后续 product factory 接线保证）、follower 依附 live
 > primary、Creating/Live/Retiring 身份隔离、release 后 live
 > lookup 立即失效、primary 最后退休、retirement key 与 generation fail-closed 且 generation 不回绕；查询
-> 只暴露 const record，状态只能经 registry 方法迁移。该 policy 当前不保存 native target payload、不证明
-> GPU/WSI completion，也未接入 v2 product path；两个 backend 的 native record/batch/retirement service 仍待
-> RHI v3 cutover 接线；
+> 只暴露 const record，状态只能经 registry 方法迁移。该 registry 不保存 native target payload；
+> `presentation_target_retirement_internal.*` 另提供有界、单线程的 shared retirement policy：ticket 同时等待
+> monotonic common GPU progress 与 target WSI completion，pollable completion 以 opaque identity 防串票，
+> `PollOnly` 不能接收 shared present-queue drain 证据，只有显式 `AllowPresentQueueDrain` safe point 才能推进
+> fallback WSI gate；证据先全量校验再事务性应用，native destroy 被 owner 确认前 ready ticket 仍占 budget。
+> 两个 policy 均未接入 v2 product path，也不执行 native poll/drain/destroy；两个 backend 的 native
+> record/batch/retirement service 仍待 RHI v3 cutover 接线；
 > Vulkan private scaffolding 已把 device-global command pool/command buffer/submission-fence ring 从
 > `VulkanSwapchain` 移入 `VulkanFrameExecutor`：唯一 frame-slot cursor 由 executor 推进；swapchain 只保留
 > 按 device slot 索引的 target-local acquire semaphore 与按 acquired image 索引的 render-finished
