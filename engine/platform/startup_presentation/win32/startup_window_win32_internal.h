@@ -108,12 +108,18 @@ class NativeStartupWindowState {
     std::mutex physicalLayoutMutex;
     std::optional<StartupPhysicalLayout> physicalLayout;
 
+    std::mutex revealMutex;
+    std::condition_variable revealCondition;
+    StartupWindowRevealState revealState = StartupWindowRevealState::Waiting;
+    bool suppressRevealForTest = false;
+
     // Native-thread-owned after the Create handshake starts.
     HWND window = nullptr;
     HMONITOR monitor = nullptr;
     std::uint32_t currentDpi = 0;
     bool dpiReconfigurationActive = false;
     std::optional<StartupDpiChangeRequest> deferredDpiChange;
+    std::uint64_t revealDeadlineTicks = 0;
     bool comInitialized = false;
     std::optional<StartupSplashSnapshot> currentSnapshot;
     std::unique_ptr<StartupWindowCompositor> compositor;

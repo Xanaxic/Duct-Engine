@@ -28,7 +28,8 @@ startup transaction。
 Windows move-only handle、专用 native thread、隐藏 HWND/message loop、create handshake、sticky terminal
 failure、确定性 close/join 和 target-private WIC/DirectWrite/Direct2D compositor。步骤 6 已闭合 pure physical
 resolver、初始 cursor-monitor/真实 DPI/native placement/selected-tier compositor，以及运行中
-`WM_DPICHANGED` transactional target/tier rebuild；窗口仍保持隐藏，drag、reveal/activity 和产品路径尚未实现。
+`WM_DPICHANGED` transactional target/tier rebuild；窗口在可用 compositor 完成初始绘制后按冻结的 reveal
+deadline 以 `SW_SHOWNOACTIVATE` 显示，drag/activity 和产品路径尚未实现。
 
 ## 依赖
 
@@ -108,6 +109,10 @@ Windows `StartupWindow` 额外固定：
     monitor/work area，latest-wins 收拢同步重入，再解析 layout。tier 改变时先把新 WIC image 解码到 move-only
     staging owner，之后才应用 HWND geometry；D2D resize 与新 bitmap 均成功后才交换 live layout/image/bitmap，
     被替换资源保留到首次 full draw 返回。任何阶段失败都关闭 presentation、保留首个 diagnostic 并转 headless。
+13. reveal deadline 由单调递增的 `GetTickCount64` 在 presentation lifetime 建立时冻结；native message loop
+    通过有限 timeout 等待，不另建 timer thread、不 busy-spin。deadline 到达时只有 live HWND、compositor 和
+    initial snapshot 齐备才能以 `SW_SHOWNOACTIVATE` 显示；到期前 Close event 优先终止且永不调用
+    `ShowWindow`，显示失败进入既有 sticky terminal/headless 路径。
 
 ## 设计决策
 
@@ -116,8 +121,9 @@ Windows `StartupWindow` 额外固定：
   仍用显式长度的 native conversion；
 - mailbox 的 mutex 是 product/main producer 与 native window consumer 之间的唯一数据共享面；native
   thread 永不回调 Application/Editor；
-- hidden HWND 已是 compositor 的真实 lifetime owner，且初始 sizing/placement 已接入；reveal 前仍不调用
-  `ShowWindow`，也不伪装成已完成视觉；public main thread 只知道 opaque state；
+- hidden HWND 已是 compositor 的真实 lifetime owner，且初始 sizing/placement 已接入；只有 reveal deadline
+  到达且 native presentation 仍有效时才调用 `ShowWindow(SW_SHOWNOACTIVATE)`，public main thread 仍只知道
+  opaque state；target-private test factory 可抑制真实显示并观测 reveal state，不向产品 API 暴露测试开关；
 - physical resolver 是 platform-neutral pure policy：100%/150%/200%/300% 等 catalog 扩展都走同一
   lower-bound selection，不读取任何图片；Win32 monitor owner 把选择结果交给 WIC/compositor；
 - DPI reconfiguration 不靠 rollback 伪装可恢复：prepare 失败不改 HWND/live resources；apply/commit 失败后
@@ -130,18 +136,20 @@ Windows `StartupWindow` 额外固定：
 
 ## 当前缺口
 
-尚未实现同 DPI monitor 拖动后的 owner/layout 归一化、background safe-zone drag、reveal delay、30 Hz activity
-animation、Linux typed Unavailable、Editor product session/link，以及专用 startup background/font bundle。
-因此当前只能宣称 Windows hidden native compositor + transactional DPI foundation，不能宣称可见 Loading
-或最终视觉已完成。
+尚未实现同 DPI monitor 拖动后的 owner/layout 归一化、background safe-zone drag、30 Hz activity animation、
+Linux typed Unavailable、Editor product session/link，以及专用 startup background/font bundle。因此当前只能
+宣称 Windows native compositor + transactional DPI + delayed reveal foundation，不能宣称产品 Loading 或
+最终视觉已完成。
 
 ## 验证
 
-`duct_test_startup_window_model` 共 36 个 `no_window` cases：5 个 pure layout cases 覆盖规格表全部 sizing
+`duct_test_startup_window_model` 共 38 个 `no_window` cases：5 个 pure layout cases 覆盖规格表全部 sizing
 fixtures、严格 16:9/70% cap、负坐标居中、额外 150% tier lower-bound selection、固定 slot transform 和
 invalid/unusable monitor facts；其余 cases 用进程唯一临时 fixture 生成 1×/2×/4× PNG、JPEG/BMP、复制真实
 TTF，并在嵌入同款 Per-Monitor V2 manifest 的隐藏 HWND 上覆盖真实 cursor-monitor/DPI layout 与 covering
 tier、96→144 DPI staged reconfiguration、缺失新 tier 的 sticky WIC HRESULT/headless close、PNG/JPEG decode、
 container/size rejection、missing image/invalid font cleanup、Unicode draw、bounded target recreate，以及
-responsiveness、move-only/owner thread、Close/RAII/terminal observation。当前 18 个 Win32 cases 各
-repeat-until-fail 10 轮，共 180 次通过；所有用例均不调用 `ShowWindow`。
+responsiveness、move-only/owner thread、Close/RAII/terminal observation。reveal 用例验证 500 ms deadline
+不会提前、测试抑制路径到期后被观测，以及 5 s deadline 前 Close 不会尝试显示。当前 20 个 Win32 cases
+各 repeat-until-fail 10 轮，共 200 次通过；所有用例经 target-private factory 保持 hidden，不执行生产
+`ShowWindow` 路径。

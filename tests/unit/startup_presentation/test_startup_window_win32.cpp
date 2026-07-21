@@ -27,6 +27,7 @@ using duct::startup_presentation::StartupWindow;
 using duct::startup_presentation::StartupWindowAvailable;
 using duct::startup_presentation::StartupWindowUpdateOutcome;
 using duct::startup_presentation::detail::StartupMonitorWorkArea;
+using duct::startup_presentation::detail::StartupWindowRevealState;
 using duct::startup_presentation::detail::StartupWindowTestAccess;
 using duct::startup_presentation::test::FixturePath;
 using duct::startup_presentation::test::MakeSnapshot;
@@ -67,7 +68,7 @@ TEST_F(StartupWindowWin32Fixture, ManifestMakesPerMonitorV2CapabilityAvailable) 
 
 TEST_F(StartupWindowWin32Fixture, InitialCursorMonitorLayoutSelectsACoveringDensityTier) {
     const auto spec = MakeValidSpec();
-    auto created = StartupWindow::Create(spec, MakeSnapshot());
+    auto created = StartupWindowTestAccess::CreateHidden(spec, MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
 
@@ -138,6 +139,34 @@ TEST_F(StartupWindowWin32Fixture, DynamicDpiTierDecodeFailureIsStickyAndClosesHe
     EXPECT_TRUE(window.Close().IsOk());
 }
 
+TEST_F(StartupWindowWin32Fixture, RevealDeadlinePublishesSuppressedTestState) {
+    auto spec = MakeValidSpec();
+    spec.revealDelay = std::chrono::milliseconds{500};
+    const auto started = std::chrono::steady_clock::now();
+    auto created = StartupWindowTestAccess::CreateHidden(std::move(spec), MakeSnapshot());
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+
+    auto revealed = StartupWindowTestAccess::WaitForRevealState(window, std::chrono::seconds{5});
+    ASSERT_TRUE(revealed.IsOk()) << revealed.GetError().Message();
+    EXPECT_EQ(revealed.Unwrap(), StartupWindowRevealState::SuppressedForTest);
+    EXPECT_GE(std::chrono::steady_clock::now() - started, std::chrono::milliseconds{450});
+    EXPECT_TRUE(window.Close().IsOk());
+}
+
+TEST_F(StartupWindowWin32Fixture, CloseBeforeRevealDeadlineNeverAttemptsNativeShow) {
+    auto spec = MakeValidSpec();
+    spec.revealDelay = std::chrono::seconds{5};
+    auto created = StartupWindowTestAccess::CreateHidden(std::move(spec), MakeSnapshot());
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+
+    EXPECT_TRUE(window.Close().IsOk());
+    auto revealState = StartupWindowTestAccess::CurrentRevealState(window);
+    ASSERT_TRUE(revealState.IsOk()) << revealState.GetError().Message();
+    EXPECT_EQ(revealState.Unwrap(), StartupWindowRevealState::Waiting);
+}
+
 TEST_F(StartupWindowWin32Fixture, PublicCreateRejectsInvalidInputsBeforeStartingNativeLifetime) {
     auto invalidSpec = MakeValidSpec();
     invalidSpec.assets.backgrounds.clear();
@@ -152,7 +181,7 @@ TEST_F(StartupWindowWin32Fixture, PublicCreateRejectsInvalidInputsBeforeStarting
 }
 
 TEST_F(StartupWindowWin32Fixture, HiddenNativeThreadRespondsUpdatesMovesAndClosesIdempotently) {
-    auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto created = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     StartupWindow window = std::move(created).Unwrap();
 
@@ -185,14 +214,14 @@ TEST_F(StartupWindowWin32Fixture, CreationFailureHandshakeJoinsAfterPartialNativ
     EXPECT_EQ(failed.GetError().NativeCode()->domain, NativeErrorDomain::HResult);
     EXPECT_EQ(failed.GetError().NativeCode()->value, kInjectedHResult);
 
-    auto subsequentCreate = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto subsequentCreate = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(subsequentCreate.IsOk()) << subsequentCreate.GetError().Message();
     auto window = std::move(subsequentCreate).Unwrap();
     EXPECT_TRUE(window.Close().IsOk());
 }
 
 TEST_F(StartupWindowWin32Fixture, UserCloseIsReportedOnceAndStartupCanContinueHeadless) {
-    auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto created = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
     ASSERT_TRUE(StartupWindowTestAccess::RequestUserClose(window).IsOk());
@@ -218,7 +247,7 @@ TEST_F(StartupWindowWin32Fixture, UserCloseIsReportedOnceAndStartupCanContinueHe
 
 TEST_F(StartupWindowWin32Fixture, AsyncFailureIsStickyAndPreservesOriginalNativeCode) {
     constexpr std::int64_t kInjectedHResult = -2'003'232'331;
-    auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto created = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
     ASSERT_TRUE(
@@ -247,7 +276,7 @@ TEST_F(StartupWindowWin32Fixture, AsyncFailureIsStickyAndPreservesOriginalNative
 
 TEST_F(StartupWindowWin32Fixture, CloseReturnsUnconsumedAsyncFailureAfterJoining) {
     constexpr std::int64_t kInjectedHResult = -2'147'467'259;
-    auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto created = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
     ASSERT_TRUE(
@@ -268,21 +297,21 @@ TEST_F(StartupWindowWin32Fixture, CloseReturnsUnconsumedAsyncFailureAfterJoining
 
 TEST_F(StartupWindowWin32Fixture, DestructorProvidesNoThrowCloseAndJoinFallback) {
     {
-        auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+        auto created = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
         ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
         auto window = std::move(created).Unwrap();
         ASSERT_TRUE(
             StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{1}).IsOk());
     }
 
-    auto subsequentCreate = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto subsequentCreate = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(subsequentCreate.IsOk()) << subsequentCreate.GetError().Message();
     auto subsequentWindow = std::move(subsequentCreate).Unwrap();
     EXPECT_TRUE(subsequentWindow.Close().IsOk());
 }
 
 TEST_F(StartupWindowWin32Fixture, WrongOwnerThreadIsRejectedWithoutLosingMainThreadCleanup) {
-    auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto created = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
 

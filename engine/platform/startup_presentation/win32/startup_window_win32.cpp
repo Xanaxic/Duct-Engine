@@ -174,7 +174,8 @@ namespace detail {
 auto StartupWindowFactory::Create(
     StartupSplashSpec spec, StartupSplashSnapshot snapshot,
     std::optional<InjectedStartupWindowInitializationFailure> injectedFailure,
-    std::optional<std::uint32_t> initialDpiOverride) -> Result<StartupWindow> {
+    std::optional<std::uint32_t> initialDpiOverride, bool suppressRevealForTest)
+    -> Result<StartupWindow> {
     auto specValidation = ValidateStartupSplashSpec(spec);
     if (specValidation.IsErr()) {
         return Result<StartupWindow>::Err(std::move(specValidation).TakeError());
@@ -200,6 +201,7 @@ auto StartupWindowFactory::Create(
     }
     state->initializationFailure = std::move(injectedFailure);
     state->initialDpiOverride = initialDpiOverride;
+    state->suppressRevealForTest = suppressRevealForTest;
     state->closeEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (state->closeEvent == nullptr) {
         return Result<StartupWindow>::Err(
@@ -232,13 +234,19 @@ auto StartupWindowFactory::Create(
     return Result<StartupWindow>::Ok(StartupWindow{std::move(state)});
 }
 
+auto StartupWindowTestAccess::CreateHidden(StartupSplashSpec spec, StartupSplashSnapshot snapshot)
+    -> Result<StartupWindow> {
+    return StartupWindowFactory::Create(std::move(spec), std::move(snapshot), std::nullopt,
+                                        std::nullopt, true);
+}
+
 auto StartupWindowTestAccess::CreateWithInitializationFailure(StartupSplashSpec spec,
                                                               StartupSplashSnapshot snapshot,
                                                               Error error)
     -> Result<StartupWindow> {
     return StartupWindowFactory::Create(
         std::move(spec), std::move(snapshot),
-        InjectedStartupWindowInitializationFailure{.error = std::move(error)});
+        InjectedStartupWindowInitializationFailure{.error = std::move(error)}, std::nullopt, true);
 }
 
 auto StartupWindowTestAccess::CreateWithInitialDpi(StartupSplashSpec spec,
@@ -249,7 +257,8 @@ auto StartupWindowTestAccess::CreateWithInitialDpi(StartupSplashSpec spec,
                                           "Startup test DPI override must be non-zero",
                                           ErrorSubsystem::Platform);
     }
-    return StartupWindowFactory::Create(std::move(spec), std::move(snapshot), std::nullopt, dpi);
+    return StartupWindowFactory::Create(std::move(spec), std::move(snapshot), std::nullopt, dpi,
+                                        true);
 }
 
 auto StartupWindowTestAccess::CurrentPhysicalLayout(StartupWindow& window)
@@ -269,6 +278,49 @@ auto StartupWindowTestAccess::CurrentPhysicalLayout(StartupWindow& window)
             ErrorSubsystem::Platform);
     }
     return Result<StartupPhysicalLayout>::Ok(*window.state_->physicalLayout);
+}
+
+auto StartupWindowTestAccess::CurrentRevealState(StartupWindow& window)
+    -> Result<StartupWindowRevealState> {
+    if (window.state_ == nullptr) {
+        return Result<StartupWindowRevealState>::Err(
+            ErrorCode::InvalidState, "StartupWindow is moved-from", ErrorSubsystem::Platform);
+    }
+    auto owner = window.state_->ValidateOwnerThread("StartupWindow reveal-state query");
+    if (owner.IsErr()) {
+        return Result<StartupWindowRevealState>::Err(std::move(owner).TakeError());
+    }
+    std::scoped_lock lock(window.state_->revealMutex);
+    return Result<StartupWindowRevealState>::Ok(window.state_->revealState);
+}
+
+auto StartupWindowTestAccess::WaitForRevealState(StartupWindow& window,
+                                                 std::chrono::milliseconds timeout)
+    -> Result<StartupWindowRevealState> {
+    if (window.state_ == nullptr) {
+        return Result<StartupWindowRevealState>::Err(
+            ErrorCode::InvalidState, "StartupWindow is moved-from", ErrorSubsystem::Platform);
+    }
+    auto owner = window.state_->ValidateOwnerThread("StartupWindow reveal-state wait");
+    if (owner.IsErr()) {
+        return Result<StartupWindowRevealState>::Err(std::move(owner).TakeError());
+    }
+    if (timeout.count() < 0) {
+        return Result<StartupWindowRevealState>::Err(
+            ErrorCode::InvalidData, "StartupWindow reveal-state timeout must not be negative",
+            ErrorSubsystem::Platform);
+    }
+
+    std::unique_lock lock(window.state_->revealMutex);
+    const bool completed = window.state_->revealCondition.wait_for(lock, timeout, [&window] {
+        return window.state_->revealState != StartupWindowRevealState::Waiting;
+    });
+    if (!completed) {
+        return Result<StartupWindowRevealState>::Err(
+            ErrorCode::PlatformFailure, "Startup native thread did not reach its reveal deadline",
+            ErrorSubsystem::Platform);
+    }
+    return Result<StartupWindowRevealState>::Ok(window.state_->revealState);
 }
 
 auto StartupWindowTestAccess::RequestDpiChangeForTest(StartupWindow& window, std::uint32_t dpi,

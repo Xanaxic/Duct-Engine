@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-5 + step 6a/6b/6c transactional DPI passed; execute drag/reveal next (2026-07-21)
+Status: S1-D steps 1-5 + step 6a/6b/6c/6d delayed reveal passed; execute drag/activity next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1751,6 +1751,15 @@ apply/commit/draw 失败都沿既有 first-wins terminal 关闭 presentation，�
 收口；36/36 `no_window` cases 通过，18 个真实隐藏 Win32 cases 各重复 10 轮共 180 次通过，MSVC 与
 clang-cl `/W4 /WX` target 均编译。仍不调用 `ShowWindow`；下一执行点是同 DPI monitor/drag、reveal delay
 与 30 Hz activity。
+
+步骤 6d delayed reveal 已于 2026-07-21 通过：reveal deadline 在 presentation lifetime 建立时由
+`GetTickCount64` 冻结，native message loop 用有限 timeout 等待，不另建 timer thread、不 busy-spin；只有
+live HWND/compositor/initial snapshot 齐备时才执行 `ShowWindow(SW_SHOWNOACTIVATE)`，显示失败复用既有
+sticky terminal/headless 路径，到期前 Close event 优先且永不 show。target-private hidden factory 抑制真实
+显示但保留同一 deadline/message-loop 路径，使测试不会弹窗或闪屏。38/38 startup presentation
+`no_window` cases 通过，20 个 Win32 cases 各重复 10 轮共 200 次通过；MSVC 全量增量构建与 clang-cl
+`/W4 /WX` target 均编译。下一执行点是 background safe-zone drag、同 DPI monitor 拖动后的归一化与
+30 Hz activity。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

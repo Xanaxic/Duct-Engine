@@ -76,17 +76,26 @@ struct InjectedStartupWindowInitializationFailure {
     Error error;
 };
 
+enum class StartupWindowRevealState : std::uint8_t {
+    Waiting,
+    SuppressedForTest,
+    Visible,
+};
+
 class StartupWindowFactory final {
   public:
     [[nodiscard]] static auto
     Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
            std::optional<InjectedStartupWindowInitializationFailure> injectedFailure = std::nullopt,
-           std::optional<std::uint32_t> initialDpiOverride = std::nullopt) -> Result<StartupWindow>;
+           std::optional<std::uint32_t> initialDpiOverride = std::nullopt,
+           bool suppressRevealForTest = false) -> Result<StartupWindow>;
 };
 
 // Narrow integration seam for deterministic hidden-window lifetime and failure-path tests.
 class StartupWindowTestAccess final {
   public:
+    [[nodiscard]] static auto CreateHidden(StartupSplashSpec spec, StartupSplashSnapshot snapshot)
+        -> Result<StartupWindow>;
     [[nodiscard]] static auto CreateWithInitializationFailure(StartupSplashSpec spec,
                                                               StartupSplashSnapshot snapshot,
                                                               Error error) -> Result<StartupWindow>;
@@ -95,6 +104,11 @@ class StartupWindowTestAccess final {
                                                    std::uint32_t dpi) -> Result<StartupWindow>;
     [[nodiscard]] static auto CurrentPhysicalLayout(StartupWindow& window)
         -> Result<StartupPhysicalLayout>;
+    [[nodiscard]] static auto CurrentRevealState(StartupWindow& window)
+        -> Result<StartupWindowRevealState>;
+    [[nodiscard]] static auto WaitForRevealState(StartupWindow& window,
+                                                 std::chrono::milliseconds timeout)
+        -> Result<StartupWindowRevealState>;
     [[nodiscard]] static auto RequestDpiChangeForTest(StartupWindow& window, std::uint32_t dpi,
                                                       StartupMonitorWorkArea workArea)
         -> Result<void>;

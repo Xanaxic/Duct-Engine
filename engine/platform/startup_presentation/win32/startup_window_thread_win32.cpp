@@ -10,6 +10,7 @@
 #include <objbase.h>
 
 #include <exception>
+#include <limits>
 #include <new>
 #include <string>
 #include <utility>
@@ -54,7 +55,14 @@ auto HasPerMonitorV2Awareness() noexcept -> bool {
 
 NativeStartupWindowState::NativeStartupWindowState(StartupSplashSpec startupSpec,
                                                    std::thread::id owner)
-    : spec(std::move(startupSpec)), ownerThread(owner) {}
+    : spec(std::move(startupSpec)), ownerThread(owner) {
+    const std::uint64_t now = GetTickCount64();
+    const std::int64_t requestedDelay = spec.revealDelay.count();
+    const std::uint64_t delay = requestedDelay > 0 ? static_cast<std::uint64_t>(requestedDelay) : 0;
+    const std::uint64_t remaining = std::numeric_limits<std::uint64_t>::max() - now;
+    revealDeadlineTicks =
+        delay > remaining ? std::numeric_limits<std::uint64_t>::max() : now + delay;
+}
 
 NativeStartupWindowState::~NativeStartupWindowState() {
     closeRequested.store(true, std::memory_order_release);
@@ -394,6 +402,59 @@ void CompleteResponsivenessProbe(NativeStartupWindowState& state) {
     state.responsivenessCondition.notify_all();
 }
 
+[[nodiscard]] auto ComputeRevealWaitTimeout(NativeStartupWindowState& state) -> DWORD {
+    {
+        std::scoped_lock lock(state.revealMutex);
+        if (state.revealState != StartupWindowRevealState::Waiting) {
+            return INFINITE;
+        }
+    }
+
+    const std::uint64_t now = GetTickCount64();
+    if (now >= state.revealDeadlineTicks) {
+        return 0;
+    }
+    constexpr std::uint64_t kMaxFiniteWait = static_cast<std::uint64_t>(INFINITE) - 1U;
+    const std::uint64_t remaining = state.revealDeadlineTicks - now;
+    return static_cast<DWORD>(remaining > kMaxFiniteWait ? kMaxFiniteWait : remaining);
+}
+
+void PublishRevealState(NativeStartupWindowState& state, StartupWindowRevealState revealState) {
+    {
+        std::scoped_lock lock(state.revealMutex);
+        state.revealState = revealState;
+    }
+    state.revealCondition.notify_all();
+}
+
+[[nodiscard]] auto RevealStartupWindow(NativeStartupWindowState& state) -> Result<void> {
+    if (state.window == nullptr || state.compositor == nullptr ||
+        !state.currentSnapshot.has_value()) {
+        return Result<void>::Err(
+            MakeStateError("Startup reveal requires a live native presentation"));
+    }
+    {
+        std::scoped_lock lock(state.revealMutex);
+        if (state.revealState != StartupWindowRevealState::Waiting) {
+            return Result<void>::Ok();
+        }
+    }
+
+    if (state.suppressRevealForTest) {
+        PublishRevealState(state, StartupWindowRevealState::SuppressedForTest);
+        return Result<void>::Ok();
+    }
+
+    (void)ShowWindow(state.window, SW_SHOWNOACTIVATE);
+    if (!IsWindowVisible(state.window)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 "ShowWindow did not reveal the startup presentation",
+                                 ErrorSubsystem::Platform);
+    }
+    PublishRevealState(state, StartupWindowRevealState::Visible);
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ConsumeLatestSnapshot(NativeStartupWindowState& state) -> Result<void> {
     auto latest = state.snapshots.TakeLatest();
     if (!latest.has_value()) {
@@ -571,10 +632,17 @@ void ConsumeEndDrawRecreateInjection(NativeStartupWindowState& state) {
     HANDLE waitHandles[] = {state.closeEvent};
     bool running = true;
     while (running) {
-        const DWORD waitResult =
-            MsgWaitForMultipleObjectsEx(1, waitHandles, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        const DWORD waitResult = MsgWaitForMultipleObjectsEx(
+            1, waitHandles, ComputeRevealWaitTimeout(state), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (waitResult == WAIT_OBJECT_0) {
             break;
+        }
+        if (waitResult == WAIT_TIMEOUT) {
+            auto revealed = RevealStartupWindow(state);
+            if (revealed.IsErr()) {
+                return revealed;
+            }
+            continue;
         }
         if (waitResult == WAIT_FAILED) {
             return Result<void>::Err(MakeWin32Error("MsgWaitForMultipleObjectsEx", GetLastError()));
