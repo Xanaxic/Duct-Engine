@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-2 passed (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 passed (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1854,6 +1854,19 @@ resource root，不依赖已挂载 VFS、DGUI、Workbench 或 Editor UI theme；
 3 个产品单测锁定全量 asset catalog、geometry、palette、typography、placement 与 delay；MSVC Ninja target
 编译通过且 3/3 cases 通过，build-graph audit 与 include-boundary scan 均为 0 error/0 warning。测试未创建
 或显示任何 native window。
+
+步骤 3 已于 2026-07-22 通过：`EditorStartupSession` 先以 sequence 0 创建产品 bootstrap snapshot，再把
+observer 交给 `StartupTransaction::Create()` 原样发布 sequence 1 起的快照；observer 是 native window 的
+唯一 snapshot producer。session 只保留 observer-owned product model 的 `weak_ptr`，manifest 名称更新受
+owner-thread 约束且不直接写 window、不自增 sequence，下一次 transaction emission 才统一发布 Unicode
+subject。gate 文案按 frozen plan 预验证并持有 owned copy；总进度与真实 local rational 精确组合，portable
+三 limb 算法避免依赖 compiler-specific `uint128`，确实无法装入 presentation `uint64_t` contract 时显式
+记录 observer diagnostic 并转 headless。capability/Create/update/terminal-close failure 均不改变真实 startup
+transaction；用户关闭 presentation 后只关闭/join window 并继续 headless；Ready/Failed/Aborted terminal
+全部同步 close exactly once。16 个无窗口 session cases 覆盖 PM/CLI 文案、0→1 sequence、subject 单一发布、
+local fraction 极值、failure detach、user close、headless capability、terminal 与跨线程拒绝；MSVC Ninja target
+编译且 17/17 通过，既有 transaction/gate/visual-spec 合并回归为 43/43。build-graph 与 include boundary
+仍为 0 error/0 warning。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 

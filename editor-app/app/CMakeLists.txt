@@ -9,6 +9,9 @@ set(DUCT_EDITOR_APP_SOURCES
     bootstrap/editor_startup_gates.cpp
     startup/editor_startup_visual_spec.h
     startup/editor_startup_visual_spec.cpp
+    startup/editor_startup_session.h
+    startup/editor_startup_session_internal.h
+    startup/editor_startup_session.cpp
     manager/project_manager_controller.h
     manager/project_manager_controller.cpp
     manager/project_manager_dialogs.h

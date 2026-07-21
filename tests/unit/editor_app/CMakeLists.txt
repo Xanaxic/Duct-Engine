@@ -33,6 +33,16 @@ duct_add_gtest(duct_test_editor_startup_visual_spec
     LABELS "unit;editor_app;startup"
 )
 
+duct_add_gtest(duct_test_editor_startup_session
+    SOURCES test_editor_startup_session.cpp
+    LIBS
+        duct_editor_app
+        duct_startup_presentation
+        duct_application
+        duct_core
+    LABELS "unit;editor_app;startup"
+)
+
 duct_add_gtest(duct_test_project_manager
     SOURCES test_project_manager.cpp
     LIBS
