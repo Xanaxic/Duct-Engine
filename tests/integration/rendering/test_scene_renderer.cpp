@@ -285,7 +285,8 @@ auto FindResource(const duct::frame_graph::FrameGraphCompilePlan& plan,
     return nullptr;
 }
 
-auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan)
+auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan,
+                                     duct::rhi::PresentationTargetHandle expectedPresentationTarget)
     -> duct::Result<void> {
     const auto* sceneColor = FindPass(plan, "scene_color");
     if (sceneColor == nullptr) {
@@ -320,10 +321,25 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
                                        duct::ErrorSubsystem::Rendering);
     }
     const auto tonemapColorAttachments = duct::frame_graph::GetColorAttachments(*tonemap);
-    if (tonemapColorAttachments.empty() || tonemapColorAttachments[0].resource != 0) {
+    if (tonemapColorAttachments.empty()) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "tonemap pass must declare swapchain backbuffer color attachment",
+            "tonemap pass must declare a presentation-target color attachment",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const auto* presentationOutput = FindResource(plan, tonemapColorAttachments[0].resource);
+    if (presentationOutput == nullptr ||
+        presentationOutput->kind !=
+            duct::frame_graph::FrameGraphResourceKind::ImportedPresentationTarget ||
+        presentationOutput->presentationTarget != expectedPresentationTarget ||
+        presentationOutput->importedOwnership !=
+            duct::frame_graph::ImportedResourceOwnership::PresentationTarget ||
+        presentationOutput->outputKind != duct::frame_graph::FrameOutputKind::PresentationTarget ||
+        presentationOutput->outputPolicy != duct::frame_graph::FrameOutputPolicy::DirectPresent ||
+        presentationOutput->finalState != duct::frame_graph::FrameResourceState::Present) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "tonemap pass must target the acquired primary presentation output",
             duct::ErrorSubsystem::Rendering);
     }
 
@@ -826,7 +842,8 @@ auto RunSceneRendererIntegration() -> int {
             (void)duct::log::Shutdown();
             return 1;
         }
-        auto planValidation = ValidateScenePreviewCompilePlan(planResult.Unwrap().get());
+        auto planValidation = ValidateScenePreviewCompilePlan(
+            planResult.Unwrap().get(), gpuSetup.context.primaryPresentationTarget);
         if (planValidation.IsErr()) {
             PrintResultError("ScenePreview compile plan validation", planValidation);
             (void)device->AbortPresentationBatch(std::move(active.batch));

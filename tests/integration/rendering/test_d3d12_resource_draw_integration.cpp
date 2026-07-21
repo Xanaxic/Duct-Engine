@@ -341,7 +341,8 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
     auto noFrameCommandList = device.BeginCommandList();
     ASSERT_TRUE(noFrameCommandList.IsErr());
     EXPECT_EQ(noFrameCommandList.GetError().Code(), duct::ErrorCode::InvalidState);
-    EXPECT_NE(noFrameCommandList.GetError().Message().find("BeginFrame"), std::string_view::npos);
+    EXPECT_NE(noFrameCommandList.GetError().Message().find("active presentation batch"),
+              std::string_view::npos);
 
     auto beginFrame =
         duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);

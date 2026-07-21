@@ -536,6 +536,63 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                           "RenderRuntimeInstance::BuildFrameGraph: " +
                               std::string(buildGraph.GetError().Message()));
     }
+
+    if (active.acquired.size() != 1U) {
+        return abortFrame(ErrorCode::InvalidState,
+                          "Forward transparency test requires one acquired presentation target");
+    }
+    const auto acquired = active.acquired.front();
+    auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
+        "forward_transparency.primary_presentation_target", acquired.target, acquired.info,
+        active.frame);
+    if (presentationResource.IsErr()) {
+        return abortFrame(presentationResource.GetError().Code(),
+                          "FrameGraphBuilder::ImportPresentationTarget: " +
+                              std::string(presentationResource.GetError().Message()));
+    }
+    const auto backbuffer = presentationResource.Unwrap();
+    auto presentationPass = graph.GetBuilder().BeginPass(
+        "forward_transparency.presentation", duct::frame_graph::PassType::Graphics,
+        [backbuffer, acquiredInfo = acquired.info](
+            duct::frame_graph::ExecuteContext& context) -> duct::Result<void> {
+            auto target = context.ResolvePresentationTarget(
+                backbuffer, duct::frame_graph::FrameAccessIntent::Write);
+            if (target.IsErr()) {
+                return duct::PropagateError(std::move(target).TakeError(),
+                                            "ResolvePresentationTarget");
+            }
+
+            duct::rhi::RenderingInfo renderingInfo{};
+            renderingInfo.colorAttachment.target.kind =
+                duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+            renderingInfo.colorAttachment.target.presentationTarget = target.Unwrap();
+            renderingInfo.colorAttachment.format = acquiredInfo.colorFormat;
+            renderingInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
+            renderingInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
+            renderingInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
+            renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
+            renderingInfo.renderWidth = acquiredInfo.width;
+            renderingInfo.renderHeight = acquiredInfo.height;
+
+            auto begin = context.commandList.BeginRendering(renderingInfo);
+            if (begin.IsErr()) {
+                return begin;
+            }
+            return context.commandList.EndRendering();
+        });
+    if (presentationPass.IsErr()) {
+        return abortFrame(presentationPass.GetError().Code(),
+                          "FrameGraphBuilder::BeginPass(presentation): " +
+                              std::string(presentationPass.GetError().Message()));
+    }
+    auto presentationAttachment = graph.GetBuilder().SetColorAttachment(
+        backbuffer, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
+    if (presentationAttachment.IsErr()) {
+        return abortFrame(presentationAttachment.GetError().Code(),
+                          "FrameGraphBuilder::SetColorAttachment(presentation): " +
+                              std::string(presentationAttachment.GetError().Message()));
+    }
+
     auto compile = graph.Compile();
     if (compile.IsErr()) {
         return abortFrame(compile.GetError().Code(),
