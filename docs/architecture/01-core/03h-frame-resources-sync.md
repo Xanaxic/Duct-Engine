@@ -37,8 +37,8 @@ standards:
 
 | 范围 | 当前事实 |
 |------|----------|
-| Frames in flight | swapchain 创建 per-frame `VulkanFrameData`；默认请求 `maxFramesInFlight = 2`，实际 frame slot 数会 clamp 到 swapchain 实际 image count，避免 frame slot 数超过 backbuffer 数。 |
-| Per-frame resources | 每个 frame slot 有 command pool、primary command buffer、image-available semaphore、in-flight fence；每个 swapchain image 另有独立的 render-finished semaphore。frame slot 只按 frame index 取 fence/command pool，render-finished semaphore 只按 acquired image index 取用。 |
+| Frames in flight | Vulkan 的 device-global frame ring 由 `VulkanFrameExecutor` 创建并唯一推进；初次 device 创建仍把请求数 clamp 到 primary swapchain 实际 image count，但 swapchain recreation 冻结已协商的 device slot 数，不再重建或重置 device ring。D3D12 同样由 frame executor 持有 device-level allocator/fence slots。 |
+| Per-frame resources | Vulkan 每个 device frame slot 的 `VulkanDeviceFrameData` 只含 command pool、primary command buffer 与 submission fence；每个 presentation target 另按 device slot 持有 image-available semaphore、按 acquired swapchain image 持有 render-finished semaphore。target 不再拥有 command/fence ring 或第二套 frame cursor。 |
 | Submit/present | 当前使用 fence 等待 frame slot，binary semaphores 做 acquire/present，同步提交使用 synchronization2；public outcome 直接表达提交事实，outer `Err` 仅表示确定未提交。`VK_SUBOPTIMAL_KHR` 作为 Presented 完成当前帧并在下一帧边界重建 swapchain，`VK_ERROR_OUT_OF_DATE_KHR` 作为带 progress 的 out-of-date submission 请求重建，不能被误判为 device lost。 |
 | Timeline semaphore | feature profile 要求 Vulkan 1.3 timeline，但当前 frame lifecycle 仍以 fences/binary semaphores 为主。 |
 | GPU progress seam | Public RHI 已暴露 backend-neutral `GpuProgressValue` 与 `GpuRetirementToken`。当前 Vulkan/D3D12 将其桥接到 frame-slot fence progress：值单调递增/前进，但粒度仍是 frame/fence，不是完整多队列 timeline semaphore retirement。`IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork()` 只可用于 device-idle、已同步等待的 copy 路径或 test fake；backend/mock 必须在 `BeginFrame()` 到 submit/abort 之间拒绝它，避免 CPU command recording 已引用资源但尚无 submit/fence progress 的 hazard。 |
@@ -140,7 +140,8 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 - acquire 返回 `VK_ERROR_OUT_OF_DATE_KHR` 时，当前 frame 不开始，保留已 signaled 的 frame
   fence，并请求下一次 `BeginFrame()` 重建。
 - submit 已成功后 present 返回 `VK_ERROR_OUT_OF_DATE_KHR` 时，该 frame 已经交给 GPU，backend
-  必须清理当前 command list 并推进 frame slot / swapchain frame，再把错误返回给上层。
+  必须清理当前 command list 并推进唯一的 device frame slot，再把错误返回给上层；presentation target
+  不拥有第二套 frame cursor。
 - `vkQueueSubmit2` 在 fence 交给 GPU 前失败时，backend 必须把该 frame slot 的 in-flight
   fence 恢复为 signaled 状态，并显式返回/记录原始 submit 错误。
 - D3D12 command submit 在 `ExecuteCommandLists()` 成功返回后，必须先记录 frame slot fence，再处理

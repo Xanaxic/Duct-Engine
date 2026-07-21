@@ -1,12 +1,16 @@
 #include "engine/rendering/vulkan/vk_common.h"
+#include "engine/rendering/vulkan/vk_frame.h"
 #include "engine/rendering/vulkan/vk_swapchain_policy.h"
 #include "engine/rendering/vulkan/vk_swapchain_status.h"
 
 #include <gtest/gtest.h>
 
+#include <optional>
+
 namespace {
 
 using duct::rhi::PresentMode;
+using duct::rhi::vulkan::CreateDeviceFrameData;
 using duct::rhi::vulkan::MakeVkError;
 using duct::rhi::vulkan::detail::CanContinueSwapchainFrame;
 using duct::rhi::vulkan::detail::ChooseSwapchainPresentMode;
@@ -16,6 +20,7 @@ using duct::rhi::vulkan::detail::ClassifySwapchainPresentResult;
 using duct::rhi::vulkan::detail::ClassifyVulkanAcquireResult;
 using duct::rhi::vulkan::detail::ClassifyVulkanPresentResult;
 using duct::rhi::vulkan::detail::RequestsSwapchainRecreation;
+using duct::rhi::vulkan::detail::ResolvePresentationFrameSyncSlotCount;
 using duct::rhi::vulkan::detail::ResolveSwapchainFrameSlotCount;
 using duct::rhi::vulkan::detail::SwapchainResultAction;
 using duct::rhi::vulkan::detail::VulkanAcquireDisposition;
@@ -46,6 +51,16 @@ TEST(VulkanError, UsesOperationFallbackWithoutMaskingSpecificResults) {
     const auto deviceLost = MakeVkError("vkCreateSwapchainKHR", VK_ERROR_DEVICE_LOST,
                                         duct::ErrorCode::SwapchainCreationFailed);
     EXPECT_EQ(deviceLost.Code(), duct::ErrorCode::DeviceLost);
+}
+
+TEST(VulkanDeviceFrameRing, RejectsMissingDeviceAndEmptyRing) {
+    auto missingDevice = CreateDeviceFrameData(VK_NULL_HANDLE, 0, 2);
+    ASSERT_TRUE(missingDevice.IsErr());
+    EXPECT_EQ(missingDevice.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto emptyRing = CreateDeviceFrameData(reinterpret_cast<VkDevice>(1), 0, 0);
+    ASSERT_TRUE(emptyRing.IsErr());
+    EXPECT_EQ(emptyRing.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(VulkanAcquireStatus, SuccessIsTheOnlyOptimalAcquiredImage) {
@@ -245,6 +260,18 @@ TEST(VulkanSwapchainPolicy, RequestedImageCountTracksFramesInFlightBeforeSurface
 TEST(VulkanSwapchainPolicy, FrameSlotCountClampsToAvailableSwapchainImages) {
     EXPECT_EQ(ResolveSwapchainFrameSlotCount(2, 3), 2u);
     EXPECT_EQ(ResolveSwapchainFrameSlotCount(3, 2), 2u);
+}
+
+TEST(VulkanSwapchainPolicy, InitialPresentationSyncSlotsFollowResolvedDeviceRing) {
+    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(2, 3, std::nullopt), 2u);
+    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(3, 2, std::nullopt), 2u);
+}
+
+TEST(VulkanSwapchainPolicy, RecreatedTargetPreservesFrozenDeviceFrameRing) {
+    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(2, 3, 3u), 3u);
+    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(4, 3, 3u), 3u);
+    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(0, 3, 3u), 0u);
+    EXPECT_EQ(ResolvePresentationFrameSyncSlotCount(2, 3, 0u), 0u);
 }
 
 } // namespace

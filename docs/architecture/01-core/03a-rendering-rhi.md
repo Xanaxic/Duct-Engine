@@ -50,6 +50,12 @@ standards:
 > 只暴露 const record，状态只能经 registry 方法迁移。该 policy 当前不保存 native target payload、不证明
 > GPU/WSI completion，也未接入 v2 product path；两个 backend 的 native record/batch/retirement service 仍待
 > RHI v3 cutover 接线；
+> Vulkan private scaffolding 已把 device-global command pool/command buffer/submission-fence ring 从
+> `VulkanSwapchain` 移入 `VulkanFrameExecutor`：唯一 frame-slot cursor 由 executor 推进；swapchain 只保留
+> 按 device slot 索引的 target-local acquire semaphore 与按 acquired image 索引的 render-finished
+> semaphore，recreate 冻结协商后的 device slot 数且不重置 device ring。D3D12 原有 frame executor 已是
+> device allocator/fence ring owner；两后端仍通过 public RHI v2 单 target path 工作，multi-target batch
+> wiring 留在原子 v3 cutover；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链

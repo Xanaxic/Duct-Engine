@@ -4,6 +4,7 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/vulkan/vk_frame.h"
 
 #include <vulkan/vulkan.h>
 
@@ -80,15 +81,15 @@ class VulkanFrameExecutor {
         -> Result<RhiSubmitAndPresentOutcome>;
 
   private:
-    enum class FrameTrackingResizeMode : std::uint8_t {
-        ResetRing,
-        PreserveRingAfterDeviceIdle,
-    };
-
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
     [[nodiscard]] auto EnsureAbortCommandPool() -> Result<void>;
     void DestroyAbortResources() noexcept;
-    void ResizeFrameTracking(std::uint32_t framesInFlight, FrameTrackingResizeMode mode);
+    void ResetFrameTracking(std::uint32_t framesInFlight);
+    [[nodiscard]] auto GetDeviceFrame(std::uint32_t frameSlot) noexcept -> VulkanDeviceFrameData*;
+    [[nodiscard]] auto GetDeviceFrame(std::uint32_t frameSlot) const noexcept
+        -> const VulkanDeviceFrameData*;
+    [[nodiscard]] auto GetCurrentDeviceFrame() noexcept -> VulkanDeviceFrameData&;
+    [[nodiscard]] auto GetCurrentDeviceFrame() const noexcept -> const VulkanDeviceFrameData&;
     void RequestSwapchainRecreationFromCurrentExtent() noexcept;
     void FinishSubmittedFrame() noexcept;
     void UpdateGpuIdleFromSubmittedFrames() noexcept;
@@ -113,6 +114,7 @@ class VulkanFrameExecutor {
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t lastSubmittedFrameSlot_ = 0;
     bool frameInProgress_ = false;
+    std::vector<VulkanDeviceFrameData> deviceFrames_;
     std::vector<std::uint64_t> submittedFrameSerials_;
     std::vector<GpuProgressValue> submittedFrameProgress_;
     GpuProgressValue lastSubmittedGpuProgress_{};

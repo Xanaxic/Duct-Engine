@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace duct::rhi::vulkan::detail {
@@ -43,8 +44,9 @@ namespace duct::rhi::vulkan::detail {
     return VK_PRESENT_MODE_FIFO_KHR;
 }
 
-[[nodiscard]] constexpr auto ChooseSwapchainRequestedImageCount(
-    const VkSurfaceCapabilitiesKHR& capabilities, std::uint32_t requestedMaxFramesInFlight) noexcept
+[[nodiscard]] constexpr auto
+ChooseSwapchainRequestedImageCount(const VkSurfaceCapabilitiesKHR& capabilities,
+                                   std::uint32_t requestedMaxFramesInFlight) noexcept
     -> std::uint32_t {
     const std::uint32_t preferredImageCount = std::max(3u, requestedMaxFramesInFlight);
 
@@ -56,14 +58,29 @@ namespace duct::rhi::vulkan::detail {
     return imageCount;
 }
 
-[[nodiscard]] constexpr auto ResolveSwapchainFrameSlotCount(
-    std::uint32_t actualImageCount, std::uint32_t requestedMaxFramesInFlight) noexcept
-    -> std::uint32_t {
+[[nodiscard]] constexpr auto
+ResolveSwapchainFrameSlotCount(std::uint32_t actualImageCount,
+                               std::uint32_t requestedMaxFramesInFlight) noexcept -> std::uint32_t {
     if (actualImageCount == 0 || requestedMaxFramesInFlight == 0) {
         return 0;
     }
 
     return std::min(actualImageCount, requestedMaxFramesInFlight);
+}
+
+// Initial creation may clamp the device frame ring to the primary target's image count. Once that
+// device-global ring exists, target recreation must preserve its slot count even if the recreated
+// swapchain exposes a different image count.
+[[nodiscard]] constexpr auto ResolvePresentationFrameSyncSlotCount(
+    std::uint32_t actualImageCount, std::uint32_t requestedMaxFramesInFlight,
+    std::optional<std::uint32_t> frozenDeviceFrameSlotCount) noexcept -> std::uint32_t {
+    if (actualImageCount == 0) {
+        return 0;
+    }
+    if (frozenDeviceFrameSlotCount.has_value()) {
+        return *frozenDeviceFrameSlotCount;
+    }
+    return ResolveSwapchainFrameSlotCount(actualImageCount, requestedMaxFramesInFlight);
 }
 
 } // namespace duct::rhi::vulkan::detail
