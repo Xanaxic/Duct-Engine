@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 passed; step 4 bootstrap composition and successful-run terminal invariant passed, handoff evidence in progress (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 passed; step 4 automated dual-backend handoff passed, manual product/visual evidence in progress (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1884,7 +1884,15 @@ transaction 若仍为 `Planned` / `Running` 或已经 `Failed`，一律返回 pr
 startup 组合回归 71/71、editor-app 全标签 235/235、MSVC Ninja Debug 全量增量构建 68/68 通过；
 editor-app 对 `startup-presentation` 的真实 CMake 依赖已登记进 architecture front-matter 并重新生成
 ArchMap，build-graph、include-boundary、ArchMap source check 与 9/9 ArchMap tests 均通过。
-真实 hidden/post-show Presented 组合与 backend/视觉 matrix 仍是后续完成门，当前不宣称步骤 4 整体完成。
+正式 Application GPU integration 现以真实临时 `.ductproj`、expected ProjectId、backend config、完整
+Application + test-render-path + handoff gate plan 启动；test render path 在 factory 内耗尽自己的 writer，
+每帧通过 FrameGraph 向 acquired primary target 提交合法 clear-to-Present pass。Vulkan 与 D3D12 两条路径
+均证明 factory/首个 Tick 时 Window 仍 hidden，transaction 只能在后续 visible Present 后 terminal `Ready`
+一次，下一 Tick 观察到 Window visible 后才自动请求退出；实际 RHI backend 与 SDL surface intent 仍分别
+锁定 Vulkan/`SDL_WINDOW_VULKAN` 和 D3D12/non-Vulkan。MSVC+Ninja 显式启用 GPU gates 后，两条 deferred
+handoff cases 各 1/1、既有 backend-selection cases 2/2 通过。测试窗口为短时 320 × 200 真窗口；该证据
+关闭了步骤 4 的自动双 backend Application handoff gate，但不替代正式 Editor + Splash 的人工视觉 oracle、
+焦点/黑白帧观察与 150% Project Manager gate。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 
