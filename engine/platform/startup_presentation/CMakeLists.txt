@@ -4,6 +4,9 @@ set(DUCT_STARTUP_PRESENTATION_SOURCES
 
 if(WIN32)
     list(APPEND DUCT_STARTUP_PRESENTATION_SOURCES
+        win32/startup_window_compositor_win32.cpp
+        win32/startup_window_image_win32.cpp
+        win32/startup_window_text_win32.cpp
         win32/startup_window_thread_win32.cpp
         win32/startup_window_win32.cpp
     )
@@ -19,6 +22,9 @@ set(DUCT_STARTUP_PRESENTATION_PRIVATE_HEADERS
 
 if(WIN32)
     list(APPEND DUCT_STARTUP_PRESENTATION_PRIVATE_HEADERS
+        win32/startup_window_compositor_win32.h
+        win32/startup_window_image_win32.h
+        win32/startup_window_text_win32.h
         win32/startup_window_win32_internal.h
     )
 endif()
@@ -44,8 +50,11 @@ if(WIN32)
         _UNICODE
     )
     target_link_libraries(duct_startup_presentation PRIVATE
+        d2d1
+        dwrite
         ole32
         user32
+        windowscodecs
     )
 endif()
 

@@ -1,5 +1,6 @@
 #include "engine/platform/startup_presentation/startup_window_internal.h"
 
+#include "startup_window_fixture_win32.h"
 #include "startup_window_test_support.h"
 
 #include <gtest/gtest.h>
@@ -26,6 +27,7 @@ using duct::startup_presentation::StartupWindowUpdateOutcome;
 using duct::startup_presentation::detail::StartupWindowTestAccess;
 using duct::startup_presentation::test::MakeSnapshot;
 using duct::startup_presentation::test::MakeValidSpec;
+using duct::startup_presentation::test::StartupWindowWin32Fixture;
 
 static_assert(!std::is_copy_constructible_v<StartupWindow>);
 static_assert(!std::is_copy_assignable_v<StartupWindow>);
@@ -39,12 +41,12 @@ static_assert(std::is_nothrow_move_assignable_v<StartupWindow>);
     return snapshot;
 }
 
-TEST(StartupWindowWin32, ManifestMakesPerMonitorV2CapabilityAvailable) {
+TEST_F(StartupWindowWin32Fixture, ManifestMakesPerMonitorV2CapabilityAvailable) {
     const auto capability = StartupWindow::QueryCapability();
     EXPECT_TRUE(std::holds_alternative<StartupWindowAvailable>(capability));
 }
 
-TEST(StartupWindowWin32, PublicCreateRejectsInvalidInputsBeforeStartingNativeLifetime) {
+TEST_F(StartupWindowWin32Fixture, PublicCreateRejectsInvalidInputsBeforeStartingNativeLifetime) {
     auto invalidSpec = MakeValidSpec();
     invalidSpec.assets.backgrounds.clear();
     auto rejectedSpec = StartupWindow::Create(std::move(invalidSpec), MakeSnapshot());
@@ -57,7 +59,7 @@ TEST(StartupWindowWin32, PublicCreateRejectsInvalidInputsBeforeStartingNativeLif
     EXPECT_EQ(rejectedSnapshot.GetError().Code(), ErrorCode::InvalidData);
 }
 
-TEST(StartupWindowWin32, HiddenNativeThreadRespondsUpdatesMovesAndClosesIdempotently) {
+TEST_F(StartupWindowWin32Fixture, HiddenNativeThreadRespondsUpdatesMovesAndClosesIdempotently) {
     auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     StartupWindow window = std::move(created).Unwrap();
@@ -78,7 +80,7 @@ TEST(StartupWindowWin32, HiddenNativeThreadRespondsUpdatesMovesAndClosesIdempote
     EXPECT_EQ(afterClose.GetError().Code(), ErrorCode::InvalidState);
 }
 
-TEST(StartupWindowWin32, CreationFailureHandshakeJoinsAfterPartialNativeInitialization) {
+TEST_F(StartupWindowWin32Fixture, CreationFailureHandshakeJoinsAfterPartialNativeInitialization) {
     constexpr std::int64_t kInjectedHResult = -2'147'467'259;
     auto failed = StartupWindowTestAccess::CreateWithInitializationFailure(
         MakeValidSpec(), MakeSnapshot(),
@@ -97,7 +99,7 @@ TEST(StartupWindowWin32, CreationFailureHandshakeJoinsAfterPartialNativeInitiali
     EXPECT_TRUE(window.Close().IsOk());
 }
 
-TEST(StartupWindowWin32, UserCloseIsReportedOnceAndStartupCanContinueHeadless) {
+TEST_F(StartupWindowWin32Fixture, UserCloseIsReportedOnceAndStartupCanContinueHeadless) {
     auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
@@ -122,7 +124,7 @@ TEST(StartupWindowWin32, UserCloseIsReportedOnceAndStartupCanContinueHeadless) {
     EXPECT_TRUE(window.Close().IsOk());
 }
 
-TEST(StartupWindowWin32, AsyncFailureIsStickyAndPreservesOriginalNativeCode) {
+TEST_F(StartupWindowWin32Fixture, AsyncFailureIsStickyAndPreservesOriginalNativeCode) {
     constexpr std::int64_t kInjectedHResult = -2'003'232'331;
     auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
@@ -151,7 +153,7 @@ TEST(StartupWindowWin32, AsyncFailureIsStickyAndPreservesOriginalNativeCode) {
     EXPECT_TRUE(window.Close().IsOk());
 }
 
-TEST(StartupWindowWin32, CloseReturnsUnconsumedAsyncFailureAfterJoining) {
+TEST_F(StartupWindowWin32Fixture, CloseReturnsUnconsumedAsyncFailureAfterJoining) {
     constexpr std::int64_t kInjectedHResult = -2'147'467'259;
     auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
@@ -172,7 +174,7 @@ TEST(StartupWindowWin32, CloseReturnsUnconsumedAsyncFailureAfterJoining) {
     EXPECT_TRUE(window.Close().IsOk());
 }
 
-TEST(StartupWindowWin32, DestructorProvidesNoThrowCloseAndJoinFallback) {
+TEST_F(StartupWindowWin32Fixture, DestructorProvidesNoThrowCloseAndJoinFallback) {
     {
         auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
         ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
@@ -187,7 +189,7 @@ TEST(StartupWindowWin32, DestructorProvidesNoThrowCloseAndJoinFallback) {
     EXPECT_TRUE(subsequentWindow.Close().IsOk());
 }
 
-TEST(StartupWindowWin32, WrongOwnerThreadIsRejectedWithoutLosingMainThreadCleanup) {
+TEST_F(StartupWindowWin32Fixture, WrongOwnerThreadIsRejectedWithoutLosingMainThreadCleanup) {
     auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();

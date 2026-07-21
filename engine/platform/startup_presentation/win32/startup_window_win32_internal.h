@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <exception>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -30,6 +31,9 @@ inline constexpr UINT kSnapshotAvailableMessage = WM_APP + 0x150U;
 inline constexpr UINT kResponsivenessProbeMessage = WM_APP + 0x151U;
 inline constexpr UINT kRequestUserCloseTestMessage = WM_APP + 0x152U;
 inline constexpr UINT kInjectAsyncFailureTestMessage = WM_APP + 0x153U;
+inline constexpr UINT kInjectEndDrawRecreateTestMessage = WM_APP + 0x154U;
+
+class StartupWindowCompositor;
 
 [[nodiscard]] auto MakeWin32Error(std::string_view operation, DWORD nativeCode) -> Error;
 [[nodiscard]] auto MakeHResultError(std::string_view operation, HRESULT nativeCode) -> Error;
@@ -81,10 +85,14 @@ class NativeStartupWindowState {
     std::optional<Error> pendingInjectedFailure;
     std::optional<InjectedStartupWindowInitializationFailure> initializationFailure;
 
+    std::mutex compositorTestMutex;
+    std::optional<std::uint32_t> pendingEndDrawRecreateFailures;
+
     // Native-thread-owned after the Create handshake starts.
     HWND window = nullptr;
     bool comInitialized = false;
     std::optional<StartupSplashSnapshot> currentSnapshot;
+    std::unique_ptr<StartupWindowCompositor> compositor;
 };
 
 void NativeThreadMain(NativeStartupWindowState& state) noexcept;

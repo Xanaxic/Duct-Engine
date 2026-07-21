@@ -5,12 +5,25 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <string_view>
+
+#if defined(DUCT_PLATFORM_WINDOWS)
+#include <process.h>
+#endif
 
 namespace duct::startup_presentation::test {
 
 [[nodiscard]] inline auto FixturePath(std::string_view filename) -> std::filesystem::path {
-    return std::filesystem::temp_directory_path() / "duct_startup_presentation_fixture" / filename;
+#if defined(DUCT_PLATFORM_WINDOWS)
+    static const std::filesystem::path fixtureRoot =
+        std::filesystem::temp_directory_path() /
+        ("duct_startup_presentation_fixture_" + std::to_string(_getpid()));
+#else
+    static const std::filesystem::path fixtureRoot =
+        std::filesystem::temp_directory_path() / "duct_startup_presentation_fixture";
+#endif
+    return fixtureRoot / filename;
 }
 
 [[nodiscard]] inline auto Typography(float size, float minimum,

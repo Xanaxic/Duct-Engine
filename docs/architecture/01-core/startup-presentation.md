@@ -26,14 +26,16 @@ startup transaction。
 
 当前 S1-D foundation 已落纯数据 visual contract、创建前 validation、跨线程 latest-wins mailbox，以及
 Windows move-only handle、专用 native thread、隐藏 HWND/message loop、create handshake、sticky terminal
-failure 与确定性 close/join；尚无 native compositor 或产品接线。
+failure、确定性 close/join和 target-private WIC/DirectWrite/Direct2D compositor。窗口仍保持隐藏，尚未进入
+步骤 6 的 monitor/DPI sizing、reveal/activity 或产品接线。
 
 ## 依赖
 
 - Duct module 只依赖 `duct_core` 的 `Result<T>` / `Error` contract；
 - 不依赖 `duct_platform`、SDL、Application、Editor UI、DGUI/ImGui 或 RHI；
-- Windows lifecycle backend 仅 PRIVATE 链接 `user32` / `ole32`；当前不链接 WIC、DirectWrite、Direct2D
-  或 DWM。后续 compositor 系统库只能 PRIVATE 链入本 target，禁止进入 `duct_platform`。
+- Windows backend 仅 PRIVATE 链接 `user32`、`ole32`、`windowscodecs`、`dwrite` 与 `d2d1`；这些系统库
+  不进入 public contract，也不污染 `duct_platform`。HWND render target 由系统 DWM 合成，不建立 engine
+  RHI device/swapchain。
 
 ## 模块划分
 
@@ -42,8 +44,13 @@ failure 与确定性 close/join；尚无 native compositor 或产品接线。
 - `startup_window.cpp`：纯 validation、UTF-8 contract、sequence/progress/terminal mailbox 实现；
 - `win32/startup_window_win32.cpp`：creator-thread public handle/factory、terminal observation、test seam；
 - `win32/startup_window_thread_win32.cpp`：dedicated STA thread、隐藏 HWND/message loop、create handshake 与
-  native cleanup；`startup_window_win32_internal.h` 是两者 target-private state contract。后续 compositor
-  继续挂在 native thread owner，不回塞 public handle 文件。
+  native cleanup；`startup_window_win32_internal.h` 是 public handle、thread 与 compositor 的 target-private
+  state contract；
+- `win32/startup_window_image_win32.*`：只解码当前选中 tier 的 cache-on-load WIC PNG/JPEG 并核对实际像素；
+- `win32/startup_window_text_win32.*`：隔离 DirectWrite factory、per-font private collection、UTF-8→UTF-16
+  转换、format/trimming 与 Unicode draw；
+- `win32/startup_window_compositor_win32.*`：D2D HWND target、device-dependent bitmap/brush、dirty-slot redraw
+  和 bounded recreate policy。三个技术 owner 都只由 native thread 创建、访问和销毁。
 
 ## 当前接口与不变量
 
@@ -72,7 +79,19 @@ Windows `StartupWindow` 额外固定：
 4. `Update/Close` 强制 creator-thread affinity。用户关闭和异步 failure first-wins、单次交付；failure 保留
    原始 `NativeErrorCode`，没有后续 Update 消费时由 terminal `Close` 在 join 后返回；
 5. 首次 `Close` 无论 terminal success/failure 都先 join；重复 Close 为 Ok；显式 Close 后 Update 为
-   `InvalidState`；析构与 move assignment 具有 no-throw close/join fallback。
+   `InvalidState`；析构与 move assignment 具有 no-throw close/join fallback；
+6. 当前 compositor 只选择并读取 catalog 的 100% tier；未选中的 200%/400% 文件不会被 Create 预读。WIC
+   只接受真实 PNG/JPEG container，decoded dimensions 必须匹配该 tier metadata；cache-on-load bitmap 使
+   device target 重建不重复读取源文件；
+7. 两个 bundled TTF 各自建立 isolated DirectWrite private collection，不调用全局字体注册 API；每次
+   snapshot draw 前均用显式长度和 `MB_ERR_INVALID_CHARS` 转换五段 UTF-8 文本；
+8. Create handshake 只有在 WIC decode、private font/text format、D2D HWND target、bitmap/brush 和 initial
+   full draw 全部成功后才返回；`Update::Applied` 仍只表示 mailbox/message 投递，不伪称同步 present；
+9. initial/WM_PAINT 做 full redraw；snapshot update 依赖 retain-contents，只恢复六个固定 dirty slots 的
+   background 再画动态 overlay，不重复 decode background；bitmap 和 target 均钉在 96 DPI，避免图片文件
+   自带 DPI metadata 改变 source rect 或产生隐性 crop；
+10. `EndDraw == D2DERR_RECREATE_TARGET` 只允许一次 device-dependent resource rebuild + full-frame retry；
+    同一 draw 第二次失败立即进入 sticky terminal，保留失败 HRESULT，不无限重试。
 
 ## 设计决策
 
@@ -81,24 +100,26 @@ Windows `StartupWindow` 额外固定：
   仍用显式长度的 native conversion；
 - mailbox 的 mutex 是 product/main producer 与 native window consumer 之间的唯一数据共享面；native
   thread 永不回调 Application/Editor；
-- hidden HWND 是 compositor/sizing/reveal 接入前的真实 lifetime owner，不调用 `ShowWindow`，也不伪装成
-  已完成视觉；public main thread 只知道 opaque state；
+- hidden HWND 已是 compositor 的真实 lifetime owner，但 sizing/reveal 接入前仍不调用 `ShowWindow`，也
+  不伪装成已完成视觉；public main thread 只知道 opaque state；
 - Win32 create fault、user close、async failure 与 responsiveness 使用 internal deterministic seam 测试；
   seam 不进入 public API；
-- background/font 文件存在性、decode、像素内容、色彩空间和 provenance 不属于当前纯模型切片，后续由
-  runtime selected-tier validation 与 repo asset gate 分别拥有；
+- runtime 已拥有 selected-tier 文件存在性、container/decode、actual dimensions 与 DirectWrite font
+  load；全 catalog hash、16:9、ICC/sRGB、opaque pixel、license/provenance 仍由后续 repo asset gate 拥有；
 - `duct_platform` 保持零 2D compositor link。任何 production reverse dependency 都是架构违规。
 
 ## 当前缺口
 
-尚未实现 WIC background decode、DirectWrite private fonts/text、Direct2D/DWM composition、fixed-slot
-physical layout、drag/reveal delay/30 Hz activity animation、DPI/multi-monitor sizing 与 density tier runtime
-selection、Linux typed Unavailable、Editor product session/link，以及背景/font assets。因此当前只能宣称
-Windows native lifetime foundation，不能宣称可见 Loading 或最终视觉已完成。
+尚未实现 fixed-slot 的 monitor/DPI physical transform、drag/reveal delay/30 Hz activity animation、
+DPI/multi-monitor sizing 与 100/200/400 density tier runtime selection、Linux typed Unavailable、Editor
+product session/link，以及专用 startup background/font bundle。因此当前只能宣称 Windows hidden native
+compositor foundation，不能宣称可见 Loading 或最终视觉已完成。
 
 ## 验证
 
-`duct_test_startup_window_model` 共 22 个 `no_window` cases：除完整 model/mailbox contract 外，还用嵌入同款
-Per-Monitor V2 manifest 的真实隐藏 HWND 覆盖 capability、message-loop responsiveness、move-only/owner
-thread、Update、幂等 Close、RAII fallback、部分初始化失败 handshake join、ClosedByUser、sticky native
-failure 的 Update/Close 两条消费路径与原始 HRESULT；9 个 Win32 cases 额外 repeat-until-fail 20 轮通过。
+`duct_test_startup_window_model` 共 28 个 `no_window` cases：除完整 model/mailbox contract 外，还用进程唯一
+临时 fixture 生成真实 PNG/JPEG/BMP、复制真实 TTF，并在嵌入同款 Per-Monitor V2 manifest 的隐藏 HWND 上
+覆盖 PNG/JPEG decode、container/size rejection、missing image/invalid font cleanup、Unicode initial/update draw、
+单次 target recreate recovery、二次 recreate sticky HRESULT，以及既有 responsiveness、move-only/owner
+thread、幂等 Close、RAII、部分初始化失败、ClosedByUser 和 failure observation。最终 15 个 Win32 cases
+各 repeat-until-fail 20 轮，共 300 次通过；所有用例均不调用 `ShowWindow`。

@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-4 passed; execute step 5 native compositor next (2026-07-21)
+Status: S1-D steps 1-5 passed; execute step 6 interaction/DPI/reveal next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1711,8 +1711,20 @@ latest-wins mailbox + native thread queue 投递，Close 用 event 唤醒并确�
 first-wins 且 single-delivery，未被 Update 消费的原始 native error 由 Close 在 join 后返回，重复 Close
 幂等，析构兜底 no-throw 收口。`duct_test_startup_window_model` 22/22 通过，其中 9 个真实隐藏 HWND 的
 `no_window` Win32 cases repeat-until-fail 20 轮通过，覆盖部分初始化失败、响应性、thread affinity、move、
-user close、sticky HRESULT、Update/Close 两条 error observation 与 RAII。当前绝不调用 ShowWindow；下一
-执行点是步骤 5 WIC/DirectWrite/Direct2D compositor，仍未进入产品路径。
+user close、sticky HRESULT、Update/Close 两条 error observation 与 RAII。该步骤切片绝不调用 ShowWindow，
+也未进入产品路径。
+
+步骤 5 已于 2026-07-21 通过：target-private backend 按技术 owner 拆为 WIC image、DirectWrite text 与
+Direct2D compositor 三个单元；Create 只读取 100% selected tier，WIC cache-on-load 仅接受 PNG/JPEG 并
+复核 decoded dimensions，未选 200%/400% tier 不预读。两个 TTF 各自建立 isolated process-private
+DirectWrite collection，五段文本以显式长度和 `MB_ERR_INVALID_CHARS` 转成 UTF-16；D2D HWND target 固定
+96 DPI source geometry，避免图片 metadata 引入 crop，initial full draw 纳入 handshake，snapshot update 只
+恢复六个 retain-contents dirty slots 后重画 overlay。`D2DERR_RECREATE_TARGET` 只允许一次重建 + full redraw；
+第二次失败以 sticky terminal 保留原 HRESULT。`d2d1` / `dwrite` / `windowscodecs` 仅 PRIVATE 链入
+`duct_startup_presentation`，`duct_platform` 未受污染。自生成 PNG/JPEG/BMP、真实 TTF、missing/corrupt asset、
+Unicode update 和 recreate fault seam 全部使用进程唯一临时 fixture；28/28 `no_window` cases 通过，最终
+15 个真实隐藏 Win32 cases 各重复 20 轮共 300 次通过。当前仍不调用 `ShowWindow`；下一执行点是步骤 6
+fixed-slot physical transform、drag、user-close-headless、reveal delay、DPI/multi-monitor 与 30 Hz activity。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

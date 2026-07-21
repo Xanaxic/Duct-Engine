@@ -5,6 +5,9 @@ set(DUCT_STARTUP_PRESENTATION_TEST_SOURCES
 
 if(WIN32)
     list(APPEND DUCT_STARTUP_PRESENTATION_TEST_SOURCES
+        startup_window_fixture_win32.cpp
+        startup_window_fixture_win32.h
+        test_startup_window_compositor_win32.cpp
         test_startup_window_win32.cpp
         ${PROJECT_SOURCE_DIR}/resources/windows/editor.manifest
     )

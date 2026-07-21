@@ -1,0 +1,314 @@
+#include "engine/platform/startup_presentation/win32/startup_window_compositor_win32.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/platform/startup_presentation/win32/startup_window_image_win32.h"
+#include "engine/platform/startup_presentation/win32/startup_window_text_win32.h"
+#include "engine/platform/startup_presentation/win32/startup_window_win32_internal.h"
+
+#if defined(DUCT_PLATFORM_WINDOWS)
+
+#include <d2d1.h>
+#include <d2d1helper.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <new>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace duct::startup_presentation::detail::win32 {
+namespace {
+
+using Microsoft::WRL::ComPtr;
+
+[[nodiscard]] auto InvalidCompositorData(std::string message) -> Error {
+    return Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Platform);
+}
+
+[[nodiscard]] auto ToD2DColor(const RgbaColor& color) noexcept -> D2D1_COLOR_F {
+    return D2D1::ColorF(color.red, color.green, color.blue, color.alpha);
+}
+
+[[nodiscard]] auto ToD2DRect(const DipRect& rect) noexcept -> D2D1_RECT_F {
+    return D2D1::RectF(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
+}
+
+[[nodiscard]] auto FindHundredPercentBackground(const StartupSplashSpec& spec)
+    -> Result<StartupImageVariant> {
+    const auto found = std::find_if(
+        spec.assets.backgrounds.begin(), spec.assets.backgrounds.end(),
+        [](const StartupImageVariant& variant) { return variant.scalePercent == 100; });
+    if (found == spec.assets.backgrounds.end()) {
+        return Result<StartupImageVariant>::Err(
+            InvalidCompositorData("Startup background catalog lost its 100% density tier"));
+    }
+    return Result<StartupImageVariant>::Ok(*found);
+}
+
+} // namespace
+
+struct StartupWindowCompositor::Impl final {
+    Impl(HWND nativeWindow, const StartupSplashSpec& startupSpec)
+        : window(nativeWindow), spec(startupSpec) {}
+
+    [[nodiscard]] auto Initialize() -> Result<void> {
+        auto selected = FindHundredPercentBackground(spec);
+        if (selected.IsErr()) {
+            return Result<void>::Err(std::move(selected).TakeError());
+        }
+        auto decoded = StartupBackgroundImage::Decode(selected.Unwrap());
+        if (decoded.IsErr()) {
+            return Result<void>::Err(std::move(decoded).TakeError());
+        }
+        backgroundImage = std::move(decoded).Unwrap();
+
+        auto createdText = StartupTextRenderer::Create(spec.style);
+        if (createdText.IsErr()) {
+            return Result<void>::Err(std::move(createdText).TakeError());
+        }
+        textRenderer = std::move(createdText).Unwrap();
+
+        const HRESULT result = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                                                 d2dFactory.ReleaseAndGetAddressOf());
+        if (FAILED(result)) {
+            return Result<void>::Err(MakeHResultError("D2D1CreateFactory", result));
+        }
+        return CreateDeviceResources();
+    }
+
+    [[nodiscard]] auto Draw(const StartupSplashSnapshot& snapshot, StartupRedrawScope scope)
+        -> Result<void> {
+        auto preparedText = textRenderer->Prepare(snapshot);
+        if (preparedText.IsErr()) {
+            return Result<void>::Err(std::move(preparedText).TakeError());
+        }
+
+        HRESULT result = DrawOnce(preparedText.Unwrap(), snapshot, scope);
+        if (result != D2DERR_RECREATE_TARGET) {
+            if (FAILED(result)) {
+                return Result<void>::Err(MakeHResultError("ID2D1RenderTarget::EndDraw", result));
+            }
+            return Result<void>::Ok();
+        }
+
+        DiscardDeviceResources();
+        auto recreate = CreateDeviceResources();
+        if (recreate.IsErr()) {
+            return recreate;
+        }
+
+        // Recreated targets have no retained contents, so the single bounded retry is full-frame.
+        result = DrawOnce(preparedText.Unwrap(), snapshot, StartupRedrawScope::Full);
+        if (FAILED(result)) {
+            return Result<void>::Err(
+                MakeHResultError("ID2D1RenderTarget::EndDraw(after recreate)", result));
+        }
+        return Result<void>::Ok();
+    }
+
+    void InjectEndDrawRecreateFailuresForTest(std::uint32_t count) noexcept {
+        injectedRecreateFailures = count;
+    }
+
+    [[nodiscard]] auto CreateDeviceResources() -> Result<void> {
+        RECT client{};
+        if (!GetClientRect(window, &client)) {
+            return Result<void>::Err(
+                MakeWin32Error("GetClientRect(startup compositor)", GetLastError()));
+        }
+        const LONG width = client.right - client.left;
+        const LONG height = client.bottom - client.top;
+        if (width <= 0 || height <= 0) {
+            return Result<void>::Err(
+                InvalidCompositorData("Startup compositor requires a non-empty client area"));
+        }
+
+        const D2D1_RENDER_TARGET_PROPERTIES targetProperties = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0F, 96.0F);
+        const D2D1_HWND_RENDER_TARGET_PROPERTIES hwndProperties = D2D1::HwndRenderTargetProperties(
+            window, D2D1::SizeU(static_cast<UINT32>(width), static_cast<UINT32>(height)),
+            D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS);
+
+        HRESULT result =
+            d2dFactory->CreateHwndRenderTarget(targetProperties, hwndProperties, &renderTarget);
+        if (FAILED(result)) {
+            return Result<void>::Err(
+                MakeHResultError("ID2D1Factory::CreateHwndRenderTarget", result));
+        }
+
+        const D2D1_BITMAP_PROPERTIES bitmapProperties = D2D1::BitmapProperties(
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0F,
+            96.0F);
+        result = renderTarget->CreateBitmapFromWicBitmap(backgroundImage->Bitmap(),
+                                                         &bitmapProperties, &backgroundBitmap);
+        if (FAILED(result)) {
+            DiscardDeviceResources();
+            return Result<void>::Err(
+                MakeHResultError("ID2D1RenderTarget::CreateBitmapFromWicBitmap", result));
+        }
+        auto brushes = CreateBrushes();
+        if (brushes.IsErr()) {
+            DiscardDeviceResources();
+            return brushes;
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto CreateBrushes() -> Result<void> {
+        struct BrushRequest final {
+            const RgbaColor* color;
+            ComPtr<ID2D1SolidColorBrush>* destination;
+            std::string_view operation;
+        };
+        const std::array requests = {
+            BrushRequest{&spec.style.textPrimary, &primaryBrush,
+                         "CreateSolidColorBrush(text primary)"},
+            BrushRequest{&spec.style.textSecondary, &secondaryBrush,
+                         "CreateSolidColorBrush(text secondary)"},
+            BrushRequest{&spec.style.progressTrack, &progressTrackBrush,
+                         "CreateSolidColorBrush(progress track)"},
+            BrushRequest{&spec.style.progressFill, &progressFillBrush,
+                         "CreateSolidColorBrush(progress fill)"},
+        };
+        for (const BrushRequest& request : requests) {
+            const HRESULT result = renderTarget->CreateSolidColorBrush(
+                ToD2DColor(*request.color), request.destination->ReleaseAndGetAddressOf());
+            if (FAILED(result)) {
+                return Result<void>::Err(MakeHResultError(request.operation, result));
+            }
+        }
+        return Result<void>::Ok();
+    }
+
+    void DiscardDeviceResources() noexcept {
+        progressFillBrush.Reset();
+        progressTrackBrush.Reset();
+        secondaryBrush.Reset();
+        primaryBrush.Reset();
+        backgroundBitmap.Reset();
+        renderTarget.Reset();
+    }
+
+    void DrawBackground() const noexcept {
+        const D2D1_RECT_F destination =
+            D2D1::RectF(0.0F, 0.0F, spec.layout.preferredClientSize.width,
+                        spec.layout.preferredClientSize.height);
+        renderTarget->DrawBitmap(backgroundBitmap.Get(), destination, 1.0F,
+                                 D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, destination);
+    }
+
+    void DrawBackgroundWithin(const DipRect& dirtyRect) const noexcept {
+        renderTarget->PushAxisAlignedClip(ToD2DRect(dirtyRect), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        DrawBackground();
+        renderTarget->PopAxisAlignedClip();
+    }
+
+    void DrawOverlay(const PreparedStartupText& preparedText,
+                     const StartupSplashSnapshot& snapshot) const noexcept {
+        textRenderer->Draw(*renderTarget.Get(), preparedText, spec.layout, *primaryBrush.Get(),
+                           *secondaryBrush.Get());
+
+        const D2D1_RECT_F track = ToD2DRect(spec.layout.progress);
+        renderTarget->FillRectangle(track, progressTrackBrush.Get());
+        const double progress = static_cast<double>(snapshot.progressNumerator) /
+                                static_cast<double>(snapshot.progressDenominator);
+        D2D1_RECT_F fill = track;
+        fill.right = fill.left + static_cast<float>(progress * spec.layout.progress.width);
+        if (fill.right > fill.left) {
+            renderTarget->FillRectangle(fill, progressFillBrush.Get());
+        }
+    }
+
+    [[nodiscard]] auto DrawOnce(const PreparedStartupText& preparedText,
+                                const StartupSplashSnapshot& snapshot,
+                                StartupRedrawScope scope) noexcept -> HRESULT {
+        renderTarget->BeginDraw();
+        renderTarget->SetTransform(D2D1::Matrix3x2F::Identity());
+        if (scope == StartupRedrawScope::Full) {
+            renderTarget->Clear(D2D1::ColorF(0.0F, 0.0F, 0.0F, 1.0F));
+            DrawBackground();
+        } else {
+            DrawBackgroundWithin(spec.layout.brand);
+            DrawBackgroundWithin(spec.layout.action);
+            DrawBackgroundWithin(spec.layout.subject);
+            DrawBackgroundWithin(spec.layout.status);
+            DrawBackgroundWithin(spec.layout.version);
+            DrawBackgroundWithin(spec.layout.progress);
+        }
+        DrawOverlay(preparedText, snapshot);
+        const HRESULT actual = renderTarget->EndDraw();
+        if (FAILED(actual)) {
+            return actual;
+        }
+        if (injectedRecreateFailures > 0) {
+            --injectedRecreateFailures;
+            return D2DERR_RECREATE_TARGET;
+        }
+        return actual;
+    }
+
+    HWND window = nullptr;
+    StartupSplashSpec spec;
+    std::unique_ptr<StartupBackgroundImage> backgroundImage;
+    std::unique_ptr<StartupTextRenderer> textRenderer;
+    ComPtr<ID2D1Factory> d2dFactory;
+    ComPtr<ID2D1HwndRenderTarget> renderTarget;
+    ComPtr<ID2D1Bitmap> backgroundBitmap;
+    ComPtr<ID2D1SolidColorBrush> primaryBrush;
+    ComPtr<ID2D1SolidColorBrush> secondaryBrush;
+    ComPtr<ID2D1SolidColorBrush> progressTrackBrush;
+    ComPtr<ID2D1SolidColorBrush> progressFillBrush;
+    std::uint32_t injectedRecreateFailures = 0;
+};
+
+auto StartupWindowCompositor::Create(HWND window, const StartupSplashSpec& spec)
+    -> Result<std::unique_ptr<StartupWindowCompositor>> {
+    if (window == nullptr) {
+        return Result<std::unique_ptr<StartupWindowCompositor>>::Err(
+            MakeStateError("Startup compositor requires a valid HWND"));
+    }
+
+    try {
+        auto impl = std::make_unique<Impl>(window, spec);
+        auto initialize = impl->Initialize();
+        if (initialize.IsErr()) {
+            return Result<std::unique_ptr<StartupWindowCompositor>>::Err(
+                std::move(initialize).TakeError());
+        }
+        return Result<std::unique_ptr<StartupWindowCompositor>>::Ok(
+            std::unique_ptr<StartupWindowCompositor>(new StartupWindowCompositor(std::move(impl))));
+    } catch (const std::bad_alloc&) {
+        return Result<std::unique_ptr<StartupWindowCompositor>>::Err(
+            ErrorCode::OutOfMemory, "Unable to allocate startup compositor resources",
+            ErrorSubsystem::Platform);
+    }
+}
+
+StartupWindowCompositor::StartupWindowCompositor(std::unique_ptr<Impl> impl) noexcept
+    : impl_(std::move(impl)) {}
+
+StartupWindowCompositor::~StartupWindowCompositor() = default;
+
+auto StartupWindowCompositor::Draw(const StartupSplashSnapshot& snapshot, StartupRedrawScope scope)
+    -> Result<void> {
+    try {
+        return impl_->Draw(snapshot, scope);
+    } catch (const std::bad_alloc&) {
+        return Result<void>::Err(ErrorCode::OutOfMemory,
+                                 "Unable to allocate startup compositor failure diagnostics",
+                                 ErrorSubsystem::Platform);
+    }
+}
+
+void StartupWindowCompositor::InjectEndDrawRecreateFailuresForTest(std::uint32_t count) noexcept {
+    impl_->InjectEndDrawRecreateFailuresForTest(count);
+}
+
+} // namespace duct::startup_presentation::detail::win32
+
+#endif

@@ -94,6 +94,8 @@ class StartupWindowTestAccess final {
     [[nodiscard]] static auto RequestUserClose(StartupWindow& window) -> Result<void>;
     [[nodiscard]] static auto InjectAsyncFailure(StartupWindow& window, Error error)
         -> Result<void>;
+    [[nodiscard]] static auto InjectEndDrawRecreateFailures(StartupWindow& window,
+                                                            std::uint32_t count) -> Result<void>;
     [[nodiscard]] static auto WaitForTerminal(StartupWindow& window,
                                               std::chrono::milliseconds timeout) -> Result<void>;
 };

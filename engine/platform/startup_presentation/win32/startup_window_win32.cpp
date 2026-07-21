@@ -22,6 +22,7 @@ namespace {
 
 using detail::win32::HasPerMonitorV2Awareness;
 using detail::win32::kInjectAsyncFailureTestMessage;
+using detail::win32::kInjectEndDrawRecreateTestMessage;
 using detail::win32::kRequestUserCloseTestMessage;
 using detail::win32::kResponsivenessProbeMessage;
 using detail::win32::kSnapshotAvailableMessage;
@@ -312,6 +313,40 @@ auto StartupWindowTestAccess::InjectAsyncFailure(StartupWindow& window, Error er
     }
     return window.state_->PostThreadCommand(kInjectAsyncFailureTestMessage,
                                             "PostThreadMessageW(async-failure test)");
+}
+
+auto StartupWindowTestAccess::InjectEndDrawRecreateFailures(StartupWindow& window,
+                                                            std::uint32_t count) -> Result<void> {
+    if (window.state_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
+                                 ErrorSubsystem::Platform);
+    }
+    auto owner = window.state_->ValidateOwnerThread("StartupWindow EndDraw recreation injection");
+    if (owner.IsErr()) {
+        return owner;
+    }
+    if (count == 0 || count > 2) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "StartupWindow EndDraw recreation injection count must be one or two",
+            ErrorSubsystem::Platform);
+    }
+    {
+        std::scoped_lock lock(window.state_->compositorTestMutex);
+        if (window.state_->pendingEndDrawRecreateFailures.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "A startup EndDraw recreation injection is already pending",
+                                     ErrorSubsystem::Platform);
+        }
+        window.state_->pendingEndDrawRecreateFailures = count;
+    }
+    auto post = window.state_->PostThreadCommand(kInjectEndDrawRecreateTestMessage,
+                                                 "PostThreadMessageW(EndDraw recreation test)");
+    if (post.IsErr()) {
+        std::scoped_lock lock(window.state_->compositorTestMutex);
+        window.state_->pendingEndDrawRecreateFailures.reset();
+    }
+    return post;
 }
 
 auto StartupWindowTestAccess::WaitForTerminal(StartupWindow& window,

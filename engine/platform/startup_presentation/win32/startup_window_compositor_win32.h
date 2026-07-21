@@ -1,0 +1,56 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/platform/startup_presentation/startup_window.h"
+
+#if defined(DUCT_PLATFORM_WINDOWS)
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+
+#include <cstdint>
+#include <memory>
+
+namespace duct::startup_presentation::detail::win32 {
+
+enum class StartupRedrawScope : std::uint8_t {
+    Full,
+    Overlay,
+};
+
+// Native-thread-only compositor. The public presentation contract never exposes WIC, DirectWrite,
+// Direct2D, or HWND drawing objects.
+class StartupWindowCompositor final {
+  public:
+    [[nodiscard]] static auto Create(HWND window, const StartupSplashSpec& spec)
+        -> Result<std::unique_ptr<StartupWindowCompositor>>;
+
+    ~StartupWindowCompositor();
+
+    StartupWindowCompositor(const StartupWindowCompositor&) = delete;
+    auto operator=(const StartupWindowCompositor&) -> StartupWindowCompositor& = delete;
+    StartupWindowCompositor(StartupWindowCompositor&&) = delete;
+    auto operator=(StartupWindowCompositor&&) -> StartupWindowCompositor& = delete;
+
+    [[nodiscard]] auto Draw(const StartupSplashSnapshot& snapshot, StartupRedrawScope scope)
+        -> Result<void>;
+
+    // Target-private deterministic seam for the bounded D2D device-loss retry tests.
+    void InjectEndDrawRecreateFailuresForTest(std::uint32_t count) noexcept;
+
+  private:
+    struct Impl;
+
+    explicit StartupWindowCompositor(std::unique_ptr<Impl> impl) noexcept;
+
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace duct::startup_presentation::detail::win32
+
+#endif

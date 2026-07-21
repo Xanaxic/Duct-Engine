@@ -1,11 +1,14 @@
 #include "engine/platform/startup_presentation/win32/startup_window_win32_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/platform/startup_presentation/win32/startup_window_compositor_win32.h"
 
 #if defined(DUCT_PLATFORM_WINDOWS)
 
 #include <objbase.h>
 
+#include <algorithm>
+#include <climits>
 #include <exception>
 #include <new>
 #include <string>
@@ -120,6 +123,7 @@ void NativeStartupWindowState::RequestCloseNoThrow() noexcept {
 namespace {
 
 [[nodiscard]] auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void>;
+void ClosePresentationForFailure(NativeStartupWindowState& state, Error error);
 
 LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam,
                                         LPARAM lParam) noexcept {
@@ -142,8 +146,30 @@ LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam
     case WM_PAINT: {
         PAINTSTRUCT paint{};
         const HDC deviceContext = BeginPaint(window, &paint);
-        if (deviceContext != nullptr) {
-            EndPaint(window, &paint);
+        std::optional<Error> paintError;
+        if (deviceContext == nullptr) {
+            paintError = MakeWin32Error("BeginPaint(startup compositor)", GetLastError());
+        } else {
+            if (state != nullptr && state->compositor != nullptr &&
+                state->currentSnapshot.has_value()) {
+                auto draw =
+                    state->compositor->Draw(*state->currentSnapshot, StartupRedrawScope::Full);
+                if (draw.IsErr()) {
+                    paintError = std::move(draw).TakeError();
+                }
+            }
+            if (!EndPaint(window, &paint)) {
+                Error endPaintError =
+                    MakeWin32Error("EndPaint(startup compositor)", GetLastError());
+                if (paintError.has_value()) {
+                    paintError = std::move(*paintError).WithRelated(std::move(endPaintError));
+                } else {
+                    paintError = std::move(endPaintError);
+                }
+            }
+        }
+        if (state != nullptr && paintError.has_value()) {
+            ClosePresentationForFailure(*state, std::move(*paintError));
         }
         return 0;
     }
@@ -151,6 +177,7 @@ LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam
         if (state == nullptr) {
             return DefWindowProcW(window, message, wParam, lParam);
         }
+        state->compositor.reset();
         if (!DestroyWindow(window)) {
             state->terminal.ReportFailure(
                 MakeWin32Error("DestroyWindow(user close)", GetLastError()));
@@ -163,6 +190,7 @@ LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam
         return 0;
     case WM_DESTROY:
         if (state != nullptr) {
+            state->compositor.reset();
             state->window = nullptr;
         }
         PostQuitMessage(0);
@@ -228,8 +256,23 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
         return classResult;
     }
 
-    state.window = CreateWindowExW(WS_EX_TOOLWINDOW, kStartupWindowClassName, kStartupWindowTitle,
-                                   WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, instance, &state);
+    const auto hundredPercent = std::find_if(
+        state.spec.assets.backgrounds.begin(), state.spec.assets.backgrounds.end(),
+        [](const StartupImageVariant& variant) { return variant.scalePercent == 100; });
+    if (hundredPercent == state.spec.assets.backgrounds.end() ||
+        hundredPercent->expectedPixels.width > static_cast<std::uint32_t>(INT_MAX) ||
+        hundredPercent->expectedPixels.height > static_cast<std::uint32_t>(INT_MAX)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Startup 100% density tier cannot be represented as a Win32 client size",
+            ErrorSubsystem::Platform);
+    }
+
+    state.window =
+        CreateWindowExW(WS_EX_TOOLWINDOW, kStartupWindowClassName, kStartupWindowTitle, WS_POPUP, 0,
+                        0, static_cast<int>(hundredPercent->expectedPixels.width),
+                        static_cast<int>(hundredPercent->expectedPixels.height), nullptr, nullptr,
+                        instance, &state);
     if (state.window == nullptr) {
         return Result<void>::Err(MakeWin32Error("CreateWindowExW", GetLastError()));
     }
@@ -246,11 +289,22 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
     if (state.initializationFailure.has_value()) {
         return Result<void>::Err(std::move(state.initializationFailure->error));
     }
+
+    auto compositor = StartupWindowCompositor::Create(state.window, state.spec);
+    if (compositor.IsErr()) {
+        return Result<void>::Err(std::move(compositor).TakeError());
+    }
+    state.compositor = std::move(compositor).Unwrap();
+    auto initialDraw = state.compositor->Draw(*state.currentSnapshot, StartupRedrawScope::Full);
+    if (initialDraw.IsErr()) {
+        return initialDraw;
+    }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto CleanupNativeWindow(NativeStartupWindowState& state) -> Result<void> {
     std::optional<Error> cleanupError;
+    state.compositor.reset();
     if (state.window != nullptr) {
         if (!DestroyWindow(state.window)) {
             cleanupError = MakeWin32Error("DestroyWindow(cleanup)", GetLastError());
@@ -275,10 +329,30 @@ void CompleteResponsivenessProbe(NativeStartupWindowState& state) {
     state.responsivenessCondition.notify_all();
 }
 
-void ConsumeLatestSnapshot(NativeStartupWindowState& state) {
+[[nodiscard]] auto ConsumeLatestSnapshot(NativeStartupWindowState& state) -> Result<void> {
     auto latest = state.snapshots.TakeLatest();
-    if (latest.has_value()) {
-        state.currentSnapshot = std::move(latest);
+    if (!latest.has_value()) {
+        return Result<void>::Ok();
+    }
+    state.currentSnapshot = std::move(latest);
+    if (state.compositor == nullptr) {
+        return Result<void>::Err(
+            MakeStateError("Startup snapshot arrived without an active compositor"));
+    }
+    return state.compositor->Draw(*state.currentSnapshot, StartupRedrawScope::Overlay);
+}
+
+void ClosePresentationForFailure(NativeStartupWindowState& state, Error error) {
+    state.terminal.ReportFailure(std::move(error));
+    state.compositor.reset();
+    if (state.window != nullptr) {
+        if (!DestroyWindow(state.window)) {
+            state.terminal.ReportFailure(
+                MakeWin32Error("DestroyWindow(compositor failure)", GetLastError()));
+            PostQuitMessage(0);
+        }
+    } else {
+        PostQuitMessage(0);
     }
 }
 
@@ -290,16 +364,31 @@ void ConsumeInjectedFailure(NativeStartupWindowState& state) {
         state.pendingInjectedFailure.reset();
     }
     if (failure.has_value()) {
-        state.terminal.ReportFailure(std::move(*failure));
-        if (state.window != nullptr) {
-            if (!DestroyWindow(state.window)) {
-                state.terminal.ReportFailure(
-                    MakeWin32Error("DestroyWindow(async failure)", GetLastError()));
-                PostQuitMessage(0);
-            }
-        } else {
-            PostQuitMessage(0);
-        }
+        ClosePresentationForFailure(state, std::move(*failure));
+    }
+}
+
+void ConsumeEndDrawRecreateInjection(NativeStartupWindowState& state) {
+    std::optional<std::uint32_t> count;
+    {
+        std::scoped_lock lock(state.compositorTestMutex);
+        count = state.pendingEndDrawRecreateFailures;
+        state.pendingEndDrawRecreateFailures.reset();
+    }
+    if (!count.has_value()) {
+        ClosePresentationForFailure(
+            state, MakeStateError("Startup EndDraw recreation injection lost its request"));
+        return;
+    }
+    if (state.compositor == nullptr || !state.currentSnapshot.has_value()) {
+        ClosePresentationForFailure(
+            state, MakeStateError("Startup EndDraw recreation injection has no compositor"));
+        return;
+    }
+    state.compositor->InjectEndDrawRecreateFailuresForTest(*count);
+    auto draw = state.compositor->Draw(*state.currentSnapshot, StartupRedrawScope::Full);
+    if (draw.IsErr()) {
+        ClosePresentationForFailure(state, std::move(draw).TakeError());
     }
 }
 
@@ -330,7 +419,9 @@ void ConsumeInjectedFailure(NativeStartupWindowState& state) {
             if (message.hwnd == nullptr) {
                 switch (message.message) {
                 case kSnapshotAvailableMessage:
-                    ConsumeLatestSnapshot(state);
+                    if (auto consume = ConsumeLatestSnapshot(state); consume.IsErr()) {
+                        ClosePresentationForFailure(state, std::move(consume).TakeError());
+                    }
                     continue;
                 case kResponsivenessProbeMessage:
                     CompleteResponsivenessProbe(state);
@@ -342,6 +433,9 @@ void ConsumeInjectedFailure(NativeStartupWindowState& state) {
                     continue;
                 case kInjectAsyncFailureTestMessage:
                     ConsumeInjectedFailure(state);
+                    continue;
+                case kInjectEndDrawRecreateTestMessage:
+                    ConsumeEndDrawRecreateInjection(state);
                     continue;
                 default:
                     break;
