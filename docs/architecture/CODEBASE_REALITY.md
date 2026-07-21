@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 生成日期：2026-07-21（全局与本批涉及模块 LOC 已按磁盘重新枚举：engine 总计 119,659 LOC / 770 个 `.h/.cpp` 文件）
+> 生成日期：2026-07-21（全局与本批涉及模块 LOC 已按磁盘重新枚举：engine 总计 119,820 LOC / 772 个 `.h/.cpp` 文件）
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前 `engine/` 已有 **119,659 LOC / 770 个 engine `.h/.cpp` 文件**，`engine/` 下有 **41 个真实
+当前 `engine/` 已有 **119,820 LOC / 772 个 engine `.h/.cpp` 文件**，`engine/` 下有 **41 个真实
 静态库 target**（含 E6 新增的 `duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、
 `duct_editor_project`（位于 `engine/tools/`），E7 新增的 `duct_ui_runtime` 与 `duct_dgui`、`duct_editor_surfaces`，以及
 RF-05~RF-11 新增/硬化的 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、
@@ -117,7 +117,7 @@ L0 平台
 
 | 模块 | 状态 | LOC | 测试入口 | 它真正做了什么 | 已知简化 / 需要改 |
 |------|------|----:|----------|----------------|-------------------|
-| **startup-presentation** | 🔵 S1-D Windows hidden native compositor foundation | 2315 | `unit/startup_presentation`（28 no-window cases） | 独立 `duct_startup_presentation` 静态库；冻结 model/validation/latest-wins mailbox、move-only opaque `StartupWindow`、Per-Monitor V2 capability、creator-thread affinity、dedicated STA thread、隐藏 `WS_POPUP + WS_EX_TOOLWINDOW` HWND/message loop、create handshake、sticky terminal、Close/join/RAII 均已闭合；target-private owner 进一步拆为 public handle、native thread、WIC selected-tier cache-on-load PNG/JPEG decode、isolated DirectWrite per-font private collection/显式 UTF-8→UTF-16/Unicode text，以及 Direct2D retain-contents HWND compositor；initial full draw 纳入 handshake，update 只恢复六个 dirty slots，D2D target 只允许一次重建重试并保留第二次失败 HRESULT；`d2d1`/`dwrite`/`windowscodecs` 只 PRIVATE 链入本 target；15 个真实隐藏 HWND cases 最终各重复 20 轮共 300 次通过 | HWND 仍保持 hidden；尚无 monitor/DPI physical transform、drag/reveal/activity、density tier runtime selection、Linux Unavailable、产品 link/session 或专用 startup asset bundle；不能宣称可见 Loading 已实现 |
+| **startup-presentation** | 🔵 S1-D Windows hidden native compositor + physical policy foundation | 2476 | `unit/startup_presentation`（33 no-window cases） | 独立 `duct_startup_presentation` 静态库；冻结 model/validation/latest-wins mailbox、move-only opaque `StartupWindow`、Per-Monitor V2 capability、creator-thread affinity、dedicated STA thread、隐藏 `WS_POPUP + WS_EX_TOOLWINDOW` HWND/message loop、create handshake、sticky terminal、Close/join/RAII 均已闭合；target-private owner 进一步拆为 public handle、native thread、WIC selected-tier cache-on-load PNG/JPEG decode、isolated DirectWrite per-font private collection/显式 UTF-8→UTF-16/Unicode text，以及 Direct2D retain-contents HWND compositor；initial full draw 纳入 handshake，update 只恢复六个 dirty slots，D2D target 只允许一次重建重试并保留第二次失败 HRESULT；新增 pure physical resolver，以 64-bit integer policy 固定 800×450 design grid、16:9 sizing、70% work-area cap、signed desktop centering 和 nearest-not-smaller density tier，5 个 sizing/transform/failure cases 闭合规格表；`d2d1`/`dwrite`/`windowscodecs` 只 PRIVATE 链入本 target；15 个真实隐藏 HWND cases 最终各重复 20 轮共 300 次通过 | HWND 仍保持 hidden；pure resolver 尚未接入 native cursor-monitor/DPI change/compositor rebuild，仍无 drag/reveal/activity、Linux Unavailable、产品 link/session 或专用 startup asset bundle；不能宣称可见 Loading 已实现 |
 | **core** | 🟢 | 15001 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、`.ductproj` Project manifest parser、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有；`SimulationStep` 单例已落地；ProjectId/Project parser 是最小 seam，不含 project manager/template UI |
 | **rendering/vulkan** | 🟢 | 11288 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、command list、Texture2D/TextureCube、Sync2、backend-private VMA-backed GPU allocator boundary、backing/placed buffer/texture seam；RF-11.2 prep 已拆出 backend-private `VulkanFrameExecutor`、`VulkanResourceManager`、`VulkanDescriptorBinder`、`VulkanPipelineManager` 和 `VulkanCopyService`，`VulkanDevice` 保留 RHIDevice adapter/composition root；resource manager 通过真实 Vulkan buffer/image memory requirements 暴露 placed-resource preflight query，并被 FrameGraph transient physicalization planner 消费；RHI v3 路径由 device 管理多个 generation-checked presentation target 的原生 surface/swapchain payload，以显式 batch acquire、单次 queue submit 和 per-target present outcome 驱动产品帧；`vk_swapchain_status.h` 封闭分类 acquire/present 原生状态，multi-target present 使用 `VkPresentInfoKHR::pResults` 保留每个 target 的权威结果，GPU frontier 与 WSI completion/drain 共同约束 target retirement；暴露 backend-neutral 具名 Vulkan 工厂、adapter 枚举和 adapter/window presentation 查询 | descriptor pools 有上限增长和预算诊断；VMA budget sampling 依赖 `VK_EXT_memory_budget`，缺失时显式 unsupported diagnostic；上传仍多为同步 submit+wait；无 pipeline cache；Texture3D/array texture public path 仍未完整接通；`duct_test_vulkan_hidden_multi_target_presentation` 已用 validation-on 的隐藏原生窗口覆盖 public v3 真实 1/4-target acquire、单 submit、多 Present、frame completion 与两阶段 retirement；该 GPU/window gate 保持 opt-in，不进入默认 unit CTest |
 | **resource** | 🟢 | 4908 | `unit/resource` | AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue、mesh/material/texture/environment 资源；`.ducttexture` CPU-side format 支持 RGBA8、RGBA16F、R16G16F；`.ductenv` 保存 RGBA16F cube/irradiance/prefilter payload；demo HDRI 可由 CPU IBL baker `tools/generate_ductenv_from_hdr.py` 生成并写出 provenance sidecar；RF-06 已 finalize mesh geometry resources 与 material system | 无热重载、无异步、无依赖卸载追踪；project-level environment import/cook UI 仍未实现 |
@@ -285,13 +285,13 @@ L0 平台
 >   末尾的 LF 产生一个空 segment，LOC 偏高约 639 行，同样不标准。
 > - 跨 shell 验证（Linux/Bash 可直接复现）：`wc -l $(find engine -name '*.h' -o -name '*.cpp')`。
 
-- `engine/` 自写代码：**119,659 LOC**，**770** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**236,548 LOC**，**1,249** 个 `.h/.cpp` 文件。
-     - 口径拆分：`engine/` 119,659 + `editor-app/` 12,134 + `runtime-app/` 108 + `tests/` 85,750 + `labs/` 11,239 + `tools/` 4,411 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
+- `engine/` 自写代码：**119,820 LOC**，**772** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**236,823 LOC**，**1,252** 个 `.h/.cpp` 文件。
+     - 口径拆分：`engine/` 119,820 + `editor-app/` 12,134 + `runtime-app/` 108 + `tests/` 85,864 + `labs/` 11,239 + `tools/` 4,411 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
 - `engine/` 静态库 target：**41** 个（含 E6 新增：`duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`（位于 `engine/tools/`），E7 新增 `duct_ui_runtime`、`duct_dgui`、`duct_editor_surfaces`，RF-05~RF-11/E8 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`，S1-D 新增 `duct_startup_presentation`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **4** 个 opt-in lab（`rendering_lab`、`native_chrome_lab`、`startup_handoff_probe`、`multi_window_presentation_probe`，需 `DUCT_BUILD_LABS=ON`）。
-- 测试源码文件：**350** 个。
+- 测试源码文件：**351** 个。
 - 快照日期：2026-07-21（per-module LOC 经磁盘重新枚举校准为 `Measure-Object -Line` 口径）。
 
 ### 怎么自己复核这份报告（PowerShell，统一使用 `Measure-Object -Line` 口径）

@@ -26,8 +26,9 @@ startup transaction。
 
 当前 S1-D foundation 已落纯数据 visual contract、创建前 validation、跨线程 latest-wins mailbox，以及
 Windows move-only handle、专用 native thread、隐藏 HWND/message loop、create handshake、sticky terminal
-failure、确定性 close/join和 target-private WIC/DirectWrite/Direct2D compositor。窗口仍保持隐藏，尚未进入
-步骤 6 的 monitor/DPI sizing、reveal/activity 或产品接线。
+failure、确定性 close/join和 target-private WIC/DirectWrite/Direct2D compositor。步骤 6 的纯物理 layout
+resolver 已固定 sizing/placement/density-selection 算法；窗口仍保持隐藏，native thread 尚未接入真实
+monitor/DPI change、reveal/activity 或产品路径。
 
 ## 依赖
 
@@ -42,6 +43,8 @@ failure、确定性 close/join和 target-private WIC/DirectWrite/Direct2D compos
 - `startup_window.h`：platform-neutral owned data model、capability 和 move-only opaque handle；
 - `startup_window_internal.h`：validation、owner-only snapshot/terminal mailbox 与窄 integration test seam；
 - `startup_window.cpp`：纯 validation、UTF-8 contract、sequence/progress/terminal mailbox 实现；
+- `startup_window_layout.*`：不访问 OS/文件系统的整数物理 sizing、signed-desktop placement、density tier
+  selection 与固定设计槽位 transform；
 - `win32/startup_window_win32.cpp`：creator-thread public handle/factory、terminal observation、test seam；
 - `win32/startup_window_thread_win32.cpp`：dedicated STA thread、隐藏 HWND/message loop、create handshake 与
   native cleanup；`startup_window_win32_internal.h` 是 public handle、thread 与 compositor 的 target-private
@@ -67,6 +70,9 @@ activity fact。当前 validation 固定：
    exact rational progress；重复、stale、invalid、regressing update 不得覆盖已接受 snapshot；
 7. mailbox 只保留最新 pending owned snapshot，consumer `TakeLatest()` 后 slot 为空。fraction 比较不做
    cross multiplication，避免 `uint64_t` 溢出。
+8. preferred client 是冻结的 800 × 450 DIP / 16:9 design grid；给定 signed physical work area 与非零 DPI，
+   resolver 以 64-bit 整数计算 32 DIP margin、70% 双维上限和 `q <= 200`，输出严格 `16q × 9q` client、
+   signed centered origin，并选择第一个不低于 `2q%` 的 catalog tier，禁止低密度上采样。
 
 Windows `StartupWindow` 额外固定：
 
@@ -102,6 +108,8 @@ Windows `StartupWindow` 额外固定：
   thread 永不回调 Application/Editor；
 - hidden HWND 已是 compositor 的真实 lifetime owner，但 sizing/reveal 接入前仍不调用 `ShowWindow`，也
   不伪装成已完成视觉；public main thread 只知道 opaque state；
+- physical resolver 是 platform-neutral pure policy：100%/150%/200%/300% 等 catalog 扩展都走同一
+  lower-bound selection，不读取任何图片；Win32 integration 后才把选择结果交给 WIC/compositor；
 - Win32 create fault、user close、async failure 与 responsiveness 使用 internal deterministic seam 测试；
   seam 不进入 public API；
 - runtime 已拥有 selected-tier 文件存在性、container/decode、actual dimensions 与 DirectWrite font
@@ -110,14 +118,17 @@ Windows `StartupWindow` 额外固定：
 
 ## 当前缺口
 
-尚未实现 fixed-slot 的 monitor/DPI physical transform、drag/reveal delay/30 Hz activity animation、
-DPI/multi-monitor sizing 与 100/200/400 density tier runtime selection、Linux typed Unavailable、Editor
-product session/link，以及专用 startup background/font bundle。因此当前只能宣称 Windows hidden native
-compositor foundation，不能宣称可见 Loading 或最终视觉已完成。
+尚未把 pure physical layout 接入 Win32 cursor-monitor selection、initial window placement、
+`WM_DPICHANGED` transactional rebuild 和 compositor scale/tier；drag/reveal delay/30 Hz activity animation、
+Linux typed Unavailable、Editor product session/link，以及专用 startup background/font bundle也未完成。
+因此当前只能宣称 Windows hidden native compositor + physical policy foundation，不能宣称可见 Loading
+或最终视觉已完成。
 
 ## 验证
 
-`duct_test_startup_window_model` 共 28 个 `no_window` cases：除完整 model/mailbox contract 外，还用进程唯一
+`duct_test_startup_window_model` 共 33 个 `no_window` cases：5 个 pure layout cases 覆盖规格表全部 sizing
+fixtures、严格 16:9/70% cap、负坐标居中、额外 150% tier lower-bound selection、固定 slot transform 和
+invalid/unusable monitor facts；其余 cases 除完整 model/mailbox contract 外，还用进程唯一
 临时 fixture 生成真实 PNG/JPEG/BMP、复制真实 TTF，并在嵌入同款 Per-Monitor V2 manifest 的隐藏 HWND 上
 覆盖 PNG/JPEG decode、container/size rejection、missing image/invalid font cleanup、Unicode initial/update draw、
 单次 target recreate recovery、二次 recreate sticky HRESULT，以及既有 responsiveness、move-only/owner

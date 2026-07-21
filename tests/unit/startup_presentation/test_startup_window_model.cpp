@@ -58,6 +58,10 @@ TEST(StartupWindowModel, RejectsInvalidClientAndSlotGeometry) {
     ExpectInvalid(ValidateStartupSplashSpec(spec));
 
     spec = MakeValidSpec();
+    spec.layout.preferredClientSize.width = 801.0F;
+    ExpectInvalid(ValidateStartupSplashSpec(spec));
+
+    spec = MakeValidSpec();
     spec.layout.preferredClientSize.height = std::numeric_limits<float>::infinity();
     ExpectInvalid(ValidateStartupSplashSpec(spec));
 

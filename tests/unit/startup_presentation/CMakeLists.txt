@@ -1,5 +1,6 @@
 set(DUCT_STARTUP_PRESENTATION_TEST_SOURCES
     startup_window_test_support.h
+    test_startup_window_layout.cpp
     test_startup_window_model.cpp
 )
 

@@ -1,6 +1,7 @@
 #include "engine/platform/startup_presentation/startup_window_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/platform/startup_presentation/startup_window_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -186,6 +187,10 @@ auto ValidateStartupSplashSpec(const StartupSplashSpec& spec) -> Result<void> {
     if (!IsFinitePositive(spec.layout.preferredClientSize.width) ||
         !IsFinitePositive(spec.layout.preferredClientSize.height)) {
         return PresentationError<void>("Preferred startup client size must be finite and positive");
+    }
+    if (spec.layout.preferredClientSize != kStartupPreferredClientSize) {
+        return PresentationError<void>(
+            "Startup client size must match the frozen 800 x 450 DIP design grid");
     }
 
     const std::array<NamedRect, 6> rectangles = {

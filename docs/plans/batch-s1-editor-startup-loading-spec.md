@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-5 passed; execute step 6 interaction/DPI/reveal next (2026-07-21)
+Status: S1-D steps 1-5 + step 6a physical policy passed; execute native DPI/rebuild next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1725,6 +1725,14 @@ DirectWrite collection，五段文本以显式长度和 `MB_ERR_INVALID_CHARS` �
 Unicode update 和 recreate fault seam 全部使用进程唯一临时 fixture；28/28 `no_window` cases 通过，最终
 15 个真实隐藏 Win32 cases 各重复 20 轮共 300 次通过。当前仍不调用 `ShowWindow`；下一执行点是步骤 6
 fixed-slot physical transform、drag、user-close-headless、reveal delay、DPI/multi-monitor 与 30 Hz activity。
+
+步骤 6a 已于 2026-07-21 通过：新增不访问 Win32/文件系统的 pure physical resolver，冻结 800 × 450 DIP
+design grid，以 64-bit integer policy 精确实现 `m/preferredQ/fitQ/smallQ/q`、双维 70% cap、严格
+`16q × 9q`、signed desktop 居中和 `q <= 200`；density catalog 使用 lower-bound 选择第一个不低于物理
+client 的 tier，额外 150% tier 无需改 API。规格表 7 个 sizing fixtures、双屏负坐标、fixed-slot transform、
+zero-DPI/invalid/tiny work area 共 5 cases 通过，startup presentation target 在 MSVC 与 clang-cl `/W4 /WX`
+下均编译。该子批尚未改 HWND/compositor，也仍不调用 `ShowWindow`；下一执行点是 cursor-monitor initial
+placement、真实 DPI 获取、selected-tier WIC/D2D scale 与 `WM_DPICHANGED` transactional rebuild。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

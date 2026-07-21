@@ -1,5 +1,6 @@
 set(DUCT_STARTUP_PRESENTATION_SOURCES
     startup_window.cpp
+    startup_window_layout.cpp
 )
 
 if(WIN32)
@@ -18,6 +19,7 @@ set(DUCT_STARTUP_PRESENTATION_HEADERS
 
 set(DUCT_STARTUP_PRESENTATION_PRIVATE_HEADERS
     startup_window_internal.h
+    startup_window_layout.h
 )
 
 if(WIN32)
