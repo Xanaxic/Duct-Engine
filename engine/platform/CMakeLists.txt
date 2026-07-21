@@ -8,6 +8,7 @@ set(DUCT_PLATFORM_SOURCES
     win32/window_chrome_win32.cpp
     win32/window_chrome_sdl3_win32.cpp
     sdl3/display_snapshot_sdl3_internal.cpp
+    sdl3/event_wait_sdl3_internal.cpp
     sdl3/multi_window_capabilities_sdl3_internal.cpp
     sdl3/platform_sdl3.cpp
     sdl3/pointer_routing_sdl3_internal.cpp
@@ -44,6 +45,7 @@ set(DUCT_PLATFORM_PRIVATE_HEADERS
     native_dialog_backend_internal.h
     window_chrome_internal.h
     sdl3/display_snapshot_sdl3_internal.h
+    sdl3/event_wait_sdl3_internal.h
     sdl3/multi_window_capabilities_sdl3_internal.h
     sdl3/platform_lifetime_sdl3_internal.h
     sdl3/pointer_routing_sdl3_internal.h

@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -34,6 +35,7 @@ namespace {
 using duct::platform::Event;
 using duct::platform::EventType;
 using duct::platform::Platform;
+using duct::platform::PlatformEventWaitOutcome;
 using duct::platform::PlatformInitDesc;
 using duct::platform::PointerRoutingPolicy;
 using duct::platform::Window;
@@ -909,6 +911,62 @@ TEST(SdlPlatformWindowRegistry, AuxiliaryCloseIsTargetedAndDoesNotSetProcessQuit
     poll = platform->PollEvents();
     ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
     EXPECT_TRUE(platform->ShouldQuit());
+}
+
+TEST(SdlPlatformWindowRegistry, BoundedWaitPreservesTargetedCloseForExactlyOnePoll) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto windowResult = CreateWindow(*platform, "M1 Event Wait Hidden Window");
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    Window window = std::move(windowResult).Unwrap();
+
+    auto initialPoll = platform->PollEvents();
+    ASSERT_TRUE(initialPoll.IsOk()) << initialPoll.GetError().Message();
+    auto timedOut = platform->WaitForEvents(std::chrono::milliseconds(0));
+    ASSERT_TRUE(timedOut.IsOk()) << timedOut.GetError().Message();
+    EXPECT_EQ(timedOut.Unwrap(), PlatformEventWaitOutcome::TimedOut);
+
+    auto nativeResult = window.GetNativeHandle();
+    ASSERT_TRUE(nativeResult.IsOk()) << nativeResult.GetError().Message();
+    const SDL_WindowID nativeId = SDL_GetWindowID(static_cast<SDL_Window*>(nativeResult.Unwrap()));
+    ASSERT_NE(nativeId, 0U);
+
+    SDL_Event close{};
+    close.window.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+    close.window.timestamp = SDL_GetTicksNS();
+    close.window.windowID = nativeId;
+    ASSERT_TRUE(SDL_PushEvent(&close));
+
+    auto available = platform->WaitForEvents(std::chrono::milliseconds(50));
+    ASSERT_TRUE(available.IsOk()) << available.GetError().Message();
+    EXPECT_EQ(available.Unwrap(), PlatformEventWaitOutcome::EventAvailable);
+    EXPECT_EQ(CountEvents(*platform, EventType::WindowClose, window.Id()), 0U);
+
+    auto firstPoll = platform->PollEvents();
+    ASSERT_TRUE(firstPoll.IsOk()) << firstPoll.GetError().Message();
+    EXPECT_EQ(CountEvents(*platform, EventType::WindowClose, window.Id()), 1U);
+
+    auto secondPoll = platform->PollEvents();
+    ASSERT_TRUE(secondPoll.IsOk()) << secondPoll.GetError().Message();
+    EXPECT_EQ(CountEvents(*platform, EventType::WindowClose, window.Id()), 0U);
+}
+
+TEST(SdlPlatformWindowRegistry, BoundedWaitRejectsNonOwnerThread) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL platform";
+    }
+
+    bool rejected = false;
+    std::thread worker([&] {
+        auto wait = platform->WaitForEvents(std::chrono::milliseconds(0));
+        rejected = wait.IsErr() && wait.GetError().Code() == duct::ErrorCode::InvalidState;
+    });
+    worker.join();
+    EXPECT_TRUE(rejected);
 }
 
 TEST(SdlPlatformWindowRegistry, ResizeEventsRetainTheirOwningWindowIdentity) {

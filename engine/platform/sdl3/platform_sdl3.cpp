@@ -3,6 +3,7 @@
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
 #include "engine/platform/sdl3/display_snapshot_sdl3_internal.h"
+#include "engine/platform/sdl3/event_wait_sdl3_internal.h"
 #include "engine/platform/sdl3/multi_window_capabilities_sdl3_internal.h"
 #include "engine/platform/sdl3/platform_lifetime_sdl3_internal.h"
 #include "engine/platform/sdl3/pointer_routing_sdl3_internal.h"
@@ -313,6 +314,7 @@ struct Platform::Impl {
     std::unique_ptr<detail::SdlPointerRoutingOwnership> pointerRoutingOwnership_;
     PointerRoutingPolicy pointerRouting_ = PointerRoutingPolicy::SingleWindowDefault;
     detail::SdlPointerCaptureController pointerCapture_;
+    bool eventPumpActive_ = false;
     bool shouldQuit_ = false;
     bool sdlInitialized_ = false;
     EventQueue eventQueue_{EventQueue::kDefaultCapacity};
@@ -821,6 +823,13 @@ auto Platform::PollEvents() -> Result<void> {
                                  duct::ErrorSubsystem::Platform);
     }
 
+    auto eventPumpGuardResult =
+        detail::SdlEventPumpGuard::Acquire(impl_->eventPumpActive_, "PollEvents");
+    if (eventPumpGuardResult.IsErr()) {
+        return Result<void>::Err(std::move(eventPumpGuardResult).TakeError());
+    }
+    [[maybe_unused]] auto eventPumpGuard = std::move(eventPumpGuardResult).Unwrap();
+
     impl_->eventQueue_.Clear();
 
     std::vector<Event> converted;
@@ -1092,6 +1101,28 @@ auto Platform::PollEvents() -> Result<void> {
         return completedPoll;
     }
     return Result<void>::Ok();
+}
+
+auto Platform::WaitForEvents(std::chrono::milliseconds timeout)
+    -> Result<PlatformEventWaitOutcome> {
+    if (!impl_ || !impl_->sdlInitialized_) {
+        return Result<PlatformEventWaitOutcome>::Err(
+            ErrorCode::NotInitialized, "Platform not initialized", ErrorSubsystem::Platform);
+    }
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
+        return Result<PlatformEventWaitOutcome>::Err(
+            ErrorCode::InvalidState, "WaitForEvents must run on the Platform owner thread",
+            ErrorSubsystem::Platform);
+    }
+
+    auto eventPumpGuardResult =
+        detail::SdlEventPumpGuard::Acquire(impl_->eventPumpActive_, "WaitForEvents");
+    if (eventPumpGuardResult.IsErr()) {
+        return Result<PlatformEventWaitOutcome>::Err(std::move(eventPumpGuardResult).TakeError());
+    }
+    [[maybe_unused]] auto eventPumpGuard = std::move(eventPumpGuardResult).Unwrap();
+    return detail::WaitForSdlEvent(timeout);
 }
 
 bool Platform::ShouldQuit() const noexcept {

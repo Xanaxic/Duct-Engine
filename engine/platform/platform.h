@@ -7,6 +7,7 @@
 #include "window_id.h"
 #include "window_types.h"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -29,6 +30,11 @@ enum class VsyncMode : std::uint8_t {
 enum class WindowSystemPreference : std::uint8_t {
     Automatic,
     PreferWayland,
+};
+
+enum class PlatformEventWaitOutcome : std::uint8_t {
+    EventAvailable,
+    TimedOut,
 };
 
 struct WindowDesc {
@@ -77,6 +83,11 @@ class Platform {
     // Event queue overflow during conversion is also returned as Err.
     // On success, GetEvents() returns the converted events for this frame.
     [[nodiscard]] auto PollEvents() -> Result<void>;
+
+    // Waits for at most timeout without removing the pending event. PollEvents remains the only
+    // event consumer and converter. Only bounded, non-negative timeouts are accepted.
+    [[nodiscard]] auto WaitForEvents(std::chrono::milliseconds timeout)
+        -> Result<PlatformEventWaitOutcome>;
 
     bool ShouldQuit() const noexcept;
 

@@ -278,11 +278,17 @@ mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有�
 只有 process `Quit` 设置 `Platform::ShouldQuit()`；`WindowClose` 只产生 targeted event，由上层 owner
 决定 primary/auxiliary close policy。
 
+`Platform::WaitForEvents(timeout)` 只接受可表示为 SDL signed-millisecond timeout 的非负有界值，并在
+Platform owner thread 上与 `PollEvents()` 共享不可重入 event-pump guard。backend 调用
+`SDL_WaitEventTimeout(nullptr, timeout)`：只探测 availability，不取走产品 event；返回值明确区分
+`EventAvailable`、`TimedOut` 与 SDL native failure。被唤醒后仍必须由下一次 `PollEvents()` 唯一取出、
+转换和排序事件。
+
 不引入只转发容器的 `MultiWindowManager`，也不广播原始输入 event。未来跨窗口快捷键由 product command
 owner 基于 focused window 与明确 command scope 决定。当前 Application 产品路径仍只拥有一个 primary
 Window；typed position/visibility/state control、parent relation、retirement quarantine、owned display snapshot、
-pointer query/capture/passthrough 与 fail-closed capability query 已进入真实 Platform path，但 bounded wait、
-事件 lifecycle/coalescing 与 ImGui viewport owner 仍属于 M1-A 后续批次，不能把 Platform 基础误写成产品级
+pointer query/capture/passthrough、bounded wait 与 fail-closed capability query 已进入真实 Platform path，
+但事件 lifecycle/coalescing 与 ImGui viewport owner 仍属于 M1-A 后续批次，不能把 Platform 基础误写成产品级
 detached viewport 已完成。
 
 完成后，编辑器才可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
@@ -323,7 +329,8 @@ filename，不直接 include SDL/Win32。
 
 平台实现文件按 backend-private 边界拆分：`sdl3/platform_sdl3.cpp` 拥有 SDL init/shutdown、
 event pump 和 `Platform::CreateWindow()` composition；`sdl3/pointer_routing_sdl3_internal.*` 拥有 scoped SDL
-pointer hints 与 typed capture state machine；`sdl3/display_snapshot_sdl3_internal.*` 负责 display
+pointer hints 与 typed capture state machine；`sdl3/event_wait_sdl3_internal.*` 拥有 bounded wait native
+boundary 与共享 event-pump reentrancy guard；`sdl3/display_snapshot_sdl3_internal.*` 负责 display
 查询、归一化与 invariant validation，`sdl3/multi_window_capabilities_sdl3_internal.*` 负责 active video
 backend 的 fail-closed capability resolution；`sdl3/window_sdl3.cpp` 拥有 `Window`
 lifecycle、placement、text input、display scale 和 chrome-mode public glue；`sdl3/cursor_sdl3.cpp`
@@ -1119,6 +1126,10 @@ Result<void> PollEvents();
 // 转换器 Err 和 event queue overflow 均作为显式 Err 返回，不再 warn-and-drop。
 // 只有 process Quit 设置 Platform::ShouldQuit()；WindowClose 只产生 targeted event。
 // unknown/stale/retired SDL window target 做有界 diagnostic 后丢弃，不广播、不退出。
+
+enum class PlatformEventWaitOutcome : uint8_t { EventAvailable, TimedOut };
+Result<PlatformEventWaitOutcome> WaitForEvents(std::chrono::milliseconds timeout);
+// owner-thread-only、不可与 PollEvents 重入；不移除 queued product event；拒绝负值和 native narrowing。
 
 // ── M1-A typed window identity（window_id.h / window.h）────────────
 struct WindowId {
