@@ -37,14 +37,19 @@ using Microsoft::WRL::ComPtr;
     return D2D1::RectF(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
 }
 
-[[nodiscard]] auto FindHundredPercentBackground(const StartupSplashSpec& spec)
+[[nodiscard]] auto ToD2DRect(const StartupPhysicalRect& rect) noexcept -> D2D1_RECT_F {
+    return D2D1::RectF(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
+}
+
+[[nodiscard]] auto FindBackground(const StartupSplashSpec& spec, std::uint16_t scalePercent)
     -> Result<StartupImageVariant> {
-    const auto found = std::find_if(
-        spec.assets.backgrounds.begin(), spec.assets.backgrounds.end(),
-        [](const StartupImageVariant& variant) { return variant.scalePercent == 100; });
+    const auto found = std::find_if(spec.assets.backgrounds.begin(), spec.assets.backgrounds.end(),
+                                    [scalePercent](const StartupImageVariant& variant) {
+                                        return variant.scalePercent == scalePercent;
+                                    });
     if (found == spec.assets.backgrounds.end()) {
         return Result<StartupImageVariant>::Err(
-            InvalidCompositorData("Startup background catalog lost its 100% density tier"));
+            InvalidCompositorData("Startup background catalog lost the resolved density tier"));
     }
     return Result<StartupImageVariant>::Ok(*found);
 }
@@ -52,19 +57,22 @@ using Microsoft::WRL::ComPtr;
 } // namespace
 
 struct StartupWindowCompositor::Impl final {
-    Impl(HWND nativeWindow, const StartupSplashSpec& startupSpec)
-        : window(nativeWindow), spec(startupSpec) {}
+    Impl(HWND nativeWindow, const StartupSplashSpec& startupSpec,
+         StartupPhysicalLayout physicalLayout)
+        : window(nativeWindow), spec(startupSpec), layout(physicalLayout) {}
 
     [[nodiscard]] auto Initialize() -> Result<void> {
-        auto selected = FindHundredPercentBackground(spec);
+        auto selected = FindBackground(spec, layout.backgroundScalePercent);
         if (selected.IsErr()) {
             return Result<void>::Err(std::move(selected).TakeError());
         }
-        auto decoded = StartupBackgroundImage::Decode(selected.Unwrap());
+        const StartupImageVariant& selectedVariant = selected.Unwrap();
+        auto decoded = StartupBackgroundImage::Decode(selectedVariant);
         if (decoded.IsErr()) {
             return Result<void>::Err(std::move(decoded).TakeError());
         }
         backgroundImage = std::move(decoded).Unwrap();
+        backgroundPixels = selectedVariant.expectedPixels;
 
         auto createdText = StartupTextRenderer::Create(spec.style);
         if (createdText.IsErr()) {
@@ -122,9 +130,11 @@ struct StartupWindowCompositor::Impl final {
         }
         const LONG width = client.right - client.left;
         const LONG height = client.bottom - client.top;
-        if (width <= 0 || height <= 0) {
-            return Result<void>::Err(
-                InvalidCompositorData("Startup compositor requires a non-empty client area"));
+        if (width <= 0 || height <= 0 ||
+            static_cast<std::uint32_t>(width) != layout.clientSize.width ||
+            static_cast<std::uint32_t>(height) != layout.clientSize.height) {
+            return Result<void>::Err(InvalidCompositorData(
+                "Startup compositor client area does not match the resolved physical layout"));
         }
 
         const D2D1_RENDER_TARGET_PROPERTIES targetProperties = D2D1::RenderTargetProperties(
@@ -196,14 +206,18 @@ struct StartupWindowCompositor::Impl final {
 
     void DrawBackground() const noexcept {
         const D2D1_RECT_F destination =
-            D2D1::RectF(0.0F, 0.0F, spec.layout.preferredClientSize.width,
-                        spec.layout.preferredClientSize.height);
+            D2D1::RectF(0.0F, 0.0F, static_cast<float>(layout.clientSize.width),
+                        static_cast<float>(layout.clientSize.height));
+        const D2D1_RECT_F source =
+            D2D1::RectF(0.0F, 0.0F, static_cast<float>(backgroundPixels.width),
+                        static_cast<float>(backgroundPixels.height));
         renderTarget->DrawBitmap(backgroundBitmap.Get(), destination, 1.0F,
-                                 D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, destination);
+                                 D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, source);
     }
 
     void DrawBackgroundWithin(const DipRect& dirtyRect) const noexcept {
-        renderTarget->PushAxisAlignedClip(ToD2DRect(dirtyRect), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        const StartupPhysicalRect physical = TransformStartupDipRect(dirtyRect, layout);
+        renderTarget->PushAxisAlignedClip(ToD2DRect(physical), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         DrawBackground();
         renderTarget->PopAxisAlignedClip();
     }
@@ -240,7 +254,11 @@ struct StartupWindowCompositor::Impl final {
             DrawBackgroundWithin(spec.layout.version);
             DrawBackgroundWithin(spec.layout.progress);
         }
+        const float designScale = static_cast<float>(layout.designScaleGridQ) /
+                                  static_cast<float>(kStartupBaseDesignGridQ);
+        renderTarget->SetTransform(D2D1::Matrix3x2F::Scale(designScale, designScale));
         DrawOverlay(preparedText, snapshot);
+        renderTarget->SetTransform(D2D1::Matrix3x2F::Identity());
         const HRESULT actual = renderTarget->EndDraw();
         if (FAILED(actual)) {
             return actual;
@@ -254,6 +272,8 @@ struct StartupWindowCompositor::Impl final {
 
     HWND window = nullptr;
     StartupSplashSpec spec;
+    StartupPhysicalLayout layout{};
+    PixelSize backgroundPixels{};
     std::unique_ptr<StartupBackgroundImage> backgroundImage;
     std::unique_ptr<StartupTextRenderer> textRenderer;
     ComPtr<ID2D1Factory> d2dFactory;
@@ -266,7 +286,8 @@ struct StartupWindowCompositor::Impl final {
     std::uint32_t injectedRecreateFailures = 0;
 };
 
-auto StartupWindowCompositor::Create(HWND window, const StartupSplashSpec& spec)
+auto StartupWindowCompositor::Create(HWND window, const StartupSplashSpec& spec,
+                                     StartupPhysicalLayout layout)
     -> Result<std::unique_ptr<StartupWindowCompositor>> {
     if (window == nullptr) {
         return Result<std::unique_ptr<StartupWindowCompositor>>::Err(
@@ -274,7 +295,7 @@ auto StartupWindowCompositor::Create(HWND window, const StartupSplashSpec& spec)
     }
 
     try {
-        auto impl = std::make_unique<Impl>(window, spec);
+        auto impl = std::make_unique<Impl>(window, spec, layout);
         auto initialize = impl->Initialize();
         if (initialize.IsErr()) {
             return Result<std::unique_ptr<StartupWindowCompositor>>::Err(

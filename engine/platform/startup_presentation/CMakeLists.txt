@@ -7,6 +7,7 @@ if(WIN32)
     list(APPEND DUCT_STARTUP_PRESENTATION_SOURCES
         win32/startup_window_compositor_win32.cpp
         win32/startup_window_image_win32.cpp
+        win32/startup_window_monitor_win32.cpp
         win32/startup_window_text_win32.cpp
         win32/startup_window_thread_win32.cpp
         win32/startup_window_win32.cpp
@@ -26,6 +27,7 @@ if(WIN32)
     list(APPEND DUCT_STARTUP_PRESENTATION_PRIVATE_HEADERS
         win32/startup_window_compositor_win32.h
         win32/startup_window_image_win32.h
+        win32/startup_window_monitor_win32.h
         win32/startup_window_text_win32.h
         win32/startup_window_win32_internal.h
     )

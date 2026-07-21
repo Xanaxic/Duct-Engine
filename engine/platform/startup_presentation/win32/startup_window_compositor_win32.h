@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/startup_presentation/startup_window.h"
+#include "engine/platform/startup_presentation/startup_window_layout.h"
 
 #if defined(DUCT_PLATFORM_WINDOWS)
 
@@ -27,7 +28,8 @@ enum class StartupRedrawScope : std::uint8_t {
 // Direct2D, or HWND drawing objects.
 class StartupWindowCompositor final {
   public:
-    [[nodiscard]] static auto Create(HWND window, const StartupSplashSpec& spec)
+    [[nodiscard]] static auto Create(HWND window, const StartupSplashSpec& spec,
+                                     StartupPhysicalLayout layout)
         -> Result<std::unique_ptr<StartupWindowCompositor>>;
 
     ~StartupWindowCompositor();

@@ -87,9 +87,14 @@ class NativeStartupWindowState {
 
     std::mutex compositorTestMutex;
     std::optional<std::uint32_t> pendingEndDrawRecreateFailures;
+    std::optional<std::uint32_t> initialDpiOverride;
+
+    std::mutex physicalLayoutMutex;
+    std::optional<StartupPhysicalLayout> physicalLayout;
 
     // Native-thread-owned after the Create handshake starts.
     HWND window = nullptr;
+    HMONITOR monitor = nullptr;
     bool comInitialized = false;
     std::optional<StartupSplashSnapshot> currentSnapshot;
     std::unique_ptr<StartupWindowCompositor> compositor;

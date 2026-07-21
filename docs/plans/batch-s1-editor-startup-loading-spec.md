@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-5 + step 6a physical policy passed; execute native DPI/rebuild next (2026-07-21)
+Status: S1-D steps 1-5 + step 6a/6b initial physical integration passed; execute dynamic DPI rebuild next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1733,6 +1733,14 @@ client 的 tier，额外 150% tier 无需改 API。规格表 7 个 sizing fixtur
 zero-DPI/invalid/tiny work area 共 5 cases 通过，startup presentation target 在 MSVC 与 clang-cl `/W4 /WX`
 下均编译。该子批尚未改 HWND/compositor，也仍不调用 `ShowWindow`；下一执行点是 cursor-monitor initial
 placement、真实 DPI 获取、selected-tier WIC/D2D scale 与 `WM_DPICHANGED` transactional rebuild。
+
+步骤 6b initial physical integration 已于 2026-07-21 通过：target-private Win32 monitor owner 优先选择
+cursor monitor，失败时携 diagnostic 回退 primary；native thread 在目标 monitor 中心创建隐藏 1×1 HWND，
+通过 `GetDpiForWindow` + signed physical work area 解析最终 layout，再以 `SetWindowPos` 应用并核对 client/
+window bounds、monitor 与 DPI postcondition。compositor 只解码 resolved tier，完整 source 映射到 physical
+client，六个 fixed slots 与 overlay 统一使用 `q/50` 变换；未选 tier 不预读。34/34 `no_window` cases 通过，
+16 个真实隐藏 Win32 cases 各重复 10 轮共 160 次通过，MSVC 与 clang-cl `/W4 /WX` target 均编译。该子批
+仍不调用 `ShowWindow`；`WM_DPICHANGED` transactional target/tier rebuild 尚未实现，是下一执行点。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

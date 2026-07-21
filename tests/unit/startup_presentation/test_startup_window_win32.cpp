@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -44,6 +45,31 @@ static_assert(std::is_nothrow_move_assignable_v<StartupWindow>);
 TEST_F(StartupWindowWin32Fixture, ManifestMakesPerMonitorV2CapabilityAvailable) {
     const auto capability = StartupWindow::QueryCapability();
     EXPECT_TRUE(std::holds_alternative<StartupWindowAvailable>(capability));
+}
+
+TEST_F(StartupWindowWin32Fixture, InitialCursorMonitorLayoutSelectsACoveringDensityTier) {
+    const auto spec = MakeValidSpec();
+    auto created = StartupWindow::Create(spec, MakeSnapshot());
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+
+    auto queried = StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(queried.IsOk()) << queried.GetError().Message();
+    const auto& layout = queried.Unwrap();
+    EXPECT_GT(layout.designScaleGridQ, 0U);
+    EXPECT_LE(layout.designScaleGridQ, 200U);
+    EXPECT_EQ(layout.clientSize.width, layout.designScaleGridQ * 16U);
+    EXPECT_EQ(layout.clientSize.height, layout.designScaleGridQ * 9U);
+    EXPECT_GE(layout.backgroundScalePercent, layout.designScaleGridQ * 2U);
+    const auto selected =
+        std::find_if(spec.assets.backgrounds.begin(), spec.assets.backgrounds.end(),
+                     [&layout](const auto& variant) {
+                         return variant.scalePercent == layout.backgroundScalePercent;
+                     });
+    ASSERT_NE(selected, spec.assets.backgrounds.end());
+    EXPECT_GE(selected->expectedPixels.width, layout.clientSize.width);
+    EXPECT_GE(selected->expectedPixels.height, layout.clientSize.height);
+    EXPECT_TRUE(window.Close().IsOk());
 }
 
 TEST_F(StartupWindowWin32Fixture, PublicCreateRejectsInvalidInputsBeforeStartingNativeLifetime) {

@@ -31,12 +31,17 @@ using duct::startup_presentation::test::StartupWindowWin32Fixture;
     return snapshot;
 }
 
+[[nodiscard]] auto CreateAt96Dpi(duct::startup_presentation::StartupSplashSpec spec,
+                                 duct::startup_presentation::StartupSplashSnapshot snapshot) {
+    return StartupWindowTestAccess::CreateWithInitialDpi(std::move(spec), std::move(snapshot), 96);
+}
+
 TEST_F(StartupWindowWin32Fixture, CreateHandshakeDecodesPngAndDrawsUnicodeSnapshot) {
     auto snapshot = MakeSnapshot();
     snapshot.subject = "锻造工作区 / Forge Workspace / 🚀";
     snapshot.status = "正在初始化 DirectWrite — 100%";
 
-    auto created = StartupWindow::Create(MakeValidSpec(), std::move(snapshot));
+    auto created = CreateAt96Dpi(MakeValidSpec(), std::move(snapshot));
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
     EXPECT_TRUE(window.Close().IsOk());
@@ -46,7 +51,7 @@ TEST_F(StartupWindowWin32Fixture, AcceptsJpegContainerWithoutChangingVisualContr
     auto spec = MakeValidSpec();
     spec.assets.backgrounds[0].physicalPath = FixturePath("background_1x.jpg");
 
-    auto created = StartupWindow::Create(std::move(spec), MakeSnapshot());
+    auto created = CreateAt96Dpi(std::move(spec), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
     EXPECT_TRUE(window.Close().IsOk());
@@ -55,14 +60,14 @@ TEST_F(StartupWindowWin32Fixture, AcceptsJpegContainerWithoutChangingVisualContr
 TEST_F(StartupWindowWin32Fixture, RejectsUnsupportedContainerAndDecodedDimensionMismatch) {
     auto unsupportedSpec = MakeValidSpec();
     unsupportedSpec.assets.backgrounds[0].physicalPath = FixturePath("background_1x.bmp");
-    auto unsupported = StartupWindow::Create(std::move(unsupportedSpec), MakeSnapshot());
+    auto unsupported = CreateAt96Dpi(std::move(unsupportedSpec), MakeSnapshot());
     ASSERT_TRUE(unsupported.IsErr());
     EXPECT_EQ(unsupported.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(unsupported.GetError().Message().find("PNG or JPEG"), std::string::npos);
 
     auto mismatchedSpec = MakeValidSpec();
     mismatchedSpec.assets.backgrounds[0].physicalPath = FixturePath("background_wrong_size.png");
-    auto mismatched = StartupWindow::Create(std::move(mismatchedSpec), MakeSnapshot());
+    auto mismatched = CreateAt96Dpi(std::move(mismatchedSpec), MakeSnapshot());
     ASSERT_TRUE(mismatched.IsErr());
     EXPECT_EQ(mismatched.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(mismatched.GetError().Message().find("dimensions"), std::string::npos);
@@ -71,24 +76,24 @@ TEST_F(StartupWindowWin32Fixture, RejectsUnsupportedContainerAndDecodedDimension
 TEST_F(StartupWindowWin32Fixture, RejectsMissingImageAndInvalidPrivateFontWithoutLeakingLifetime) {
     auto missingImageSpec = MakeValidSpec();
     missingImageSpec.assets.backgrounds[0].physicalPath = FixturePath("missing.png");
-    auto missingImage = StartupWindow::Create(std::move(missingImageSpec), MakeSnapshot());
+    auto missingImage = CreateAt96Dpi(std::move(missingImageSpec), MakeSnapshot());
     ASSERT_TRUE(missingImage.IsErr());
     ASSERT_TRUE(missingImage.GetError().NativeCode().has_value());
     EXPECT_EQ(missingImage.GetError().NativeCode()->domain, NativeErrorDomain::HResult);
 
     auto invalidFontSpec = MakeValidSpec();
     invalidFontSpec.style.subjectFont = FixturePath("corrupt.bin");
-    auto invalidFont = StartupWindow::Create(std::move(invalidFontSpec), MakeSnapshot());
+    auto invalidFont = CreateAt96Dpi(std::move(invalidFontSpec), MakeSnapshot());
     ASSERT_TRUE(invalidFont.IsErr());
 
-    auto subsequent = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto subsequent = CreateAt96Dpi(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(subsequent.IsOk()) << subsequent.GetError().Message();
     auto window = std::move(subsequent).Unwrap();
     EXPECT_TRUE(window.Close().IsOk());
 }
 
 TEST_F(StartupWindowWin32Fixture, UnicodeUpdateIsDrawnBeforeFollowingResponsivenessProbe) {
-    auto created = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto created = CreateAt96Dpi(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
 
@@ -103,7 +108,7 @@ TEST_F(StartupWindowWin32Fixture, UnicodeUpdateIsDrawnBeforeFollowingResponsiven
 }
 
 TEST_F(StartupWindowWin32Fixture, RecreatesTargetOnceAndTerminatesOnSecondFailure) {
-    auto recoverable = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto recoverable = CreateAt96Dpi(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(recoverable.IsOk()) << recoverable.GetError().Message();
     auto recoveredWindow = std::move(recoverable).Unwrap();
     ASSERT_TRUE(StartupWindowTestAccess::InjectEndDrawRecreateFailures(recoveredWindow, 1).IsOk());
@@ -111,7 +116,7 @@ TEST_F(StartupWindowWin32Fixture, RecreatesTargetOnceAndTerminatesOnSecondFailur
         StartupWindowTestAccess::ProbeResponsive(recoveredWindow, std::chrono::seconds{1}).IsOk());
     EXPECT_TRUE(recoveredWindow.Close().IsOk());
 
-    auto terminal = StartupWindow::Create(MakeValidSpec(), MakeSnapshot());
+    auto terminal = CreateAt96Dpi(MakeValidSpec(), MakeSnapshot());
     ASSERT_TRUE(terminal.IsOk()) << terminal.GetError().Message();
     auto terminalWindow = std::move(terminal).Unwrap();
     ASSERT_TRUE(StartupWindowTestAccess::InjectEndDrawRecreateFailures(terminalWindow, 2).IsOk());

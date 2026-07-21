@@ -117,16 +117,9 @@ class ScopedComApartment final {
     }
     const UINT stride = static_cast<UINT>(stride64);
     const UINT byteCount = static_cast<UINT>(byteCount64);
-    std::vector<BYTE> pixels(byteCount);
-    for (UINT y = 0; y < height; ++y) {
-        for (UINT x = 0; x < width; ++x) {
-            const std::size_t offset =
-                static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(x) * 3U;
-            pixels[offset] = static_cast<BYTE>(24U + (x % 96U));
-            pixels[offset + 1U] = static_cast<BYTE>(16U + (y % 72U));
-            pixels[offset + 2U] = static_cast<BYTE>(8U + ((x + y) % 48U));
-        }
-    }
+    // Pixel content is irrelevant to these compositor contract tests. A constant, compressible
+    // payload keeps per-process high-density fixture generation bounded and deterministic.
+    std::vector<BYTE> pixels(byteCount, static_cast<BYTE>(24U));
     result = frame->WritePixels(height, stride, byteCount, pixels.data());
     if (FAILED(result)) {
         return HResultFailure("IWICBitmapFrameEncode::WritePixels", result);
@@ -179,6 +172,16 @@ class ScopedComApartment final {
 
     if (auto failure = EncodeFixtureImage(*factory.Get(), FixturePath("background_1x.png"),
                                           GUID_ContainerFormatPng, 800, 450);
+        failure.has_value()) {
+        return failure;
+    }
+    if (auto failure = EncodeFixtureImage(*factory.Get(), FixturePath("background_2x.png"),
+                                          GUID_ContainerFormatPng, 1600, 900);
+        failure.has_value()) {
+        return failure;
+    }
+    if (auto failure = EncodeFixtureImage(*factory.Get(), FixturePath("background_4x.png"),
+                                          GUID_ContainerFormatPng, 3200, 1800);
         failure.has_value()) {
         return failure;
     }

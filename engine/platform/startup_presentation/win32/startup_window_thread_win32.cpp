@@ -1,14 +1,14 @@
 #include "engine/platform/startup_presentation/win32/startup_window_win32_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
 #include "engine/platform/startup_presentation/win32/startup_window_compositor_win32.h"
+#include "engine/platform/startup_presentation/win32/startup_window_monitor_win32.h"
 
 #if defined(DUCT_PLATFORM_WINDOWS)
 
 #include <objbase.h>
 
-#include <algorithm>
-#include <climits>
 #include <exception>
 #include <new>
 #include <string>
@@ -121,6 +121,8 @@ void NativeStartupWindowState::RequestCloseNoThrow() noexcept {
 }
 
 namespace {
+
+constexpr log::Category kLogCategory{"StartupPresentation"};
 
 [[nodiscard]] auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void>;
 void ClosePresentationForFailure(NativeStartupWindowState& state, Error error);
@@ -256,25 +258,33 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
         return classResult;
     }
 
-    const auto hundredPercent = std::find_if(
-        state.spec.assets.backgrounds.begin(), state.spec.assets.backgrounds.end(),
-        [](const StartupImageVariant& variant) { return variant.scalePercent == 100; });
-    if (hundredPercent == state.spec.assets.backgrounds.end() ||
-        hundredPercent->expectedPixels.width > static_cast<std::uint32_t>(INT_MAX) ||
-        hundredPercent->expectedPixels.height > static_cast<std::uint32_t>(INT_MAX)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Startup 100% density tier cannot be represented as a Win32 client size",
-            ErrorSubsystem::Platform);
+    auto selectedMonitor = SelectInitialStartupMonitor(state.spec.placement);
+    if (selectedMonitor.IsErr()) {
+        return Result<void>::Err(std::move(selectedMonitor).TakeError());
     }
+    StartupMonitorSelection monitorSelection = std::move(selectedMonitor).Unwrap();
+    if (monitorSelection.fallbackDiagnostic.has_value()) {
+        log::WriteError(log::Level::Warn, kLogCategory, *monitorSelection.fallbackDiagnostic);
+    }
+    state.monitor = monitorSelection.monitor;
 
     state.window =
-        CreateWindowExW(WS_EX_TOOLWINDOW, kStartupWindowClassName, kStartupWindowTitle, WS_POPUP, 0,
-                        0, static_cast<int>(hundredPercent->expectedPixels.width),
-                        static_cast<int>(hundredPercent->expectedPixels.height), nullptr, nullptr,
-                        instance, &state);
+        CreateWindowExW(WS_EX_TOOLWINDOW, kStartupWindowClassName, kStartupWindowTitle, WS_POPUP,
+                        monitorSelection.provisionalOrigin.x, monitorSelection.provisionalOrigin.y,
+                        1, 1, nullptr, nullptr, instance, &state);
     if (state.window == nullptr) {
         return Result<void>::Err(MakeWin32Error("CreateWindowExW", GetLastError()));
+    }
+
+    auto physicalLayout = ApplyInitialStartupWindowLayout(
+        state.window, state.spec, monitorSelection, state.initialDpiOverride);
+    if (physicalLayout.IsErr()) {
+        return Result<void>::Err(std::move(physicalLayout).TakeError());
+    }
+    const StartupPhysicalLayout layout = physicalLayout.Unwrap();
+    {
+        std::scoped_lock lock(state.physicalLayoutMutex);
+        state.physicalLayout = layout;
     }
 
     auto initialSnapshot = state.snapshots.TakeLatest();
@@ -290,7 +300,7 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
         return Result<void>::Err(std::move(state.initializationFailure->error));
     }
 
-    auto compositor = StartupWindowCompositor::Create(state.window, state.spec);
+    auto compositor = StartupWindowCompositor::Create(state.window, state.spec, layout);
     if (compositor.IsErr()) {
         return Result<void>::Err(std::move(compositor).TakeError());
     }
@@ -305,6 +315,11 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
 [[nodiscard]] auto CleanupNativeWindow(NativeStartupWindowState& state) -> Result<void> {
     std::optional<Error> cleanupError;
     state.compositor.reset();
+    state.monitor = nullptr;
+    {
+        std::scoped_lock lock(state.physicalLayoutMutex);
+        state.physicalLayout.reset();
+    }
     if (state.window != nullptr) {
         if (!DestroyWindow(state.window)) {
             cleanupError = MakeWin32Error("DestroyWindow(cleanup)", GetLastError());

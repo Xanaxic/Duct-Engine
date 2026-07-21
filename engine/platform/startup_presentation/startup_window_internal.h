@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/startup_presentation/startup_window.h"
+#include "engine/platform/startup_presentation/startup_window_layout.h"
 
 #include <chrono>
 #include <cstdint>
@@ -79,16 +80,21 @@ class StartupWindowFactory final {
   public:
     [[nodiscard]] static auto
     Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
-           std::optional<InjectedStartupWindowInitializationFailure> injectedFailure = std::nullopt)
-        -> Result<StartupWindow>;
+           std::optional<InjectedStartupWindowInitializationFailure> injectedFailure = std::nullopt,
+           std::optional<std::uint32_t> initialDpiOverride = std::nullopt) -> Result<StartupWindow>;
 };
 
-// Narrow integration seam for deterministic no-window lifetime and failure-path tests.
+// Narrow integration seam for deterministic hidden-window lifetime and failure-path tests.
 class StartupWindowTestAccess final {
   public:
     [[nodiscard]] static auto CreateWithInitializationFailure(StartupSplashSpec spec,
                                                               StartupSplashSnapshot snapshot,
                                                               Error error) -> Result<StartupWindow>;
+    [[nodiscard]] static auto CreateWithInitialDpi(StartupSplashSpec spec,
+                                                   StartupSplashSnapshot snapshot,
+                                                   std::uint32_t dpi) -> Result<StartupWindow>;
+    [[nodiscard]] static auto CurrentPhysicalLayout(StartupWindow& window)
+        -> Result<StartupPhysicalLayout>;
     [[nodiscard]] static auto ProbeResponsive(StartupWindow& window,
                                               std::chrono::milliseconds timeout) -> Result<void>;
     [[nodiscard]] static auto RequestUserClose(StartupWindow& window) -> Result<void>;
