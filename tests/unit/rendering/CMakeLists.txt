@@ -86,6 +86,14 @@ else()
         LABELS "unit;d3d12"
     )
 
+    duct_add_gtest(duct_test_d3d12_present_status
+        SOURCES test_d3d12_present_status.cpp
+        LIBS
+            duct_core
+            duct_rhi_d3d12
+        LABELS "unit;d3d12"
+    )
+
     duct_add_gtest(duct_test_d3d12_descriptor_pipeline
         SOURCES test_d3d12_descriptor_pipeline.cpp
         LIBS
@@ -551,6 +559,7 @@ if(DUCT_RHI_ENABLE_D3D12)
         duct_test_d3d12_adapter
         duct_test_d3d12_dxc_blob
         duct_test_d3d12_frame_fence
+        duct_test_d3d12_present_status
         duct_test_d3d12_descriptor_pipeline
         duct_test_d3d12_device_lost_debug
         duct_test_d3d12_resource_registry

@@ -34,6 +34,10 @@ standards:
 > D3D12MA-backed committed/backing/placed resource path、blocking copy/readback helper、
 > command-list recording、texture/buffer/swapchain barriers、SetBindGroup、Draw/DrawIndexed、
 > PushConstants、SubmitAndPresent，以及 Forward product path 使用的 DXIL shader package；
+> M1-B private scaffolding 已新增 backend-private `d3d12_present_status.h`：只把 `S_OK` 认作
+> Presented/允许刷新 back-buffer index，并分别保留 occluded、still-drawing、unknown-success 与 failure；
+> 该 classifier 已有纯单元测试，但在 RHI v3 原子 cutover 前不新增第二套 public frame protocol，也尚未
+> 替换当前 v2 product mapping；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链

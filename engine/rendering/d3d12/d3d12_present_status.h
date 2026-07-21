@@ -1,0 +1,78 @@
+#pragma once
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <dxgi.h>
+
+#ifdef GetMessage
+#undef GetMessage
+#endif
+
+#include <cstdint>
+
+namespace duct::rhi::d3d12::detail {
+
+// Backend-private classification of IDXGISwapChain::Present results. Only S_OK proves that DXGI
+// accepted the presentation. In particular, DXGI_STATUS_OCCLUDED is a successful HRESULT but is
+// not a Presented fact.
+enum class D3D12PresentDisposition : std::uint8_t {
+    Presented,
+    Occluded,
+    StillDrawing,
+    UnknownSuccess,
+    Failed,
+};
+
+struct D3D12PresentStatus {
+    D3D12PresentDisposition disposition = D3D12PresentDisposition::Failed;
+    HRESULT nativeResult = E_FAIL;
+
+    [[nodiscard]] constexpr auto IsPresented() const noexcept -> bool {
+        return disposition == D3D12PresentDisposition::Presented;
+    }
+
+    // The current back-buffer index may advance only after the one native result that proves an
+    // accepted presentation. Target-local unavailable and failure results preserve the previous
+    // index until a later successful Present or explicit swapchain recreation.
+    [[nodiscard]] constexpr auto ShouldRefreshBackBufferIndex() const noexcept -> bool {
+        return IsPresented();
+    }
+};
+
+[[nodiscard]] constexpr auto ClassifyD3D12PresentResult(HRESULT result) noexcept
+    -> D3D12PresentStatus {
+    if (result == S_OK) {
+        return D3D12PresentStatus{
+            .disposition = D3D12PresentDisposition::Presented,
+            .nativeResult = result,
+        };
+    }
+    if (result == DXGI_STATUS_OCCLUDED) {
+        return D3D12PresentStatus{
+            .disposition = D3D12PresentDisposition::Occluded,
+            .nativeResult = result,
+        };
+    }
+    if (result == DXGI_ERROR_WAS_STILL_DRAWING) {
+        return D3D12PresentStatus{
+            .disposition = D3D12PresentDisposition::StillDrawing,
+            .nativeResult = result,
+        };
+    }
+    if (result >= 0) {
+        return D3D12PresentStatus{
+            .disposition = D3D12PresentDisposition::UnknownSuccess,
+            .nativeResult = result,
+        };
+    }
+    return D3D12PresentStatus{
+        .disposition = D3D12PresentDisposition::Failed,
+        .nativeResult = result,
+    };
+}
+
+} // namespace duct::rhi::d3d12::detail
