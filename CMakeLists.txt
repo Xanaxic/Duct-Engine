@@ -60,6 +60,22 @@ endif()
 
 project(DuctEngine VERSION 0.1.0 LANGUAGES CXX)
 
+if(CMAKE_HOST_WIN32
+   AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+   AND CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+    find_program(DUCT_WINDOWS_MANIFEST_TOOL mt.exe)
+    if(NOT DUCT_WINDOWS_MANIFEST_TOOL)
+        message(FATAL_ERROR
+            "clang-cl builds require the Windows SDK mt.exe manifest tool")
+    endif()
+    # llvm-mt 21 namespaces requestedExecutionLevel attributes while merging a custom manifest,
+    # producing an executable that the Windows SideBySide loader rejects. The Windows SDK tool is
+    # the authoritative merger for PE application manifests.
+    set(CMAKE_MT "${DUCT_WINDOWS_MANIFEST_TOOL}"
+        CACHE FILEPATH "Windows application manifest tool" FORCE)
+    set(CMAKE_MT "${DUCT_WINDOWS_MANIFEST_TOOL}")
+endif()
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 set(CMAKE_CXX_STANDARD 20)
