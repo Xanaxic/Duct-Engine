@@ -5,6 +5,9 @@
 namespace duct::app {
 
 void WindowResizeCoordinator::Observe(const platform::Event& event) noexcept {
+    if (primaryWindowId_.IsValid() && event.windowId != primaryWindowId_) {
+        return;
+    }
     switch (event.type) {
     case platform::EventType::WindowInteractiveResizeBegin:
         interactiveResize_ = true;

@@ -87,4 +87,25 @@ TEST(WindowResizeCoordinator, IgnoresZeroExtent) {
         coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{}).has_value());
 }
 
+TEST(WindowResizeCoordinator, IgnoresSupplementalWindowEvents) {
+    const duct::platform::WindowId primary{1, 4};
+    const duct::platform::WindowId supplemental{2, 7};
+    WindowResizeCoordinator coordinator(primary);
+    auto auxiliaryResize = Resize(640, 480);
+    auxiliaryResize.windowId = supplemental;
+    coordinator.Observe(auxiliaryResize);
+
+    EXPECT_FALSE(
+        coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{}).has_value());
+    EXPECT_FALSE(coordinator.IsInteractiveResize());
+
+    auto primaryResize = Resize(1920, 1080);
+    primaryResize.windowId = primary;
+    coordinator.Observe(primaryResize);
+    const auto extent = coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{});
+    ASSERT_TRUE(extent.has_value());
+    EXPECT_EQ(extent->width, 1920U);
+    EXPECT_EQ(extent->height, 1080U);
+}
+
 } // namespace

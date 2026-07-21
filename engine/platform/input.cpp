@@ -94,6 +94,23 @@ void Input::ApplyEvent(const Event& event) {
     }
 }
 
+void Input::ReleaseAllForFocusLoss() noexcept {
+    for (std::size_t index = 0; index < keysDown_.size(); ++index) {
+        if (keysDown_[index]) {
+            keysDown_[index] = false;
+            keysReleased_[index] = true;
+        }
+    }
+    for (std::size_t index = 1; index < mouseButtonsDown_.size(); ++index) {
+        if (mouseButtonsDown_[index]) {
+            mouseButtonsDown_[index] = false;
+            mouseButtonsReleased_[index] = true;
+        }
+    }
+    modifiers_ = {};
+    modifierMask_ = 0;
+}
+
 bool Input::IsKeyDown(KeyCode key) const {
     auto idx = KeyIndex(key);
     if (idx < 0 || idx >= kKeyRange)

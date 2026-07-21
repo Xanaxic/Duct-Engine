@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <vector>
 
 using namespace duct;
 using namespace duct::app;
@@ -98,6 +99,47 @@ class ControlledRenderPath final : public IRenderPath {
 
   private:
     Behaviour behaviour_;
+};
+
+class ControlledSupplementalRenderPath final : public IRenderPath,
+                                               public ISupplementalPresentationPath {
+  public:
+    auto Name() const noexcept -> std::string_view override { return "supplemental"; }
+    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
+    auto BuildFrameGraph(RenderPathFrameContext&) -> Result<void> override {
+        return Result<void>::Ok();
+    }
+    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
+    void Shutdown(RenderPathShutdownContext) override {}
+
+    auto HandleEvent(EngineContext&, const Event&) -> Result<EventRouteResult> override {
+        ++handleEventCallCount;
+        if (failHandleEvent) {
+            return Result<EventRouteResult>::Err(ErrorCode::BackendFailure,
+                                                 "supplemental event failure",
+                                                 ErrorSubsystem::Application);
+        }
+        return Result<EventRouteResult>::Ok(EventRouteResult::PassThrough);
+    }
+
+    bool OwnsSupplementalWindow(WindowId window) const noexcept override {
+        return window == supplementalWindow;
+    }
+
+    auto CollectPresentationTargets(EngineContext&)
+        -> Result<std::vector<duct::rhi::PresentationTargetHandle>> override {
+        return Result<std::vector<duct::rhi::PresentationTargetHandle>>::Ok({});
+    }
+
+    auto OnSupplementalPresentationFrameResult(EngineContext&,
+                                               const SupplementalPresentationFrameResult&)
+        -> Result<void> override {
+        return Result<void>::Ok();
+    }
+
+    WindowId supplementalWindow{2, 1};
+    bool failHandleEvent = false;
+    int handleEventCallCount = 0;
 };
 
 // Helper: make a KeyDown event with the given KeyCode.
@@ -401,4 +443,75 @@ TEST(EventRouting, PassThroughMouseEventEntersInput) {
     EXPECT_FALSE(decision.consumed);
     EXPECT_TRUE(decision.applyToInput) << "Unconsumed mouse event must reach Input";
     EXPECT_EQ(path.handleEventCallCount, 1);
+}
+
+TEST(EventRouting, SupplementalInputNeverEntersGlobalInputOrRequestsQuit) {
+    ControlledSupplementalRenderPath path;
+    EngineContext context{.primaryWindowId = WindowId{1, 1}};
+    auto event = MakeKeyDown(KeyCode::Escape);
+    event.windowId = path.supplementalWindow;
+
+    auto routed = RouteApplicationEventDecision(event, &path, &path, context);
+
+    ASSERT_TRUE(routed.IsOk());
+    EXPECT_TRUE(routed.Unwrap().routedToSupplementalOwner);
+    EXPECT_FALSE(routed.Unwrap().applyToInput);
+    EXPECT_FALSE(routed.Unwrap().requestQuit);
+    EXPECT_EQ(path.handleEventCallCount, 1);
+}
+
+TEST(EventRouting, SupplementalCloseStaysOutOfPrimaryCloseWorkflow) {
+    ControlledSupplementalRenderPath path;
+    EngineContext context{.primaryWindowId = WindowId{1, 1}};
+    auto event = MakeWindowClose();
+    event.windowId = path.supplementalWindow;
+
+    auto routed = RouteApplicationEventDecision(event, &path, &path, context);
+
+    ASSERT_TRUE(routed.IsOk());
+    EXPECT_TRUE(routed.Unwrap().routedToSupplementalOwner);
+    EXPECT_FALSE(routed.Unwrap().closeRequested);
+    EXPECT_FALSE(routed.Unwrap().requestQuit);
+    EXPECT_EQ(path.handleEventCallCount, 1);
+}
+
+TEST(EventRouting, SupplementalHandlerFailureFailsClosed) {
+    ControlledSupplementalRenderPath path;
+    path.failHandleEvent = true;
+    EngineContext context{.primaryWindowId = WindowId{1, 1}};
+    auto event = MakeMouseButtonDown();
+    event.windowId = path.supplementalWindow;
+
+    auto routed = RouteApplicationEventDecision(event, &path, &path, context);
+
+    ASSERT_TRUE(routed.IsErr());
+    EXPECT_EQ(routed.GetError().Code(), ErrorCode::BackendFailure);
+}
+
+TEST(EventRouting, LiveUnownedWindowEventFailsClosed) {
+    ControlledSupplementalRenderPath path;
+    EngineContext context{.primaryWindowId = WindowId{1, 1}};
+    auto event = MakeTextInput("x");
+    event.windowId = WindowId{9, 3};
+
+    auto routed = RouteApplicationEventDecision(event, &path, &path, context);
+
+    ASSERT_TRUE(routed.IsErr());
+    EXPECT_EQ(routed.GetError().Code(), ErrorCode::InvalidState);
+    EXPECT_EQ(path.handleEventCallCount, 0);
+}
+
+TEST(EventRouting, PrimaryFocusLossRequestsGlobalInputReset) {
+    ControlledSupplementalRenderPath path;
+    EngineContext context{.primaryWindowId = WindowId{1, 1}};
+    Event event{};
+    event.type = EventType::WindowFocus;
+    event.windowId = context.primaryWindowId;
+    event.data.windowFocus.gained = false;
+
+    auto routed = RouteApplicationEventDecision(event, &path, &path, context);
+
+    ASSERT_TRUE(routed.IsOk());
+    EXPECT_TRUE(routed.Unwrap().releasePrimaryInputForFocusLoss);
+    EXPECT_FALSE(routed.Unwrap().routedToSupplementalOwner);
 }

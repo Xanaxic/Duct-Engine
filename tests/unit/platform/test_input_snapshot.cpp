@@ -440,3 +440,31 @@ TEST(InputSnapshot, RawModifierMaskAccessible) {
                                               KeyModifierFlags{}, 0x00C3u));
     EXPECT_EQ(input.GetModifierMask(), 0x00C3u);
 }
+
+TEST(InputSnapshot, FocusLossReleasesHeldKeysButtonsAndModifiersInCurrentFrame) {
+    Input input;
+    input.BeginFrame();
+    input.ApplyEvent(MakeKeyDownWithModifiers(
+        static_cast<std::int32_t>(KeyCode::A),
+        KeyModifierFlags{.bits = KeyModifierBit(KeyModifier::Ctrl)}, 0x0040u));
+    input.ApplyEvent(MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left)));
+
+    input.ReleaseAllForFocusLoss();
+
+    EXPECT_FALSE(input.IsKeyDown(KeyCode::A));
+    EXPECT_TRUE(input.WasKeyReleased(KeyCode::A));
+    EXPECT_FALSE(input.IsMouseButtonDown(MouseButton::Left));
+    EXPECT_TRUE(input.WasMouseButtonReleased(MouseButton::Left));
+    EXPECT_FALSE(input.IsCtrlDown());
+    EXPECT_EQ(input.GetModifierMask(), 0U);
+}
+
+TEST(InputSnapshot, FocusLossDoesNotInventReleaseEdgesForControlsThatWereUp) {
+    Input input;
+    input.BeginFrame();
+
+    input.ReleaseAllForFocusLoss();
+
+    EXPECT_FALSE(input.WasKeyReleased(KeyCode::A));
+    EXPECT_FALSE(input.WasMouseButtonReleased(MouseButton::Left));
+}

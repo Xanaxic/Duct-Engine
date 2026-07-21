@@ -2,7 +2,10 @@
 
 #include "event_routing.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/platform/input.h"
+
+#include <utility>
 
 namespace duct::app {
 
@@ -63,7 +66,59 @@ auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath, E
         }
     }
 
+    d.releasePrimaryInputForFocusLoss =
+        event.type == platform::EventType::WindowFocus && !event.data.windowFocus.gained;
+
     return d;
+}
+
+auto RouteApplicationEventDecision(const platform::Event& event, IRenderPath* renderPath,
+                                   ISupplementalPresentationPath* supplementalPresentation,
+                                   EngineContext& ctx) -> Result<EventRouteDecision> {
+    if (event.type == platform::EventType::Quit) {
+        return Result<EventRouteDecision>::Ok(RouteEventDecision(event, renderPath, ctx));
+    }
+    if (!ctx.primaryWindowId.IsValid()) {
+        return Result<EventRouteDecision>::Err(
+            ErrorCode::InvalidState,
+            "Strict application event routing requires a valid primary WindowId",
+            ErrorSubsystem::Application);
+    }
+    if (!event.windowId.IsValid()) {
+        return Result<EventRouteDecision>::Err(
+            ErrorCode::InvalidData, "Window-targeted platform event has no valid WindowId",
+            ErrorSubsystem::Application);
+    }
+    if (event.windowId == ctx.primaryWindowId) {
+        return Result<EventRouteDecision>::Ok(RouteEventDecision(event, renderPath, ctx));
+    }
+    if (supplementalPresentation == nullptr ||
+        !supplementalPresentation->OwnsSupplementalWindow(event.windowId)) {
+        return Result<EventRouteDecision>::Err(
+            ErrorCode::InvalidState,
+            "Non-primary platform event was not claimed by the supplemental window owner",
+            ErrorSubsystem::Application);
+    }
+    if (renderPath == nullptr) {
+        return Result<EventRouteDecision>::Err(
+            ErrorCode::InvalidState,
+            "Supplemental window ownership requires its render path event handler",
+            ErrorSubsystem::Application);
+    }
+
+    auto handled = renderPath->HandleEvent(ctx, event);
+    if (handled.IsErr()) {
+        return Result<EventRouteDecision>::Err(std::move(handled).TakeError().WithContext(
+            "Supplemental window event handling failed closed"));
+    }
+
+    EventRouteDecision decision;
+    decision.consumed = handled.Unwrap() == EventRouteResult::Consumed;
+    decision.routedToSupplementalOwner = true;
+    // Supplemental events never enter primary/global Input and never request process quit. The
+    // owner converts close/resize/focus facts into its own viewport/target state machine.
+    decision.applyToInput = false;
+    return Result<EventRouteDecision>::Ok(std::move(decision));
 }
 
 } // namespace duct::app

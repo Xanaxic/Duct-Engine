@@ -39,6 +39,7 @@ set(DUCT_APPLICATION_HEADERS
     startup_gates.h
     startup_handoff.h
     startup_transaction.h
+    supplemental_presentation_path.h
     window_resize_coordinator.h
 )
 

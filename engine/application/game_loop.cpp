@@ -36,7 +36,7 @@ auto Run(Application& app) -> Result<void> {
     time::FixedStepAccumulator simAccumulator{static_cast<float>(impl->config_.simulation.tickRate),
                                               kMaxStepsPerFrame};
     std::uint64_t simTick = 0;
-    WindowResizeCoordinator resizeCoordinator;
+    WindowResizeCoordinator resizeCoordinator(impl->window_.Id());
     DUCT_LOG_INFO(kLogCategory, "Fixed simulation tick rate: %d Hz",
                   impl->config_.simulation.tickRate);
 
@@ -98,10 +98,14 @@ auto Run(Application& app) -> Result<void> {
             auto context = impl->BuildEngineContext();
             auto* renderPath =
                 impl->renderPathRuntime_ ? &impl->renderPathRuntime_->Path() : nullptr;
+            auto* supplementalPresentation =
+                impl->renderPathRuntime_ ? impl->renderPathRuntime_->SupplementalPresentation()
+                                         : nullptr;
 
             if (startupPending) {
                 if (event.type == platform::EventType::Quit ||
-                    event.type == platform::EventType::WindowClose) {
+                    (event.type == platform::EventType::WindowClose &&
+                     event.windowId == context.primaryWindowId)) {
                     const auto reason = event.type == platform::EventType::Quit
                                             ? StartupAbortReason::OperatingSystemShutdown
                                             : StartupAbortReason::UserQuit;
@@ -120,7 +124,14 @@ auto Run(Application& app) -> Result<void> {
                 }
 
                 if (IsStartupLifecycleEvent(event.type)) {
-                    auto decision = RouteEventDecision(event, renderPath, context);
+                    auto routed = RouteApplicationEventDecision(event, renderPath,
+                                                                supplementalPresentation, context);
+                    if (routed.IsErr()) {
+                        return duct::PropagateError(
+                            std::move(routed).TakeError(),
+                            "Pre-ready platform event ownership routing failed");
+                    }
+                    const auto decision = routed.Unwrap();
                     if (decision.handleEventErrored) {
                         DUCT_LOG_WARN(kLogCategory,
                                       "Pre-ready lifecycle HandleEvent failed; continuing");
@@ -129,7 +140,13 @@ auto Run(Application& app) -> Result<void> {
                 continue;
             }
 
-            auto decision = RouteEventDecision(event, renderPath, context);
+            auto routed =
+                RouteApplicationEventDecision(event, renderPath, supplementalPresentation, context);
+            if (routed.IsErr()) {
+                return duct::PropagateError(std::move(routed).TakeError(),
+                                            "Platform event ownership routing failed");
+            }
+            const auto decision = routed.Unwrap();
             if (decision.handleEventErrored) {
                 DUCT_LOG_WARN(kLogCategory, "HandleEvent failed — treating as PassThrough");
             }
@@ -139,6 +156,9 @@ auto Run(Application& app) -> Result<void> {
             }
             if (decision.applyToInput) {
                 impl->input_.ApplyEvent(event);
+            }
+            if (decision.releasePrimaryInputForFocusLoss) {
+                impl->input_.ReleaseAllForFocusLoss();
             }
             if (decision.requestQuit) {
                 impl->shouldQuit_ = true;
@@ -209,19 +229,6 @@ auto Run(Application& app) -> Result<void> {
             }
             auto& simStep = world.GetOrCreateSingleton<time::SimulationStep>();
             simStep.interpolationAlpha = simAccumulator.InterpolationAlpha();
-        }
-
-        auto minimizedResult = impl->window_.IsMinimized();
-        if (minimizedResult.IsErr()) {
-            return duct::PropagateError(std::move(minimizedResult).TakeError(),
-                                        "Window minimized-state query failed");
-        }
-        if (minimizedResult.Unwrap()) {
-            auto waited = waitForLifecycleOpportunity();
-            if (waited.IsErr()) {
-                return waited;
-            }
-            continue;
         }
 
         auto renderResult = product_render_runtime::RenderOneFrame(app);

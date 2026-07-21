@@ -117,6 +117,11 @@ class Input {
     // Feed an event into the input snapshot.
     void ApplyEvent(const Event& event);
 
+    // Release every held key/button after the primary window loses focus. Each previously held
+    // control produces a released edge in the current frame, preventing state from remaining
+    // stuck when the matching key/button-up is delivered to another native window.
+    void ReleaseAllForFocusLoss() noexcept;
+
     // Key state queries
     [[nodiscard]] bool IsKeyDown(KeyCode key) const;
     [[nodiscard]] bool WasKeyPressed(KeyCode key) const;

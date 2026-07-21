@@ -18,6 +18,9 @@ class WindowResizeCoordinator {
   public:
     using Clock = std::chrono::steady_clock;
 
+    explicit WindowResizeCoordinator(platform::WindowId primaryWindowId = {}) noexcept
+        : primaryWindowId_(primaryWindowId) {}
+
     void Observe(const platform::Event& event) noexcept;
     // Marks one complete PollEvents + Observe pass. Startup reveal logic uses the monotonic
     // generation to prove that at least one later event pump occurred after Show.
@@ -36,6 +39,7 @@ class WindowResizeCoordinator {
     bool interactiveResize_ = false;
     bool forceCommit_ = false;
     std::uint64_t eventPumpGeneration_ = 0;
+    platform::WindowId primaryWindowId_{};
 };
 
 } // namespace duct::app

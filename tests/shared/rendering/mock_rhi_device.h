@@ -20,6 +20,7 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -34,6 +35,12 @@ enum class MockSubmitAndPresentBehavior : std::uint8_t {
     PresentationOutOfDate,
     PresentFailed,
     Untrackable,
+};
+
+enum class MockTargetPresentBehavior : std::uint8_t {
+    Presented,
+    PresentationOutOfDate,
+    PresentFailed,
 };
 
 struct MockBuffer {
@@ -308,6 +315,7 @@ struct MockPresentationTargetRecord {
     duct::rhi::PresentationTargetInfo info{};
     std::uint32_t generation = 1;
     bool live = true;
+    std::optional<MockTargetPresentBehavior> submitBehavior;
 };
 
 class MockDevice final : public duct::rhi::RHIDevice {
@@ -1707,12 +1715,18 @@ class MockDevice final : public duct::rhi::RHIDevice {
                     "mock: acquired presentation target became stale before submit",
                     duct::ErrorSubsystem::Rendering);
             }
-            if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::PresentationOutOfDate) {
+            const auto targetBehavior = record->submitBehavior.value_or(
+                submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::PresentationOutOfDate
+                    ? MockTargetPresentBehavior::PresentationOutOfDate
+                : submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::PresentFailed
+                    ? MockTargetPresentBehavior::PresentFailed
+                    : MockTargetPresentBehavior::Presented);
+            if (targetBehavior == MockTargetPresentBehavior::PresentationOutOfDate) {
                 outcomes.emplace_back(duct::rhi::NotPresentedTarget{
                     .target = target,
                     .reason = duct::rhi::NotPresentedReason::OutOfDate,
                 });
-            } else if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::PresentFailed) {
+            } else if (targetBehavior == MockTargetPresentBehavior::PresentFailed) {
                 outcomes.emplace_back(duct::rhi::FailedPresentationTarget{
                     .target = target,
                     .failure = duct::Error(duct::ErrorCode::BackendFailure, "mock present failed",
@@ -1938,6 +1952,30 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailNextCommandListEnd(bool value) noexcept { commandList_.SetFailNextEnd(value); }
     void SetSubmitAndPresentBehavior(MockSubmitAndPresentBehavior behavior) noexcept {
         submitAndPresentBehavior_ = behavior;
+    }
+    [[nodiscard]] auto AddSupplementalPresentationTargetForTest(
+        duct::platform::WindowId windowId, std::uint32_t width = 1280, std::uint32_t height = 720,
+        duct::rhi::Format format = duct::rhi::Format::B8G8R8A8_UNorm)
+        -> duct::rhi::PresentationTargetHandle {
+        const auto index = static_cast<std::uint32_t>(presentationTargets_.size());
+        presentationTargets_.push_back(MockPresentationTargetRecord{
+            .info =
+                duct::rhi::PresentationTargetInfo{
+                    .windowId = windowId,
+                    .colorFormat = format,
+                    .width = width,
+                    .height = height,
+                    .actualPresentMode = duct::rhi::PresentMode::Fifo,
+                    .pacingRole = duct::rhi::PresentationPacingRole::Follower,
+                },
+        });
+        return duct::rhi::PresentationTargetHandle{index, 1};
+    }
+    void SetTargetPresentBehaviorForTest(duct::rhi::PresentationTargetHandle target,
+                                         MockTargetPresentBehavior behavior) {
+        auto* record = ResolvePresentationTarget(target);
+        assert(record != nullptr);
+        record->submitBehavior = behavior;
     }
     [[nodiscard]] auto GetAbortPresentationBatchCount() const noexcept -> std::uint32_t {
         return abortPresentationBatchCount_;

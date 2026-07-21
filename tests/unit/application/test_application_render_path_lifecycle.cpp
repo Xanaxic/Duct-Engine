@@ -6,6 +6,7 @@
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
+#include "engine/platform/platform.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
@@ -419,6 +420,74 @@ struct TestRenderRuntime {
     RenderPathRuntimeContract contract;
 };
 
+class TestSupplementalRenderPath final : public IRenderPath,
+                                         public duct::app::ISupplementalPresentationPath {
+  public:
+    [[nodiscard]] auto Name() const noexcept -> std::string_view override {
+        return "test.supplemental";
+    }
+    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
+    auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> Result<void> override {
+        ++buildCount;
+        primaryWasAcquired = context.FindAcquiredPresentationTarget(
+                                 context.engine.primaryPresentationTarget) != nullptr;
+        acquired.clear();
+        unavailable.clear();
+        for (const auto& fact : context.acquiredPresentationTargets) {
+            acquired.push_back(fact.target);
+        }
+        for (const auto& fact : context.unavailablePresentationTargets) {
+            unavailable.push_back(fact.target);
+        }
+        return Result<void>::Ok();
+    }
+    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
+    void Shutdown(RenderPathShutdownContext) override {}
+
+    bool OwnsSupplementalWindow(duct::platform::WindowId window) const noexcept override {
+        return window == supplementalWindow;
+    }
+    auto CollectPresentationTargets(EngineContext&)
+        -> Result<std::vector<duct::rhi::PresentationTargetHandle>> override {
+        return Result<std::vector<duct::rhi::PresentationTargetHandle>>::Ok(collectedTargets);
+    }
+    auto OnSupplementalPresentationFrameResult(
+        EngineContext&, const duct::app::SupplementalPresentationFrameResult& result)
+        -> Result<void> override {
+        ++reportCount;
+        reports.push_back(result);
+        if (failReport) {
+            return Result<void>::Err(ErrorCode::BackendFailure, "test supplemental report failed",
+                                     duct::ErrorSubsystem::Application);
+        }
+        return Result<void>::Ok();
+    }
+
+    duct::platform::WindowId supplementalWindow{2, 1};
+    std::vector<duct::rhi::PresentationTargetHandle> collectedTargets;
+    std::vector<duct::rhi::PresentationTargetHandle> acquired;
+    std::vector<duct::rhi::PresentationTargetHandle> unavailable;
+    std::vector<duct::app::SupplementalPresentationFrameResult> reports;
+    std::uint32_t buildCount = 0;
+    std::uint32_t reportCount = 0;
+    bool primaryWasAcquired = false;
+    bool failReport = false;
+};
+
+struct TestSupplementalRuntime {
+    TestSupplementalRenderPath* path = nullptr;
+    RenderPathRuntimeContract contract;
+};
+
+[[nodiscard]] auto MakeSupplementalRuntime(duct::rhi::PresentationTargetHandle target)
+    -> TestSupplementalRuntime {
+    auto path = std::make_unique<TestSupplementalRenderPath>();
+    path->collectedTargets.push_back(target);
+    auto* borrowedPath = path.get();
+    auto contract = RenderPathRuntimeContract::CreateLabOrTest(std::move(path));
+    return TestSupplementalRuntime{.path = borrowedPath, .contract = std::move(contract).Unwrap()};
+}
+
 [[nodiscard]] auto MakeTestRenderRuntime(TestRenderPathFailureConfig failures = {})
     -> TestRenderRuntime {
     auto path = std::make_unique<TestSceneRuntimeLifecyclePath>(failures);
@@ -437,6 +506,17 @@ struct TestRenderRuntime {
 
 [[nodiscard]] auto MakeProductContext(const MockDevice& device) -> EngineContext {
     return EngineContext{
+        .primaryPresentationTarget = device.PrimaryPresentationTarget(),
+    };
+}
+
+[[nodiscard]] auto MakeSupplementalProductContext(MockDevice& device,
+                                                  duct::platform::Platform& platform)
+    -> EngineContext {
+    return EngineContext{
+        .platform = &platform,
+        .primaryWindowId = duct::platform::WindowId{0, 1},
+        .rhiDevice = &device,
         .primaryPresentationTarget = device.PrimaryPresentationTarget(),
     };
 }
@@ -1197,4 +1277,138 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(waitedContext.frameSlot, 0U);
     EXPECT_EQ(waitedContext.framesInFlight, 2U);
     EXPECT_EQ(waitedContext.frameSerial, 121U);
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     PrimaryUnavailableStillBuildsAndSubmitsOneFrameForAcquiredSupplementalTarget) {
+    MockDevice device;
+    device.SetPrimaryPresentationTarget(0, 0, duct::rhi::Format::B8G8R8A8_UNorm);
+    const auto supplementalTarget =
+        device.AddSupplementalPresentationTargetForTest(duct::platform::WindowId{2, 1});
+    auto runtime = MakeSupplementalRuntime(supplementalTarget);
+    duct::platform::Platform platform;
+    auto context = MakeSupplementalProductContext(device, platform);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    const auto* completion = std::get_if<duct::app::RenderFrameNotPresented>(&rendered.Unwrap());
+    ASSERT_NE(completion, nullptr);
+    EXPECT_EQ(completion->reason,
+              duct::app::FrameNotPresentedReason::PresentationUnavailableBeforeSubmission);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+    EXPECT_EQ(runtime.path->buildCount, 1U);
+    EXPECT_FALSE(runtime.path->primaryWasAcquired);
+    EXPECT_EQ(runtime.path->acquired,
+              (std::vector<duct::rhi::PresentationTargetHandle>{supplementalTarget}));
+    ASSERT_EQ(runtime.path->reports.size(), 1U);
+    const auto* report = std::get_if<duct::app::SupplementalPresentationSubmittedResult>(
+        &runtime.path->reports.front());
+    ASSERT_NE(report, nullptr);
+    EXPECT_TRUE(report->progress.IsValid());
+    EXPECT_TRUE(report->unavailable.empty()) << "primary facts are not owner-local";
+    ASSERT_EQ(report->outcomes.size(), 1U);
+    EXPECT_EQ(std::get<duct::rhi::PresentedTarget>(report->outcomes.front()).target,
+              supplementalTarget);
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     AllUnavailableDispatchesInactiveSupplementalReportWithoutSubmit) {
+    MockDevice device;
+    device.SetPrimaryPresentationTarget(0, 0, duct::rhi::Format::B8G8R8A8_UNorm);
+    const auto supplementalTarget =
+        device.AddSupplementalPresentationTargetForTest(duct::platform::WindowId{2, 1}, 0, 0);
+    auto runtime = MakeSupplementalRuntime(supplementalTarget);
+    duct::platform::Platform platform;
+    auto context = MakeSupplementalProductContext(device, platform);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(runtime.path->buildCount, 0U);
+    ASSERT_EQ(runtime.path->reports.size(), 1U);
+    const auto* report = std::get_if<duct::app::SupplementalPresentationInactiveResult>(
+        &runtime.path->reports.front());
+    ASSERT_NE(report, nullptr);
+    ASSERT_EQ(report->unavailable.size(), 1U);
+    EXPECT_EQ(report->unavailable.front().target, supplementalTarget);
+}
+
+TEST(ApplicationRenderPathLifecycle, SupplementalPresentFailureDoesNotPollutePrimaryCompletion) {
+    MockDevice device;
+    const auto supplementalTarget =
+        device.AddSupplementalPresentationTargetForTest(duct::platform::WindowId{2, 1});
+    device.SetTargetPresentBehaviorForTest(
+        supplementalTarget, duct::tests::rendering::MockTargetPresentBehavior::PresentFailed);
+    auto runtime = MakeSupplementalRuntime(supplementalTarget);
+    duct::platform::Platform platform;
+    auto context = MakeSupplementalProductContext(device, platform);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    EXPECT_NE(std::get_if<duct::app::RenderFramePresented>(&rendered.Unwrap()), nullptr);
+    ASSERT_EQ(runtime.path->reports.size(), 1U);
+    const auto* report = std::get_if<duct::app::SupplementalPresentationSubmittedResult>(
+        &runtime.path->reports.front());
+    ASSERT_NE(report, nullptr);
+    ASSERT_EQ(report->outcomes.size(), 1U);
+    EXPECT_NE(std::get_if<duct::rhi::FailedPresentationTarget>(&report->outcomes.front()), nullptr);
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     SupplementalPostSubmitReportFailureStillLeavesSubmissionAndFrameTerminalized) {
+    MockDevice device;
+    const auto supplementalTarget =
+        device.AddSupplementalPresentationTargetForTest(duct::platform::WindowId{2, 1});
+    auto runtime = MakeSupplementalRuntime(supplementalTarget);
+    runtime.path->failReport = true;
+    duct::platform::Platform platform;
+    auto context = MakeSupplementalProductContext(device, platform);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+    EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
+    EXPECT_EQ(runtime.path->reportCount, 1U);
+}
+
+TEST(ApplicationRenderPathLifecycle, DuplicateSupplementalTargetCollectionFailsBeforeRhiBegin) {
+    MockDevice device;
+    const auto supplementalTarget =
+        device.AddSupplementalPresentationTargetForTest(duct::platform::WindowId{2, 1});
+    auto runtime = MakeSupplementalRuntime(supplementalTarget);
+    runtime.path->collectedTargets.push_back(supplementalTarget);
+    duct::platform::Platform platform;
+    auto context = MakeSupplementalProductContext(device, platform);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(runtime.path->buildCount, 0U);
+}
+
+TEST(ApplicationRenderPathLifecycle, SupplementalTargetWindowMustBelongToCapturedOwner) {
+    MockDevice device;
+    const auto foreignTarget =
+        device.AddSupplementalPresentationTargetForTest(duct::platform::WindowId{8, 1});
+    auto runtime = MakeSupplementalRuntime(foreignTarget);
+    duct::platform::Platform platform;
+    auto context = MakeSupplementalProductContext(device, platform);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
 }

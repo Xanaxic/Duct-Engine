@@ -15,6 +15,7 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_path.h"
+#include "engine/application/supplemental_presentation_path.h"
 #include "engine/platform/event.h"
 
 namespace duct::app {
@@ -47,6 +48,12 @@ struct EventRouteDecision {
     /// True when HandleEvent returned Err (treated as PassThrough).
     /// The game loop can use this to emit a warning log.
     bool handleEventErrored = false;
+
+    /// The primary window lost focus and global Input must release held controls this frame.
+    bool releasePrimaryInputForFocusLoss = false;
+
+    /// The event was targeted to a supplemental window and was routed only to its owner.
+    bool routedToSupplementalOwner = false;
 };
 
 /// Compute the routing decision for a single platform event.
@@ -68,5 +75,15 @@ struct EventRouteDecision {
 /// @param ctx         Engine context passed to renderPath->HandleEvent.
 [[nodiscard]] auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath,
                                       EngineContext& ctx) -> EventRouteDecision;
+
+/// Strict product routing with explicit primary/supplemental ownership. Process Quit and primary
+/// events preserve the existing close/input behavior. Every non-primary event must be claimed by
+/// the creation-time supplemental owner; it is routed only to IRenderPath::HandleEvent and never
+/// enters global Input or the primary close workflow. Supplemental handler failures and unowned
+/// window events fail closed through Result.
+[[nodiscard]] auto
+RouteApplicationEventDecision(const platform::Event& event, IRenderPath* renderPath,
+                              ISupplementalPresentationPath* supplementalPresentation,
+                              EngineContext& ctx) -> Result<EventRouteDecision>;
 
 } // namespace duct::app

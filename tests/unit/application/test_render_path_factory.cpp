@@ -64,6 +64,27 @@ class FakeRenderPath final : public IRenderPath {
     std::optional<RenderPathShutdownDisposition> shutdownDisposition;
 };
 
+class FakeSupplementalRenderPath final : public IRenderPath, public ISupplementalPresentationPath {
+  public:
+    auto Name() const noexcept -> std::string_view override { return "fake-supplemental"; }
+    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
+    auto BuildFrameGraph(RenderPathFrameContext&) -> Result<void> override {
+        return Result<void>::Ok();
+    }
+    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
+    void Shutdown(RenderPathShutdownContext) override {}
+    bool OwnsSupplementalWindow(platform::WindowId) const noexcept override { return false; }
+    auto CollectPresentationTargets(EngineContext&)
+        -> Result<std::vector<rhi::PresentationTargetHandle>> override {
+        return Result<std::vector<rhi::PresentationTargetHandle>>::Ok({});
+    }
+    auto OnSupplementalPresentationFrameResult(EngineContext&,
+                                               const SupplementalPresentationFrameResult&)
+        -> Result<void> override {
+        return Result<void>::Ok();
+    }
+};
+
 } // namespace
 
 static_assert(std::is_move_constructible_v<RenderPathRuntimeContract>);
@@ -88,6 +109,18 @@ TEST(RenderPathRuntimeContract, OwnsLabOrTestPathWithoutOptionalServices) {
     auto runtime = std::move(contract).Unwrap();
     EXPECT_EQ(runtime.Path().Name(), "fake");
     EXPECT_TRUE(std::holds_alternative<LabOrTestFrameServices>(runtime.Services()));
+    EXPECT_EQ(runtime.SupplementalPresentation(), nullptr);
+}
+
+TEST(RenderPathRuntimeContract, CapturesSupplementalCapabilityAtCreationTime) {
+    auto path = std::make_unique<FakeSupplementalRenderPath>();
+    auto* expectedCapability = static_cast<ISupplementalPresentationPath*>(path.get());
+
+    auto contract = RenderPathRuntimeContract::CreateLabOrTest(std::move(path));
+
+    ASSERT_TRUE(contract.IsOk());
+    auto runtime = std::move(contract).Unwrap();
+    EXPECT_EQ(runtime.SupplementalPresentation(), expectedCapability);
 }
 
 TEST(RenderPathShutdownContract, CarriesApplicationOwnedDisposition) {
