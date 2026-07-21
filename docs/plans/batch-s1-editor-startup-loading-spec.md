@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 and 5 passed; step 4 automated dual-backend handoff passed, manual product/visual evidence and step 6 remain (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3 and 5-6 passed; step 4 automated dual-backend handoff passed, manual product/visual evidence and step 7 remain (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1900,6 +1900,15 @@ handoff cases 各 1/1、既有 backend-selection cases 2/2 通过。测试窗口
 close exactly once、用户关闭后 headless continuation，以及 capability/Create/update/terminal-close failure 只产生
 一次可 drain diagnostic、不改变真实 transaction。组合定向回归 19/19 通过，其中 native case 使用受抑制的
 hidden HWND，未显示 Splash。正式产品快速启动后的 Workspace focus 仍属于第 18 节人工 gate，不由该自动门代替。
+
+步骤 6 已于 2026-07-22 通过：正式 Application GPU integration 在首次 visible Tick 把真实 Workspace
+从 320 × 200 改为 384 × 240，Vulkan 与 D3D12 都证明旧尺寸 Presented 不能 terminal，下一 Tick 仍观察到
+transaction 未 Ready；Application 消费 resize、通知 backend 重建 primary presentation target，并在 acquired
+target 确认为 384 × 240 且再次 Presented 后才 Ready。双 backend 基本 handoff + extent-drift cases 共 4/4
+通过。pure state-machine extent/pending-resize case 与 tracked Present failure case 2/2 通过；后者额外锁定原始
+`BackendFailure`、`mock present failed` message 和 Application context，失败不被假 Ready 或泛化错误吞掉。
+surface generation 不泄漏进 platform public API，surface-stable reveal 的 backend-private 证据仍以 S1-0 clean
+baseline ledger 为准；本次结果同样只认证当前记录环境，不外推所有 Windows 设备。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 

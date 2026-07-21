@@ -887,6 +887,10 @@ TEST(ApplicationRenderPathLifecycle, ProductDriverTrackedPresentFailureRetiresTh
 
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(rendered.GetError().Code(), ErrorCode::BackendFailure);
+    EXPECT_EQ(rendered.GetError().Message(), "mock present failed");
+    ASSERT_EQ(rendered.GetError().Contexts().size(), 1U);
+    EXPECT_EQ(rendered.GetError().Contexts()[0].message,
+              "Primary presentation target failed after GPU submission");
     EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
     EXPECT_EQ(path.InFlightCount(), 1U);
     EXPECT_EQ(path.RuntimeFrameEnds(), (std::vector<bool>{true}));

@@ -16,6 +16,7 @@
 #include <SDL3/SDL_video.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -36,9 +37,20 @@ struct StartupHandoffObservation final {
     std::optional<bool> firstTickVisible;
     bool visibleWhenQuitRequested = false;
     bool quitRequested = false;
+    bool resizeInjected = false;
+    bool observedRunningAfterResizeDrift = false;
     std::uint32_t tickCount = 0;
+    std::uint32_t resizeInjectedAtTick = 0;
     std::size_t terminalCalls = 0;
     std::optional<duct::app::StartupTransactionState> terminalState;
+    std::optional<std::pair<std::uint32_t, std::uint32_t>> finalFramebufferExtent;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> acquiredExtents;
+};
+
+struct StartupHandoffScenario final {
+    bool injectRevealExtentDrift = false;
+    std::uint32_t driftWidth = 384;
+    std::uint32_t driftHeight = 240;
 };
 
 class RecordingStartupObserver final : public duct::app::IStartupProgressObserver {
@@ -64,8 +76,9 @@ class RecordingStartupObserver final : public duct::app::IStartupProgressObserve
 
 class StartupHandoffRenderPath final : public duct::app::IRenderPath {
   public:
-    explicit StartupHandoffRenderPath(StartupHandoffObservation& observation)
-        : observation_(observation) {}
+    StartupHandoffRenderPath(StartupHandoffObservation& observation,
+                             StartupHandoffScenario scenario)
+        : observation_(observation), scenario_(scenario) {}
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override {
         return "StartupHandoffRenderPath";
@@ -88,6 +101,28 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
             observation_.firstTickVisible = visible.Unwrap();
         }
 
+        if (scenario_.injectRevealExtentDrift && visible.Unwrap() && !observation_.resizeInjected) {
+            auto placement = context.window->GetPlacement();
+            if (placement.IsErr()) {
+                return duct::Result<void>::Err(std::move(placement).TakeError());
+            }
+            auto resizedPlacement = placement.Unwrap();
+            resizedPlacement.width = scenario_.driftWidth;
+            resizedPlacement.height = scenario_.driftHeight;
+            resizedPlacement.maximized = false;
+            auto resized = context.window->SetPlacement(resizedPlacement);
+            if (resized.IsErr()) {
+                return duct::PropagateError(std::move(resized).TakeError(),
+                                            "Startup handoff extent-drift injection failed");
+            }
+            observation_.resizeInjected = true;
+            observation_.resizeInjectedAtTick = observation_.tickCount;
+        } else if (observation_.resizeInjected &&
+                   observation_.tickCount > observation_.resizeInjectedAtTick &&
+                   !observation_.terminalState.has_value()) {
+            observation_.observedRunningAfterResizeDrift = true;
+        }
+
         if (observation_.terminalState == duct::app::StartupTransactionState::Ready &&
             !observation_.quitRequested) {
             if (context.applicationControl == nullptr) {
@@ -97,6 +132,11 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
                     duct::ErrorSubsystem::Application);
             }
             observation_.visibleWhenQuitRequested = visible.Unwrap();
+            auto framebuffer = context.window->GetFramebufferSize();
+            if (framebuffer.IsErr()) {
+                return duct::Result<void>::Err(std::move(framebuffer).TakeError());
+            }
+            observation_.finalFramebufferExtent = framebuffer.Unwrap();
             observation_.quitRequested = true;
             context.applicationControl->RequestQuit();
         }
@@ -141,6 +181,7 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
         }
         const auto backbuffer = imported.Unwrap();
         const auto acquiredInfo = primaryTarget->info;
+        observation_.acquiredExtents.emplace_back(acquiredInfo.width, acquiredInfo.height);
         auto pass = builder.BeginPass(
             "startup_handoff_gpu.clear", duct::frame_graph::PassType::Graphics,
             [backbuffer,
@@ -190,13 +231,15 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
 
   private:
     StartupHandoffObservation& observation_;
+    StartupHandoffScenario scenario_;
 };
 
 [[nodiscard]] auto CreateRenderPathFactory(StartupHandoffObservation& observation,
-                                           duct::app::StartupGateSpec renderPathGate)
+                                           duct::app::StartupGateSpec renderPathGate,
+                                           StartupHandoffScenario scenario)
     -> duct::app::RenderPathFactory {
-    return [&observation, renderPathGate = std::move(renderPathGate)](
-               duct::app::RenderPathCreateContext createContext)
+    return [&observation, renderPathGate = std::move(renderPathGate),
+            scenario](duct::app::RenderPathCreateContext createContext)
                -> duct::Result<duct::app::RenderPathRuntimeContract> {
         if (!createContext.startupGates.has_value()) {
             return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
@@ -238,7 +281,7 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
             (SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_VULKAN) != 0;
         observation.initialWindowVisible = visible.Unwrap();
         auto runtime = duct::app::RenderPathRuntimeContract::CreateLabOrTest(
-            std::make_unique<StartupHandoffRenderPath>(observation));
+            std::make_unique<StartupHandoffRenderPath>(observation, scenario));
         if (runtime.IsErr()) {
             return runtime;
         }
@@ -289,7 +332,8 @@ struct StartupHandoffFixture final {
 };
 
 [[nodiscard]] auto CreateStartupHandoffFixture(std::string_view backend,
-                                               StartupHandoffObservation& observation)
+                                               StartupHandoffObservation& observation,
+                                               StartupHandoffScenario scenario)
     -> duct::Result<StartupHandoffFixture> {
     auto tempDirResult = duct::tests::TempDir::Create("application_startup_handoff_gpu");
     if (tempDirResult.IsErr()) {
@@ -346,7 +390,7 @@ struct StartupHandoffFixture final {
     duct::app::ApplicationDesc desc;
     desc.projectPath = manifestPath;
     desc.expectedProjectId = projectId;
-    desc.renderPathFactory = CreateRenderPathFactory(observation, renderPathGate);
+    desc.renderPathFactory = CreateRenderPathFactory(observation, renderPathGate, scenario);
     desc.initialFramePolicy =
         duct::app::ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame;
     desc.startupTransaction = transaction;
@@ -363,9 +407,9 @@ struct StartupHandoffFixture final {
 }
 
 void VerifyStartupHandoff(std::string_view backend, duct::rhi::Backend expectedBackend,
-                          bool expectsVulkanWindow) {
+                          bool expectsVulkanWindow, StartupHandoffScenario scenario = {}) {
     StartupHandoffObservation observation;
-    auto fixtureResult = CreateStartupHandoffFixture(backend, observation);
+    auto fixtureResult = CreateStartupHandoffFixture(backend, observation, scenario);
     ASSERT_TRUE(fixtureResult.IsOk()) << fixtureResult.GetError().Message();
     auto fixture = std::move(fixtureResult).Unwrap();
 
@@ -385,15 +429,38 @@ void VerifyStartupHandoff(std::string_view backend, duct::rhi::Backend expectedB
     ASSERT_TRUE(observation.terminalState.has_value());
     EXPECT_EQ(*observation.terminalState, duct::app::StartupTransactionState::Ready);
     EXPECT_EQ(fixture.transaction->State(), duct::app::StartupTransactionState::Ready);
+
+    if (scenario.injectRevealExtentDrift) {
+        EXPECT_TRUE(observation.resizeInjected);
+        EXPECT_TRUE(observation.observedRunningAfterResizeDrift);
+        EXPECT_GE(observation.tickCount, 4U);
+        ASSERT_TRUE(observation.finalFramebufferExtent.has_value());
+        EXPECT_EQ(observation.finalFramebufferExtent->first, scenario.driftWidth);
+        EXPECT_EQ(observation.finalFramebufferExtent->second, scenario.driftHeight);
+        const auto acquiredResizedExtent =
+            std::find(observation.acquiredExtents.begin(), observation.acquiredExtents.end(),
+                      std::pair{scenario.driftWidth, scenario.driftHeight});
+        EXPECT_NE(acquiredResizedExtent, observation.acquiredExtents.end());
+    }
 }
 
 TEST(ApplicationStartupHandoffGpu, VulkanReachesReadyOnlyAfterVisiblePresent) {
     VerifyStartupHandoff("vulkan", duct::rhi::Backend::Vulkan, true);
 }
 
+TEST(ApplicationStartupHandoffGpu, VulkanWaitsForRecreatedExtentAfterRevealDrift) {
+    VerifyStartupHandoff("vulkan", duct::rhi::Backend::Vulkan, true,
+                         StartupHandoffScenario{.injectRevealExtentDrift = true});
+}
+
 #if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
 TEST(ApplicationStartupHandoffGpu, D3D12ReachesReadyOnlyAfterVisiblePresent) {
     VerifyStartupHandoff("d3d12", duct::rhi::Backend::D3D12, false);
+}
+
+TEST(ApplicationStartupHandoffGpu, D3D12WaitsForRecreatedExtentAfterRevealDrift) {
+    VerifyStartupHandoff("d3d12", duct::rhi::Backend::D3D12, false,
+                         StartupHandoffScenario{.injectRevealExtentDrift = true});
 }
 #endif
 
