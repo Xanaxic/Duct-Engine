@@ -5,7 +5,9 @@
 // descriptors, handles and lifecycle tokens.
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_types.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/ui_runtime/ui_frame_contract.h"
@@ -14,6 +16,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -22,12 +26,22 @@ class RHIDevice;
 class RHICommandList;
 } // namespace duct::rhi
 
+namespace duct::frame_graph {
+class FrameGraph;
+} // namespace duct::frame_graph
+
 namespace duct::platform {
+class Platform;
 class Window;
 struct Event;
 } // namespace duct::platform
 
 namespace duct::imgui_backend {
+
+enum class MultiViewportPolicy : std::uint8_t {
+    Disabled = 0,
+    Required,
+};
 
 struct UiTextureBudgetDesc {
     static constexpr std::uint32_t kDefaultMaxTextures = 3;
@@ -42,6 +56,42 @@ struct ImGuiBackendDesc {
     rhi::Format colorFormat = rhi::Format::Undefined;
     std::uint32_t framesInFlight = 0;
     UiTextureBudgetDesc textureBudget{};
+
+    // Disabled is the product-compatible default. Required is an explicit
+    // opt-in for labs/future products and fails initialization unless the
+    // complete Platform/RHI contract is present.
+    MultiViewportPolicy multiViewportPolicy = MultiViewportPolicy::Disabled;
+    platform::Platform* platform = nullptr;
+    platform::Window* primaryWindow = nullptr;
+    rhi::PresentationTargetHandle primaryPresentationTarget{};
+    platform::WindowSurfaceIntent supplementalWindowSurfaceIntent =
+        platform::WindowSurfaceIntent::NativeHandleOnly;
+    rhi::PresentMode supplementalPresentMode = rhi::PresentMode::Fifo;
+};
+
+enum class SupplementalPresentationFaultStage : std::uint8_t {
+    PlatformWindowCreate,
+    PresentationTargetCreate,
+    Resize,
+    Acquire,
+    Present,
+    Retirement,
+};
+
+struct SupplementalPresentationFault {
+    SupplementalPresentationFaultStage stage =
+        SupplementalPresentationFaultStage::PlatformWindowCreate;
+    std::optional<platform::WindowId> windowId;
+    std::optional<rhi::PresentationTargetHandle> presentationTarget;
+    Error failure;
+};
+
+struct SupplementalPresentationFrameReportView {
+    rhi::GpuProgressValue progress{};
+    std::span<const rhi::UnavailablePresentationTarget> unavailable{};
+    std::span<const rhi::FailedPresentationTargetAcquire> failedAcquires{};
+    std::span<const rhi::PresentationTargetSubmitOutcome> outcomes{};
+    bool submitted = false;
 };
 
 struct UiIconAtlasInfo {
@@ -87,6 +137,24 @@ class ImGuiBackend {
     [[nodiscard]] auto DiscardFinalizedFrame(UiBackendFinalizedFrameToken token) -> Result<void>;
     [[nodiscard]] auto Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot,
                               UiBackendFinalizedFrameToken token, std::uint64_t renderFrameSerial)
+        -> Result<void>;
+
+    [[nodiscard]] bool IsMultiViewportRequired() const noexcept;
+    [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
+    [[nodiscard]] auto CollectSupplementalPresentationTargets() const
+        -> Result<std::vector<rhi::PresentationTargetHandle>>;
+    [[nodiscard]] auto ProcessSupplementalPresentationFrameReport(
+        const SupplementalPresentationFrameReportView& report) -> Result<void>;
+    [[nodiscard]] auto TakeSupplementalPresentationFaults()
+        -> Result<std::vector<SupplementalPresentationFault>>;
+    [[nodiscard]] auto
+    ServiceSupplementalPresentationRetirements(rhi::PresentationRetirementServiceMode mode)
+        -> Result<void>;
+    [[nodiscard]] auto
+    BuildMultiViewportFrameGraph(frame_graph::FrameGraph& frameGraph,
+                                 std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
+                                 rhi::FrameResourceContext frameResource,
+                                 UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor)
         -> Result<void>;
 
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)

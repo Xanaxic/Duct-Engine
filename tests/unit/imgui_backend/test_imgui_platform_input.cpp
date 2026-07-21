@@ -311,26 +311,22 @@ TEST(ImGuiPlatformInput, UpdateMouseCursorReturnsWindowErrorWhenCursorChanges) {
     owner.Destroy();
 }
 
-// High-DPI IME coordinate conversion: ImGui reports caret position in
-// framebuffer pixels; SDL's SetTextInputArea expects logical window coords.
-// At a 2x framebuffer scale, framebuffer->logical scale is 0.5.
-TEST(ImGuiPlatformInput, FramebufferRectToLogicalHighDpi) {
-    // framebuffer (200, 100) at fb->logical scale 0.5 -> logical (100, 50).
-    auto rect = ImGuiPlatformInput::FramebufferRectToLogical(
-        /*fbX=*/200.0f, /*fbY=*/100.0f, /*fbW=*/20.0f, /*fbH=*/40.0f,
-        /*framebufferToLogicalScaleX=*/0.5f, /*framebufferToLogicalScaleY=*/0.5f);
-    EXPECT_EQ(rect.x, 100);
-    EXPECT_EQ(rect.y, 50);
-    EXPECT_EQ(rect.w, 10);
-    EXPECT_EQ(rect.h, 20);
+TEST(ImGuiPlatformInput, DesktopImeRectSubtractsViewportLogicalOriginWithoutDpiRescaling) {
+    auto rect = ImGuiPlatformInput::DesktopImeRectToWindowLogical(
+        /*inputPosX=*/520.0F, /*inputPosY=*/310.0F, /*inputLineHeight=*/24.0F,
+        /*viewportPosX=*/200.0F, /*viewportPosY=*/100.0F);
+    EXPECT_EQ(rect.x, 320);
+    EXPECT_EQ(rect.y, 210);
+    EXPECT_EQ(rect.w, 1);
+    EXPECT_EQ(rect.h, 24);
 }
 
-TEST(ImGuiPlatformInput, FramebufferRectToLogicalIdentity) {
-    auto rect = ImGuiPlatformInput::FramebufferRectToLogical(10.0f, 20.0f, 5.0f, 6.0f, 1.0f, 1.0f);
+TEST(ImGuiPlatformInput, DesktopImeRectClampsLineHeightToOneLogicalPixel) {
+    auto rect = ImGuiPlatformInput::DesktopImeRectToWindowLogical(10.0F, 20.0F, 0.1F);
     EXPECT_EQ(rect.x, 10);
     EXPECT_EQ(rect.y, 20);
-    EXPECT_EQ(rect.w, 5);
-    EXPECT_EQ(rect.h, 6);
+    EXPECT_EQ(rect.w, 1);
+    EXPECT_EQ(rect.h, 1);
 }
 
 } // namespace

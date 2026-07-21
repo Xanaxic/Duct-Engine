@@ -415,6 +415,13 @@ class MockDevice final : public duct::rhi::RHIDevice {
     [[nodiscard]] auto CreatePresentationTarget(const duct::platform::Window& window,
                                                 const duct::rhi::PresentationTargetDesc& desc)
         -> duct::Result<duct::rhi::PresentationTargetHandle> override {
+        if (failNextCreatePresentationTarget_) {
+            failNextCreatePresentationTarget_ = false;
+            return duct::Result<duct::rhi::PresentationTargetHandle>::Err(
+                duct::ErrorCode::BackendFailure,
+                "mock: injected presentation target create failure",
+                duct::ErrorSubsystem::Rendering);
+        }
         if (desc.pacingRole == duct::rhi::PresentationPacingRole::PrimaryFramePacer) {
             return duct::Result<duct::rhi::PresentationTargetHandle>::Err(
                 duct::ErrorCode::InvalidData,
@@ -466,6 +473,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
     NotifyPresentationTargetExtentChanged(duct::rhi::PresentationTargetHandle target,
                                           std::uint32_t width, std::uint32_t height)
         -> duct::Result<void> override {
+        if (failNextPresentationTargetResize_) {
+            failNextPresentationTargetResize_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                           "mock: injected presentation target resize failure",
+                                           duct::ErrorSubsystem::Rendering);
+        }
         auto* record = ResolvePresentationTarget(target);
         if (record == nullptr) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -1623,8 +1636,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     void DestroyPipelineLayout(duct::rhi::PipelineHandle) noexcept override {}
 
-    [[nodiscard]] auto CreateGraphicsPipeline(const duct::rhi::GraphicsPipelineDesc&)
+    [[nodiscard]] auto CreateGraphicsPipeline(const duct::rhi::GraphicsPipelineDesc& desc)
         -> duct::Result<duct::rhi::PipelineHandle> override {
+        graphicsPipelineFormats_.push_back(desc.colorAttachmentFormat);
         const std::uint32_t index = nextPipelineIndex_++;
         return duct::Result<duct::rhi::PipelineHandle>::Ok(duct::rhi::PipelineHandle(index, 1));
     }
@@ -1753,6 +1767,13 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto ReleasePresentationTarget(duct::rhi::PresentationTargetHandle target)
         -> duct::Result<duct::rhi::PresentationTargetRetirementTicket> override {
+        if (failNextReleasePresentationTarget_) {
+            failNextReleasePresentationTarget_ = false;
+            return duct::Result<duct::rhi::PresentationTargetRetirementTicket>::Err(
+                duct::ErrorCode::BackendFailure,
+                "mock: injected presentation target release failure",
+                duct::ErrorSubsystem::Rendering);
+        }
         auto* record = ResolvePresentationTarget(target);
         if (record == nullptr) {
             return duct::Result<duct::rhi::PresentationTargetRetirementTicket>::Err(
@@ -1850,6 +1871,13 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto GetCopyToTexCount() const -> std::size_t { return copyToTextureCount_; }
 
+    [[nodiscard]] auto GetWriteBufferCount() const noexcept -> std::size_t { return writeCount_; }
+
+    [[nodiscard]] auto GetGraphicsPipelineFormats() const noexcept
+        -> const std::vector<duct::rhi::Format>& {
+        return graphicsPipelineFormats_;
+    }
+
     [[nodiscard]] auto GetReadBufferCount() const -> std::size_t { return readCount_; }
 
     [[nodiscard]] auto GetCopyTextureToBufferCount() const -> std::size_t {
@@ -1942,6 +1970,15 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailNextWaitForFrameCompletion(bool value) { failNextWaitForFrameCompletion_ = value; }
     void SetFailNextBeginPresentationBatch(bool value) noexcept {
         failNextBeginPresentationBatch_ = value;
+    }
+    void SetFailNextCreatePresentationTarget(bool value) noexcept {
+        failNextCreatePresentationTarget_ = value;
+    }
+    void SetFailNextPresentationTargetResize(bool value) noexcept {
+        failNextPresentationTargetResize_ = value;
+    }
+    void SetFailNextReleasePresentationTarget(bool value) noexcept {
+        failNextReleasePresentationTarget_ = value;
     }
     void SetFailNextCompletedToken(bool value) noexcept { failNextCompletedToken_ = value; }
     void SetFailNextFrameResourceContext(bool value) noexcept {
@@ -2143,6 +2180,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextCopyTextureToBuffer_ = false;
     bool failNextWaitForFrameCompletion_ = false;
     bool failNextBeginPresentationBatch_ = false;
+    bool failNextCreatePresentationTarget_ = false;
+    bool failNextPresentationTargetResize_ = false;
+    bool failNextReleasePresentationTarget_ = false;
     bool failNextCompletedToken_ = false;
     mutable bool failNextFrameResourceContext_ = false;
     bool failNextBeginCommandList_ = false;
@@ -2191,6 +2231,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     std::size_t createCount_ = 0;
     std::size_t writeCount_ = 0;
+    std::vector<duct::rhi::Format> graphicsPipelineFormats_{};
     std::size_t copyCount_ = 0;
     std::size_t failCreateOnCall_ = 0;
     std::size_t failWriteOnCall_ = 0;

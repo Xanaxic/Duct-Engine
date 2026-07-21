@@ -119,6 +119,7 @@ TEST(SdlMultiWindowCapabilities, WindowsAdvertisesOnlyClosedPlatformOperations) 
     EXPECT_TRUE(capabilities.perWindowDpi);
     EXPECT_TRUE(capabilities.utilityWindows);
     EXPECT_TRUE(capabilities.parentWindows);
+    EXPECT_TRUE(capabilities.borderlessWindows);
 }
 
 TEST(SdlMultiWindowCapabilities, LinuxDriversFailClosedWhereCompositorContractsDiffer) {
@@ -132,6 +133,7 @@ TEST(SdlMultiWindowCapabilities, LinuxDriversFailClosedWhereCompositorContractsD
     EXPECT_TRUE(x11.perWindowDpi);
     EXPECT_TRUE(x11.utilityWindows);
     EXPECT_TRUE(x11.parentWindows);
+    EXPECT_TRUE(x11.borderlessWindows);
 
     const auto wayland = ResolveSdlMultiWindowCapabilities("wayland");
     EXPECT_TRUE(wayland.topLevelWindows);
@@ -143,6 +145,7 @@ TEST(SdlMultiWindowCapabilities, LinuxDriversFailClosedWhereCompositorContractsD
     EXPECT_TRUE(wayland.perWindowDpi);
     EXPECT_FALSE(wayland.utilityWindows);
     EXPECT_TRUE(wayland.parentWindows);
+    EXPECT_TRUE(wayland.borderlessWindows);
 }
 
 TEST(SdlMultiWindowCapabilities, UnknownDriverAdvertisesNothing) {

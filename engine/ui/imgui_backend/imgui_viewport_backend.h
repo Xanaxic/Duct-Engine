@@ -1,0 +1,75 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/platform/window_id.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
+#include "engine/ui/imgui_backend/imgui_backend.h"
+#include "engine/ui/imgui_backend/imgui_platform_backend_state.h"
+
+#include <memory>
+#include <span>
+#include <vector>
+
+struct ImGuiContext;
+struct ImDrawData;
+
+namespace duct::platform {
+class Window;
+struct Event;
+} // namespace duct::platform
+
+namespace duct::imgui_backend {
+
+class ImGuiPlatformInput;
+
+// Owns the Dear ImGui PlatformIO/RendererIO multi-viewport adapter. Native
+// windows and presentation targets remain Duct-owned; no SDL/API-private type
+// crosses this boundary.
+class ImGuiViewportBackend {
+  public:
+    ImGuiViewportBackend() noexcept;
+    ~ImGuiViewportBackend();
+
+    ImGuiViewportBackend(const ImGuiViewportBackend&) = delete;
+    auto operator=(const ImGuiViewportBackend&) -> ImGuiViewportBackend& = delete;
+    ImGuiViewportBackend(ImGuiViewportBackend&&) = delete;
+    auto operator=(ImGuiViewportBackend&&) -> ImGuiViewportBackend& = delete;
+
+    [[nodiscard]] auto SharedPlatformState() noexcept -> detail::ImGuiPlatformBackendUserData*;
+
+    [[nodiscard]] auto Initialize(ImGuiContext* context, const ImGuiBackendDesc& desc)
+        -> Result<void>;
+    void Shutdown() noexcept;
+
+    [[nodiscard]] bool IsRequired() const noexcept;
+    [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
+    [[nodiscard]] auto UpdateMouseCursor(ImGuiPlatformInput& input, platform::Window& primaryWindow)
+        -> Result<void>;
+    [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
+    [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
+
+    struct ViewportRenderData {
+        rhi::PresentationTargetHandle target{};
+        const ImDrawData* drawData = nullptr;
+        rhi::PresentationTargetInfo acquiredInfo{};
+    };
+    [[nodiscard]] auto
+    CollectRenderData(std::span<const rhi::AcquiredPresentationTarget> acquired) const
+        -> Result<std::vector<ViewportRenderData>>;
+
+    [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
+    [[nodiscard]] auto CollectPresentationTargets() const
+        -> Result<std::vector<rhi::PresentationTargetHandle>>;
+    [[nodiscard]] auto ProcessFrameReport(const SupplementalPresentationFrameReportView& report)
+        -> Result<void>;
+    [[nodiscard]] auto TakeFaults() -> Result<std::vector<SupplementalPresentationFault>>;
+    [[nodiscard]] auto ServiceRetirements(rhi::PresentationRetirementServiceMode mode)
+        -> Result<void>;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+    detail::ImGuiPlatformBackendUserData platformUserData_{};
+};
+
+} // namespace duct::imgui_backend

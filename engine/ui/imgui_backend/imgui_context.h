@@ -5,7 +5,8 @@
 // Responsibilities (spec §E1):
 //   - Create / destroy the ImGui context (exactly one clear owner).
 //   - Enable docking (ImGuiConfigFlags_DockingEnable).
-//   - Explicitly DISABLE multi-viewport (ImGuiConfigFlags_ViewportsEnable) for v0.
+//   - Start with multi-viewport disabled; the Required adapter enables it only
+//     after installing the full PlatformIO/renderer contract.
 //   - Intentionally NOT set ImGuiBackendFlags_RendererHasTextures, so the
 //     classic single static font atlas (GetTexDataAsRGBA32 path) remains valid
 //     under ImGui 1.92.

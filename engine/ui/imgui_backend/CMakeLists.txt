@@ -23,6 +23,9 @@ add_library(duct_imgui_backend STATIC
     imgui_rhi_renderer.cpp
     imgui_platform_input.h
     imgui_platform_input.cpp
+    imgui_platform_backend_state.h
+    imgui_viewport_backend.h
+    imgui_viewport_backend.cpp
 )
 
 target_include_directories(duct_imgui_backend PUBLIC
@@ -48,6 +51,8 @@ target_link_libraries(duct_imgui_backend
             duct_rhi
     PRIVATE imgui::imgui
             duct_core
+            duct_frame_graph
+            duct_shader_system
 )
 
 duct_set_target_warnings(duct_imgui_backend)
@@ -75,4 +80,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     imgui_rhi_renderer.cpp
     imgui_platform_input.h
     imgui_platform_input.cpp
+    imgui_platform_backend_state.h
+    imgui_viewport_backend.h
+    imgui_viewport_backend.cpp
 )

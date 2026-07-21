@@ -329,6 +329,7 @@ TEST(SdlPlatformWindowRegistry, CapabilityQueryMatchesActiveVideoBackend) {
         EXPECT_TRUE(capabilities.perWindowDpi);
         EXPECT_TRUE(capabilities.utilityWindows);
         EXPECT_TRUE(capabilities.parentWindows);
+        EXPECT_TRUE(capabilities.borderlessWindows);
     }
 }
 

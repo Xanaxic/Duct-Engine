@@ -62,6 +62,7 @@ struct MultiWindowCapabilities {
     bool perWindowDpi = false;
     bool utilityWindows = false;
     bool parentWindows = false;
+    bool borderlessWindows = false;
 
     auto operator==(const MultiWindowCapabilities&) const noexcept -> bool = default;
 };

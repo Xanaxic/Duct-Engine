@@ -235,6 +235,7 @@ TEST(PlatformDisplayTypes, DefaultsAreInvalidOrUnsupported) {
     EXPECT_FALSE(capabilities.perWindowDpi);
     EXPECT_FALSE(capabilities.utilityWindows);
     EXPECT_FALSE(capabilities.parentWindows);
+    EXPECT_FALSE(capabilities.borderlessWindows);
 }
 
 TEST(PlatformDisplayTypes, UninitializedPlatformQueriesFailExplicitly) {

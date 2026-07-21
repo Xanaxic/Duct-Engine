@@ -17,6 +17,7 @@ auto ResolveSdlMultiWindowCapabilities(std::string_view videoDriver) noexcept
             .perWindowDpi = true,
             .utilityWindows = true,
             .parentWindows = true,
+            .borderlessWindows = true,
         };
     }
     if (videoDriver == "x11") {
@@ -30,6 +31,7 @@ auto ResolveSdlMultiWindowCapabilities(std::string_view videoDriver) noexcept
             .perWindowDpi = true,
             .utilityWindows = true,
             .parentWindows = true,
+            .borderlessWindows = true,
         };
     }
     if (videoDriver == "wayland") {
@@ -43,6 +45,7 @@ auto ResolveSdlMultiWindowCapabilities(std::string_view videoDriver) noexcept
             .perWindowDpi = true,
             .utilityWindows = false,
             .parentWindows = true,
+            .borderlessWindows = true,
         };
     }
     return {};

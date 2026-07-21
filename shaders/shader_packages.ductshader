@@ -1,5 +1,14 @@
 version|1
 # package|id|variant|major|minor|stage|entry|format|artifact|compiler_version
+package|ui.imgui|default|1|0|vertex|main|spirv|imgui/imgui.vert.spv|glslang-committed-spirv-v1
+package|ui.imgui|default|1|0|vertex|main|dxil|imgui/imgui.vs.dxil|dxc-1.8.0.4806
+push|ui.imgui|default|vertex|Transform|vertex|0|16
+vertex|ui.imgui|default|vertex|POSITION|0|float2|0|32
+vertex|ui.imgui|default|vertex|TEXCOORD0|1|float2|8|32
+vertex|ui.imgui|default|vertex|COLOR0|2|float4|16|32
+package|ui.imgui|default|1|0|fragment|main|spirv|imgui/imgui.frag.spv|glslang-committed-spirv-v1
+package|ui.imgui|default|1|0|fragment|main|dxil|imgui/imgui.ps.dxil|dxc-1.8.0.4806
+resource|ui.imgui|default|fragment|UiTexture|Texture|0|combined_image_sampler|fragment
 package|scene_renderer.forward|standard_pbr|1|0|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-committed-spirv-v1
 package|scene_renderer.forward|standard_pbr|1|0|vertex|main|dxil|scene_renderer/scene.vs.dxil|dxc-1.9.0.5180
 resource|scene_renderer.forward|standard_pbr|vertex|Frame|PerFrame|0|uniform|vertex+fragment
