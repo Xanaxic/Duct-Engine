@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <new>
 #include <string>
@@ -52,6 +53,26 @@ using Microsoft::WRL::ComPtr;
             InvalidCompositorData("Startup background catalog lost the resolved density tier"));
     }
     return Result<StartupImageVariant>::Ok(*found);
+}
+
+[[nodiscard]] auto ValidateAnimationFrame(const StartupAnimationFrame& frame) -> Result<void> {
+    const bool validProgress = std::isfinite(frame.progressFillFraction) &&
+                               frame.progressFillFraction >= 0.0 &&
+                               frame.progressFillFraction <= 1.0;
+    const bool validActivity =
+        !frame.activityVisible ||
+        (std::isfinite(frame.activityStartFraction) && std::isfinite(frame.activityEndFraction) &&
+         std::isfinite(frame.activityOpacity) && frame.activityStartFraction >= 0.0 &&
+         frame.activityStartFraction < frame.activityEndFraction &&
+         frame.activityStartFraction >= frame.progressFillFraction &&
+         frame.activityEndFraction <= 1.0 && frame.activityOpacity >= 0.0F &&
+         frame.activityOpacity <= 1.0F);
+    if (frame.statusEllipsisCount > 3 || frame.nextTickMilliseconds == 0 || !validProgress ||
+        !validActivity) {
+        return Result<void>::Err(
+            InvalidCompositorData("Startup compositor received an invalid animation frame"));
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -94,14 +115,19 @@ struct StartupWindowCompositor::Impl final {
         return CreateDeviceResources();
     }
 
-    [[nodiscard]] auto Draw(const StartupSplashSnapshot& snapshot, StartupRedrawScope scope)
+    [[nodiscard]] auto Draw(const StartupSplashSnapshot& snapshot,
+                            const StartupAnimationFrame& animation, StartupRedrawScope scope)
         -> Result<void> {
-        auto preparedText = textRenderer->Prepare(snapshot);
+        auto animationValidation = ValidateAnimationFrame(animation);
+        if (animationValidation.IsErr()) {
+            return animationValidation;
+        }
+        auto preparedText = textRenderer->Prepare(snapshot, animation.statusEllipsisCount);
         if (preparedText.IsErr()) {
             return Result<void>::Err(std::move(preparedText).TakeError());
         }
 
-        HRESULT result = DrawOnce(preparedText.Unwrap(), snapshot, scope);
+        HRESULT result = DrawOnce(preparedText.Unwrap(), animation, scope);
         if (result != D2DERR_RECREATE_TARGET) {
             if (FAILED(result)) {
                 return Result<void>::Err(MakeHResultError("ID2D1RenderTarget::EndDraw", result));
@@ -116,7 +142,7 @@ struct StartupWindowCompositor::Impl final {
         }
 
         // Recreated targets have no retained contents, so the single bounded retry is full-frame.
-        result = DrawOnce(preparedText.Unwrap(), snapshot, StartupRedrawScope::Full);
+        result = DrawOnce(preparedText.Unwrap(), animation, StartupRedrawScope::Full);
         if (FAILED(result)) {
             return Result<void>::Err(
                 MakeHResultError("ID2D1RenderTarget::EndDraw(after recreate)", result));
@@ -197,7 +223,8 @@ struct StartupWindowCompositor::Impl final {
     CommitReconfiguration(StartupPhysicalLayout nextLayout,
                           std::unique_ptr<StartupBackgroundImage> replacementBackgroundImage,
                           PixelSize replacementBackgroundPixels,
-                          const StartupSplashSnapshot& snapshot) -> Result<void> {
+                          const StartupSplashSnapshot& snapshot,
+                          const StartupAnimationFrame& animation) -> Result<void> {
         if (renderTarget == nullptr || backgroundImage == nullptr || backgroundBitmap == nullptr) {
             return Result<void>::Err(
                 MakeStateError("Startup compositor cannot reconfigure without live resources"));
@@ -232,7 +259,7 @@ struct StartupWindowCompositor::Impl final {
         }
         // The replaced image/bitmap stay alive in the local staging owners through the first full
         // draw. They are released only when this commit returns.
-        return Draw(snapshot, StartupRedrawScope::Full);
+        return Draw(snapshot, animation, StartupRedrawScope::Full);
     }
 
     [[nodiscard]] auto CreateBrushes() -> Result<void> {
@@ -250,6 +277,8 @@ struct StartupWindowCompositor::Impl final {
                          "CreateSolidColorBrush(progress track)"},
             BrushRequest{&spec.style.progressFill, &progressFillBrush,
                          "CreateSolidColorBrush(progress fill)"},
+            BrushRequest{&spec.style.progressFill, &activityFillBrush,
+                         "CreateSolidColorBrush(activity fill)"},
         };
         for (const BrushRequest& request : requests) {
             const HRESULT result = renderTarget->CreateSolidColorBrush(
@@ -262,6 +291,7 @@ struct StartupWindowCompositor::Impl final {
     }
 
     void DiscardDeviceResources() noexcept {
+        activityFillBrush.Reset();
         progressFillBrush.Reset();
         progressTrackBrush.Reset();
         secondaryBrush.Reset();
@@ -289,23 +319,32 @@ struct StartupWindowCompositor::Impl final {
     }
 
     void DrawOverlay(const PreparedStartupText& preparedText,
-                     const StartupSplashSnapshot& snapshot) const noexcept {
+                     const StartupAnimationFrame& animation) const noexcept {
         textRenderer->Draw(*renderTarget.Get(), preparedText, spec.layout, *primaryBrush.Get(),
                            *secondaryBrush.Get());
 
         const D2D1_RECT_F track = ToD2DRect(spec.layout.progress);
         renderTarget->FillRectangle(track, progressTrackBrush.Get());
-        const double progress = static_cast<double>(snapshot.progressNumerator) /
-                                static_cast<double>(snapshot.progressDenominator);
+        if (animation.activityVisible) {
+            D2D1_RECT_F activity = track;
+            activity.left +=
+                static_cast<float>(animation.activityStartFraction * spec.layout.progress.width);
+            activity.right = track.left + static_cast<float>(animation.activityEndFraction *
+                                                             spec.layout.progress.width);
+            activityFillBrush->SetOpacity(animation.activityOpacity);
+            renderTarget->FillRectangle(activity, activityFillBrush.Get());
+        }
+
         D2D1_RECT_F fill = track;
-        fill.right = fill.left + static_cast<float>(progress * spec.layout.progress.width);
+        fill.right = fill.left + static_cast<float>(animation.progressFillFraction *
+                                                    spec.layout.progress.width);
         if (fill.right > fill.left) {
             renderTarget->FillRectangle(fill, progressFillBrush.Get());
         }
     }
 
     [[nodiscard]] auto DrawOnce(const PreparedStartupText& preparedText,
-                                const StartupSplashSnapshot& snapshot,
+                                const StartupAnimationFrame& animation,
                                 StartupRedrawScope scope) noexcept -> HRESULT {
         renderTarget->BeginDraw();
         renderTarget->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -323,7 +362,7 @@ struct StartupWindowCompositor::Impl final {
         const float designScale = static_cast<float>(layout.designScaleGridQ) /
                                   static_cast<float>(kStartupBaseDesignGridQ);
         renderTarget->SetTransform(D2D1::Matrix3x2F::Scale(designScale, designScale));
-        DrawOverlay(preparedText, snapshot);
+        DrawOverlay(preparedText, animation);
         renderTarget->SetTransform(D2D1::Matrix3x2F::Identity());
         const HRESULT actual = renderTarget->EndDraw();
         if (FAILED(actual)) {
@@ -349,6 +388,7 @@ struct StartupWindowCompositor::Impl final {
     ComPtr<ID2D1SolidColorBrush> secondaryBrush;
     ComPtr<ID2D1SolidColorBrush> progressTrackBrush;
     ComPtr<ID2D1SolidColorBrush> progressFillBrush;
+    ComPtr<ID2D1SolidColorBrush> activityFillBrush;
     std::uint32_t injectedRecreateFailures = 0;
 };
 
@@ -394,10 +434,11 @@ auto StartupWindowCompositorReconfiguration::operator=(
 
 StartupWindowCompositorReconfiguration::~StartupWindowCompositorReconfiguration() = default;
 
-auto StartupWindowCompositor::Draw(const StartupSplashSnapshot& snapshot, StartupRedrawScope scope)
+auto StartupWindowCompositor::Draw(const StartupSplashSnapshot& snapshot,
+                                   const StartupAnimationFrame& animation, StartupRedrawScope scope)
     -> Result<void> {
     try {
-        return impl_->Draw(snapshot, scope);
+        return impl_->Draw(snapshot, animation, scope);
     } catch (const std::bad_alloc&) {
         return Result<void>::Err(ErrorCode::OutOfMemory,
                                  "Unable to allocate startup compositor failure diagnostics",
@@ -442,8 +483,8 @@ auto StartupWindowCompositor::PrepareReconfiguration(StartupPhysicalLayout nextL
 }
 
 auto StartupWindowCompositor::CommitReconfiguration(
-    StartupWindowCompositorReconfiguration&& reconfiguration, const StartupSplashSnapshot& snapshot)
-    -> Result<void> {
+    StartupWindowCompositorReconfiguration&& reconfiguration, const StartupSplashSnapshot& snapshot,
+    const StartupAnimationFrame& animation) -> Result<void> {
     if (reconfiguration.impl_ == nullptr) {
         return Result<void>::Err(
             MakeStateError("Startup compositor reconfiguration was already consumed"));
@@ -451,7 +492,7 @@ auto StartupWindowCompositor::CommitReconfiguration(
     try {
         auto staged = std::move(reconfiguration.impl_);
         return impl_->CommitReconfiguration(staged->layout, std::move(staged->backgroundImage),
-                                            staged->backgroundPixels, snapshot);
+                                            staged->backgroundPixels, snapshot, animation);
     } catch (const std::bad_alloc&) {
         return Result<void>::Err(
             ErrorCode::OutOfMemory,

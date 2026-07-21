@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/platform/startup_presentation/startup_window_animation.h"
 #include "engine/platform/startup_presentation/startup_window_internal.h"
 
 #if defined(DUCT_PLATFORM_WINDOWS)
@@ -136,6 +137,10 @@ class NativeStartupWindowState {
     StartupWindowRevealState revealState = StartupWindowRevealState::Waiting;
     bool suppressRevealForTest = false;
 
+    std::mutex animationTestMutex;
+    std::condition_variable animationTestCondition;
+    std::uint64_t scheduledAnimationDraws = 0;
+
     // Native-thread-owned after the Create handshake starts.
     HWND window = nullptr;
     HMONITOR monitor = nullptr;
@@ -145,6 +150,8 @@ class NativeStartupWindowState {
     std::uint64_t revealDeadlineTicks = 0;
     bool comInitialized = false;
     std::optional<StartupSplashSnapshot> currentSnapshot;
+    std::optional<StartupWindowAnimation> animation;
+    std::uint64_t nextAnimationDeadlineTicks = 0;
     std::unique_ptr<StartupWindowCompositor> compositor;
 };
 

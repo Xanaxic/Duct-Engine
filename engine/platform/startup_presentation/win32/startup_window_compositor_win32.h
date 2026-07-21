@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/startup_presentation/startup_window.h"
+#include "engine/platform/startup_presentation/startup_window_animation.h"
 #include "engine/platform/startup_presentation/startup_window_layout.h"
 
 #if defined(DUCT_PLATFORM_WINDOWS)
@@ -62,13 +63,15 @@ class StartupWindowCompositor final {
     StartupWindowCompositor(StartupWindowCompositor&&) = delete;
     auto operator=(StartupWindowCompositor&&) -> StartupWindowCompositor& = delete;
 
-    [[nodiscard]] auto Draw(const StartupSplashSnapshot& snapshot, StartupRedrawScope scope)
+    [[nodiscard]] auto Draw(const StartupSplashSnapshot& snapshot,
+                            const StartupAnimationFrame& animation, StartupRedrawScope scope)
         -> Result<void>;
     [[nodiscard]] auto PrepareReconfiguration(StartupPhysicalLayout nextLayout)
         -> Result<StartupWindowCompositorReconfiguration>;
     [[nodiscard]] auto
     CommitReconfiguration(StartupWindowCompositorReconfiguration&& reconfiguration,
-                          const StartupSplashSnapshot& snapshot) -> Result<void>;
+                          const StartupSplashSnapshot& snapshot,
+                          const StartupAnimationFrame& animation) -> Result<void>;
 
     // Target-private deterministic seam for the bounded D2D device-loss retry tests.
     void InjectEndDrawRecreateFailuresForTest(std::uint32_t count) noexcept;

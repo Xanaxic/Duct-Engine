@@ -125,6 +125,7 @@ struct StartupSplashSnapshot {
     std::string brand;
     std::string action;
     std::string subject;
+    // Base status text; the presentation layer owns the animated 0..3 trailing periods.
     std::string status;
     std::string version;
     std::uint64_t progressNumerator = 0;

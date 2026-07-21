@@ -14,6 +14,11 @@ namespace duct::startup_presentation::detail {
 [[nodiscard]] auto ValidateStartupSplashSpec(const StartupSplashSpec& spec) -> Result<void>;
 [[nodiscard]] auto ValidateStartupSplashSnapshot(const StartupSplashSnapshot& snapshot)
     -> Result<void>;
+// Exact rational comparison without overflow; callers must validate non-zero denominators.
+[[nodiscard]] auto CompareStartupProgress(std::uint64_t leftNumerator,
+                                          std::uint64_t leftDenominator,
+                                          std::uint64_t rightNumerator,
+                                          std::uint64_t rightDenominator) noexcept -> int;
 
 // One owned producer publishes immutable visual snapshots; the native window thread consumes only
 // the newest pending value. Sequence and rational progress remain monotonic across consumed slots.
@@ -109,6 +114,10 @@ class StartupWindowTestAccess final {
     [[nodiscard]] static auto WaitForRevealState(StartupWindow& window,
                                                  std::chrono::milliseconds timeout)
         -> Result<StartupWindowRevealState>;
+    [[nodiscard]] static auto WaitForAnimationDraws(StartupWindow& window,
+                                                    std::uint32_t additionalDraws,
+                                                    std::chrono::milliseconds timeout)
+        -> Result<void>;
     [[nodiscard]] static auto QueryNativeHitTestForTest(StartupWindow& window, std::int32_t clientX,
                                                         std::int32_t clientY,
                                                         std::chrono::milliseconds timeout)

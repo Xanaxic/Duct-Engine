@@ -210,6 +210,46 @@ TEST_F(StartupWindowWin32Fixture, RevealDeadlinePublishesSuppressedTestState) {
     EXPECT_TRUE(window.Close().IsOk());
 }
 
+TEST_F(StartupWindowWin32Fixture, ActivityUsesBoundedNativeTicksAndRemainsResponsive) {
+    auto spec = MakeValidSpec();
+    spec.revealDelay = std::chrono::milliseconds{0};
+    auto snapshot = MakeSnapshot();
+    snapshot.activityWithinCurrentGate = true;
+    auto created = StartupWindowTestAccess::CreateHidden(std::move(spec), std::move(snapshot));
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+
+    auto revealed = StartupWindowTestAccess::WaitForRevealState(window, std::chrono::seconds{5});
+    ASSERT_TRUE(revealed.IsOk()) << revealed.GetError().Message();
+    EXPECT_EQ(revealed.Unwrap(), StartupWindowRevealState::SuppressedForTest);
+
+    const auto started = std::chrono::steady_clock::now();
+    auto firstHalf =
+        StartupWindowTestAccess::WaitForAnimationDraws(window, 165, std::chrono::seconds{12});
+    ASSERT_TRUE(firstHalf.IsOk()) << firstHalf.GetError().Message();
+    ASSERT_TRUE(StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{1}).IsOk());
+
+    auto initial = StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    constexpr std::int32_t kMoveOffset = 8;
+    ASSERT_TRUE(StartupWindowTestAccess::RequestCompletedMoveForTest(
+                    window, initial.Unwrap().windowLeft + kMoveOffset,
+                    initial.Unwrap().windowTop + kMoveOffset)
+                    .IsOk());
+    ASSERT_TRUE(StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{1}).IsOk());
+    auto moved = StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(moved.IsOk()) << moved.GetError().Message();
+    EXPECT_EQ(moved.Unwrap().windowLeft, initial.Unwrap().windowLeft + kMoveOffset);
+    EXPECT_EQ(moved.Unwrap().windowTop, initial.Unwrap().windowTop + kMoveOffset);
+
+    auto secondHalf =
+        StartupWindowTestAccess::WaitForAnimationDraws(window, 165, std::chrono::seconds{12});
+    ASSERT_TRUE(secondHalf.IsOk()) << secondHalf.GetError().Message();
+    EXPECT_GE(std::chrono::steady_clock::now() - started, std::chrono::seconds{10});
+    EXPECT_TRUE(StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{1}).IsOk());
+    EXPECT_TRUE(window.Close().IsOk());
+}
+
 TEST_F(StartupWindowWin32Fixture, CloseBeforeRevealDeadlineNeverAttemptsNativeShow) {
     auto spec = MakeValidSpec();
     spec.revealDelay = std::chrono::seconds{5};

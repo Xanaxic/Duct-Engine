@@ -333,7 +333,8 @@ StartupTextRenderer::StartupTextRenderer(std::unique_ptr<Impl> impl) noexcept
 
 StartupTextRenderer::~StartupTextRenderer() = default;
 
-auto StartupTextRenderer::Prepare(const StartupSplashSnapshot& snapshot) const
+auto StartupTextRenderer::Prepare(const StartupSplashSnapshot& snapshot,
+                                  std::uint8_t statusEllipsisCount) const
     -> Result<PreparedStartupText> {
     try {
         auto brand = Utf8ToWide(snapshot.brand, "brand");
@@ -352,6 +353,10 @@ auto StartupTextRenderer::Prepare(const StartupSplashSnapshot& snapshot) const
         if (status.IsErr()) {
             return Result<PreparedStartupText>::Err(std::move(status).TakeError());
         }
+        std::wstring animatedStatus = std::move(status).Unwrap();
+        if (!animatedStatus.empty()) {
+            animatedStatus.append(statusEllipsisCount, L'.');
+        }
         auto version = Utf8ToWide(snapshot.version, "version");
         if (version.IsErr()) {
             return Result<PreparedStartupText>::Err(std::move(version).TakeError());
@@ -360,7 +365,7 @@ auto StartupTextRenderer::Prepare(const StartupSplashSnapshot& snapshot) const
             .brand = std::move(brand).Unwrap(),
             .action = std::move(action).Unwrap(),
             .subject = std::move(subject).Unwrap(),
-            .status = std::move(status).Unwrap(),
+            .status = std::move(animatedStatus),
             .version = std::move(version).Unwrap(),
         });
     } catch (const std::bad_alloc&) {

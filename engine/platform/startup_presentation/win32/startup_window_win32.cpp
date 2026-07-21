@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -323,6 +324,45 @@ auto StartupWindowTestAccess::WaitForRevealState(StartupWindow& window,
             ErrorSubsystem::Platform);
     }
     return Result<StartupWindowRevealState>::Ok(window.state_->revealState);
+}
+
+auto StartupWindowTestAccess::WaitForAnimationDraws(StartupWindow& window,
+                                                    std::uint32_t additionalDraws,
+                                                    std::chrono::milliseconds timeout)
+    -> Result<void> {
+    if (window.state_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
+                                 ErrorSubsystem::Platform);
+    }
+    auto owner = window.state_->ValidateOwnerThread("StartupWindow animation-draw wait");
+    if (owner.IsErr()) {
+        return owner;
+    }
+    if (additionalDraws == 0 || timeout.count() < 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Startup animation-draw wait requires a positive count and non-negative timeout",
+            ErrorSubsystem::Platform);
+    }
+
+    std::unique_lock lock(window.state_->animationTestMutex);
+    if (window.state_->scheduledAnimationDraws >
+        std::numeric_limits<std::uint64_t>::max() - additionalDraws) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup animation-draw counter is exhausted",
+                                 ErrorSubsystem::Platform);
+    }
+    const std::uint64_t target = window.state_->scheduledAnimationDraws + additionalDraws;
+    const bool completed =
+        window.state_->animationTestCondition.wait_for(lock, timeout, [&window, target] {
+            return window.state_->scheduledAnimationDraws >= target;
+        });
+    if (!completed) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 "Startup presentation did not produce scheduled animation draws",
+                                 ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
 }
 
 auto StartupWindowTestAccess::QueryNativeHitTestForTest(StartupWindow& window, std::int32_t clientX,

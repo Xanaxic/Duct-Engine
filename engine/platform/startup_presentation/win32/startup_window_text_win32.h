@@ -34,7 +34,8 @@ class StartupTextRenderer final {
     StartupTextRenderer(StartupTextRenderer&&) = delete;
     auto operator=(StartupTextRenderer&&) -> StartupTextRenderer& = delete;
 
-    [[nodiscard]] auto Prepare(const StartupSplashSnapshot& snapshot) const
+    [[nodiscard]] auto Prepare(const StartupSplashSnapshot& snapshot,
+                               std::uint8_t statusEllipsisCount) const
         -> Result<PreparedStartupText>;
     void Draw(ID2D1RenderTarget& renderTarget, const PreparedStartupText& text,
               const StartupSplashLayout& layout, ID2D1Brush& primaryBrush,

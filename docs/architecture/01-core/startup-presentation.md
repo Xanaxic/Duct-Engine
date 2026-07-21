@@ -27,10 +27,11 @@ startup transaction。
 当前 S1-D foundation 已落纯数据 visual contract、创建前 validation、跨线程 latest-wins mailbox，以及
 Windows move-only handle、专用 native thread、隐藏 HWND/message loop、create handshake、sticky terminal
 failure、确定性 close/join 和 target-private WIC/DirectWrite/Direct2D compositor。步骤 6 已闭合 pure physical
-resolver、初始 cursor-monitor/真实 DPI/native placement/selected-tier compositor，以及运行中
-`WM_DPICHANGED` transactional target/tier rebuild；窗口在可用 compositor 完成初始绘制后按冻结的 reveal
-deadline 以 `SW_SHOWNOACTIVATE` 显示。background safe-zone native drag 与 `WM_EXITSIZEMOVE`
-monitor/layout 归一化也已闭合；activity 和产品路径尚未实现。
+resolver、初始 cursor-monitor/真实 DPI/native placement/selected-tier compositor、运行中 `WM_DPICHANGED`
+transactional target/tier rebuild、delayed reveal、background safe-zone native drag 与 `WM_EXITSIZEMOVE`
+monitor/layout 归一化。pure animation owner 以调用方提供的单调时间生成 400 ms 省略号、120 ms 事实进度
+插值和当前 gate 的低亮活动光；native message loop 只在下一相位边界唤醒并重绘。Linux capability 与产品
+composition 路径尚未实现。
 
 ## 依赖
 
@@ -47,10 +48,12 @@ monitor/layout 归一化也已闭合；activity 和产品路径尚未实现。
 - `startup_window.cpp`：纯 validation、UTF-8 contract、sequence/progress/terminal mailbox 实现；
 - `startup_window_layout.*`：不访问 OS/文件系统的整数物理 sizing、signed-desktop placement、density tier
   selection、固定设计槽位 transform、background hit region 与 completed-move policy；
+- `startup_window_animation.*`：不访问 OS/文件系统/时钟的单调动画状态机，拥有省略号、事实进度插值、
+  gate activity pulse 与下一次视觉相位 deadline；
 - `win32/startup_window_win32.cpp`：creator-thread public handle/factory、terminal observation、test seam；
 - `win32/startup_window_thread_win32.cpp`：dedicated STA thread、隐藏 HWND/message loop、create handshake 与
-  native cleanup；`startup_window_win32_internal.h` 是 public handle、thread 与 compositor 的 target-private
-  state contract；
+  reveal/animation deadline 调度和 native cleanup；`startup_window_win32_internal.h` 是 public handle、thread
+  与 compositor 的 target-private state contract；
 - `win32/startup_window_monitor_win32.*`：cursor-monitor/primary fallback、`WM_DPICHANGED` suggested-bounds
   monitor resolution、signed physical work area、HWND DPI 查询、physical layout 应用与 postcondition；
 - `win32/startup_window_image_win32.*`：只解码当前选中 tier 的 cache-on-load WIC PNG/JPEG 并核对实际像素；
@@ -119,6 +122,12 @@ Windows `StartupWindow` 额外固定：
     实际 HWND bounds、target monitor/work area 与 DPI；target sizing/tier 不变时保留用户选择的 origin 并
     原子更新 monitor/layout owner，policy 改变时复用事务式 reconfiguration。native move 若意外改变 fixed
     client size 或任何查询失败，presentation 进入 sticky terminal/headless。
+15. `StartupWindowAnimation` 只接受不回退的调用方单调毫秒值：status base text 的尾部 0..3 个点按
+    400 ms 循环，progress 在 120 ms 内向已接受的 exact rational fact 插值且不超前/回退，activity 只覆盖
+    target fact 之后一个尚未获得的 gate interval，绝不改变 fill endpoint。动画帧按绝对 epoch/interpolation
+    phase 计算下一 deadline，迟到时跳过已错过 sample，不累积漂移、不追帧突发；可见/测试抑制显示后约
+    30 Hz，idle 时只为下一次 400 ms 文字变化唤醒。合法 `uint64_t` gate 若在 `double` presentation precision
+    中坍缩为零宽则不画 activity，也不为不可见 pulse 持续调度。
 
 ## 设计决策
 
@@ -137,6 +146,9 @@ Windows `StartupWindow` 额外固定：
 - drag policy 不复制第二套 Win32 坐标常量：fixed overlay slots 的 pure hit-region resolver 是唯一几何依据；
   completed-move pure decision 只在 sizing tuple 不变时采用 native origin，否则回到目标 monitor 的标准
   resolver/reconfiguration；
+- animation policy 不读系统时钟、不建 timer thread、不在 snapshot 中伪造 frame；pure owner 返回当前
+  frame 与下一相位相对 deadline，native thread 将它与 reveal deadline 合并到同一个可中断 message wait。
+  status 字段是事实 base text，动画尾点由 presentation 单点拥有；
 - Win32 create fault、user close、async failure 与 responsiveness 使用 internal deterministic seam 测试；
   seam 不进入 public API；
 - runtime 已拥有 selected-tier 文件存在性、container/decode、actual dimensions 与 DirectWrite font
@@ -145,22 +157,26 @@ Windows `StartupWindow` 额外固定：
 
 ## 当前缺口
 
-尚未实现 30 Hz activity animation、Linux typed Unavailable、Editor product session/link，以及专用 startup
-background/font bundle。因此当前只能宣称 Windows native compositor + transactional DPI + delayed reveal +
-native drag foundation，不能宣称产品 Loading 或最终视觉已完成。
+尚未实现 Linux typed Unavailable、Editor product session/link，以及专用 startup background/font bundle。
+因此当前只能宣称 Windows native compositor + transactional DPI + delayed reveal + native drag + activity
+foundation，不能宣称产品 Loading 或最终视觉已完成。
 
 ## 验证
 
-`duct_test_startup_window_model` 共 42 个 `no_window` cases：7 个 pure layout cases 覆盖规格表全部 sizing
-fixtures、严格 16:9/70% cap、负坐标居中、额外 150% tier lower-bound selection、固定 slot transform 和
-invalid/unusable monitor facts，并验证 overlay/background hit region、同 sizing policy 跨 monitor 保留 native
-origin、policy 改变触发 reconfigure 和意外 resize fail-closed；其余 cases 用进程唯一临时 fixture 生成
-1×/2×/4× PNG、JPEG/BMP、复制真实
+`duct_test_startup_window_model` 共 47 个 `no_window` cases：4 个 pure animation cases 覆盖 400 ms 省略号、
+120 ms 插值/中途 retarget、不超前/回退、绝对相位 deadline、下一 gate pulse、`uint64_t` presentation
+precision collapse 和单调时间拒绝；7 个 pure layout cases 覆盖规格表全部 sizing fixtures、严格
+16:9/70% cap、负坐标居中、额外 150% tier lower-bound selection、固定 slot transform 和 invalid/unusable
+monitor facts，并验证 overlay/background hit region、同 sizing policy 跨 monitor 保留 native origin、policy
+改变触发 reconfigure 和意外 resize fail-closed；其余 cases 用进程唯一临时 fixture 生成 1×/2×/4×
+PNG、JPEG/BMP、复制真实
 TTF，并在嵌入同款 Per-Monitor V2 manifest 的隐藏 HWND 上覆盖真实 cursor-monitor/DPI layout 与 covering
 tier、96→144 DPI staged reconfiguration、缺失新 tier 的 sticky WIC HRESULT/headless close、PNG/JPEG decode、
 container/size rejection、missing image/invalid font cleanup、Unicode draw、bounded target recreate，以及
 responsiveness、move-only/owner thread、Close/RAII/terminal observation。reveal 用例验证 500 ms deadline
 不会提前、测试抑制路径到期后被观测，以及 5 s deadline 前 Close 不会尝试显示。真实 native hit-test seam
 覆盖 `HTCAPTION`/`HTCLIENT`，completed-move seam 覆盖实际 `SetWindowPos` → `WM_EXITSIZEMOVE` → layout
-origin adoption。当前 22 个 Win32 cases 各 repeat-until-fail 10 轮，共 220 次通过；所有用例经
-target-private factory 保持 hidden，不执行生产 `ShowWindow` 路径。
+origin adoption。新增长阶段 activity case 在至少 10 秒不更新 snapshot 的期间消费 330 个有界 native
+deadline draw，并在中点完成 responsiveness probe 与实际 move/`WM_EXITSIZEMOVE` 归一化。当前 23 个 Win32
+cases 各 repeat-until-fail 10 轮，共 230 次通过；所有用例经 target-private factory 保持 hidden，不执行
+生产 `ShowWindow` 路径。

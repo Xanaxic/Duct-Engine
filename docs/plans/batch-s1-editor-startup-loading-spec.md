@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-5 + step 6a-6e native drag passed; execute activity next (2026-07-21)
+Status: S1-D steps 1-6 passed; execute Linux typed Unavailable next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1769,6 +1769,18 @@ physical layout 推导 `OutsideClient` / `Overlay` / `BackgroundDrag`，Win32 `W
 意外 client resize 或 native 查询失败均 sticky terminal/headless。42/42 `no_window` cases 通过；22 个真实
 隐藏 Win32 cases 各重复 10 轮共 220 次通过；MSVC 与 clang-cl `/W4 /WX` target 均编译。下一执行点是
 30 Hz activity animation。
+
+步骤 6f activity animation 已于 2026-07-21 通过：新增不访问 OS/文件系统/时钟的 pure
+`StartupWindowAnimation`，由调用方单调毫秒值确定 400 ms 的 0..3 尾点、120 ms 不超前/不回退的事实
+progress 插值，以及只位于 target fact 后一个未获得 gate interval 的低亮 pulse；`uint64_t` 合法 gate 在
+presentation precision 中坍缩为零宽时不画不可见 pulse。下一 deadline 从绝对 epoch/interpolation phase
+重新推导，迟到 wait 会跳过旧 sample，不累积漂移或触发追帧 burst。native message loop 在 reveal 后只将
+snapshot、约 30 Hz activity/interpolation 和 idle 400 ms 变化送入现有 D2D overlay draw，不建 timer thread、
+不 busy-spin；status snapshot 只拥有 base text，动态尾点由 presentation 单点拥有。47/47 `no_window`
+cases 通过；其中 4 个 pure animation cases 固定全部时间/精度不变量，23 个真实隐藏 Win32 cases 各重复
+10 轮共 230 次通过。长阶段 case 每轮至少 10 秒不更新 snapshot，消费 330 个有界 deadline draw，并在
+中点完成响应探针与实际 native move/`WM_EXITSIZEMOVE` 归一化；测试 factory 全程抑制真实 show。MSVC 与
+clang-cl `/W4 /WX` target 均编译。S1-D 的下一执行点是步骤 7 Linux typed `Unavailable` capability。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

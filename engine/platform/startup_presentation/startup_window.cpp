@@ -152,10 +152,11 @@ struct NamedRect final {
     return false;
 }
 
-// Exact comparison without cross multiplication, so uint64_t progress cannot overflow.
-[[nodiscard]] auto CompareProgress(std::uint64_t leftNumerator, std::uint64_t leftDenominator,
-                                   std::uint64_t rightNumerator,
-                                   std::uint64_t rightDenominator) noexcept -> int {
+} // namespace
+
+auto CompareStartupProgress(std::uint64_t leftNumerator, std::uint64_t leftDenominator,
+                            std::uint64_t rightNumerator, std::uint64_t rightDenominator) noexcept
+    -> int {
     int direction = 1;
     while (true) {
         const std::uint64_t leftQuotient = leftNumerator / leftDenominator;
@@ -180,8 +181,6 @@ struct NamedRect final {
         direction = -direction;
     }
 }
-
-} // namespace
 
 auto ValidateStartupSplashSpec(const StartupSplashSpec& spec) -> Result<void> {
     if (!IsFinitePositive(spec.layout.preferredClientSize.width) ||
@@ -346,8 +345,8 @@ auto LatestStartupSnapshotMailbox::Publish(StartupSplashSnapshot snapshot) -> Re
             "Startup snapshot sequence must increase for every mailbox publish");
     }
     if (lastPublishedSequence_.has_value() &&
-        CompareProgress(snapshot.progressNumerator, snapshot.progressDenominator,
-                        lastProgressNumerator_, lastProgressDenominator_) < 0) {
+        CompareStartupProgress(snapshot.progressNumerator, snapshot.progressDenominator,
+                               lastProgressNumerator_, lastProgressDenominator_) < 0) {
         return PresentationError<void>("Startup snapshot progress must not regress");
     }
 

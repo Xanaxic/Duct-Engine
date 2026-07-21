@@ -96,7 +96,7 @@ namespace duct::startup_presentation::test {
         .brand = "DUCT ENGINE",
         .action = "OPENING PROJECT",
         .subject = "锻造工作区 / Forge Workspace",
-        .status = "Initializing render runtime...",
+        .status = "Initializing render runtime",
         .version = "DUCT EDITOR 0.1",
         .progressNumerator = sequence,
         .progressDenominator = 10,

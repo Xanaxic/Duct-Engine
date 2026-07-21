@@ -138,6 +138,9 @@ void ClosePresentationForFailure(NativeStartupWindowState& state, Error error);
 [[nodiscard]] auto ProcessDpiChange(NativeStartupWindowState& state,
                                     StartupDpiChangeRequest request) -> Result<void>;
 [[nodiscard]] auto NormalizeCompletedNativeMove(NativeStartupWindowState& state) -> Result<void>;
+[[nodiscard]] auto DrawCurrentPresentation(NativeStartupWindowState& state,
+                                           StartupRedrawScope scope,
+                                           std::uint64_t monotonicMilliseconds) -> Result<void>;
 
 [[nodiscard]] auto ResolveNativeHitRegion(NativeStartupWindowState& state, HWND window,
                                           LPARAM lParam) -> Result<StartupClientHitRegion> {
@@ -235,7 +238,7 @@ LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam
             if (state != nullptr && state->compositor != nullptr &&
                 state->currentSnapshot.has_value()) {
                 auto draw =
-                    state->compositor->Draw(*state->currentSnapshot, StartupRedrawScope::Full);
+                    DrawCurrentPresentation(*state, StartupRedrawScope::Full, GetTickCount64());
                 if (draw.IsErr()) {
                     paintError = std::move(draw).TakeError();
                 }
@@ -407,12 +410,18 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
         return Result<void>::Err(std::move(state.initializationFailure->error));
     }
 
+    auto animation = StartupWindowAnimation::Create(*state.currentSnapshot, GetTickCount64());
+    if (animation.IsErr()) {
+        return Result<void>::Err(std::move(animation).TakeError());
+    }
+    state.animation = std::move(animation).Unwrap();
+
     auto compositor = StartupWindowCompositor::Create(state.window, state.spec, layout);
     if (compositor.IsErr()) {
         return Result<void>::Err(std::move(compositor).TakeError());
     }
     state.compositor = std::move(compositor).Unwrap();
-    auto initialDraw = state.compositor->Draw(*state.currentSnapshot, StartupRedrawScope::Full);
+    auto initialDraw = DrawCurrentPresentation(state, StartupRedrawScope::Full, GetTickCount64());
     if (initialDraw.IsErr()) {
         return initialDraw;
     }
@@ -425,6 +434,8 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
     state.monitor = nullptr;
     state.currentDpi = 0;
     state.deferredDpiChange.reset();
+    state.animation.reset();
+    state.nextAnimationDeadlineTicks = 0;
     {
         std::scoped_lock lock(state.physicalLayoutMutex);
         state.physicalLayout.reset();
@@ -453,21 +464,61 @@ void CompleteResponsivenessProbe(NativeStartupWindowState& state) {
     state.responsivenessCondition.notify_all();
 }
 
-[[nodiscard]] auto ComputeRevealWaitTimeout(NativeStartupWindowState& state) -> DWORD {
-    {
-        std::scoped_lock lock(state.revealMutex);
-        if (state.revealState != StartupWindowRevealState::Waiting) {
-            return INFINITE;
-        }
-    }
+[[nodiscard]] auto SaturatingDeadline(std::uint64_t now, std::uint32_t delay) noexcept
+    -> std::uint64_t {
+    const std::uint64_t remaining = std::numeric_limits<std::uint64_t>::max() - now;
+    return delay > remaining ? std::numeric_limits<std::uint64_t>::max() : now + delay;
+}
 
-    const std::uint64_t now = GetTickCount64();
-    if (now >= state.revealDeadlineTicks) {
+void ScheduleNextAnimation(NativeStartupWindowState& state, std::uint64_t now,
+                           const StartupAnimationFrame& frame) noexcept {
+    state.nextAnimationDeadlineTicks = SaturatingDeadline(now, frame.nextTickMilliseconds);
+}
+
+[[nodiscard]] auto DrawCurrentPresentation(NativeStartupWindowState& state,
+                                           StartupRedrawScope scope,
+                                           std::uint64_t monotonicMilliseconds) -> Result<void> {
+    if (state.compositor == nullptr || !state.currentSnapshot.has_value() ||
+        !state.animation.has_value()) {
+        return Result<void>::Err(MakeStateError(
+            "Startup draw requires live snapshot, animation, and compositor owners"));
+    }
+    auto frame = state.animation->Sample(monotonicMilliseconds);
+    if (frame.IsErr()) {
+        return Result<void>::Err(std::move(frame).TakeError());
+    }
+    auto drawn = state.compositor->Draw(*state.currentSnapshot, frame.Unwrap(), scope);
+    if (drawn.IsErr()) {
+        return drawn;
+    }
+    ScheduleNextAnimation(state, monotonicMilliseconds, frame.Unwrap());
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ComputeDeadlineWaitTimeout(std::uint64_t deadline, std::uint64_t now) noexcept
+    -> DWORD {
+    if (now >= deadline) {
         return 0;
     }
     constexpr std::uint64_t kMaxFiniteWait = static_cast<std::uint64_t>(INFINITE) - 1U;
-    const std::uint64_t remaining = state.revealDeadlineTicks - now;
+    const std::uint64_t remaining = deadline - now;
     return static_cast<DWORD>(remaining > kMaxFiniteWait ? kMaxFiniteWait : remaining);
+}
+
+[[nodiscard]] auto ComputePresentationWaitTimeout(NativeStartupWindowState& state) -> DWORD {
+    bool waitingForReveal = false;
+    {
+        std::scoped_lock lock(state.revealMutex);
+        waitingForReveal = state.revealState == StartupWindowRevealState::Waiting;
+    }
+    const std::uint64_t now = GetTickCount64();
+    if (waitingForReveal) {
+        return ComputeDeadlineWaitTimeout(state.revealDeadlineTicks, now);
+    }
+    if (state.nextAnimationDeadlineTicks == 0) {
+        return INFINITE;
+    }
+    return ComputeDeadlineWaitTimeout(state.nextAnimationDeadlineTicks, now);
 }
 
 void PublishRevealState(NativeStartupWindowState& state, StartupWindowRevealState revealState) {
@@ -491,6 +542,11 @@ void PublishRevealState(NativeStartupWindowState& state, StartupWindowRevealStat
         }
     }
 
+    auto drawn = DrawCurrentPresentation(state, StartupRedrawScope::Full, GetTickCount64());
+    if (drawn.IsErr()) {
+        return drawn;
+    }
+
     if (state.suppressRevealForTest) {
         PublishRevealState(state, StartupWindowRevealState::SuppressedForTest);
         return Result<void>::Ok();
@@ -511,12 +567,17 @@ void PublishRevealState(NativeStartupWindowState& state, StartupWindowRevealStat
     if (!latest.has_value()) {
         return Result<void>::Ok();
     }
-    state.currentSnapshot = std::move(latest);
-    if (state.compositor == nullptr) {
+    if (state.compositor == nullptr || !state.animation.has_value()) {
         return Result<void>::Err(
-            MakeStateError("Startup snapshot arrived without an active compositor"));
+            MakeStateError("Startup snapshot arrived without active animation/compositor owners"));
     }
-    return state.compositor->Draw(*state.currentSnapshot, StartupRedrawScope::Overlay);
+    const std::uint64_t now = GetTickCount64();
+    auto animated = state.animation->Update(*latest, now);
+    if (animated.IsErr()) {
+        return animated;
+    }
+    state.currentSnapshot = std::move(latest);
+    return DrawCurrentPresentation(state, StartupRedrawScope::Overlay, now);
 }
 
 class ScopedDpiReconfiguration final {
@@ -534,7 +595,8 @@ class ScopedDpiReconfiguration final {
 [[nodiscard]] auto ApplySingleDpiChange(NativeStartupWindowState& state,
                                         const StartupDpiChangeRequest& request) -> Result<void> {
     if (state.window == nullptr || state.compositor == nullptr ||
-        !state.currentSnapshot.has_value() || request.monitor == nullptr || request.dpi == 0) {
+        !state.currentSnapshot.has_value() || !state.animation.has_value() ||
+        request.monitor == nullptr || request.dpi == 0) {
         return Result<void>::Err(
             MakeStateError("Startup DPI change requires a live native presentation"));
     }
@@ -565,6 +627,12 @@ class ScopedDpiReconfiguration final {
     }
     auto reconfiguration = std::move(prepared).Unwrap();
 
+    const std::uint64_t animationTime = GetTickCount64();
+    auto animationFrame = state.animation->Sample(animationTime);
+    if (animationFrame.IsErr()) {
+        return Result<void>::Err(std::move(animationFrame).TakeError());
+    }
+
     auto applied = ApplyStartupWindowLayout(
         state.window, nextLayout, request.monitor,
         request.verifyNativeDpi ? std::optional<std::uint32_t>{request.dpi} : std::nullopt);
@@ -572,8 +640,8 @@ class ScopedDpiReconfiguration final {
         return applied;
     }
 
-    auto committed =
-        state.compositor->CommitReconfiguration(std::move(reconfiguration), *state.currentSnapshot);
+    auto committed = state.compositor->CommitReconfiguration(
+        std::move(reconfiguration), *state.currentSnapshot, animationFrame.Unwrap());
     if (committed.IsErr()) {
         return committed;
     }
@@ -584,6 +652,7 @@ class ScopedDpiReconfiguration final {
         std::scoped_lock lock(state.physicalLayoutMutex);
         state.physicalLayout = nextLayout;
     }
+    ScheduleNextAnimation(state, animationTime, animationFrame.Unwrap());
     return Result<void>::Ok();
 }
 
@@ -790,31 +859,68 @@ void ConsumeEndDrawRecreateInjection(NativeStartupWindowState& state) {
             state, MakeStateError("Startup EndDraw recreation injection lost its request"));
         return;
     }
-    if (state.compositor == nullptr || !state.currentSnapshot.has_value()) {
+    if (state.compositor == nullptr || !state.currentSnapshot.has_value() ||
+        !state.animation.has_value()) {
         ClosePresentationForFailure(
             state, MakeStateError("Startup EndDraw recreation injection has no compositor"));
         return;
     }
     state.compositor->InjectEndDrawRecreateFailuresForTest(*count);
-    auto draw = state.compositor->Draw(*state.currentSnapshot, StartupRedrawScope::Full);
+    auto draw = DrawCurrentPresentation(state, StartupRedrawScope::Full, GetTickCount64());
     if (draw.IsErr()) {
         ClosePresentationForFailure(state, std::move(draw).TakeError());
     }
+}
+
+void PublishScheduledAnimationDraw(NativeStartupWindowState& state) {
+    {
+        std::scoped_lock lock(state.animationTestMutex);
+        if (state.scheduledAnimationDraws != std::numeric_limits<std::uint64_t>::max()) {
+            ++state.scheduledAnimationDraws;
+        }
+    }
+    state.animationTestCondition.notify_all();
+}
+
+[[nodiscard]] auto ProcessPresentationDeadline(NativeStartupWindowState& state) -> Result<void> {
+    bool waitingForReveal = false;
+    {
+        std::scoped_lock lock(state.revealMutex);
+        waitingForReveal = state.revealState == StartupWindowRevealState::Waiting;
+    }
+    const std::uint64_t now = GetTickCount64();
+    if (waitingForReveal) {
+        if (now < state.revealDeadlineTicks) {
+            return Result<void>::Ok();
+        }
+        return RevealStartupWindow(state);
+    }
+    if (state.nextAnimationDeadlineTicks == 0 || now < state.nextAnimationDeadlineTicks) {
+        return Result<void>::Ok();
+    }
+
+    auto drawn = DrawCurrentPresentation(state, StartupRedrawScope::Overlay, now);
+    if (drawn.IsErr()) {
+        return drawn;
+    }
+    PublishScheduledAnimationDraw(state);
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto RunNativeMessageLoop(NativeStartupWindowState& state) -> Result<void> {
     HANDLE waitHandles[] = {state.closeEvent};
     bool running = true;
     while (running) {
-        const DWORD waitResult = MsgWaitForMultipleObjectsEx(
-            1, waitHandles, ComputeRevealWaitTimeout(state), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        const DWORD waitResult =
+            MsgWaitForMultipleObjectsEx(1, waitHandles, ComputePresentationWaitTimeout(state),
+                                        QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (waitResult == WAIT_OBJECT_0) {
             break;
         }
         if (waitResult == WAIT_TIMEOUT) {
-            auto revealed = RevealStartupWindow(state);
-            if (revealed.IsErr()) {
-                return revealed;
+            auto deadline = ProcessPresentationDeadline(state);
+            if (deadline.IsErr()) {
+                return deadline;
             }
             continue;
         }
