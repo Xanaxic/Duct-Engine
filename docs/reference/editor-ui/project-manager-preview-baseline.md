@@ -103,10 +103,12 @@ The authoritative v4 corpus lives at
 matrix case plus `baseline_manifest.json`; full-window evidence and launch logs remain below `build/`
 and are not baselines. The manifest locks:
 
-- matrix version and SHA256;
+- matrix version and checkout-independent UTF-8 SHA256 (CRLF/LF are normalized to LF; every other
+  byte remains protected);
 - source revision and explicit approval record;
 - Windows build, renderer backend and adapter;
-- theme, font and icon asset paths and SHA256 values;
+- theme, font and icon asset paths and SHA256 values; UTF-8 theme sources use the same newline
+  normalization, while binary font/icon bytes remain exact;
 - every case key, canonical file name and PNG SHA256.
 
 Validate the checked-in corpus before any comparison:

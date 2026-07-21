@@ -2,7 +2,7 @@
   "version": 1,
   "matrix": {
     "version": 4,
-    "sha256": "b127b217cd803cd76bc4cac862532b254da9002ad774e0c7ec844a2337012c45"
+    "sha256": "acc289eb0d8eb84fdb7ebcfc2d9dba8b1a0ce6397421d2d62f531178a55e4fd2"
   },
   "sourceRevision": "96114103ded97caf3c2eb88615c47b01f29eaf8e",
   "approval": {
@@ -21,7 +21,7 @@
     },
     "theme": {
       "id": "PreviewGraphite",
-      "version": "sha256:7a22bb8732231c34e7931e720d656aeaf9ea20ce46a4d2cc8d32d7a302a3f887",
+      "version": "sha256:ba4e97ddeb049577f78ac2973de2abea033fb9a2e461c51760026739af6e42b8",
       "assets": [
         {
           "path": "engine/ui/ui_theme/ui_theme_tokens.h",
@@ -29,7 +29,7 @@
         },
         {
           "path": "engine/ui/ui_theme/ui_theme.cpp",
-          "sha256": "1856b4510ddce44dc3c04c7963b59c0c9584cad6ed17e8a36c895db12334380d"
+          "sha256": "9fb6baf2732ac94865834bba7a6f6ca6a393b2dea80b283029c20e85ffd39228"
         }
       ]
     },

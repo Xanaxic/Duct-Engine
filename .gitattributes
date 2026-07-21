@@ -5,4 +5,6 @@ engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h text eol=lf
 resources/engine/ui/icons/duct_editor_icons.provenance.md text eol=lf
 resources/engine/ui/icons/duct_editor_icons.png binary
 docs/reference/editor-ui/project-manager-preview/matrix-v4/*.png binary
+tools/ui_visual/project_manager_visual_matrix.json text eol=lf
+docs/reference/editor-ui/project-manager-preview/matrix-v4/baseline_manifest.json text eol=lf
 tests/data/project_compat/v1/** text eol=lf
