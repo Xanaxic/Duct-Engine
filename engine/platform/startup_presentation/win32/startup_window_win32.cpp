@@ -23,7 +23,9 @@ namespace {
 using detail::win32::HasPerMonitorV2Awareness;
 using detail::win32::kInjectAsyncFailureTestMessage;
 using detail::win32::kInjectEndDrawRecreateTestMessage;
+using detail::win32::kRequestCompletedMoveTestMessage;
 using detail::win32::kRequestDpiChangeTestMessage;
+using detail::win32::kRequestHitTestTestMessage;
 using detail::win32::kRequestUserCloseTestMessage;
 using detail::win32::kResponsivenessProbeMessage;
 using detail::win32::kSnapshotAvailableMessage;
@@ -321,6 +323,101 @@ auto StartupWindowTestAccess::WaitForRevealState(StartupWindow& window,
             ErrorSubsystem::Platform);
     }
     return Result<StartupWindowRevealState>::Ok(window.state_->revealState);
+}
+
+auto StartupWindowTestAccess::QueryNativeHitTestForTest(StartupWindow& window, std::int32_t clientX,
+                                                        std::int32_t clientY,
+                                                        std::chrono::milliseconds timeout)
+    -> Result<std::int64_t> {
+    if (window.state_ == nullptr) {
+        return Result<std::int64_t>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
+                                         ErrorSubsystem::Platform);
+    }
+    auto owner = window.state_->ValidateOwnerThread("StartupWindow native hit-test query");
+    if (owner.IsErr()) {
+        return Result<std::int64_t>::Err(std::move(owner).TakeError());
+    }
+    if (timeout.count() < 0) {
+        return Result<std::int64_t>::Err(ErrorCode::InvalidData,
+                                         "Startup native hit-test timeout must not be negative",
+                                         ErrorSubsystem::Platform);
+    }
+    std::uint64_t requestId = 0;
+    {
+        std::scoped_lock lock(window.state_->hitTestMutex);
+        if (window.state_->pendingInjectedHitTest.has_value()) {
+            return Result<std::int64_t>::Err(ErrorCode::InvalidState,
+                                             "A startup native hit-test request is already pending",
+                                             ErrorSubsystem::Platform);
+        }
+        requestId = ++window.state_->requestedInjectedHitTest;
+        window.state_->pendingInjectedHitTest = detail::win32::InjectedStartupHitTestRequest{
+            .requestId = requestId,
+            .clientX = clientX,
+            .clientY = clientY,
+        };
+        window.state_->completedInjectedHitTest.reset();
+        window.state_->completedInjectedHitTestError.reset();
+    }
+    auto post = window.state_->PostThreadCommand(kRequestHitTestTestMessage,
+                                                 "PostThreadMessageW(native hit-test test)");
+    if (post.IsErr()) {
+        std::scoped_lock lock(window.state_->hitTestMutex);
+        window.state_->pendingInjectedHitTest.reset();
+        return Result<std::int64_t>::Err(std::move(post).TakeError());
+    }
+    auto fence = ProbeResponsive(window, timeout);
+    if (fence.IsErr()) {
+        return Result<std::int64_t>::Err(std::move(fence).TakeError());
+    }
+
+    std::scoped_lock lock(window.state_->hitTestMutex);
+    if (window.state_->completedInjectedHitTestError.has_value()) {
+        Error error = std::move(*window.state_->completedInjectedHitTestError);
+        window.state_->completedInjectedHitTestError.reset();
+        return Result<std::int64_t>::Err(std::move(error));
+    }
+    if (window.state_->completedInjectedHitTestId != requestId ||
+        !window.state_->completedInjectedHitTest.has_value()) {
+        return Result<std::int64_t>::Err(ErrorCode::InvalidState,
+                                         "Startup native hit-test request lost its result",
+                                         ErrorSubsystem::Platform);
+    }
+    const std::int64_t result = *window.state_->completedInjectedHitTest;
+    window.state_->completedInjectedHitTest.reset();
+    return Result<std::int64_t>::Ok(result);
+}
+
+auto StartupWindowTestAccess::RequestCompletedMoveForTest(StartupWindow& window,
+                                                          std::int32_t windowLeft,
+                                                          std::int32_t windowTop) -> Result<void> {
+    if (window.state_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
+                                 ErrorSubsystem::Platform);
+    }
+    auto owner = window.state_->ValidateOwnerThread("StartupWindow completed-move test request");
+    if (owner.IsErr()) {
+        return owner;
+    }
+    {
+        std::scoped_lock lock(window.state_->moveTestMutex);
+        if (window.state_->pendingInjectedMove.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "A startup completed-move test request is already pending",
+                                     ErrorSubsystem::Platform);
+        }
+        window.state_->pendingInjectedMove = detail::win32::InjectedStartupMoveRequest{
+            .windowLeft = windowLeft,
+            .windowTop = windowTop,
+        };
+    }
+    auto post = window.state_->PostThreadCommand(kRequestCompletedMoveTestMessage,
+                                                 "PostThreadMessageW(completed-move test)");
+    if (post.IsErr()) {
+        std::scoped_lock lock(window.state_->moveTestMutex);
+        window.state_->pendingInjectedMove.reset();
+    }
+    return post;
 }
 
 auto StartupWindowTestAccess::RequestDpiChangeForTest(StartupWindow& window, std::uint32_t dpi,

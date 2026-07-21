@@ -91,6 +91,24 @@ auto SelectStartupMonitorForSuggestedBounds(const RECT& suggestedBounds)
     return DescribeMonitor(monitor, std::nullopt);
 }
 
+auto SelectStartupMonitorForWindow(HWND window) -> Result<StartupMonitorSelection> {
+    if (window == nullptr) {
+        return Result<StartupMonitorSelection>::Err(
+            MakeStateError("Startup monitor query requires a valid HWND"));
+    }
+    RECT windowBounds{};
+    if (!GetWindowRect(window, &windowBounds)) {
+        return Result<StartupMonitorSelection>::Err(
+            MakeWin32Error("GetWindowRect(startup monitor)", GetLastError()));
+    }
+    if (windowBounds.right <= windowBounds.left || windowBounds.bottom <= windowBounds.top) {
+        return Result<StartupMonitorSelection>::Err(ErrorCode::PlatformFailure,
+                                                    "Startup HWND reported empty physical bounds",
+                                                    ErrorSubsystem::Platform);
+    }
+    return DescribeMonitor(MonitorFromRect(&windowBounds, MONITOR_DEFAULTTONEAREST), std::nullopt);
+}
+
 auto QueryStartupWindowDpi(HWND window) -> Result<std::uint32_t> {
     if (window == nullptr) {
         return Result<std::uint32_t>::Err(

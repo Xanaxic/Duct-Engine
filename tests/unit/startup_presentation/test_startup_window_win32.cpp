@@ -3,6 +3,14 @@
 #include "startup_window_fixture_win32.h"
 #include "startup_window_test_support.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -88,6 +96,54 @@ TEST_F(StartupWindowWin32Fixture, InitialCursorMonitorLayoutSelectsACoveringDens
     ASSERT_NE(selected, spec.assets.backgrounds.end());
     EXPECT_GE(selected->expectedPixels.width, layout.clientSize.width);
     EXPECT_GE(selected->expectedPixels.height, layout.clientSize.height);
+    EXPECT_TRUE(window.Close().IsOk());
+}
+
+TEST_F(StartupWindowWin32Fixture, NativeHitTestMapsBackgroundToCaptionAndOverlayToClient) {
+    auto created = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+
+    auto layout = StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    auto background = StartupWindowTestAccess::QueryNativeHitTestForTest(
+        window, static_cast<std::int32_t>(layout.Unwrap().clientSize.width / 2U),
+        static_cast<std::int32_t>(layout.Unwrap().clientSize.height / 2U), std::chrono::seconds{5});
+    ASSERT_TRUE(background.IsOk()) << background.GetError().Message();
+    EXPECT_EQ(background.Unwrap(), static_cast<std::int64_t>(HTCAPTION));
+
+    const std::int32_t brandX =
+        static_cast<std::int32_t>((18U * layout.Unwrap().designScaleGridQ) / 50U + 1U);
+    const std::int32_t brandY =
+        static_cast<std::int32_t>((20U * layout.Unwrap().designScaleGridQ) / 50U + 1U);
+    auto overlay = StartupWindowTestAccess::QueryNativeHitTestForTest(window, brandX, brandY,
+                                                                      std::chrono::seconds{5});
+    ASSERT_TRUE(overlay.IsOk()) << overlay.GetError().Message();
+    EXPECT_EQ(overlay.Unwrap(), static_cast<std::int64_t>(HTCLIENT));
+    EXPECT_TRUE(window.Close().IsOk());
+}
+
+TEST_F(StartupWindowWin32Fixture, CompletedMoveAdoptsNativeOriginWithoutChangingSizingPolicy) {
+    auto created = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+
+    auto initial = StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    const auto before = initial.Unwrap();
+    constexpr std::int32_t kMoveOffset = 8;
+    ASSERT_TRUE(StartupWindowTestAccess::RequestCompletedMoveForTest(
+                    window, before.windowLeft + kMoveOffset, before.windowTop + kMoveOffset)
+                    .IsOk());
+    ASSERT_TRUE(StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{5}).IsOk());
+
+    auto moved = StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(moved.IsOk()) << moved.GetError().Message();
+    EXPECT_EQ(moved.Unwrap().windowLeft, before.windowLeft + kMoveOffset);
+    EXPECT_EQ(moved.Unwrap().windowTop, before.windowTop + kMoveOffset);
+    EXPECT_EQ(moved.Unwrap().clientSize, before.clientSize);
+    EXPECT_EQ(moved.Unwrap().designScaleGridQ, before.designScaleGridQ);
+    EXPECT_EQ(moved.Unwrap().backgroundScalePercent, before.backgroundScalePercent);
     EXPECT_TRUE(window.Close().IsOk());
 }
 

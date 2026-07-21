@@ -8,6 +8,7 @@
 #if defined(DUCT_PLATFORM_WINDOWS)
 
 #include <objbase.h>
+#include <windowsx.h>
 
 #include <exception>
 #include <limits>
@@ -136,6 +137,27 @@ constexpr log::Category kLogCategory{"StartupPresentation"};
 void ClosePresentationForFailure(NativeStartupWindowState& state, Error error);
 [[nodiscard]] auto ProcessDpiChange(NativeStartupWindowState& state,
                                     StartupDpiChangeRequest request) -> Result<void>;
+[[nodiscard]] auto NormalizeCompletedNativeMove(NativeStartupWindowState& state) -> Result<void>;
+
+[[nodiscard]] auto ResolveNativeHitRegion(NativeStartupWindowState& state, HWND window,
+                                          LPARAM lParam) -> Result<StartupClientHitRegion> {
+    std::optional<StartupPhysicalLayout> layout;
+    {
+        std::scoped_lock lock(state.physicalLayoutMutex);
+        layout = state.physicalLayout;
+    }
+    if (!layout.has_value()) {
+        return Result<StartupClientHitRegion>::Ok(StartupClientHitRegion::OutsideClient);
+    }
+
+    POINT clientPoint{.x = GET_X_LPARAM(lParam), .y = GET_Y_LPARAM(lParam)};
+    if (!ScreenToClient(window, &clientPoint)) {
+        return Result<StartupClientHitRegion>::Err(
+            MakeWin32Error("ScreenToClient(startup hit-test)", GetLastError()));
+    }
+    return Result<StartupClientHitRegion>::Ok(
+        ResolveStartupClientHitRegion(state.spec.layout, *layout, clientPoint.x, clientPoint.y));
+}
 
 [[nodiscard]] auto MakeDpiChangeRequest(WPARAM wParam, LPARAM lParam)
     -> Result<StartupDpiChangeRequest> {
@@ -182,6 +204,25 @@ LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam
     }
 
     switch (message) {
+    case WM_NCHITTEST: {
+        if (state == nullptr) {
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+        auto region = ResolveNativeHitRegion(*state, window, lParam);
+        if (region.IsErr()) {
+            ClosePresentationForFailure(*state, std::move(region).TakeError());
+            return HTNOWHERE;
+        }
+        switch (region.Unwrap()) {
+        case StartupClientHitRegion::BackgroundDrag:
+            return HTCAPTION;
+        case StartupClientHitRegion::Overlay:
+            return HTCLIENT;
+        case StartupClientHitRegion::OutsideClient:
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+        return HTNOWHERE;
+    }
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT: {
@@ -226,6 +267,16 @@ LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam
         auto changed = ProcessDpiChange(*state, std::move(request).Unwrap());
         if (changed.IsErr()) {
             ClosePresentationForFailure(*state, std::move(changed).TakeError());
+        }
+        return 0;
+    }
+    case WM_EXITSIZEMOVE: {
+        if (state == nullptr) {
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+        auto normalized = NormalizeCompletedNativeMove(*state);
+        if (normalized.IsErr()) {
+            ClosePresentationForFailure(*state, std::move(normalized).TakeError());
         }
         return 0;
     }
@@ -556,6 +607,80 @@ auto ProcessDpiChange(NativeStartupWindowState& state, StartupDpiChangeRequest r
     return Result<void>::Ok();
 }
 
+auto NormalizeCompletedNativeMove(NativeStartupWindowState& state) -> Result<void> {
+    if (state.window == nullptr || state.compositor == nullptr || state.monitor == nullptr ||
+        state.currentDpi == 0) {
+        return Result<void>::Err(
+            MakeStateError("Startup completed move requires a live native presentation"));
+    }
+
+    auto selectedMonitor = SelectStartupMonitorForWindow(state.window);
+    if (selectedMonitor.IsErr()) {
+        return Result<void>::Err(std::move(selectedMonitor).TakeError());
+    }
+    auto windowDpi = QueryStartupWindowDpi(state.window);
+    if (windowDpi.IsErr()) {
+        return Result<void>::Err(std::move(windowDpi).TakeError());
+    }
+    const StartupMonitorSelection& selection = selectedMonitor.Unwrap();
+    const std::uint32_t dpi = windowDpi.Unwrap();
+
+    auto targetPolicy = ResolveStartupPhysicalLayout(state.spec, selection.workArea, dpi);
+    if (targetPolicy.IsErr()) {
+        return Result<void>::Err(std::move(targetPolicy).TakeError());
+    }
+
+    RECT windowBounds{};
+    RECT clientBounds{};
+    if (!GetWindowRect(state.window, &windowBounds)) {
+        return Result<void>::Err(
+            MakeWin32Error("GetWindowRect(startup completed move)", GetLastError()));
+    }
+    if (!GetClientRect(state.window, &clientBounds)) {
+        return Result<void>::Err(
+            MakeWin32Error("GetClientRect(startup completed move)", GetLastError()));
+    }
+    const LONG clientWidth = clientBounds.right - clientBounds.left;
+    const LONG clientHeight = clientBounds.bottom - clientBounds.top;
+    if (clientWidth <= 0 || clientHeight <= 0) {
+        return Result<void>::Err(
+            MakeStateError("Startup completed move observed an empty native client"));
+    }
+
+    std::optional<StartupPhysicalLayout> currentLayout;
+    {
+        std::scoped_lock lock(state.physicalLayoutMutex);
+        currentLayout = state.physicalLayout;
+    }
+    if (!currentLayout.has_value()) {
+        return Result<void>::Err(
+            MakeStateError("Startup completed move lost the current physical layout"));
+    }
+
+    auto decision = ResolveStartupMovedLayout(
+        *currentLayout, targetPolicy.Unwrap(), windowBounds.left, windowBounds.top,
+        PixelSize{.width = static_cast<std::uint32_t>(clientWidth),
+                  .height = static_cast<std::uint32_t>(clientHeight)});
+    if (decision.IsErr()) {
+        return Result<void>::Err(std::move(decision).TakeError());
+    }
+    const StartupMovedLayoutDecision& moved = decision.Unwrap();
+    if (moved.action == StartupMovedLayoutAction::Reconfigure) {
+        return ProcessDpiChange(state, StartupDpiChangeRequest{.monitor = selection.monitor,
+                                                               .workArea = selection.workArea,
+                                                               .dpi = dpi,
+                                                               .verifyNativeDpi = true});
+    }
+
+    state.monitor = selection.monitor;
+    state.currentDpi = dpi;
+    {
+        std::scoped_lock lock(state.physicalLayoutMutex);
+        state.physicalLayout = moved.layout;
+    }
+    return Result<void>::Ok();
+}
+
 void ConsumeInjectedDpiChange(NativeStartupWindowState& state) {
     std::optional<InjectedStartupDpiChangeRequest> injected;
     {
@@ -576,6 +701,55 @@ void ConsumeInjectedDpiChange(NativeStartupWindowState& state) {
     if (changed.IsErr()) {
         ClosePresentationForFailure(state, std::move(changed).TakeError());
     }
+}
+
+void ConsumeInjectedHitTest(NativeStartupWindowState& state) {
+    std::optional<InjectedStartupHitTestRequest> request;
+    {
+        std::scoped_lock lock(state.hitTestMutex);
+        request = std::move(state.pendingInjectedHitTest);
+        state.pendingInjectedHitTest.reset();
+    }
+
+    std::optional<std::int64_t> result;
+    std::optional<Error> error;
+    if (!request.has_value() || state.window == nullptr) {
+        error = MakeStateError("Startup native hit-test injection lost its request");
+    } else {
+        POINT screenPoint{.x = request->clientX, .y = request->clientY};
+        if (!ClientToScreen(state.window, &screenPoint)) {
+            error = MakeWin32Error("ClientToScreen(startup hit-test test)", GetLastError());
+        } else {
+            result = static_cast<std::int64_t>(SendMessageW(
+                state.window, WM_NCHITTEST, 0, MAKELPARAM(screenPoint.x, screenPoint.y)));
+        }
+    }
+
+    std::scoped_lock lock(state.hitTestMutex);
+    state.completedInjectedHitTestId = request.has_value() ? request->requestId : 0;
+    state.completedInjectedHitTest = result;
+    state.completedInjectedHitTestError = std::move(error);
+}
+
+void ConsumeInjectedCompletedMove(NativeStartupWindowState& state) {
+    std::optional<InjectedStartupMoveRequest> request;
+    {
+        std::scoped_lock lock(state.moveTestMutex);
+        request = std::move(state.pendingInjectedMove);
+        state.pendingInjectedMove.reset();
+    }
+    if (!request.has_value() || state.window == nullptr) {
+        ClosePresentationForFailure(
+            state, MakeStateError("Startup completed-move injection lost its native request"));
+        return;
+    }
+    if (!SetWindowPos(state.window, nullptr, request->windowLeft, request->windowTop, 0, 0,
+                      SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSIZE | SWP_NOZORDER)) {
+        ClosePresentationForFailure(
+            state, MakeWin32Error("SetWindowPos(startup completed-move test)", GetLastError()));
+        return;
+    }
+    (void)SendMessageW(state.window, WM_EXITSIZEMOVE, 0, 0);
 }
 
 void ClosePresentationForFailure(NativeStartupWindowState& state, Error error) {
@@ -682,6 +856,12 @@ void ConsumeEndDrawRecreateInjection(NativeStartupWindowState& state) {
                     continue;
                 case kRequestDpiChangeTestMessage:
                     ConsumeInjectedDpiChange(state);
+                    continue;
+                case kRequestHitTestTestMessage:
+                    ConsumeInjectedHitTest(state);
+                    continue;
+                case kRequestCompletedMoveTestMessage:
+                    ConsumeInjectedCompletedMove(state);
                     continue;
                 default:
                     break;

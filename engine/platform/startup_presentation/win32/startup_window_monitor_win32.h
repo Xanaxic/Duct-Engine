@@ -35,6 +35,7 @@ struct StartupAppliedWindowLayout final {
     -> Result<StartupMonitorSelection>;
 [[nodiscard]] auto SelectStartupMonitorForSuggestedBounds(const RECT& suggestedBounds)
     -> Result<StartupMonitorSelection>;
+[[nodiscard]] auto SelectStartupMonitorForWindow(HWND window) -> Result<StartupMonitorSelection>;
 [[nodiscard]] auto QueryStartupWindowDpi(HWND window) -> Result<std::uint32_t>;
 [[nodiscard]] auto ApplyStartupWindowLayout(HWND window, const StartupPhysicalLayout& layout,
                                             HMONITOR expectedMonitor,

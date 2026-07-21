@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-5 + step 6a/6b/6c/6d delayed reveal passed; execute drag/activity next (2026-07-21)
+Status: S1-D steps 1-5 + step 6a-6e native drag passed; execute activity next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1760,6 +1760,15 @@ sticky terminal/headless 路径，到期前 Close event 优先且永不 show。t
 `no_window` cases 通过，20 个 Win32 cases 各重复 10 轮共 200 次通过；MSVC 全量增量构建与 clang-cl
 `/W4 /WX` target 均编译。下一执行点是 background safe-zone drag、同 DPI monitor 拖动后的归一化与
 30 Hz activity。
+
+步骤 6e native drag 已于 2026-07-21 通过：pure hit-region policy 从冻结的六个 fixed slots 和当前
+physical layout 推导 `OutsideClient` / `Overlay` / `BackgroundDrag`，Win32 `WM_NCHITTEST` 只将背景映射为
+`HTCAPTION`，overlay 保持 `HTCLIENT`，不散落第二套坐标常量。Windows 原生 move loop 结束后的
+`WM_EXITSIZEMOVE` 在 native thread 查询实际 HWND bounds、目标 monitor/work area 与 DPI；target sizing/tier
+不变时保留用户 origin 并更新 monitor/layout owner，policy 改变时复用现有 transactional reconfiguration，
+意外 client resize 或 native 查询失败均 sticky terminal/headless。42/42 `no_window` cases 通过；22 个真实
+隐藏 Win32 cases 各重复 10 轮共 220 次通过；MSVC 与 clang-cl `/W4 /WX` target 均编译。下一执行点是
+30 Hz activity animation。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

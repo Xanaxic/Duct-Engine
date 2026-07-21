@@ -4,6 +4,7 @@
 #include "engine/platform/startup_presentation/startup_window_internal.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -128,6 +129,68 @@ auto TransformStartupDipRect(const DipRect& rect, const StartupPhysicalLayout& l
         .width = rect.width * scale,
         .height = rect.height * scale,
     };
+}
+
+auto ResolveStartupClientHitRegion(const StartupSplashLayout& designLayout,
+                                   const StartupPhysicalLayout& physicalLayout,
+                                   std::int32_t clientX, std::int32_t clientY) noexcept
+    -> StartupClientHitRegion {
+    if (clientX < 0 || clientY < 0 ||
+        static_cast<std::uint32_t>(clientX) >= physicalLayout.clientSize.width ||
+        static_cast<std::uint32_t>(clientY) >= physicalLayout.clientSize.height) {
+        return StartupClientHitRegion::OutsideClient;
+    }
+
+    const std::array<const DipRect*, 6> overlaySlots = {
+        &designLayout.brand,  &designLayout.action,  &designLayout.subject,
+        &designLayout.status, &designLayout.version, &designLayout.progress,
+    };
+    const float pointX = static_cast<float>(clientX);
+    const float pointY = static_cast<float>(clientY);
+    for (const DipRect* slot : overlaySlots) {
+        const StartupPhysicalRect physical = TransformStartupDipRect(*slot, physicalLayout);
+        if (pointX >= physical.x && pointX < physical.x + physical.width && pointY >= physical.y &&
+            pointY < physical.y + physical.height) {
+            return StartupClientHitRegion::Overlay;
+        }
+    }
+    return StartupClientHitRegion::BackgroundDrag;
+}
+
+auto ResolveStartupMovedLayout(const StartupPhysicalLayout& currentLayout,
+                               const StartupPhysicalLayout& targetPolicyLayout,
+                               std::int32_t nativeWindowLeft, std::int32_t nativeWindowTop,
+                               PixelSize nativeClientSize) -> Result<StartupMovedLayoutDecision> {
+    if (currentLayout.clientSize.width == 0 || currentLayout.clientSize.height == 0 ||
+        targetPolicyLayout.clientSize.width == 0 || targetPolicyLayout.clientSize.height == 0 ||
+        currentLayout.designScaleGridQ == 0 || targetPolicyLayout.designScaleGridQ == 0) {
+        return LayoutError<StartupMovedLayoutDecision>(
+            ErrorCode::InvalidData, "Startup move layout decision received an invalid policy");
+    }
+    if (nativeClientSize != currentLayout.clientSize) {
+        return LayoutError<StartupMovedLayoutDecision>(
+            ErrorCode::InvalidState,
+            "Native startup move changed the fixed presentation client size");
+    }
+
+    const bool sizingPolicyUnchanged =
+        currentLayout.clientSize == targetPolicyLayout.clientSize &&
+        currentLayout.designScaleGridQ == targetPolicyLayout.designScaleGridQ &&
+        currentLayout.backgroundScalePercent == targetPolicyLayout.backgroundScalePercent;
+    if (!sizingPolicyUnchanged) {
+        return Result<StartupMovedLayoutDecision>::Ok(StartupMovedLayoutDecision{
+            .layout = targetPolicyLayout,
+            .action = StartupMovedLayoutAction::Reconfigure,
+        });
+    }
+
+    StartupPhysicalLayout adopted = currentLayout;
+    adopted.windowLeft = nativeWindowLeft;
+    adopted.windowTop = nativeWindowTop;
+    return Result<StartupMovedLayoutDecision>::Ok(StartupMovedLayoutDecision{
+        .layout = adopted,
+        .action = StartupMovedLayoutAction::AdoptNativeOrigin,
+    });
 }
 
 } // namespace duct::startup_presentation::detail

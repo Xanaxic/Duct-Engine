@@ -109,6 +109,13 @@ class StartupWindowTestAccess final {
     [[nodiscard]] static auto WaitForRevealState(StartupWindow& window,
                                                  std::chrono::milliseconds timeout)
         -> Result<StartupWindowRevealState>;
+    [[nodiscard]] static auto QueryNativeHitTestForTest(StartupWindow& window, std::int32_t clientX,
+                                                        std::int32_t clientY,
+                                                        std::chrono::milliseconds timeout)
+        -> Result<std::int64_t>;
+    [[nodiscard]] static auto RequestCompletedMoveForTest(StartupWindow& window,
+                                                          std::int32_t windowLeft,
+                                                          std::int32_t windowTop) -> Result<void>;
     [[nodiscard]] static auto RequestDpiChangeForTest(StartupWindow& window, std::uint32_t dpi,
                                                       StartupMonitorWorkArea workArea)
         -> Result<void>;

@@ -42,6 +42,22 @@ struct StartupPhysicalLayout final {
     auto operator==(const StartupPhysicalLayout&) const noexcept -> bool = default;
 };
 
+enum class StartupClientHitRegion : std::uint8_t {
+    OutsideClient,
+    Overlay,
+    BackgroundDrag,
+};
+
+enum class StartupMovedLayoutAction : std::uint8_t {
+    AdoptNativeOrigin,
+    Reconfigure,
+};
+
+struct StartupMovedLayoutDecision final {
+    StartupPhysicalLayout layout{};
+    StartupMovedLayoutAction action = StartupMovedLayoutAction::AdoptNativeOrigin;
+};
+
 [[nodiscard]] auto ResolveStartupPhysicalLayout(const StartupSplashSpec& spec,
                                                 StartupMonitorWorkArea workArea, std::uint32_t dpi)
     -> Result<StartupPhysicalLayout>;
@@ -49,5 +65,18 @@ struct StartupPhysicalLayout final {
 [[nodiscard]] auto TransformStartupDipRect(const DipRect& rect,
                                            const StartupPhysicalLayout& layout) noexcept
     -> StartupPhysicalRect;
+
+[[nodiscard]] auto ResolveStartupClientHitRegion(const StartupSplashLayout& designLayout,
+                                                 const StartupPhysicalLayout& physicalLayout,
+                                                 std::int32_t clientX,
+                                                 std::int32_t clientY) noexcept
+    -> StartupClientHitRegion;
+
+[[nodiscard]] auto ResolveStartupMovedLayout(const StartupPhysicalLayout& currentLayout,
+                                             const StartupPhysicalLayout& targetPolicyLayout,
+                                             std::int32_t nativeWindowLeft,
+                                             std::int32_t nativeWindowTop,
+                                             PixelSize nativeClientSize)
+    -> Result<StartupMovedLayoutDecision>;
 
 } // namespace duct::startup_presentation::detail

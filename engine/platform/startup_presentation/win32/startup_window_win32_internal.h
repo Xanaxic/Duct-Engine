@@ -33,6 +33,8 @@ inline constexpr UINT kRequestUserCloseTestMessage = WM_APP + 0x152U;
 inline constexpr UINT kInjectAsyncFailureTestMessage = WM_APP + 0x153U;
 inline constexpr UINT kInjectEndDrawRecreateTestMessage = WM_APP + 0x154U;
 inline constexpr UINT kRequestDpiChangeTestMessage = WM_APP + 0x155U;
+inline constexpr UINT kRequestHitTestTestMessage = WM_APP + 0x156U;
+inline constexpr UINT kRequestCompletedMoveTestMessage = WM_APP + 0x157U;
 
 struct StartupDpiChangeRequest final {
     HMONITOR monitor = nullptr;
@@ -44,6 +46,17 @@ struct StartupDpiChangeRequest final {
 struct InjectedStartupDpiChangeRequest final {
     StartupMonitorWorkArea workArea{};
     std::uint32_t dpi = 0;
+};
+
+struct InjectedStartupHitTestRequest final {
+    std::uint64_t requestId = 0;
+    std::int32_t clientX = 0;
+    std::int32_t clientY = 0;
+};
+
+struct InjectedStartupMoveRequest final {
+    std::int32_t windowLeft = 0;
+    std::int32_t windowTop = 0;
 };
 
 class StartupWindowCompositor;
@@ -104,6 +117,16 @@ class NativeStartupWindowState {
 
     std::mutex dpiChangeTestMutex;
     std::optional<InjectedStartupDpiChangeRequest> pendingInjectedDpiChange;
+
+    std::mutex hitTestMutex;
+    std::uint64_t requestedInjectedHitTest = 0;
+    std::uint64_t completedInjectedHitTestId = 0;
+    std::optional<InjectedStartupHitTestRequest> pendingInjectedHitTest;
+    std::optional<std::int64_t> completedInjectedHitTest;
+    std::optional<Error> completedInjectedHitTestError;
+
+    std::mutex moveTestMutex;
+    std::optional<InjectedStartupMoveRequest> pendingInjectedMove;
 
     std::mutex physicalLayoutMutex;
     std::optional<StartupPhysicalLayout> physicalLayout;
