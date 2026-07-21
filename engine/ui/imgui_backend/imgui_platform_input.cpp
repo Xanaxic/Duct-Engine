@@ -333,14 +333,18 @@ auto ImGuiPlatformInput::ProcessEvent(const platform::Event& event) -> Result<vo
 
     switch (event.type) {
     case platform::EventType::MouseMove:
-        io.AddMousePosEvent(event.data.mouseMove.x, event.data.mouseMove.y);
+        if (event.data.mouseMove.position.hasLocal) {
+            io.AddMousePosEvent(event.data.mouseMove.position.local.x,
+                                event.data.mouseMove.position.local.y);
+        }
         break;
     case platform::EventType::MouseButtonDown:
     case platform::EventType::MouseButtonUp: {
         const int button = MapMouseButton(event.data.mouseButton.button);
         if (button >= 0) {
-            if (event.data.mouseButton.hasPosition) {
-                io.AddMousePosEvent(event.data.mouseButton.x, event.data.mouseButton.y);
+            if (event.data.mouseButton.position.hasLocal) {
+                io.AddMousePosEvent(event.data.mouseButton.position.local.x,
+                                    event.data.mouseButton.position.local.y);
             }
             io.AddMouseButtonEvent(button, event.type == platform::EventType::MouseButtonDown);
         }

@@ -1073,6 +1073,117 @@ TEST(SdlPlatformWindowRegistry, LifecycleEventsRetainOwningWindowIdentity) {
     EXPECT_EQ(moved->data.windowMoved.y, 64);
 }
 
+TEST(SdlPlatformWindowRegistry, PointerEventsExposeExplicitLocalAndDesktopValidity) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto windowResult = CreateWindow(*platform, "M1 Pointer Event Coordinates");
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    Window window = std::move(windowResult).Unwrap();
+
+    auto nativeResult = window.GetNativeHandle();
+    ASSERT_TRUE(nativeResult.IsOk()) << nativeResult.GetError().Message();
+    const SDL_WindowID nativeId = SDL_GetWindowID(static_cast<SDL_Window*>(nativeResult.Unwrap()));
+    ASSERT_NE(nativeId, 0U);
+
+    auto capabilitiesResult = platform->GetMultiWindowCapabilities();
+    ASSERT_TRUE(capabilitiesResult.IsOk()) << capabilitiesResult.GetError().Message();
+    const auto capabilities = capabilitiesResult.Unwrap();
+    const bool expectDesktop =
+        capabilities.absoluteWindowPosition && capabilities.globalMousePosition;
+
+    auto initialPoll = platform->PollEvents();
+    ASSERT_TRUE(initialPoll.IsOk()) << initialPoll.GetError().Message();
+
+    SDL_Event moved{};
+    moved.type = SDL_EVENT_WINDOW_MOVED;
+    moved.window.timestamp = SDL_GetTicksNS();
+    moved.window.windowID = nativeId;
+    moved.window.data1 = -1600;
+    moved.window.data2 = 80;
+    ASSERT_TRUE(SDL_PushEvent(&moved));
+
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.timestamp = SDL_GetTicksNS();
+    motion.motion.windowID = nativeId;
+    motion.motion.x = 25.5F;
+    motion.motion.y = 12.25F;
+    motion.motion.xrel = 4.0F;
+    motion.motion.yrel = -3.0F;
+    ASSERT_TRUE(SDL_PushEvent(&motion));
+
+    SDL_Event buttonDown{};
+    buttonDown.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    buttonDown.button.timestamp = SDL_GetTicksNS();
+    buttonDown.button.windowID = nativeId;
+    buttonDown.button.button = SDL_BUTTON_LEFT;
+    buttonDown.button.x = 0.0F;
+    buttonDown.button.y = 0.0F;
+    ASSERT_TRUE(SDL_PushEvent(&buttonDown));
+
+    SDL_Event buttonUp = buttonDown;
+    buttonUp.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    buttonUp.button.timestamp = SDL_GetTicksNS();
+    ASSERT_TRUE(SDL_PushEvent(&buttonUp));
+
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.timestamp = SDL_GetTicksNS();
+    wheel.wheel.windowID = nativeId;
+    wheel.wheel.x = 0.0F;
+    wheel.wheel.y = 1.0F;
+    wheel.wheel.mouse_x = 30.0F;
+    wheel.wheel.mouse_y = 40.0F;
+    ASSERT_TRUE(SDL_PushEvent(&wheel));
+
+    auto poll = platform->PollEvents();
+    ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
+
+    const auto findEvent = [&](EventType type) {
+        return std::find_if(platform->GetEvents().begin(), platform->GetEvents().end(),
+                            [&](const Event& event) {
+                                return event.type == type && event.windowId == window.Id();
+                            });
+    };
+
+    const auto mouseMove = findEvent(EventType::MouseMove);
+    ASSERT_NE(mouseMove, platform->GetEvents().end());
+    EXPECT_TRUE(mouseMove->data.mouseMove.position.hasLocal);
+    EXPECT_FLOAT_EQ(mouseMove->data.mouseMove.position.local.x, 25.5F);
+    EXPECT_FLOAT_EQ(mouseMove->data.mouseMove.position.local.y, 12.25F);
+    EXPECT_EQ(mouseMove->data.mouseMove.position.hasDesktop, expectDesktop);
+    if (expectDesktop) {
+        EXPECT_FLOAT_EQ(mouseMove->data.mouseMove.position.desktop.x, -1574.5F);
+        EXPECT_FLOAT_EQ(mouseMove->data.mouseMove.position.desktop.y, 92.25F);
+    }
+
+    const auto mouseButton = findEvent(EventType::MouseButtonDown);
+    ASSERT_NE(mouseButton, platform->GetEvents().end());
+    EXPECT_TRUE(mouseButton->data.mouseButton.position.hasLocal);
+    EXPECT_FLOAT_EQ(mouseButton->data.mouseButton.position.local.x, 0.0F);
+    EXPECT_FLOAT_EQ(mouseButton->data.mouseButton.position.local.y, 0.0F);
+    EXPECT_EQ(mouseButton->data.mouseButton.position.hasDesktop, expectDesktop);
+    if (expectDesktop) {
+        EXPECT_FLOAT_EQ(mouseButton->data.mouseButton.position.desktop.x, -1600.0F);
+        EXPECT_FLOAT_EQ(mouseButton->data.mouseButton.position.desktop.y, 80.0F);
+    }
+
+    const auto mouseWheel = findEvent(EventType::MouseWheel);
+    ASSERT_NE(mouseWheel, platform->GetEvents().end());
+    EXPECT_TRUE(mouseWheel->data.mouseWheel.position.hasLocal);
+    EXPECT_FLOAT_EQ(mouseWheel->data.mouseWheel.position.local.x, 30.0F);
+    EXPECT_FLOAT_EQ(mouseWheel->data.mouseWheel.position.local.y, 40.0F);
+    EXPECT_EQ(mouseWheel->data.mouseWheel.position.hasDesktop, expectDesktop);
+    if (expectDesktop) {
+        EXPECT_FLOAT_EQ(mouseWheel->data.mouseWheel.position.desktop.x, -1570.0F);
+        EXPECT_FLOAT_EQ(mouseWheel->data.mouseWheel.position.desktop.y, 120.0F);
+    }
+    EXPECT_FALSE(platform->ShouldQuit());
+}
+
 TEST(SdlPlatformWindowRegistry, LateEventForDestroyedWindowIsDiscarded) {
     std::optional<Platform> platform;
     if (!TryCreatePlatform(platform)) {

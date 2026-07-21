@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/platform/display.h"
 #include "engine/platform/window_id.h"
 #include "engine/platform/window_types.h"
 
@@ -100,23 +101,37 @@ struct KeyData {
     bool repeat = false;
 };
 
+/// Pointer position relative to the target window's client area, in logical coordinates.
+/// Fractional and negative values are valid (capture can move the pointer outside the window).
+struct WindowLocalLogicalPosition {
+    float x = 0.0F;
+    float y = 0.0F;
+
+    auto operator==(const WindowLocalLogicalPosition&) const noexcept -> bool = default;
+};
+
+/// Position carried by a mouse event. Each coordinate domain has an explicit validity bit; zero
+/// is a valid coordinate and must never be used as a missing-value sentinel.
+struct PointerEventPositionData {
+    WindowLocalLogicalPosition local{};
+    DesktopLogicalPosition desktop{};
+    bool hasLocal = false;
+    bool hasDesktop = false;
+};
+
 struct MouseMoveData {
-    float x = 0.0f;
-    float y = 0.0f;
+    PointerEventPositionData position{};
     float dx = 0.0f;
     float dy = 0.0f;
 };
 
 struct MouseButtonData {
+    PointerEventPositionData position{};
     std::uint8_t button = 0;
-    // Legacy/button-only event producers leave this false. Positioned backends must opt in so
-    // consumers never infer coordinate validity from a (0, 0) sentinel.
-    bool hasPosition = false;
-    float x = 0.0F;
-    float y = 0.0F;
 };
 
 struct MouseWheelData {
+    PointerEventPositionData position{};
     float dx = 0.0f;
     float dy = 0.0f;
 };

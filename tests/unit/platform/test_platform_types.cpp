@@ -467,11 +467,16 @@ TEST(PlatformTypes, MigratedCases) {
     {
         duct::platform::Event event;
         event.type = duct::platform::EventType::MouseMove;
-        event.data.mouseMove.x = 100.0f;
-        event.data.mouseMove.y = 200.0f;
+        event.data.mouseMove.position.local = {.x = 100.0F, .y = 200.0F};
+        event.data.mouseMove.position.desktop = {.x = -1180.0F, .y = 264.0F};
+        event.data.mouseMove.position.hasLocal = true;
+        event.data.mouseMove.position.hasDesktop = true;
         event.data.mouseMove.dx = 5.0f;
         event.data.mouseMove.dy = -3.0f;
-        EXPECT_TRUE(event.data.mouseMove.x == 100.0f);
+        EXPECT_TRUE(event.data.mouseMove.position.local.x == 100.0F);
+        EXPECT_TRUE(event.data.mouseMove.position.desktop.x == -1180.0F);
+        EXPECT_TRUE(event.data.mouseMove.position.hasLocal);
+        EXPECT_TRUE(event.data.mouseMove.position.hasDesktop);
         EXPECT_TRUE(event.data.mouseMove.dx == 5.0f);
     }
 

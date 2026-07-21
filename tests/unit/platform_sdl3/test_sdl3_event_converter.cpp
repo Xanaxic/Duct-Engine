@@ -13,6 +13,7 @@
 
 #include <cstring>
 #include <gtest/gtest.h>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -40,13 +41,16 @@ static SDL_Event MakeSdlQuitEvent() {
 
 constexpr WindowId kConvertedWindowId{.index = 17U, .generation = 3U};
 
-[[nodiscard]] static auto ConvertForTest(const SDL_Event& sdlEvent, std::vector<Event>& outEvents)
+[[nodiscard]] static auto
+ConvertForTest(const SDL_Event& sdlEvent, std::vector<Event>& outEvents,
+               std::optional<WindowLogicalPosition> desktopLogicalOrigin = std::nullopt)
     -> duct::Result<void> {
     SdlEventWindowContext context{};
     context.nativeId = NativeWindowIdForEvent(sdlEvent);
     if (context.nativeId != 0) {
         context.id = kConvertedWindowId;
     }
+    context.desktopLogicalOrigin = desktopLogicalOrigin;
     return ConvertEvent(sdlEvent, context, outEvents);
 }
 
@@ -59,14 +63,18 @@ TEST(Sdl3EventConverter, MouseButtonPreservesClickCoordinates) {
     sdl.button.y = 147.25F;
 
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out, WindowLogicalPosition{.x = -640, .y = 24}).IsOk());
     ASSERT_EQ(out.size(), 1U);
     EXPECT_EQ(out[0].type, EventType::MouseButtonDown);
     EXPECT_EQ(out[0].windowId, kConvertedWindowId);
     EXPECT_EQ(out[0].data.mouseButton.button, SDL_BUTTON_LEFT);
-    EXPECT_TRUE(out[0].data.mouseButton.hasPosition);
-    EXPECT_FLOAT_EQ(out[0].data.mouseButton.x, 321.5F);
-    EXPECT_FLOAT_EQ(out[0].data.mouseButton.y, 147.25F);
+    const auto& position = out[0].data.mouseButton.position;
+    EXPECT_TRUE(position.hasLocal);
+    EXPECT_FLOAT_EQ(position.local.x, 321.5F);
+    EXPECT_FLOAT_EQ(position.local.y, 147.25F);
+    EXPECT_TRUE(position.hasDesktop);
+    EXPECT_FLOAT_EQ(position.desktop.x, -318.5F);
+    EXPECT_FLOAT_EQ(position.desktop.y, 171.25F);
 }
 
 TEST(Sdl3EventConverter, MouseButtonReleaseMarksClickCoordinatesValid) {
@@ -83,9 +91,48 @@ TEST(Sdl3EventConverter, MouseButtonReleaseMarksClickCoordinatesValid) {
     EXPECT_EQ(out[0].type, EventType::MouseButtonUp);
     EXPECT_EQ(out[0].windowId, kConvertedWindowId);
     EXPECT_EQ(out[0].data.mouseButton.button, SDL_BUTTON_RIGHT);
-    EXPECT_TRUE(out[0].data.mouseButton.hasPosition);
-    EXPECT_FLOAT_EQ(out[0].data.mouseButton.x, 0.0F);
-    EXPECT_FLOAT_EQ(out[0].data.mouseButton.y, 0.0F);
+    const auto& position = out[0].data.mouseButton.position;
+    EXPECT_TRUE(position.hasLocal);
+    EXPECT_FLOAT_EQ(position.local.x, 0.0F);
+    EXPECT_FLOAT_EQ(position.local.y, 0.0F);
+    EXPECT_FALSE(position.hasDesktop);
+}
+
+TEST(Sdl3EventConverter, MouseMotionPreservesLocalAndNegativeDesktopCoordinates) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_MOUSE_MOTION;
+    sdl.motion.windowID = 13;
+    sdl.motion.x = 20.5F;
+    sdl.motion.y = -7.25F;
+    sdl.motion.xrel = 3.0F;
+    sdl.motion.yrel = -2.0F;
+
+    std::vector<Event> out;
+    ASSERT_TRUE(ConvertForTest(sdl, out, WindowLogicalPosition{.x = -1920, .y = 64}).IsOk());
+    ASSERT_EQ(out.size(), 1U);
+    const auto& motion = out[0].data.mouseMove;
+    EXPECT_TRUE(motion.position.hasLocal);
+    EXPECT_FLOAT_EQ(motion.position.local.x, 20.5F);
+    EXPECT_FLOAT_EQ(motion.position.local.y, -7.25F);
+    EXPECT_TRUE(motion.position.hasDesktop);
+    EXPECT_FLOAT_EQ(motion.position.desktop.x, -1899.5F);
+    EXPECT_FLOAT_EQ(motion.position.desktop.y, 56.75F);
+    EXPECT_FLOAT_EQ(motion.dx, 3.0F);
+    EXPECT_FLOAT_EQ(motion.dy, -2.0F);
+}
+
+TEST(Sdl3EventConverter, PointerEventRejectsNonFiniteLocalPosition) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_MOUSE_MOTION;
+    sdl.motion.windowID = 13;
+    sdl.motion.x = std::numeric_limits<float>::quiet_NaN();
+    sdl.motion.y = 5.0F;
+
+    std::vector<Event> out;
+    auto result = ConvertForTest(sdl, out);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(out.empty());
 }
 
 // ── TextInput basic ───────────────────────────────────────────────────────────
@@ -436,12 +483,20 @@ TEST(Sdl3EventConverter, MouseWheelEvent) {
     sdl.wheel.windowID = 1;
     sdl.wheel.x = 0.0f;
     sdl.wheel.y = 3.0f;
+    sdl.wheel.mouse_x = 18.0F;
+    sdl.wheel.mouse_y = 12.5F;
 
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out, WindowLogicalPosition{.x = -100, .y = 40}).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].type, EventType::MouseWheel);
     EXPECT_FLOAT_EQ(out[0].data.mouseWheel.dy, 3.0f);
+    EXPECT_TRUE(out[0].data.mouseWheel.position.hasLocal);
+    EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.local.x, 18.0F);
+    EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.local.y, 12.5F);
+    EXPECT_TRUE(out[0].data.mouseWheel.position.hasDesktop);
+    EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.desktop.x, -82.0F);
+    EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.desktop.y, 52.5F);
 }
 
 // ── Queue overflow becomes explicit Err ──────────────────────────────────────

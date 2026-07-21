@@ -28,8 +28,8 @@ using duct::imgui_backend::detail::BuildCursorRequest;
 duct::platform::Event MakeMouseMove(float x, float y) {
     duct::platform::Event e;
     e.type = duct::platform::EventType::MouseMove;
-    e.data.mouseMove.x = x;
-    e.data.mouseMove.y = y;
+    e.data.mouseMove.position.local = {.x = x, .y = y};
+    e.data.mouseMove.position.hasLocal = true;
     return e;
 }
 
@@ -93,9 +93,8 @@ TEST(ImGuiPlatformInput, MouseButtonUpdatesPositionBeforePress) {
     duct::platform::Event press;
     press.type = duct::platform::EventType::MouseButtonDown;
     press.data.mouseButton.button = 1;
-    press.data.mouseButton.hasPosition = true;
-    press.data.mouseButton.x = 216.0F;
-    press.data.mouseButton.y = 92.0F;
+    press.data.mouseButton.position.local = {.x = 216.0F, .y = 92.0F};
+    press.data.mouseButton.position.hasLocal = true;
     ASSERT_TRUE(input.ProcessEvent(press).IsOk());
 
     ImGui::NewFrame();
@@ -129,7 +128,7 @@ TEST(ImGuiPlatformInput, ButtonOnlyMouseEventPreservesExistingPosition) {
     duct::platform::Event press;
     press.type = duct::platform::EventType::MouseButtonDown;
     press.data.mouseButton.button = 1;
-    EXPECT_FALSE(press.data.mouseButton.hasPosition);
+    EXPECT_FALSE(press.data.mouseButton.position.hasLocal);
     ASSERT_TRUE(input.ProcessEvent(press).IsOk());
 
     ImGui::NewFrame();

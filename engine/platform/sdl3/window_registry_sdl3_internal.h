@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
 #include "engine/platform/window_id.h"
+#include "engine/platform/window_types.h"
 
 #include <SDL3/SDL_video.h>
 
@@ -29,6 +30,9 @@ struct SdlWindowRegistryRecord {
     std::uint64_t creationPollEpoch = 0;
     SdlWindowLifecycle lifecycle = SdlWindowLifecycle::Live;
     std::optional<WindowId> parent;
+    // Last actual virtual-desktop origin observed in SDL event order. Lazily initialized from
+    // SDL_GetWindowPosition on backends whose capability contract supports desktop pointer data.
+    std::optional<WindowLogicalPosition> desktopLogicalOrigin = std::nullopt;
 #if !defined(_WIN32)
     SdlResizeEventPolicy resizePolicy{};
 #endif

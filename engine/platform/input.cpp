@@ -50,15 +50,17 @@ void Input::ApplyEvent(const Event& event) {
         break;
     }
     case EventType::MouseMove:
-        mouseX_ = event.data.mouseMove.x;
-        mouseY_ = event.data.mouseMove.y;
+        if (event.data.mouseMove.position.hasLocal) {
+            mouseX_ = event.data.mouseMove.position.local.x;
+            mouseY_ = event.data.mouseMove.position.local.y;
+        }
         mouseDeltaX_ += event.data.mouseMove.dx;
         mouseDeltaY_ += event.data.mouseMove.dy;
         break;
     case EventType::MouseButtonDown: {
-        if (event.data.mouseButton.hasPosition) {
-            mouseX_ = event.data.mouseButton.x;
-            mouseY_ = event.data.mouseButton.y;
+        if (event.data.mouseButton.position.hasLocal) {
+            mouseX_ = event.data.mouseButton.position.local.x;
+            mouseY_ = event.data.mouseButton.position.local.y;
         }
         auto btn = event.data.mouseButton.button;
         if (btn > 0 && btn < kMouseButtonCount) {
@@ -70,9 +72,9 @@ void Input::ApplyEvent(const Event& event) {
         break;
     }
     case EventType::MouseButtonUp: {
-        if (event.data.mouseButton.hasPosition) {
-            mouseX_ = event.data.mouseButton.x;
-            mouseY_ = event.data.mouseButton.y;
+        if (event.data.mouseButton.position.hasLocal) {
+            mouseX_ = event.data.mouseButton.position.local.x;
+            mouseY_ = event.data.mouseButton.position.local.y;
         }
         auto btn = event.data.mouseButton.button;
         if (btn > 0 && btn < kMouseButtonCount) {

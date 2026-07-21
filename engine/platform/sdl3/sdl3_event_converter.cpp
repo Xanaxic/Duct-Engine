@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <cmath>
 #include <cstring>
 
 namespace duct::platform::sdl3 {
@@ -24,6 +25,34 @@ namespace {
         flags = flags | KeyModifier::Gui;
     }
     return flags;
+}
+
+[[nodiscard]] auto PopulatePointerPosition(float localX, float localY,
+                                           const SdlEventWindowContext& windowContext,
+                                           PointerEventPositionData& outPosition) -> Result<void> {
+    if (!std::isfinite(localX) || !std::isfinite(localY)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SDL pointer event contains a non-finite local position",
+                                 duct::ErrorSubsystem::Platform);
+    }
+
+    outPosition.local = WindowLocalLogicalPosition{.x = localX, .y = localY};
+    outPosition.hasLocal = true;
+    if (!windowContext.desktopLogicalOrigin.has_value()) {
+        return Result<void>::Ok();
+    }
+
+    const auto origin = *windowContext.desktopLogicalOrigin;
+    const float desktopX = static_cast<float>(origin.x) + localX;
+    const float desktopY = static_cast<float>(origin.y) + localY;
+    if (!std::isfinite(desktopX) || !std::isfinite(desktopY)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SDL pointer event desktop position is not representable",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    outPosition.desktop = DesktopLogicalPosition{.x = desktopX, .y = desktopY};
+    outPosition.hasDesktop = true;
+    return Result<void>::Ok();
 }
 
 // ---------------------------------------------------------------------------
@@ -347,8 +376,11 @@ auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& window
         Event ev{};
         ev.type = EventType::MouseMove;
         ev.windowId = windowContext.id;
-        ev.data.mouseMove.x = sdlEvent.motion.x;
-        ev.data.mouseMove.y = sdlEvent.motion.y;
+        auto positionResult = PopulatePointerPosition(sdlEvent.motion.x, sdlEvent.motion.y,
+                                                      windowContext, ev.data.mouseMove.position);
+        if (positionResult.IsErr()) {
+            return positionResult;
+        }
         ev.data.mouseMove.dx = sdlEvent.motion.xrel;
         ev.data.mouseMove.dy = sdlEvent.motion.yrel;
         outEvents.push_back(ev);
@@ -360,9 +392,11 @@ auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& window
         ev.type = EventType::MouseButtonDown;
         ev.windowId = windowContext.id;
         ev.data.mouseButton.button = sdlEvent.button.button;
-        ev.data.mouseButton.hasPosition = true;
-        ev.data.mouseButton.x = sdlEvent.button.x;
-        ev.data.mouseButton.y = sdlEvent.button.y;
+        auto positionResult = PopulatePointerPosition(sdlEvent.button.x, sdlEvent.button.y,
+                                                      windowContext, ev.data.mouseButton.position);
+        if (positionResult.IsErr()) {
+            return positionResult;
+        }
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }
@@ -372,9 +406,11 @@ auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& window
         ev.type = EventType::MouseButtonUp;
         ev.windowId = windowContext.id;
         ev.data.mouseButton.button = sdlEvent.button.button;
-        ev.data.mouseButton.hasPosition = true;
-        ev.data.mouseButton.x = sdlEvent.button.x;
-        ev.data.mouseButton.y = sdlEvent.button.y;
+        auto positionResult = PopulatePointerPosition(sdlEvent.button.x, sdlEvent.button.y,
+                                                      windowContext, ev.data.mouseButton.position);
+        if (positionResult.IsErr()) {
+            return positionResult;
+        }
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }
@@ -383,6 +419,12 @@ auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& window
         Event ev{};
         ev.type = EventType::MouseWheel;
         ev.windowId = windowContext.id;
+        auto positionResult =
+            PopulatePointerPosition(sdlEvent.wheel.mouse_x, sdlEvent.wheel.mouse_y, windowContext,
+                                    ev.data.mouseWheel.position);
+        if (positionResult.IsErr()) {
+            return positionResult;
+        }
         ev.data.mouseWheel.dx = sdlEvent.wheel.x;
         ev.data.mouseWheel.dy = sdlEvent.wheel.y;
         outEvents.push_back(ev);

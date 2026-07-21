@@ -34,6 +34,11 @@ constexpr log::Category kLogCategory{"Platform"};
 
 constexpr std::size_t kMaxDiscardedWindowEventDiagnosticsPerPoll = 8;
 
+[[nodiscard]] auto IsPointerPositionEvent(Uint32 eventType) noexcept -> bool {
+    return eventType == SDL_EVENT_MOUSE_MOTION || eventType == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+           eventType == SDL_EVENT_MOUSE_BUTTON_UP || eventType == SDL_EVENT_MOUSE_WHEEL;
+}
+
 std::atomic_bool gSdlPlatformOwned{false};
 detail::SdlWindowGenerationDomain gSdlWindowGenerationDomain;
 
@@ -840,6 +845,16 @@ auto Platform::PollEvents() -> Result<void> {
     bool queueFull = false;
     std::size_t discardedWindowEvents = 0;
 
+    const char* eventVideoDriver = SDL_GetCurrentVideoDriver();
+    const MultiWindowCapabilities eventCapabilities =
+        eventVideoDriver != nullptr ? detail::ResolveSdlMultiWindowCapabilities(eventVideoDriver)
+                                    : MultiWindowCapabilities{};
+    // Desktop coordinates must describe the event itself. Deriving them from the event-local
+    // position and an ordered window origin requires both capabilities; an asynchronous global
+    // pointer query would collapse multiple queued events onto one latest position.
+    const bool desktopPointerPositionsSupported =
+        eventCapabilities.absoluteWindowPosition && eventCapabilities.globalMousePosition;
+
     const auto rememberError = [&](const Error& error, const char* operation) {
         if (!hadError) {
             hadError = true;
@@ -849,15 +864,16 @@ auto Platform::PollEvents() -> Result<void> {
     };
 
     const auto resolveWindowContext =
-        [&](SDL_WindowID sdlId,
-            std::uint64_t timestampNs) -> Result<std::optional<sdl3::SdlEventWindowContext>> {
+        [&](const SDL_Event& sourceEvent,
+            SDL_WindowID sdlId) -> Result<std::optional<sdl3::SdlEventWindowContext>> {
         if (sdlId == 0) {
             return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
                 ErrorCode::InvalidData, "Targeted SDL event has a zero window ID",
                 duct::ErrorSubsystem::Platform);
         }
 
-        auto lookupResult = impl_->windowRegistry_.ClassifyEvent(sdlId, timestampNs);
+        auto lookupResult =
+            impl_->windowRegistry_.ClassifyEvent(sdlId, sourceEvent.common.timestamp);
         if (lookupResult.IsErr()) {
             return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
                 std::move(lookupResult).TakeError());
@@ -880,16 +896,45 @@ auto Platform::PollEvents() -> Result<void> {
             return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
                 std::move(recordResult).TakeError());
         }
-        const detail::SdlWindowRegistryRecord& record = recordResult.Unwrap().get();
+        detail::SdlWindowRegistryRecord& record = recordResult.Unwrap().get();
         if (record.window == nullptr) {
             return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
                 ErrorCode::InvalidState, "Live SDL window registry record has no native window",
                 duct::ErrorSubsystem::Platform);
         }
+
+        if (sourceEvent.type == SDL_EVENT_WINDOW_MOVED) {
+            record.desktopLogicalOrigin = WindowLogicalPosition{
+                .x = static_cast<std::int32_t>(sourceEvent.window.data1),
+                .y = static_cast<std::int32_t>(sourceEvent.window.data2),
+            };
+        }
+
+        std::optional<WindowLogicalPosition> pointerDesktopOrigin;
+        if (IsPointerPositionEvent(sourceEvent.type) && desktopPointerPositionsSupported) {
+            if (!record.desktopLogicalOrigin.has_value()) {
+                int x = 0;
+                int y = 0;
+                if (!SDL_GetWindowPosition(record.window, &x, &y)) {
+                    return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
+                        ErrorCode::PlatformFailure,
+                        std::string(
+                            "SDL_GetWindowPosition failed while resolving pointer event: ") +
+                            SDL_GetError(),
+                        duct::ErrorSubsystem::Platform);
+                }
+                record.desktopLogicalOrigin = WindowLogicalPosition{
+                    .x = static_cast<std::int32_t>(x),
+                    .y = static_cast<std::int32_t>(y),
+                };
+            }
+            pointerDesktopOrigin = record.desktopLogicalOrigin;
+        }
         return Result<std::optional<sdl3::SdlEventWindowContext>>::Ok(sdl3::SdlEventWindowContext{
             .id = record.id,
             .nativeId = record.sdlId,
             .window = record.window,
+            .desktopLogicalOrigin = pointerDesktopOrigin,
         });
     };
 
@@ -902,7 +947,7 @@ auto Platform::PollEvents() -> Result<void> {
             customResizeEvent ? sdlEvent.user.windowID : sdl3::NativeWindowIdForEvent(sdlEvent);
         sdl3::SdlEventWindowContext windowContext{};
         if (nativeWindowId != 0) {
-            auto contextResult = resolveWindowContext(nativeWindowId, sdlEvent.common.timestamp);
+            auto contextResult = resolveWindowContext(sdlEvent, nativeWindowId);
             if (contextResult.IsErr()) {
                 rememberError(contextResult.GetError(), "SDL event window lookup failed");
                 continue;

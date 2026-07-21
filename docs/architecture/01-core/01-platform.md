@@ -250,6 +250,15 @@ capture，结果仍表达物理 hover，而不是被 capture 固定的 `SDL_GetM
 `Ok(nullopt)`，解析到不一致的 Duct owner 是 invariant error。两项查询都要求 Platform owner thread，并由
 capability fail-closed；X11/Wayland 在真实 probe/实现闭环前不冒充支持。
 
+mouse motion、button 与 wheel event 共享 `PointerEventPositionData`：`local` 属于 target window client
+area 的 logical space，`desktop` 属于 virtual-desktop logical space，二者分别由 `hasLocal` / `hasDesktop`
+声明有效性，`(0, 0)` 与负值都不能作为缺失哨兵。SDL pointer event 自带的 local position 总是保留；只有
+backend 同时闭合 absolute-window-position 与 global-mouse-position capability 时，Platform 才按 SDL event
+顺序维护每个 window 的 desktop origin，并以 `origin + event-local` 推导同一事件的 desktop position。禁止在
+转换 queued event 时调用异步 global-pointer query 冒充 event-time position。当前 Windows 产生两域坐标；
+X11/Wayland 在 global position capability 闭合前只产生 local。旧回放/自定义 producer 可让任一 validity 保持
+false；`Input` 与当前单窗口 ImGui input adapter 只消费 local。
+
 `Platform::SetPointerCapture(Some(id))` 只在 active backend 支持 capture 且 Platform 创建时选择
 `CrossWindowDrag` 时可用。ID 必须 live、对应当前 `SDL_GetMouseFocus()` window，且至少一个 mouse button
 真实处于 down 状态；只有全部 captured buttons release 前的短 drag burst 可以持有 process-global capture。
@@ -818,10 +827,10 @@ Event (variant):
   KeyDown { windowId, key, mods, repeat: bool }
   KeyUp { windowId, key, mods }
   TextInput { windowId, text: string }
-  MouseMove { windowId, x, y, dx, dy }
-  MouseButtonDown { windowId, button, hasPosition, x, y }
-  MouseButtonUp { windowId, button, hasPosition, x, y }
-  MouseWheel { windowId, dx, dy, precise: bool }
+  MouseMove { windowId, position: PointerEventPositionData, dx, dy }
+  MouseButtonDown { windowId, button, position: PointerEventPositionData }
+  MouseButtonUp { windowId, button, position: PointerEventPositionData }
+  MouseWheel { windowId, position: PointerEventPositionData, dx, dy, precise: bool }
   GamepadConnected { which: uint32, type: GamepadType }
   GamepadDisconnected { which: uint32 }
   GamepadButtonDown { which, button }
@@ -845,10 +854,20 @@ Event (variant):
   FileDrop { windowId, filePaths: string[] }
 ```
 
-`MouseButtonData::hasPosition` 是显式坐标有效性合同。SDL3 backend 产生的 button down/up
-事件携带真实 logical window 坐标并将其设为 `true`，包括合法的 `(0, 0)`；旧测试、回放或自定义
-backend 只提供 button 时保持默认 `false`。`Input` 与 ImGui backend 对 button-only 事件只更新按键
-状态并保留既有鼠标位置，不得把 `(0, 0)` 猜作“无位置”哨兵。
+`PointerEventPositionData` 是 mouse motion/button/wheel 的统一坐标合同：
+
+```cpp
+struct PointerEventPositionData {
+    WindowLocalLogicalPosition local;
+    DesktopLogicalPosition desktop;
+    bool hasLocal;
+    bool hasDesktop;
+};
+```
+
+SDL3 backend 的三类事件都携 local；desktop 只在 capability 与 ordered window origin 同时可信时携带。
+button-only legacy event 保持两项 validity 为 false，consumer 只更新按键状态并保留既有位置。`Input` 永远
+读取 local，即使同一 event 的 desktop 有效；未来 multi-viewport ImGui adapter 才读取 desktop。
 
 #### Ring Buffer 设计
 
