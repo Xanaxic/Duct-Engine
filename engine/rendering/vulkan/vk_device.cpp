@@ -297,9 +297,6 @@ struct VulkanDevice::Impl {
     [[nodiscard]] auto ResolvePresentationRecord(PresentationTargetHandle handle,
                                                  const char* operation)
         -> Result<std::reference_wrapper<VulkanPresentationRecord>>;
-    [[nodiscard]] auto ResolvePresentationRecord(PresentationTargetHandle handle,
-                                                 const char* operation) const
-        -> Result<std::reference_wrapper<const VulkanPresentationRecord>>;
     [[nodiscard]] auto ResolveActivePresentationRecord(PresentationTargetHandle handle,
                                                        const char* operation)
         -> Result<std::reference_wrapper<VulkanPresentationRecord>>;
@@ -503,25 +500,6 @@ auto VulkanDevice::Impl::ResolvePresentationRecord(PresentationTargetHandle hand
     }
     return Result<std::reference_wrapper<VulkanPresentationRecord>>::Ok(
         std::ref(presentationTargets_[handle.index]));
-}
-
-auto VulkanDevice::Impl::ResolvePresentationRecord(PresentationTargetHandle handle,
-                                                   const char* operation) const
-    -> Result<std::reference_wrapper<const VulkanPresentationRecord>> {
-    auto identity = presentationTargetRegistry_.ResolveLive(ToBackendTarget(handle), operation);
-    if (identity.IsErr()) {
-        return Result<std::reference_wrapper<const VulkanPresentationRecord>>::Err(
-            std::move(identity).TakeError());
-    }
-    if (handle.index >= presentationTargets_.size() ||
-        presentationTargets_[handle.index].swapchain == nullptr) {
-        return Result<std::reference_wrapper<const VulkanPresentationRecord>>::Err(
-            ErrorCode::InvalidState,
-            std::string(operation) + ": presentation identity has no native Vulkan target",
-            ErrorSubsystem::Rendering);
-    }
-    return Result<std::reference_wrapper<const VulkanPresentationRecord>>::Ok(
-        std::cref(presentationTargets_[handle.index]));
 }
 
 auto VulkanDevice::Impl::ResolveActivePresentationRecord(PresentationTargetHandle handle,
