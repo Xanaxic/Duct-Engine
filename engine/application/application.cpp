@@ -526,6 +526,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     auto platformResult = platform::Platform::Create(platform::PlatformInitDesc{
         .appName = config.window.title.c_str(),
         .windowSystemPreference = desc.windowSystemPreference,
+        .pointerRouting = desc.pointerRoutingPolicy,
     });
     if (platformResult.IsErr()) {
         return Result<Application>::Err(std::move(platformResult).TakeError().Code(),

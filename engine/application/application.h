@@ -57,6 +57,10 @@ struct ApplicationDesc {
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
     platform::WindowSystemPreference windowSystemPreference =
         platform::WindowSystemPreference::Automatic;
+    // Immutable process/window-system routing policy selected before SDL is initialized.
+    // Multi-viewport products/labs must opt in here; adapters may not mutate global hints later.
+    platform::PointerRoutingPolicy pointerRoutingPolicy =
+        platform::PointerRoutingPolicy::SingleWindowDefault;
     platform::WindowSizeConstraints windowSizeConstraints{};
     ApplicationInitialFramePolicy initialFramePolicy = ApplicationInitialFramePolicy::Immediate;
 

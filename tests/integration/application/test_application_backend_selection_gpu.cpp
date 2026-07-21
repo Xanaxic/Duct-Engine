@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,6 +43,7 @@ struct BackendObservation {
     bool factoryCalled = false;
     duct::rhi::Backend actualBackend = duct::rhi::Backend::Vulkan;
     bool sdlWindowDeclaresVulkan = false;
+    std::optional<duct::platform::PointerRoutingPolicy> pointerRoutingPolicy;
 };
 
 [[nodiscard]] auto CreateProbeFactory(BackendObservation& observation)
@@ -49,7 +51,8 @@ struct BackendObservation {
     return [&observation](duct::app::RenderPathCreateContext createContext)
                -> duct::Result<duct::app::RenderPathRuntimeContract> {
         auto& context = createContext.engine;
-        if (context.window == nullptr || context.rhiDevice == nullptr) {
+        if (context.platform == nullptr || context.window == nullptr ||
+            context.rhiDevice == nullptr) {
             return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
                 duct::ErrorCode::NotInitialized,
                 "Backend probe requires Application-owned Window and RHI device",
@@ -72,6 +75,12 @@ struct BackendObservation {
         observation.actualBackend = context.rhiDevice->GetBackend();
         observation.sdlWindowDeclaresVulkan =
             (SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_VULKAN) != 0;
+        auto pointerRouting = context.platform->GetPointerRoutingPolicy();
+        if (pointerRouting.IsErr()) {
+            return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
+                std::move(pointerRouting).TakeError());
+        }
+        observation.pointerRoutingPolicy = pointerRouting.Unwrap();
         return duct::app::RenderPathRuntimeContract::CreateLabOrTest(
             std::make_unique<BackendObservationRenderPath>());
     };
@@ -121,6 +130,7 @@ struct BackendObservation {
 
     duct::app::ApplicationDesc desc;
     desc.configPath = configPathUtf8.c_str();
+    desc.pointerRoutingPolicy = duct::platform::PointerRoutingPolicy::CrossWindowDrag;
     desc.renderPathFactory = CreateProbeFactory(observation);
     return duct::app::Application::Create(desc);
 }
@@ -133,6 +143,9 @@ TEST(ApplicationBackendSelectionGpu, VulkanConfigCreatesVulkanSurfaceAndDevice) 
     EXPECT_TRUE(observation.factoryCalled);
     EXPECT_EQ(observation.actualBackend, duct::rhi::Backend::Vulkan);
     EXPECT_TRUE(observation.sdlWindowDeclaresVulkan);
+    ASSERT_TRUE(observation.pointerRoutingPolicy.has_value());
+    EXPECT_EQ(*observation.pointerRoutingPolicy,
+              duct::platform::PointerRoutingPolicy::CrossWindowDrag);
 }
 
 TEST(ApplicationBackendSelectionGpu, D3D12ConfigDoesNotFallbackToVulkan) {
@@ -144,6 +157,9 @@ TEST(ApplicationBackendSelectionGpu, D3D12ConfigDoesNotFallbackToVulkan) {
     EXPECT_TRUE(observation.factoryCalled);
     EXPECT_EQ(observation.actualBackend, duct::rhi::Backend::D3D12);
     EXPECT_FALSE(observation.sdlWindowDeclaresVulkan);
+    ASSERT_TRUE(observation.pointerRoutingPolicy.has_value());
+    EXPECT_EQ(*observation.pointerRoutingPolicy,
+              duct::platform::PointerRoutingPolicy::CrossWindowDrag);
 #else
     ASSERT_TRUE(applicationResult.IsErr());
     EXPECT_EQ(applicationResult.GetError().Code(), duct::ErrorCode::BackendFailure);
