@@ -576,8 +576,8 @@ auto ImGuiBackend::ServiceSupplementalPresentationRetirements(
 auto ImGuiBackend::BuildMultiViewportFrameGraph(
     frame_graph::FrameGraph& frameGraph,
     std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
-    rhi::FrameResourceContext frameResource, UiBackendFinalizedFrameToken token,
-    rhi::ClearColor clearColor) -> Result<void> {
+    rhi::FrameResourceContext frameResource, std::uint64_t renderFrameSerial,
+    UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor) -> Result<void> {
     if (!impl_->initialized_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -599,6 +599,12 @@ auto ImGuiBackend::BuildMultiViewportFrameGraph(
                                  "Multi-viewport frame resource context is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (renderFrameSerial == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BuildMultiViewportFrameGraph requires a non-zero render lifecycle serial",
+            duct::ErrorSubsystem::Editor);
+    }
     ImGui::SetCurrentContext(impl_->context_.Get());
     auto renderData = impl_->viewports_.CollectRenderData(acquiredTargets);
     if (renderData.IsErr()) {
@@ -614,8 +620,8 @@ auto ImGuiBackend::BuildMultiViewportFrameGraph(
             .colorFormat = viewport.acquiredInfo.colorFormat,
         });
     }
-    auto prepared = impl_->renderer_.PrepareBatch(drawViews, frameResource.frameSlot,
-                                                  frameResource.frameSerial);
+    auto prepared =
+        impl_->renderer_.PrepareBatch(drawViews, frameResource.frameSlot, renderFrameSerial);
     impl_->finalizedFrame_ = {};
     if (prepared.IsErr()) {
         return Result<void>::Err(std::move(prepared).TakeError());

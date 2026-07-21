@@ -154,6 +154,7 @@ class ImGuiBackend {
     BuildMultiViewportFrameGraph(frame_graph::FrameGraph& frameGraph,
                                  std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
                                  rhi::FrameResourceContext frameResource,
+                                 std::uint64_t renderFrameSerial,
                                  UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor)
         -> Result<void>;
 

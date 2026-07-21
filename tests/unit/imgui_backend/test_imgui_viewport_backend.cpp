@@ -462,9 +462,10 @@ TEST(ImGuiViewportBackend, RequiredFrameGraphConsumesFinalizedPacketInOnePrepare
         duct::rhi::FrameResourceContext{
             .frameSlot = 0,
             .framesInFlight = 2,
-            .frameSerial = 1,
+            .frameSerial = 41,
         },
-        finalized.Unwrap(), duct::rhi::ClearColor{0.01F, 0.02F, 0.03F, 1.0F});
+        /*renderFrameSerial=*/1, finalized.Unwrap(),
+        duct::rhi::ClearColor{0.01F, 0.02F, 0.03F, 1.0F});
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
     EXPECT_EQ(device.GetWriteBufferCount() - writesBefore, 2U);
     EXPECT_TRUE(backend
@@ -472,9 +473,10 @@ TEST(ImGuiViewportBackend, RequiredFrameGraphConsumesFinalizedPacketInOnePrepare
                                                   duct::rhi::FrameResourceContext{
                                                       .frameSlot = 0,
                                                       .framesInFlight = 2,
-                                                      .frameSerial = 1,
+                                                      .frameSerial = 41,
                                                   },
-                                                  finalized.Unwrap(), duct::rhi::ClearColor{})
+                                                  /*renderFrameSerial=*/1, finalized.Unwrap(),
+                                                  duct::rhi::ClearColor{})
                     .IsErr());
 
     ASSERT_TRUE(graph.Compile().IsOk());
