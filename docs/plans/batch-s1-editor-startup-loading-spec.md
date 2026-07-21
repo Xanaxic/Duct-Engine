@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-3, 5-7 and 9-10 passed; step 4 automated dual-backend handoff passed, step 8 and formal visible/manual completion gates remain (2026-07-22)
+Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-7 and 9-10 plus engineering graduation verification passed; step 8 and formal visible/manual completion gates remain (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1936,6 +1936,26 @@ editor-app 12,899 LOC、tests 87,562 LOC，全口径 240,847 LOC/1,270 files，�
 front-matter，因此生成图零差异。include/UI architecture boundaries、build-graph audit 均 0 error/0 warning，
 startup asset checker 7/7、产品 bootstrap/session/visual/native/DPI 的无窗口 CTest 45/45、
 `git diff --check` 通过。最终可见 Splash 视觉/focus/黑白帧、真实 150% PM 和 installed staging 继续明确开放。
+
+S1-E 工程毕业验证已于 2026-07-22 通过，证据口径如下：
+
+- Windows 默认 `debug-msvc-vcpkg-ninja` 重新配置成功，完整增量构建 7/7。启用现有 GPU gates 的
+  非 benchmark 全量 CTest 首轮为 2876 Passed、1 个既有 D3D12 case 自行 Skipped、3 个 Failed；三个
+  failure 均来自 explicit presentation-batch 迁移后仍保留旧假设的测试夹具，不是 startup 产品代码失败。
+  修正测试后，原三例与共享源码的 D3D12 companion 定向复跑 4/4 通过；production code 未为测试放宽。
+  这里明确采用“全量未受影响用例 + 精确受影响复跑”的组合闭环，不虚构第二次 monolithic 全量绿灯。
+- Windows checker 方面，include boundary、UI architecture boundary 与 build-graph audit 均为
+  0 error/0 warning，error-policy checker、startup asset checker 7/7、ArchMap source/generated checks、
+  ArchMap 9/9 tests、`git diff --check` 全部通过；Python tools 全量为 175/175。
+- WSL GCC 13.3.0 与 Clang 18.1.3 均完成 configure/build、14 个 committed SPIR-V 验证、dependency
+  boundary、build-graph audit、主测试 2662/2662 与 integration 标签 26/26。首次 `-Compiler both`
+  外层 watchdog 在总时长 900 秒到达时已完成 GCC、正处于 Clang link 32/44；随后以 1800 秒总预算
+  单独重跑 Clang，干净 configure 后复用增量产物完成 13/13 link，并以 exit 0 关闭全部测试。前一次
+  exit 124 是 wrapper 总预算终止，不是 compiler、linker 或 test failure。
+
+以上关闭第 21 节完成定义中的工程 build/test/checker/WSL 部分，但不替代步骤 8 的最终可见 Splash
+视觉 oracle、第 18 节 Editor + Splash focus/黑白帧手工 gate、真实 150% Project Manager gate、尚未存在的
+install/package staging，以及用户后续提供的最终 3200 × 1800 clean master 替换。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 
