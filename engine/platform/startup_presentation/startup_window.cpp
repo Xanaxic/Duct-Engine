@@ -382,7 +382,7 @@ auto StartupWindowTerminalMailbox::Take() -> std::optional<StartupWindowTerminal
     }
 
     consumed_ = true;
-    StartupWindowTerminalEvent event{.kind = kind_.value()};
+    StartupWindowTerminalEvent event{.kind = kind_.value(), .failure = std::nullopt};
     if (event.kind == StartupWindowTerminalKind::Failed) {
         event.failure = std::move(failure_);
     }
