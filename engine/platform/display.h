@@ -28,6 +28,15 @@ struct DesktopLogicalRect {
     auto operator==(const DesktopLogicalRect&) const noexcept -> bool = default;
 };
 
+/// Pointer position in virtual-desktop logical coordinates. Fractional coordinates and negative
+/// origins are valid.
+struct DesktopLogicalPosition {
+    float x = 0.0F;
+    float y = 0.0F;
+
+    auto operator==(const DesktopLogicalPosition&) const noexcept -> bool = default;
+};
+
 /// Owned display state captured by one Platform::GetDisplays() query.
 struct DisplaySnapshot {
     DisplayId id{};

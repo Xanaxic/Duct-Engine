@@ -30,6 +30,19 @@ enum class WindowTaskbarMode : std::uint8_t {
     Utility,
 };
 
+/// Controls whether a window participates in native pointer hit-testing.
+/// Passthrough affects pointer input only; keyboard/IME ownership remains unchanged.
+enum class WindowPointerInputMode : std::uint8_t {
+    Normal,
+    Passthrough,
+};
+
+/// Immutable process-global pointer policy selected when Platform is created.
+enum class PointerRoutingPolicy : std::uint8_t {
+    SingleWindowDefault,
+    CrossWindowDrag,
+};
+
 /// Virtual-desktop position in native logical coordinates. Negative coordinates are valid.
 struct WindowLogicalPosition {
     std::int32_t x = 0;

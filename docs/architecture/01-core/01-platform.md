@@ -64,6 +64,8 @@ WindowDesc:
   sizeConstraints: WindowSizeConstraints
   initialVisibility: WindowInitialVisibility = Visible
   taskbarMode: WindowTaskbarMode = Normal
+  pointerInputMode: WindowPointerInputMode = Normal
+                            // Passthrough 只影响 native pointer hit-test
   parent: optional<WindowId> // 同一 Platform 中的 non-owning typed relation
   initialPosition: optional<WindowLogicalPosition>
                             // virtual-desktop logical coordinates；负坐标合法
@@ -81,15 +83,19 @@ D3D12 等只消费 native handle 的上层路径使用。未知 intent 在创建
 RHI/swapchain/UI 尚未 ready 时窗口抢先曝光。`Window::Show()` / `Hide()` 是严格转换：已经 visible 的窗口
 再次 Show、已经 hidden 的窗口再次 Hide 都返回 `InvalidState`。Platform lifetime 内独占
 `SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN=0` 与 `SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED=1`，销毁时成对恢复
-原值，因此 `Show(NoActivate)` 不偷取焦点，`Show(Activate)` 在成功显示后显式 raise 并请求激活。
+原值，因此 `Show(NoActivate)` 不主动请求激活，`Show(Activate)` 在成功显示后显式 raise 并请求激活。
+激活是 window-system request，不是跨平台焦点后置条件；尤其 X11 首次 map 是否聚焦由 window manager
+决定，不能把 `SDL_WINDOW_INPUT_FOCUS` 的瞬时值当成 `NoActivate` 的成功判据。
 non-focusable window 的 Activate 请求在显示前即失败，
 不会留下半转换的 visible window。由于 SDL init/quit、event pump 与该 hint 都是 process-global，backend
 只允许一个 live Platform owner；竞争创建返回 `AlreadyExists`，原 owner 销毁后才允许下一段 Platform
 lifetime。
 
-窗口位置使用 `WindowLogicalPosition` 表达虚拟桌面 logical coordinates，负坐标合法。当前真实 capability
-只对 Windows SDL backend 与 X11 开放；Wayland、dummy 或未知 backend 的 initial/Get/Set position 均返回
-显式 `InvalidData`，不得以 `(0,0)` 冒充成功。`WindowTaskbarMode::Utility`、focusable、always-on-top 也在
+窗口位置使用 `WindowLogicalPosition` 表达虚拟桌面 logical coordinates，负坐标合法。`SetPosition` 是向
+window system 发出的定位请求，可能被约束或拒绝；`GetPosition` 返回 window system 最后报告的位置，不承诺
+与请求值精确相等。当前真实 capability 只对 Windows SDL backend 与 X11 开放；Wayland、dummy 或未知
+backend 的 initial/Get/Set position 均返回显式 `InvalidData`，不得以 `(0,0)` 冒充成功。
+`WindowTaskbarMode::Utility`、focusable、always-on-top 也在
 native create property 阶段设置。title、opacity、always-on-top 的运行时变更全部保留 SDL failure；title
 拒绝 embedded NUL，opacity 拒绝 NaN/Inf 和 `[0,1]` 外值。
 
@@ -219,11 +225,42 @@ display hotplug/topology event 后重新调用即可得到新拓扑，不缓存 
 覆盖，真实 SDL 查询也验证 owned refresh。
 
 `Platform::GetMultiWindowCapabilities() -> Result<MultiWindowCapabilities>` 返回当前 Duct public path 已闭合
-的能力，而不是 SDL/native 理论上可能支持的能力。false 是 fail-closed 合同。当前 Windows 与 X11 声明
-top-level window、absolute position、per-window DPI、utility 与 parent；Wayland 声明 top-level、per-window
-DPI 与 parent，但明确不声明 absolute position/utility。global pointer、hovered-window identity、cross-window
-capture 与 pointer passthrough 在相应 M1-A public operation 完成前所有 backend 都保持 false；未知 backend
-全部 false。因此本批 capability query 不能被误用为“Required multi-viewports 已 ready”。
+的能力，而不是 SDL/native 理论上可能支持的能力。false 是 fail-closed 合同。Windows 当前九项能力全真；
+X11 在真实 capability probe 前只声明 top-level、absolute position、per-window DPI、utility 与 parent，pointer
+四项保持 false；Wayland 只声明 top-level、per-window DPI 与 parent，明确不声明 absolute/global position、
+hovered identity、capture、passthrough 或 utility。未知 backend 全部 false。
+capability 表示 backend operation 已闭合，不代表当前 Platform lifetime 已选择 `CrossWindowDrag`，也不能被
+误用为“Required multi-viewports 已 ready”。
+
+#### Pointer routing、capture 与 passthrough
+
+`PlatformInitDesc::pointerRouting` 是 immutable creation-time policy，默认
+`PointerRoutingPolicy::SingleWindowDefault`。默认策略在 live Platform lifetime 内不改变
+`SDL_HINT_MOUSE_AUTO_CAPTURE` 或 `SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH`；backend 仍会在 SDL shutdown 后恢复进入
+Platform 前的精确 hint 状态，抵消 `SDL_Quit()` 自身对全局 hint 的重置。`CrossWindowDrag` 在 SDL init 前把
+auto-capture 设为 false、focus click-through 设为 true，销毁后同样恢复原值。若有效值被更高优先级 override
+阻止，Platform 创建显式失败，不能伪装 policy 已生效。`GetPointerRoutingPolicy()` 返回 immutable active
+policy，供后续 ImGui adapter 在 advertise viewport flags 前验证；adapter 不拥有也不修改这些 SDL global hints。
+
+`Platform::GetGlobalPointerPosition()` 返回浮点 `DesktopLogicalPosition`，坐标属于 virtual-desktop logical
+space，负值和 fractional 值合法；非有限值返回 Error。Windows 的
+`Platform::GetPointerFocusWindowId()` 从 desktop pointer 位置执行 Win32 top-level hit-test，跳过 Duct
+`HTTRANSPARENT` window 后反向解析成当前 registry 的 live generational `WindowId`；因此即使另一窗口持有
+capture，结果仍表达物理 hover，而不是被 capture 固定的 `SDL_GetMouseFocus()`。无 hovered Duct window 是
+`Ok(nullopt)`，解析到不一致的 Duct owner 是 invariant error。两项查询都要求 Platform owner thread，并由
+capability fail-closed；X11/Wayland 在真实 probe/实现闭环前不冒充支持。
+
+`Platform::SetPointerCapture(Some(id))` 只在 active backend 支持 capture 且 Platform 创建时选择
+`CrossWindowDrag` 时可用。ID 必须 live、对应当前 `SDL_GetMouseFocus()` window，且至少一个 mouse button
+真实处于 down 状态；只有全部 captured buttons release 前的短 drag burst 可以持有 process-global capture。
+controller 记录 typed owner 与 native window，并在最后一个 button-up、window focus loss、event-pipeline fault、
+Window retirement/destruction 和 Platform shutdown 释放。native release 失败不会清除仍活跃的逻辑 owner，
+也不会允许另一窗口夺取 capture；错误显式返回，native window cleanup 延后到 SDL shutdown 以避免悬空指针。
+
+`WindowDesc::pointerInputMode` 与 `Window::SetPointerInputMode()` 只控制 pointer hit-test，不改变 keyboard/IME
+owner。当前只有 Win32 闭合 `Passthrough`：Duct 的 per-window subclass 在 native-decorated 与 custom-chrome
+两种模式下都对 `WM_NCHITTEST` 返回 `HTTRANSPARENT`，恢复 `Normal` 后若 custom chrome 不再需要 subclass，
+立即还原原 WndProc/property。X11、Wayland 与未知 backend 显式返回 unsupported error，能力位保持 false。
 
 #### 多窗口支持
 
@@ -243,9 +280,10 @@ mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有�
 
 不引入只转发容器的 `MultiWindowManager`，也不广播原始输入 event。未来跨窗口快捷键由 product command
 owner 基于 focused window 与明确 command scope 决定。当前 Application 产品路径仍只拥有一个 primary
-Window；typed position/visibility/state control、parent relation、retirement quarantine、owned display snapshot
-与 fail-closed capability query 已进入真实路径，但 global pointer/capture、事件 coalescing 与 ImGui viewport
-owner 仍属于 M1-A 后续批次，不能把 Platform 基础误写成产品级 detached viewport 已完成。
+Window；typed position/visibility/state control、parent relation、retirement quarantine、owned display snapshot、
+pointer query/capture/passthrough 与 fail-closed capability query 已进入真实 Platform path，但 bounded wait、
+事件 lifecycle/coalescing 与 ImGui viewport owner 仍属于 M1-A 后续批次，不能把 Platform 基础误写成产品级
+detached viewport 已完成。
 
 完成后，编辑器才可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
 
@@ -284,7 +322,8 @@ editor/application 代码只传 `platform::Window*` owner、title、filters、in
 filename，不直接 include SDL/Win32。
 
 平台实现文件按 backend-private 边界拆分：`sdl3/platform_sdl3.cpp` 拥有 SDL init/shutdown、
-event pump 和 `Platform::CreateWindow()` composition；`sdl3/display_snapshot_sdl3_internal.*` 负责 display
+event pump 和 `Platform::CreateWindow()` composition；`sdl3/pointer_routing_sdl3_internal.*` 拥有 scoped SDL
+pointer hints 与 typed capture state machine；`sdl3/display_snapshot_sdl3_internal.*` 负责 display
 查询、归一化与 invariant validation，`sdl3/multi_window_capabilities_sdl3_internal.*` 负责 active video
 backend 的 fail-closed capability resolution；`sdl3/window_sdl3.cpp` 拥有 `Window`
 lifecycle、placement、text input、display scale 和 chrome-mode public glue；`sdl3/cursor_sdl3.cpp`
@@ -1172,6 +1211,7 @@ Platform::Init(desc: PlatformInitDesc) → Result<Platform>
     enableAudio: bool = false       // SDL 音频子系统
     enableGamepad: bool = true      // Gamepad 子系统
     enableHID: bool = false         // HID 设备
+    pointerRouting: PointerRoutingPolicy = SingleWindowDefault
 
 Platform::Shutdown() → void
 Platform::IsRunning() → bool
@@ -1210,6 +1250,7 @@ Window:
   SetOpacity(float) → Result<void>
   SetAlwaysOnTop(bool) → Result<void>
   SetParent(optional<WindowId>) → Result<void>
+  SetPointerInputMode(WindowPointerInputMode) → Result<void>
   BeginRetirement() → Result<void>         // quarantine events，随后 hidden；不可回滚
 
   // Vulkan 关键接口
@@ -1226,6 +1267,12 @@ DisplayManager:
   GetPrimaryDisplay() → DisplayInfo
   GetDisplayForWindow(window) → DisplayInfo
   GetDisplayAt(point: int2) → DisplayInfo?
+
+Platform pointer routing:
+  GetPointerRoutingPolicy() → Result<PointerRoutingPolicy>
+  GetGlobalPointerPosition() → Result<DesktopLogicalPosition>
+  GetPointerFocusWindowId() → Result<optional<WindowId>>
+  SetPointerCapture(optional<WindowId>) → Result<void>
 
 // ═══════════════════════════════════════════
 // 事件

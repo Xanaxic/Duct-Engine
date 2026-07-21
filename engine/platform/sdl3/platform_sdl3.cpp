@@ -5,6 +5,7 @@
 #include "engine/platform/sdl3/display_snapshot_sdl3_internal.h"
 #include "engine/platform/sdl3/multi_window_capabilities_sdl3_internal.h"
 #include "engine/platform/sdl3/platform_lifetime_sdl3_internal.h"
+#include "engine/platform/sdl3/pointer_routing_sdl3_internal.h"
 #include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
 #include "engine/platform/sdl3/sdl3_event_converter.h"
 #include "engine/platform/sdl3/video_driver_policy_sdl3_internal.h"
@@ -16,6 +17,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -272,10 +274,17 @@ struct Platform::Impl {
 
     ~Impl() {
         if (sdlInitialized_) {
-            if (platformLifetime_ && std::this_thread::get_id() != platformLifetime_->ownerThread) {
+            const bool ownerThread =
+                platformLifetime_ && std::this_thread::get_id() == platformLifetime_->ownerThread;
+            if (!ownerThread) {
                 DUCT_LOG_ERROR(
                     kLogCategory,
                     "Platform destroyed off its owner thread; SDL cleanup is best-effort");
+            } else {
+                auto captureRelease = pointerCapture_.Release();
+                if (captureRelease.IsErr()) {
+                    DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
+                }
             }
             if (windowRegistry_.GetLeaseCount() != 0) {
                 DUCT_LOG_ERROR(
@@ -286,9 +295,14 @@ struct Platform::Impl {
             if (platformLifetime_) {
                 platformLifetime_->sdlAlive = false;
                 platformLifetime_->registry = nullptr;
+                platformLifetime_->pointerCapture = nullptr;
             }
             SDL_Quit();
             sdlInitialized_ = false;
+            // SDL_Quit may rewrite hint values. Restore the caller's exact process-global state
+            // only after SDL has finished its own teardown mutations.
+            pointerRoutingOwnership_.reset();
+            windowActivationOwnership_.reset();
         }
     }
 
@@ -296,6 +310,9 @@ struct Platform::Impl {
     // after outstanding Window generations and scoped SDL hints have been retired/restored.
     std::unique_ptr<SdlPlatformOwnership> sdlOwnership_;
     std::unique_ptr<SdlWindowActivationOwnership> windowActivationOwnership_;
+    std::unique_ptr<detail::SdlPointerRoutingOwnership> pointerRoutingOwnership_;
+    PointerRoutingPolicy pointerRouting_ = PointerRoutingPolicy::SingleWindowDefault;
+    detail::SdlPointerCaptureController pointerCapture_;
     bool shouldQuit_ = false;
     bool sdlInitialized_ = false;
     EventQueue eventQueue_{EventQueue::kDefaultCapacity};
@@ -318,6 +335,11 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
         return Result<Platform>::Err(ErrorCode::InvalidData,
                                      "Platform application name must not be null or empty",
                                      duct::ErrorSubsystem::Platform);
+    }
+
+    auto pointerRoutingOwnership = detail::SdlPointerRoutingOwnership::Acquire(desc.pointerRouting);
+    if (pointerRoutingOwnership.IsErr()) {
+        return Result<Platform>::Err(std::move(pointerRoutingOwnership).TakeError());
     }
 
     auto videoDriverHint = detail::ResolveSdlVideoDriverHint(desc.windowSystemPreference);
@@ -366,6 +388,8 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
 
     auto impl = std::make_unique<Impl>();
     impl->windowActivationOwnership_ = std::move(windowActivationOwnership).Unwrap();
+    impl->pointerRoutingOwnership_ = std::move(pointerRoutingOwnership).Unwrap();
+    impl->pointerRouting_ = desc.pointerRouting;
     impl->sdlOwnership_ = std::move(sdlOwnership);
 
     std::uint32_t flags = SDL_INIT_VIDEO | SDL_INIT_EVENTS;
@@ -379,6 +403,14 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
                                      duct::ErrorSubsystem::Platform);
     }
     impl->sdlInitialized_ = true;
+
+    const char* activePointerVideoDriver = SDL_GetCurrentVideoDriver();
+    const MultiWindowCapabilities pointerCapabilities =
+        activePointerVideoDriver != nullptr
+            ? detail::ResolveSdlMultiWindowCapabilities(activePointerVideoDriver)
+            : MultiWindowCapabilities{};
+    impl->pointerCapture_.Configure(desc.pointerRouting == PointerRoutingPolicy::CrossWindowDrag &&
+                                    pointerCapabilities.crossWindowPointerCapture);
 
 #if defined(DUCT_PLATFORM_LINUX)
     const char* activeVideoDriver = SDL_GetCurrentVideoDriver();
@@ -401,6 +433,7 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     }
     impl->platformLifetime_ = std::make_shared<detail::SdlPlatformLifetimeState>(
         detail::SdlPlatformLifetimeState{.registry = &impl->windowRegistry_,
+                                         .pointerCapture = &impl->pointerCapture_,
                                          .ownerThread = std::this_thread::get_id(),
                                          .sdlAlive = true});
     return Result<Platform>::Ok(Platform(std::move(impl)));
@@ -457,6 +490,135 @@ auto Platform::GetMultiWindowCapabilities() const -> Result<MultiWindowCapabilit
         detail::ResolveSdlMultiWindowCapabilities(videoDriver));
 }
 
+auto Platform::GetPointerRoutingPolicy() const -> Result<PointerRoutingPolicy> {
+    if (!impl_ || !impl_->sdlInitialized_) {
+        return Result<PointerRoutingPolicy>::Err(
+            ErrorCode::NotInitialized, "Platform not initialized", ErrorSubsystem::Platform);
+    }
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
+        return Result<PointerRoutingPolicy>::Err(
+            ErrorCode::InvalidState,
+            "GetPointerRoutingPolicy must run on the Platform owner thread",
+            ErrorSubsystem::Platform);
+    }
+    return Result<PointerRoutingPolicy>::Ok(impl_->pointerRouting_);
+}
+
+auto Platform::GetGlobalPointerPosition() const -> Result<DesktopLogicalPosition> {
+    if (!impl_ || !impl_->sdlInitialized_) {
+        return Result<DesktopLogicalPosition>::Err(
+            ErrorCode::NotInitialized, "Platform not initialized", ErrorSubsystem::Platform);
+    }
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
+        return Result<DesktopLogicalPosition>::Err(
+            ErrorCode::InvalidState,
+            "GetGlobalPointerPosition must run on the Platform owner thread",
+            ErrorSubsystem::Platform);
+    }
+    const char* videoDriver = SDL_GetCurrentVideoDriver();
+    if (videoDriver == nullptr ||
+        !detail::ResolveSdlMultiWindowCapabilities(videoDriver).globalMousePosition) {
+        return Result<DesktopLogicalPosition>::Err(
+            ErrorCode::InvalidData,
+            std::string("Global pointer position is unsupported by SDL video driver: ") +
+                (videoDriver != nullptr ? videoDriver : "<none>"),
+            ErrorSubsystem::Platform);
+    }
+
+    DesktopLogicalPosition position{};
+    (void)SDL_GetGlobalMouseState(&position.x, &position.y);
+    if (!std::isfinite(position.x) || !std::isfinite(position.y)) {
+        return Result<DesktopLogicalPosition>::Err(
+            ErrorCode::PlatformFailure, "SDL returned a non-finite global pointer position",
+            ErrorSubsystem::Platform);
+    }
+    return Result<DesktopLogicalPosition>::Ok(position);
+}
+
+auto Platform::GetPointerFocusWindowId() const -> Result<std::optional<WindowId>> {
+    if (!impl_ || !impl_->sdlInitialized_) {
+        return Result<std::optional<WindowId>>::Err(
+            ErrorCode::NotInitialized, "Platform not initialized", ErrorSubsystem::Platform);
+    }
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
+        return Result<std::optional<WindowId>>::Err(
+            ErrorCode::InvalidState,
+            "GetPointerFocusWindowId must run on the Platform owner thread",
+            ErrorSubsystem::Platform);
+    }
+    const char* videoDriver = SDL_GetCurrentVideoDriver();
+    if (videoDriver == nullptr ||
+        !detail::ResolveSdlMultiWindowCapabilities(videoDriver).hoveredWindowIdentity) {
+        return Result<std::optional<WindowId>>::Err(
+            ErrorCode::InvalidData,
+            std::string("Pointer-focus identity is unsupported by SDL video driver: ") +
+                (videoDriver != nullptr ? videoDriver : "<none>"),
+            ErrorSubsystem::Platform);
+    }
+
+#if defined(_WIN32)
+    auto hoveredWindow = detail::GetWin32HoveredSdlWindow();
+    if (hoveredWindow.IsErr()) {
+        return Result<std::optional<WindowId>>::Err(std::move(hoveredWindow).TakeError());
+    }
+    SDL_Window* focus = hoveredWindow.Unwrap().value_or(nullptr);
+#else
+    SDL_Window* focus = SDL_GetMouseFocus();
+#endif
+    if (focus == nullptr) {
+        return Result<std::optional<WindowId>>::Ok(std::nullopt);
+    }
+    auto id = impl_->windowRegistry_.ResolveLiveWindow(focus);
+    if (id.IsErr()) {
+        return Result<std::optional<WindowId>>::Err(std::move(id).TakeError());
+    }
+    return Result<std::optional<WindowId>>::Ok(id.Unwrap());
+}
+
+auto Platform::SetPointerCapture(std::optional<WindowId> windowId) -> Result<void> {
+    if (!impl_ || !impl_->sdlInitialized_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Platform not initialized",
+                                 ErrorSubsystem::Platform);
+    }
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "SetPointerCapture must run on the Platform owner thread",
+                                 ErrorSubsystem::Platform);
+    }
+
+    const char* videoDriver = SDL_GetCurrentVideoDriver();
+    if (videoDriver == nullptr ||
+        !detail::ResolveSdlMultiWindowCapabilities(videoDriver).crossWindowPointerCapture) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string("Pointer capture is unsupported by SDL video driver: ") +
+                (videoDriver != nullptr ? videoDriver : "<none>"),
+            ErrorSubsystem::Platform);
+    }
+    if (impl_->pointerRouting_ != PointerRoutingPolicy::CrossWindowDrag) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Pointer capture requires Platform PointerRoutingPolicy::CrossWindowDrag",
+            ErrorSubsystem::Platform);
+    }
+    if (!windowId.has_value()) {
+        return impl_->pointerCapture_.Release();
+    }
+
+    auto recordResult = impl_->windowRegistry_.ResolveLive(*windowId);
+    if (recordResult.IsErr()) {
+        return Result<void>::Err(
+            std::move(recordResult).TakeError().WithContext("Pointer capture target is not live"));
+    }
+    const detail::SdlWindowRegistryRecord& record = recordResult.Unwrap().get();
+    const SDL_MouseButtonFlags buttons = SDL_GetGlobalMouseState(nullptr, nullptr);
+    return impl_->pointerCapture_.Begin(record.id, record.window, SDL_GetMouseFocus(), buttons);
+}
+
 auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     if (!impl_ || !impl_->sdlInitialized_) {
         return Result<Window>::Err(ErrorCode::NotInitialized, "Platform not initialized",
@@ -504,6 +666,26 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     default:
         return Result<Window>::Err(ErrorCode::InvalidData, "Unknown window taskbar mode",
                                    duct::ErrorSubsystem::Platform);
+    }
+
+    switch (desc.pointerInputMode) {
+    case WindowPointerInputMode::Normal:
+        break;
+    case WindowPointerInputMode::Passthrough: {
+        const char* driver = SDL_GetCurrentVideoDriver();
+        if (driver == nullptr ||
+            !detail::ResolveSdlMultiWindowCapabilities(driver).pointerInputPassthrough) {
+            return Result<Window>::Err(
+                ErrorCode::InvalidData,
+                std::string("Pointer-input passthrough is unsupported by SDL video driver: ") +
+                    (driver != nullptr ? driver : "<none>"),
+                ErrorSubsystem::Platform);
+        }
+        break;
+    }
+    default:
+        return Result<Window>::Err(ErrorCode::InvalidData, "Unknown window pointer-input mode",
+                                   ErrorSubsystem::Platform);
     }
 
     SDL_Window* parentWindow = nullptr;
@@ -618,6 +800,13 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                         "CreateWindow chrome mode failed");
         }
     }
+    if (desc.pointerInputMode != WindowPointerInputMode::Normal) {
+        auto pointerInputMode = window.SetPointerInputMode(desc.pointerInputMode);
+        if (pointerInputMode.IsErr()) {
+            return duct::PropagateError(std::move(pointerInputMode).TakeError(),
+                                        "CreateWindow pointer-input mode failed");
+        }
+    }
     return Result<Window>::Ok(std::move(window));
 }
 
@@ -722,6 +911,26 @@ auto Platform::PollEvents() -> Result<void> {
             continue;
         }
 
+        Result<void> captureTransition = Result<void>::Ok();
+        switch (sdlEvent.type) {
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            captureTransition =
+                impl_->pointerCapture_.ObserveButtonDown(windowContext.id, sdlEvent.button.button);
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            captureTransition =
+                impl_->pointerCapture_.ObserveButtonUp(windowContext.id, sdlEvent.button.button);
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            captureTransition = impl_->pointerCapture_.ObserveFocusLost(windowContext.id);
+            break;
+        default:
+            break;
+        }
+        if (captureTransition.IsErr()) {
+            rememberError(captureTransition.GetError(), "Pointer capture transition failed");
+        }
+
         if (customResizeEvent) {
             const auto code = static_cast<detail::SdlResizeUserEventCode>(sdlEvent.user.code);
 #if !defined(_WIN32)
@@ -814,6 +1023,11 @@ auto Platform::PollEvents() -> Result<void> {
 
         for (const Event& event : converted) {
             if (event.type == EventType::Quit) {
+                auto captureRelease = impl_->pointerCapture_.Release();
+                if (captureRelease.IsErr()) {
+                    rememberError(captureRelease.GetError(),
+                                  "Process quit pointer capture release failed");
+                }
                 impl_->shouldQuit_ = true;
             }
 
@@ -828,6 +1042,14 @@ auto Platform::PollEvents() -> Result<void> {
                 queueFull = true;
                 break;
             }
+        }
+    }
+
+    if (impl_->pointerCapture_.Target().has_value()) {
+        auto captureReconcile =
+            impl_->pointerCapture_.ReconcileNativeState(SDL_GetGlobalMouseState(nullptr, nullptr));
+        if (captureReconcile.IsErr()) {
+            rememberError(captureReconcile.GetError(), "Pointer capture reconciliation failed");
         }
     }
 
@@ -854,11 +1076,19 @@ auto Platform::PollEvents() -> Result<void> {
     impl_->frameEvents_ = impl_->eventQueue_.Drain();
 
     if (hadError) {
+        auto captureRelease = impl_->pointerCapture_.Release();
+        if (captureRelease.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
+        }
         return Result<void>::Err(ErrorCode::PlatformFailure, std::move(firstError),
                                  duct::ErrorSubsystem::Platform);
     }
     auto completedPoll = impl_->windowRegistry_.CompleteSuccessfulPoll();
     if (completedPoll.IsErr()) {
+        auto captureRelease = impl_->pointerCapture_.Release();
+        if (captureRelease.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
+        }
         return completedPoll;
     }
     return Result<void>::Ok();

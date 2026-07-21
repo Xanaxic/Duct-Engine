@@ -10,6 +10,7 @@ set(DUCT_PLATFORM_SOURCES
     sdl3/display_snapshot_sdl3_internal.cpp
     sdl3/multi_window_capabilities_sdl3_internal.cpp
     sdl3/platform_sdl3.cpp
+    sdl3/pointer_routing_sdl3_internal.cpp
     sdl3/resize_event_policy_sdl3_internal.cpp
     sdl3/video_driver_policy_sdl3_internal.cpp
     sdl3/window_registry_sdl3_internal.cpp
@@ -45,6 +46,7 @@ set(DUCT_PLATFORM_PRIVATE_HEADERS
     sdl3/display_snapshot_sdl3_internal.h
     sdl3/multi_window_capabilities_sdl3_internal.h
     sdl3/platform_lifetime_sdl3_internal.h
+    sdl3/pointer_routing_sdl3_internal.h
     sdl3/resize_event_policy_sdl3_internal.h
     sdl3/video_driver_policy_sdl3_internal.h
     sdl3/window_registry_sdl3_internal.h

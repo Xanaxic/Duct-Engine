@@ -53,7 +53,9 @@ class Window {
 
     auto GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
     auto GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
+    /// Returns the latest virtual-desktop logical position reported by the window system.
     [[nodiscard]] auto GetPosition() const -> Result<WindowLogicalPosition>;
+    /// Requests a virtual-desktop logical position. The window system may constrain or deny it.
     [[nodiscard]] auto SetPosition(WindowLogicalPosition position) -> Result<void>;
 
     [[nodiscard]] auto Show(WindowShowActivation activation) -> Result<void>;
@@ -66,6 +68,7 @@ class Window {
     [[nodiscard]] auto SetOpacity(float opacity) -> Result<void>;
     [[nodiscard]] auto SetAlwaysOnTop(bool alwaysOnTop) -> Result<void>;
     [[nodiscard]] auto SetParent(std::optional<WindowId> parent) -> Result<void>;
+    [[nodiscard]] auto SetPointerInputMode(WindowPointerInputMode mode) -> Result<void>;
     [[nodiscard]] auto BeginRetirement() -> Result<void>;
 
     // Return the native window handle (SDL_Window*) for backend-private surface creation.

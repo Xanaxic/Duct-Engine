@@ -278,6 +278,28 @@ auto SdlWindowRegistry::ResolveLive(WindowId id) const
     return recordResult;
 }
 
+auto SdlWindowRegistry::ResolveLiveWindow(const SDL_Window* window) const -> Result<WindowId> {
+    if (window == nullptr) {
+        return Result<WindowId>::Err(
+            RegistryError(ErrorCode::InvalidData, "SDL window pointer must not be null"));
+    }
+    const auto liveIt = liveByWindow_.find(const_cast<SDL_Window*>(window));
+    if (liveIt == liveByWindow_.end()) {
+        return Result<WindowId>::Err(RegistryError(
+            ErrorCode::InvalidState, "SDL pointer-focus window is not owned by this Platform"));
+    }
+    auto recordResult = ResolveLive(liveIt->second);
+    if (recordResult.IsErr()) {
+        return Result<WindowId>::Err(std::move(recordResult).TakeError());
+    }
+    const SdlWindowRegistryRecord& record = recordResult.Unwrap().get();
+    if (record.window != window) {
+        return Result<WindowId>::Err(RegistryError(
+            ErrorCode::InvalidState, "SDL live-window reverse mapping is inconsistent"));
+    }
+    return Result<WindowId>::Ok(record.id);
+}
+
 auto SdlWindowRegistry::MatchesLease(WindowId id, const SDL_Window* window) const noexcept -> bool {
     if (!id.IsValid() || window == nullptr || id.index >= slots_.size()) {
         return false;

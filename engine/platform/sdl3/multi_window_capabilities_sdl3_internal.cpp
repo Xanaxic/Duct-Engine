@@ -5,15 +5,15 @@ namespace duct::platform::detail {
 auto ResolveSdlMultiWindowCapabilities(std::string_view videoDriver) noexcept
     -> MultiWindowCapabilities {
     // Advertise only operations closed through the current public Platform/Window path. SDL or
-    // native support by itself is insufficient; pointer bits become true with the next M1-A unit.
+    // native support by itself is insufficient.
     if (videoDriver == "windows") {
         return MultiWindowCapabilities{
             .topLevelWindows = true,
             .absoluteWindowPosition = true,
-            .globalMousePosition = false,
-            .hoveredWindowIdentity = false,
-            .crossWindowPointerCapture = false,
-            .pointerInputPassthrough = false,
+            .globalMousePosition = true,
+            .hoveredWindowIdentity = true,
+            .crossWindowPointerCapture = true,
+            .pointerInputPassthrough = true,
             .perWindowDpi = true,
             .utilityWindows = true,
             .parentWindows = true,

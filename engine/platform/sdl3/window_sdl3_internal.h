@@ -48,6 +48,7 @@ struct Window::Impl {
     std::optional<CursorShape> currentCursorShape_;
     std::optional<bool> cursorVisible_;
     WindowChromeMode chromeMode_ = WindowChromeMode::NativeDecorated;
+    WindowPointerInputMode pointerInputMode_ = WindowPointerInputMode::Normal;
     WindowSizeConstraints sizeConstraints_{};
     Uint32 interactiveResizeEventType_ = 0;
     bool interactiveResizeActive_ = false;
@@ -60,7 +61,7 @@ struct Window::Impl {
     HWND hwnd_ = nullptr;
     WNDPROC originalWndProc_ = nullptr;
     LONG_PTR originalWindowStyle_ = 0;
-    bool customChromeSubclassed_ = false;
+    bool win32Subclassed_ = false;
     bool originalWindowStyleCaptured_ = false;
     bool originalWindowBordered_ = true;
     bool originalWindowBorderedCaptured_ = false;
@@ -82,6 +83,10 @@ struct Window::Impl {
 #if defined(_WIN32)
     [[nodiscard]] auto EnableWin32CustomChrome() -> Result<void>;
     void DisableWin32CustomChrome() noexcept;
+    [[nodiscard]] auto SetWin32PointerInputMode(WindowPointerInputMode mode) -> Result<void>;
+    [[nodiscard]] auto EnsureWin32WindowSubclass() -> Result<void>;
+    [[nodiscard]] auto ReleaseWin32WindowSubclass() -> Result<void>;
+    void AbandonWin32WindowSubclass() noexcept;
     void RefreshChromeMetrics() noexcept;
     [[nodiscard]] auto ApplyDwmCustomFrame() -> Result<void>;
     [[nodiscard]] auto MaximizeOrRestoreWin32CustomChrome() -> Result<void>;
@@ -101,7 +106,7 @@ struct Window::Impl {
                                            int yProvider) const noexcept -> LRESULT;
     static LRESULT CALLBACK InteractiveResizeOverlayWndProc(HWND hwnd, UINT message, WPARAM wParam,
                                                             LPARAM lParam);
-    static LRESULT CALLBACK ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK WindowWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 #else
     [[nodiscard]] auto EnableSdlCustomChrome() -> Result<void>;
     [[nodiscard]] auto DisableSdlCustomChrome() -> Result<void>;

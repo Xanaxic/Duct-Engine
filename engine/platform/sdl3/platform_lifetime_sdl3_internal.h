@@ -5,6 +5,7 @@
 namespace duct::platform::detail {
 
 class SdlWindowRegistry;
+class SdlPointerCaptureController;
 
 /// Shared non-owning lifetime witness carried by Platform and each Window lease.
 ///
@@ -13,6 +14,7 @@ class SdlWindowRegistry;
 /// dereferencing destroyed Platform state or calling SDL after shutdown.
 struct SdlPlatformLifetimeState {
     SdlWindowRegistry* registry = nullptr;
+    SdlPointerCaptureController* pointerCapture = nullptr;
     std::thread::id ownerThread{};
     bool sdlAlive = false;
 };

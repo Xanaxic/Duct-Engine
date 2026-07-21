@@ -221,6 +221,10 @@ TEST(PlatformDisplayTypes, DefaultsAreInvalidOrUnsupported) {
     EXPECT_EQ(display.dpiScale, 1.0F);
     EXPECT_FALSE(display.primary);
 
+    const duct::platform::DesktopLogicalPosition pointerPosition;
+    EXPECT_EQ(pointerPosition.x, 0.0F);
+    EXPECT_EQ(pointerPosition.y, 0.0F);
+
     const duct::platform::MultiWindowCapabilities capabilities;
     EXPECT_FALSE(capabilities.topLevelWindows);
     EXPECT_FALSE(capabilities.absoluteWindowPosition);
@@ -234,13 +238,25 @@ TEST(PlatformDisplayTypes, DefaultsAreInvalidOrUnsupported) {
 }
 
 TEST(PlatformDisplayTypes, UninitializedPlatformQueriesFailExplicitly) {
-    const duct::platform::Platform platform;
+    duct::platform::Platform platform;
     const auto displays = platform.GetDisplays();
     ASSERT_TRUE(displays.IsErr());
     EXPECT_EQ(displays.GetError().Code(), duct::ErrorCode::NotInitialized);
     const auto capabilities = platform.GetMultiWindowCapabilities();
     ASSERT_TRUE(capabilities.IsErr());
     EXPECT_EQ(capabilities.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto pointerRouting = platform.GetPointerRoutingPolicy();
+    ASSERT_TRUE(pointerRouting.IsErr());
+    EXPECT_EQ(pointerRouting.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto pointerPosition = platform.GetGlobalPointerPosition();
+    ASSERT_TRUE(pointerPosition.IsErr());
+    EXPECT_EQ(pointerPosition.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto pointerFocus = platform.GetPointerFocusWindowId();
+    ASSERT_TRUE(pointerFocus.IsErr());
+    EXPECT_EQ(pointerFocus.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto capture = platform.SetPointerCapture(std::nullopt);
+    ASSERT_TRUE(capture.IsErr());
+    EXPECT_EQ(capture.GetError().Code(), duct::ErrorCode::NotInitialized);
 }
 
 TEST(PlatformTypes, MigratedCases) {
@@ -269,6 +285,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_EQ(desc.sizeConstraints.workAreaPolicy, duct::platform::WindowWorkAreaPolicy::None);
         EXPECT_EQ(desc.initialVisibility, duct::platform::WindowInitialVisibility::Visible);
         EXPECT_EQ(desc.taskbarMode, duct::platform::WindowTaskbarMode::Normal);
+        EXPECT_EQ(desc.pointerInputMode, duct::platform::WindowPointerInputMode::Normal);
         EXPECT_FALSE(desc.parent.has_value());
         EXPECT_FALSE(desc.initialPosition.has_value());
         EXPECT_TRUE(desc.focusable);
@@ -281,6 +298,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(desc.appName != nullptr);
         EXPECT_TRUE(std::string(desc.appName) == "Duct Engine");
         EXPECT_TRUE(desc.enableGamepad == false);
+        EXPECT_EQ(desc.pointerRouting, duct::platform::PointerRoutingPolicy::SingleWindowDefault);
     }
 
     // Test 4: EventType enum values

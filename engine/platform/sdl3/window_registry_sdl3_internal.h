@@ -109,6 +109,7 @@ class SdlWindowRegistry {
         -> Result<std::reference_wrapper<SdlWindowRegistryRecord>>;
     [[nodiscard]] auto ResolveLive(WindowId id) const
         -> Result<std::reference_wrapper<const SdlWindowRegistryRecord>>;
+    [[nodiscard]] auto ResolveLiveWindow(const SDL_Window* window) const -> Result<WindowId>;
     [[nodiscard]] auto MatchesLease(WindowId id, const SDL_Window* window) const noexcept -> bool;
     [[nodiscard]] auto MatchesLive(WindowId id, const SDL_Window* window) const noexcept -> bool;
 
@@ -156,7 +157,7 @@ class SdlWindowRegistry {
     static constexpr std::uint32_t kInitialGeneration = 1;
 
     struct Slot {
-        std::optional<SdlWindowRegistryRecord> record;
+        std::optional<SdlWindowRegistryRecord> record = std::nullopt;
         std::uint32_t generation = kInitialGeneration;
         bool permanentlyRetired = false;
     };

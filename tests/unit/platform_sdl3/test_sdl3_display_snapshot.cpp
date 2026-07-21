@@ -112,10 +112,10 @@ TEST(SdlMultiWindowCapabilities, WindowsAdvertisesOnlyClosedPlatformOperations) 
     const auto capabilities = ResolveSdlMultiWindowCapabilities("windows");
     EXPECT_TRUE(capabilities.topLevelWindows);
     EXPECT_TRUE(capabilities.absoluteWindowPosition);
-    EXPECT_FALSE(capabilities.globalMousePosition);
-    EXPECT_FALSE(capabilities.hoveredWindowIdentity);
-    EXPECT_FALSE(capabilities.crossWindowPointerCapture);
-    EXPECT_FALSE(capabilities.pointerInputPassthrough);
+    EXPECT_TRUE(capabilities.globalMousePosition);
+    EXPECT_TRUE(capabilities.hoveredWindowIdentity);
+    EXPECT_TRUE(capabilities.crossWindowPointerCapture);
+    EXPECT_TRUE(capabilities.pointerInputPassthrough);
     EXPECT_TRUE(capabilities.perWindowDpi);
     EXPECT_TRUE(capabilities.utilityWindows);
     EXPECT_TRUE(capabilities.parentWindows);

@@ -43,8 +43,9 @@ struct WindowDesc {
     WindowSizeConstraints sizeConstraints{};
     WindowInitialVisibility initialVisibility = WindowInitialVisibility::Visible;
     WindowTaskbarMode taskbarMode = WindowTaskbarMode::Normal;
-    std::optional<WindowId> parent;
-    std::optional<WindowLogicalPosition> initialPosition;
+    WindowPointerInputMode pointerInputMode = WindowPointerInputMode::Normal;
+    std::optional<WindowId> parent = std::nullopt;
+    std::optional<WindowLogicalPosition> initialPosition = std::nullopt;
     bool focusable = true;
     bool alwaysOnTop = false;
 };
@@ -53,6 +54,7 @@ struct PlatformInitDesc {
     const char* appName = "Duct Engine";
     bool enableGamepad = false;
     WindowSystemPreference windowSystemPreference = WindowSystemPreference::Automatic;
+    PointerRoutingPolicy pointerRouting = PointerRoutingPolicy::SingleWindowDefault;
 };
 
 class Platform {
@@ -87,6 +89,19 @@ class Platform {
 
     // Returns the truthful capability surface for the active SDL video backend.
     [[nodiscard]] auto GetMultiWindowCapabilities() const -> Result<MultiWindowCapabilities>;
+
+    // Returns the immutable creation-time policy so later adapters can fail closed before they
+    // advertise cross-window input support.
+    [[nodiscard]] auto GetPointerRoutingPolicy() const -> Result<PointerRoutingPolicy>;
+
+    // Pointer queries use virtual-desktop logical coordinates and typed live-window identity.
+    // Unsupported backend capabilities and invalid ownership state are explicit errors.
+    [[nodiscard]] auto GetGlobalPointerPosition() const -> Result<DesktopLogicalPosition>;
+    [[nodiscard]] auto GetPointerFocusWindowId() const -> Result<std::optional<WindowId>>;
+
+    // Process-global capture is permitted only for CrossWindowDrag and the current foreground
+    // pointer window during an actual button-down/drag interval. std::nullopt releases capture.
+    [[nodiscard]] auto SetPointerCapture(std::optional<WindowId> windowId) -> Result<void>;
 
   private:
     struct Impl;

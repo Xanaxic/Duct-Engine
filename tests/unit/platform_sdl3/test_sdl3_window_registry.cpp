@@ -39,6 +39,11 @@ TEST(SdlWindowRegistry, RegisterCreatesLiveGenerationOneIdentity) {
     EXPECT_EQ(resolved.Unwrap().get().window, FakeWindow(1));
     EXPECT_EQ(resolved.Unwrap().get().sdlId, 41U);
     EXPECT_EQ(resolved.Unwrap().get().creationTimestampNs, 1'000U);
+    auto reverseResolved = registry.ResolveLiveWindow(FakeWindow(1));
+    ASSERT_TRUE(reverseResolved.IsOk()) << reverseResolved.GetError().Message();
+    EXPECT_EQ(reverseResolved.Unwrap(), id);
+    EXPECT_TRUE(registry.ResolveLiveWindow(nullptr).IsErr());
+    EXPECT_TRUE(registry.ResolveLiveWindow(FakeWindow(2)).IsErr());
 }
 
 TEST(SdlWindowRegistry, RejectsInvalidAndDuplicateNativeIdentity) {

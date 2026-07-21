@@ -1,6 +1,8 @@
 #include "engine/platform/sdl3/window_sdl3_internal.h"
 
 #include "engine/core/log/log.h"
+#include "engine/platform/sdl3/multi_window_capabilities_sdl3_internal.h"
+#include "engine/platform/sdl3/pointer_routing_sdl3_internal.h"
 #include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
 #include "engine/platform/sdl3/video_driver_policy_sdl3_internal.h"
 #include "engine/platform/sdl3/window_registry_sdl3_internal.h"
@@ -172,8 +174,21 @@ Window::Impl::~Impl() {
         id_ = {};
         return;
     }
+    bool nativeDestroySafe = true;
+    if (platformLifetime_->pointerCapture != nullptr) {
+        auto captureRelease = platformLifetime_->pointerCapture->ReleaseIfOwned(id_);
+        if (captureRelease.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
+            nativeDestroySafe = platformLifetime_->pointerCapture->Target() != id_;
+        }
+    }
 #if defined(_WIN32)
     DisableWin32CustomChrome();
+    auto subclassRelease = ReleaseWin32WindowSubclass();
+    if (subclassRelease.IsErr()) {
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, subclassRelease.GetError());
+        AbandonWin32WindowSubclass();
+    }
 #else
     if (window_ != nullptr && chromeMode_ == WindowChromeMode::CustomEditorChrome) {
         (void)SDL_SetWindowHitTest(window_, nullptr, nullptr);
@@ -184,7 +199,6 @@ Window::Impl::~Impl() {
             SDL_DestroyCursor(cursor);
         }
     }
-    bool nativeDestroySafe = true;
     while (auto child = platformLifetime_->registry->FindFirstChild(id_)) {
         DUCT_LOG_ERROR(
             kLogCategory,
@@ -704,6 +718,43 @@ auto Window::SetParent(std::optional<WindowId> parent) -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto Window::SetPointerInputMode(WindowPointerInputMode mode) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetPointerInputMode");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (mode != WindowPointerInputMode::Normal && mode != WindowPointerInputMode::Passthrough) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Unknown window pointer-input mode",
+                                 ErrorSubsystem::Platform);
+    }
+    if (mode == impl_->pointerInputMode_) {
+        return Result<void>::Ok();
+    }
+
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (mode == WindowPointerInputMode::Passthrough &&
+        (driver == nullptr ||
+         !detail::ResolveSdlMultiWindowCapabilities(driver).pointerInputPassthrough)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string("Pointer-input passthrough is unsupported by SDL video driver: ") +
+                (driver != nullptr ? driver : "<none>"),
+            ErrorSubsystem::Platform);
+    }
+
+#if defined(_WIN32)
+    return impl_->SetWin32PointerInputMode(mode);
+#else
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "Pointer-input passthrough has no native backend implementation",
+                             ErrorSubsystem::Platform);
+#endif
+}
+
 auto Window::BeginRetirement() -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
@@ -712,6 +763,16 @@ auto Window::BeginRetirement() -> Result<void> {
     auto validation = impl_->ValidateLive("BeginRetirement");
     if (validation.IsErr()) {
         return validation;
+    }
+
+    if (impl_->platformLifetime_->pointerCapture != nullptr) {
+        auto captureRelease = impl_->platformLifetime_->pointerCapture->ReleaseIfOwned(impl_->id_);
+        if (captureRelease.IsErr()) {
+            return Result<void>::Err(
+                std::move(captureRelease)
+                    .TakeError()
+                    .WithContext("BeginRetirement could not release pointer capture"));
+        }
     }
 
     auto quarantine =

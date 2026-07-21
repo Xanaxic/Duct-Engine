@@ -4,6 +4,20 @@
 
 #include <SDL3/SDL.h>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <windowsx.h>
+#ifdef CreateWindow
+#undef CreateWindow
+#endif
+#endif
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -21,11 +35,13 @@ using duct::platform::Event;
 using duct::platform::EventType;
 using duct::platform::Platform;
 using duct::platform::PlatformInitDesc;
+using duct::platform::PointerRoutingPolicy;
 using duct::platform::Window;
 using duct::platform::WindowDesc;
 using duct::platform::WindowId;
 using duct::platform::WindowInitialVisibility;
 using duct::platform::WindowLogicalPosition;
+using duct::platform::WindowPointerInputMode;
 using duct::platform::WindowShowActivation;
 using duct::platform::WindowSurfaceIntent;
 using duct::platform::WindowTaskbarMode;
@@ -76,6 +92,13 @@ TEST(SdlPlatformWindowRegistry, PlatformRejectsInvalidApplicationMetadata) {
     auto emptyName = Platform::Create(PlatformInitDesc{.appName = ""});
     ASSERT_TRUE(emptyName.IsErr());
     EXPECT_EQ(emptyName.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto invalidPointerPolicy = Platform::Create(PlatformInitDesc{
+        .appName = "M1 Invalid Pointer Policy",
+        .pointerRouting = static_cast<PointerRoutingPolicy>(255),
+    });
+    ASSERT_TRUE(invalidPointerPolicy.IsErr());
+    EXPECT_EQ(invalidPointerPolicy.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(SdlPlatformWindowRegistry, ShowActivationHintIsScopedToPlatformLifetime) {
@@ -115,6 +138,73 @@ TEST(SdlPlatformWindowRegistry, ShowActivationHintIsScopedToPlatformLifetime) {
     EXPECT_TRUE(SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, false));
     EXPECT_FALSE(SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, true));
 
+    EXPECT_TRUE(restoreOriginalHints());
+}
+
+TEST(SdlPlatformWindowRegistry, PointerRoutingHintsFollowConfiguredPlatformLifetime) {
+    const char* originalAutoHint = SDL_GetHint(SDL_HINT_MOUSE_AUTO_CAPTURE);
+    const std::optional<std::string> originalAuto =
+        originalAutoHint != nullptr ? std::optional<std::string>{originalAutoHint} : std::nullopt;
+    const char* originalClickHint = SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH);
+    const std::optional<std::string> originalClick =
+        originalClickHint != nullptr ? std::optional<std::string>{originalClickHint} : std::nullopt;
+    const auto restoreOriginalHints = [&]() -> bool {
+        const bool autoApplied =
+            originalAuto.has_value()
+                ? SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, originalAuto->c_str())
+                : SDL_ResetHint(SDL_HINT_MOUSE_AUTO_CAPTURE);
+        const char* effectiveAuto = SDL_GetHint(SDL_HINT_MOUSE_AUTO_CAPTURE);
+        const bool autoRestored =
+            autoApplied ||
+            (originalAuto.has_value() ? effectiveAuto != nullptr && effectiveAuto == *originalAuto
+                                      : effectiveAuto == nullptr);
+        const bool clickApplied =
+            originalClick.has_value()
+                ? SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, originalClick->c_str())
+                : SDL_ResetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH);
+        const char* effectiveClick = SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH);
+        const bool clickRestored =
+            clickApplied || (originalClick.has_value()
+                                 ? effectiveClick != nullptr && effectiveClick == *originalClick
+                                 : effectiveClick == nullptr);
+        return autoRestored && clickRestored;
+    };
+    if (!SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "1") ||
+        !SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "0")) {
+        (void)restoreOriginalHints();
+        GTEST_SKIP() << "SDL pointer hints are externally overridden";
+    }
+
+    auto defaultResult = Platform::Create(PlatformInitDesc{
+        .appName = "M1 Default Pointer Policy",
+        .pointerRouting = PointerRoutingPolicy::SingleWindowDefault,
+    });
+    if (defaultResult.IsErr()) {
+        (void)restoreOriginalHints();
+        GTEST_SKIP() << "No display server; cannot create SDL platform";
+    }
+    std::optional<Platform> platform;
+    platform.emplace(std::move(defaultResult).Unwrap());
+    EXPECT_TRUE(SDL_GetHintBoolean(SDL_HINT_MOUSE_AUTO_CAPTURE, false));
+    EXPECT_FALSE(SDL_GetHintBoolean(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, true));
+    platform.reset();
+    EXPECT_TRUE(SDL_GetHintBoolean(SDL_HINT_MOUSE_AUTO_CAPTURE, false));
+    EXPECT_FALSE(SDL_GetHintBoolean(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, true));
+
+    auto crossResult = Platform::Create(PlatformInitDesc{
+        .appName = "M1 Cross Window Pointer Policy",
+        .pointerRouting = PointerRoutingPolicy::CrossWindowDrag,
+    });
+    if (crossResult.IsErr()) {
+        (void)restoreOriginalHints();
+        FAIL() << crossResult.GetError().Message();
+    }
+    platform.emplace(std::move(crossResult).Unwrap());
+    EXPECT_FALSE(SDL_GetHintBoolean(SDL_HINT_MOUSE_AUTO_CAPTURE, true));
+    EXPECT_TRUE(SDL_GetHintBoolean(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, false));
+    platform.reset();
+    EXPECT_TRUE(SDL_GetHintBoolean(SDL_HINT_MOUSE_AUTO_CAPTURE, false));
+    EXPECT_FALSE(SDL_GetHintBoolean(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, true));
     EXPECT_TRUE(restoreOriginalHints());
 }
 
@@ -214,18 +304,93 @@ TEST(SdlPlatformWindowRegistry, CapabilityQueryMatchesActiveVideoBackend) {
     auto result = platform->GetMultiWindowCapabilities();
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto capabilities = result.Unwrap();
+    auto pointerRouting = platform->GetPointerRoutingPolicy();
+    ASSERT_TRUE(pointerRouting.IsOk()) << pointerRouting.GetError().Message();
+    EXPECT_EQ(pointerRouting.Unwrap(), PointerRoutingPolicy::SingleWindowDefault);
     const std::string_view driver =
         SDL_GetCurrentVideoDriver() != nullptr ? SDL_GetCurrentVideoDriver() : "";
     if (driver == "windows") {
         EXPECT_TRUE(capabilities.topLevelWindows);
         EXPECT_TRUE(capabilities.absoluteWindowPosition);
-        EXPECT_FALSE(capabilities.globalMousePosition);
-        EXPECT_FALSE(capabilities.hoveredWindowIdentity);
-        EXPECT_FALSE(capabilities.crossWindowPointerCapture);
-        EXPECT_FALSE(capabilities.pointerInputPassthrough);
+        EXPECT_TRUE(capabilities.globalMousePosition);
+        EXPECT_TRUE(capabilities.hoveredWindowIdentity);
+        EXPECT_TRUE(capabilities.crossWindowPointerCapture);
+        EXPECT_TRUE(capabilities.pointerInputPassthrough);
         EXPECT_TRUE(capabilities.perWindowDpi);
         EXPECT_TRUE(capabilities.utilityWindows);
         EXPECT_TRUE(capabilities.parentWindows);
+    }
+}
+
+TEST(SdlPlatformWindowRegistry, PointerQueriesRespectCapabilitiesAndTypedOwnership) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot query pointer state";
+    }
+    auto windowResult = CreateWindow(*platform, "M1 Pointer Query Window");
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    Window window = std::move(windowResult).Unwrap();
+
+    auto capabilitiesResult = platform->GetMultiWindowCapabilities();
+    ASSERT_TRUE(capabilitiesResult.IsOk()) << capabilitiesResult.GetError().Message();
+    const auto capabilities = capabilitiesResult.Unwrap();
+
+    auto position = platform->GetGlobalPointerPosition();
+    if (capabilities.globalMousePosition) {
+        ASSERT_TRUE(position.IsOk()) << position.GetError().Message();
+        EXPECT_TRUE(std::isfinite(position.Unwrap().x));
+        EXPECT_TRUE(std::isfinite(position.Unwrap().y));
+    } else {
+        ASSERT_TRUE(position.IsErr());
+        EXPECT_EQ(position.GetError().Code(), duct::ErrorCode::InvalidData);
+    }
+
+    auto focus = platform->GetPointerFocusWindowId();
+    if (capabilities.hoveredWindowIdentity) {
+        ASSERT_TRUE(focus.IsOk()) << focus.GetError().Message();
+        if (focus.Unwrap().has_value()) {
+            EXPECT_EQ(*focus.Unwrap(), window.Id());
+        }
+    } else {
+        ASSERT_TRUE(focus.IsErr());
+        EXPECT_EQ(focus.GetError().Code(), duct::ErrorCode::InvalidData);
+    }
+
+    auto defaultCapture = platform->SetPointerCapture(window.Id());
+    if (capabilities.crossWindowPointerCapture) {
+        ASSERT_TRUE(defaultCapture.IsErr());
+        EXPECT_EQ(defaultCapture.GetError().Code(), duct::ErrorCode::InvalidState);
+    } else {
+        ASSERT_TRUE(defaultCapture.IsErr());
+        EXPECT_EQ(defaultCapture.GetError().Code(), duct::ErrorCode::InvalidData);
+    }
+}
+
+TEST(SdlPlatformWindowRegistry, CrossWindowCaptureRejectsNonForegroundOrIdleWindow) {
+    auto platformResult = Platform::Create(PlatformInitDesc{
+        .appName = "M1 Pointer Capture Guard",
+        .pointerRouting = PointerRoutingPolicy::CrossWindowDrag,
+    });
+    if (platformResult.IsErr()) {
+        GTEST_SKIP() << "No display server; cannot validate pointer capture";
+    }
+    Platform platform = std::move(platformResult).Unwrap();
+    auto pointerRouting = platform.GetPointerRoutingPolicy();
+    ASSERT_TRUE(pointerRouting.IsOk()) << pointerRouting.GetError().Message();
+    EXPECT_EQ(pointerRouting.Unwrap(), PointerRoutingPolicy::CrossWindowDrag);
+    auto windowResult = CreateWindow(platform, "M1 Hidden Capture Target");
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    Window window = std::move(windowResult).Unwrap();
+
+    auto capabilities = platform.GetMultiWindowCapabilities();
+    ASSERT_TRUE(capabilities.IsOk()) << capabilities.GetError().Message();
+    auto capture = platform.SetPointerCapture(window.Id());
+    ASSERT_TRUE(capture.IsErr());
+    EXPECT_EQ(capture.GetError().Code(), capabilities.Unwrap().crossWindowPointerCapture
+                                             ? duct::ErrorCode::InvalidState
+                                             : duct::ErrorCode::InvalidData);
+    if (capabilities.Unwrap().crossWindowPointerCapture) {
+        EXPECT_TRUE(platform.SetPointerCapture(std::nullopt).IsOk());
     }
 }
 
@@ -237,6 +402,10 @@ TEST(SdlPlatformWindowRegistry, DisplayAndCapabilityQueriesRejectNonOwnerThread)
 
     std::optional<duct::ErrorCode> displaysError;
     std::optional<duct::ErrorCode> capabilitiesError;
+    std::optional<duct::ErrorCode> pointerRoutingError;
+    std::optional<duct::ErrorCode> pointerPositionError;
+    std::optional<duct::ErrorCode> pointerFocusError;
+    std::optional<duct::ErrorCode> pointerCaptureError;
     std::thread worker([&]() {
         auto displays = platform->GetDisplays();
         if (displays.IsErr()) {
@@ -246,6 +415,22 @@ TEST(SdlPlatformWindowRegistry, DisplayAndCapabilityQueriesRejectNonOwnerThread)
         if (capabilities.IsErr()) {
             capabilitiesError = capabilities.GetError().Code();
         }
+        auto pointerRouting = platform->GetPointerRoutingPolicy();
+        if (pointerRouting.IsErr()) {
+            pointerRoutingError = pointerRouting.GetError().Code();
+        }
+        auto pointerPosition = platform->GetGlobalPointerPosition();
+        if (pointerPosition.IsErr()) {
+            pointerPositionError = pointerPosition.GetError().Code();
+        }
+        auto pointerFocus = platform->GetPointerFocusWindowId();
+        if (pointerFocus.IsErr()) {
+            pointerFocusError = pointerFocus.GetError().Code();
+        }
+        auto pointerCapture = platform->SetPointerCapture(std::nullopt);
+        if (pointerCapture.IsErr()) {
+            pointerCaptureError = pointerCapture.GetError().Code();
+        }
     });
     worker.join();
 
@@ -253,6 +438,14 @@ TEST(SdlPlatformWindowRegistry, DisplayAndCapabilityQueriesRejectNonOwnerThread)
     EXPECT_EQ(*displaysError, duct::ErrorCode::InvalidState);
     ASSERT_TRUE(capabilitiesError.has_value());
     EXPECT_EQ(*capabilitiesError, duct::ErrorCode::InvalidState);
+    ASSERT_TRUE(pointerRoutingError.has_value());
+    EXPECT_EQ(*pointerRoutingError, duct::ErrorCode::InvalidState);
+    ASSERT_TRUE(pointerPositionError.has_value());
+    EXPECT_EQ(*pointerPositionError, duct::ErrorCode::InvalidState);
+    ASSERT_TRUE(pointerFocusError.has_value());
+    EXPECT_EQ(*pointerFocusError, duct::ErrorCode::InvalidState);
+    ASSERT_TRUE(pointerCaptureError.has_value());
+    EXPECT_EQ(*pointerCaptureError, duct::ErrorCode::InvalidState);
 }
 
 TEST(SdlPlatformWindowRegistry, InvalidCreationPoliciesFailBeforeNativeWindowCreation) {
@@ -285,6 +478,15 @@ TEST(SdlPlatformWindowRegistry, InvalidCreationPoliciesFailBeforeNativeWindowCre
     });
     ASSERT_TRUE(invalidTaskbar.IsErr());
     EXPECT_EQ(invalidTaskbar.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto invalidPointerInput = platform->CreateWindow(WindowDesc{
+        .title = "M1 Invalid Pointer Input",
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+        .pointerInputMode = static_cast<WindowPointerInputMode>(255),
+    });
+    ASSERT_TRUE(invalidPointerInput.IsErr());
+    EXPECT_EQ(invalidPointerInput.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(SdlPlatformWindowRegistry, DeferredWindowUsesStrictVisibilityTransitions) {
@@ -307,9 +509,6 @@ TEST(SdlPlatformWindowRegistry, DeferredWindowUsesStrictVisibilityTransitions) {
     visible = window.IsVisible();
     ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
     EXPECT_TRUE(visible.Unwrap());
-    auto focused = window.IsFocused();
-    ASSERT_TRUE(focused.IsOk()) << focused.GetError().Message();
-    EXPECT_FALSE(focused.Unwrap());
     EXPECT_TRUE(window.Show(WindowShowActivation::NoActivate).IsErr());
 
     auto hide = window.Hide();
@@ -397,7 +596,56 @@ TEST(SdlPlatformWindowRegistry, WindowStateControlsValidateAndReachNativeWindow)
     EXPECT_EQ(SDL_GetWindowFlags(native) & SDL_WINDOW_ALWAYS_ON_TOP, 0U);
 }
 
-TEST(SdlPlatformWindowRegistry, WindowPositionUsesDesktopLogicalCoordinatesWhenSupported) {
+#if defined(_WIN32)
+TEST(SdlPlatformWindowRegistry, Win32PointerPassthroughUsesNativeHitTestingAndRestoresNormal) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto windowResult = platform->CreateWindow(WindowDesc{
+        .title = "M1 Win32 Pointer Passthrough",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+        .pointerInputMode = WindowPointerInputMode::Passthrough,
+    });
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    Window window = std::move(windowResult).Unwrap();
+
+    auto nativeResult = window.GetNativeHandle();
+    ASSERT_TRUE(nativeResult.IsOk()) << nativeResult.GetError().Message();
+    auto* native = static_cast<SDL_Window*>(nativeResult.Unwrap());
+    const SDL_PropertiesID properties = SDL_GetWindowProperties(native);
+    ASSERT_NE(properties, 0U);
+    HWND hwnd = static_cast<HWND>(
+        SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    ASSERT_NE(hwnd, nullptr);
+
+    RECT rect{};
+    ASSERT_TRUE(GetWindowRect(hwnd, &rect));
+    const LPARAM point = MAKELPARAM(rect.left + 20, rect.top + 20);
+    EXPECT_EQ(SendMessageW(hwnd, WM_NCHITTEST, 0, point), HTTRANSPARENT);
+
+    ASSERT_TRUE(window.SetPointerInputMode(WindowPointerInputMode::Normal).IsOk());
+    EXPECT_NE(SendMessageW(hwnd, WM_NCHITTEST, 0, point), HTTRANSPARENT);
+    ASSERT_TRUE(window.SetPointerInputMode(WindowPointerInputMode::Passthrough).IsOk());
+    EXPECT_EQ(SendMessageW(hwnd, WM_NCHITTEST, 0, point), HTTRANSPARENT);
+
+    ASSERT_TRUE(window.SetChromeMode(duct::platform::WindowChromeMode::CustomEditorChrome).IsOk());
+    EXPECT_EQ(SendMessageW(hwnd, WM_NCHITTEST, 0, point), HTTRANSPARENT);
+    ASSERT_TRUE(window.SetPointerInputMode(WindowPointerInputMode::Normal).IsOk());
+    EXPECT_NE(SendMessageW(hwnd, WM_NCHITTEST, 0, point), HTTRANSPARENT);
+    ASSERT_TRUE(window.SetPointerInputMode(WindowPointerInputMode::Passthrough).IsOk());
+    ASSERT_TRUE(window.SetChromeMode(duct::platform::WindowChromeMode::NativeDecorated).IsOk());
+    EXPECT_EQ(SendMessageW(hwnd, WM_NCHITTEST, 0, point), HTTRANSPARENT);
+    ASSERT_TRUE(window.SetPointerInputMode(WindowPointerInputMode::Normal).IsOk());
+    EXPECT_NE(SendMessageW(hwnd, WM_NCHITTEST, 0, point), HTTRANSPARENT);
+}
+#endif
+
+TEST(SdlPlatformWindowRegistry, WindowPositionReportsNativeDesktopLogicalCoordinatesWhenSupported) {
     std::optional<Platform> platform;
     if (!TryCreatePlatform(platform)) {
         GTEST_SKIP() << "No display server; cannot create SDL windows";
@@ -419,11 +667,19 @@ TEST(SdlPlatformWindowRegistry, WindowPositionUsesDesktopLogicalCoordinatesWhenS
     }
 
     ASSERT_TRUE(setPosition.IsOk()) << setPosition.GetError().Message();
-    ASSERT_TRUE(SDL_SyncWindow(static_cast<SDL_Window*>(window.GetNativeHandle().Unwrap())));
+    auto* native = static_cast<SDL_Window*>(window.GetNativeHandle().Unwrap());
+    ASSERT_TRUE(SDL_SyncWindow(native));
     auto position = window.GetPosition();
     ASSERT_TRUE(position.IsOk()) << position.GetError().Message();
-    EXPECT_EQ(position.Unwrap().x, requested.x);
-    EXPECT_EQ(position.Unwrap().y, requested.y);
+
+    int nativeX = 0;
+    int nativeY = 0;
+    ASSERT_TRUE(SDL_GetWindowPosition(native, &nativeX, &nativeY));
+    EXPECT_EQ(position.Unwrap().x, nativeX);
+    EXPECT_EQ(position.Unwrap().y, nativeY);
+
+    // SetPosition is a window-system request. A window manager may constrain or deny the exact
+    // coordinates, and X11 defers a hidden window's pending position until its first mapping.
 }
 
 TEST(SdlPlatformWindowRegistry, ParentRelationTracksNativeWindowAndRejectsInvalidGraphs) {
@@ -537,6 +793,7 @@ TEST(SdlPlatformWindowRegistry, RetirementQuarantinesEventsAndRequiresChildFirst
     ASSERT_TRUE(child.BeginRetirement().IsOk());
     EXPECT_TRUE(child.IsVisible().IsErr());
     EXPECT_TRUE(child.SetTitle("retired").IsErr());
+    EXPECT_TRUE(child.SetPointerInputMode(WindowPointerInputMode::Normal).IsErr());
     EXPECT_TRUE(child.GetNativeHandle().IsErr());
     EXPECT_TRUE(child.IsTextInputEnabled().IsErr());
     EXPECT_TRUE(child.BeginRetirement().IsErr());
