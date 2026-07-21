@@ -13,6 +13,10 @@ if(WIN32)
         win32/startup_window_thread_win32.cpp
         win32/startup_window_win32.cpp
     )
+elseif(UNIX AND NOT APPLE)
+    list(APPEND DUCT_STARTUP_PRESENTATION_SOURCES
+        linux/startup_window_linux.cpp
+    )
 endif()
 
 set(DUCT_STARTUP_PRESENTATION_HEADERS

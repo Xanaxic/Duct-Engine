@@ -1,6 +1,6 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-6 passed; execute Linux typed Unavailable next (2026-07-21)
+Status: S1-D steps 1-7 passed; execute machine-enforced boundaries next (2026-07-21)
 
 Date: 2026-07-20
 
@@ -1781,6 +1781,14 @@ cases 通过；其中 4 个 pure animation cases 固定全部时间/精度不变
 10 轮共 230 次通过。长阶段 case 每轮至少 10 秒不更新 snapshot，消费 330 个有界 deadline draw，并在
 中点完成响应探针与实际 native move/`WM_EXITSIZEMOVE` 归一化；测试 factory 全程抑制真实 show。MSVC 与
 clang-cl `/W4 /WX` target 均编译。S1-D 的下一执行点是步骤 7 Linux typed `Unavailable` capability。
+
+步骤 7 Linux capability 已于 2026-07-21 通过：Linux target 现在提供与 Windows 相同的
+`StartupWindow` public symbols，但 `QueryCapability()` 稳定返回携带 Platform diagnostic 的 typed
+`StartupWindowUnavailable`，误调用 `Create()` 也返回同一显式 Err；backend 不创建 native state/thread，
+不读取或校验 startup assets，也不伪造可成功的 headless window handle。2 个 Linux-only cases 固定
+capability variant、diagnostic code/subsystem/message/native-code absence 与 Create failure；GCC、Clang 均完成
+target link，Linux startup-presentation 26/26 `no_window` cases 通过。下一执行点是步骤 8 machine-enforced
+include/link boundaries。
 
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，

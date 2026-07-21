@@ -13,6 +13,10 @@ if(WIN32)
         test_startup_window_win32.cpp
         ${PROJECT_SOURCE_DIR}/resources/windows/editor.manifest
     )
+elseif(UNIX AND NOT APPLE)
+    list(APPEND DUCT_STARTUP_PRESENTATION_TEST_SOURCES
+        test_startup_window_linux.cpp
+    )
 endif()
 
 duct_add_gtest(duct_test_startup_window_model

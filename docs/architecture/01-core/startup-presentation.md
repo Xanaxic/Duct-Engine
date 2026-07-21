@@ -30,8 +30,8 @@ failure、确定性 close/join 和 target-private WIC/DirectWrite/Direct2D compo
 resolver、初始 cursor-monitor/真实 DPI/native placement/selected-tier compositor、运行中 `WM_DPICHANGED`
 transactional target/tier rebuild、delayed reveal、background safe-zone native drag 与 `WM_EXITSIZEMOVE`
 monitor/layout 归一化。pure animation owner 以调用方提供的单调时间生成 400 ms 省略号、120 ms 事实进度
-插值和当前 gate 的低亮活动光；native message loop 只在下一相位边界唤醒并重绘。Linux capability 与产品
-composition 路径尚未实现。
+插值和当前 gate 的低亮活动光；native message loop 只在下一相位边界唤醒并重绘。Linux backend 已以
+typed `StartupWindowUnavailable` 闭合；产品 composition 路径尚未实现。
 
 ## 依赖
 
@@ -50,6 +50,8 @@ composition 路径尚未实现。
   selection、固定设计槽位 transform、background hit region 与 completed-move policy；
 - `startup_window_animation.*`：不访问 OS/文件系统/时钟的单调动画状态机，拥有省略号、事实进度插值、
   gate activity pulse 与下一次视觉相位 deadline；
+- `linux/startup_window_linux.cpp`：Linux public symbol owner；只返回 typed unavailable capability/diagnostic，
+  不创建 native state/thread 或接触 startup assets；
 - `win32/startup_window_win32.cpp`：creator-thread public handle/factory、terminal observation、test seam；
 - `win32/startup_window_thread_win32.cpp`：dedicated STA thread、隐藏 HWND/message loop、create handshake 与
   reveal/animation deadline 调度和 native cleanup；`startup_window_win32_internal.h` 是 public handle、thread
@@ -128,6 +130,9 @@ Windows `StartupWindow` 额外固定：
     phase 计算下一 deadline，迟到时跳过已错过 sample，不累积漂移、不追帧突发；可见/测试抑制显示后约
     30 Hz，idle 时只为下一次 400 ms 文字变化唤醒。合法 `uint64_t` gate 若在 `double` presentation precision
     中坍缩为零宽则不画 activity，也不为不可见 pulse 持续调度。
+16. Linux 不伪造可用 backend：`QueryCapability()` 返回携带 Platform diagnostic 的 typed
+    `StartupWindowUnavailable`，`Create()` 返回同一显式 Err；不会创建假的 headless handle、native thread，
+    不读取 startup assets，也不把 presentation 缺失注册成被跳过的 engine startup 工作量。
 
 ## 设计决策
 
@@ -149,6 +154,8 @@ Windows `StartupWindow` 额外固定：
 - animation policy 不读系统时钟、不建 timer thread、不在 snapshot 中伪造 frame；pure owner 返回当前
   frame 与下一相位相对 deadline，native thread 将它与 reveal deadline 合并到同一个可中断 message wait。
   status 字段是事实 base text，动画尾点由 presentation 单点拥有；
+- Linux policy 通过 capability variant 表达不可用；产品 startup session 负责记录一次 warning 后继续真实
+  startup transaction，presentation backend 不吞错、不模拟成功；
 - Win32 create fault、user close、async failure 与 responsiveness 使用 internal deterministic seam 测试；
   seam 不进入 public API；
 - runtime 已拥有 selected-tier 文件存在性、container/decode、actual dimensions 与 DirectWrite font
@@ -157,9 +164,9 @@ Windows `StartupWindow` 额外固定：
 
 ## 当前缺口
 
-尚未实现 Linux typed Unavailable、Editor product session/link，以及专用 startup background/font bundle。
-因此当前只能宣称 Windows native compositor + transactional DPI + delayed reveal + native drag + activity
-foundation，不能宣称产品 Loading 或最终视觉已完成。
+尚未实现 Editor product session/link，以及专用 startup background/font bundle。因此当前只能宣称 Windows
+native compositor + transactional DPI + delayed reveal + native drag + activity foundation，以及 Linux typed
+unavailable capability；不能宣称产品 Loading 或最终视觉已完成。
 
 ## 验证
 
@@ -180,3 +187,7 @@ origin adoption。新增长阶段 activity case 在至少 10 秒不更新 snapsh
 deadline draw，并在中点完成 responsiveness probe 与实际 move/`WM_EXITSIZEMOVE` 归一化。当前 23 个 Win32
 cases 各 repeat-until-fail 10 轮，共 230 次通过；所有用例经 target-private factory 保持 hidden，不执行
 生产 `ShowWindow` 路径。
+
+Linux target 在 GCC 与 Clang 下均链接；同一 test executable 运行 24 个 pure model/layout/animation/mailbox
+cases，加 2 个 Linux-only capability/Create cases，共 26/26 `no_window` cases。Linux-only cases 核对 typed
+variant、diagnostic code/subsystem/message、无 native code，以及 Create 不返回伪成功 handle。
