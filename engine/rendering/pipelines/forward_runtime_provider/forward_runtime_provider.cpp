@@ -17,6 +17,7 @@ namespace {
     return render_pipeline_forward::ForwardSceneRuntimeContext{
         .window = context.window,
         .rhiDevice = context.rhiDevice,
+        .primaryPresentationTarget = context.primaryPresentationTarget,
         .gpuRuntime = context.gpuRuntime,
         .vfs = context.vfs,
         .assetRegistry = context.assetRegistry,

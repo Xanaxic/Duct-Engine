@@ -20,7 +20,6 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 
 #include <chrono>
 #include <cmath>
@@ -83,22 +82,23 @@ constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
             ErrorCode::InvalidData, "ProjectManager setup requires an RHI device",
             duct::ErrorSubsystem::Editor);
     }
-    auto swapchainResult = engine.rhiDevice->GetSwapchain();
-    if (swapchainResult.IsErr()) {
-        return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                    "ProjectManager swapchain query failed");
+    auto targetInfoResult =
+        engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
+    if (targetInfoResult.IsErr()) {
+        return duct::PropagateError(std::move(targetInfoResult).TakeError(),
+                                    "ProjectManager presentation target query failed");
     }
-    const auto& swapchain = swapchainResult.Unwrap().get();
+    const auto targetInfo = targetInfoResult.Unwrap();
     render::RenderOutputSetDesc outputSet;
     outputSet.outputs.push_back(render::RenderOutputDesc{
         .outputId = render::RenderOutputId{"project_manager.swapchain"},
         .surfaceId = render::RenderSurfaceId{"application.window.swapchain"},
         .kind = render::RenderOutputKind::Swapchain,
-        .format = swapchain.GetFormat(),
+        .format = targetInfo.colorFormat,
         .extent =
             render::RenderExtent2D{
-                .width = swapchain.GetWidth(),
-                .height = swapchain.GetHeight(),
+                .width = targetInfo.width,
+                .height = targetInfo.height,
             },
         .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
     });
@@ -592,25 +592,38 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
             ErrorCode::InvalidData,
             "ProjectManager: requires frame resource context for UI descriptors");
     }
+    const auto* primaryTarget =
+        context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
+    if (primaryTarget == nullptr) {
+        return discardFinalizedUiFrame(
+            ErrorCode::InvalidState,
+            "ProjectManager requires the explicitly acquired primary presentation target");
+    }
+    const rhi::FrameResourceContext rhiFrameResource{
+        .frameSlot = context.renderFrameResource->frameSlot,
+        .framesInFlight = context.renderFrameResource->framesInFlight,
+        .frameSerial = context.renderFrameResource->frameSerial,
+    };
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
-    const auto backbuffer = builder.ImportBackbuffer(
-        "swapchain", frame_graph::FrameGraphTextureDesc{
-                         .width = impl_->setupDesc.outputSet.outputs[0].extent.width,
-                         .height = impl_->setupDesc.outputSet.outputs[0].extent.height,
-                         .format = impl_->setupDesc.outputSet.outputs[0].format,
-                         .initialState = rhi::ResourceState::Present,
-                         .debugName = "project_manager.swapchain",
-                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
-                         .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
-                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
-                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
-                         .frameSerial = context.renderFrameResource->frameSerial,
-                         .frameSlot = context.renderFrameResource->frameSlot,
-                     });
+    auto importedTarget = builder.ImportPresentationTarget(
+        "project_manager.primary_presentation_target", primaryTarget->target, primaryTarget->info,
+        rhiFrameResource);
+    if (importedTarget.IsErr()) {
+        return discardFinalizedUiFrameError(std::move(importedTarget).TakeError());
+    }
+    const auto backbuffer = importedTarget.Unwrap();
+    const auto acquiredInfo = primaryTarget->info;
+    auto& presentationOutput = impl_->setupDesc.outputSet.outputs[0];
+    presentationOutput.format = acquiredInfo.colorFormat;
+    presentationOutput.extent = {
+        .width = acquiredInfo.width,
+        .height = acquiredInfo.height,
+    };
 
     auto pass = builder.BeginPass(
         "project_manager_swapchain", frame_graph::PassType::Graphics,
-        [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, renderFrameSlot, backbuffer,
+         acquiredInfo](frame_graph::ExecuteContext& ctx) -> Result<void> {
             const auto discardFinalizedUiFrameError = [this](Error error) -> Result<void> {
                 auto discarded = impl_->uiHost->DiscardFinalizedFrame();
                 if (discarded.IsErr()) {
@@ -620,25 +633,26 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
                 }
                 return Result<void>::Err(std::move(error));
             };
-            auto swapchainResult = ctx.device.GetSwapchain();
-            if (swapchainResult.IsErr()) {
+            auto presentationTarget =
+                ctx.ResolvePresentationTarget(backbuffer, frame_graph::FrameAccessIntent::Write);
+            if (presentationTarget.IsErr()) {
                 return discardFinalizedUiFrameError(
-                    std::move(swapchainResult)
+                    std::move(presentationTarget)
                         .TakeError()
-                        .WithContext("ProjectManager swapchain pass failed"));
+                        .WithContext("ProjectManager presentation target resolve failed"));
             }
-            const auto& swapchain = swapchainResult.Unwrap().get();
 
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.target.kind =
-                rhi::RenderingAttachmentTargetKind::Swapchain;
-            renderingInfo.colorAttachment.format = swapchain.GetFormat();
+                rhi::RenderingAttachmentTargetKind::PresentationTarget;
+            renderingInfo.colorAttachment.target.presentationTarget = presentationTarget.Unwrap();
+            renderingInfo.colorAttachment.format = acquiredInfo.colorFormat;
             renderingInfo.colorAttachment.clearColor = {0.03F, 0.035F, 0.04F, 1.0F};
             renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
-            renderingInfo.renderWidth = swapchain.GetWidth();
-            renderingInfo.renderHeight = swapchain.GetHeight();
+            renderingInfo.renderWidth = acquiredInfo.width;
+            renderingInfo.renderHeight = acquiredInfo.height;
             renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto begin = ctx.commandList.BeginRendering(renderingInfo);

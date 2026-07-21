@@ -21,6 +21,7 @@
 
 namespace duct::app {
 struct EngineContext;
+class StartupGateWriter;
 } // namespace duct::app
 
 namespace duct::render_runtime {
@@ -87,8 +88,8 @@ class EditorWorkbench {
     EditorWorkbench(EditorWorkbench&&) noexcept;
     auto operator=(EditorWorkbench&&) noexcept -> EditorWorkbench&;
 
-    [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc)
-        -> Result<void>;
+    [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc,
+                                  app::StartupGateWriter* startupGates = nullptr) -> Result<void>;
 
     /// Load persisted dock layout once after the ImGui backend has created and
     /// made its context current, but before the first frame draws windows.

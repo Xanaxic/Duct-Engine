@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <utility>
+
 namespace {
 
 using duct::rhi::FrameResourceContext;
@@ -64,23 +66,26 @@ class NullCommandList final : public duct::rhi::RHICommandList {
 
 // ── FrameResourceContext validity contract ──────────────────────────
 
-// After a successful BeginFrame(), GetFrameResourceContext() must return Ok.
+// After a successful presentation batch begin, GetFrameResourceContext() must return Ok.
 TEST(RhiFrameResource, ValidDuringFrame) {
     MockDevice device;
-    const auto beginResult = device.BeginFrame();
+    auto beginResult = device.BeginPrimaryPresentationBatchForTest();
     ASSERT_TRUE(beginResult.IsOk());
+    auto active = std::move(beginResult).Unwrap();
 
     const auto ctxResult = device.GetFrameResourceContext();
     EXPECT_TRUE(ctxResult.IsOk());
+    EXPECT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 }
 
-// After BeginFrame(), the returned context values must be consistent.
-TEST(RhiFrameResource, ContextValuesConsistentAfterBeginFrame) {
+// After a presentation batch begins, the returned context values must be consistent.
+TEST(RhiFrameResource, ContextValuesConsistentAfterBatchBegin) {
     MockDevice device;
     device.SetFrameConfig(/*framesInFlight=*/3, /*currentFrameSlot=*/1);
 
-    const auto beginResult = device.BeginFrame();
+    auto beginResult = device.BeginPrimaryPresentationBatchForTest();
     ASSERT_TRUE(beginResult.IsOk());
+    auto active = std::move(beginResult).Unwrap();
 
     const auto ctxResult = device.GetFrameResourceContext();
     ASSERT_TRUE(ctxResult.IsOk());
@@ -88,27 +93,30 @@ TEST(RhiFrameResource, ContextValuesConsistentAfterBeginFrame) {
     const FrameResourceContext ctx = ctxResult.Unwrap();
     EXPECT_EQ(ctx.frameSlot, 1u);
     EXPECT_EQ(ctx.framesInFlight, 3u);
-    // frameSerial starts at 0 and is incremented to 1 by the first BeginFrame().
+    // frameSerial starts at 0 and is incremented to 1 by the first active batch.
     EXPECT_EQ(ctx.frameSerial, 1u);
+    EXPECT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 }
 
 // frameSerial must increase monotonically across frames.
 TEST(RhiFrameResource, FrameSerialIncrementsEachFrame) {
     MockDevice device;
 
-    const auto begin1 = device.BeginFrame();
+    auto begin1 = device.BeginPrimaryPresentationBatchForTest();
     ASSERT_TRUE(begin1.IsOk());
+    auto active1 = std::move(begin1).Unwrap();
     const auto ctx1 = device.GetFrameResourceContext();
     ASSERT_TRUE(ctx1.IsOk());
     const std::uint64_t serial1 = ctx1.Unwrap().frameSerial;
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active1.batch)).IsOk());
 
-    const auto begin2 = device.BeginFrame();
+    auto begin2 = device.BeginPrimaryPresentationBatchForTest();
     ASSERT_TRUE(begin2.IsOk());
+    auto active2 = std::move(begin2).Unwrap();
     const auto ctx2 = device.GetFrameResourceContext();
     ASSERT_TRUE(ctx2.IsOk());
     const std::uint64_t serial2 = ctx2.Unwrap().frameSerial;
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active2.batch)).IsOk());
 
     EXPECT_GT(serial2, serial1);
 }
@@ -120,13 +128,14 @@ TEST(RhiFrameResource, InvalidBeforeAnyBeginFrame) {
     EXPECT_TRUE(ctxResult.IsErr());
 }
 
-// After AbortFrame(), the context must be invalidated.
-TEST(RhiFrameResource, InvalidAfterAbortFrame) {
+// After AbortPresentationBatch(), the context must be invalidated.
+TEST(RhiFrameResource, InvalidAfterAbortPresentationBatch) {
     MockDevice device;
-    const auto beginResult = device.BeginFrame();
+    auto beginResult = device.BeginPrimaryPresentationBatchForTest();
     ASSERT_TRUE(beginResult.IsOk());
+    auto active = std::move(beginResult).Unwrap();
 
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 
     const auto ctxResult = device.GetFrameResourceContext();
     EXPECT_TRUE(ctxResult.IsErr());
@@ -137,46 +146,18 @@ TEST(RhiFrameResource, InvalidAfterAbortFrame) {
 // frame-in-progress flag is cleared.
 TEST(RhiFrameResource, InvalidAfterSubmitAndPresent) {
     MockDevice device;
-    const auto beginResult = device.BeginFrame();
+    auto beginResult = device.BeginPrimaryPresentationBatchForTest();
     ASSERT_TRUE(beginResult.IsOk());
+    auto active = std::move(beginResult).Unwrap();
 
     NullCommandList cmdList;
-    (void)device.SubmitAndPresent(cmdList);
+    (void)device.SubmitAndPresent(std::move(active.batch), cmdList);
 
     const auto ctxResult = device.GetFrameResourceContext();
     EXPECT_TRUE(ctxResult.IsErr());
 }
 
-TEST(RhiSubmitAndPresentOutcome, TrackedAlternativesRequireAndExposeValidProgress) {
-    constexpr duct::rhi::GpuProgressValue progress{7};
-
-    const duct::rhi::RhiPresentedSubmission presented(progress);
-    const duct::rhi::RhiSwapchainOutOfDateSubmission outOfDate(progress);
-    const duct::rhi::RhiPresentFailedSubmission presentFailed(
-        progress, duct::Error(duct::ErrorCode::BackendFailure, "test present failure",
-                              duct::ErrorSubsystem::Rendering));
-
-    EXPECT_EQ(presented.Progress(), progress);
-    EXPECT_EQ(outOfDate.Progress(), progress);
-    EXPECT_EQ(presentFailed.Progress(), progress);
-    EXPECT_TRUE(presented.Progress().IsValid());
-    EXPECT_TRUE(outOfDate.Progress().IsValid());
-    EXPECT_TRUE(presentFailed.Progress().IsValid());
-}
-
-TEST(RhiSubmitAndPresentOutcome, InvalidTrackedProgressIsFatal) {
-    EXPECT_DEATH_IF_SUPPORTED((void)duct::rhi::RhiPresentedSubmission({}),
-                              "requires valid GPU progress");
-    EXPECT_DEATH_IF_SUPPORTED((void)duct::rhi::RhiSwapchainOutOfDateSubmission({}),
-                              "requires valid GPU progress");
-    EXPECT_DEATH_IF_SUPPORTED(
-        (void)duct::rhi::RhiPresentFailedSubmission(
-            {}, duct::Error(duct::ErrorCode::BackendFailure, "test present failure",
-                            duct::ErrorSubsystem::Rendering)),
-        "requires valid GPU progress");
-}
-
-TEST(RhiSubmitAndPresentOutcome, UntrackableSubmissionRequiresTerminalDeviceLostError) {
+TEST(SubmitPresentationBatchOutcome, UntrackableSubmissionRequiresTerminalDeviceLostError) {
     duct::rhi::RhiUntrackableSubmission untrackable(duct::Error(
         duct::ErrorCode::DeviceLost, "test terminal submission", duct::ErrorSubsystem::Rendering));
     EXPECT_EQ(untrackable.GetError().Code(), duct::ErrorCode::DeviceLost);

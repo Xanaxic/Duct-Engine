@@ -362,8 +362,8 @@ auto ForwardFrameTargetManager::EnsureFrameTargetsAndTonemap() -> Result<void> {
 }
 
 auto ForwardFrameTargetManager::ImportSceneTargets(frame_graph::FrameGraphBuilder& builder,
-                                                   std::uint64_t frameSerial,
-                                                   std::uint32_t frameSlot) -> Result<void> {
+                                                   rhi::FrameResourceContext frameResource)
+    -> Result<void> {
     hasPendingTargetStates_ = false;
     if (!sceneColor_.IsValid() || !sceneDepth_.IsValid()) {
         return Result<void>::Err(
@@ -383,8 +383,8 @@ auto ForwardFrameTargetManager::ImportSceneTargets(frame_graph::FrameGraphBuilde
             .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
             .outputKind = frame_graph::FrameOutputKind::Offscreen,
             .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
-            .frameSerial = frameSerial,
-            .frameSlot = frameSlot,
+            .frameSerial = frameResource.frameSerial,
+            .frameSlot = frameResource.frameSlot,
         });
     sceneDepthResource_ = builder.ImportTexture(
         "SceneDepth", sceneDepth_,
@@ -398,16 +398,16 @@ auto ForwardFrameTargetManager::ImportSceneTargets(frame_graph::FrameGraphBuilde
             .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
             .outputKind = frame_graph::FrameOutputKind::Offscreen,
             .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
-            .frameSerial = frameSerial,
-            .frameSlot = frameSlot,
+            .frameSerial = frameResource.frameSerial,
+            .frameSlot = frameResource.frameSlot,
         });
     viewportColorResource_ = frame_graph::kInvalidResourceHandle;
     return Result<void>::Ok();
 }
 
-auto ForwardFrameTargetManager::AddTonemapPass(frame_graph::FrameGraph& frameGraph,
-                                               std::uint64_t frameSerial, std::uint32_t frameSlot,
-                                               bool preservesSceneDepth)
+auto ForwardFrameTargetManager::AddTonemapPass(
+    frame_graph::FrameGraph& frameGraph, rhi::FrameResourceContext frameResource,
+    const rhi::AcquiredPresentationTarget* presentationTarget, bool preservesSceneDepth)
     -> Result<postprocess::PostProcessImage> {
     auto& builder = frameGraph.GetBuilder();
     postprocess::TonemapPassDesc tonemapDesc;
@@ -437,8 +437,8 @@ auto ForwardFrameTargetManager::AddTonemapPass(frame_graph::FrameGraph& frameGra
                 .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
                 .outputKind = frame_graph::FrameOutputKind::Viewport,
                 .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
-                .frameSerial = frameSerial,
-                .frameSlot = frameSlot,
+                .frameSerial = frameResource.frameSerial,
+                .frameSlot = frameResource.frameSlot,
             });
         tonemapDesc.ldrOutput = postprocess::PostProcessImage{
             .texture = viewportColor_,
@@ -448,6 +448,12 @@ auto ForwardFrameTargetManager::AddTonemapPass(frame_graph::FrameGraph& frameGra
             .format = viewportColorFormat_,
         };
     } else {
+        if (presentationTarget == nullptr || !presentationTarget->target.IsValid()) {
+            return Result<postprocess::PostProcessImage>::Err(
+                ErrorCode::InvalidData,
+                "ForwardFrameTargetManager requires an explicitly acquired presentation target",
+                duct::ErrorSubsystem::Rendering);
+        }
         if (sceneColorWidth_ != swapchainWidth_ || sceneColorHeight_ != swapchainHeight_) {
             return Result<postprocess::PostProcessImage>::Err(
                 ErrorCode::InvalidData,
@@ -455,22 +461,22 @@ auto ForwardFrameTargetManager::AddTonemapPass(frame_graph::FrameGraph& frameGra
                 "backbuffer extents",
                 duct::ErrorSubsystem::Rendering);
         }
+        const auto& acquiredInfo = presentationTarget->info;
+        if (acquiredInfo.width != swapchainWidth_ || acquiredInfo.height != swapchainHeight_ ||
+            acquiredInfo.colorFormat != swapchainFormat_) {
+            return Result<postprocess::PostProcessImage>::Err(
+                ErrorCode::InvalidState,
+                "ForwardFrameTargetManager target state does not match the exact acquired image",
+                duct::ErrorSubsystem::Rendering);
+        }
+        auto importedTarget = builder.ImportPresentationTarget(
+            "primary_presentation_target", presentationTarget->target, acquiredInfo, frameResource);
+        if (importedTarget.IsErr()) {
+            return Result<postprocess::PostProcessImage>::Err(
+                std::move(importedTarget).TakeError());
+        }
         tonemapDesc.ldrOutput = postprocess::PostProcessImage{
-            .resource = builder.ImportBackbuffer(
-                "swapchain",
-                frame_graph::FrameGraphTextureDesc{
-                    .width = swapchainWidth_,
-                    .height = swapchainHeight_,
-                    .format = swapchainFormat_,
-                    .initialState = rhi::ResourceState::Present,
-                    .debugName = "swapchain",
-                    .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
-                    .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
-                    .outputKind = frame_graph::FrameOutputKind::Swapchain,
-                    .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
-                    .frameSerial = frameSerial,
-                    .frameSlot = frameSlot,
-                }),
+            .resource = importedTarget.Unwrap(),
             .width = swapchainWidth_,
             .height = swapchainHeight_,
             .format = swapchainFormat_,

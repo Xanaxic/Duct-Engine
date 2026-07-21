@@ -27,11 +27,23 @@ TEST(WindowResizeCoordinator, CoalescesToLatestFramebufferExtent) {
     const auto now = WindowResizeCoordinator::Clock::time_point{};
     coordinator.Observe(Resize(800, 600));
     coordinator.Observe(Resize(900, 700));
+    EXPECT_TRUE(coordinator.HasPendingExtent());
 
     const auto extent = coordinator.TakeReadyExtent(now);
     ASSERT_TRUE(extent.has_value());
     EXPECT_EQ(extent->width, 900u);
     EXPECT_EQ(extent->height, 700u);
+    EXPECT_FALSE(coordinator.HasPendingExtent());
+}
+
+TEST(WindowResizeCoordinator, TracksCompletedEventPumpGeneration) {
+    WindowResizeCoordinator coordinator;
+    EXPECT_EQ(coordinator.EventPumpGeneration(), 0U);
+
+    coordinator.CompleteEventPump();
+    coordinator.CompleteEventPump();
+
+    EXPECT_EQ(coordinator.EventPumpGeneration(), 2U);
 }
 
 TEST(WindowResizeCoordinator, InteractiveResizeIsIdempotentAndThrottlesRebuild) {

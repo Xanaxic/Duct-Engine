@@ -17,6 +17,7 @@ namespace duct::rhi::d3d12 {
 namespace {
 
 constexpr DXGI_FORMAT kPresentationFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+constexpr UINT kPresentationSwapchainFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 
 [[nodiscard]] auto PresentationTargetError(ErrorCode code, std::string message) -> Error {
     return Error(code, std::move(message), ErrorSubsystem::Rendering);
@@ -52,8 +53,8 @@ auto ResolveD3D12PresentationMode(PresentMode preferred) -> Result<PresentMode> 
         return Result<PresentMode>::Ok(PresentMode::Immediate);
     case PresentMode::Fifo:
     case PresentMode::Mailbox:
-        // DXGI flip-model v2 has no mailbox contract in the current backend. FIFO is the explicit
-        // supported fallback; actual target mode remains queryable through the v2 wrapper.
+        // DXGI flip-model presentation has no mailbox contract in the current backend. FIFO is
+        // the explicit supported fallback; the resolved target mode remains publicly queryable.
         return Result<PresentMode>::Ok(PresentMode::Fifo);
     }
     return Result<PresentMode>::Err(PresentationTargetError(
@@ -120,6 +121,7 @@ auto D3D12PresentationTarget::Create(D3D12PresentationTargetCreateInfo info)
     desc.Scaling = DXGI_SCALING_STRETCH;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     desc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+    desc.Flags = kPresentationSwapchainFlags;
 
     Microsoft::WRL::ComPtr<IDXGISwapChain1> swapchain1;
     result = target->factory_->CreateSwapChainForHwnd(target->commandQueue_, target->hwnd_, &desc,
@@ -135,6 +137,25 @@ auto D3D12PresentationTarget::Create(D3D12PresentationTargetCreateInfo info)
             MakeD3D12Error(*target->deviceLostTracker_, "IDXGISwapChain1::As", result,
                            target->device_, ErrorCode::SwapchainCreationFailed));
     }
+    Microsoft::WRL::ComPtr<IDXGISwapChain2> swapchain2;
+    result = target->swapchain_.As(&swapchain2);
+    if (FAILED(result)) {
+        return Result<std::unique_ptr<D3D12PresentationTarget>>::Err(
+            MakeD3D12Error(*target->deviceLostTracker_, "IDXGISwapChain3::As(IDXGISwapChain2)",
+                           result, target->device_, ErrorCode::SwapchainCreationFailed));
+    }
+    result = swapchain2->SetMaximumFrameLatency(1);
+    if (FAILED(result)) {
+        return Result<std::unique_ptr<D3D12PresentationTarget>>::Err(
+            MakeD3D12Error(*target->deviceLostTracker_, "IDXGISwapChain2::SetMaximumFrameLatency",
+                           result, target->device_, ErrorCode::SwapchainCreationFailed));
+    }
+    target->frameLatencyWaitableObject_ = swapchain2->GetFrameLatencyWaitableObject();
+    if (target->frameLatencyWaitableObject_ == nullptr) {
+        return Result<std::unique_ptr<D3D12PresentationTarget>>::Err(PresentationTargetError(
+            ErrorCode::SwapchainCreationFailed,
+            "D3D12 presentation target did not expose its frame-latency waitable object"));
+    }
     result = target->factory_->MakeWindowAssociation(target->hwnd_, DXGI_MWA_NO_ALT_ENTER);
     if (FAILED(result)) {
         return Result<std::unique_ptr<D3D12PresentationTarget>>::Err(
@@ -149,6 +170,13 @@ auto D3D12PresentationTarget::Create(D3D12PresentationTargetCreateInfo info)
             std::move(rebuild).TakeError());
     }
     return Result<std::unique_ptr<D3D12PresentationTarget>>::Ok(std::move(target));
+}
+
+D3D12PresentationTarget::~D3D12PresentationTarget() {
+    if (frameLatencyWaitableObject_ != nullptr) {
+        CloseHandle(frameLatencyWaitableObject_);
+        frameLatencyWaitableObject_ = nullptr;
+    }
 }
 
 auto D3D12PresentationTarget::IsInitialized() const noexcept -> bool {
@@ -181,8 +209,8 @@ auto D3D12PresentationTarget::ApplyPendingResizeAfterGpuIdle() -> Result<void> {
     }
 
     renderTargets_.clear();
-    const HRESULT result =
-        swapchain_->ResizeBuffers(bufferCount_, pendingWidth_, pendingHeight_, format_, 0);
+    const HRESULT result = swapchain_->ResizeBuffers(bufferCount_, pendingWidth_, pendingHeight_,
+                                                     format_, kPresentationSwapchainFlags);
     if (FAILED(result)) {
         Error error = MakeD3D12Error(*deviceLostTracker_, "IDXGISwapChain::ResizeBuffers", result,
                                      device_, ErrorCode::SwapchainCreationFailed);
@@ -228,10 +256,17 @@ auto D3D12PresentationTarget::GetCurrentRtv() const noexcept -> D3D12_CPU_DESCRI
     return handle;
 }
 
-auto D3D12PresentationTarget::Present() noexcept -> HRESULT {
+auto D3D12PresentationTarget::Present(PresentationPacingRole pacingRole) noexcept -> HRESULT {
     DUCT_ASSERT(IsInitialized(), "D3D12 presentation target must be initialized before Present");
-    const UINT syncInterval = presentMode_ == PresentMode::Immediate ? 0U : 1U;
-    return swapchain_->Present(syncInterval, 0);
+    const bool follower = pacingRole == PresentationPacingRole::Follower;
+    const UINT syncInterval = follower || presentMode_ == PresentMode::Immediate ? 0U : 1U;
+    const UINT flags = follower ? DXGI_PRESENT_DO_NOT_WAIT : 0U;
+    return swapchain_->Present(syncInterval, flags);
+}
+
+auto D3D12PresentationTarget::IsFrameLatencyCompletionReady() const noexcept -> bool {
+    return frameLatencyWaitableObject_ != nullptr &&
+           WaitForSingleObject(frameLatencyWaitableObject_, 0) == WAIT_OBJECT_0;
 }
 
 auto D3D12PresentationTarget::GetFormat() const noexcept -> Format {

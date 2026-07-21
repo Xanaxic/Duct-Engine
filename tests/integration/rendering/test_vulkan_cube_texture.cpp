@@ -24,7 +24,8 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct LogScope {
@@ -102,7 +103,8 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), window);
     ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::Vulkan);
 
     duct::rhi::TextureDesc cubeDesc{};

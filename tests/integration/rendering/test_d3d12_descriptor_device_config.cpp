@@ -88,7 +88,8 @@ TEST(D3D12DescriptorDeviceConfig, CustomDescriptorHeapBudgetIsReportedByRhiDiagn
     if (deviceResult.IsErr()) {
         GTEST_SKIP() << deviceResult.GetError().Message();
     }
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
 
     const auto diagnostics = device->CaptureDescriptorHeapDiagnostics();
     ASSERT_TRUE(diagnostics.supported);
@@ -113,15 +114,16 @@ TEST(D3D12DescriptorDeviceConfig, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
     if (controlDevice.IsErr()) {
         GTEST_SKIP() << controlDevice.GetError().Message();
     }
-    auto control = std::move(controlDevice).Unwrap();
-    control.reset();
+    auto controlCreated = std::move(controlDevice).Unwrap();
+    controlCreated.device.reset();
 
     auto zeroView = D3D12Device::Create(
         MakeD3D12Config(RHIDescriptorHeapBudget{.viewDescriptors = 0, .samplerDescriptors = 1}),
         setup.adapter, setup.window);
     ASSERT_TRUE(zeroView.IsErr());
     EXPECT_EQ(zeroView.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(zeroView.GetError().Message().find("viewDescriptors must be > 0"), std::string_view::npos);
+    EXPECT_NE(zeroView.GetError().Message().find("viewDescriptors must be > 0"),
+              std::string_view::npos);
 }
 
 } // namespace

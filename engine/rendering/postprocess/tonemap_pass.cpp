@@ -115,7 +115,7 @@ namespace {
         !desc.ldrOutput.texture.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AddTonemapPass: swapchain ldrOutput must be imported by the caller",
+            "AddTonemapPass: presentation ldrOutput must be imported by the caller",
             duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
@@ -172,7 +172,7 @@ namespace {
     }
     return Result<frame_graph::ResourceHandle>::Err(
         ErrorCode::InvalidData,
-        "AddTonemapPass: swapchain ldrOutput must be imported by the caller",
+        "AddTonemapPass: presentation ldrOutput must be imported by the caller",
         duct::ErrorSubsystem::Rendering);
 }
 
@@ -471,8 +471,16 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                     rhi::RenderingAttachmentTargetKind::Texture;
                 renderingInfo.colorAttachment.target.texture = ldrTexture.Unwrap();
             } else {
+                auto presentationTarget = ctx.ResolvePresentationTarget(
+                    ldrResource, frame_graph::FrameAccessIntent::Write);
+                if (presentationTarget.IsErr()) {
+                    return duct::PropagateError(std::move(presentationTarget).TakeError(),
+                                                "Tonemap presentation output resolve failed");
+                }
                 renderingInfo.colorAttachment.target.kind =
-                    rhi::RenderingAttachmentTargetKind::Swapchain;
+                    rhi::RenderingAttachmentTargetKind::PresentationTarget;
+                renderingInfo.colorAttachment.target.presentationTarget =
+                    presentationTarget.Unwrap();
             }
             auto finalState = ctx.ResolveAttachmentFinalState(ldrResource);
             if (finalState.IsErr()) {

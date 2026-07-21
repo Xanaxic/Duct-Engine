@@ -9,7 +9,7 @@ namespace duct::rhi::d3d12 {
 class D3D12Device final : public RHIDevice {
   public:
     static auto Create(const RHIConfig& config, const AdapterInfo& adapter,
-                       const platform::Window& window) -> Result<std::unique_ptr<D3D12Device>>;
+                       const platform::Window& window) -> Result<RHIDeviceCreateResult>;
 
     D3D12Device() noexcept;
     ~D3D12Device() override;
@@ -32,8 +32,18 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
         -> RhiDescriptorHeapDiagnostics override;
 
-    auto BeginFrame() -> Result<void> override;
-    auto AbortFrame() noexcept -> void override;
+    [[nodiscard]] auto CreatePresentationTarget(const platform::Window& window,
+                                                const PresentationTargetDesc& desc)
+        -> Result<PresentationTargetHandle> override;
+    [[nodiscard]] auto GetPresentationTargetInfo(PresentationTargetHandle target) const
+        -> Result<PresentationTargetInfo> override;
+    [[nodiscard]] auto NotifyPresentationTargetExtentChanged(PresentationTargetHandle target,
+                                                             std::uint32_t width,
+                                                             std::uint32_t height)
+        -> Result<void> override;
+    [[nodiscard]] auto BeginPresentationBatch(std::span<const PresentationTargetRequest> requests)
+        -> Result<BeginPresentationBatchOutcome> override;
+    [[nodiscard]] auto AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> override;
     void WaitIdle() noexcept override;
     [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context)
         -> Result<void> override;
@@ -42,9 +52,6 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool override;
     [[nodiscard]] auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> override;
-    void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
-    [[nodiscard]] auto GetSwapchain() const
-        -> Result<std::reference_wrapper<const RHISwapchain>> override;
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext> override;
     [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*> override;
 
@@ -111,8 +118,14 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto UpdateBindGroup(std::span<const BindGroupWrite> writes)
         -> Result<void> override;
 
-    [[nodiscard]] auto SubmitAndPresent(RHICommandList& cmdList)
-        -> Result<RhiSubmitAndPresentOutcome> override;
+    [[nodiscard]] auto SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cmdList)
+        -> Result<SubmitPresentationBatchOutcome> override;
+    [[nodiscard]] auto ReleasePresentationTarget(PresentationTargetHandle target)
+        -> Result<PresentationTargetRetirementTicket> override;
+    [[nodiscard]] auto ServicePresentationTargetRetirements(PresentationRetirementServiceMode mode)
+        -> Result<PresentationRetirementServiceResult> override;
+    [[nodiscard]] auto IsPresentationTargetRetired(PresentationTargetRetirementTicket ticket) const
+        -> Result<bool> override;
 
   private:
     struct Impl;

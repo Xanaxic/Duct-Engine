@@ -5,6 +5,8 @@ set(DUCT_EDITOR_APP_SOURCES
     bootstrap/editor_bootstrap.cpp
     bootstrap/editor_project_paths.h
     bootstrap/editor_project_paths.cpp
+    bootstrap/editor_startup_gates.h
+    bootstrap/editor_startup_gates.cpp
     manager/project_manager_controller.h
     manager/project_manager_controller.cpp
     manager/project_manager_dialogs.h

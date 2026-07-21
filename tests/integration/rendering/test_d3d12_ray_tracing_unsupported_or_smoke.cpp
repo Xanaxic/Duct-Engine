@@ -21,13 +21,15 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct LiveD3D12Device {
     duct::platform::Platform platform;
     duct::platform::Window window;
     std::unique_ptr<duct::rhi::RHIDevice> device;
+    duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
 [[nodiscard]] auto CreateLiveD3D12Device() -> duct::Result<LiveD3D12Device> {
@@ -63,10 +65,12 @@ struct LiveD3D12Device {
         return duct::Result<LiveD3D12Device>::Err(std::move(deviceResult).TakeError());
     }
 
+    auto created = std::move(deviceResult).Unwrap();
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
         .platform = std::move(platform),
         .window = std::move(window),
-        .device = std::move(deviceResult).Unwrap(),
+        .device = std::move(created.device),
+        .primaryPresentationTarget = created.primaryPresentationTarget,
     });
 }
 
@@ -108,8 +112,9 @@ TEST(D3D12RayTracingUnsupportedOrSmoke,
     EXPECT_NE(std::string_view(accelerationStructure.GetError().Message())
                   .find("native acceleration-structure allocation"),
               std::string_view::npos);
-    EXPECT_NE(std::string_view(accelerationStructure.GetError().Message()).find("DXR build ownership"),
-              std::string_view::npos);
+    EXPECT_NE(
+        std::string_view(accelerationStructure.GetError().Message()).find("DXR build ownership"),
+        std::string_view::npos);
     EXPECT_EQ(std::string_view(accelerationStructure.GetError().Message()).find("Common"),
               std::string_view::npos);
 }

@@ -213,12 +213,14 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkRejectsCurrentFrameHaza
     });
     ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
 
-    ASSERT_TRUE(device.BeginFrame().IsOk());
+    auto begin = device.BeginPrimaryPresentationBatchForTest();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto active = std::move(begin).Unwrap();
     auto duringFrame = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
         runtime, buffer.Unwrap(), "active frame retire helper buffer");
     EXPECT_TRUE(duringFrame.IsErr());
     EXPECT_EQ(device.GetDestroyedCount(), 0u);
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 
     auto afterAbort = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
         runtime, buffer.Unwrap(), "active frame retire helper buffer");
@@ -241,7 +243,8 @@ TEST(GpuRuntimeContracts, DeviceAddressableAllocationsRequireNamedGpuVaCapabilit
         .debugName = "gpu-va-required",
     });
     ASSERT_TRUE(unsupported.IsErr());
-    EXPECT_NE(std::string(unsupported.GetError().Message()).find("DeviceAddressable"), std::string::npos);
+    EXPECT_NE(std::string(unsupported.GetError().Message()).find("DeviceAddressable"),
+              std::string::npos);
 
     const auto setupDiagnostics = runtime.CaptureSetupDiagnostics();
     const auto bdaDiagnostic =
@@ -288,7 +291,8 @@ TEST(GpuRuntimeContracts, SparseTiledBindingIsIndependentUnsupportedFutureStrate
         .debugName = "future tiled texture pages",
     });
     ASSERT_TRUE(unsupported.IsErr());
-    EXPECT_NE(std::string(unsupported.GetError().Message()).find("sparse/tiled"), std::string::npos);
+    EXPECT_NE(std::string(unsupported.GetError().Message()).find("sparse/tiled"),
+              std::string::npos);
 
     const auto setupDiagnostics = runtime.CaptureSetupDiagnostics();
     const auto sparseDiagnostic =
@@ -964,8 +968,9 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
         .debugName = "resident direct write without last-use",
     });
     ASSERT_TRUE(directWithoutLastUse.IsErr());
-    EXPECT_NE(std::string{directWithoutLastUse.GetError().Message()}.find("explicit last-use progress"),
-              std::string::npos);
+    EXPECT_NE(
+        std::string{directWithoutLastUse.GetError().Message()}.find("explicit last-use progress"),
+        std::string::npos);
 
     auto directBlocked = runtime.StageUpload(GpuUploadDesc{
         .path = UploadPath::DirectWriteDeviceLocalHostVisible,
@@ -982,7 +987,8 @@ TEST(GpuRuntimeContracts, DirectWriteRequiresRetiredLastUseAndComputesNonCoheren
         .debugName = "blocked direct write",
     });
     ASSERT_TRUE(directBlocked.IsErr());
-    EXPECT_NE(std::string{directBlocked.GetError().Message()}.find("direct-write update requires retired"),
+    EXPECT_NE(std::string{directBlocked.GetError().Message()}.find(
+                  "direct-write update requires retired"),
               std::string::npos);
 
     auto stagingFallback = runtime.StageUpload(GpuUploadDesc{
@@ -1133,7 +1139,8 @@ TEST(GpuRuntimeContracts, TextureUploadLayoutAndOwnershipTransferContractsAreExp
         .bytesPerBlock = 16,
     });
     ASSERT_TRUE(compressed.IsErr());
-    EXPECT_NE(std::string{compressed.GetError().Message()}.find("block-compressed"), std::string::npos);
+    EXPECT_NE(std::string{compressed.GetError().Message()}.find("block-compressed"),
+              std::string::npos);
 
     auto textureUpload = runtime.StageUpload(GpuUploadDesc{
         .path = UploadPath::StagingCopy,

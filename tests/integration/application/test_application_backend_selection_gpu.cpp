@@ -46,35 +46,35 @@ struct BackendObservation {
 
 [[nodiscard]] auto CreateProbeFactory(BackendObservation& observation)
     -> duct::app::RenderPathFactory {
-    return
-        [&observation](duct::app::EngineContext& context,
-                       const std::string&) -> duct::Result<duct::app::RenderPathRuntimeContract> {
-            if (context.window == nullptr || context.rhiDevice == nullptr) {
-                return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
-                    duct::ErrorCode::NotInitialized,
-                    "Backend probe requires Application-owned Window and RHI device",
-                    duct::ErrorSubsystem::Application);
-            }
+    return [&observation](duct::app::RenderPathCreateContext createContext)
+               -> duct::Result<duct::app::RenderPathRuntimeContract> {
+        auto& context = createContext.engine;
+        if (context.window == nullptr || context.rhiDevice == nullptr) {
+            return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
+                duct::ErrorCode::NotInitialized,
+                "Backend probe requires Application-owned Window and RHI device",
+                duct::ErrorSubsystem::Application);
+        }
 
-            auto nativeHandle = context.window->GetNativeHandle();
-            if (nativeHandle.IsErr()) {
-                return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
-                    std::move(nativeHandle).TakeError());
-            }
-            auto* sdlWindow = static_cast<SDL_Window*>(nativeHandle.Unwrap());
-            if (sdlWindow == nullptr) {
-                return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
-                    duct::ErrorCode::InvalidData, "Backend probe received a null SDL window",
-                    duct::ErrorSubsystem::Application);
-            }
+        auto nativeHandle = context.window->GetNativeHandle();
+        if (nativeHandle.IsErr()) {
+            return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
+                std::move(nativeHandle).TakeError());
+        }
+        auto* sdlWindow = static_cast<SDL_Window*>(nativeHandle.Unwrap());
+        if (sdlWindow == nullptr) {
+            return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
+                duct::ErrorCode::InvalidData, "Backend probe received a null SDL window",
+                duct::ErrorSubsystem::Application);
+        }
 
-            observation.factoryCalled = true;
-            observation.actualBackend = context.rhiDevice->GetBackend();
-            observation.sdlWindowDeclaresVulkan =
-                (SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_VULKAN) != 0;
-            return duct::app::RenderPathRuntimeContract::CreateLabOrTest(
-                std::make_unique<BackendObservationRenderPath>());
-        };
+        observation.factoryCalled = true;
+        observation.actualBackend = context.rhiDevice->GetBackend();
+        observation.sdlWindowDeclaresVulkan =
+            (SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_VULKAN) != 0;
+        return duct::app::RenderPathRuntimeContract::CreateLabOrTest(
+            std::make_unique<BackendObservationRenderPath>());
+    };
 }
 
 [[nodiscard]] auto CreateConfiguredApplication(std::string_view backend,

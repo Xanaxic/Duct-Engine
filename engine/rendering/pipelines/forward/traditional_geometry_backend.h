@@ -67,6 +67,7 @@ namespace duct::render_pipeline_forward {
 struct ForwardSceneRuntimeContext {
     platform::Window* window = nullptr;
     rhi::RHIDevice* rhiDevice = nullptr;
+    rhi::PresentationTargetHandle primaryPresentationTarget{};
     gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
     io::VFS* vfs = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
@@ -82,6 +83,9 @@ struct ForwardFrameGraphContext {
     ForwardSceneRuntimeContext runtime;
     frame_graph::FrameGraph& frameGraph;
     std::optional<rhi::FrameResourceContext> frameResource;
+    std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
+    std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
+    std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
 };
 
 /// Where TraditionalGeometryBackend's tonemap pass writes its LDR output.

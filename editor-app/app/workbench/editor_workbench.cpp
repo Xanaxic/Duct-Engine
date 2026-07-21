@@ -1,6 +1,7 @@
 #include "editor_workbench.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
+#include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/command/editor_shortcuts.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
@@ -13,6 +14,7 @@
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/startup_transaction.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/angle.h"
@@ -64,6 +66,21 @@ namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorWorkbench"};
+
+[[nodiscard]] auto BeginStartupGate(app::StartupGateWriter* writer,
+                                    const app::StartupGateSpec& gate) -> Result<void> {
+    if (writer == nullptr) {
+        return Result<void>::Ok();
+    }
+    return writer->BeginGate(gate.id);
+}
+
+[[nodiscard]] auto CompleteStartupGate(app::StartupGateWriter* writer) -> Result<void> {
+    if (writer == nullptr) {
+        return Result<void>::Ok();
+    }
+    return writer->CompleteGate();
+}
 
 [[nodiscard]] auto ValidateRequiredServices(const editor_framework::EditorServices& services)
     -> Result<void> {
@@ -492,8 +509,8 @@ EditorWorkbench::~EditorWorkbench() = default;
 EditorWorkbench::EditorWorkbench(EditorWorkbench&&) noexcept = default;
 auto EditorWorkbench::operator=(EditorWorkbench&&) noexcept -> EditorWorkbench& = default;
 
-auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc)
-    -> Result<void> {
+auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc,
+                                 app::StartupGateWriter* startupGates) -> Result<void> {
     if (impl_ && impl_->initialized) {
         return Result<void>::Err(ErrorCode::InvalidState, "EditorWorkbench already initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -507,6 +524,11 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
     auto next = std::make_unique<Impl>();
     next->desc = desc;
 
+    auto documentGate = BeginStartupGate(startupGates, EditorInitializeDocumentServicesGate());
+    if (documentGate.IsErr()) {
+        return duct::PropagateError(std::move(documentGate).TakeError(),
+                                    "EditorWorkbench document-services startup gate");
+    }
     auto reflectionResult = editor_framework::EditorReflectionContext::Create();
     if (reflectionResult.IsErr()) {
         return duct::PropagateError(std::move(reflectionResult).TakeError(),
@@ -515,10 +537,44 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
     next->reflection.emplace(std::move(reflectionResult).Unwrap());
     next->sceneSerializer.emplace(next->reflection->Types());
 
+    auto documentComplete = CompleteStartupGate(startupGates);
+    if (documentComplete.IsErr()) {
+        return duct::PropagateError(std::move(documentComplete).TakeError(),
+                                    "EditorWorkbench document-services startup completion");
+    }
+
+    auto sceneGate = BeginStartupGate(startupGates, EditorOpenStartupSceneGate());
+    if (sceneGate.IsErr()) {
+        return duct::PropagateError(std::move(sceneGate).TakeError(),
+                                    "EditorWorkbench startup-scene gate");
+    }
     auto openResult = OpenEditorStartupScene(engine, *next->sceneSerializer, next->binding);
     if (openResult.IsErr()) {
         return duct::PropagateError(std::move(openResult).TakeError(),
                                     "EditorWorkbench open scene");
+    }
+
+    if (startupGates != nullptr && engine.project != nullptr && next->binding.requiresInitialSave) {
+        const Error diagnostic(ErrorCode::FileNotFound,
+                               "Configured startup scene is missing; created an unsaved scene",
+                               ErrorSubsystem::Editor);
+        auto recovered = startupGates->RecoverGate(diagnostic);
+        if (recovered.IsErr()) {
+            return duct::PropagateError(std::move(recovered).TakeError(),
+                                        "EditorWorkbench startup-scene recovery");
+        }
+    } else {
+        auto sceneComplete = CompleteStartupGate(startupGates);
+        if (sceneComplete.IsErr()) {
+            return duct::PropagateError(std::move(sceneComplete).TakeError(),
+                                        "EditorWorkbench startup-scene completion");
+        }
+    }
+
+    auto workspaceGate = BeginStartupGate(startupGates, EditorInitializeWorkspaceModelGate());
+    if (workspaceGate.IsErr()) {
+        return duct::PropagateError(std::move(workspaceGate).TakeError(),
+                                    "EditorWorkbench workspace-model startup gate");
     }
 
     // Build project session from the engine context project.
@@ -686,6 +742,12 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         DUCT_LOG_INFO(kLogCategory,
                       "EditorWorkbench initialized without platform window; chrome controller is "
                       "disabled for this harness");
+    }
+
+    auto workspaceComplete = CompleteStartupGate(startupGates);
+    if (workspaceComplete.IsErr()) {
+        return duct::PropagateError(std::move(workspaceComplete).TakeError(),
+                                    "EditorWorkbench workspace-model startup completion");
     }
 
     next->initialized = true;

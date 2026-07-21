@@ -136,6 +136,9 @@ auto ForwardRenderPipelineInstance::BuildGraph(const render::RenderGraphBuildCon
         .runtime = runtime_,
         .frameGraph = context.frameGraph,
         .frameResource = frameResource_,
+        .acquiredPresentationTargets = context.acquiredPresentationTargets,
+        .unavailablePresentationTargets = context.unavailablePresentationTargets,
+        .failedPresentationTargets = context.failedPresentationTargets,
     };
     auto build = backend_->BuildFrameGraph(graphContext);
     if (build.IsErr()) {

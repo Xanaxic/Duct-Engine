@@ -12,23 +12,23 @@ namespace duct::app::product_render_runtime {
 
 auto detail::RunProductRenderFrame(rhi::RHIDevice& device,
                                    RenderPathRuntimeContract& renderPathRuntime,
-                                   EngineContext& context) -> Result<void> {
+                                   EngineContext& context) -> Result<RenderFrameCompletion> {
     auto transaction = RenderFrameTransaction::Begin(device, renderPathRuntime, context);
     if (transaction.IsErr()) {
-        return Result<void>::Err(std::move(transaction).TakeError());
+        return Result<RenderFrameCompletion>::Err(std::move(transaction).TakeError());
     }
     return std::move(transaction).Unwrap().Run();
 }
 
-auto RenderOneFrame(Application& app) -> Result<void> {
+auto RenderOneFrame(Application& app) -> Result<RenderFrameCompletion> {
     auto& impl = *app.impl_;
     if (!impl.rhiDevice_) {
-        return Result<void>::Ok();
+        return Result<RenderFrameCompletion>::Ok(RenderFrameNoRenderDevice{});
     }
     if (!impl.renderPathRuntime_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Product render frame requires an explicit render path",
-                                 ErrorSubsystem::Application);
+        return Result<RenderFrameCompletion>::Err(
+            ErrorCode::InvalidData, "Product render frame requires an explicit render path",
+            ErrorSubsystem::Application);
     }
     auto context = impl.BuildEngineContext();
     return detail::RunProductRenderFrame(*impl.rhiDevice_, *impl.renderPathRuntime_, context);

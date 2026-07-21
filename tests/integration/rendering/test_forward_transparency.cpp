@@ -38,6 +38,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -130,7 +131,9 @@ struct LogScope {
         result.message = deviceResult.GetError().Message();
         return result;
     }
-    result.context.device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    result.context.device = std::move(created.device);
+    result.context.primaryPresentationTarget = created.primaryPresentationTarget;
 
     if (result.context.device->GetBackend() != duct::rhi::Backend::D3D12) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
@@ -433,6 +436,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
 [[nodiscard]] auto RenderAndReadViewport(duct::platform::Platform& platform,
                                          duct::rhi::RHIDevice& device,
+                                         duct::rhi::PresentationTargetHandle primaryTarget,
                                          duct::render_runtime::RenderRuntimeInstance& runtime,
                                          const duct::scene::SceneCameraView& cameraView)
     -> duct::Result<ViewportReadback> {
@@ -479,25 +483,19 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                  std::string(extract.GetError().Message()));
     }
 
-    auto beginRhi = device.BeginFrame();
+    auto beginRhi = duct::tests::rendering::BeginPresentationFrame(device, primaryTarget);
     if (beginRhi.IsErr()) {
         return abortCpuFrame(beginRhi.GetError().Code(),
-                             "RHIDevice::BeginFrame: " +
+                             "BeginPresentationFrame: " +
                                  std::string(beginRhi.GetError().Message()));
     }
+    auto active = std::move(beginRhi).Unwrap();
 
-    auto abortFrame = [&device, &abortCpuFrame](
+    auto abortFrame = [&device, &active, &abortCpuFrame](
                           ErrorCode code, std::string message) -> duct::Result<ViewportReadback> {
-        device.AbortFrame();
+        (void)device.AbortPresentationBatch(std::move(active.batch));
         return abortCpuFrame(code, std::move(message));
     };
-
-    auto frameResource = device.GetFrameResourceContext();
-    if (frameResource.IsErr()) {
-        return abortFrame(frameResource.GetError().Code(),
-                          "GetFrameResourceContext: " +
-                              std::string(frameResource.GetError().Message()));
-    }
     auto commandListResult = device.BeginCommandList();
     if (commandListResult.IsErr()) {
         return abortFrame(commandListResult.GetError().Code(),
@@ -527,7 +525,10 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     duct::frame_graph::FrameGraph graph;
     duct::render_runtime::RenderRuntimeFrameGraphContext graphContext{
         .frameGraph = graph,
-        .frameResource = frameResource.Unwrap(),
+        .frameResource = active.frame,
+        .acquiredPresentationTargets = active.acquired,
+        .unavailablePresentationTargets = active.unavailable,
+        .failedPresentationTargets = active.failed,
     };
     auto buildGraph = runtime.BuildFrameGraph(frame.snapshot, frame.frameContext, graphContext);
     if (buildGraph.IsErr()) {
@@ -568,7 +569,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                           "RenderFrameLifecycle::PrepareSubmission: " +
                               std::string(lifecyclePrepare.GetError().Message()));
     }
-    auto submit = device.SubmitAndPresent(*commandList);
+    auto submit = device.SubmitAndPresent(std::move(active.batch), *commandList);
     const auto enterTerminalSafety =
         [&frame](duct::Error error, std::string message) -> duct::Result<ViewportReadback> {
         auto terminal = frame.lifecycle->NotifyDeviceLost(std::move(message));
@@ -641,8 +642,27 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         return enterTerminalSafety(std::move(error), "RHI submission cannot be tracked safely");
     }
 
-    const bool wasPresented =
-        std::holds_alternative<duct::rhi::RhiPresentedSubmission>(submitOutcome);
+    auto submitted = std::get<duct::rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
+    auto targetOutcomes = std::move(submitted).TakeTargetOutcomes();
+    if (targetOutcomes.size() != 1U) {
+        return enterTerminalSafety(
+            duct::Error(duct::ErrorCode::InvalidState,
+                        "RHI submission returned an invalid primary-target outcome set",
+                        duct::ErrorSubsystem::Rendering),
+            "RHI submission target facts cannot be tracked safely");
+    }
+    auto& primaryOutcome = targetOutcomes.front();
+    const auto outcomeTarget =
+        std::visit([](const auto& fact) { return fact.target; }, primaryOutcome);
+    if (outcomeTarget != primaryTarget) {
+        return enterTerminalSafety(
+            duct::Error(duct::ErrorCode::InvalidState,
+                        "RHI submission returned a foreign primary-target outcome",
+                        duct::ErrorSubsystem::Rendering),
+            "RHI submission target identity cannot be tracked safely");
+    }
+
+    const bool wasPresented = std::holds_alternative<duct::rhi::PresentedTarget>(primaryOutcome);
     if (wasPresented) {
         auto present = frame.lifecycle->Present();
         if (present.IsErr()) {
@@ -656,12 +676,10 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                     "RenderFrameLifecycle::RetireFrame");
     }
 
-    if (auto* presentFailed = std::get_if<duct::rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
-        auto error =
-            std::move(*presentFailed)
-                .TakeError()
-                .WithContext(
-                    "RHIDevice::SubmitAndPresent failed during Present after GPU submission");
+    if (auto* presentFailed = std::get_if<duct::rhi::FailedPresentationTarget>(&primaryOutcome)) {
+        auto error = std::move(presentFailed->failure)
+                         .WithContext("RHIDevice::SubmitAndPresent failed during Present after GPU "
+                                      "submission");
         if (error.Code() == ErrorCode::DeviceLost) {
             return enterTerminalSafety(std::move(error), "RHI Present reported device lost");
         }
@@ -780,6 +798,7 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     duct::render_runtime::RenderRuntimeContext runtimeContext{
         .window = &window,
         .rhiDevice = &device,
+        .primaryPresentationTarget = setup.context.primaryPresentationTarget,
         .gpuRuntime = &gpuRuntime,
         .vfs = &vfs,
         .assetRegistry = &assetRegistry,
@@ -811,7 +830,8 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 
     auto cameraView = MakeExternalCameraView();
     ASSERT_TRUE(cameraView.IsOk()) << cameraView.GetError().Message();
-    auto image = RenderAndReadViewport(platform, device, *runtime, cameraView.Unwrap());
+    auto image = RenderAndReadViewport(platform, device, setup.context.primaryPresentationTarget,
+                                       *runtime, cameraView.Unwrap());
     ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
 
     const auto viewport = std::move(image).Unwrap();

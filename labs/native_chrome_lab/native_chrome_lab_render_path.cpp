@@ -10,7 +10,6 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_settings.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
@@ -130,10 +129,11 @@ struct NativeChromeLabRenderPath::Impl {
                                      "NativeChromeLab requires VFS for UI fonts",
                                      duct::ErrorSubsystem::Editor);
         }
-        auto swapchainResult = engine.rhiDevice->GetSwapchain();
-        if (swapchainResult.IsErr()) {
-            return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                        "NativeChromeLab swapchain");
+        auto targetInfoResult =
+            engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
+        if (targetInfoResult.IsErr()) {
+            return duct::PropagateError(std::move(targetInfoResult).TakeError(),
+                                        "NativeChromeLab presentation target");
         }
         auto scaleResult = engine.window->GetDisplayScale();
         if (scaleResult.IsErr()) {
@@ -151,7 +151,7 @@ struct NativeChromeLabRenderPath::Impl {
         desc.device = engine.rhiDevice;
         desc.shaderDir = shaderDir;
         desc.fontAssets = std::move(fontAssets).Unwrap();
-        desc.colorFormat = swapchainResult.Unwrap().get().GetFormat();
+        desc.colorFormat = targetInfoResult.Unwrap().colorFormat;
         desc.framesInFlight = kFramesInFlight;
 
         auto initResult = imgui.Initialize(desc);
@@ -442,26 +442,27 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
             "NativeChromeLab render frame resource framesInFlight does not match ImGui backend",
             duct::ErrorSubsystem::Editor);
     }
-    auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
-    if (swapchainResult.IsErr()) {
-        return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                    "NativeChromeLab swapchain declaration failed");
+    const auto* primaryTarget =
+        context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
+    if (primaryTarget == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "NativeChromeLab requires the explicitly acquired primary presentation target",
+            duct::ErrorSubsystem::Editor);
     }
-    const auto& swapchain = swapchainResult.Unwrap().get();
-    const auto backbuffer = builder.ImportBackbuffer(
-        "swapchain", frame_graph::FrameGraphTextureDesc{
-                         .width = swapchain.GetWidth(),
-                         .height = swapchain.GetHeight(),
-                         .format = swapchain.GetFormat(),
-                         .initialState = rhi::ResourceState::Present,
-                         .debugName = "swapchain",
-                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
-                         .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
-                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
-                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
-                         .frameSerial = context.renderFrameResource->frameSerial,
-                         .frameSlot = context.renderFrameResource->frameSlot,
-                     });
+    const rhi::FrameResourceContext frameResource{
+        .frameSlot = context.renderFrameResource->frameSlot,
+        .framesInFlight = context.renderFrameResource->framesInFlight,
+        .frameSerial = context.renderFrameResource->frameSerial,
+    };
+    auto importedTarget =
+        builder.ImportPresentationTarget("native_chrome_lab.primary_presentation_target",
+                                         primaryTarget->target, primaryTarget->info, frameResource);
+    if (importedTarget.IsErr()) {
+        return Result<void>::Err(std::move(importedTarget).TakeError());
+    }
+    const auto backbuffer = importedTarget.Unwrap();
+    const auto acquiredInfo = primaryTarget->info;
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
     const std::uint64_t renderFrameSerial = context.renderFrameResource->frameSerial;
     if (!impl_->uiFinalizedFrame.has_value()) {
@@ -473,25 +474,26 @@ auto NativeChromeLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
 
     auto passResult = builder.BeginPass(
         "native_chrome_lab_swapchain", frame_graph::PassType::Graphics,
-        [this, renderFrameSlot, renderFrameSerial,
+        [this, renderFrameSlot, renderFrameSerial, backbuffer, acquiredInfo,
          finalizedFrame](frame_graph::ExecuteContext& ctx) -> Result<void> {
-            auto swapchainResult = ctx.device.GetSwapchain();
-            if (swapchainResult.IsErr()) {
-                return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                            "NativeChromeLab swapchain pass");
+            auto presentationTarget =
+                ctx.ResolvePresentationTarget(backbuffer, frame_graph::FrameAccessIntent::Write);
+            if (presentationTarget.IsErr()) {
+                return duct::PropagateError(std::move(presentationTarget).TakeError(),
+                                            "NativeChromeLab presentation target resolve failed");
             }
-            const auto& swapchain = swapchainResult.Unwrap().get();
 
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.target.kind =
-                rhi::RenderingAttachmentTargetKind::Swapchain;
-            renderingInfo.colorAttachment.format = swapchain.GetFormat();
+                rhi::RenderingAttachmentTargetKind::PresentationTarget;
+            renderingInfo.colorAttachment.target.presentationTarget = presentationTarget.Unwrap();
+            renderingInfo.colorAttachment.format = acquiredInfo.colorFormat;
             renderingInfo.colorAttachment.clearColor = {0.015F, 0.017F, 0.020F, 1.0F};
             renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
-            renderingInfo.renderWidth = swapchain.GetWidth();
-            renderingInfo.renderHeight = swapchain.GetHeight();
+            renderingInfo.renderWidth = acquiredInfo.width;
+            renderingInfo.renderHeight = acquiredInfo.height;
             renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto beginResult = ctx.commandList.BeginRendering(renderingInfo);

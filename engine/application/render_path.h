@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace duct::frame_graph {
@@ -40,6 +41,20 @@ struct RenderPathFrameContext {
     // Injected by the game loop from the active RHI frame so app/editor passes
     // never query RHIDevice::GetFrameResourceContext().
     std::optional<RenderFrameResourceContext> renderFrameResource;
+    std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
+    std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
+    std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
+
+    [[nodiscard]] auto
+    FindAcquiredPresentationTarget(rhi::PresentationTargetHandle target) const noexcept
+        -> const rhi::AcquiredPresentationTarget* {
+        for (const auto& acquired : acquiredPresentationTargets) {
+            if (acquired.target == target) {
+                return &acquired;
+            }
+        }
+        return nullptr;
+    }
 };
 
 /// Result of routing a platform event through a render path.

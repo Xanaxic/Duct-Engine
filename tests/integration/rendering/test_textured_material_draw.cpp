@@ -474,8 +474,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
 
 // ── Test T6: Multiple materials produce distinct draw material data ─────────
 
-void TestMultiMaterialDraw(duct::rhi::RHIDevice& device,
-                           duct::gpu_runtime::GpuRuntime& gpuRuntime,
+void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
                            duct::resource::ResourceRegistry& registry,
                            duct::resource::AssetRegistry& assetRegistry) {
     std::printf("[TEST] T6: MultiMaterialDraw\n");
@@ -679,7 +678,8 @@ auto RunTexturedMaterialDrawIntegration() -> int {
         (void)duct::log::Shutdown();
         return 0;
     }
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
 
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] Not Vulkan.\n");

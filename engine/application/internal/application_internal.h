@@ -59,8 +59,12 @@ struct ApplicationRuntimeState {
 struct Application::Impl final : IApplicationControl {
     Impl(config::EngineConfig config, platform::Platform platform, platform::Window window,
          std::optional<config::Project> project, std::unique_ptr<rhi::RHIDevice> rhiDevice,
+         rhi::PresentationTargetHandle primaryPresentationTarget,
          std::unique_ptr<ApplicationRuntimeState> runtimeState,
-         std::optional<RenderPathRuntimeContract> renderPathRuntime);
+         std::optional<RenderPathRuntimeContract> renderPathRuntime,
+         std::shared_ptr<StartupTransaction> startupTransaction,
+         std::optional<StartupGateWriter> startupHandoffWriter,
+         ApplicationInitialFramePolicy initialFramePolicy);
 
     [[nodiscard]] auto BuildEngineContext() -> EngineContext;
     void RequestQuit() override;
@@ -72,8 +76,14 @@ struct Application::Impl final : IApplicationControl {
     platform::Input input_;
     platform::Timer timer_;
     std::unique_ptr<rhi::RHIDevice> rhiDevice_;
+    rhi::PresentationTargetHandle primaryPresentationTarget_{};
     std::unique_ptr<ApplicationRuntimeState> runtimeState_;
     std::optional<RenderPathRuntimeContract> renderPathRuntime_;
+    // The sole cross-frame startup capability. It never enters EngineContext or render paths.
+    std::shared_ptr<StartupTransaction> startupTransaction_;
+    std::optional<StartupGateWriter> startupHandoffWriter_;
+    std::optional<StartupHandoffStateMachine> startupHandoff_;
+    bool startupAbortedBeforeReady_ = false;
     RenderPathShutdownDisposition renderPathShutdownDisposition_ =
         RenderPathShutdownDisposition::NormalExit;
     bool shouldQuit_ = false;

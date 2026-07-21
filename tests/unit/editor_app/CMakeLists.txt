@@ -15,6 +15,15 @@ duct_add_gtest(duct_test_editor_bootstrap
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_startup_gates
+    SOURCES test_editor_startup_gates.cpp
+    LIBS
+        duct_editor_app
+        duct_application
+        duct_core
+    LABELS "unit;editor_app;startup"
+)
+
 duct_add_gtest(duct_test_project_manager
     SOURCES test_project_manager.cpp
     LIBS

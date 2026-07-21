@@ -5,7 +5,6 @@
 #include "engine/core/io/vfs.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 
@@ -42,12 +41,13 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
             duct::ErrorSubsystem::Editor);
     }
 
-    auto swapchainResult = engine.rhiDevice->GetSwapchain();
-    if (swapchainResult.IsErr()) {
-        return duct::PropagateError(std::move(swapchainResult).TakeError(),
+    auto targetInfoResult =
+        engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
+    if (targetInfoResult.IsErr()) {
+        return duct::PropagateError(std::move(targetInfoResult).TakeError(),
                                     Prefix(ownerName, "ImGui init"));
     }
-    const auto& swapchain = swapchainResult.Unwrap().get();
+    const auto targetInfo = targetInfoResult.Unwrap();
 
     auto dpiScale = engine.window->GetDisplayScale();
     if (dpiScale.IsErr()) {
@@ -75,7 +75,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     }
 
     desc.fontAssets = std::move(fontAssets).Unwrap();
-    desc.colorFormat = swapchain.GetFormat();
+    desc.colorFormat = targetInfo.colorFormat;
     desc.framesInFlight = framesInFlight;
     desc.textureBudget.maxTextures = kEditorUiMaxTextures;
 

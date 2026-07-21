@@ -9,10 +9,9 @@
 
 namespace duct::rhi::detail {
 
-// Backend-private retirement policy used while RHI v2 remains the only public/product frame
-// protocol. Native Vulkan/DXGI completion primitives stay in their backend; this tracker accepts
-// only evidence produced by those owners and prevents GPU-only retirement from destroying a live
-// presentation resource.
+// Backend-private retirement policy for public presentation targets. Native Vulkan/DXGI
+// completion primitives stay in their backend; this tracker accepts only evidence produced by
+// those owners and prevents GPU-only retirement from destroying a live presentation resource.
 enum class BackendPresentationWsiRetirementMode : std::uint8_t {
     AlreadyComplete,
     PollableCompletion,

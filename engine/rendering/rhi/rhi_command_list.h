@@ -210,24 +210,25 @@ namespace duct::rhi {
                 "structure handles",
                 duct::ErrorSubsystem::Rendering);
         }
-        if (desc.texture.kind == RenderingAttachmentTargetKind::Swapchain &&
-            desc.texture.texture.IsValid()) {
+        if (desc.texture.kind == RenderingAttachmentTargetKind::PresentationTarget &&
+            (!desc.texture.presentationTarget.IsValid() || desc.texture.texture.IsValid())) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "ResourceBarrierDesc: swapchain texture barrier must not carry a texture handle",
+                "ResourceBarrierDesc: presentation barrier requires only a presentation target",
                 duct::ErrorSubsystem::Rendering);
         }
         if (desc.texture.kind == RenderingAttachmentTargetKind::Texture &&
-            !desc.texture.texture.IsValid()) {
+            (!desc.texture.texture.IsValid() || desc.texture.presentationTarget.IsValid())) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ResourceBarrierDesc: texture handle is invalid",
+                                     "ResourceBarrierDesc: texture barrier requires only a texture",
                                      duct::ErrorSubsystem::Rendering);
         }
         return ValidateBarrierStates(desc.kind, desc.before, desc.after, "texture");
     }
     case ResourceBarrierKind::Buffer:
-        if (desc.texture.kind != RenderingAttachmentTargetKind::Swapchain ||
-            desc.texture.texture.IsValid() || desc.accelerationStructure.IsValid()) {
+        if (desc.texture.kind != RenderingAttachmentTargetKind::PresentationTarget ||
+            desc.texture.presentationTarget.IsValid() || desc.texture.texture.IsValid() ||
+            desc.accelerationStructure.IsValid()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceBarrierDesc: buffer barrier must not carry texture or acceleration "
@@ -241,8 +242,9 @@ namespace duct::rhi {
         }
         return ValidateBarrierStates(desc.kind, desc.before, desc.after, "buffer");
     case ResourceBarrierKind::AccelerationStructure:
-        if (desc.texture.kind != RenderingAttachmentTargetKind::Swapchain ||
-            desc.texture.texture.IsValid() || desc.buffer.IsValid()) {
+        if (desc.texture.kind != RenderingAttachmentTargetKind::PresentationTarget ||
+            desc.texture.presentationTarget.IsValid() || desc.texture.texture.IsValid() ||
+            desc.buffer.IsValid()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceBarrierDesc: acceleration structure barrier must not carry texture or "
@@ -260,9 +262,9 @@ namespace duct::rhi {
         // Aliasing is a memory-reuse hazard, not a state transition. before/after ResourceState
         // must be left Undefined, and no Texture/Buffer/AccelerationStructure handle fields may
         // be set (the aliasing pair lives in desc.aliasing).
-        if (desc.texture.kind != RenderingAttachmentTargetKind::Swapchain ||
-            desc.texture.texture.IsValid() || desc.buffer.IsValid() ||
-            desc.accelerationStructure.IsValid()) {
+        if (desc.texture.kind != RenderingAttachmentTargetKind::PresentationTarget ||
+            desc.texture.presentationTarget.IsValid() || desc.texture.texture.IsValid() ||
+            desc.buffer.IsValid() || desc.accelerationStructure.IsValid()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ResourceBarrierDesc: aliasing barrier must not carry texture/buffer/acceleration "
@@ -369,15 +371,17 @@ ValidateResourceBarrierBatch(std::span<const ResourceBarrierDesc> barriers) -> R
                                                     TextureHandle destination,
                                                     const TextureCopyRegion& region)
     -> Result<void> {
-    if (source.kind == RenderingAttachmentTargetKind::Texture && !source.texture.IsValid()) {
+    if (source.kind == RenderingAttachmentTargetKind::Texture &&
+        (!source.texture.IsValid() || source.presentationTarget.IsValid())) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureRegion: source texture handle is invalid",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (source.kind == RenderingAttachmentTargetKind::Swapchain && source.texture.IsValid()) {
+    if (source.kind == RenderingAttachmentTargetKind::PresentationTarget &&
+        (!source.presentationTarget.IsValid() || source.texture.IsValid())) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: swapchain source must not carry a texture handle",
+            "CopyTextureRegion: presentation source requires only a presentation target",
             duct::ErrorSubsystem::Rendering);
     }
     if (!destination.IsValid()) {
@@ -395,12 +399,12 @@ ValidateResourceBarrierBatch(std::span<const ResourceBarrierDesc> barriers) -> R
                                  "CopyTextureRegion: copy extent must be non-zero",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (source.kind == RenderingAttachmentTargetKind::Swapchain &&
+    if (source.kind == RenderingAttachmentTargetKind::PresentationTarget &&
         (region.sourceSubresource.mipLevel != 0 || region.sourceSubresource.arrayLayer != 0 ||
          region.sourceOffsetZ != 0 || region.depth != 1)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "CopyTextureRegion: swapchain source supports only its single 2D subresource",
+            "CopyTextureRegion: presentation source supports only its single 2D subresource",
             duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();

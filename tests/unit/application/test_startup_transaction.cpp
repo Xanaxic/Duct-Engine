@@ -326,6 +326,43 @@ TEST(StartupTransactionTest, SegmentIssuanceRejectsUnknownNonContiguousOverlapAn
     EXPECT_TRUE(secondOwner.IsOk());
 }
 
+TEST(StartupTransactionTest, CompletedSegmentValidationRejectsPartialOwnerWork) {
+    auto plan = Plan({"editor.first", "editor.second"});
+    auto transaction = CreateTransaction(plan, nullptr);
+    auto writer = CreateWriter(transaction, plan);
+
+    auto beforeStart = transaction->ValidateGateSegmentCompleted(plan);
+    ASSERT_TRUE(beforeStart.IsErr());
+    EXPECT_EQ(beforeStart.GetError().Code(), ErrorCode::InvalidState);
+
+    ASSERT_TRUE(writer.BeginGate(plan[0].id).IsOk());
+    ASSERT_TRUE(writer.CompleteGate().IsOk());
+
+    auto partial = transaction->ValidateGateSegmentCompleted(plan);
+    ASSERT_TRUE(partial.IsErr());
+    EXPECT_EQ(partial.GetError().Code(), ErrorCode::InvalidState);
+
+    ASSERT_TRUE(writer.BeginGate(plan[1].id).IsOk());
+    ASSERT_TRUE(writer.CompleteGate().IsOk());
+    EXPECT_TRUE(transaction->ValidateGateSegmentCompleted(plan).IsOk());
+}
+
+TEST(StartupTransactionTest, CompletedSegmentValidationRequiresOneExactOwnerCapability) {
+    auto plan = Plan({"editor.first", "editor.second"});
+    auto transaction = CreateTransaction(plan, nullptr);
+    auto firstWriter = CreateWriter(transaction, std::span(plan).first(1));
+    auto secondWriter = CreateWriter(transaction, std::span(plan).last(1));
+
+    ASSERT_TRUE(firstWriter.BeginGate(plan[0].id).IsOk());
+    ASSERT_TRUE(firstWriter.CompleteGate().IsOk());
+    ASSERT_TRUE(secondWriter.BeginGate(plan[1].id).IsOk());
+    ASSERT_TRUE(secondWriter.CompleteGate().IsOk());
+
+    auto validation = transaction->ValidateGateSegmentCompleted(plan);
+    ASSERT_TRUE(validation.IsErr());
+    EXPECT_EQ(validation.GetError().Code(), ErrorCode::InvalidState);
+}
+
 TEST(StartupTransactionTest, WritersCannotCrossSegmentsOrMutateForeignActiveGate) {
     auto plan = Plan({"app.first", "app.second", "editor.first", "editor.second"});
     auto observer = std::make_shared<RecordingObserver>();

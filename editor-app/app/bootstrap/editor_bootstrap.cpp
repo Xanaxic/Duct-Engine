@@ -1,12 +1,15 @@
 #include "editor_bootstrap.h"
 
 #include "editor_app.h"
+#include "editor_startup_gates.h"
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 
+#include <array>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -276,21 +279,57 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                                          "Workspace bootstrap requires a launch candidate",
                                          duct::ErrorSubsystem::Editor);
             }
+            auto startupPlan = BuildEditorProductStartupPlan();
+            if (startupPlan.IsErr()) {
+                return Result<void>::Err(std::move(startupPlan).TakeError());
+            }
+            auto transactionResult =
+                app::StartupTransaction::Create(std::move(startupPlan).Unwrap(), nullptr);
+            if (transactionResult.IsErr()) {
+                return Result<void>::Err(std::move(transactionResult).TakeError());
+            }
+            auto startupTransaction = std::move(transactionResult).Unwrap();
+
+            const std::array bootstrapSegment{EditorBootstrapValidationGate()};
+            auto bootstrapWriterResult = startupTransaction->CreateGateWriter(bootstrapSegment);
+            if (bootstrapWriterResult.IsErr()) {
+                return Result<void>::Err(std::move(bootstrapWriterResult).TakeError());
+            }
+            auto bootstrapWriter = std::move(bootstrapWriterResult).Unwrap();
+            auto beginValidation = bootstrapWriter.BeginGate(EditorBootstrapValidationGate().id);
+            if (beginValidation.IsErr()) {
+                return Result<void>::Err(std::move(beginValidation).TakeError());
+            }
+
             auto validated = ValidateWorkspaceCandidate(*plan.workspaceCandidate);
             if (validated.IsErr()) {
-                auto failurePlan = BuildWorkspaceFailurePlan(
-                    *plan.workspaceCandidate, std::move(validated).TakeError(), nullptr);
+                auto failure = std::move(validated).TakeError();
+                auto terminal = startupTransaction->Fail(failure);
+                if (terminal.IsErr()) {
+                    failure =
+                        std::move(failure).WithRelated(std::move(terminal).TakeError().WithContext(
+                            "Workspace validation startup terminalization failed"));
+                    return Result<void>::Err(std::move(failure));
+                }
+                auto failurePlan =
+                    BuildWorkspaceFailurePlan(*plan.workspaceCandidate, std::move(failure),
+                                              &EditorBootstrapValidationGate().id);
                 if (failurePlan.IsErr()) {
                     return Result<void>::Err(std::move(failurePlan).TakeError());
                 }
                 plan = std::move(failurePlan).Unwrap();
                 break;
             }
+            auto validationComplete = bootstrapWriter.CompleteGate();
+            if (validationComplete.IsErr()) {
+                return Result<void>::Err(std::move(validationComplete).TakeError());
+            }
             auto workspace = std::move(validated).Unwrap();
             auto runResult = operations.runEditor(EditorLaunchDesc{
                 .projectPath = std::move(workspace.projectPath),
                 .expectedProjectId = workspace.projectId,
                 .engineResourceRoot = desc.engineResourceRoot,
+                .startupTransaction = startupTransaction,
             });
             if (runResult.IsErr()) {
                 return Result<void>::Err(std::move(runResult).TakeError());
@@ -301,6 +340,20 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             }
 
             auto startupFailure = std::move(std::get<EditorWorkspaceStartupFailed>(outcome));
+            auto activeGate = startupTransaction->ActiveGateId();
+            if (!activeGate.has_value() || *activeGate != startupFailure.gateId) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Workspace startup failure does not match the transaction's active gate",
+                    ErrorSubsystem::Editor);
+            }
+            auto terminal = startupTransaction->Fail(startupFailure.failure);
+            if (terminal.IsErr()) {
+                auto failure = std::move(startupFailure.failure)
+                                   .WithRelated(std::move(terminal).TakeError().WithContext(
+                                       "Workspace startup terminalization failed"));
+                return Result<void>::Err(std::move(failure));
+            }
             auto failurePlan = BuildWorkspaceFailurePlan(*plan.workspaceCandidate,
                                                          std::move(startupFailure.failure),
                                                          &startupFailure.gateId);

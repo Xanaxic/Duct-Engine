@@ -292,7 +292,7 @@ TEST(RenderRuntimePipelineRegistry, OwnsRegisteredProviderLifetime) {
 
 TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
     duct::tests::rendering::MockDevice device;
-    device.SetSwapchain(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
@@ -317,6 +317,7 @@ TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
     SelectForwardPipeline(desc, pipelineRegistration);
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
+    desc.context.primaryPresentationTarget = device.PrimaryPresentationTarget();
     desc.context.gpuRuntime = &gpuRuntime;
     desc.context.vfs = &vfs;
     desc.context.assetRegistry = &assets;
@@ -346,7 +347,7 @@ TEST(RenderRuntimeInstance, DefaultsDoNotBootstrapSampleScene) {
 
 TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnExtract) {
     duct::tests::rendering::MockDevice device;
-    device.SetSwapchain(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
@@ -371,6 +372,7 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
     SelectForwardPipeline(desc, pipelineRegistration);
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
+    desc.context.primaryPresentationTarget = device.PrimaryPresentationTarget();
     desc.context.gpuRuntime = &gpuRuntime;
     desc.context.vfs = &vfs;
     desc.context.assetRegistry = &assets;
@@ -425,7 +427,7 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
 
 TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     duct::tests::rendering::MockDevice device;
-    device.SetSwapchain(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
@@ -450,6 +452,7 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     SelectForwardPipeline(desc, pipelineRegistration);
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
+    desc.context.primaryPresentationTarget = device.PrimaryPresentationTarget();
     desc.context.gpuRuntime = &gpuRuntime;
     desc.context.vfs = &vfs;
     desc.context.assetRegistry = &assets;
@@ -503,7 +506,7 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
 
 TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDiagnostic) {
     duct::tests::rendering::MockDevice device;
-    device.SetSwapchain(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
@@ -529,6 +532,7 @@ TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDi
     SelectForwardPipeline(desc, pipelineRegistration);
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
+    desc.context.primaryPresentationTarget = device.PrimaryPresentationTarget();
     desc.context.gpuRuntime = &gpuRuntime;
     desc.context.vfs = &vfs;
     desc.context.assetRegistry = &assets;
@@ -596,7 +600,7 @@ TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDi
 
 TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeTonemap) {
     duct::tests::rendering::MockDevice device;
-    device.SetSwapchain(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
@@ -622,6 +626,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     SelectForwardPipeline(desc, pipelineRegistration);
     desc.context.window = TestWindow();
     desc.context.rhiDevice = &device;
+    desc.context.primaryPresentationTarget = device.PrimaryPresentationTarget();
     desc.context.gpuRuntime = &gpuRuntime;
     desc.context.vfs = &vfs;
     desc.context.assetRegistry = &assets;
@@ -732,10 +737,19 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
         .framesInFlight = 2,
         .frameSerial = serial.Unwrap().value,
     };
+    auto primaryInfo = device.GetPresentationTargetInfo(device.PrimaryPresentationTarget());
+    ASSERT_TRUE(primaryInfo.IsOk()) << primaryInfo.GetError().Message();
+    const duct::rhi::AcquiredPresentationTarget acquiredPrimary[]{
+        duct::rhi::AcquiredPresentationTarget{
+            .target = device.PrimaryPresentationTarget(),
+            .info = primaryInfo.Unwrap(),
+        },
+    };
     auto build = runtime->BuildFrameGraph(snapshot, frameContext,
                                           duct::render_runtime::RenderRuntimeFrameGraphContext{
                                               .frameGraph = graph,
                                               .frameResource = frameResource,
+                                              .acquiredPresentationTargets = acquiredPrimary,
                                           });
     ASSERT_TRUE(build.IsOk()) << build.GetError().Message();
     ASSERT_TRUE(graph.Compile().IsOk());
@@ -815,6 +829,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
                                      duct::render_runtime::RenderRuntimeFrameGraphContext{
                                          .frameGraph = nextGraph,
                                          .frameResource = nextFrameResource,
+                                         .acquiredPresentationTargets = acquiredPrimary,
                                      });
         ASSERT_TRUE(nextBuild.IsOk()) << nextBuild.GetError().Message();
         ASSERT_TRUE(nextGraph.Compile().IsOk());

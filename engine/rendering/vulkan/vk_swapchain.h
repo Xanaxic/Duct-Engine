@@ -38,12 +38,9 @@ class VulkanSwapchain {
     // The device must be idle before this is called.
     auto Recreate(std::uint32_t width, std::uint32_t height) -> Result<void>;
 
-    // Acquire the next swapchain image. Returns the image index.
-    auto AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFence fence)
-        -> Result<std::uint32_t>;
-
-    // Present the current image.
-    auto Present(VkQueue presentQueue, VkSemaphore renderFinishedSemaphore) -> Result<void>;
+    // Acquire one image while preserving the native status for the typed batch classifier.
+    [[nodiscard]] auto AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFence fence,
+                                        std::uint64_t timeoutNanoseconds) -> VkResult;
 
     // ── Accessors ─────────────────────────────────────────────────
     [[nodiscard]] VkSwapchainKHR Get() const noexcept { return swapchain_; }
@@ -72,6 +69,7 @@ class VulkanSwapchain {
     [[nodiscard]] VkPresentModeKHR GetPresentMode() const noexcept { return presentMode_; }
     [[nodiscard]] bool IsValid() const noexcept { return swapchain_ != VK_NULL_HANDLE; }
     [[nodiscard]] bool NeedsRecreation() const noexcept { return needsRecreation_; }
+    void RequestRecreation() noexcept { needsRecreation_ = true; }
     void ClearRecreationRequest() noexcept {
         needsRecreation_ = false;
         pendingWidth_ = 0;

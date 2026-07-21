@@ -160,9 +160,10 @@ static TextureInfo MakeValidDepthTextureInfo() {
     return ti;
 }
 
-TEST(VulkanCommandList, ValidateDepthAttachment_SwapchainTargetFails) {
+TEST(VulkanCommandList, ValidateDepthAttachment_PresentationTargetFails) {
     auto info = MakeValidDepthInfo();
-    info.depthAttachment.target.kind = RenderingAttachmentTargetKind::Swapchain;
+    info.depthAttachment.target.kind = RenderingAttachmentTargetKind::PresentationTarget;
+    info.depthAttachment.target.presentationTarget = duct::rhi::PresentationTargetHandle{0, 1};
     auto ti = MakeValidDepthTextureInfo();
     EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
 }

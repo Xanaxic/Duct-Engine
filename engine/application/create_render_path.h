@@ -29,8 +29,7 @@ namespace duct::app {
 ///   <unknown>       → Err(InvalidData)  no silent fallback
 ///
 /// Backend smoke/demo paths live in tests/labs and are not production Application modes.
-[[nodiscard]] auto CreateRenderPath(std::string_view mode, EngineContext& context,
-                                    const std::string& shaderDir)
+[[nodiscard]] auto CreateRenderPath(std::string_view mode, RenderPathCreateContext context)
     -> Result<RenderPathRuntimeContract>;
 
 /// Resource policy for built-in render modes.
@@ -50,7 +49,7 @@ namespace duct::app {
 /// contract so that both Application::Create and unit tests exercise the
 /// same code path.
 [[nodiscard]] auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builtinMode,
-                                     EngineContext& ctx, const std::string& shaderDir)
+                                     RenderPathCreateContext context)
     -> Result<RenderPathRuntimeContract>;
 
 } // namespace duct::app

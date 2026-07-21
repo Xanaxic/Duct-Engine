@@ -156,6 +156,7 @@ struct GpuWindowTestContext {
     std::optional<duct::platform::Platform> platform;
     std::optional<duct::platform::Window> window;
     std::unique_ptr<duct::rhi::RHIDevice> device;
+    duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
     std::unique_ptr<duct::gpu_runtime::GpuRuntime> gpuRuntime;
 };
 
@@ -216,7 +217,9 @@ struct GpuWindowSetupResult {
         result.message = deviceResult.GetError().Message();
         return result;
     }
-    result.context.device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    result.context.device = std::move(created.device);
+    result.context.primaryPresentationTarget = created.primaryPresentationTarget;
 
     if (result.context.device->GetBackend() != duct::rhi::Backend::Vulkan) {
         result.status = GpuWindowSetupStatus::Fail;

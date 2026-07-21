@@ -18,12 +18,11 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 
 #include "tests/shared/rendering/gpu_test_helpers.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -105,21 +104,22 @@ struct UploadedTextureOwner {
 };
 
 struct ActiveFrameGuard {
-    explicit ActiveFrameGuard(duct::rhi::RHIDevice& owner) : device(&owner) {}
+    ActiveFrameGuard(duct::rhi::RHIDevice& owner, duct::rhi::PresentationBatch& ownedBatch)
+        : device(&owner), batch(&ownedBatch) {}
 
     ~ActiveFrameGuard() {
-        if (active && device != nullptr) {
-            device->AbortFrame();
+        if (device != nullptr && batch != nullptr && batch->IsValid()) {
+            (void)device->AbortPresentationBatch(std::move(*batch));
         }
     }
 
     ActiveFrameGuard(const ActiveFrameGuard&) = delete;
     auto operator=(const ActiveFrameGuard&) -> ActiveFrameGuard& = delete;
 
-    void Disarm() noexcept { active = false; }
+    void Disarm() noexcept { batch = nullptr; }
 
     duct::rhi::RHIDevice* device = nullptr;
-    bool active = true;
+    duct::rhi::PresentationBatch* batch = nullptr;
 };
 
 auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuRuntime& gpuRuntime,
@@ -182,6 +182,7 @@ auto MakeHostEngineContext(duct::tests::rendering::GpuWindowTestContext& gpu, du
     return duct::app::EngineContext{
         .window = &*gpu.window,
         .rhiDevice = gpu.device.get(),
+        .primaryPresentationTarget = gpu.primaryPresentationTarget,
         .vfs = &vfs,
         .gpuRuntime = gpu.gpuRuntime.get(),
     };
@@ -244,26 +245,20 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     auto& window = *setup.context.window;
     auto& gpuRuntime = *setup.context.gpuRuntime;
 
-    auto swapchainResult = device.GetSwapchain();
-    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetError().Message();
-    const auto& swapchain = swapchainResult.Unwrap().get();
-    const duct::rhi::Format swapchainFormat = swapchain.GetFormat();
-    const std::uint32_t frameWidth = swapchain.GetWidth();
-    const std::uint32_t frameHeight = swapchain.GetHeight();
+    auto targetInfo = device.GetPresentationTargetInfo(setup.context.primaryPresentationTarget);
+    ASSERT_TRUE(targetInfo.IsOk()) << targetInfo.GetError().Message();
+    const duct::rhi::Format presentationFormat = targetInfo.Unwrap().colorFormat;
 
-    auto probeBegin = device.BeginFrame();
+    auto probeBegin = duct::tests::rendering::BeginPresentationFrame(
+        device, setup.context.primaryPresentationTarget);
     if (probeBegin.IsErr()) {
-        PrintResultError("BeginFrame probe", probeBegin);
-        GTEST_SKIP() << "BeginFrame failed during frame-context probe.";
+        PrintResultError("BeginPresentationFrame probe", probeBegin);
+        GTEST_SKIP() << "Presentation acquire failed during frame-context probe.";
     }
-    ActiveFrameGuard probeFrame{device};
-    auto probeFrameContext = device.GetFrameResourceContext();
-    if (probeFrameContext.IsErr()) {
-        PrintResultError("GetFrameResourceContext probe", probeFrameContext);
-        FAIL() << "GetFrameResourceContext failed during probe.";
-    }
-    const std::uint32_t framesInFlight = probeFrameContext.Unwrap().framesInFlight;
-    device.AbortFrame();
+    auto probeActive = std::move(probeBegin).Unwrap();
+    ActiveFrameGuard probeFrame{device, probeActive.batch};
+    const std::uint32_t framesInFlight = probeActive.frame.framesInFlight;
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(probeActive.batch)).IsOk());
     probeFrame.Disarm();
     ASSERT_GT(framesInFlight, 0u);
 
@@ -273,7 +268,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     duct::imgui_backend::ImGuiBackendDesc backendDesc{};
     backendDesc.device = &device;
     backendDesc.shaderDir = DUCT_SHADER_DIR;
-    backendDesc.colorFormat = swapchainFormat;
+    backendDesc.colorFormat = presentationFormat;
     backendDesc.framesInFlight = framesInFlight;
     auto backendInit = backend.Initialize(backendDesc);
     ASSERT_TRUE(backendInit.IsOk()) << backendInit.GetError().Message();
@@ -312,22 +307,21 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     }
     const duct::ui_runtime::UiTextureHandle uiTexture = uiTextureResult.Unwrap();
 
-    auto beginFrame = device.BeginFrame();
+    auto beginFrame = duct::tests::rendering::BeginPresentationFrame(
+        device, setup.context.primaryPresentationTarget);
     if (beginFrame.IsErr()) {
-        PrintResultError("BeginFrame", beginFrame);
-        GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
+        PrintResultError("BeginPresentationFrame", beginFrame);
+        GTEST_SKIP() << "Presentation acquire failed; window may be minimized.";
     }
-    ActiveFrameGuard activeFrame{device};
+    auto active = std::move(beginFrame).Unwrap();
+    ActiveFrameGuard activeFrame{device, active.batch};
 
-    auto frameContext = device.GetFrameResourceContext();
-    if (frameContext.IsErr()) {
-        PrintResultError("GetFrameResourceContext", frameContext);
-        FAIL() << "GetFrameResourceContext failed.";
-    }
-    if (frameContext.Unwrap().framesInFlight != framesInFlight) {
+    if (active.frame.framesInFlight != framesInFlight) {
         FAIL() << "Frame resource context changed framesInFlight.";
     }
-    const std::uint32_t frameSlot = frameContext.Unwrap().frameSlot;
+    ASSERT_EQ(active.acquired.size(), 1U);
+    const auto acquired = active.acquired.front();
+    const std::uint32_t frameSlot = active.frame.frameSlot;
 
     auto updateTexture = backend.UpdateTexture(uiTexture, textureB.uploaded.texture,
                                                textureB.uploaded.sampler, frameSlot);
@@ -370,15 +364,21 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     }
 
     duct::frame_graph::FrameGraph graph;
+    auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
+        "imgui_primary_presentation", acquired.target, acquired.info, active.frame);
+    ASSERT_TRUE(presentationResource.IsOk()) << presentationResource.GetError().Message();
     auto passResult = graph.GetBuilder().BeginPass(
         "imgui_backend_gpu_smoke", duct::frame_graph::PassType::Graphics,
         [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
             duct::rhi::RenderingInfo renderingInfo{};
-            renderingInfo.colorAttachment.format = swapchainFormat;
+            renderingInfo.colorAttachment.target.kind =
+                duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+            renderingInfo.colorAttachment.target.presentationTarget = acquired.target;
+            renderingInfo.colorAttachment.format = acquired.info.colorFormat;
             renderingInfo.colorAttachment.clearColor = {0.02F, 0.02F, 0.025F, 1.0F};
             renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
-            renderingInfo.renderWidth = frameWidth;
-            renderingInfo.renderHeight = frameHeight;
+            renderingInfo.renderWidth = acquired.info.width;
+            renderingInfo.renderHeight = acquired.info.height;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
             if (renderBegin.IsErr()) {
@@ -392,6 +392,10 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
             }
             return renderEnd;
         });
+    if (passResult.IsOk()) {
+        passResult = graph.GetBuilder().SetColorAttachment(
+            presentationResource.Unwrap(), duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
+    }
     if (passResult.IsErr()) {
         PrintResultError("FrameGraph::BeginPass", passResult);
         FAIL() << "FrameGraph BeginPass failed.";
@@ -411,9 +415,8 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
         PrintResultError("RHICommandList::End", commandEnd);
         FAIL() << "Command list end failed.";
     }
-    activeFrame.Disarm();
-    auto submit =
-        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device.SubmitAndPresent(*cmdList));
+    auto submit = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+        device.SubmitAndPresent(std::move(active.batch), *cmdList));
     if (submit.IsErr()) {
         PrintResultError("SubmitAndPresent", submit);
         FAIL() << "SubmitAndPresent failed.";
@@ -521,32 +524,35 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     DrawHostWindowWithTexture(renderedSession.Unwrap(), currentTextureHandle.Unwrap());
     ASSERT_TRUE(host.FinalizeFrame(std::move(renderedSession).Unwrap()).IsOk());
 
-    ASSERT_TRUE(device.BeginFrame().IsOk());
-    ActiveFrameGuard activeFrame{device};
-    auto frameContext = device.GetFrameResourceContext();
-    ASSERT_TRUE(frameContext.IsOk()) << frameContext.GetError().Message();
+    auto begin = duct::tests::rendering::BeginPresentationFrame(
+        device, setup.context.primaryPresentationTarget);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto active = std::move(begin).Unwrap();
+    ActiveFrameGuard activeFrame{device, active.batch};
+    ASSERT_EQ(active.acquired.size(), 1U);
+    const auto acquired = active.acquired.front();
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     ASSERT_TRUE(commandList.Unwrap()->Begin().IsOk());
-    auto swapchain = device.GetSwapchain();
-    ASSERT_TRUE(swapchain.IsOk()) << swapchain.GetError().Message();
     duct::rhi::RenderingInfo renderingInfo{};
-    renderingInfo.colorAttachment.format = swapchain.Unwrap().get().GetFormat();
+    renderingInfo.colorAttachment.target.kind =
+        duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+    renderingInfo.colorAttachment.target.presentationTarget = acquired.target;
+    renderingInfo.colorAttachment.format = acquired.info.colorFormat;
     renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
-    renderingInfo.renderWidth = swapchain.Unwrap().get().GetWidth();
-    renderingInfo.renderHeight = swapchain.Unwrap().get().GetHeight();
+    renderingInfo.renderWidth = acquired.info.width;
+    renderingInfo.renderHeight = acquired.info.height;
     ASSERT_TRUE(commandList.Unwrap()->BeginRendering(renderingInfo).IsOk());
-    ASSERT_TRUE(host.RenderFinalizedFrame(*commandList.Unwrap(), frameContext.Unwrap().frameSlot,
+    ASSERT_TRUE(host.RenderFinalizedFrame(*commandList.Unwrap(), active.frame.frameSlot,
                                           duct::render::RenderFrameSerial{1})
                     .IsOk());
     ASSERT_TRUE(commandList.Unwrap()->EndRendering().IsOk());
     ASSERT_TRUE(commandList.Unwrap()->End().IsOk());
-    activeFrame.Disarm();
     ASSERT_TRUE(duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
-                    device.SubmitAndPresent(*commandList.Unwrap()))
+                    device.SubmitAndPresent(std::move(active.batch), *commandList.Unwrap()))
                     .IsOk());
     device.WaitIdle();
-    host.OnFrameSlotRetired(duct::render::RenderFrameSlot{frameContext.Unwrap().frameSlot},
+    host.OnFrameSlotRetired(duct::render::RenderFrameSlot{active.frame.frameSlot},
                             duct::render::RenderFrameSerial{1});
 
     ASSERT_TRUE(host.ShutdownAfterDrain(engine).IsOk());
@@ -588,8 +594,11 @@ TEST(EditorProductUiHostGpuIntegration, RenderFailureKeepsGenerationUntilExplici
     ASSERT_TRUE(session.IsOk()) << session.GetError().Message();
     DrawEmptyHostWindow(session.Unwrap());
     ASSERT_TRUE(host.FinalizeFrame(std::move(session).Unwrap()).IsOk());
-    ASSERT_TRUE(device.BeginFrame().IsOk());
-    ActiveFrameGuard activeFrame{device};
+    auto begin = duct::tests::rendering::BeginPresentationFrame(
+        device, setup.context.primaryPresentationTarget);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto active = std::move(begin).Unwrap();
+    ActiveFrameGuard activeFrame{device, active.batch};
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     ASSERT_TRUE(commandList.Unwrap()->Begin().IsOk());
@@ -608,7 +617,7 @@ TEST(EditorProductUiHostGpuIntegration, RenderFailureKeepsGenerationUntilExplici
     ASSERT_TRUE(failedResize.IsErr());
     EXPECT_EQ(failedResize.GetError().Code(), duct::ErrorCode::InvalidState);
 
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
     activeFrame.Disarm();
     device.WaitIdle();
     ASSERT_TRUE(host.ShutdownAfterDrain(engine).IsOk());

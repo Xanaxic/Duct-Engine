@@ -30,8 +30,7 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -156,12 +155,10 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), window);
     ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
+    const auto primaryTarget = created.primaryPresentationTarget;
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::Vulkan);
-
-    auto swapchainResult = device->GetSwapchain();
-    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetError().Message();
-    const auto& swapchain = swapchainResult.Unwrap().get();
 
     constexpr duct::rhi::Format kColorFormat = duct::rhi::Format::R8G8B8A8_UNorm;
 
@@ -196,19 +193,23 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
 
     // ── Render the deterministic clear into the offscreen texture via the public FrameGraph ──
     //
-    // BeginFrame acquires a swapchain image; SubmitAndPresent is the only public way to submit the
+    // The presentation batch acquires the primary target; SubmitAndPresent is the only public way
+    // to submit the
     // frame command buffer, and it is what applies the offscreen texture's pending final layout
     // (CopySrc) into the device's layout tracking so CopyTextureToBuffer can snapshot it. The test
-    // still records a tiny swapchain clear-to-present pass below because SubmitAndPresent presents
+    // still records a tiny target clear-to-present pass below because SubmitAndPresent presents
     // the acquired image and Vulkan requires it to be in PRESENT layout. We never read the
-    // swapchain.
-    auto beginFrameResult = device->BeginFrame();
+    // presentation target.
+    auto beginFrameResult = duct::tests::rendering::BeginPresentationFrame(*device, primaryTarget);
     if (beginFrameResult.IsErr()) {
-        PrintResultError("BeginFrame", beginFrameResult);
+        PrintResultError("BeginPresentationFrame", beginFrameResult);
         device->DestroyBuffer(readbackBuffer);
         device->DestroyTexture(offscreen);
-        GTEST_SKIP() << "BeginFrame failed (no presentable surface).";
+        GTEST_SKIP() << "Presentation acquire failed (no presentable surface).";
     }
+    auto active = std::move(beginFrameResult).Unwrap();
+    ASSERT_EQ(active.acquired.size(), 1U);
+    const auto acquired = active.acquired.front();
 
     auto cmdListResult = device->BeginCommandList();
     ASSERT_TRUE(cmdListResult.IsOk()) << cmdListResult.GetError().Message();
@@ -255,14 +256,16 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     ASSERT_TRUE(executeResult.IsOk()) << executeResult.GetError().Message();
 
     duct::rhi::RenderingInfo presentInfo;
-    presentInfo.colorAttachment.target.kind = duct::rhi::RenderingAttachmentTargetKind::Swapchain;
-    presentInfo.colorAttachment.format = swapchain.GetFormat();
+    presentInfo.colorAttachment.target.kind =
+        duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+    presentInfo.colorAttachment.target.presentationTarget = acquired.target;
+    presentInfo.colorAttachment.format = acquired.info.colorFormat;
     presentInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
     presentInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
     presentInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
     presentInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
-    presentInfo.renderWidth = swapchain.GetWidth();
-    presentInfo.renderHeight = swapchain.GetHeight();
+    presentInfo.renderWidth = acquired.info.width;
+    presentInfo.renderHeight = acquired.info.height;
 
     auto presentBegin = cmdList->BeginRendering(presentInfo);
     ASSERT_TRUE(presentBegin.IsOk()) << presentBegin.GetError().Message();
@@ -272,8 +275,8 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     auto recEnd = cmdList->End();
     ASSERT_TRUE(recEnd.IsOk()) << recEnd.GetError().Message();
 
-    auto submitResult =
-        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device->SubmitAndPresent(*cmdList));
+    auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+        device->SubmitAndPresent(std::move(active.batch), *cmdList));
     ASSERT_TRUE(submitResult.IsOk()) << submitResult.GetError().Message();
 
     // Ensure the render submit has fully completed before the synchronous readback copy.

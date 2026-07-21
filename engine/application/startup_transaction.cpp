@@ -495,6 +495,56 @@ auto StartupTransaction::CreateGateWriter(std::span<const StartupGateSpec> order
     return Result<StartupGateWriter>::Ok(StartupGateWriter(control_, token, begin, end));
 }
 
+auto StartupTransaction::ValidateGateSegmentCompleted(
+    std::span<const StartupGateSpec> orderedOwnerSegment) const -> Result<void> {
+    auto mutationContext = ValidateMutationContext(*control_);
+    if (mutationContext.IsErr()) {
+        return mutationContext;
+    }
+    if (orderedOwnerSegment.empty()) {
+        return StartupError<void>(ErrorCode::InvalidData,
+                                  "Completed startup gate segment cannot be empty");
+    }
+
+    const auto first = std::find_if(control_->plan.begin(), control_->plan.end(),
+                                    [&](const StartupGateSpec& candidate) {
+                                        return candidate.id == orderedOwnerSegment[0].id;
+                                    });
+    if (first == control_->plan.end()) {
+        return StartupError<void>(ErrorCode::InvalidData,
+                                  "Completed startup gate segment is not in the frozen plan");
+    }
+    const std::size_t begin = static_cast<std::size_t>(first - control_->plan.begin());
+    const std::size_t end = begin + orderedOwnerSegment.size();
+    if (end > control_->plan.size()) {
+        return StartupError<void>(ErrorCode::InvalidData,
+                                  "Completed startup gate segment extends past the frozen plan");
+    }
+    for (std::size_t offset = 0; offset < orderedOwnerSegment.size(); ++offset) {
+        if (control_->plan[begin + offset].id != orderedOwnerSegment[offset].id) {
+            return StartupError<void>(
+                ErrorCode::InvalidData,
+                "Completed startup gate segment must match a contiguous frozen plan range");
+        }
+    }
+
+    const bool exactClaimExists =
+        std::any_of(control_->segmentClaims.begin(), control_->segmentClaims.end(),
+                    [begin, end](const detail::StartupTransactionControl::SegmentClaim& claim) {
+                        return claim.begin == begin && claim.end == end;
+                    });
+    if (!exactClaimExists) {
+        return StartupError<void>(
+            ErrorCode::InvalidState,
+            "Completed startup gate segment was not issued as one owner capability");
+    }
+    if (control_->completedGates < end) {
+        return StartupError<void>(ErrorCode::InvalidState,
+                                  "Startup gate owner returned before exhausting its segment");
+    }
+    return Result<void>::Ok();
+}
+
 auto StartupTransaction::Fail(const Error& cause) -> Result<void> {
     auto mutationContext = ValidateMutationContext(*control_);
     if (mutationContext.IsErr()) {

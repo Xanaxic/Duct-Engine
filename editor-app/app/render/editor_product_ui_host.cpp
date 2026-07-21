@@ -6,7 +6,6 @@
 #include "engine/core/error/error_code.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 
 #include <cmath>

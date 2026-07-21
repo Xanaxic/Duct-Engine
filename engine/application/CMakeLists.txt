@@ -12,6 +12,8 @@ set(DUCT_APPLICATION_SOURCES
     render_path.cpp
     render_path_runtime_contract.cpp
     rhi_frame_retirement_waiter.cpp
+    startup_gates.cpp
+    startup_handoff.cpp
     startup_transaction.cpp
     window_resize_coordinator.cpp
 )
@@ -34,6 +36,8 @@ set(DUCT_APPLICATION_HEADERS
     render_path_runtime_contract.h
     rendering_backend_selection.h
     rhi_frame_retirement_waiter.h
+    startup_gates.h
+    startup_handoff.h
     startup_transaction.h
     window_resize_coordinator.h
 )

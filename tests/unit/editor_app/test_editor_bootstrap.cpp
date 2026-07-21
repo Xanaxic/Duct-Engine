@@ -1,6 +1,7 @@
 #include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/bootstrap/editor_bootstrap.h"
 
+#include "engine/application/startup_gates.h"
 #include "engine/application/startup_transaction.h"
 #include "engine/core/config/project_config.h"
 #include "engine/tools/editor_project/project_template.h"
@@ -36,6 +37,50 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
 auto WorkspaceUserExitResult() -> duct::Result<duct::editor::EditorWorkspaceRunOutcome> {
     return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
         duct::editor::EditorWorkspaceUserExit{});
+}
+
+auto WorkspaceStartupFailureResult(const duct::editor::EditorLaunchDesc& desc,
+                                   std::size_t applicationGateIndex, duct::Error failure)
+    -> duct::Result<duct::editor::EditorWorkspaceRunOutcome> {
+    if (desc.startupTransaction == nullptr) {
+        return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+            duct::ErrorCode::InvalidState, "startup transaction was not handed to RunEditor",
+            duct::ErrorSubsystem::Editor);
+    }
+    const auto gates = duct::app::ApplicationCreateStartupGates();
+    if (applicationGateIndex >= gates.size()) {
+        return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+            duct::ErrorCode::InvalidData, "startup failure gate index is invalid",
+            duct::ErrorSubsystem::Editor);
+    }
+    auto writerResult = desc.startupTransaction->CreateGateWriter(gates);
+    if (writerResult.IsErr()) {
+        return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+            std::move(writerResult).TakeError());
+    }
+    auto writer = std::move(writerResult).Unwrap();
+    for (std::size_t index = 0; index < applicationGateIndex; ++index) {
+        auto begin = writer.BeginGate(gates[index].id);
+        if (begin.IsErr()) {
+            return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+                std::move(begin).TakeError());
+        }
+        auto complete = writer.CompleteGate();
+        if (complete.IsErr()) {
+            return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+                std::move(complete).TakeError());
+        }
+    }
+    auto begin = writer.BeginGate(gates[applicationGateIndex].id);
+    if (begin.IsErr()) {
+        return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Err(
+            std::move(begin).TakeError());
+    }
+    return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
+        duct::editor::EditorWorkspaceStartupFailed{
+            .gateId = gates[applicationGateIndex].id,
+            .failure = std::move(failure),
+        });
 }
 } // namespace
 
@@ -426,7 +471,7 @@ TEST(EditorBootstrapCoordinator, WorkspaceStartupFailureReturnsToManagerOnceWith
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_workspace_startup_failure").Unwrap();
     const auto projectPath = CreateValidProject(temp);
     const auto project = duct::config::LoadProject(projectPath).Unwrap();
-    const auto gateId = duct::app::StartupGateId::Parse("workspace.test_startup").Unwrap();
+    const auto gateId = duct::app::ApplicationLoadProjectSnapshotGate().id;
     const auto expectedFailure =
         duct::Error(duct::ErrorCode::BackendFailure, "initial present failed",
                     duct::ErrorSubsystem::Rendering)
@@ -471,13 +516,9 @@ TEST(EditorBootstrapCoordinator, WorkspaceStartupFailureReturnsToManagerOnceWith
                     duct::editor::ProjectManagerUserExit{});
             },
         .runEditor =
-            [&](const auto&) {
+            [&](const duct::editor::EditorLaunchDesc& desc) {
                 ++workspaceCalls;
-                return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
-                    duct::editor::EditorWorkspaceStartupFailed{
-                        .gateId = gateId,
-                        .failure = expectedFailure,
-                    });
+                return WorkspaceStartupFailureResult(desc, 0, expectedFailure);
             },
     };
 
@@ -491,7 +532,7 @@ TEST(EditorBootstrapCoordinator, WorkspaceStartupFailureReturnsToManagerOnceWith
 TEST(EditorBootstrapCoordinator, CliWorkspaceStartupFailureReturnsWithoutFakeRecovery) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_cli_startup_failure").Unwrap();
     const auto projectPath = CreateValidProject(temp);
-    const auto gateId = duct::app::StartupGateId::Parse("workspace.cli_startup").Unwrap();
+    const auto gateId = duct::app::ApplicationLoadProjectSnapshotGate().id;
     duct::editor::EditorBootstrapDesc desc;
     desc.projectPath = projectPath;
     int managerCalls = 0;
@@ -510,15 +551,12 @@ TEST(EditorBootstrapCoordinator, CliWorkspaceStartupFailureReturnsWithoutFakeRec
                     duct::editor::ProjectManagerUserExit{});
             },
         .runEditor =
-            [&](const auto&) {
+            [&](const duct::editor::EditorLaunchDesc& editorDesc) {
                 ++workspaceCalls;
-                return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
-                    duct::editor::EditorWorkspaceStartupFailed{
-                        .gateId = gateId,
-                        .failure =
-                            duct::Error(duct::ErrorCode::BackendFailure, "CLI startup failed",
-                                        duct::ErrorSubsystem::Rendering),
-                    });
+                return WorkspaceStartupFailureResult(editorDesc, 0,
+                                                     duct::Error(duct::ErrorCode::BackendFailure,
+                                                                 "CLI startup failed",
+                                                                 duct::ErrorSubsystem::Rendering));
             },
     };
 
@@ -534,8 +572,8 @@ TEST(EditorBootstrapCoordinator, RepeatedStartupFailuresReplaceRecoveryWithoutSt
     auto secondTemp = duct::tests::TempDir::Create("editor_bootstrap_repeat_second").Unwrap();
     const auto first = duct::config::LoadProject(CreateValidProject(firstTemp)).Unwrap();
     const auto second = duct::config::LoadProject(CreateValidProject(secondTemp)).Unwrap();
-    const auto firstGate = duct::app::StartupGateId::Parse("workspace.first_failure").Unwrap();
-    const auto secondGate = duct::app::StartupGateId::Parse("workspace.second_failure").Unwrap();
+    const auto firstGate = duct::app::ApplicationLoadProjectSnapshotGate().id;
+    const auto secondGate = duct::app::ApplicationLoadEngineConfigGate().id;
     int managerCalls = 0;
     int workspaceCalls = 0;
     duct::editor::detail::EditorBootstrapOperations operations{
@@ -583,17 +621,14 @@ TEST(EditorBootstrapCoordinator, RepeatedStartupFailuresReplaceRecoveryWithoutSt
                     duct::editor::ProjectManagerUserExit{});
             },
         .runEditor =
-            [&](const auto&) {
+            [&](const duct::editor::EditorLaunchDesc& desc) {
                 ++workspaceCalls;
-                const auto& gate = workspaceCalls == 1 ? firstGate : secondGate;
                 const char* message =
                     workspaceCalls == 1 ? "first startup failed" : "second startup failed";
-                return duct::Result<duct::editor::EditorWorkspaceRunOutcome>::Ok(
-                    duct::editor::EditorWorkspaceStartupFailed{
-                        .gateId = gate,
-                        .failure = duct::Error(duct::ErrorCode::BackendFailure, message,
-                                               duct::ErrorSubsystem::Rendering),
-                    });
+                return WorkspaceStartupFailureResult(desc, workspaceCalls == 1 ? 0U : 1U,
+                                                     duct::Error(duct::ErrorCode::BackendFailure,
+                                                                 message,
+                                                                 duct::ErrorSubsystem::Rendering));
             },
     };
 

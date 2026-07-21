@@ -17,7 +17,7 @@
 
 #include <chrono>
 #include <string>
-#include <thread>
+#include <variant>
 
 namespace duct::app::game_loop {
 
@@ -40,25 +40,96 @@ auto Run(Application& app) -> Result<void> {
     DUCT_LOG_INFO(kLogCategory, "Fixed simulation tick rate: %d Hz",
                   impl->config_.simulation.tickRate);
 
+    const auto applyFramebufferExtent = [&](FramebufferExtent extent) -> Result<void> {
+        if (impl->rhiDevice_ == nullptr) {
+            return Result<void>::Ok();
+        }
+        auto targetResize = impl->rhiDevice_->NotifyPresentationTargetExtentChanged(
+            impl->primaryPresentationTarget_, extent.width, extent.height);
+        if (targetResize.IsErr()) {
+            return duct::PropagateError(std::move(targetResize).TakeError(),
+                                        "Primary presentation target extent update failed");
+        }
+        if (impl->renderPathRuntime_) {
+            auto context = impl->BuildEngineContext();
+            impl->renderPathRuntime_->Path().OnFramebufferResized(context, extent.width,
+                                                                  extent.height);
+        }
+        return Result<void>::Ok();
+    };
+
+    const auto waitForLifecycleOpportunity = [&]() -> Result<void> {
+        auto wait = impl->platform_.WaitForEvents(std::chrono::milliseconds(16));
+        if (wait.IsErr()) {
+            return duct::PropagateError(std::move(wait).TakeError(), "Platform event wait failed");
+        }
+        return Result<void>::Ok();
+    };
+
     while (!impl->shouldQuit_) {
         DUCT_PROFILE_SCOPE("Frame");
 
-        // Poll platform events.
+        const bool startupPending = impl->startupHandoff_.has_value();
+        if (startupPending &&
+            (impl->startupTransaction_ == nullptr || !impl->startupHandoffWriter_.has_value())) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Startup handoff state requires its transaction and gate writer",
+                duct::ErrorSubsystem::Application);
+        }
+
         auto pollResult = impl->platform_.PollEvents();
         if (pollResult.IsErr()) {
+            if (startupPending) {
+                return duct::PropagateError(std::move(pollResult).TakeError(),
+                                            "Pre-ready platform event pump failed");
+            }
             DUCT_LOG_WARN(kLogCategory, "PollEvents error: %.*s",
                           static_cast<int>(pollResult.GetError().Message().size()),
                           pollResult.GetError().Message().data());
         }
-        impl->input_.BeginFrame();
+
+        if (!startupPending) {
+            impl->input_.BeginFrame();
+        }
 
         for (const platform::Event& event : impl->platform_.GetEvents()) {
             resizeCoordinator.Observe(event);
             auto context = impl->BuildEngineContext();
             auto* renderPath =
                 impl->renderPathRuntime_ ? &impl->renderPathRuntime_->Path() : nullptr;
-            auto decision = RouteEventDecision(event, renderPath, context);
 
+            if (startupPending) {
+                if (event.type == platform::EventType::Quit ||
+                    event.type == platform::EventType::WindowClose) {
+                    const auto reason = event.type == platform::EventType::Quit
+                                            ? StartupAbortReason::OperatingSystemShutdown
+                                            : StartupAbortReason::UserQuit;
+                    auto aborted = impl->startupTransaction_->Abort(
+                        reason, "quit before workspace startup handoff completed");
+                    if (aborted.IsErr()) {
+                        return duct::PropagateError(std::move(aborted).TakeError(),
+                                                    "Pre-ready startup transaction abort failed");
+                    }
+                    impl->startupAbortedBeforeReady_ = true;
+                    impl->startupHandoffWriter_.reset();
+                    impl->startupHandoff_.reset();
+                    impl->startupTransaction_.reset();
+                    impl->shouldQuit_ = true;
+                    break;
+                }
+
+                if (IsStartupLifecycleEvent(event.type)) {
+                    auto decision = RouteEventDecision(event, renderPath, context);
+                    if (decision.handleEventErrored) {
+                        DUCT_LOG_WARN(kLogCategory,
+                                      "Pre-ready lifecycle HandleEvent failed; continuing");
+                    }
+                }
+                continue;
+            }
+
+            auto decision = RouteEventDecision(event, renderPath, context);
             if (decision.handleEventErrored) {
                 DUCT_LOG_WARN(kLogCategory, "HandleEvent failed — treating as PassThrough");
             }
@@ -66,24 +137,20 @@ auto Run(Application& app) -> Result<void> {
                 DUCT_LOG_WARN(kLogCategory,
                               "OnCloseRequested failed — proceeding with application quit");
             }
-
-            // Only propagate to the global Input system when not consumed.
             if (decision.applyToInput) {
                 impl->input_.ApplyEvent(event);
             }
-
             if (decision.requestQuit) {
                 impl->shouldQuit_ = true;
             }
         }
+        resizeCoordinator.CompleteEventPump();
 
         if (auto extent = resizeCoordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::now());
-            extent.has_value() && impl->rhiDevice_) {
-            auto context = impl->BuildEngineContext();
-            impl->rhiDevice_->OnFramebufferResize(extent->width, extent->height);
-            if (impl->renderPathRuntime_) {
-                impl->renderPathRuntime_->Path().OnFramebufferResized(context, extent->width,
-                                                                      extent->height);
+            extent.has_value()) {
+            auto applied = applyFramebufferExtent(*extent);
+            if (applied.IsErr()) {
+                return applied;
             }
         }
 
@@ -91,68 +158,69 @@ auto Run(Application& app) -> Result<void> {
             break;
         }
 
-        // Advance frame timing.
-        const float rawFrameDelta = impl->timer_.Tick();
-        const time::FrameDelta frameDelta = gameClock.Advance(rawFrameDelta);
-
-        // ── Fixed-timestep simulation ─────────────────────────────────────
-        // Run fixed-timestep simulation systems at a fixed rate, decoupled from
-        // the variable render rate. SimulationDomain owns fixed-step
-        // SimulationStep publication and system error aggregation.
-        const std::uint32_t simSteps = resizeCoordinator.IsInteractiveResize()
-                                           ? 0
-                                           : simAccumulator.Advance(frameDelta.scaledSeconds);
-        // Hoisted: also used by the per-frame alpha publish below.
-        ecs::World& world = impl->runtimeState_->world;
-        if (simSteps > 0) {
-            if (!impl->runtimeState_->simulationDomain) {
-                return Result<void>::Err(ErrorCode::NotInitialized,
-                                         "Simulation domain is not initialized",
-                                         duct::ErrorSubsystem::Application);
+        // A placement or DPI change can occur before the corresponding event is delivered. During
+        // startup, reconcile the primary target against the live framebuffer before every render.
+        if (startupPending) {
+            auto framebuffer = impl->window_.GetFramebufferSize();
+            if (framebuffer.IsErr()) {
+                return duct::PropagateError(std::move(framebuffer).TakeError(),
+                                            "Pre-ready framebuffer extent query failed");
             }
-            const float fixedDt = simAccumulator.FixedDeltaSeconds();
-            for (std::uint32_t step = 0; step < simSteps; ++step) {
-                DUCT_PROFILE_SCOPE("FixedUpdate");
-                // NOTE: interpolationAlpha is published per-frame below, OUTSIDE
-                // this loop. It is a render-side blend factor and must not be
-                // pinned to a value sampled mid-fixed-step.
-                if (auto execResult =
-                        impl->runtimeState_->simulationDomain->Step(fixedDt, simTick++);
-                    execResult.IsErr()) {
-                    // Simulation failures break the fixed-step contract. Propagate
-                    // rather than hiding a partial authoritative state update.
-                    DUCT_LOG_ERROR(kLogCategory, "Simulation domain step failed: %s",
-                                   std::string(execResult.GetError().Message()).c_str());
-                    return duct::PropagateError(std::move(execResult).TakeError(),
-                                                "Simulation domain step failed");
+            auto targetInfo =
+                impl->rhiDevice_->GetPresentationTargetInfo(impl->primaryPresentationTarget_);
+            if (targetInfo.IsErr()) {
+                return duct::PropagateError(std::move(targetInfo).TakeError(),
+                                            "Pre-ready presentation target query failed");
+            }
+            const auto [width, height] = framebuffer.Unwrap();
+            const auto info = targetInfo.Unwrap();
+            if (width > 0 && height > 0 && (info.width != width || info.height != height)) {
+                auto applied =
+                    applyFramebufferExtent(FramebufferExtent{.width = width, .height = height});
+                if (applied.IsErr()) {
+                    return applied;
                 }
             }
-        }
-
-        // Publish render-side interpolation alpha every frame (NOT only when
-        // simSteps > 0): a frame with zero fixed steps still renders and needs a
-        // fresh [0,1) blend factor. Mutate in place via GetOrCreateSingleton so
-        // tick/dt (last written by the domain above) survive — a bare SetSingleton
-        // here would zero them. On a zero-step frame this still updates only alpha.
-        {
+        } else {
+            const float rawFrameDelta = impl->timer_.Tick();
+            const time::FrameDelta frameDelta = gameClock.Advance(rawFrameDelta);
+            const std::uint32_t simSteps = resizeCoordinator.IsInteractiveResize()
+                                               ? 0
+                                               : simAccumulator.Advance(frameDelta.scaledSeconds);
+            ecs::World& world = impl->runtimeState_->world;
+            if (simSteps > 0) {
+                if (!impl->runtimeState_->simulationDomain) {
+                    return Result<void>::Err(ErrorCode::NotInitialized,
+                                             "Simulation domain is not initialized",
+                                             duct::ErrorSubsystem::Application);
+                }
+                const float fixedDt = simAccumulator.FixedDeltaSeconds();
+                for (std::uint32_t step = 0; step < simSteps; ++step) {
+                    DUCT_PROFILE_SCOPE("FixedUpdate");
+                    if (auto execResult =
+                            impl->runtimeState_->simulationDomain->Step(fixedDt, simTick++);
+                        execResult.IsErr()) {
+                        DUCT_LOG_ERROR(kLogCategory, "Simulation domain step failed: %s",
+                                       std::string(execResult.GetError().Message()).c_str());
+                        return duct::PropagateError(std::move(execResult).TakeError(),
+                                                    "Simulation domain step failed");
+                    }
+                }
+            }
             auto& simStep = world.GetOrCreateSingleton<time::SimulationStep>();
             simStep.interpolationAlpha = simAccumulator.InterpolationAlpha();
         }
 
-        // Pre-render system execution (transform flush, camera/render-data
-        // extraction) is now owned by the active render path's ECS Scheduler and
-        // runs inside RenderPath::Tick(), at the point where render-time inputs
-        // such as the viewport aspect ratio are known.
-
-        // Skip rendering while the window is minimized. Query failure is a broken platform
-        // lifecycle contract and must not be mistaken for an ordinary visible frame.
         auto minimizedResult = impl->window_.IsMinimized();
         if (minimizedResult.IsErr()) {
             return duct::PropagateError(std::move(minimizedResult).TakeError(),
                                         "Window minimized-state query failed");
         }
         if (minimizedResult.Unwrap()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+            auto waited = waitForLifecycleOpportunity();
+            if (waited.IsErr()) {
+                return waited;
+            }
             continue;
         }
 
@@ -160,6 +228,95 @@ auto Run(Application& app) -> Result<void> {
         if (renderResult.IsErr()) {
             return duct::PropagateError(std::move(renderResult).TakeError(),
                                         "Product render frame failed");
+        }
+        auto completion = std::move(renderResult).Unwrap();
+
+        if (startupPending) {
+            auto framebuffer = impl->window_.GetFramebufferSize();
+            if (framebuffer.IsErr()) {
+                return duct::PropagateError(std::move(framebuffer).TakeError(),
+                                            "Post-present framebuffer extent query failed");
+            }
+            const auto [width, height] = framebuffer.Unwrap();
+            auto visible = impl->window_.IsVisible();
+            if (visible.IsErr()) {
+                return duct::PropagateError(std::move(visible).TakeError(),
+                                            "Startup window visibility query failed");
+            }
+            auto action = impl->startupHandoff_->ObserveFrame(
+                completion, FramebufferExtent{.width = width, .height = height},
+                resizeCoordinator.HasPendingExtent(), visible.Unwrap(),
+                resizeCoordinator.EventPumpGeneration());
+            if (action.IsErr()) {
+                return Result<void>::Err(std::move(action).TakeError());
+            }
+
+            switch (action.Unwrap()) {
+            case StartupHandoffAction::Continue:
+                // Every non-qualifying startup frame is lifecycle-bound: this includes an
+                // explicit not-present result, extent drift, pending resize, visibility lag, and
+                // the required post-Show event-pump boundary. Bound all of them so startup cannot
+                // busy-spin while it waits for platform or presentation state to converge.
+                if (auto waited = waitForLifecycleOpportunity(); waited.IsErr()) {
+                    return waited;
+                }
+                break;
+            case StartupHandoffAction::ShowWithoutActivation: {
+                auto shown = impl->window_.Show(platform::WindowShowActivation::NoActivate);
+                if (shown.IsErr()) {
+                    return duct::PropagateError(std::move(shown).TakeError(),
+                                                "Deferred workspace Show failed");
+                }
+                auto confirmed = impl->startupHandoff_->ConfirmShowAccepted(
+                    resizeCoordinator.EventPumpGeneration());
+                if (confirmed.IsErr()) {
+                    return duct::PropagateError(std::move(confirmed).TakeError(),
+                                                "Deferred workspace Show confirmation failed");
+                }
+                auto detail = impl->startupHandoffWriter_->UpdateGateDetail(
+                    "Waiting for a stable post-show presentation");
+                if (detail.IsErr()) {
+                    return duct::PropagateError(std::move(detail).TakeError(),
+                                                "Deferred workspace startup detail update failed");
+                }
+                break;
+            }
+            case StartupHandoffAction::MarkReady: {
+                const bool activateAfterReady =
+                    impl->startupHandoff_->Policy() ==
+                    ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame;
+                auto gateComplete = impl->startupHandoffWriter_->CompleteGate();
+                if (gateComplete.IsErr()) {
+                    return duct::PropagateError(std::move(gateComplete).TakeError(),
+                                                "Startup handoff gate completion failed");
+                }
+                auto ready = impl->startupTransaction_->MarkReady();
+                if (ready.IsErr()) {
+                    return duct::PropagateError(std::move(ready).TakeError(),
+                                                "Startup transaction Ready failed");
+                }
+                if (activateAfterReady) {
+                    auto activated = impl->window_.Activate();
+                    if (activated.IsErr()) {
+                        DUCT_LOG_WARN(kLogCategory, "Workspace activation after Ready failed: %.*s",
+                                      static_cast<int>(activated.GetError().Message().size()),
+                                      activated.GetError().Message().data());
+                    }
+                }
+                impl->startupHandoffWriter_.reset();
+                impl->startupHandoff_.reset();
+                impl->startupTransaction_.reset();
+                impl->timer_.Reset();
+                gameClock.Reset();
+                simAccumulator.Reset();
+                break;
+            }
+            }
+        } else if (std::holds_alternative<RenderFrameNotPresented>(completion)) {
+            auto waited = waitForLifecycleOpportunity();
+            if (waited.IsErr()) {
+                return waited;
+            }
         }
 
         DUCT_PROFILE_FRAME();

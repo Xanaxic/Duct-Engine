@@ -5,6 +5,7 @@
 #include "engine/rendering/postprocess/postprocess_types.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
@@ -64,10 +65,10 @@ class ForwardFrameTargetManager final {
 
     [[nodiscard]] auto EnsureFrameTargetsAndTonemap() -> Result<void>;
     [[nodiscard]] auto ImportSceneTargets(frame_graph::FrameGraphBuilder& builder,
-                                          std::uint64_t frameSerial, std::uint32_t frameSlot)
-        -> Result<void>;
+                                          rhi::FrameResourceContext frameResource) -> Result<void>;
     [[nodiscard]] auto AddTonemapPass(frame_graph::FrameGraph& frameGraph,
-                                      std::uint64_t frameSerial, std::uint32_t frameSlot,
+                                      rhi::FrameResourceContext frameResource,
+                                      const rhi::AcquiredPresentationTarget* presentationTarget,
                                       bool preservesSceneDepth)
         -> Result<postprocess::PostProcessImage>;
 

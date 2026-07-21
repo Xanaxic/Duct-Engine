@@ -102,58 +102,34 @@ struct VulkanPresentStatus {
     }
 }
 
-// Temporary backend-private bridge for the v2 single-swapchain product path. The RHI v3 public
-// cutover consumes the typed statuses above directly and removes this action vocabulary.
-enum class SwapchainResultAction : std::uint8_t {
-    ContinueFrame,
-    ContinueFrameAndRequestRecreation,
-    StopFrameAndRequestRecreation,
-    Fail,
-};
-
-[[nodiscard]] constexpr auto ClassifySwapchainAcquireResult(VkResult result) noexcept
-    -> SwapchainResultAction {
-    const auto status = ClassifyVulkanAcquireResult(result);
-    if (status.HasAcquiredImage()) {
-        if (status.RequestsRecreation()) {
-            return SwapchainResultAction::ContinueFrameAndRequestRecreation;
-        }
-        return SwapchainResultAction::ContinueFrame;
+// With VkPresentInfoKHR::pResults populated, aggregate WSI statuses describe the highest-priority
+// result across the batch while each entry remains authoritative for its own swapchain. Failures
+// that cannot be attributed to one surface are batch-global and conservatively override entries.
+[[nodiscard]] constexpr auto ResolveVulkanTargetPresentResult(VkResult overallResult,
+                                                              VkResult targetResult) noexcept
+    -> VkResult {
+    switch (overallResult) {
+    case VK_SUCCESS:
+    case VK_SUBOPTIMAL_KHR:
+    case VK_ERROR_OUT_OF_DATE_KHR:
+    case VK_ERROR_SURFACE_LOST_KHR:
+        return targetResult;
+    default:
+        return overallResult;
     }
-    if (status.disposition == VulkanAcquireDisposition::OutOfDate) {
-        return SwapchainResultAction::StopFrameAndRequestRecreation;
-    }
-    return SwapchainResultAction::Fail;
 }
 
-[[nodiscard]] constexpr auto ClassifySwapchainPresentResult(VkResult result) noexcept
-    -> SwapchainResultAction {
-    const auto status = ClassifyVulkanPresentResult(result);
-    if (status.IsPresented()) {
-        if (status.RequestsRecreation()) {
-            return SwapchainResultAction::ContinueFrameAndRequestRecreation;
-        }
-        return SwapchainResultAction::ContinueFrame;
-    }
-
-    // v2 treats present-time out-of-date as a submitted frame that may retire normally. The v3
-    // cutover maps this same typed status to a target-local NotPresented outcome instead.
-    if (status.disposition == VulkanPresentDisposition::OutOfDate) {
-        return SwapchainResultAction::ContinueFrameAndRequestRecreation;
-    }
-    return SwapchainResultAction::Fail;
-}
-
-[[nodiscard]] constexpr auto CanContinueSwapchainFrame(SwapchainResultAction action) noexcept
+[[nodiscard]] constexpr auto VulkanPresentCallQueuedOperations(VkResult overallResult) noexcept
     -> bool {
-    return action == SwapchainResultAction::ContinueFrame ||
-           action == SwapchainResultAction::ContinueFrameAndRequestRecreation;
-}
-
-[[nodiscard]] constexpr auto RequestsSwapchainRecreation(SwapchainResultAction action) noexcept
-    -> bool {
-    return action == SwapchainResultAction::ContinueFrameAndRequestRecreation ||
-           action == SwapchainResultAction::StopFrameAndRequestRecreation;
+    switch (overallResult) {
+    case VK_SUCCESS:
+    case VK_SUBOPTIMAL_KHR:
+    case VK_ERROR_OUT_OF_DATE_KHR:
+    case VK_ERROR_SURFACE_LOST_KHR:
+        return true;
+    default:
+        return false;
+    }
 }
 
 } // namespace duct::rhi::vulkan::detail

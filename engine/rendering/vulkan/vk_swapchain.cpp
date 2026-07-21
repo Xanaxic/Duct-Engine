@@ -475,67 +475,24 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
 
 // ── VulkanSwapchain::AcquireNextImage ───────────────────────────
 
-auto VulkanSwapchain::AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFence fence)
-    -> Result<std::uint32_t> {
+auto VulkanSwapchain::AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFence fence,
+                                       std::uint64_t timeoutNanoseconds) -> VkResult {
     std::uint32_t imageIndex = 0;
-    const VkResult result = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX,
+    const VkResult result = vkAcquireNextImageKHR(device_, swapchain_, timeoutNanoseconds,
                                                   imageAvailableSemaphore, fence, &imageIndex);
 
-    const auto action = detail::ClassifySwapchainAcquireResult(result);
-    if (detail::RequestsSwapchainRecreation(action)) {
+    const auto status = detail::ClassifyVulkanAcquireResult(result);
+    if (status.RequestsRecreation()) {
         needsRecreation_ = true;
     }
-    if (!detail::CanContinueSwapchainFrame(action)) {
-        if (action == detail::SwapchainResultAction::StopFrameAndRequestRecreation) {
-            return Result<std::uint32_t>::Err(ErrorCode::SwapchainOutOfDate,
-                                              "Swapchain out of date",
-                                              duct::ErrorSubsystem::Rendering);
-        }
-        return Result<std::uint32_t>::Err(MakeVkError("vkAcquireNextImageKHR", result));
+    if (status.HasAcquiredImage()) {
+        currentImageIndex_ = imageIndex;
+        DUCT_ASSERT(currentImageIndex_ < images_.size(),
+                    "Acquired swapchain image index must refer to a real swapchain image");
+        DUCT_ASSERT(currentImageIndex_ < renderFinishedSemaphores_.size(),
+                    "Per-image render-finished semaphores must match swapchain image count");
     }
-
-    currentImageIndex_ = imageIndex;
-    DUCT_ASSERT(currentImageIndex_ < images_.size(),
-                "Acquired swapchain image index must refer to a real swapchain image");
-    DUCT_ASSERT(currentImageIndex_ < renderFinishedSemaphores_.size(),
-                "Per-image render-finished semaphores must match swapchain image count");
-    return Result<std::uint32_t>::Ok(imageIndex);
-}
-
-// ── VulkanSwapchain::Present ────────────────────────────────────
-
-auto VulkanSwapchain::Present(VkQueue presentQueue, VkSemaphore renderFinishedSemaphore)
-    -> Result<void> {
-    VkPresentInfoKHR presentInfo{};
-    presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-    presentInfo.waitSemaphoreCount = 1;
-    presentInfo.pWaitSemaphores = &renderFinishedSemaphore;
-
-    VkSwapchainKHR swapchains[] = {swapchain_};
-    presentInfo.swapchainCount = 1;
-    presentInfo.pSwapchains = swapchains;
-    presentInfo.pImageIndices = &currentImageIndex_;
-    presentInfo.pResults = nullptr;
-
-    const VkResult result = vkQueuePresentKHR(presentQueue, &presentInfo);
-
-    const auto action = detail::ClassifySwapchainPresentResult(result);
-    if (detail::RequestsSwapchainRecreation(action)) {
-        needsRecreation_ = true;
-    }
-    if (detail::CanContinueSwapchainFrame(action)) {
-        return Result<void>::Ok();
-    }
-    if (action == detail::SwapchainResultAction::StopFrameAndRequestRecreation) {
-        return Result<void>::Err(ErrorCode::SwapchainOutOfDate,
-                                 "Swapchain out of date during present",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (result != VK_SUCCESS) {
-        return Result<void>::Err(MakeVkError("vkQueuePresentKHR", result));
-    }
-
-    return Result<void>::Ok();
+    return result;
 }
 
 VkSemaphore VulkanSwapchain::GetImageAvailableSemaphore(std::uint32_t frameSlot) const noexcept {

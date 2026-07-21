@@ -1,5 +1,5 @@
-#include "engine/rendering/d3d12/d3d12_presentation_target.h"
 #include "engine/rendering/d3d12/d3d12_present_status.h"
+#include "engine/rendering/d3d12/d3d12_presentation_target.h"
 
 #include <gtest/gtest.h>
 
@@ -45,6 +45,7 @@ TEST(D3D12PresentStatus, OnlySOkProvesPresentedAndAdvancesBackBufferIndex) {
     EXPECT_EQ(status.nativeResult, S_OK);
     EXPECT_TRUE(status.IsPresented());
     EXPECT_TRUE(status.ShouldRefreshBackBufferIndex());
+    EXPECT_TRUE(status.RequiresWsiRetirement());
 }
 
 TEST(D3D12PresentStatus, OccludedIsNotPresentedDespiteSuccessfulHresult) {
@@ -56,6 +57,7 @@ TEST(D3D12PresentStatus, OccludedIsNotPresentedDespiteSuccessfulHresult) {
     EXPECT_EQ(status.nativeResult, DXGI_STATUS_OCCLUDED);
     EXPECT_FALSE(status.IsPresented());
     EXPECT_FALSE(status.ShouldRefreshBackBufferIndex());
+    EXPECT_FALSE(status.RequiresWsiRetirement());
 }
 
 TEST(D3D12PresentStatus, StillDrawingIsTargetLocalNotPresented) {
@@ -65,6 +67,7 @@ TEST(D3D12PresentStatus, StillDrawingIsTargetLocalNotPresented) {
     EXPECT_EQ(status.nativeResult, DXGI_ERROR_WAS_STILL_DRAWING);
     EXPECT_FALSE(status.IsPresented());
     EXPECT_FALSE(status.ShouldRefreshBackBufferIndex());
+    EXPECT_FALSE(status.RequiresWsiRetirement());
 }
 
 TEST(D3D12PresentStatus, UnknownSuccessfulHresultFailsClosedWithoutAdvancingIndex) {
@@ -76,6 +79,7 @@ TEST(D3D12PresentStatus, UnknownSuccessfulHresultFailsClosedWithoutAdvancingInde
     EXPECT_EQ(status.nativeResult, S_FALSE);
     EXPECT_FALSE(status.IsPresented());
     EXPECT_FALSE(status.ShouldRefreshBackBufferIndex());
+    EXPECT_TRUE(status.RequiresWsiRetirement());
 }
 
 TEST(D3D12PresentStatus, FailurePreservesNativeResultForErrorClassification) {
@@ -85,6 +89,7 @@ TEST(D3D12PresentStatus, FailurePreservesNativeResultForErrorClassification) {
     EXPECT_EQ(status.nativeResult, DXGI_ERROR_DEVICE_REMOVED);
     EXPECT_FALSE(status.IsPresented());
     EXPECT_FALSE(status.ShouldRefreshBackBufferIndex());
+    EXPECT_FALSE(status.RequiresWsiRetirement());
 }
 
 } // namespace

@@ -78,9 +78,16 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   recent/create recovery。`RunEditor()` 与 coordinator test seam 已返回 typed
   `EditorWorkspaceRunOutcome`：coordinator 消费 `EditorWorkspaceStartupFailed` 时把稳定 gate ID 与完整
   formatted `Error` 交给新的 startup-error Manager，只有真实 PM request 才同时生成 workspace recovery；
-  repeated failure 每次替换 plan，不得泄漏旧 recovery。当前真实 `RunEditor()` 尚未接入 startup transaction，
-  因此只产生 `EditorWorkspaceUserExit` 或外层 `Err`；pre-ready producer、`StartupFailed` disposition 与有序
-  teardown 仍属于后续 S1 接线，不能把任意 Application error 猜成 startup failure。新 product session 在首次
+  repeated failure 每次替换 plan，不得泄漏旧 recovery。真实 Workspace route 现在为每次 launch 构造
+  冻结的 18-gate `StartupTransaction`：bootstrap 拥有 request-validation gate；Application 拥有创建段与
+  跨帧 handoff gate；`EditorRenderPath` 只在同步 factory call 内消费 move-only gates 13-17 writer。
+  `RunEditor()` 只在 transaction 仍有 active gate 时把 Application create/run failure 转成
+  `EditorWorkspaceStartupFailed`；Ready 后的 runtime error 仍保持 outer `Err`，不能猜成 startup failure。
+  pre-ready shutdown 使用 `StartupFailed` disposition，使 Workbench 丢弃 transient settings/layout；正常退出
+  与 post-ready runtime failure 保留既有 persist policy。Windows Workspace 在 transaction 存在时使用 deferred
+  primary visibility，经 hidden Presented -> `Show(NoActivate)` -> event/resize settle -> matching post-show
+  Presented 后才 Ready/activate；其他当前产品路径保持 Immediate。独立 native startup presentation 与背景
+  asset 尚未接入，因此这些 gate 目前由 headless observer 运行，不能宣称 Loading 视觉已完成。新 product session 在首次
   content rebuild 前由 controller 将对应 recent entry更新为 Missing/Corrupt。index save 失败作为原 handoff
   error 的 related error 保留，runtime fatal error 仍直接向上传播。旧 path-only request overload 仅保留为
   短期 source adapter，不代表正式产品合同。
@@ -173,6 +180,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 17. Workspace run outcome 是 closed variant：`EditorWorkspaceUserExit` 结束 coordinator；
     `EditorWorkspaceStartupFailed` 必须携 typed gate ID 与原始 `Error` 并回到 Manager；外层 `Err` 保持 fatal。
     direct CLI failure 不得生成虚假 recent/create recovery，连续失败不得复用上一轮 recovery。
+18. Editor startup gate IDs/text catalog 与 frozen plan 一一对应；render-path writer 必须在 factory 返回前
+    耗尽且不得存入 RenderPath/Workbench。只有 Application-owned handoff writer 可以跨帧；Ready/Failed/
+    Aborted 后 transaction 不再保活任何 Application、Window 或未来 startup-presentation resource。
 
 ## 验证
 

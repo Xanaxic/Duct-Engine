@@ -130,7 +130,8 @@ auto RunGpuMeshUploadIntegration() -> int {
         (void)duct::log::Shutdown();
         return 0;
     }
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
 
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");

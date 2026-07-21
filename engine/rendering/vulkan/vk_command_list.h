@@ -74,11 +74,11 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
 [[nodiscard]] inline auto ValidateDepthAttachment(const RenderingInfo& info,
                                                   const TextureInfo& depthTextureInfo)
     -> Result<void> {
-    // target.kind must be Texture (Swapchain rejected).
+    // target.kind must be Texture (presentation targets are rejected).
     if (info.depthAttachment.target.kind != RenderingAttachmentTargetKind::Texture) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: depth attachment target must be Texture, "
-                                 "not Swapchain",
+                                 "not PresentationTarget",
                                  duct::ErrorSubsystem::Rendering);
     }
     // depthAttachment.format must be a depth format.
@@ -179,9 +179,7 @@ ValidateRenderingPipelineCompatibility(VkFormat renderingColorFormat, bool rende
 // Does NOT own the command buffer — the frame data owns it.
 class VulkanCommandList final : public RHICommandList {
   public:
-    VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer, VkImage currentImage,
-                      VkImageView currentImageView, VkImageLayout currentImageLayout,
-                      VkExtent2D swapchainExtent);
+    VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer);
     ~VulkanCommandList() override = default;
 
     VulkanCommandList(const VulkanCommandList&) = delete;
@@ -214,12 +212,16 @@ class VulkanCommandList final : public RHICommandList {
 
     // Direct access for submit (internal use).
     [[nodiscard]] VkCommandBuffer GetVkCommandBuffer() const noexcept { return commandBuffer_; }
+    [[nodiscard]] auto IsExecutable() const noexcept -> bool {
+        return !isRecording_ && !isInRendering_;
+    }
     [[nodiscard]] const std::vector<std::pair<TextureHandle, VkImageLayout>>&
     GetPendingTextureLayouts() const noexcept {
         return pendingTextureLayouts_;
     }
-    [[nodiscard]] VkImageLayout GetCurrentSwapchainImageLayout() const noexcept {
-        return currentImageLayout_;
+    [[nodiscard]] auto GetPendingPresentationLayouts() const noexcept
+        -> const std::vector<std::pair<PresentationTargetHandle, VkImageLayout>>& {
+        return pendingPresentationLayouts_;
     }
 
   private:
@@ -233,18 +235,15 @@ class VulkanCommandList final : public RHICommandList {
         -> Result<void>;
     enum class ActiveTargetKind : std::uint8_t {
         None,
-        Swapchain,
+        PresentationTarget,
         Texture,
     };
 
     VulkanDevice& device_;
     VkCommandBuffer commandBuffer_ = VK_NULL_HANDLE;
-    VkImage currentImage_ = VK_NULL_HANDLE;
-    VkImageView currentImageView_ = VK_NULL_HANDLE;
-    VkImageLayout currentImageLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
-    VkExtent2D swapchainExtent_{};
     // Color active target
     ActiveTargetKind activeTargetKind_ = ActiveTargetKind::None;
+    PresentationTargetHandle activePresentationTarget_{};
     TextureHandle activeTexture_{};
     VkImage activeImage_ = VK_NULL_HANDLE;
     VkImageLayout activeFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -254,6 +253,7 @@ class VulkanCommandList final : public RHICommandList {
     TextureHandle activeDepthTexture_{};
     VkImageLayout activeDepthFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
     std::vector<std::pair<TextureHandle, VkImageLayout>> pendingTextureLayouts_;
+    std::vector<std::pair<PresentationTargetHandle, VkImageLayout>> pendingPresentationLayouts_;
     VkFormat activeColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     bool hasBoundGraphicsPipeline_ = false;

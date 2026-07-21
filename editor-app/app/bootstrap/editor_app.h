@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <variant>
 
@@ -95,6 +96,9 @@ struct EditorLaunchDesc {
     std::optional<std::filesystem::path> projectPath;
     core::ProjectId expectedProjectId = core::ProjectId::Null();
     std::optional<std::filesystem::path> engineResourceRoot;
+    // Created and terminalized by the bootstrap coordinator. RunEditor/Application borrow shared
+    // ownership only until Ready/Failed/Aborted and never expose it to EngineContext or Workbench.
+    std::shared_ptr<app::StartupTransaction> startupTransaction;
 };
 
 struct EditorWorkspaceUserExit {

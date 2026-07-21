@@ -24,6 +24,15 @@ duct_add_gtest(duct_test_startup_transaction
     LABELS "unit;application;startup"
 )
 
+duct_add_gtest(duct_test_startup_handoff
+    SOURCES test_startup_handoff.cpp
+    LIBS
+        duct_application
+        duct_core
+        duct_platform
+    LABELS "unit;application;startup"
+)
+
 duct_add_gtest(duct_test_application_render_path
     SOURCES test_application_render_path_lifecycle.cpp
     LIBS

@@ -41,6 +41,14 @@ struct D3D12PresentStatus {
     [[nodiscard]] constexpr auto ShouldRefreshBackBufferIndex() const noexcept -> bool {
         return IsPresented();
     }
+
+    // Unknown successful HRESULTs are not readiness evidence, but DXGI may still have accepted
+    // work. Retirement therefore conservatively requires the explicit WSI drain used by this
+    // backend instead of treating the target as never presented.
+    [[nodiscard]] constexpr auto RequiresWsiRetirement() const noexcept -> bool {
+        return disposition == D3D12PresentDisposition::Presented ||
+               disposition == D3D12PresentDisposition::UnknownSuccess;
+    }
 };
 
 [[nodiscard]] constexpr auto ClassifyD3D12PresentResult(HRESULT result) noexcept

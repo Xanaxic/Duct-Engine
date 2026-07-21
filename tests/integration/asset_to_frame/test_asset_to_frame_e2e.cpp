@@ -322,7 +322,7 @@ void TestAssetToFrameCpuE2E() {
     renderCameraSystem.OnUpdate();
 
     MockDevice device;
-    device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
+    device.SetPrimaryPresentationTarget(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
     auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
         duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();

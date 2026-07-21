@@ -12,11 +12,11 @@ add_library(duct_rhi STATIC
     rhi_depth_format.h
     rhi_gpu_diagnostics.h
     rhi_handles.h
+    rhi_presentation.h
     rhi_bind_group.h
     rhi_resource_desc.h
     rhi_rendering.h
     rhi_command_list.h
-    rhi_swapchain.h
     rhi_shader.h
     rhi_pipeline.h
 )
@@ -46,11 +46,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi_depth_format.h
     rhi_gpu_diagnostics.h
     rhi_handles.h
+    rhi_presentation.h
     rhi_bind_group.h
     rhi_resource_desc.h
     rhi_rendering.h
     rhi_command_list.h
-    rhi_swapchain.h
     rhi_shader.h
     rhi_pipeline.h
 )

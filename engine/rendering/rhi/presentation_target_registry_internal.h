@@ -13,9 +13,8 @@
 
 namespace duct::rhi::detail {
 
-// Backend-private identity used while RHI v2 remains the only public frame protocol. The public
-// v3 handle is introduced only by the atomic cutover; backend registries keep the same scoped,
-// generation-checked semantics.
+// Backend-private identity policy backing the public PresentationTargetHandle contract without
+// exposing backend storage or lifecycle state.
 struct BackendPresentationTargetHandle {
     static constexpr std::uint32_t kInvalidIndex = 0xFFFFFFFFU;
 

@@ -32,10 +32,10 @@ int main(int argc, char** argv) {
 
     duct::app::ApplicationDesc desc;
     desc.configPath = args.configPath;
-    desc.renderPathFactory =
-        [](duct::app::EngineContext& context,
-           const std::string& shaderDir) -> duct::Result<duct::app::RenderPathRuntimeContract> {
-        auto path = duct::rendering_lab::RenderingLabRenderPath::Create(context, shaderDir);
+    desc.renderPathFactory = [](duct::app::RenderPathCreateContext context)
+        -> duct::Result<duct::app::RenderPathRuntimeContract> {
+        auto path = duct::rendering_lab::RenderingLabRenderPath::Create(
+            context.engine, std::string(context.shaderDirectory));
         if (path.IsErr()) {
             return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
                 std::move(path).TakeError());

@@ -19,8 +19,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_shader.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -376,7 +375,9 @@ auto RunTriangleFrameGraphIntegration() -> int {
         return 1;
     }
 
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
+    const auto primaryTarget = created.primaryPresentationTarget;
 
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
@@ -386,21 +387,19 @@ auto RunTriangleFrameGraphIntegration() -> int {
 
     std::printf("[INFO] RHI device created (backend=Vulkan).\n");
 
-    // ── Query swapchain properties ──────────────────────────────────
-    auto swapchainResult = device->GetSwapchain();
-    if (swapchainResult.IsErr()) {
-        std::printf("[FAIL] Swapchain query failed: %.*s\n",
-                    static_cast<int>(swapchainResult.GetError().Message().size()),
-                    swapchainResult.GetError().Message().data());
+    // ── Query primary presentation-target properties ────────────────
+    auto targetInfoResult = device->GetPresentationTargetInfo(primaryTarget);
+    if (targetInfoResult.IsErr()) {
+        std::printf("[FAIL] Presentation target query failed: %.*s\n",
+                    static_cast<int>(targetInfoResult.GetError().Message().size()),
+                    targetInfoResult.GetError().Message().data());
         (void)duct::log::Shutdown();
         return 1;
     }
-    const auto& swapchain = swapchainResult.Unwrap().get();
-    duct::rhi::Format swapchainFormat = swapchain.GetFormat();
-    std::uint32_t fbWidth = swapchain.GetWidth();
-    std::uint32_t fbHeight = swapchain.GetHeight();
-    std::printf("[INFO] Swapchain: %ux%u format=%d\n", fbWidth, fbHeight,
-                static_cast<int>(swapchainFormat));
+    const auto targetInfo = targetInfoResult.Unwrap();
+    const duct::rhi::Format presentationFormat = targetInfo.colorFormat;
+    std::printf("[INFO] Presentation target: %ux%u format=%d\n", targetInfo.width,
+                targetInfo.height, static_cast<int>(presentationFormat));
 
     // ── Create shader modules (RHI API) ─────────────────────────────
     duct::rhi::ShaderModuleDesc vertDesc;
@@ -459,7 +458,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     pipelineDesc.vertexShader = vertShader;
     pipelineDesc.fragmentShader = fragShader;
     pipelineDesc.pipelineLayout = layoutHandle;
-    pipelineDesc.colorAttachmentFormat = swapchainFormat;
+    pipelineDesc.colorAttachmentFormat = presentationFormat;
     pipelineDesc.topology = duct::rhi::PrimitiveTopology::TriangleList;
     pipelineDesc.vertexBuffers =
         std::span<const duct::rhi::VertexBufferLayoutDesc>(&triangleLayout, 1);
@@ -523,21 +522,32 @@ auto RunTriangleFrameGraphIntegration() -> int {
             break;
         std::printf("[INFO] Frame %d\n", framesRendered + 1);
 
-        // Begin frame (acquires swapchain image).
-        auto beginResult = device->BeginFrame();
+        // Begin an explicit presentation batch and acquire the primary target.
+        auto beginResult = duct::tests::rendering::BeginPresentationFrame(*device, primaryTarget);
         if (beginResult.IsErr()) {
-            std::printf("[SKIP] BeginFrame (frame %d) failed: %.*s\n", framesRendered + 1,
+            std::printf("[SKIP] BeginPresentationFrame (frame %d) failed: %.*s\n",
+                        framesRendered + 1,
                         static_cast<int>(beginResult.GetError().Message().size()),
                         beginResult.GetError().Message().data());
             skipped = true;
             break;
         }
+        auto active = std::move(beginResult).Unwrap();
+        if (active.acquired.size() != 1U) {
+            (void)device->AbortPresentationBatch(std::move(active.batch));
+            std::printf("[FAIL] Primary presentation batch did not acquire exactly one target.\n");
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        const auto acquired = active.acquired.front();
+        const std::uint32_t fbWidth = acquired.info.width;
+        const std::uint32_t fbHeight = acquired.info.height;
 
         // Create command list.
         auto cmdListResult = device->BeginCommandList();
         if (cmdListResult.IsErr()) {
             PrintResultError("BeginCommandList", cmdListResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
             return 1;
         }
@@ -547,17 +557,28 @@ auto RunTriangleFrameGraphIntegration() -> int {
         auto recBegin = cmdList->Begin();
         if (recBegin.IsErr()) {
             PrintResultError("CommandList::Begin", recBegin);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
             return 1;
         }
 
         duct::frame_graph::FrameGraph graph;
+        auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
+            "triangle_primary_presentation", acquired.target, acquired.info, active.frame);
+        if (presentationResource.IsErr()) {
+            PrintResultError("FrameGraphBuilder::ImportPresentationTarget", presentationResource);
+            (void)device->AbortPresentationBatch(std::move(active.batch));
+            (void)duct::log::Shutdown();
+            return 1;
+        }
         auto passResult = graph.GetBuilder().BeginPass(
             "triangle", duct::frame_graph::PassType::Graphics,
             [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
                 duct::rhi::RenderingInfo renderingInfo;
-                renderingInfo.colorAttachment.format = swapchainFormat;
+                renderingInfo.colorAttachment.target.kind =
+                    duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+                renderingInfo.colorAttachment.target.presentationTarget = acquired.target;
+                renderingInfo.colorAttachment.format = acquired.info.colorFormat;
                 renderingInfo.colorAttachment.clearColor = {0.1f, 0.1f, 0.1f, 1.0f};
                 renderingInfo.renderWidth = fbWidth;
                 renderingInfo.renderHeight = fbHeight;
@@ -592,9 +613,13 @@ auto RunTriangleFrameGraphIntegration() -> int {
 
                 return ctx.commandList.EndRendering();
             });
+        if (passResult.IsOk()) {
+            passResult = graph.GetBuilder().SetColorAttachment(
+                presentationResource.Unwrap(), duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
+        }
         if (passResult.IsErr()) {
             PrintResultError("FrameGraphBuilder::BeginPass", passResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
             return 1;
         }
@@ -602,7 +627,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         auto compileResult = graph.Compile();
         if (compileResult.IsErr()) {
             PrintResultError("FrameGraph::Compile", compileResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
             return 1;
         }
@@ -610,7 +635,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         auto executeResult = graph.Execute(*device, *cmdList, {});
         if (executeResult.IsErr()) {
             PrintResultError("FrameGraph::Execute", executeResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
             return 1;
         }
@@ -619,14 +644,14 @@ auto RunTriangleFrameGraphIntegration() -> int {
         auto recEnd = cmdList->End();
         if (recEnd.IsErr()) {
             PrintResultError("CommandList::End", recEnd);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
             return 1;
         }
 
         // Submit and present (RHI API).
         auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
-            device->SubmitAndPresent(*cmdList));
+            device->SubmitAndPresent(std::move(active.batch), *cmdList));
         if (submitResult.IsErr()) {
             PrintResultError("SubmitAndPresent", submitResult);
             (void)duct::log::Shutdown();

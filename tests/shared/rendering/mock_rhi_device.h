@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
+#include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -9,7 +10,6 @@
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_shader.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <algorithm>
@@ -23,6 +23,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace duct::tests::rendering {
@@ -30,7 +31,7 @@ namespace duct::tests::rendering {
 enum class MockSubmitAndPresentBehavior : std::uint8_t {
     NotSubmittedFailure,
     Presented,
-    SwapchainOutOfDate,
+    PresentationOutOfDate,
     PresentFailed,
     Untrackable,
 };
@@ -303,34 +304,10 @@ struct MockBackingBlock {
     bool released = false;
 };
 
-class MockSwapchain final : public duct::rhi::RHISwapchain {
-  public:
-    [[nodiscard]] auto GetImageCount() const noexcept -> std::uint32_t override {
-        return imageCount_;
-    }
-    [[nodiscard]] auto GetWidth() const noexcept -> std::uint32_t override { return width_; }
-    [[nodiscard]] auto GetHeight() const noexcept -> std::uint32_t override { return height_; }
-    [[nodiscard]] auto GetFormat() const noexcept -> duct::rhi::Format override { return format_; }
-    [[nodiscard]] auto GetPresentMode() const noexcept -> duct::rhi::PresentMode override {
-        return presentMode_;
-    }
-
-    void Set(std::uint32_t width, std::uint32_t height, duct::rhi::Format format,
-             std::uint32_t imageCount = 2,
-             duct::rhi::PresentMode presentMode = duct::rhi::PresentMode::Fifo) noexcept {
-        width_ = width;
-        height_ = height;
-        format_ = format;
-        imageCount_ = imageCount;
-        presentMode_ = presentMode;
-    }
-
-  private:
-    std::uint32_t imageCount_ = 2;
-    std::uint32_t width_ = 1280;
-    std::uint32_t height_ = 720;
-    duct::rhi::Format format_ = duct::rhi::Format::B8G8R8A8_UNorm;
-    duct::rhi::PresentMode presentMode_ = duct::rhi::PresentMode::Fifo;
+struct MockPresentationTargetRecord {
+    duct::rhi::PresentationTargetInfo info{};
+    std::uint32_t generation = 1;
+    bool live = true;
 };
 
 class MockDevice final : public duct::rhi::RHIDevice {
@@ -342,6 +319,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
         samplers_.emplace_back();
         layouts_.emplace_back();
         bindGroups_.emplace_back();
+        presentationTargets_.push_back(MockPresentationTargetRecord{
+            .info =
+                duct::rhi::PresentationTargetInfo{
+                    .windowId = duct::platform::WindowId{0, 1},
+                    .colorFormat = duct::rhi::Format::B8G8R8A8_UNorm,
+                    .width = 1280,
+                    .height = 720,
+                    .actualPresentMode = duct::rhi::PresentMode::Fifo,
+                    .pacingRole = duct::rhi::PresentationPacingRole::PrimaryFramePacer,
+                },
+        });
     }
 
     [[nodiscard]] auto GetBackend() const noexcept -> duct::rhi::Backend override {
@@ -416,21 +404,173 @@ class MockDevice final : public duct::rhi::RHIDevice {
         featureProfile_.supportsDefragRelocation = value;
     }
 
-    auto BeginFrame() -> duct::Result<void> override {
-        if (failNextBeginFrame_) {
-            failNextBeginFrame_ = false;
-            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
-                                           "mock begin frame failed",
+    [[nodiscard]] auto CreatePresentationTarget(const duct::platform::Window& window,
+                                                const duct::rhi::PresentationTargetDesc& desc)
+        -> duct::Result<duct::rhi::PresentationTargetHandle> override {
+        if (desc.pacingRole == duct::rhi::PresentationPacingRole::PrimaryFramePacer) {
+            return duct::Result<duct::rhi::PresentationTargetHandle>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: additional presentation target must be a follower",
+                duct::ErrorSubsystem::Rendering);
+        }
+        const auto windowId = window.Id();
+        if (!windowId.IsValid()) {
+            return duct::Result<duct::rhi::PresentationTargetHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: presentation target requires a valid WindowId",
+                duct::ErrorSubsystem::Rendering);
+        }
+        for (const auto& target : presentationTargets_) {
+            if (target.live && target.info.windowId == windowId) {
+                return duct::Result<duct::rhi::PresentationTargetHandle>::Err(
+                    duct::ErrorCode::AlreadyExists,
+                    "mock: WindowId already owns a presentation target",
+                    duct::ErrorSubsystem::Rendering);
+            }
+        }
+        const auto index = static_cast<std::uint32_t>(presentationTargets_.size());
+        presentationTargets_.push_back(MockPresentationTargetRecord{
+            .info =
+                duct::rhi::PresentationTargetInfo{
+                    .windowId = windowId,
+                    .colorFormat = duct::rhi::Format::B8G8R8A8_UNorm,
+                    .width = 1280,
+                    .height = 720,
+                    .actualPresentMode = desc.preferredPresentMode,
+                    .pacingRole = desc.pacingRole,
+                },
+        });
+        return duct::Result<duct::rhi::PresentationTargetHandle>::Ok(
+            duct::rhi::PresentationTargetHandle{index, 1});
+    }
+
+    [[nodiscard]] auto GetPresentationTargetInfo(duct::rhi::PresentationTargetHandle target) const
+        -> duct::Result<duct::rhi::PresentationTargetInfo> override {
+        const auto* record = ResolvePresentationTarget(target);
+        if (record == nullptr) {
+            return duct::Result<duct::rhi::PresentationTargetInfo>::Err(
+                duct::ErrorCode::InvalidData, "mock: stale presentation target",
+                duct::ErrorSubsystem::Rendering);
+        }
+        return duct::Result<duct::rhi::PresentationTargetInfo>::Ok(record->info);
+    }
+
+    [[nodiscard]] auto
+    NotifyPresentationTargetExtentChanged(duct::rhi::PresentationTargetHandle target,
+                                          std::uint32_t width, std::uint32_t height)
+        -> duct::Result<void> override {
+        auto* record = ResolvePresentationTarget(target);
+        if (record == nullptr) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: stale presentation target",
                                            duct::ErrorSubsystem::Rendering);
         }
-        frameInProgress_ = true;
-        ++frameSerial_;
+        record->info.width = width;
+        record->info.height = height;
         return duct::Result<void>::Ok();
     }
 
-    auto AbortFrame() noexcept -> void override {
-        ++abortFrameCount_;
+    [[nodiscard]] auto
+    BeginPresentationBatch(std::span<const duct::rhi::PresentationTargetRequest> requests)
+        -> duct::Result<duct::rhi::BeginPresentationBatchOutcome> override {
+        if (frameInProgress_) {
+            return duct::Result<duct::rhi::BeginPresentationBatchOutcome>::Err(
+                duct::ErrorCode::InvalidState, "mock: presentation batch already active",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (requests.empty()) {
+            return duct::Result<duct::rhi::BeginPresentationBatchOutcome>::Err(
+                duct::ErrorCode::InvalidData, "mock: presentation batch request is empty",
+                duct::ErrorSubsystem::Rendering);
+        }
+        bool includesPrimary = false;
+        for (std::size_t i = 0; i < requests.size(); ++i) {
+            if (ResolvePresentationTarget(requests[i].target) == nullptr) {
+                return duct::Result<duct::rhi::BeginPresentationBatchOutcome>::Err(
+                    duct::ErrorCode::InvalidData, "mock: presentation batch contains stale target",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            includesPrimary = includesPrimary || requests[i].target == PrimaryPresentationTarget();
+            for (std::size_t j = 0; j < i; ++j) {
+                if (requests[j].target == requests[i].target) {
+                    return duct::Result<duct::rhi::BeginPresentationBatchOutcome>::Err(
+                        duct::ErrorCode::InvalidData,
+                        "mock: presentation batch contains duplicate target",
+                        duct::ErrorSubsystem::Rendering);
+                }
+            }
+        }
+        if (!includesPrimary) {
+            return duct::Result<duct::rhi::BeginPresentationBatchOutcome>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: presentation batch must include the primary target",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (failNextBeginPresentationBatch_) {
+            failNextBeginPresentationBatch_ = false;
+            return duct::Result<duct::rhi::BeginPresentationBatchOutcome>::Err(
+                duct::ErrorCode::BackendFailure, "mock begin presentation batch failed",
+                duct::ErrorSubsystem::Rendering);
+        }
+
+        std::vector<duct::rhi::AcquiredPresentationTarget> acquired;
+        std::vector<duct::rhi::UnavailablePresentationTarget> unavailable;
+        acquired.reserve(requests.size());
+        for (const auto& request : requests) {
+            const auto* record = ResolvePresentationTarget(request.target);
+            if (record->info.width == 0 || record->info.height == 0) {
+                unavailable.push_back(duct::rhi::UnavailablePresentationTarget{
+                    .target = request.target,
+                    .reason = duct::rhi::PresentationUnavailableReason::ZeroExtent,
+                });
+            } else {
+                acquired.push_back(duct::rhi::AcquiredPresentationTarget{
+                    .target = request.target,
+                    .info = record->info,
+                });
+            }
+        }
+        if (acquired.empty()) {
+            return duct::Result<duct::rhi::BeginPresentationBatchOutcome>::Ok(
+                duct::rhi::PresentationBatchInactive{
+                    .unavailable = std::move(unavailable),
+                    .failed = {},
+                });
+        }
+
+        frameInProgress_ = true;
+        ++frameSerial_;
+        activeBatchSerial_ = frameSerial_;
+        activeAcquiredTargets_.clear();
+        activeAcquiredTargets_.reserve(acquired.size());
+        for (const auto& target : acquired) {
+            activeAcquiredTargets_.push_back(target.target);
+        }
+        return duct::Result<duct::rhi::BeginPresentationBatchOutcome>::Ok(
+            duct::rhi::PresentationBatchActive{
+                .batch = CreatePresentationBatchToken(activeBatchSerial_),
+                .frame =
+                    duct::rhi::FrameResourceContext{
+                        .frameSlot = currentFrameSlot_,
+                        .framesInFlight = framesInFlight_,
+                        .frameSerial = frameSerial_,
+                    },
+                .acquired = std::move(acquired),
+                .unavailable = std::move(unavailable),
+                .failed = {},
+            });
+    }
+
+    [[nodiscard]] auto AbortPresentationBatch(duct::rhi::PresentationBatch&& batch)
+        -> duct::Result<void> override {
+        auto consumed = ConsumePresentationBatchToken(std::move(batch), activeBatchSerial_);
+        if (consumed.IsErr()) {
+            return consumed;
+        }
+        ++abortPresentationBatchCount_;
         frameInProgress_ = false;
+        activeBatchSerial_ = 0;
+        activeAcquiredTargets_.clear();
+        return duct::Result<void>::Ok();
     }
     void WaitIdle() noexcept override {}
     [[nodiscard]] auto WaitForFrameCompletion(duct::rhi::FrameResourceContext context)
@@ -546,18 +686,6 @@ class MockDevice final : public duct::rhi::RHIDevice {
         diagnostics.diagnostic =
             "mock RHI device does not emulate fixed descriptor heap diagnostics";
         return diagnostics;
-    }
-
-    void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
-
-    [[nodiscard]] auto GetSwapchain() const
-        -> duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>> override {
-        if (hasSwapchain_) {
-            return duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>>::Ok(
-                std::cref(swapchain_));
-        }
-        return duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>>::Err(
-            duct::ErrorCode::InvalidData, "mock: no swapchain", duct::ErrorSubsystem::Rendering);
     }
 
     [[nodiscard]] auto GetFrameResourceContext() const
@@ -1543,36 +1671,136 @@ class MockDevice final : public duct::rhi::RHIDevice {
             });
     }
 
-    [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&)
-        -> duct::Result<duct::rhi::RhiSubmitAndPresentOutcome> override {
+    [[nodiscard]] auto SubmitAndPresent(duct::rhi::PresentationBatch&& batch,
+                                        duct::rhi::RHICommandList&)
+        -> duct::Result<duct::rhi::SubmitPresentationBatchOutcome> override {
         ++submitAndPresentCount_;
+        auto consumed = ConsumePresentationBatchToken(std::move(batch), activeBatchSerial_);
+        if (consumed.IsErr()) {
+            return duct::Result<duct::rhi::SubmitPresentationBatchOutcome>::Err(
+                std::move(consumed).TakeError());
+        }
+        auto acquiredTargets = std::move(activeAcquiredTargets_);
+        activeAcquiredTargets_.clear();
+        activeBatchSerial_ = 0;
         frameInProgress_ = false;
         if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::NotSubmittedFailure) {
-            return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Err(
+            return duct::Result<duct::rhi::SubmitPresentationBatchOutcome>::Err(
                 duct::ErrorCode::BackendFailure, "mock submit failed before GPU submission",
                 duct::ErrorSubsystem::Rendering);
         }
         if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::Untrackable) {
-            return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Ok(
+            return duct::Result<duct::rhi::SubmitPresentationBatchOutcome>::Ok(
                 duct::rhi::RhiUntrackableSubmission(
                     duct::Error(duct::ErrorCode::DeviceLost, "mock submission became untrackable",
                                 duct::ErrorSubsystem::Rendering)));
         }
 
         lastSubmittedGpuProgress_ = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
-        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::SwapchainOutOfDate) {
-            return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Ok(
-                duct::rhi::RhiSwapchainOutOfDateSubmission(lastSubmittedGpuProgress_));
+        std::vector<duct::rhi::PresentationTargetSubmitOutcome> outcomes;
+        outcomes.reserve(acquiredTargets.size());
+        for (const auto target : acquiredTargets) {
+            const auto* record = ResolvePresentationTarget(target);
+            if (record == nullptr) {
+                return duct::Result<duct::rhi::SubmitPresentationBatchOutcome>::Err(
+                    duct::ErrorCode::InvalidState,
+                    "mock: acquired presentation target became stale before submit",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::PresentationOutOfDate) {
+                outcomes.emplace_back(duct::rhi::NotPresentedTarget{
+                    .target = target,
+                    .reason = duct::rhi::NotPresentedReason::OutOfDate,
+                });
+            } else if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::PresentFailed) {
+                outcomes.emplace_back(duct::rhi::FailedPresentationTarget{
+                    .target = target,
+                    .failure = duct::Error(duct::ErrorCode::BackendFailure, "mock present failed",
+                                           duct::ErrorSubsystem::Rendering),
+                });
+            } else {
+                outcomes.emplace_back(duct::rhi::PresentedTarget{
+                    .target = target,
+                    .width = record->info.width,
+                    .height = record->info.height,
+                    .suboptimal = false,
+                });
+            }
         }
-        if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::PresentFailed) {
-            return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Ok(
-                duct::rhi::RhiPresentFailedSubmission(
-                    lastSubmittedGpuProgress_,
-                    duct::Error(duct::ErrorCode::BackendFailure, "mock present failed",
-                                duct::ErrorSubsystem::Rendering)));
+        auto submitted = duct::rhi::SubmittedPresentationBatch::Create(
+            lastSubmittedGpuProgress_, acquiredTargets, std::move(outcomes));
+        if (submitted.IsErr()) {
+            return duct::Result<duct::rhi::SubmitPresentationBatchOutcome>::Err(
+                std::move(submitted).TakeError());
         }
-        return duct::Result<duct::rhi::RhiSubmitAndPresentOutcome>::Ok(
-            duct::rhi::RhiPresentedSubmission(lastSubmittedGpuProgress_));
+        return duct::Result<duct::rhi::SubmitPresentationBatchOutcome>::Ok(
+            std::move(submitted).Unwrap());
+    }
+
+    [[nodiscard]] auto ReleasePresentationTarget(duct::rhi::PresentationTargetHandle target)
+        -> duct::Result<duct::rhi::PresentationTargetRetirementTicket> override {
+        auto* record = ResolvePresentationTarget(target);
+        if (record == nullptr) {
+            return duct::Result<duct::rhi::PresentationTargetRetirementTicket>::Err(
+                duct::ErrorCode::InvalidData, "mock: stale presentation target release",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (frameInProgress_) {
+            return duct::Result<duct::rhi::PresentationTargetRetirementTicket>::Err(
+                duct::ErrorCode::InvalidState,
+                "mock: cannot release presentation target during an active batch",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (target == PrimaryPresentationTarget()) {
+            for (std::size_t index = 1; index < presentationTargets_.size(); ++index) {
+                if (presentationTargets_[index].live) {
+                    return duct::Result<duct::rhi::PresentationTargetRetirementTicket>::Err(
+                        duct::ErrorCode::InvalidState,
+                        "mock: primary presentation target must retire after followers",
+                        duct::ErrorSubsystem::Rendering);
+                }
+            }
+        }
+        record->live = false;
+        const duct::rhi::PresentationTargetRetirementTicket ticket{nextRetirementTicket_++};
+        pendingRetirementTickets_.push_back(ticket.serial);
+        return duct::Result<duct::rhi::PresentationTargetRetirementTicket>::Ok(ticket);
+    }
+
+    [[nodiscard]] auto
+    ServicePresentationTargetRetirements(duct::rhi::PresentationRetirementServiceMode)
+        -> duct::Result<duct::rhi::PresentationRetirementServiceResult> override {
+        const auto count = static_cast<std::uint32_t>(pendingRetirementTickets_.size());
+        retiredRetirementTickets_.insert(retiredRetirementTickets_.end(),
+                                         pendingRetirementTickets_.begin(),
+                                         pendingRetirementTickets_.end());
+        pendingRetirementTickets_.clear();
+        return duct::Result<duct::rhi::PresentationRetirementServiceResult>::Ok(
+            duct::rhi::PresentationRetirementServiceResult{
+                .retiredTicketCount = count,
+                .presentQueueDrainRequired = false,
+            });
+    }
+
+    [[nodiscard]] auto
+    IsPresentationTargetRetired(duct::rhi::PresentationTargetRetirementTicket ticket) const
+        -> duct::Result<bool> override {
+        if (!ticket.IsValid()) {
+            return duct::Result<bool>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: invalid retirement ticket",
+                                           duct::ErrorSubsystem::Rendering);
+        }
+        if (std::find(retiredRetirementTickets_.begin(), retiredRetirementTickets_.end(),
+                      ticket.serial) != retiredRetirementTickets_.end()) {
+            return duct::Result<bool>::Ok(true);
+        }
+        if (std::find(pendingRetirementTickets_.begin(), pendingRetirementTickets_.end(),
+                      ticket.serial) != pendingRetirementTickets_.end()) {
+            return duct::Result<bool>::Ok(false);
+        }
+        return duct::Result<bool>::Err(duct::ErrorCode::InvalidData,
+                                       "mock: unknown retirement ticket",
+                                       duct::ErrorSubsystem::Rendering);
     }
 
     [[nodiscard]] auto GetMockBuffer(duct::rhi::BufferHandle handle) -> MockBuffer& {
@@ -1698,7 +1926,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailNextReadBuffer(bool value) { failNextReadBuffer_ = value; }
     void SetFailNextCopyTextureToBuffer(bool value) { failNextCopyTextureToBuffer_ = value; }
     void SetFailNextWaitForFrameCompletion(bool value) { failNextWaitForFrameCompletion_ = value; }
-    void SetFailNextBeginFrame(bool value) noexcept { failNextBeginFrame_ = value; }
+    void SetFailNextBeginPresentationBatch(bool value) noexcept {
+        failNextBeginPresentationBatch_ = value;
+    }
     void SetFailNextCompletedToken(bool value) noexcept { failNextCompletedToken_ = value; }
     void SetFailNextFrameResourceContext(bool value) noexcept {
         failNextFrameResourceContext_ = value;
@@ -1709,8 +1939,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetSubmitAndPresentBehavior(MockSubmitAndPresentBehavior behavior) noexcept {
         submitAndPresentBehavior_ = behavior;
     }
-    [[nodiscard]] auto GetAbortFrameCount() const noexcept -> std::uint32_t {
-        return abortFrameCount_;
+    [[nodiscard]] auto GetAbortPresentationBatchCount() const noexcept -> std::uint32_t {
+        return abortPresentationBatchCount_;
     }
     [[nodiscard]] auto GetSubmitAndPresentCount() const noexcept -> std::uint32_t {
         return submitAndPresentCount_;
@@ -1793,6 +2023,26 @@ class MockDevice final : public duct::rhi::RHIDevice {
         currentFrameSlot_ = currentFrameSlot;
     }
 
+    [[nodiscard]] auto BeginPrimaryPresentationBatchForTest()
+        -> duct::Result<duct::rhi::PresentationBatchActive> {
+        const duct::rhi::PresentationTargetRequest request{
+            .target = PrimaryPresentationTarget(),
+        };
+        auto begin = BeginPresentationBatch(std::span{&request, 1U});
+        if (begin.IsErr()) {
+            return duct::Result<duct::rhi::PresentationBatchActive>::Err(
+                std::move(begin).TakeError());
+        }
+        auto outcome = std::move(begin).Unwrap();
+        if (auto* active = std::get_if<duct::rhi::PresentationBatchActive>(&outcome)) {
+            return duct::Result<duct::rhi::PresentationBatchActive>::Ok(std::move(*active));
+        }
+        return duct::Result<duct::rhi::PresentationBatchActive>::Err(
+            duct::ErrorCode::InvalidState,
+            "mock: primary presentation target was unavailable in test batch",
+            duct::ErrorSubsystem::Rendering);
+    }
+
     void MarkSubmittedGpuProgressForTest(duct::rhi::GpuProgressValue value) noexcept {
         lastSubmittedGpuProgress_ = value;
         if (value.value > gpuProgressCounter_) {
@@ -1804,10 +2054,25 @@ class MockDevice final : public duct::rhi::RHIDevice {
         completedGpuProgress_ = value;
     }
 
-    void SetSwapchain(std::uint32_t width, std::uint32_t height,
-                      duct::rhi::Format format) noexcept {
-        swapchain_.Set(width, height, format);
-        hasSwapchain_ = true;
+    [[nodiscard]] auto PrimaryPresentationTarget() const noexcept
+        -> duct::rhi::PresentationTargetHandle {
+        return duct::rhi::PresentationTargetHandle{0, presentationTargets_[0].generation};
+    }
+
+    void SetPrimaryPresentationTarget(std::uint32_t width, std::uint32_t height,
+                                      duct::rhi::Format format,
+                                      duct::platform::WindowId windowId = duct::platform::WindowId{
+                                          0, 1}) noexcept {
+        auto& primary = presentationTargets_[0];
+        primary.info = duct::rhi::PresentationTargetInfo{
+            .windowId = windowId,
+            .colorFormat = format,
+            .width = width,
+            .height = height,
+            .actualPresentMode = duct::rhi::PresentMode::Fifo,
+            .pacingRole = duct::rhi::PresentationPacingRole::PrimaryFramePacer,
+        };
+        primary.live = true;
     }
 
   private:
@@ -1839,7 +2104,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextReadBuffer_ = false;
     bool failNextCopyTextureToBuffer_ = false;
     bool failNextWaitForFrameCompletion_ = false;
-    bool failNextBeginFrame_ = false;
+    bool failNextBeginPresentationBatch_ = false;
     bool failNextCompletedToken_ = false;
     mutable bool failNextFrameResourceContext_ = false;
     bool failNextBeginCommandList_ = false;
@@ -1902,19 +2167,43 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t waitForFrameCompletionCount_ = 0;
     std::function<void()> updateBindGroupCallback_{};
     duct::rhi::FrameResourceContext lastWaitForFrameCompletionContext_{};
-    MockSwapchain swapchain_{};
-    bool hasSwapchain_ = false;
+    std::vector<MockPresentationTargetRecord> presentationTargets_{};
+    std::vector<duct::rhi::PresentationTargetHandle> activeAcquiredTargets_{};
+    std::vector<std::uint64_t> pendingRetirementTickets_{};
+    std::vector<std::uint64_t> retiredRetirementTickets_{};
+    std::uint64_t nextRetirementTicket_ = 1;
 
     // Frame-resource tracking — used by GetFrameResourceContext().
     bool frameInProgress_ = false;
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t framesInFlight_ = 2;
     std::uint64_t frameSerial_ = 0;
-    std::uint32_t abortFrameCount_ = 0;
+    std::uint64_t activeBatchSerial_ = 0;
+    std::uint32_t abortPresentationBatchCount_ = 0;
     std::uint32_t submitAndPresentCount_ = 0;
     std::uint64_t gpuProgressCounter_ = 0;
     duct::rhi::GpuProgressValue lastSubmittedGpuProgress_{};
     duct::rhi::GpuProgressValue completedGpuProgress_{};
+
+    [[nodiscard]] auto
+    ResolvePresentationTarget(duct::rhi::PresentationTargetHandle target) noexcept
+        -> MockPresentationTargetRecord* {
+        if (!target.IsValid() || target.index >= presentationTargets_.size()) {
+            return nullptr;
+        }
+        auto& record = presentationTargets_[target.index];
+        return record.live && record.generation == target.generation ? &record : nullptr;
+    }
+
+    [[nodiscard]] auto
+    ResolvePresentationTarget(duct::rhi::PresentationTargetHandle target) const noexcept
+        -> const MockPresentationTargetRecord* {
+        if (!target.IsValid() || target.index >= presentationTargets_.size()) {
+            return nullptr;
+        }
+        const auto& record = presentationTargets_[target.index];
+        return record.live && record.generation == target.generation ? &record : nullptr;
+    }
 
     [[nodiscard]] static auto
     FindBindingEntry(const std::vector<duct::rhi::BindGroupLayoutEntry>& bindings,

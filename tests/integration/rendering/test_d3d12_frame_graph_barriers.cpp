@@ -4,7 +4,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -31,6 +31,7 @@ struct LiveD3D12Device {
     duct::platform::Platform platform;
     duct::platform::Window window;
     std::unique_ptr<duct::rhi::RHIDevice> device;
+    duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
 [[nodiscard]] auto CreateLiveD3D12Device() -> duct::Result<LiveD3D12Device> {
@@ -66,10 +67,12 @@ struct LiveD3D12Device {
         return duct::Result<LiveD3D12Device>::Err(std::move(deviceResult).TakeError());
     }
 
+    auto created = std::move(deviceResult).Unwrap();
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
         .platform = std::move(platform),
         .window = std::move(window),
-        .device = std::move(deviceResult).Unwrap(),
+        .device = std::move(created.device),
+        .primaryPresentationTarget = created.primaryPresentationTarget,
     });
 }
 
@@ -202,7 +205,10 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
     EXPECT_TRUE(hasTextureBarrier);
     EXPECT_TRUE(hasBufferBarrier);
 
-    ASSERT_TRUE(device.BeginFrame().IsOk());
+    auto begin =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto active = std::move(begin).Unwrap();
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
@@ -214,8 +220,8 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
     EXPECT_TRUE(texturePassExecuted);
     EXPECT_TRUE(bufferPassExecuted);
     ASSERT_TRUE(cmd->End().IsOk());
-    auto submit =
-        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device.SubmitAndPresent(*cmd));
+    auto submit = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+        device.SubmitAndPresent(std::move(active.batch), *cmd));
     ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
     device.WaitIdle();
 
@@ -250,7 +256,10 @@ TEST(D3D12FrameGraphBarriers, AccelerationStructureBarrierFailsBeforeCommonFallb
     ASSERT_TRUE(builder.BuildAccelerationStructure(accel, scratch).IsOk());
     ASSERT_TRUE(graph.Compile().IsOk());
 
-    ASSERT_TRUE(device.BeginFrame().IsOk());
+    auto begin =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto active = std::move(begin).Unwrap();
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
@@ -268,6 +277,6 @@ TEST(D3D12FrameGraphBarriers, AccelerationStructureBarrierFailsBeforeCommonFallb
     EXPECT_NE(graph.GetLastDebugDump().text.find("physical acceleration-structure handle"),
               std::string::npos);
 
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
     EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }

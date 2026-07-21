@@ -111,7 +111,7 @@ TEST(ForwardRenderPipeline, RejectsCreateWithoutForwardAssemblyServices) {
 
 TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineContract) {
     duct::tests::rendering::MockDevice device;
-    device.SetSwapchain(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
@@ -132,6 +132,7 @@ TEST(ForwardRenderPipeline, CreateInstanceBuildsConcreteInstanceThroughPipelineC
     duct::render_pipeline_forward::ForwardSceneRuntimeContext runtime{
         .window = TestWindow(),
         .rhiDevice = &device,
+        .primaryPresentationTarget = device.PrimaryPresentationTarget(),
         .gpuRuntime = &gpuRuntime,
         .vfs = &vfs,
         .assetRegistry = &assets,

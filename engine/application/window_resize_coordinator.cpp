@@ -1,5 +1,7 @@
 #include "window_resize_coordinator.h"
 
+#include <limits>
+
 namespace duct::app {
 
 void WindowResizeCoordinator::Observe(const platform::Event& event) noexcept {
@@ -27,6 +29,12 @@ void WindowResizeCoordinator::Observe(const platform::Event& event) noexcept {
     }
 }
 
+void WindowResizeCoordinator::CompleteEventPump() noexcept {
+    if (eventPumpGeneration_ != std::numeric_limits<std::uint64_t>::max()) {
+        ++eventPumpGeneration_;
+    }
+}
+
 auto WindowResizeCoordinator::TakeReadyExtent(Clock::time_point now) noexcept
     -> std::optional<FramebufferExtent> {
     if (!pendingExtent_.has_value()) {
@@ -48,6 +56,14 @@ auto WindowResizeCoordinator::TakeReadyExtent(Clock::time_point now) noexcept
 
 bool WindowResizeCoordinator::IsInteractiveResize() const noexcept {
     return interactiveResize_;
+}
+
+bool WindowResizeCoordinator::HasPendingExtent() const noexcept {
+    return pendingExtent_.has_value();
+}
+
+auto WindowResizeCoordinator::EventPumpGeneration() const noexcept -> std::uint64_t {
+    return eventPumpGeneration_;
 }
 
 } // namespace duct::app

@@ -61,7 +61,7 @@ auto AdapterSupportsPresentation(const AdapterInfo& adapter, const platform::Win
 }
 
 auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
-                     const platform::Window& window) -> Result<std::unique_ptr<RHIDevice>> {
+                     const platform::Window& window) -> Result<RHIDeviceCreateResult> {
     switch (adapter.backend) {
     case Backend::Vulkan:
         return CreateVulkanDevice(config, adapter, window);
@@ -69,20 +69,20 @@ auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
 #if defined(DUCT_RHI_D3D12_PRESENT_READY)
         return CreateD3D12Device(config, adapter, window);
 #else
-        return Result<std::unique_ptr<RHIDevice>>::Err(
+        return Result<RHIDeviceCreateResult>::Err(
             ErrorCode::BackendFailure, D3D12UnavailableMessage(), duct::ErrorSubsystem::Rendering);
 #endif
     }
-    return Result<std::unique_ptr<RHIDevice>>::Err(ErrorCode::InvalidData,
-                                                   "CreateRHIDevice: unknown backend",
-                                                   duct::ErrorSubsystem::Rendering);
+    return Result<RHIDeviceCreateResult>::Err(ErrorCode::InvalidData,
+                                              "CreateRHIDevice: unknown backend",
+                                              duct::ErrorSubsystem::Rendering);
 }
 
 auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
-    -> Result<std::unique_ptr<RHIDevice>> {
+    -> Result<RHIDeviceCreateResult> {
     auto adaptersResult = EnumerateAdapters(config.preferredBackend);
     if (adaptersResult.IsErr()) {
-        return Result<std::unique_ptr<RHIDevice>>::Err(std::move(adaptersResult).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(adaptersResult).TakeError());
     }
 
     const auto& adapters = adaptersResult.Unwrap();
@@ -95,7 +95,7 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
 
         auto presentResult = AdapterSupportsPresentation(adapter, window);
         if (presentResult.IsErr()) {
-            return Result<std::unique_ptr<RHIDevice>>::Err(std::move(presentResult).TakeError());
+            return Result<RHIDeviceCreateResult>::Err(std::move(presentResult).TakeError());
         }
         if (presentResult.Unwrap()) {
             presentCapableAdapters.push_back(adapter);
@@ -104,7 +104,7 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
 
     auto selectedAdapter = SelectDefaultAdapter(presentCapableAdapters);
     if (selectedAdapter.IsErr()) {
-        return Result<std::unique_ptr<RHIDevice>>::Err(
+        return Result<RHIDeviceCreateResult>::Err(
             std::move(selectedAdapter).TakeError().Code(),
             "CreateRHIDevice: no adapter supports the required features and presentation",
             duct::ErrorSubsystem::Rendering);

@@ -28,7 +28,6 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_shader.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/culling_system.h"
@@ -1178,6 +1177,12 @@ auto ValidateTraditionalGeometryContext(const ForwardSceneRuntimeContext& contex
                                  "ForwardSceneRuntimeContext is missing RHIDevice",
                                  duct::ErrorSubsystem::Rendering);
     }
+    if (!context.primaryPresentationTarget.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ForwardSceneRuntimeContext is missing the primary presentation target",
+            duct::ErrorSubsystem::Rendering);
+    }
     if (context.gpuRuntime == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ForwardSceneRuntimeContext is missing GpuRuntime",
@@ -1463,14 +1468,14 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     }
     impl->pipelineLayout = layoutResult.Unwrap();
 
-    auto swapchainResult = device.GetSwapchain();
-    if (swapchainResult.IsErr()) {
-        return failError(std::move(swapchainResult).TakeError());
+    auto targetInfoResult = device.GetPresentationTargetInfo(context.primaryPresentationTarget);
+    if (targetInfoResult.IsErr()) {
+        return failError(std::move(targetInfoResult).TakeError());
     }
-    const auto& swapchain = swapchainResult.Unwrap().get();
-    auto targetDesc = impl->frameTargets.UpdateRenderTargets(
-        swapchain.GetWidth(), swapchain.GetHeight(), swapchain.GetWidth(), swapchain.GetHeight(),
-        swapchain.GetFormat());
+    const auto targetInfo = targetInfoResult.Unwrap();
+    auto targetDesc = impl->frameTargets.UpdateRenderTargets(targetInfo.width, targetInfo.height,
+                                                             targetInfo.width, targetInfo.height,
+                                                             targetInfo.colorFormat);
     if (targetDesc.IsErr()) {
         return failError(std::move(targetDesc).TakeError());
     }
@@ -1718,12 +1723,13 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
         return contextResult;
     }
 
-    auto swapchainResult = engine.rhiDevice->GetSwapchain();
-    if (swapchainResult.IsOk()) {
-        const auto& swapchain = swapchainResult.Unwrap().get();
-        const std::uint32_t swapchainWidth = swapchain.GetWidth();
-        const std::uint32_t swapchainHeight = swapchain.GetHeight();
-        const rhi::Format swapchainFormat = swapchain.GetFormat();
+    auto targetInfoResult =
+        engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
+    if (targetInfoResult.IsOk()) {
+        const auto targetInfo = targetInfoResult.Unwrap();
+        const std::uint32_t swapchainWidth = targetInfo.width;
+        const std::uint32_t swapchainHeight = targetInfo.height;
+        const rhi::Format swapchainFormat = targetInfo.colorFormat;
         std::uint32_t targetWidth = swapchainWidth;
         std::uint32_t targetHeight = swapchainHeight;
         if (impl_->hasRequestedSize) {
@@ -1736,8 +1742,9 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
             return targetDesc;
         }
     } else {
-        return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                    "Forward traditional geometry backend swapchain query failed");
+        return duct::PropagateError(
+            std::move(targetInfoResult).TakeError(),
+            "Forward traditional geometry backend presentation target query failed");
     }
 
     auto targetResult = impl_->frameTargets.EnsureFrameTargetsAndTonemap();
@@ -1841,12 +1848,52 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
 
 auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& context)
     -> Result<void> {
+    if (!context.frameResource.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Forward frame graph build requires an active RHI frame-resource context",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const rhi::AcquiredPresentationTarget* primaryTarget = nullptr;
+    for (const auto& acquired : context.acquiredPresentationTargets) {
+        if (acquired.target != context.runtime.primaryPresentationTarget) {
+            continue;
+        }
+        if (primaryTarget != nullptr) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Forward frame graph build received duplicate primary target acquisitions",
+                duct::ErrorSubsystem::Rendering);
+        }
+        primaryTarget = &acquired;
+    }
+    if (primaryTarget == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Forward frame graph build requires the explicitly acquired primary target",
+            duct::ErrorSubsystem::Rendering);
+    }
+
+    const auto targetWidth =
+        impl_->hasRequestedSize ? impl_->requestedWidth : primaryTarget->info.width;
+    const auto targetHeight =
+        impl_->hasRequestedSize ? impl_->requestedHeight : primaryTarget->info.height;
+    auto targetDesc = impl_->frameTargets.UpdateRenderTargets(
+        targetWidth, targetHeight, primaryTarget->info.width, primaryTarget->info.height,
+        primaryTarget->info.colorFormat);
+    if (targetDesc.IsErr()) {
+        return duct::PropagateError(std::move(targetDesc).TakeError(),
+                                    "Forward acquired presentation target update failed");
+    }
+    auto targetResources = impl_->frameTargets.EnsureFrameTargetsAndTonemap();
+    if (targetResources.IsErr()) {
+        return duct::PropagateError(std::move(targetResources).TakeError(),
+                                    "Forward acquired presentation target resources failed");
+    }
+
     auto& builder = context.frameGraph.GetBuilder();
-    const auto frameSerial =
-        context.frameResource.has_value() ? context.frameResource->frameSerial : 0U;
-    const auto frameSlot = context.frameResource.has_value() ? context.frameResource->frameSlot
-                                                             : frame_graph::kInvalidFrameSlot;
-    auto importResult = impl_->frameTargets.ImportSceneTargets(builder, frameSerial, frameSlot);
+    const auto frameResource = *context.frameResource;
+    auto importResult = impl_->frameTargets.ImportSceneTargets(builder, frameResource);
     if (importResult.IsErr()) {
         return importResult;
     }
@@ -2151,7 +2198,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
     }
 
     auto tonemapResult = impl_->frameTargets.AddTonemapPass(
-        context.frameGraph, frameSerial, frameSlot, hasTransparentPass || hasOverlayPasses);
+        context.frameGraph, frameResource, primaryTarget, hasTransparentPass || hasOverlayPasses);
     if (tonemapResult.IsErr()) {
         return Result<void>::Err(std::move(tonemapResult).TakeError());
     }

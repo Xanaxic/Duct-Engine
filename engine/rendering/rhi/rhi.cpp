@@ -1,9 +1,132 @@
 #include "rhi_device.h"
 
+#include "engine/core/error/assert.h"
+
 #include <algorithm>
+#include <unordered_set>
 #include <utility>
 
 namespace duct::rhi {
+
+namespace {
+
+struct PresentationTargetHasher {
+    [[nodiscard]] auto operator()(PresentationTargetHandle target) const noexcept -> std::size_t {
+        return Hash(target);
+    }
+};
+
+[[nodiscard]] auto TargetFromOutcome(const PresentationTargetSubmitOutcome& outcome) noexcept
+    -> PresentationTargetHandle {
+    return std::visit([](const auto& fact) { return fact.target; }, outcome);
+}
+
+} // namespace
+
+PresentationBatch::~PresentationBatch() {
+    if (IsValid()) {
+        Fatal("RHI", "PresentationBatch destroyed without exactly-once terminalization");
+    }
+}
+
+PresentationBatch::PresentationBatch(PresentationBatch&& other) noexcept
+    : owner_(std::exchange(other.owner_, nullptr)), serial_(std::exchange(other.serial_, 0)) {}
+
+auto PresentationBatch::operator=(PresentationBatch&& other) noexcept -> PresentationBatch& {
+    if (this == &other) {
+        return *this;
+    }
+    if (IsValid()) {
+        Fatal("RHI", "PresentationBatch overwritten without exactly-once terminalization");
+    }
+    owner_ = std::exchange(other.owner_, nullptr);
+    serial_ = std::exchange(other.serial_, 0);
+    return *this;
+}
+
+auto SubmittedPresentationBatch::Create(GpuProgressValue progress,
+                                        std::span<const PresentationTargetHandle> acquiredTargets,
+                                        std::vector<PresentationTargetSubmitOutcome> targetOutcomes)
+    -> Result<SubmittedPresentationBatch> {
+    if (!progress.IsValid()) {
+        return Result<SubmittedPresentationBatch>::Err(
+            ErrorCode::InvalidData, "Submitted presentation batch requires valid GPU progress",
+            ErrorSubsystem::Rendering);
+    }
+    if (acquiredTargets.empty() || acquiredTargets.size() != targetOutcomes.size()) {
+        return Result<SubmittedPresentationBatch>::Err(
+            ErrorCode::InvalidData,
+            "Submitted presentation batch requires exactly one outcome per acquired target",
+            ErrorSubsystem::Rendering);
+    }
+
+    std::unordered_set<PresentationTargetHandle, PresentationTargetHasher> acquired;
+    acquired.reserve(acquiredTargets.size());
+    for (PresentationTargetHandle target : acquiredTargets) {
+        if (!target.IsValid() || !acquired.insert(target).second) {
+            return Result<SubmittedPresentationBatch>::Err(
+                ErrorCode::InvalidData,
+                "Submitted presentation batch acquired target set is invalid or duplicated",
+                ErrorSubsystem::Rendering);
+        }
+    }
+
+    std::unordered_set<PresentationTargetHandle, PresentationTargetHasher> reported;
+    reported.reserve(targetOutcomes.size());
+    for (const PresentationTargetSubmitOutcome& outcome : targetOutcomes) {
+        const PresentationTargetHandle target = TargetFromOutcome(outcome);
+        if (!target.IsValid() || !acquired.contains(target) || !reported.insert(target).second) {
+            return Result<SubmittedPresentationBatch>::Err(
+                ErrorCode::InvalidData,
+                "Submitted presentation batch target outcomes are stale, foreign, or duplicated",
+                ErrorSubsystem::Rendering);
+        }
+        if (const auto* presented = std::get_if<PresentedTarget>(&outcome);
+            presented != nullptr && (presented->width == 0 || presented->height == 0)) {
+            return Result<SubmittedPresentationBatch>::Err(
+                ErrorCode::InvalidData,
+                "Presented target requires the exact non-zero presented extent",
+                ErrorSubsystem::Rendering);
+        }
+    }
+
+    return Result<SubmittedPresentationBatch>::Ok(
+        SubmittedPresentationBatch(progress, std::move(targetOutcomes)));
+}
+
+RhiUntrackableSubmission::RhiUntrackableSubmission(Error&& terminalError)
+    : terminalError_(std::move(terminalError)) {
+    if (terminalError_.Code() != ErrorCode::DeviceLost) {
+        Fatal("RHI", "Untrackable submission requires a terminal DeviceLost error");
+    }
+}
+
+RHIDeviceCreateResult::RHIDeviceCreateResult(std::unique_ptr<RHIDevice> deviceValue,
+                                             PresentationTargetHandle primaryTarget) noexcept
+    : device(std::move(deviceValue)), primaryPresentationTarget(primaryTarget) {}
+
+RHIDeviceCreateResult::~RHIDeviceCreateResult() = default;
+RHIDeviceCreateResult::RHIDeviceCreateResult(RHIDeviceCreateResult&&) noexcept = default;
+auto RHIDeviceCreateResult::operator=(RHIDeviceCreateResult&&) noexcept
+    -> RHIDeviceCreateResult& = default;
+
+auto RHIDevice::CreatePresentationBatchToken(std::uint64_t serial) -> PresentationBatch {
+    if (serial == 0) {
+        Fatal("RHI", "Presentation batch serial must be non-zero");
+    }
+    return PresentationBatch(*this, serial);
+}
+
+auto RHIDevice::ConsumePresentationBatchToken(PresentationBatch&& batch,
+                                              std::uint64_t expectedSerial) -> Result<void> {
+    if (batch.owner_ != this || batch.serial_ == 0 || batch.serial_ != expectedSerial) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Presentation batch token is stale or belongs to another device",
+                                 ErrorSubsystem::Rendering);
+    }
+    batch.Invalidate();
+    return Result<void>::Ok();
+}
 
 const char* BackendName(Backend backend) noexcept {
     switch (backend) {

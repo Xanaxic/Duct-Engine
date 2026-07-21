@@ -5,7 +5,7 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -38,6 +38,7 @@ struct LiveD3D12Device {
     duct::platform::Platform platform;
     duct::platform::Window window;
     std::unique_ptr<duct::rhi::RHIDevice> device;
+    duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
 [[nodiscard]] auto CreateLiveD3D12Device() -> duct::Result<LiveD3D12Device> {
@@ -73,10 +74,12 @@ struct LiveD3D12Device {
         return duct::Result<LiveD3D12Device>::Err(std::move(deviceResult).TakeError());
     }
 
+    auto created = std::move(deviceResult).Unwrap();
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
         .platform = std::move(platform),
         .window = std::move(window),
-        .device = std::move(deviceResult).Unwrap(),
+        .device = std::move(created.device),
+        .primaryPresentationTarget = created.primaryPresentationTarget,
     });
 }
 
@@ -228,15 +231,18 @@ MakeBufferDesc(duct::rhi::MemoryUsage memoryUsage = duct::rhi::MemoryUsage::GpuO
     };
 }
 
-[[nodiscard]] auto MakeSwapchainRenderingInfo() -> duct::rhi::RenderingInfo {
+[[nodiscard]] auto
+MakePresentationRenderingInfo(const duct::rhi::AcquiredPresentationTarget& acquired)
+    -> duct::rhi::RenderingInfo {
     duct::rhi::RenderingInfo info{};
-    info.colorAttachment.target.kind = duct::rhi::RenderingAttachmentTargetKind::Swapchain;
-    info.colorAttachment.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    info.colorAttachment.target.kind = duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+    info.colorAttachment.target.presentationTarget = acquired.target;
+    info.colorAttachment.format = acquired.info.colorFormat;
     info.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
     info.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
     info.colorAttachment.finalState = duct::rhi::ResourceState::Present;
-    info.renderWidth = 64;
-    info.renderHeight = 64;
+    info.renderWidth = acquired.info.width;
+    info.renderHeight = acquired.info.height;
     return info;
 }
 
@@ -328,7 +334,8 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
         PrintResultError("CreateLiveD3D12Device", setup);
         GTEST_SKIP() << setup.GetError().Message();
     }
-    auto& device = *setup.Unwrap().device;
+    auto& live = setup.Unwrap();
+    auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
     auto noFrameCommandList = device.BeginCommandList();
@@ -336,10 +343,13 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
     EXPECT_EQ(noFrameCommandList.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(noFrameCommandList.GetError().Message().find("BeginFrame"), std::string_view::npos);
 
-    auto beginFrame = device.BeginFrame();
+    auto beginFrame =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
     ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
+    auto active = std::move(beginFrame).Unwrap();
 
-    auto repeatedBeginFrame = device.BeginFrame();
+    auto repeatedBeginFrame =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
     ASSERT_TRUE(repeatedBeginFrame.IsErr());
     EXPECT_EQ(repeatedBeginFrame.GetError().Code(), duct::ErrorCode::InvalidState);
 
@@ -372,7 +382,9 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
     EXPECT_NE(endRenderingWithoutBegin.GetError().Message().find("rendering"),
               std::string_view::npos);
 
-    auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
+    ASSERT_EQ(active.acquired.size(), 1U);
+    auto beginRendering =
+        cmd->BeginRendering(MakePresentationRenderingInfo(active.acquired.front()));
     ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetError().Message();
 
     auto endWhileRendering = cmd->End();
@@ -384,7 +396,7 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListRejectsIllegalOrdering) {
     auto end = cmd->End();
     ASSERT_TRUE(end.IsOk()) << end.GetError().Message();
 
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 }
 
 TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsNonExecutableCommandList) {
@@ -393,22 +405,23 @@ TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsNonExecutableCommandList) 
         PrintResultError("CreateLiveD3D12Device", setup);
         GTEST_SKIP() << setup.GetError().Message();
     }
-    auto& device = *setup.Unwrap().device;
+    auto& live = setup.Unwrap();
+    auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
-    auto beginFrame = device.BeginFrame();
+    auto beginFrame =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
     ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
+    auto active = std::move(beginFrame).Unwrap();
 
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     ASSERT_NE(commandList.Unwrap(), nullptr);
 
-    auto submit = device.SubmitAndPresent(*commandList.Unwrap());
+    auto submit = device.SubmitAndPresent(std::move(active.batch), *commandList.Unwrap());
     ASSERT_TRUE(submit.IsErr());
     EXPECT_EQ(submit.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(submit.GetError().Message().find("executable"), std::string_view::npos);
-
-    device.AbortFrame();
 }
 
 TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsMissingOrForeignActiveFrameState) {
@@ -417,33 +430,43 @@ TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsMissingOrForeignActiveFram
         PrintResultError("CreateLiveD3D12Device(source)", sourceSetup);
         GTEST_SKIP() << sourceSetup.GetError().Message();
     }
-    auto& sourceDevice = *sourceSetup.Unwrap().device;
-    ASSERT_TRUE(sourceDevice.BeginFrame().IsOk());
+    auto& sourceLive = sourceSetup.Unwrap();
+    auto& sourceDevice = *sourceLive.device;
+    auto sourceBegin = duct::tests::rendering::BeginPresentationFrame(
+        sourceDevice, sourceLive.primaryPresentationTarget);
+    ASSERT_TRUE(sourceBegin.IsOk()) << sourceBegin.GetError().Message();
+    auto sourceActive = std::move(sourceBegin).Unwrap();
     auto sourceCommandList = sourceDevice.BeginCommandList();
     ASSERT_TRUE(sourceCommandList.IsOk()) << sourceCommandList.GetError().Message();
 
     auto targetSetup = CreateLiveD3D12Device();
     if (targetSetup.IsErr()) {
-        sourceDevice.AbortFrame();
+        ASSERT_TRUE(sourceDevice.AbortPresentationBatch(std::move(sourceActive.batch)).IsOk());
         PrintResultError("CreateLiveD3D12Device(target)", targetSetup);
         GTEST_SKIP() << targetSetup.GetError().Message();
     }
-    auto& targetDevice = *targetSetup.Unwrap().device;
+    auto& targetLive = targetSetup.Unwrap();
+    auto& targetDevice = *targetLive.device;
 
-    auto noActiveFrame = targetDevice.SubmitAndPresent(*sourceCommandList.Unwrap());
+    auto noActiveFrame =
+        targetDevice.SubmitAndPresent(std::move(sourceActive.batch), *sourceCommandList.Unwrap());
     ASSERT_TRUE(noActiveFrame.IsErr());
     EXPECT_EQ(noActiveFrame.GetError().Code(), duct::ErrorCode::InvalidState);
 
-    ASSERT_TRUE(targetDevice.BeginFrame().IsOk());
+    auto targetBegin = duct::tests::rendering::BeginPresentationFrame(
+        targetDevice, targetLive.primaryPresentationTarget);
+    ASSERT_TRUE(targetBegin.IsOk()) << targetBegin.GetError().Message();
+    auto targetActive = std::move(targetBegin).Unwrap();
     auto targetCommandList = targetDevice.BeginCommandList();
     ASSERT_TRUE(targetCommandList.IsOk()) << targetCommandList.GetError().Message();
 
-    auto foreignCommandList = targetDevice.SubmitAndPresent(*sourceCommandList.Unwrap());
+    auto foreignCommandList =
+        targetDevice.SubmitAndPresent(std::move(sourceActive.batch), *sourceCommandList.Unwrap());
     ASSERT_TRUE(foreignCommandList.IsErr());
-    EXPECT_EQ(foreignCommandList.GetError().Code(), duct::ErrorCode::InvalidState);
+    EXPECT_EQ(foreignCommandList.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    targetDevice.AbortFrame();
-    sourceDevice.AbortFrame();
+    ASSERT_TRUE(targetDevice.AbortPresentationBatch(std::move(targetActive.batch)).IsOk());
+    ASSERT_TRUE(sourceDevice.AbortPresentationBatch(std::move(sourceActive.batch)).IsOk());
 }
 
 TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor) {
@@ -452,7 +475,8 @@ TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor)
         PrintResultError("CreateLiveD3D12Device", setup);
         GTEST_SKIP() << setup.GetError().Message();
     }
-    auto& device = *setup.Unwrap().device;
+    auto& live = setup.Unwrap();
+    auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
     const std::array<duct::rhi::BindGroupLayoutEntry, 1> entries{{
@@ -479,8 +503,10 @@ TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor)
     });
     ASSERT_TRUE(pipelineLayout.IsOk()) << pipelineLayout.GetError().Message();
 
-    auto beginFrame = device.BeginFrame();
+    auto beginFrame =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
     ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
+    auto active = std::move(beginFrame).Unwrap();
 
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
@@ -493,7 +519,7 @@ TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor)
     EXPECT_EQ(bind.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_NE(bind.GetError().Message().find("has not been written"), std::string_view::npos);
 
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
     device.FreeBindGroup(bindGroup.Unwrap());
     device.DestroyPipelineLayout(pipelineLayout.Unwrap());
     device.DestroyBindGroupLayout(bindGroupLayout.Unwrap());
@@ -506,11 +532,14 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListClearSubmitSucceeds) {
         PrintResultError("CreateLiveD3D12Device", setup);
         GTEST_SKIP() << setup.GetError().Message();
     }
-    auto& device = *setup.Unwrap().device;
+    auto& live = setup.Unwrap();
+    auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
-    auto beginFrame = device.BeginFrame();
+    auto beginFrame =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
     ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
+    auto active = std::move(beginFrame).Unwrap();
 
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
@@ -518,13 +547,15 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListClearSubmitSucceeds) {
     ASSERT_NE(cmd, nullptr);
 
     ASSERT_TRUE(cmd->Begin().IsOk());
-    auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
+    ASSERT_EQ(active.acquired.size(), 1U);
+    auto beginRendering =
+        cmd->BeginRendering(MakePresentationRenderingInfo(active.acquired.front()));
     ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetError().Message();
     ASSERT_TRUE(cmd->EndRendering().IsOk());
     ASSERT_TRUE(cmd->End().IsOk());
 
-    auto submit =
-        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device.SubmitAndPresent(*cmd));
+    auto submit = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+        device.SubmitAndPresent(std::move(active.batch), *cmd));
     ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
     device.WaitIdle();
 }
@@ -675,8 +706,10 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
     auto update = device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(writes));
     ASSERT_TRUE(update.IsOk()) << update.GetError().Message();
 
-    auto beginFrame = device.BeginFrame();
+    auto beginFrame =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
     ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
+    auto active = std::move(beginFrame).Unwrap();
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
@@ -714,7 +747,9 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
         cmd->TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc>(barriers));
     ASSERT_TRUE(transition.IsOk()) << transition.GetError().Message();
 
-    auto beginRendering = cmd->BeginRendering(MakeSwapchainRenderingInfo());
+    ASSERT_EQ(active.acquired.size(), 1U);
+    auto beginRendering =
+        cmd->BeginRendering(MakePresentationRenderingInfo(active.acquired.front()));
     ASSERT_TRUE(beginRendering.IsOk()) << beginRendering.GetError().Message();
     ASSERT_TRUE(cmd->SetViewport(duct::rhi::Viewport{.x = 0.0f,
                                                      .y = 0.0f,
@@ -738,8 +773,8 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
     ASSERT_TRUE(cmd->EndRendering().IsOk());
     ASSERT_TRUE(cmd->End().IsOk());
 
-    auto submit =
-        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device.SubmitAndPresent(*cmd));
+    auto submit = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+        device.SubmitAndPresent(std::move(active.batch), *cmd));
     ASSERT_TRUE(submit.IsOk()) << submit.GetError().Message();
 
     device.DestroyGraphicsPipeline(graphicsPipeline.Unwrap());
@@ -1151,7 +1186,8 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupFreeRejectsActiveFrameRelease)
         PrintResultError("CreateLiveD3D12Device", setup);
         GTEST_SKIP() << setup.GetError().Message();
     }
-    auto& device = *setup.Unwrap().device;
+    auto& live = setup.Unwrap();
+    auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
     const std::array<duct::rhi::BindGroupLayoutEntry, 1> entries{{
@@ -1172,9 +1208,12 @@ TEST(D3D12ResourceDrawIntegration, PublicBindGroupFreeRejectsActiveFrameRelease)
     auto uniformBuffer = device.CreateBuffer(MakeUniformBufferDesc());
     ASSERT_TRUE(uniformBuffer.IsOk()) << uniformBuffer.GetError().Message();
 
-    ASSERT_TRUE(device.BeginFrame().IsOk());
+    auto begin =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto active = std::move(begin).Unwrap();
     device.FreeBindGroup(bindGroup.Unwrap());
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 
     duct::rhi::BindGroupWrite write{
         .bindGroup = bindGroup.Unwrap(),
@@ -1719,7 +1758,10 @@ TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExpli
     auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
-    ASSERT_TRUE(device.BeginFrame().IsOk());
+    auto begin =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto active = std::move(begin).Unwrap();
 
     std::byte writeByte{0x7f};
     auto write =
@@ -1755,7 +1797,7 @@ TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExpli
     EXPECT_EQ(readback.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(readback.GetError().Message().find("active frame"), std::string_view::npos);
 
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 }
 
 TEST(D3D12ResourceDrawIntegration, UploadTextureThenReadBackRoundTripsSupportedColorFormats) {

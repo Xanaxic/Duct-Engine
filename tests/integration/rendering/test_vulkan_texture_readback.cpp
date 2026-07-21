@@ -42,7 +42,8 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct LogScope {
@@ -139,7 +140,9 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
         auto deviceResult =
             duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), *window_);
         ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
-        device_ = std::move(deviceResult).Unwrap();
+        auto created = std::move(deviceResult).Unwrap();
+        device_ = std::move(created.device);
+        primaryPresentationTarget_ = created.primaryPresentationTarget;
         ASSERT_NE(device_, nullptr);
         ASSERT_EQ(device_->GetBackend(), duct::rhi::Backend::Vulkan);
     }
@@ -267,6 +270,7 @@ class VulkanTextureReadbackIntegration : public ::testing::Test {
     std::optional<duct::platform::Platform> platform_;
     std::optional<duct::platform::Window> window_;
     std::unique_ptr<duct::rhi::RHIDevice> device_;
+    duct::rhi::PresentationTargetHandle primaryPresentationTarget_{};
 };
 
 // Case 1: RGBA8 2D, mip 0 / layer 0, exact bytes.
@@ -366,8 +370,8 @@ TEST_F(VulkanTextureReadbackIntegration, ReadsBackDeterministicCubeFaceMipBytes)
     const std::size_t totalComponents =
         static_cast<std::size_t>(mipExtent) * mipExtent * kComponentsPerPixel;
     for (std::size_t c = 0; c < totalComponents; ++c) {
-        const std::uint16_t halfBits = static_cast<std::uint16_t>(
-            0x3C00u + (kTargetFace << 8u) + (kTargetMip << 4u) + (c & 0xFu));
+        const std::uint16_t halfBits = static_cast<std::uint16_t>(0x3C00u + (kTargetFace << 8u) +
+                                                                  (kTargetMip << 4u) + (c & 0xFu));
         AppendHalfLE(sourcePixels, halfBits);
     }
     ASSERT_EQ(sourcePixels.size(), imageBytes);

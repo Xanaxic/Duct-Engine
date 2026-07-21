@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -51,7 +52,7 @@ class D3D12PresentationTarget {
     [[nodiscard]] static auto Create(D3D12PresentationTargetCreateInfo info)
         -> Result<std::unique_ptr<D3D12PresentationTarget>>;
 
-    ~D3D12PresentationTarget() = default;
+    ~D3D12PresentationTarget();
 
     D3D12PresentationTarget(const D3D12PresentationTarget&) = delete;
     auto operator=(const D3D12PresentationTarget&) -> D3D12PresentationTarget& = delete;
@@ -62,13 +63,17 @@ class D3D12PresentationTarget {
 
     void RequestResize(std::uint32_t width, std::uint32_t height) noexcept;
     [[nodiscard]] auto HasPendingResize() const noexcept -> bool { return resizePending_; }
+    [[nodiscard]] auto HasZeroPendingExtent() const noexcept -> bool {
+        return resizePending_ && (pendingWidth_ == 0 || pendingHeight_ == 0);
+    }
     // Caller must first prove the device queue idle. This method never waits or drains a queue.
     [[nodiscard]] auto ApplyPendingResizeAfterGpuIdle() -> Result<void>;
 
     void RefreshCurrentBackBufferIndex() noexcept;
     [[nodiscard]] auto GetCurrentBackBuffer() const noexcept -> ID3D12Resource*;
     [[nodiscard]] auto GetCurrentRtv() const noexcept -> D3D12_CPU_DESCRIPTOR_HANDLE;
-    [[nodiscard]] auto Present() noexcept -> HRESULT;
+    [[nodiscard]] auto Present(PresentationPacingRole pacingRole) noexcept -> HRESULT;
+    [[nodiscard]] auto IsFrameLatencyCompletionReady() const noexcept -> bool;
 
     [[nodiscard]] auto GetImageCount() const noexcept -> std::uint32_t { return bufferCount_; }
     [[nodiscard]] auto GetWidth() const noexcept -> std::uint32_t { return width_; }
@@ -90,6 +95,7 @@ class D3D12PresentationTarget {
     ID3D12CommandQueue* commandQueue_ = nullptr;
     D3D12DeviceLostTracker* deviceLostTracker_ = nullptr;
     HWND hwnd_ = nullptr;
+    HANDLE frameLatencyWaitableObject_ = nullptr;
 
     Microsoft::WRL::ComPtr<IDXGISwapChain3> swapchain_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap_;

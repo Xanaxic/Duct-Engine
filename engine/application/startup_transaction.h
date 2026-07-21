@@ -128,6 +128,11 @@ class StartupTransaction final {
 
     [[nodiscard]] auto CreateGateWriter(std::span<const StartupGateSpec> orderedOwnerSegment)
         -> Result<StartupGateWriter>;
+    // Product composition uses this after a synchronous lower-owner factory returns. The segment
+    // must have been issued as one exact capability and every gate in it must already be finished.
+    [[nodiscard]] auto
+    ValidateGateSegmentCompleted(std::span<const StartupGateSpec> orderedOwnerSegment) const
+        -> Result<void>;
     [[nodiscard]] auto Fail(const Error& cause) -> Result<void>;
     [[nodiscard]] auto Abort(StartupAbortReason reason, std::string_view detail = {})
         -> Result<void>;

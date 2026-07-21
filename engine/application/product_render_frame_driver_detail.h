@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/application/render_frame_completion.h"
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/core/error/result.h"
 
@@ -17,7 +18,7 @@ namespace product_render_runtime::detail {
 // lifecycle/RHI outcome tests that cannot construct platform-owned Application state.
 [[nodiscard]] auto RunProductRenderFrame(rhi::RHIDevice& device,
                                          RenderPathRuntimeContract& renderPathRuntime,
-                                         EngineContext& context) -> Result<void>;
+                                         EngineContext& context) -> Result<RenderFrameCompletion>;
 
 } // namespace product_render_runtime::detail
 } // namespace duct::app

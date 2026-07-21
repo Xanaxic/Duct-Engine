@@ -18,7 +18,11 @@ namespace duct::rhi::vulkan {
 
 class VulkanCommandList;
 class VulkanDevice;
-class VulkanSwapchain;
+
+struct VulkanAbortPresentationImage {
+    VkImage image = VK_NULL_HANDLE;
+    VkImageLayout currentLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+};
 
 struct VulkanFrameExecutorCallbacks {
     std::function<bool()> isDeviceLost;
@@ -34,10 +38,9 @@ struct VulkanFrameExecutorCallbacks {
 struct VulkanFrameExecutorInitInfo {
     VkDevice device = VK_NULL_HANDLE;
     VkQueue graphicsQueue = VK_NULL_HANDLE;
-    VkQueue presentQueue = VK_NULL_HANDLE;
     std::uint32_t graphicsQueueFamily = 0;
+    std::uint32_t maxFramesInFlight = 1;
     VulkanDevice& ownerDevice;
-    VulkanSwapchain& swapchain;
     VulkanFrameExecutorCallbacks callbacks;
 };
 
@@ -61,36 +64,49 @@ class VulkanFrameExecutor {
         -> std::uint32_t;
     [[nodiscard]] auto GetFramesInFlight() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetLastSubmittedFrameSlot() const noexcept -> std::uint32_t;
+    [[nodiscard]] auto GetCurrentFrameSlot() const noexcept -> std::uint32_t;
+    [[nodiscard]] auto IsCurrentCommandList(const RHICommandList& commandList) const noexcept
+        -> bool;
 
-    [[nodiscard]] auto BeginFrame() -> Result<void>;
-    void AbortFrame() noexcept;
+    // Waits for the next device-global frame slot without advancing or resetting its fence. Target
+    // acquire semaphores are indexed with GetCurrentFrameSlot() only after this succeeds.
+    [[nodiscard]] auto PrepareFrameSlot() -> Result<void>;
+    void CancelFrameSlotPreparation() noexcept;
+    [[nodiscard]] auto ActivatePreparedFrame() -> Result<FrameResourceContext>;
+    [[nodiscard]] auto AbortFrame(std::span<const VulkanAbortPresentationImage> images,
+                                  std::span<const VkSemaphore> waitSemaphores,
+                                  std::span<const VkSemaphore> signalSemaphores)
+        -> Result<GpuProgressValue>;
     void WaitIdle() noexcept;
     void MarkDeviceIdleAfterExternalWait() noexcept;
     [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context) -> Result<void>;
 
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue;
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue;
+    [[nodiscard]] auto PollCompletedGpuProgress() -> Result<GpuProgressValue>;
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool;
     [[nodiscard]] auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken>;
 
-    void OnFramebufferResize(std::uint32_t width, std::uint32_t height) noexcept;
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext>;
     [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*>;
-    [[nodiscard]] auto SubmitAndPresent(RHICommandList& cmdList)
-        -> Result<RhiSubmitAndPresentOutcome>;
+    [[nodiscard]] auto Submit(RHICommandList& cmdList, std::span<const VkSemaphore> waitSemaphores,
+                              std::span<const VkSemaphore> signalSemaphores)
+        -> Result<GpuProgressValue>;
 
   private:
     [[nodiscard]] auto ValidateCallbacks() const -> Result<void>;
-    [[nodiscard]] auto EnsureAbortCommandPool() -> Result<void>;
-    void DestroyAbortResources() noexcept;
     void ResetFrameTracking(std::uint32_t framesInFlight);
     [[nodiscard]] auto GetDeviceFrame(std::uint32_t frameSlot) noexcept -> VulkanDeviceFrameData*;
     [[nodiscard]] auto GetDeviceFrame(std::uint32_t frameSlot) const noexcept
         -> const VulkanDeviceFrameData*;
     [[nodiscard]] auto GetCurrentDeviceFrame() noexcept -> VulkanDeviceFrameData&;
     [[nodiscard]] auto GetCurrentDeviceFrame() const noexcept -> const VulkanDeviceFrameData&;
-    void RequestSwapchainRecreationFromCurrentExtent() noexcept;
+    [[nodiscard]] auto SubmitCommandBuffer(VkCommandBuffer commandBuffer,
+                                           std::span<const VkSemaphore> waitSemaphores,
+                                           std::span<const VkSemaphore> signalSemaphores)
+        -> Result<GpuProgressValue>;
+    [[nodiscard]] auto RecoverFrameAfterFailedSubmission(Error failure) -> Result<GpuProgressValue>;
     void FinishSubmittedFrame() noexcept;
     void UpdateGpuIdleFromSubmittedFrames() noexcept;
     void AdvanceFrameSlot() noexcept;
@@ -101,15 +117,10 @@ class VulkanFrameExecutor {
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue graphicsQueue_ = VK_NULL_HANDLE;
-    VkQueue presentQueue_ = VK_NULL_HANDLE;
     std::uint32_t graphicsQueueFamily_ = 0;
     VulkanDevice* ownerDevice_ = nullptr;
-    VulkanSwapchain* swapchain_ = nullptr;
     VulkanFrameExecutorCallbacks callbacks_{};
 
-    bool framebufferResized_ = false;
-    std::uint32_t pendingWidth_ = 0;
-    std::uint32_t pendingHeight_ = 0;
     std::uint32_t maxFramesInFlight_ = 1;
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t lastSubmittedFrameSlot_ = 0;
@@ -122,9 +133,9 @@ class VulkanFrameExecutor {
     std::uint64_t gpuProgressCounter_ = 0;
     std::uint64_t frameSerial_ = 0;
     bool gpuIdle_ = true;
+    bool frameSlotPrepared_ = false;
 
     std::unique_ptr<VulkanCommandList> currentCommandList_;
-    VkCommandPool abortCommandPool_ = VK_NULL_HANDLE;
 };
 
 } // namespace duct::rhi::vulkan

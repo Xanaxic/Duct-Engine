@@ -4,8 +4,10 @@
 #include "engine/rendering/render_core/frame_context.h"
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_core/render_runtime_contract.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
 
 #include <memory>
+#include <span>
 
 namespace duct::render {
 
@@ -32,6 +34,9 @@ struct RenderGraphBuildContext {
     const RenderFrameSnapshot& snapshot;
     frame_graph::FrameGraph& frameGraph;
     FrameContext& frameContext;
+    std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
+    std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
+    std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
 };
 
 struct RenderFrameBeginContext {

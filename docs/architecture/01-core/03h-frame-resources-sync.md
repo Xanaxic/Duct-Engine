@@ -20,13 +20,13 @@ standards:
 ## 职责
 
 定义 frame-in-flight 资源、command pool/buffer 复用、descriptor reset、upload chunk retirement、fence/timeline
-同步和 swapchain frame 生命周期。
+同步和 RHI v3 presentation-batch 生命周期。
 
 本文档关注 GPU/CPU 同步边界，不定义具体渲染 pass 或场景调度。
 
 ## 依赖
 
-- `03a-rendering-rhi.md` — 提供 frame begin/submit/present、command list 与 synchronization2 backend。
+- `03a-rendering-rhi.md` — 提供 presentation target/batch、command list 与 synchronization2 backend。
 - `03e-descriptor-bindless.md` — frame descriptor pool reset 与 bindless slot recycle 需要 retirement。
 - `03g-gpu-memory.md` — frame-local memory 与 delayed destroy 依赖统一 GPU retirement。
 - `gpu-feature-profile.md` — Vulkan 1.3 timeline semaphore/synchronization2 为目标同步模型。
@@ -38,27 +38,27 @@ standards:
 | 范围 | 当前事实 |
 |------|----------|
 | Frames in flight | Vulkan 的 device-global frame ring 由 `VulkanFrameExecutor` 创建并唯一推进；初次 device 创建仍把请求数 clamp 到 primary swapchain 实际 image count，但 swapchain recreation 冻结已协商的 device slot 数，不再重建或重置 device ring。D3D12 同样由 `D3D12FrameExecutor` 持有并推进 device-level allocator/fence slots；backend-private presentation target 不拥有第二套 device frame cursor。 |
-| Per-frame resources | Vulkan 每个 device frame slot 的 `VulkanDeviceFrameData` 只含 command pool、primary command buffer 与 submission fence；每个 presentation target 另按 device slot 持有 image-available semaphore、按 acquired swapchain image 持有 render-finished semaphore。D3D12 的单目标 `D3D12PresentationTarget` 只拥有 DXGI swapchain、target RTV heap/backbuffers、extent/present mode 与 pending resize；device/queue/per-frame allocator/fence ring 仍由 device 与 frame executor 持有。target 不拥有 command/fence ring，也不执行 queue wait/drain。 |
-| Submit/present | 当前使用 fence 等待 frame slot，binary semaphores 做 acquire/present，同步提交使用 synchronization2；public outcome 直接表达提交事实，outer `Err` 仅表示确定未提交。`VK_SUBOPTIMAL_KHR` 作为 Presented 完成当前帧并在下一帧边界重建 swapchain，`VK_ERROR_OUT_OF_DATE_KHR` 作为带 progress 的 out-of-date submission 请求重建，不能被误判为 device lost。 |
+| Per-frame resources | Vulkan 每个 device frame slot 的 `VulkanDeviceFrameData` 只含 command pool、primary command buffer 与 submission fence；每个 presentation target 另按 device slot 持有 image-available semaphore、按 acquired native image 持有 render-finished semaphore。每个 D3D12 target 只拥有 DXGI swapchain、target RTV heap/backbuffers、extent/present mode 与 pending resize；device/queue/per-frame allocator/fence ring 仍由 device 与 frame executor 持有。target 不拥有第二套 command/fence ring，也不执行 queue wait/drain。 |
+| Submit/present | `BeginPresentationBatch()` 为 ordered request set 建立一个 device frame。Active batch 使用一个 command list、一次 graphics submit/signal 和一个 common progress；每个 acquired target 独立产生 `PresentedTarget`、`NotPresentedTarget` 或 `FailedPresentationTarget`。outer `Err` 只表示确定未提交；提交后无法安全跟踪必须返回 terminal untrackable outcome。Vulkan `VK_SUBOPTIMAL_KHR` 是 Presented + deferred recreate；out-of-date/surface-lost 不冒充 Presented。D3D12 只有 `S_OK` 是 Presented。 |
 | Timeline semaphore | feature profile 要求 Vulkan 1.3 timeline，但当前 frame lifecycle 仍以 fences/binary semaphores 为主。 |
-| GPU progress seam | Public RHI 已暴露 backend-neutral `GpuProgressValue` 与 `GpuRetirementToken`。当前 Vulkan/D3D12 将其桥接到 frame-slot fence progress：值单调递增/前进，但粒度仍是 frame/fence，不是完整多队列 timeline semaphore retirement。`IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork()` 只可用于 device-idle、已同步等待的 copy 路径或 test fake；backend/mock 必须在 `BeginFrame()` 到 submit/abort 之间拒绝它，避免 CPU command recording 已引用资源但尚无 submit/fence progress 的 hazard。 |
-| Presentation retirement scaffold | M1-B backend-private `BackendPresentationTargetRetirementTracker` 已把 target release 的 GPU completion 与 WSI/present completion 拆成两个独立 gate：never-present 可同步满足 WSI，pollable completion 必须匹配 opaque identity，fallback shared queue drain 只能由显式 `AllowPresentQueueDrain` 证据满足；`PollOnly` 只报告 drain required，不阻塞、不伪造完成。queue 有固定 budget，ready ticket 在 native destruction 确认前不出队。该 tracker 目前是纯 policy/unit-test scaffold，尚未接 Vulkan/D3D12 native completion probe、public RHI v3 或产品 Window lifetime。 |
+| GPU progress seam | Public RHI 已暴露 backend-neutral `GpuProgressValue` 与 `GpuRetirementToken`。当前 Vulkan/D3D12 将其桥接到 frame-slot fence progress：值单调递增/前进，但粒度仍是 frame/fence，不是完整多队列 timeline semaphore retirement。`IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork()` 只可用于 device-idle、已同步等待的 copy 路径或 test fake；backend/mock 必须在 Active presentation batch 到 submit/abort 之间拒绝它，避免 CPU command recording 已引用资源但尚无 submit/fence progress 的 hazard。 |
+| Presentation retirement | `BackendPresentationTargetRetirementTracker` 已接入 Vulkan/D3D12 target release：ticket 把 common GPU completion 与 WSI/present completion 拆成两个 gate。never-present 可同步满足 WSI；pollable completion 必须匹配 opaque identity；fallback shared queue drain 只能由显式 `AllowPresentQueueDrain` safe point 满足。`PollOnly` 只报告 drain required，不阻塞、不伪造完成。queue 有固定 budget，ready ticket 在 backend 确认 native destroy 前不出队。Application shutdown 先 release primary，再在无 active batch 的 safe point service/验证 ticket，最后销毁 device/window。 |
 | GPU Runtime ticket seam | `duct_gpu_runtime` 已实现 backend-neutral upload/readback ticket records：worker-safe staging/enqueue、render-owner-only submitted advancement、GPU progress retirement、illegal transition rejection、fixed-capacity logical staging ring allocation/retry diagnostics、direct-write last-use retired gate、RHI device-limit driven non-coherent flush/invalidate ranges、queue-family ownership-transfer fields，以及 readback mapping lease lifetime。它不提交 GPU copy command，也不实现 backend copy queue execution；当前物理 upload path 仍由 per-upload synchronous RHI staging buffer/copy/wait 承担。 |
 | Transient copy | `CopyBuffer` / `CopyBufferToTexture` 使用 transient command buffer + transient fence，并同步等待完成。 |
 | Frame pools | 当前已有基于 per-frame fence 的最小 deferred destruction queue（buffer / texture / sampler）；submit 失败且 fence 未交给 GPU 时会恢复 signaled fence，避免帧槽卡死；`duct_gpu_runtime` 拥有独立 upload staging ring accounting 合同；但仍没有 per-frame descriptor reset、dynamic UBO ring、physical persistent upload ring 或 backend-executed async copy queue。 |
-| D3D12 command submit slice | 当前 public D3D12 backend 使用 per-frame command allocator 与 per-frame fence slot 执行 command-list recording、barrier、render pass、bind/draw、submit/present；v2 产品路径把唯一 target 的 backbuffer/RTV/extent/present/resize 操作委托给 backend-private `D3D12PresentationTarget`。`maxFramesInFlight = 0` 归一为 1，超过 D3D12 flip-model 交换链上限 8 时返回显式 `InvalidData`。`SubmitAndPresent()` 在 `ExecuteCommandLists()` 后立即 signal 并记录当前 slot fence；signal 失败说明 GPU work 已提交但 lifetime 无法追踪，返回无 progress 的 terminal untrackable outcome 并记录 device lost，禁止 cancel 或提前释放。submitted command list 引用的 buffer/texture/bind group/pipeline layout/PSO 会记录 last-use progress，destroy/free 在 completed fence 后释放 native/descriptor resources；`Present()` 失败返回保留完整 Error 与有效 fence progress 的 tracked outcome，并推进已提交 frame slot；下一次 `BeginFrame()` 复用该 slot 时才等待。D3D12 backend 的 HRESULT/Win32 失败必须保留 native domain/value 与 fallback semantic code；提交后 fence signal failure 还必须把原 HRESULT Error 保留在 terminal device-lost error chain 中。`ID3D12CommandAllocator::Reset()`、`ID3D12GraphicsCommandList::Reset()`、非提交后 frame-signal 的 `ID3D12CommandQueue::Signal()` 和 `ID3D12Fence::SetEventOnCompletion()` 失败按 `deviceRemoved ? DeviceLost : BackendFailure` 分类，普通创建/API failure 不伪装成输入错误；BeginFrame 重入、无 active frame 的 submit、非 executable/current-frame command list 和 stale frame serial 等调用顺序错误统一为 `InvalidState`。`ID3D12GraphicsCommandList::Close()` 失败会丢弃并重建 command list，避免复用不可再 reset 的对象。resize 的全队列等待由 `D3D12Device` 在调用 target resize 前显式执行；target 自身不等待或 drain queue。resize、`WaitIdle()` 与 teardown 仍是当前执行全队列 fence flush 的边界。 |
+| D3D12 command submit slice | 当前 public D3D12 backend 使用 per-frame command allocator/fence slot 与 N 个 backend-private target owner 执行 command-list recording、barrier、render pass、bind/draw、one-submit/multi-present。`maxFramesInFlight = 0` 归一为 1，超过 D3D12 flip-model 上限 8 时返回显式 `InvalidData`。`SubmitAndPresent()` 在 `ExecuteCommandLists()` 后立即 signal 并记录当前 slot fence；signal 或任何提交后 tracking 失败说明 GPU work 已执行但 lifetime 无法安全追踪，sticky device lost 并返回 terminal untrackable outcome。submitted command list 引用的 resources 会记录 last-use progress；target-local Present status 不影响同批其他 target。下一次 batch 复用该 slot 时才等待。HRESULT/Win32 failure 保留 native domain/value；重入、无 active batch 的 submit、foreign/stale batch、非 executable/current-frame command list 统一为 `InvalidState`。resize、`WaitIdle()` 与 teardown 仍是当前全队列 flush 边界，target 自身不等待或 drain queue。 |
 
 ---
 
-## FrameResourceContext v0 公共合约
+## FrameResourceContext v3 公共合约
 
-`FrameResourceContext` 是 RHI 公共接口暴露的帧资源令牌，定义于 `engine/rendering/rhi/rhi_device.h`。
+`FrameResourceContext` 是 RHI 公共接口暴露的帧资源值，定义于 `engine/rendering/rhi/rhi_presentation.h`。
 
 ```
 struct FrameResourceContext {
     std::uint32_t frameSlot      = 0;  // 当前 frames-in-flight 环形索引 [0, framesInFlight)
     std::uint32_t framesInFlight = 0;  // 总 frame slot 数（设备创建时协商）
-    std::uint64_t frameSerial    = 0;  // 单调递增帧计数，每次 BeginFrame() 成功后自增
+    std::uint64_t frameSerial    = 0;  // 单调递增帧计数，每次 Active batch 成功建立后自增
 };
 ```
 
@@ -66,22 +66,22 @@ struct FrameResourceContext {
 
 | 状态 | `GetFrameResourceContext()` 结果 |
 |------|----------------------------------|
-| `BeginFrame()` 成功后 | `Result<FrameResourceContext>::Ok(...)` |
+| `PresentationBatchActive` 建立后 | `Result<FrameResourceContext>::Ok(...)`，且与 Active outcome 内的值相同 |
 | `SubmitAndPresent()` 之后 | `Result<FrameResourceContext>::Err(...)` |
-| `AbortFrame()` 之后 | `Result<FrameResourceContext>::Err(...)` |
-| 未调用 `BeginFrame()` 时 | `Result<FrameResourceContext>::Err(...)` |
+| `AbortPresentationBatch()` 之后 | `Result<FrameResourceContext>::Err(...)` |
+| Inactive / 没有 live batch 时 | `Result<FrameResourceContext>::Err(...)` |
 
 **设计约束：**
 
 - `FrameResourceContext` 只含 plain values，**不含任何 Vulkan 类型**，不泄漏 `VkDevice`、`VkCommandBuffer` 等 backend 内部句柄。
 - 上层消费方（如 imgui_backend）使用 `frameSlot` 索引其自管理的 per-slot 资源（缓冲区、bind group 等），无需读取 backend 私有状态。
-- `frameSerial` 单调递增，从 1 开始（第一次 `BeginFrame()` 后为 1）；上层可以用 serial 判断 frame slot 是否发生轮转（`serial % framesInFlight != lastSerial % framesInFlight`）。
+- `frameSerial` 单调递增，从 1 开始；上层可以用 serial 判断 frame slot 是否发生轮转（`serial % framesInFlight != lastSerial % framesInFlight`）。
 - backend 不得因 `GetFrameResourceContext()` 产生额外同步原语或 GPU wait。
 
 **frame-slot 所有权规则：**
 
 - frame slot（`currentFrameSlot_`）由 backend 独占管理；上层只能通过 `FrameResourceContext::frameSlot` 读取其当前值。
-- 上层必须在 `BeginFrame()` 返回 Ok 后、在 `SubmitAndPresent()`/`AbortFrame()` 之前查询上下文；查询返回的 `FrameResourceContext` 在此 frame 内保持稳定。
+- 上层必须在收到 `PresentationBatchActive` 后、在 `SubmitAndPresent()`/`AbortPresentationBatch()` 之前查询上下文；查询返回的 `FrameResourceContext` 在此 batch 内保持稳定。
 - 上层不得把 `frameSlot` 用于跨帧的跨帧资源推进逻辑（slot 轮转由 backend 在 `AdvanceFrameSlot()` 中执行）。
 
 **不适用情形：**
@@ -122,34 +122,33 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 
 ### 3. Frame 生命周期
 
-1. `BeginFrame()` 等待当前 frame slot retired。
-2. reset command pool、frame descriptor pool、dynamic allocation cursors。
-3. acquire swapchain image。
-4. record frame graph / passes。
-5. flush pending uploads and barriers required by this frame。
-6. submit command buffers and signal timeline value。
-7. present swapchain image。
-8. enqueue deferred destruction and frame-local retirement records。
-9. advance frame index。
+1. `BeginPresentationBatch(requests)` 先验证 ordered unique target set 与 primary pacing invariant。
+2. backend 轮询/recreate target-local WSI state并 acquire 每个 request。
+3. 没有任何 target acquired 时返回 `PresentationBatchInactive`；不创建 command frame，也不需要 abort。
+4. 至少一个 target acquired 时等待并 reset 唯一 device frame slot，返回 `PresentationBatchActive`。
+5. caller 使用 Active outcome 的 `FrameResourceContext` 与 acquired target facts 构建/录制 FrameGraph。
+6. 录制失败必须恰好一次 `AbortPresentationBatch(std::move(batch))`，恢复 frame slot/target sync owner。
+7. `SubmitAndPresent()` 一次 submit/signal common progress，再按 request/acquire 顺序产生 target-local present
+   facts；所有 acquired targets 必须恰好各有一个 outcome。
+8. common progress 驱动 frame-local resource/deferred destruction retirement；target release 另等待 WSI
+   completion，不能把 GPU-complete 与 presentation-complete 压成一个 bool。
+9. device frame index 只由 frame executor 推进；presentation target 不拥有第二套 cursor。
 
-如果 `BeginFrame()` 成功但 frame 无法 submit，调用方必须 abort/recover frame slot，避免 fence/timeline 状态丢失。
+当前 fence-based RHI v3 status 策略：
 
-当前 fence-based v0 的 swapchain 结果策略：
-
-- acquire/present 返回 `VK_SUBOPTIMAL_KHR` 时，当前 frame 仍可继续；backend 只记录
-  swapchain 需要在下一次 `BeginFrame()` 的 frame boundary 重建。
-- acquire 返回 `VK_ERROR_OUT_OF_DATE_KHR` 时，当前 frame 不开始，保留已 signaled 的 frame
-  fence，并请求下一次 `BeginFrame()` 重建。
-- submit 已成功后 present 返回 `VK_ERROR_OUT_OF_DATE_KHR` 时，该 frame 已经交给 GPU，backend
-  必须清理当前 command list 并推进唯一的 device frame slot，再把错误返回给上层；presentation target
-  不拥有第二套 frame cursor。
+- Vulkan acquire/present 返回 `VK_SUBOPTIMAL_KHR` 时，当前 target 可进入 Presented，同时标记下个 batch
+  recreate；acquire out-of-date/not-ready/timeout/surface-lost 进入 typed unavailable/failed fact，不创建虚假
+  acquired image。
+- submit 已成功后 Vulkan present 的 out-of-date/surface-lost 进入 `NotPresentedTarget`；per-swapchain
+  `pResults` 是 target-local authority，overall aggregate 只作 batch/native-call诊断，不能覆盖每个 target。
 - `vkQueueSubmit2` 在 fence 交给 GPU 前失败时，backend 必须把该 frame slot 的 in-flight
   fence 恢复为 signaled 状态，并显式返回/记录原始 submit 错误。
 - D3D12 command submit 在 `ExecuteCommandLists()` 成功返回后，必须先记录 frame slot fence，再处理
-  `Present()` 结果；呈现失败不能丢弃 GPU work 已提交这一事实。非 device-removed/reset 的
-  `Present()` 失败返回显式错误但不伪装成 device lost。
+  每个 target 的 native Present 结果；呈现失败不能丢弃 GPU work 已提交这一事实。只有 `S_OK` 更新该
+  target 的 back-buffer index并成为 Presented；occluded/still-drawing/unknown success/failure 分开。
 - 如果 D3D12 `ExecuteCommandLists()` 已成功但 frame fence signal 失败，backend 必须把 device
-  标记为 lost；此时 command allocator 复用安全性无法证明，不允许继续走普通 recover 路径。
+  标记为 lost；此时 command allocator 复用安全性无法证明，不允许继续走普通 recover 路径。任何其他
+  提交后 tracking/outcome invariant failure 也必须转为 terminal untrackable，不得返回普通 pre-submit Err。
 
 ### 4. Upload 与 WaitingForGpuUpload
 

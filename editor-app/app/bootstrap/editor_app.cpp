@@ -1,5 +1,6 @@
 #include "editor_app.h"
 
+#include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/manager/project_manager_render_path.h"
 #include "editor-app/app/render/editor_render_path.h"
 #include "engine/application/application.h"
@@ -170,10 +171,20 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
         .accessibleTitleBarHeight = 64,
         .accessibleHorizontalSpan = 64,
     };
+#if defined(DUCT_PLATFORM_WINDOWS)
+    desc.initialFramePolicy = launchDesc.startupTransaction != nullptr
+                                  ? app::ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame
+                                  : app::ApplicationInitialFramePolicy::Immediate;
+#else
+    desc.initialFramePolicy = app::ApplicationInitialFramePolicy::Immediate;
+#endif
+    desc.startupTransaction = launchDesc.startupTransaction;
+    desc.startupRenderPathGates = launchDesc.startupTransaction != nullptr
+                                      ? EditorRenderPathStartupGates()
+                                      : std::span<const app::StartupGateSpec>{};
     desc.renderPathFactory =
-        [](app::EngineContext& context,
-           const std::string& shaderDir) -> Result<app::RenderPathRuntimeContract> {
-        auto pathResult = EditorRenderPath::Create(context, shaderDir);
+        [](app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
+        auto pathResult = EditorRenderPath::Create(std::move(context));
         if (pathResult.IsErr()) {
             return Result<app::RenderPathRuntimeContract>::Err(std::move(pathResult).TakeError());
         }
@@ -185,11 +196,29 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
+        if (launchDesc.startupTransaction != nullptr) {
+            auto activeGate = launchDesc.startupTransaction->ActiveGateId();
+            if (activeGate.has_value()) {
+                return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceStartupFailed{
+                    .gateId = std::move(*activeGate),
+                    .failure = std::move(appResult).TakeError(),
+                });
+            }
+        }
         return Result<EditorWorkspaceRunOutcome>::Err(std::move(appResult).TakeError());
     }
     auto application = std::move(appResult).Unwrap();
     auto runResult = application.Run();
     if (runResult.IsErr()) {
+        if (launchDesc.startupTransaction != nullptr) {
+            auto activeGate = launchDesc.startupTransaction->ActiveGateId();
+            if (activeGate.has_value()) {
+                return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceStartupFailed{
+                    .gateId = std::move(*activeGate),
+                    .failure = std::move(runResult).TakeError(),
+                });
+            }
+        }
         return Result<EditorWorkspaceRunOutcome>::Err(std::move(runResult).TakeError());
     }
     return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
@@ -216,8 +245,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
         };
         desc.renderPathFactory =
             [launchDesc, &launchRequestSink, windowChromeMode](
-                app::EngineContext& context,
-                const std::string& shaderDir) -> Result<app::RenderPathRuntimeContract> {
+                app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
             ProjectManagerRenderPathDesc pathDesc{
                 .startupError = launchDesc.startupError,
                 .workspaceRecovery = launchDesc.workspaceRecovery,
@@ -228,8 +256,8 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
                 .launchRequestSink = launchDesc.visualPreview ? nullptr : &launchRequestSink,
                 .windowChromeMode = windowChromeMode,
             };
-            auto pathResult =
-                ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));
+            auto pathResult = ProjectManagerRenderPath::Create(
+                context.engine, std::string(context.shaderDirectory), std::move(pathDesc));
             if (pathResult.IsErr()) {
                 return Result<app::RenderPathRuntimeContract>::Err(
                     std::move(pathResult).TakeError());

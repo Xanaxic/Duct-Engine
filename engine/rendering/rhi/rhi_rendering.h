@@ -27,12 +27,13 @@ struct ScissorRect {
 };
 
 enum class RenderingAttachmentTargetKind : std::uint8_t {
-    Swapchain,
+    PresentationTarget,
     Texture,
 };
 
 struct RenderingAttachmentTarget {
-    RenderingAttachmentTargetKind kind = RenderingAttachmentTargetKind::Swapchain;
+    RenderingAttachmentTargetKind kind = RenderingAttachmentTargetKind::PresentationTarget;
+    PresentationTargetHandle presentationTarget{};
     TextureHandle texture{};
 };
 
@@ -123,7 +124,7 @@ struct RenderingColorAttachment {
 };
 
 // Depth attachment for dynamic rendering.
-// target.kind must be Texture; Swapchain is invalid for depth.
+// target.kind must be Texture; PresentationTarget is invalid for depth.
 struct RenderingDepthAttachment {
     RenderingAttachmentTarget target{};
     Format format = Format::Undefined;

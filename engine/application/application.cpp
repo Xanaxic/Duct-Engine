@@ -3,6 +3,7 @@
 #include "create_render_path.h"
 #include "engine/application/internal/application_internal.h"
 #include "engine/application/rendering_backend_selection.h"
+#include "engine/application/startup_gates.h"
 #include "engine_resources.h"
 #include "game_loop.h"
 
@@ -31,6 +32,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -49,18 +51,32 @@ static constexpr log::Category kLogCategory{"Application"};
 Application::Impl::Impl(config::EngineConfig config, platform::Platform platform,
                         platform::Window window, std::optional<config::Project> project,
                         std::unique_ptr<rhi::RHIDevice> rhiDevice,
+                        rhi::PresentationTargetHandle primaryPresentationTarget,
                         std::unique_ptr<ApplicationRuntimeState> runtimeState,
-                        std::optional<RenderPathRuntimeContract> renderPathRuntime)
+                        std::optional<RenderPathRuntimeContract> renderPathRuntime,
+                        std::shared_ptr<StartupTransaction> startupTransaction,
+                        std::optional<StartupGateWriter> startupHandoffWriter,
+                        ApplicationInitialFramePolicy initialFramePolicy)
     : config_(std::move(config)), project_(std::move(project)), platform_(std::move(platform)),
       window_(std::move(window)), rhiDevice_(std::move(rhiDevice)),
-      runtimeState_(std::move(runtimeState)), renderPathRuntime_(std::move(renderPathRuntime)) {}
+      primaryPresentationTarget_(primaryPresentationTarget), runtimeState_(std::move(runtimeState)),
+      renderPathRuntime_(std::move(renderPathRuntime)),
+      startupTransaction_(std::move(startupTransaction)),
+      startupHandoffWriter_(std::move(startupHandoffWriter)) {
+    if (startupTransaction_ != nullptr) {
+        startupHandoff_.emplace(initialFramePolicy);
+    }
+}
 
 auto Application::Impl::BuildEngineContext() -> EngineContext {
     return EngineContext{
         .applicationControl = this,
+        .platform = &platform_,
         .window = &window_,
+        .primaryWindowId = window_.Id(),
         .input = &input_,
         .rhiDevice = rhiDevice_.get(),
+        .primaryPresentationTarget = primaryPresentationTarget_,
         .vfs = &runtimeState_->vfs,
         .assetRegistry = &runtimeState_->assetRegistry,
         .resourceRegistry = runtimeState_->resourceRegistry.get(),
@@ -258,10 +274,11 @@ auto BuiltInRenderPathRequiresEngineResources(std::string_view mode) -> Result<b
     return BuiltInRenderPathRequiresEngineResources(builtinMode);
 }
 
-auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::string& shaderDir)
+auto CreateRenderPath(std::string_view mode, RenderPathCreateContext context)
     -> Result<RenderPathRuntimeContract> {
     if (mode == "scene") {
-        auto result = AppSceneRenderPathAdapter::Create(context, shaderDir);
+        auto result =
+            AppSceneRenderPathAdapter::Create(context.engine, std::string(context.shaderDirectory));
         if (result.IsErr()) {
             return Result<RenderPathRuntimeContract>::Err(std::move(result).TakeError());
         }
@@ -275,16 +292,71 @@ auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::
 }
 
 auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builtinMode,
-                       EngineContext& ctx, const std::string& shaderDir)
-    -> Result<RenderPathRuntimeContract> {
+                       RenderPathCreateContext context) -> Result<RenderPathRuntimeContract> {
     if (factory) {
-        return factory(ctx, shaderDir);
+        return factory(std::move(context));
     }
     // No external factory: use built-in config-driven mode.
-    return CreateRenderPath(builtinMode, ctx, shaderDir);
+    return CreateRenderPath(builtinMode, std::move(context));
 }
 
 auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
+    switch (desc.initialFramePolicy) {
+    case ApplicationInitialFramePolicy::Immediate:
+        break;
+    case ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame:
+        if (!desc.enableRendering) {
+            return Result<Application>::Err(
+                ErrorCode::InvalidData,
+                "ShowAfterFirstPresentedFrame requires rendering to be enabled",
+                duct::ErrorSubsystem::Application);
+        }
+        if (desc.startupTransaction == nullptr) {
+            return Result<Application>::Err(
+                ErrorCode::InvalidData,
+                "ShowAfterFirstPresentedFrame requires a startup transaction owner",
+                duct::ErrorSubsystem::Application);
+        }
+        break;
+    default:
+        return Result<Application>::Err(ErrorCode::InvalidData,
+                                        "Application initial-frame policy is invalid",
+                                        duct::ErrorSubsystem::Application);
+    }
+
+    if (desc.startupTransaction == nullptr && !desc.startupRenderPathGates.empty()) {
+        return Result<Application>::Err(
+            ErrorCode::InvalidData,
+            "Application startup render-path gates require a StartupTransaction",
+            duct::ErrorSubsystem::Application);
+    }
+
+    std::optional<StartupGateWriter> applicationStartupGates;
+    if (desc.startupTransaction != nullptr) {
+        auto writer = desc.startupTransaction->CreateGateWriter(ApplicationCreateStartupGates());
+        if (writer.IsErr()) {
+            return Result<Application>::Err(std::move(writer).TakeError());
+        }
+        applicationStartupGates.emplace(std::move(writer).Unwrap());
+    }
+
+    const auto beginApplicationGate = [&](const StartupGateSpec& gate) -> Result<void> {
+        if (!applicationStartupGates.has_value()) {
+            return Result<void>::Ok();
+        }
+        return applicationStartupGates->BeginGate(gate.id);
+    };
+    const auto completeApplicationGate = [&]() -> Result<void> {
+        if (!applicationStartupGates.has_value()) {
+            return Result<void>::Ok();
+        }
+        return applicationStartupGates->CompleteGate();
+    };
+
+    auto projectGate = beginApplicationGate(ApplicationLoadProjectSnapshotGate());
+    if (projectGate.IsErr()) {
+        return Result<Application>::Err(std::move(projectGate).TakeError());
+    }
     if (desc.expectedProjectId.has_value() && !desc.projectPath.has_value()) {
         return Result<Application>::Err(
             ErrorCode::InvalidData,
@@ -295,6 +367,20 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         return Result<Application>::Err(ErrorCode::InvalidData,
                                         "Application expected ProjectId must not be Null",
                                         duct::ErrorSubsystem::Application);
+    }
+    if (desc.startupTransaction != nullptr && !desc.projectPath.has_value()) {
+        return Result<Application>::Err(
+            ErrorCode::InvalidData,
+            "Workspace startup transaction requires ApplicationDesc::projectPath",
+            duct::ErrorSubsystem::Application);
+    }
+    if (desc.startupTransaction != nullptr &&
+        (!desc.enableRendering || !desc.renderPathFactory || desc.startupRenderPathGates.empty())) {
+        return Result<Application>::Err(
+            ErrorCode::InvalidData,
+            "Workspace startup transaction requires rendering, a custom render-path factory, and "
+            "an owner gate segment",
+            duct::ErrorSubsystem::Application);
     }
 
     std::optional<config::Project> project;
@@ -324,6 +410,11 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         configPath = std::move(decodedConfigPath).Unwrap();
     }
 
+    auto projectComplete = completeApplicationGate();
+    if (projectComplete.IsErr()) {
+        return Result<Application>::Err(std::move(projectComplete).TakeError());
+    }
+
     auto configPathText = io::PathToUtf8(configPath);
     if (configPathText.IsErr()) {
         return Result<Application>::Err(std::move(configPathText).TakeError());
@@ -338,6 +429,11 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     } else {
         DUCT_LOG_INFO(kLogCategory, "Creating application (config: %s)",
                       configPathText.Unwrap().c_str());
+    }
+
+    auto configGate = beginApplicationGate(ApplicationLoadEngineConfigGate());
+    if (configGate.IsErr()) {
+        return Result<Application>::Err(std::move(configGate).TakeError());
     }
 
     // 1. Load config. Missing files return defaults from LoadEngineConfig(); malformed files are
@@ -356,6 +452,15 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                     "Failed to load engine config");
     }
 
+    auto configComplete = completeApplicationGate();
+    if (configComplete.IsErr()) {
+        return Result<Application>::Err(std::move(configComplete).TakeError());
+    }
+
+    auto resourcesGate = beginApplicationGate(ApplicationResolveEngineResourcesGate());
+    if (resourcesGate.IsErr()) {
+        return Result<Application>::Err(std::move(resourcesGate).TakeError());
+    }
     auto backendSelectionResult =
         detail::ResolveRenderingBackendSelection(config.rendering.backend);
     if (backendSelectionResult.IsErr()) {
@@ -378,13 +483,46 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         engineResourceRoot = std::move(engineResourceRootResult).Unwrap();
     }
 
+    // Resolve shader directory while the product resource-resolution gate is active.
+    std::string shaderDir = config.rendering.shaderDir;
+    if (shaderDir.empty() || shaderDir == "shaders") {
+        shaderDir = DUCT_SHADER_DIR;
+    }
+
+    auto resourcesComplete = completeApplicationGate();
+    if (resourcesComplete.IsErr()) {
+        return Result<Application>::Err(std::move(resourcesComplete).TakeError());
+    }
+
     // 2. Init profiler (no-op if disabled at compile time)
+    auto profilerGate = beginApplicationGate(ApplicationInitializeProfilerGate());
+    if (profilerGate.IsErr()) {
+        return Result<Application>::Err(std::move(profilerGate).TakeError());
+    }
     auto profilerResult = profiler::Init();
     if (profilerResult.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Profiler init failed - continuing without profiling");
+        if (applicationStartupGates.has_value()) {
+            const Error profilerFailure = profilerResult.GetError();
+            auto recovered = applicationStartupGates->RecoverGate(profilerFailure);
+            if (recovered.IsErr()) {
+                auto error = std::move(recovered).TakeError();
+                error = std::move(error).WithRelated(std::move(profilerResult).TakeError());
+                return Result<Application>::Err(std::move(error));
+            }
+        }
+    } else {
+        auto profilerComplete = completeApplicationGate();
+        if (profilerComplete.IsErr()) {
+            return Result<Application>::Err(std::move(profilerComplete).TakeError());
+        }
     }
 
     // 3. Create Platform
+    auto platformGate = beginApplicationGate(ApplicationInitializePlatformGate());
+    if (platformGate.IsErr()) {
+        return Result<Application>::Err(std::move(platformGate).TakeError());
+    }
     auto platformResult = platform::Platform::Create(platform::PlatformInitDesc{
         .appName = config.window.title.c_str(),
         .windowSystemPreference = desc.windowSystemPreference,
@@ -396,7 +534,16 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
     auto plat = std::move(platformResult).Unwrap();
 
+    auto platformComplete = completeApplicationGate();
+    if (platformComplete.IsErr()) {
+        return Result<Application>::Err(std::move(platformComplete).TakeError());
+    }
+
     // 4. Create Window
+    auto windowGate = beginApplicationGate(ApplicationCreateWorkspaceWindowGate());
+    if (windowGate.IsErr()) {
+        return Result<Application>::Err(std::move(windowGate).TakeError());
+    }
     auto windowResult = plat.CreateWindow(platform::WindowDesc{
         .title = config.window.title.c_str(),
         .width = static_cast<std::uint32_t>(config.window.width),
@@ -407,6 +554,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         .surfaceIntent = backendSelection.windowSurfaceIntent,
         .chromeMode = desc.windowChromeMode,
         .sizeConstraints = desc.windowSizeConstraints,
+        .initialVisibility =
+            desc.initialFramePolicy == ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame
+                ? platform::WindowInitialVisibility::Deferred
+                : platform::WindowInitialVisibility::Visible,
     });
     if (windowResult.IsErr()) {
         return Result<Application>::Err(std::move(windowResult).TakeError().Code(),
@@ -415,8 +566,18 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
     auto window = std::move(windowResult).Unwrap();
 
+    auto windowComplete = completeApplicationGate();
+    if (windowComplete.IsErr()) {
+        return Result<Application>::Err(std::move(windowComplete).TakeError());
+    }
+
     // 5. Create RHI Device (if rendering enabled)
+    auto rhiGate = beginApplicationGate(ApplicationCreateRhiDeviceGate());
+    if (rhiGate.IsErr()) {
+        return Result<Application>::Err(std::move(rhiGate).TakeError());
+    }
     std::unique_ptr<rhi::RHIDevice> rhiDevice;
+    rhi::PresentationTargetHandle primaryPresentationTarget{};
     if (desc.enableRendering) {
         rhi::RHIConfig rhiConfig{
             .enableValidation = config.rendering.validation,
@@ -428,7 +589,27 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
         auto deviceResult = rhi::CreateRHIDevice(rhiConfig, window);
         if (deviceResult.IsOk()) {
-            rhiDevice = std::move(deviceResult).Unwrap();
+            auto createdDevice = std::move(deviceResult).Unwrap();
+            rhiDevice = std::move(createdDevice.device);
+            primaryPresentationTarget = createdDevice.primaryPresentationTarget;
+            if (rhiDevice == nullptr || !primaryPresentationTarget.IsValid()) {
+                return Result<Application>::Err(
+                    ErrorCode::InvalidState,
+                    "RHI factory returned an invalid device/primary presentation target pair",
+                    duct::ErrorSubsystem::Application);
+            }
+            auto primaryTargetInfo =
+                rhiDevice->GetPresentationTargetInfo(primaryPresentationTarget);
+            if (primaryTargetInfo.IsErr()) {
+                return duct::PropagateError(std::move(primaryTargetInfo).TakeError(),
+                                            "Failed to query primary presentation target");
+            }
+            if (primaryTargetInfo.Unwrap().windowId != window.Id()) {
+                return Result<Application>::Err(
+                    ErrorCode::InvalidState,
+                    "Primary presentation target is bound to a different platform window",
+                    duct::ErrorSubsystem::Application);
+            }
             if (rhiDevice->GetBackend() != backendSelection.rhiBackend) {
                 return Result<Application>::Err(
                     ErrorCode::BackendFailure,
@@ -445,13 +626,17 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
-    // Resolve shader directory.
-    std::string shaderDir = config.rendering.shaderDir;
-    if (shaderDir.empty() || shaderDir == "shaders") {
-        shaderDir = DUCT_SHADER_DIR;
+    auto rhiComplete = completeApplicationGate();
+    if (rhiComplete.IsErr()) {
+        return Result<Application>::Err(std::move(rhiComplete).TakeError());
     }
 
     auto runtimeState = std::make_unique<ApplicationRuntimeState>();
+
+    auto engineMountGate = beginApplicationGate(ApplicationMountEngineResourcesGate());
+    if (engineMountGate.IsErr()) {
+        return Result<Application>::Err(std::move(engineMountGate).TakeError());
+    }
     if (engineResourceRoot.has_value()) {
         auto engineMountResult = MountEngineResourcesAndRegisterBuiltinAssets(
             runtimeState->assetRegistry, runtimeState->vfs, *engineResourceRoot);
@@ -460,6 +645,15 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
+    auto engineMountComplete = completeApplicationGate();
+    if (engineMountComplete.IsErr()) {
+        return Result<Application>::Err(std::move(engineMountComplete).TakeError());
+    }
+
+    auto projectMountGate = beginApplicationGate(ApplicationMountProjectContentGate());
+    if (projectMountGate.IsErr()) {
+        return Result<Application>::Err(std::move(projectMountGate).TakeError());
+    }
     if (project) {
         io::MountDesc mountDesc;
         mountDesc.virtualRoot = "/project";
@@ -472,6 +666,15 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
+    auto projectMountComplete = completeApplicationGate();
+    if (projectMountComplete.IsErr()) {
+        return Result<Application>::Err(std::move(projectMountComplete).TakeError());
+    }
+
+    auto runtimeServicesGate = beginApplicationGate(ApplicationInitializeRuntimeServicesGate());
+    if (runtimeServicesGate.IsErr()) {
+        return Result<Application>::Err(std::move(runtimeServicesGate).TakeError());
+    }
     auto jobInitResult = runtimeState->jobSystem.Initialize(jobs::JobSystemDesc{});
     if (jobInitResult.IsErr()) {
         return duct::PropagateError(std::move(jobInitResult).TakeError(),
@@ -495,8 +698,17 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                     "Simulation domain build failed");
     }
 
+    auto runtimeServicesComplete = completeApplicationGate();
+    if (runtimeServicesComplete.IsErr()) {
+        return Result<Application>::Err(std::move(runtimeServicesComplete).TakeError());
+    }
+
     std::optional<RenderPathRuntimeContract> renderPathRuntime;
 
+    auto gpuRuntimeGate = beginApplicationGate(ApplicationCreateGpuRuntimeGate());
+    if (gpuRuntimeGate.IsErr()) {
+        return Result<Application>::Err(std::move(gpuRuntimeGate).TakeError());
+    }
     if (rhiDevice) {
         auto runtimeResult = gpu_runtime::GpuRuntime::Create(gpu_runtime::GpuRuntimeCreateDesc{
             .device = rhiDevice.get(),
@@ -509,10 +721,18 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         runtimeState->gpuRuntime =
             std::make_unique<gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
 
+        auto gpuRuntimeComplete = completeApplicationGate();
+        if (gpuRuntimeComplete.IsErr()) {
+            return Result<Application>::Err(std::move(gpuRuntimeComplete).TakeError());
+        }
+
         EngineContext context{
             .applicationControl = nullptr,
+            .platform = &plat,
             .window = &window,
+            .primaryWindowId = window.Id(),
             .rhiDevice = rhiDevice.get(),
+            .primaryPresentationTarget = primaryPresentationTarget,
             .vfs = &runtimeState->vfs,
             .assetRegistry = &runtimeState->assetRegistry,
             .resourceRegistry = runtimeState->resourceRegistry.get(),
@@ -525,8 +745,28 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .jobSystem = &runtimeState->jobSystem,
         };
 
-        auto pathResult =
-            ResolveRenderPath(desc.renderPathFactory, config.rendering.mode, context, shaderDir);
+        if (desc.startupTransaction != nullptr) {
+            auto appSegmentComplete = desc.startupTransaction->ValidateGateSegmentCompleted(
+                ApplicationCreateStartupGates());
+            if (appSegmentComplete.IsErr()) {
+                return Result<Application>::Err(std::move(appSegmentComplete).TakeError());
+            }
+        }
+
+        std::optional<StartupGateWriter> renderPathStartupGates;
+        if (desc.startupTransaction != nullptr) {
+            auto writer = desc.startupTransaction->CreateGateWriter(desc.startupRenderPathGates);
+            if (writer.IsErr()) {
+                return Result<Application>::Err(std::move(writer).TakeError());
+            }
+            renderPathStartupGates.emplace(std::move(writer).Unwrap());
+        }
+
+        auto pathResult = ResolveRenderPath(
+            desc.renderPathFactory, config.rendering.mode,
+            RenderPathCreateContext{.engine = context,
+                                    .shaderDirectory = shaderDir,
+                                    .startupGates = std::move(renderPathStartupGates)});
         if (pathResult.IsErr()) {
             DUCT_LOG_ERROR(kLogCategory, "Render path creation failed: %s",
                            std::string(pathResult.GetError().Message()).c_str());
@@ -534,13 +774,37 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                         "Failed to create render path");
         }
         renderPathRuntime = std::move(pathResult).Unwrap();
+        if (desc.startupTransaction != nullptr) {
+            auto exhausted =
+                desc.startupTransaction->ValidateGateSegmentCompleted(desc.startupRenderPathGates);
+            if (exhausted.IsErr()) {
+                return Result<Application>::Err(std::move(exhausted).TakeError());
+            }
+        }
         DUCT_LOG_INFO(kLogCategory, "Render path '%s' created",
                       std::string(renderPathRuntime->Path().Name()).c_str());
     }
 
+    std::optional<StartupGateWriter> startupHandoffWriter;
+    if (desc.startupTransaction != nullptr) {
+        const std::array handoffSegment{ApplicationStartupHandoffGate()};
+        auto writer = desc.startupTransaction->CreateGateWriter(handoffSegment);
+        if (writer.IsErr()) {
+            return Result<Application>::Err(std::move(writer).TakeError());
+        }
+        startupHandoffWriter.emplace(std::move(writer).Unwrap());
+        auto begin = startupHandoffWriter->BeginGate(ApplicationStartupHandoffGate().id,
+                                                     "Waiting for a stable primary presentation");
+        if (begin.IsErr()) {
+            return Result<Application>::Err(std::move(begin).TakeError());
+        }
+    }
+
     auto impl = std::make_unique<Impl>(std::move(config), std::move(plat), std::move(window),
                                        std::move(project), std::move(rhiDevice),
-                                       std::move(runtimeState), std::move(renderPathRuntime));
+                                       primaryPresentationTarget, std::move(runtimeState),
+                                       std::move(renderPathRuntime), desc.startupTransaction,
+                                       std::move(startupHandoffWriter), desc.initialFramePolicy);
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     return Result<Application>::Ok(Application(std::move(impl)));
@@ -580,6 +844,35 @@ Application::~Application() {
             impl_->renderPathRuntime_.reset();
         }
         impl_->runtimeState_->gpuRuntime.reset();
+        if (impl_->primaryPresentationTarget_.IsValid()) {
+            auto retirement =
+                impl_->rhiDevice_->ReleasePresentationTarget(impl_->primaryPresentationTarget_);
+            if (retirement.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory, "Primary presentation target release failed: %s",
+                               std::string(retirement.GetError().Message()).c_str());
+            } else {
+                const auto ticket = retirement.Unwrap();
+                auto serviced = impl_->rhiDevice_->ServicePresentationTargetRetirements(
+                    rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
+                if (serviced.IsErr()) {
+                    DUCT_LOG_ERROR(kLogCategory,
+                                   "Primary presentation retirement service failed: %s",
+                                   std::string(serviced.GetError().Message()).c_str());
+                } else {
+                    auto retired = impl_->rhiDevice_->IsPresentationTargetRetired(ticket);
+                    if (retired.IsErr() || !retired.Unwrap()) {
+                        const std::string diagnostic =
+                            retired.IsErr()
+                                ? std::string(retired.GetError().Message())
+                                : "retirement service returned before the target was retired";
+                        DUCT_LOG_ERROR(kLogCategory,
+                                       "Primary presentation target retirement incomplete: %s",
+                                       diagnostic.c_str());
+                    }
+                }
+            }
+            impl_->primaryPresentationTarget_.Reset();
+        }
         impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");
     }
@@ -613,7 +906,11 @@ auto Application::Run() -> Result<void> {
     impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::RuntimeFailure;
     auto runResult = game_loop::Run(*this);
     if (runResult.IsOk()) {
-        impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::NormalExit;
+        impl_->renderPathShutdownDisposition_ = impl_->startupAbortedBeforeReady_
+                                                    ? RenderPathShutdownDisposition::StartupFailed
+                                                    : RenderPathShutdownDisposition::NormalExit;
+    } else if (impl_->startupHandoff_.has_value()) {
+        impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::StartupFailed;
     }
     return runResult;
 }

@@ -36,7 +36,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -69,6 +69,7 @@ constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
     return duct::render_runtime::RenderRuntimeContext{
         .window = context.window,
         .rhiDevice = context.rhiDevice,
+        .primaryPresentationTarget = context.primaryPresentationTarget,
         .gpuRuntime = context.gpuRuntime,
         .vfs = context.vfs,
         .assetRegistry = context.assetRegistry,
@@ -613,6 +614,7 @@ auto RunSceneRendererIntegration() -> int {
     duct::app::EngineContext context{
         .window = &window,
         .rhiDevice = device.get(),
+        .primaryPresentationTarget = gpuSetup.context.primaryPresentationTarget,
         .vfs = &vfs,
         .assetRegistry = &assetRegistry,
         .resourceRegistry = &resourceRegistry,
@@ -754,27 +756,20 @@ auto RunSceneRendererIntegration() -> int {
             return 1;
         }
 
-        auto beginResult = device->BeginFrame();
+        auto beginResult = duct::tests::rendering::BeginPresentationFrame(
+            *device, gpuSetup.context.primaryPresentationTarget);
         if (beginResult.IsErr()) {
-            PrintResultError("RHIDevice::BeginFrame", beginResult);
+            PrintResultError("BeginPresentationFrame", beginResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
         }
-
-        auto frameContextResult = device->GetFrameResourceContext();
-        if (frameContextResult.IsErr()) {
-            PrintResultError("RHIDevice::GetFrameResourceContext", frameContextResult);
-            device->AbortFrame();
-            scenePath.reset();
-            (void)duct::log::Shutdown();
-            return 1;
-        }
+        auto active = std::move(beginResult).Unwrap();
 
         auto commandListResult = device->BeginCommandList();
         if (commandListResult.IsErr()) {
             PrintResultError("RHIDevice::BeginCommandList", commandListResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -784,7 +779,7 @@ auto RunSceneRendererIntegration() -> int {
         auto recordBegin = commandList->Begin();
         if (recordBegin.IsErr()) {
             PrintResultError("RHICommandList::Begin", recordBegin);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -792,12 +787,15 @@ auto RunSceneRendererIntegration() -> int {
 
         duct::render_runtime::RenderRuntimeFrameGraphContext frameContext{
             .frameGraph = graph,
-            .frameResource = frameContextResult.Unwrap(),
+            .frameResource = active.frame,
+            .acquiredPresentationTargets = active.acquired,
+            .unavailablePresentationTargets = active.unavailable,
+            .failedPresentationTargets = active.failed,
         };
         auto graphLifecycleBegin = BeginTestRuntimeFrameGraph(runtimeFrame);
         if (graphLifecycleBegin.IsErr()) {
             PrintResultError("BeginTestRuntimeFrameGraph", graphLifecycleBegin);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -806,7 +804,7 @@ auto RunSceneRendererIntegration() -> int {
                                                            runtimeFrame.frameContext, frameContext);
         if (buildGraphResult.IsErr()) {
             PrintResultError("RenderRuntimeInstance::BuildFrameGraph", buildGraphResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -815,7 +813,7 @@ auto RunSceneRendererIntegration() -> int {
         auto compileResult = graph.Compile();
         if (compileResult.IsErr()) {
             PrintResultError("FrameGraph::Compile", compileResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -823,7 +821,7 @@ auto RunSceneRendererIntegration() -> int {
         auto planResult = graph.GetCompilePlan();
         if (planResult.IsErr()) {
             PrintResultError("FrameGraph::GetCompilePlan", planResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -831,7 +829,7 @@ auto RunSceneRendererIntegration() -> int {
         auto planValidation = ValidateScenePreviewCompilePlan(planResult.Unwrap().get());
         if (planValidation.IsErr()) {
             PrintResultError("ScenePreview compile plan validation", planValidation);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -840,7 +838,7 @@ auto RunSceneRendererIntegration() -> int {
         auto executeResult = graph.Execute(*device, *commandList, {});
         if (executeResult.IsErr()) {
             PrintResultError("FrameGraph::Execute", executeResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -849,7 +847,7 @@ auto RunSceneRendererIntegration() -> int {
         auto recordEnd = commandList->End();
         if (recordEnd.IsErr()) {
             PrintResultError("RHICommandList::End", recordEnd);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
@@ -858,14 +856,14 @@ auto RunSceneRendererIntegration() -> int {
         auto pipelineSubmit = SubmitTestRuntimeFrame(*scenePath, runtimeFrame);
         if (pipelineSubmit.IsErr()) {
             PrintResultError("SubmitTestRuntimeFrame", pipelineSubmit);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
             return 1;
         }
 
         auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
-            device->SubmitAndPresent(*commandList));
+            device->SubmitAndPresent(std::move(active.batch), *commandList));
         if (submitResult.IsErr()) {
             PrintResultError("RHIDevice::SubmitAndPresent", submitResult);
             scenePath.reset();

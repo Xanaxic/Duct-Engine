@@ -1,6 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_id.h"
+#include "engine/rendering/rhi/rhi_handles.h"
 
 namespace duct::camera {
 class CameraSystem;
@@ -19,6 +21,7 @@ class VFS;
 } // namespace duct::io
 
 namespace duct::platform {
+class Platform;
 class Window;
 class Input;
 } // namespace duct::platform
@@ -57,9 +60,12 @@ class IApplicationControl {
 // Application::Impl owns the pointed-to objects and tears paths down first.
 struct EngineContext {
     IApplicationControl* applicationControl = nullptr;
+    platform::Platform* platform = nullptr;
     platform::Window* window = nullptr;
+    platform::WindowId primaryWindowId{};
     const platform::Input* input = nullptr; // per-frame input snapshot (game loop owned)
     rhi::RHIDevice* rhiDevice = nullptr;
+    rhi::PresentationTargetHandle primaryPresentationTarget{};
 
     io::VFS* vfs = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;

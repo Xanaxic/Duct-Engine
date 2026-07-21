@@ -38,6 +38,14 @@ duct_add_gtest(duct_test_presentation_target_retirement
     LABELS unit
 )
 
+duct_add_gtest(duct_test_rhi_presentation
+    SOURCES test_rhi_presentation.cpp
+    LIBS
+        duct_core
+        duct_rhi
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_rhi_dispatch
     SOURCES test_rhi_dispatch.cpp
     LIBS

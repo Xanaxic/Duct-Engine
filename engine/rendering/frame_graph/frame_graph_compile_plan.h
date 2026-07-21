@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
+#include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
@@ -50,7 +51,7 @@ enum class FrameQueueIntent : std::uint8_t {
 
 enum class ImportedResourceOwnership : std::uint8_t {
     Unknown,
-    Swapchain,
+    PresentationTarget,
     ExternalOwner,
 };
 
@@ -79,7 +80,7 @@ enum class FrameGraphTransientInitializationPolicy : std::uint8_t {
 
 enum class FrameOutputKind : std::uint8_t {
     None,
-    Swapchain,
+    PresentationTarget,
     Viewport,
     Offscreen,
     Capture,
@@ -170,7 +171,7 @@ struct ScratchBufferLifetime {
 };
 
 enum class FrameGraphResourceKind : std::uint8_t {
-    ImportedBackbuffer,
+    ImportedPresentationTarget,
     ImportedTexture,
     TransientTexture,
     ImportedBuffer,
@@ -278,6 +279,7 @@ struct FrameGraphResourceRecord {
     rhi::TextureUsage textureUsage = rhi::TextureUsage::None;
     std::uint32_t samples = 1;
     rhi::Format format = rhi::Format::Undefined;
+    rhi::PresentationTargetHandle presentationTarget{};
     rhi::TextureHandle texture{};
     rhi::BufferHandle buffer{};
     std::uint64_t sizeBytes = 0;
