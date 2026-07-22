@@ -115,8 +115,9 @@ do not preemptively skip to NMake "just in case".
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
 
-# Run all tests (benchmark excluded from default flow; use debug-benchmark / release-benchmark to opt in — see §Benchmark below)
-.\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure
+# Run all tests for the default MSVC+Ninja tree (benchmark excluded; use debug-benchmark /
+# release-benchmark to opt in — see §Benchmark below)
+.\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 
 # Run a single CTest test by target/name filter
 ctest --preset debug --output-on-failure -R duct_test_vec3

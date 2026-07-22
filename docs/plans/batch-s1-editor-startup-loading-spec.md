@@ -1,6 +1,8 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: S1-D steps 1-8 passed; real 150% Project Manager gate remains; S1-E steps 1-7 and 9-10 plus engineering graduation verification passed; step 8 and formal visible/manual completion gates remain (2026-07-22)
+Status: S1-D/S1-E implementation and unified automated verification passed; real 150% Project
+Manager, visible Splash/focus/black-frame oracle, and final 3200 x 1800 asset replacement remain
+manual/product acceptance gates (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1912,7 +1914,8 @@ baseline ledger 为准；本次结果同样只认证当前记录环境，不外�
 
 步骤 7 已于 2026-07-22 通过自动矩阵：新增 Windows-only product-native integration target，从 repo-run
 engine resource root 构造正式 visual spec，并以 executable Per-Monitor V2 manifest、真实 WIC/DirectWrite/
-Direct2D hidden HWND 解码产品 1x/2x/4x JPEG 与两套产品字体。它先在 96 DPI 绘制中文 + emoji snapshot，
+Direct2D hidden HWND 解码产品 1x/2x/4x JPEG 与两套产品字体。它先在 96 DPI 绘制英文
+Unicode（重音拉丁字符）+ emoji snapshot，
 再通过有序 native-thread barrier 依次提交 144/192/288 DPI，锁定 800 × 450/1x、1200 × 675/2x、
 1344 × 756/2x、2400 × 1350/4x 布局与 density tier；测试 factory 始终 suppress reveal，不显示窗口。
 成功/失败/快速/Unicode/DPI 矩阵 CTest 59/59、asset checker 7/7 通过；同一工作树上步骤 6 的 Vulkan/
@@ -1937,21 +1940,20 @@ front-matter，因此生成图零差异。include/UI architecture boundaries、b
 startup asset checker 7/7、产品 bootstrap/session/visual/native/DPI 的无窗口 CTest 45/45、
 `git diff --check` 通过。最终可见 Splash 视觉/focus/黑白帧、真实 150% PM 和 installed staging 继续明确开放。
 
-S1-E 工程毕业验证已于 2026-07-22 通过，证据口径如下：
+S1-E 最终统一工程验证已于 2026-07-22 在最终实现状态上通过：
 
-- Windows 默认 `debug-msvc-vcpkg-ninja` 重新配置成功，完整增量构建 7/7。启用现有 GPU gates 的
-  非 benchmark 全量 CTest 首轮为 2876 Passed、1 个既有 D3D12 case 自行 Skipped、3 个 Failed；三个
-  failure 均来自 explicit presentation-batch 迁移后仍保留旧假设的测试夹具，不是 startup 产品代码失败。
-  修正测试后，原三例与共享源码的 D3D12 companion 定向复跑 4/4 通过；production code 未为测试放宽。
-  这里明确采用“全量未受影响用例 + 精确受影响复跑”的组合闭环，不虚构第二次 monolithic 全量绿灯。
-- Windows checker 方面，include boundary、UI architecture boundary 与 build-graph audit 均为
-  0 error/0 warning，error-policy checker、startup asset checker 7/7、ArchMap source/generated checks、
-  ArchMap 9/9 tests、`git diff --check` 全部通过；Python tools 全量为 175/175。
-- WSL GCC 13.3.0 与 Clang 18.1.3 均完成 configure/build、14 个 committed SPIR-V 验证、dependency
-  boundary、build-graph audit、主测试 2662/2662 与 integration 标签 26/26。首次 `-Compiler both`
-  外层 watchdog 在总时长 900 秒到达时已完成 GCC、正处于 Clang link 32/44；随后以 1800 秒总预算
-  单独重跑 Clang，干净 configure 后复用增量产物完成 13/13 link，并以 exit 0 关闭全部测试。前一次
-  exit 124 是 wrapper 总预算终止，不是 compiler、linker 或 test failure。
+- Windows `debug-msvc-vcpkg-ninja` 带 `DUCT_BUILD_LABS=ON` 重新配置与完整构建通过；
+  与该 build tree 严格匹配的 `debug-msvc-ninja-no-benchmark` 为 2918/2918 通过，
+  1 个 D3D12 case 按测试自身前置条件 Skipped，无 Failed。旧 `build/debug` 不是本次 Ninja
+  构建目录，不得再用 `debug-no-benchmark` 作为该构建的通过证据。
+- include boundary、build-graph audit、error policy 与 UI architecture boundary 全绿；startup asset
+  checker 验证 8 个 bundle 文件；Python tools 175/175、ArchMap 9/9、`git diff --check`
+  通过。ArchMap source/generate 已 clean，generated freshness 在生成物提交后执行。
+- WSL GCC 13.3.0 与 Clang 18.1.3 均以同一条 `-Compiler both` 流程 exit 0：每套主测试
+  2699/2699，integration 26/26；Linux 上无原生 multi-viewport 环境的 Windows-only cases 依能力
+  前置显式 Skipped，未冒充支持。
+- 产品/lab C++ 源码的 Han 字符扫描为零；Splash 内置文案只有英文。Unicode
+  自动门使用重音拉丁字符和 emoji，不把中文写入产品文案。
 
 以上关闭第 21 节完成定义中的工程 build/test/checker/WSL 部分，但不替代步骤 8 的最终可见 Splash
 视觉 oracle、第 18 节 Editor + Splash focus/黑白帧手工 gate、真实 150% Project Manager gate、尚未存在的
@@ -2085,13 +2087,13 @@ Windows 至少覆盖：
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure -R "duct_test_(startup_transaction|editor_bootstrap|startup_window|application_render_path|engine_config|rhi_frame_resource|rhi_bind_groups|vulkan_swapchain_status|d3d12_present_status)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R "duct_test_(startup_transaction|editor_bootstrap|startup_window|application_render_path|engine_config|rhi_frame_resource|rhi_bind_groups|vulkan_swapchain_status|d3d12_present_status)"
 ```
 
 完整非 benchmark 回归与静态边界：
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 python tools/check_include_boundaries.py --root .
 python tools/build_test/audit_build_graph.py --root .
 python tools/check_error_policy.py --root .
@@ -2132,7 +2134,7 @@ Linux contract/portability：
    可移动、可被系统重绘且不显示 Not Responding。否则失败。
 4. **快速启动：** 使用 reveal-delay 测试 seam 在 120 ms 内 Ready。通过条件：Splash 从未出现且
    Workspace 正常得到焦点，没有人为延迟。否则失败。
-5. **Unicode：** 打开 manifest name 同时含中文与 emoji 的测试项目。通过条件：文本未乱码、未按
+5. **Unicode：** 打开 manifest name 同时含重音拉丁字符与 emoji 的测试项目。通过条件：文本未乱码、未按
    字节截断，项目身份仍由 ProjectId 而非显示名决定。否则失败。
 6. **双 backend：** 分别用正式 `[rendering] backend` 配置以 Vulkan 与 D3D12 打开同一项目。通过
    条件：实际 RHI backend 与配置一致，且两者都完成 deferred create/prepared-Present-before-Show/
