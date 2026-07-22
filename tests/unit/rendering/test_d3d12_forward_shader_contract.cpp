@@ -8,6 +8,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <string>
 
 namespace {
 
@@ -27,6 +29,14 @@ using namespace duct::shader;
     const std::uint32_t magic = 0x07230203;
     std::memcpy(bytes.data(), &magic, sizeof(magic));
     return bytes;
+}
+
+[[nodiscard]] auto ReadTextFile(const std::filesystem::path& path) -> std::string {
+    std::ifstream input(path, std::ios::binary);
+    if (!input.is_open()) {
+        return {};
+    }
+    return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 }
 
 TEST(D3D12ForwardShaderContract, RejectsSpirvOnlyPackageWithoutFallback) {
@@ -99,6 +109,31 @@ TEST(D3D12ForwardShaderContract, AcceptsCheckedInDxilProductPackages) {
         EXPECT_FALSE(package.Unwrap().bytecode.bytes.empty());
         EXPECT_NE(package.Unwrap().sourcePath.find(".dxil"), std::string::npos);
         EXPECT_NE(package.Unwrap().compilerVersion.find("dxc-"), std::string::npos);
+    }
+}
+
+TEST(D3D12ForwardShaderContract, ProductVertexShadersAdaptDuctYDownClipSpace) {
+    const std::filesystem::path shaderRoot = RepoShaderRoot();
+    const std::filesystem::path adapterPath = shaderRoot / "common" / "duct_d3d12_clip_space.hlsli";
+    const std::string adapter = ReadTextFile(adapterPath);
+    ASSERT_FALSE(adapter.empty()) << "Missing D3D12 clip-space adapter: " << adapterPath.string();
+    EXPECT_NE(adapter.find("DuctLogicalClipToD3D12NativeClip"), std::string::npos);
+    EXPECT_NE(adapter.find("logicalClip.y = -logicalClip.y"), std::string::npos);
+
+    const std::array productVertexSources{
+        "imgui/imgui.vert.hlsl",
+        "scene_renderer/scene.vert.hlsl",
+        "scene_renderer/skybox.vert.hlsl",
+        "postprocess/tonemap.vert.hlsl",
+        "overlays/analytic_grid.vert.hlsl",
+    };
+    for (const char* relativePath : productVertexSources) {
+        const std::filesystem::path sourcePath = shaderRoot / relativePath;
+        const std::string source = ReadTextFile(sourcePath);
+        SCOPED_TRACE(sourcePath.string());
+        ASSERT_FALSE(source.empty()) << "Missing product D3D12 vertex shader";
+        EXPECT_NE(source.find("DuctLogicalClipToD3D12NativeClip"), std::string::npos)
+            << "Every product D3D12 vertex shader must adapt Duct logical clip space";
     }
 }
 

@@ -1,3 +1,5 @@
+#include "../common/duct_d3d12_clip_space.hlsli"
+
 cbuffer SceneFrameUniforms : register(b0, space0) {
     float4x4 viewProjection;
     float4x4 inverseViewProjection;
@@ -78,7 +80,7 @@ VertexOutput main(VertexInput input) {
     const float4 worldPosition = mul(model, float4(input.position, 1.0));
 
     VertexOutput output;
-    output.position = mul(viewProjection, worldPosition);
+    output.position = DuctLogicalClipToD3D12NativeClip(mul(viewProjection, worldPosition));
     output.worldPosition = worldPosition.xyz;
     output.worldNormal = worldNormal;
     output.uv = input.texCoord0;

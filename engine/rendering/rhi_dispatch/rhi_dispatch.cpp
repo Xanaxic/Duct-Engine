@@ -26,13 +26,13 @@ namespace {
 
 } // namespace
 
-auto EnumerateAdapters(Backend backend) -> Result<std::vector<AdapterInfo>> {
-    switch (backend) {
+auto EnumerateAdapters(const RHIConfig& config) -> Result<std::vector<AdapterInfo>> {
+    switch (config.preferredBackend) {
     case Backend::Vulkan:
         return EnumerateVulkanAdapters();
     case Backend::D3D12:
 #if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
-        return EnumerateD3D12Adapters();
+        return EnumerateD3D12Adapters(config);
 #else
         return Result<std::vector<AdapterInfo>>::Err(
             ErrorCode::BackendFailure, D3D12UnavailableMessage(), duct::ErrorSubsystem::Rendering);
@@ -80,7 +80,7 @@ auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
 
 auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     -> Result<RHIDeviceCreateResult> {
-    auto adaptersResult = EnumerateAdapters(config.preferredBackend);
+    auto adaptersResult = EnumerateAdapters(config);
     if (adaptersResult.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(adaptersResult).TakeError());
     }

@@ -16,6 +16,7 @@
 #undef GetMessage
 #endif
 
+#include <array>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -26,9 +27,12 @@ using duct::ErrorCode;
 using duct::rhi::DeviceLostInfo;
 using duct::rhi::RHIConfig;
 using duct::rhi::d3d12::ClassifyD3D12Failure;
+using duct::rhi::d3d12::ConfigureD3D12DredDiagnostics;
 using duct::rhi::d3d12::D3D12Device;
 using duct::rhi::d3d12::D3D12DeviceLostTracker;
 using duct::rhi::d3d12::EnableD3D12DebugLayer;
+using duct::rhi::d3d12::FormatD3D12DredAutoBreadcrumbs;
+using duct::rhi::d3d12::FormatD3D12DredPageFault;
 using duct::rhi::d3d12::HandleD3D12CommandListCloseFailure;
 using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
 using duct::rhi::d3d12::MakeD3D12Error;
@@ -53,6 +57,46 @@ TEST(D3D12DeviceLost, ClassifiesDeviceRemovedHresults) {
     EXPECT_TRUE(IsD3D12DeviceRemovedResult(DXGI_ERROR_DRIVER_INTERNAL_ERROR));
     EXPECT_FALSE(IsD3D12DeviceRemovedResult(E_INVALIDARG));
     EXPECT_FALSE(IsD3D12DeviceRemovedResult(S_OK));
+}
+
+TEST(D3D12DeviceLost, FormatsBoundedDredBreadcrumbAndPageFaultEvidence) {
+    const std::array<D3D12_AUTO_BREADCRUMB_OP, 3> history{
+        D3D12_AUTO_BREADCRUMB_OP_RESOURCEBARRIER,
+        D3D12_AUTO_BREADCRUMB_OP_DRAWINDEXEDINSTANCED,
+        D3D12_AUTO_BREADCRUMB_OP_PRESENT,
+    };
+    const UINT32 completed = 2;
+    D3D12_AUTO_BREADCRUMB_NODE breadcrumb{};
+    breadcrumb.pCommandListDebugNameA = "Duct main graphics list";
+    breadcrumb.pCommandQueueDebugNameA = "Duct graphics queue";
+    breadcrumb.BreadcrumbCount = static_cast<UINT32>(history.size());
+    breadcrumb.pLastBreadcrumbValue = &completed;
+    breadcrumb.pCommandHistory = history.data();
+
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT breadcrumbs{};
+    breadcrumbs.pHeadAutoBreadcrumbNode = &breadcrumb;
+    const std::string breadcrumbReport = FormatD3D12DredAutoBreadcrumbs(breadcrumbs);
+    EXPECT_NE(breadcrumbReport.find("DRED breadcrumbs: 1"), std::string::npos);
+    EXPECT_NE(breadcrumbReport.find("list=Duct main graphics list"), std::string::npos);
+    EXPECT_NE(breadcrumbReport.find("queue=Duct graphics queue"), std::string::npos);
+    EXPECT_NE(breadcrumbReport.find("completed=2/3"), std::string::npos);
+    EXPECT_NE(breadcrumbReport.find("last=DrawIndexedInstanced"), std::string::npos);
+
+    D3D12_DRED_ALLOCATION_NODE activeAllocation{};
+    activeAllocation.ObjectNameA = "Duct active texture";
+    activeAllocation.AllocationType = D3D12_DRED_ALLOCATION_TYPE_RESOURCE;
+    D3D12_DRED_ALLOCATION_NODE retiredAllocation{};
+    retiredAllocation.ObjectNameA = "Duct retired heap";
+    retiredAllocation.AllocationType = D3D12_DRED_ALLOCATION_TYPE_HEAP;
+    D3D12_DRED_PAGE_FAULT_OUTPUT pageFault{};
+    pageFault.PageFaultVA = 0x1234ABCDULL;
+    pageFault.pHeadExistingAllocationNode = &activeAllocation;
+    pageFault.pHeadRecentFreedAllocationNode = &retiredAllocation;
+
+    const std::string pageFaultReport = FormatD3D12DredPageFault(pageFault);
+    EXPECT_NE(pageFaultReport.find("DRED page-fault VA=0x000000001234ABCD"), std::string::npos);
+    EXPECT_NE(pageFaultReport.find("existing[0]=Resource(Duct active texture)"), std::string::npos);
+    EXPECT_NE(pageFaultReport.find("recently-freed[0]=Heap(Duct retired heap)"), std::string::npos);
 }
 
 TEST(D3D12DeviceLost, RecordsRemovedResultOnceAndNotifiesObservers) {
@@ -255,6 +299,14 @@ TEST(D3D12Debug, ValidationDisabledDoesNotRequireDebugLayer) {
     config.enableValidation = false;
 
     auto result = EnableD3D12DebugLayer(config);
+    EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
+}
+
+TEST(D3D12Debug, ValidationDisabledDoesNotForceDredDiagnostics) {
+    RHIConfig config;
+    config.enableValidation = false;
+
+    auto result = ConfigureD3D12DredDiagnostics(config);
     EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
 }
 

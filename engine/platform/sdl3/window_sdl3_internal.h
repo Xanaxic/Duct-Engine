@@ -59,7 +59,6 @@ struct Window::Impl {
 
 #if defined(_WIN32)
     HWND hwnd_ = nullptr;
-    WNDPROC originalWndProc_ = nullptr;
     LONG_PTR originalWindowStyle_ = 0;
     bool win32Subclassed_ = false;
     bool originalWindowStyleCaptured_ = false;
@@ -106,7 +105,9 @@ struct Window::Impl {
                                            int yProvider) const noexcept -> LRESULT;
     static LRESULT CALLBACK InteractiveResizeOverlayWndProc(HWND hwnd, UINT message, WPARAM wParam,
                                                             LPARAM lParam);
-    static LRESULT CALLBACK WindowWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK WindowSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                               LPARAM lParam, UINT_PTR subclassId,
+                                               DWORD_PTR referenceData);
 #else
     [[nodiscard]] auto EnableSdlCustomChrome() -> Result<void>;
     [[nodiscard]] auto DisableSdlCustomChrome() -> Result<void>;

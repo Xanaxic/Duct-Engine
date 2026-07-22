@@ -150,7 +150,7 @@ struct ApplicationDesc {
 - `engineResourceRoot`: Optional owned native physical root for built-in engine resources. When the selected render path requires `/engine`, this takes precedence over the UTF-8 `[resources] engine_resource_dir`; missing, invalid, or non-directory paths return `Err(InvalidPath)` and no alternate path is tried. When the selected render path does not require `/engine`, Application does not mount or validate engine resources.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
 - `renderPathRequiresEngineResources`: requirement declaration for custom `renderPathFactory`. Built-in product mode `"scene"` requires `/engine`. `duct_editor_app` sets this field to true because `EditorRenderPath` embeds the render-runtime forward scene owner.
-- `initialFramePolicy`: `Immediate` preserves ordinary runtime/Manager behavior. A Workspace startup transaction may choose `ShowAfterFirstPresentedFrame`; this requires a deferred primary Window and a second stable post-show Present before Ready.
+- `initialFramePolicy`: `Immediate` preserves ordinary runtime/Manager behavior. A Workspace startup transaction may choose `ShowAfterFirstPresentedFrame`; it requires a deferred primary Window and a second stable post-reveal Present before Ready. Application normally owns `Window.Show(NoActivate)` after the qualifying hidden Present. If native visibility is already observed at that boundary, it records that fact instead of retrying `Show`, then still requires a later event-pump generation and visible Present before Ready.
 - `pointerRoutingPolicy`: immutable Platform creation policy. Ordinary products stay
   `SingleWindowDefault`; a render path that intends to require cross-window drag must select
   `CrossWindowDrag` before SDL initialization. A backend adapter cannot mutate this global policy later.
@@ -643,6 +643,8 @@ while (!shouldQuit) {
       completion, liveFramebuffer, resizePending, windowVisible, eventPumpGeneration)
     Continue              -> WaitForEvents(16 ms)
     ShowWithoutActivation -> Window.Show(NoActivate), require a later event-pump generation
+    NativeRevealObserved  -> record native visibility, require a later event-pump generation
+                              and visible Present; never retry Window.Show
     MarkReady             -> complete gate 18, MarkReady(), release transaction/writer,
                              reset Timer/GameClock/fixed-step accumulator
   else if completion is RenderFrameNotPresented:
@@ -672,7 +674,7 @@ while (!shouldQuit) {
 | Platform events/input | Implemented, Main-owned. | Application remains owner. |
 | Render path tick/build | Implemented, Main-owned. | Future render thread may own execution once contract exists. |
 | FrameGraph compile/execute | Implemented in loop for current render paths. | Future render domain. |
-| Startup readiness | Implemented for the primary target through typed frame completion, stable extent/pending-resize checks, pre-ready input/simulation suppression, and immediate/deferred handoff policies. Formal GPU integration verifies configured Vulkan and D3D12 Applications remain hidden through the first render, reject a reveal-adjacent stale-extent Present, and reach `Ready` only after the rebuilt visible target Presents. | Application remains the readiness owner; editor-app separately owns native startup presentation and visual assets. |
+| Startup readiness | Implemented for the primary target through typed frame completion, stable extent/pending-resize checks, pre-ready input/simulation suppression, and immediate/deferred handoff policies. Formal GPU integration verifies the ordinary hidden path and injected native-reveal path both reject a reveal-adjacent stale-extent Present and reach `Ready` only after a later stable visible target Present. | Application remains the readiness owner; editor-app separately owns native startup presentation and visual assets. |
 | ECS systems | Fixed-step simulation runs through `SimulationDomain`; render-side transform flush runs once per frame before render. | Worker-backed scheduler execution and broader staged app integration remain future. |
 | Job workers | `ApplicationRuntimeState` owns one initialized `JobSystem`; scene preview culling uses `ParallelFor`. | Broader ECS/resource consumers remain future. |
 | Dedicated Render thread | Not present. | `threading-model.md` target. |

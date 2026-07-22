@@ -122,7 +122,13 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     }
     auto window = std::move(windowResult).Unwrap();
 
-    auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::Vulkan);
+    duct::rhi::RHIConfig config;
+    config.enableValidation = true;
+    config.enableDebugLabels = true;
+    config.maxFramesInFlight = 2;
+    config.preferredBackend = duct::rhi::Backend::Vulkan;
+
+    auto adaptersResult = duct::rhi::EnumerateAdapters(config);
     if (adaptersResult.IsErr()) {
         PrintResultError("EnumerateAdapters(Vulkan)", adaptersResult);
         GTEST_SKIP() << "Vulkan adapter enumeration failed.";
@@ -146,12 +152,6 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
 
     auto selectedAdapterResult = duct::rhi::SelectDefaultAdapter(presentCapableAdapters);
     ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetError().Message();
-
-    duct::rhi::RHIConfig config;
-    config.enableValidation = true;
-    config.enableDebugLabels = true;
-    config.maxFramesInFlight = 2;
-    config.preferredBackend = duct::rhi::Backend::Vulkan;
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), window);
     ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();

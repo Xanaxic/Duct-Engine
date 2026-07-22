@@ -55,10 +55,11 @@ standards:
 > certification 已由 `duct_test_vulkan_hidden_multi_target_presentation` 与
 > `duct_test_d3d12_hidden_multi_target_presentation` 在 public v3 路径通过：原生窗口全程保持 deferred/hidden，
 > 一个 batch 只产生一个 common progress，并返回完整逐 target `Presented` facts；frame completion 与
-> follower-before-primary 的 GPU + WSI retirement 同样受门禁约束。Vulkan gate 启用 validation；D3D12 gate
-> 沿用现有 production-path GPU 测试策略；validation 开启时从系统 `dxgi.dll` 解析
-> `DXGIGetDebugInterface1`，不误把仅导出旧入口的 `dxgidebug.dll` 当作 runtime owner。D3D12 debug
-> availability/cleanliness 仍由独立 diagnostics gate 负责。
+> follower-before-primary 的 GPU + WSI retirement 同样受门禁约束。Vulkan 与 D3D12 gate 都启用
+> validation。D3D12 最终 executable 导出 Agility SDK version/path contract，并从 executable-relative
+> `D3D12/` 加载 vcpkg 同版本的 `D3D12Core.dll` 与 `d3d12SDKLayers.dll`，不依赖宿主系统 Core/SDK
+> Layers 恰好版本匹配。DXGI diagnostics 仍从系统 `dxgi.dll` 解析 `DXGIGetDebugInterface1`，不误把仅
+> 导出旧入口的 `dxgidebug.dll` 当作 runtime owner。
 >
 > `WriteBuffer()` 只直接写 CPU-visible mapped memory，不提交 GPU work，也不等待 fence，因此允许在 active
 > presentation batch 内为已经退休并重新取得的 frame-slot resource 写入本帧数据。range/frame-slot 同步由
@@ -215,7 +216,9 @@ standards:
 
 #### 1.6 Backend Feature Profile 与 Shader Bytecode Contract
 - **当前 v0**：
-    - `EnumerateAdapters(Backend)` 提供 window-independent adapter 枚举；`AdapterInfo` 只含
+    - `EnumerateAdapters(const RHIConfig&)` 提供 window-independent adapter 枚举；config 与后续
+      device 创建使用同一份 backend/validation policy，使 backend 能在第一次 capability probe 前
+      固定 process-global diagnostics。`AdapterInfo` 只含
       backend-neutral 字段（backend、runtime ordinal、vendor/device id、非持久 UUID/LUID bytes、
       adapter type、dedicated memory、required feature support、`maxTexture2DDimension` 等），
       不暴露 `VkPhysicalDevice`、`IDXGIAdapter*` 或可序列化持久身份。
@@ -325,10 +328,21 @@ standards:
       NotPresented 与 Failed；untrackable 不伪造 progress，且必须携带完整 `DeviceLost` Error。上层禁止再
       通过调用前后 progress 差值推断提交事实，也禁止把已提交失败路径按 never-submitted cancel/释放。
       SDL/Win32 HWND 提取保持 backend-private，public RHI / platform header 不暴露 SDL 或 HWND。
-    - D3D12 debug mapping 已定义在 backend-private helper：`RHIConfig::enableValidation` 开启
-      `ID3D12Debug` debug layer、DXGI debug `InfoQueue` 和 device `ID3D12InfoQueue`
-      break-on-error/corruption；`RHIConfig::enableDebugLabels` 控制 D3D12 object `SetName()`。
-      PIX event markers 仍等待真实 command recording path。
+    - D3D12 debug mapping 已定义在 backend-private pre-device bootstrap：
+      final executable 导出由 vcpkg `directx-headers` 的 `D3D12_SDK_VERSION` 驱动的
+      `D3D12SDKVersion` 以及 `D3D12SDKPath=.\\D3D12\\`；构建系统把同一
+      `directx12-agility` 包的 Core/SDK Layers 部署到该目录。SDK 升级必须原子更新 header、runtime 与
+      export，不允许回退到宿主系统一组可能不匹配的 DLL。
+      `RHIConfig::enableValidation` 的 process-global policy 必须在 adapter enumeration 或
+      adapter-explicit creation 触发任何 `D3D12CreateDevice` probe 前固定；同一进程重复相同 policy
+      幂等，首次 probe 后切换 policy 显式返回 `InvalidState`，禁止迟启 debug layer。
+      validation 开启时 bootstrap 配置 DRED、`ID3D12Debug` debug layer 与 GPU-based validation；
+      device 创建后保留有界 `ID3D12InfoQueue` 供错误传播和 device-loss capture 使用，但不把普通
+      validation message 强制升级为不可恢复的进程 break。`RHIConfig::enableDebugLabels` 控制
+      D3D12 object `SetName()`。fence wait 必须先识别 `GetCompletedValue()==UINT64_MAX` 的
+      device-removed sentinel，并在有界等待间隔复查 `GetDeviceRemovedReason()`；device loss 返回 typed
+      error，不得被单调值比较误判为已完成，也不得只靠无限阻塞暴露。PIX event markers 仍等待真实
+      command recording path。
 
 #### 1.6 管线状态对象 (PSO)
 - **PSO 状态封装**：
@@ -594,6 +608,12 @@ struct ColorBlendState {
 | **View Space** | 相机位于原点，看向 -Z | 观察空间 |
 | **Clip Space** | Vulkan 标准：Z 范围 [0, 1] | 投影后空间 |
 | **NDC Space** | X, Y 范围 [-1, 1]，Y 向下 | Vulkan 屏幕空间 |
+
+产品 shader ABI 以该 **Duct logical clip/NDC** 为唯一上游约定。Vulkan GLSL 直接输出它；D3D12 的
+正高度 viewport 对 native NDC Y 使用相反方向，因此所有产品 HLSL vertex stage 必须恰好一次调用
+`shaders/common/duct_d3d12_clip_space.hlsli` 的 `DuctLogicalClipToD3D12NativeClip` 后再写入
+`SV_Position`。不得以 ImGui 投影常量、UI 坐标、camera/projection matrix 或单个 pass 的局部翻转替代这条
+backend ABI 边界。
 
 ---
 

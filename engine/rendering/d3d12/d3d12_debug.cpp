@@ -9,15 +9,14 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <Windows.h>
-#include <dxgidebug.h>
 #include <wrl/client.h>
 
 #ifdef GetMessage
 #undef GetMessage
 #endif
 
-#include <bit>
+#include <mutex>
+#include <optional>
 #include <string>
 
 namespace duct::rhi::d3d12 {
@@ -26,58 +25,16 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-[[nodiscard]] auto ConfigureDXGIDebugInfoQueue() -> Result<void> {
-    using DXGIGetDebugInterface1Proc = HRESULT(WINAPI*)(UINT, REFIID, void**);
-    static_assert(sizeof(DXGIGetDebugInterface1Proc) == sizeof(FARPROC));
+constexpr UINT64 kD3D12InfoQueueMessageLimit = 1024;
 
-    HMODULE dxgiRuntime = LoadLibraryA("dxgi.dll");
-    if (dxgiRuntime == nullptr) {
-        const DWORD nativeError = GetLastError();
-        return Result<void>::Err(
-            MakeD3D12Win32Error("LoadLibraryA(dxgi.dll)", nativeError, ErrorCode::InvalidData));
-    }
+struct D3D12PreDeviceDiagnosticsState {
+    std::mutex mutex{};
+    std::optional<bool> validationEnabled{};
+};
 
-    auto freeLibrary = [&]() noexcept { FreeLibrary(dxgiRuntime); };
-
-    const FARPROC rawProc = GetProcAddress(dxgiRuntime, "DXGIGetDebugInterface1");
-    if (rawProc == nullptr) {
-        const DWORD nativeError = GetLastError();
-        freeLibrary();
-        return Result<void>::Err(MakeD3D12Win32Error("GetProcAddress(DXGIGetDebugInterface1)",
-                                                     nativeError, ErrorCode::InvalidData));
-    }
-    const auto proc = std::bit_cast<DXGIGetDebugInterface1Proc>(rawProc);
-
-    ComPtr<IDXGIInfoQueue> infoQueue;
-    HRESULT result =
-        proc(0, __uuidof(IDXGIInfoQueue), reinterpret_cast<void**>(infoQueue.GetAddressOf()));
-    if (FAILED(result)) {
-        freeLibrary();
-        return Result<void>::Err(MakeD3D12Error("DXGIGetDebugInterface1(IDXGIInfoQueue)", result,
-                                                ErrorCode::InvalidData));
-    }
-
-    result = infoQueue->SetBreakOnSeverity(DXGI_DEBUG_ALL,
-                                           DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION, TRUE);
-    if (FAILED(result)) {
-        infoQueue.Reset();
-        freeLibrary();
-        return Result<void>::Err(MakeD3D12Error("IDXGIInfoQueue::SetBreakOnSeverity(CORRUPTION)",
-                                                result, ErrorCode::InvalidData));
-    }
-
-    result =
-        infoQueue->SetBreakOnSeverity(DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, TRUE);
-    if (FAILED(result)) {
-        infoQueue.Reset();
-        freeLibrary();
-        return Result<void>::Err(MakeD3D12Error("IDXGIInfoQueue::SetBreakOnSeverity(ERROR)", result,
-                                                ErrorCode::InvalidData));
-    }
-
-    infoQueue.Reset();
-    freeLibrary();
-    return Result<void>::Ok();
+[[nodiscard]] auto PreDeviceDiagnosticsState() -> D3D12PreDeviceDiagnosticsState& {
+    static D3D12PreDeviceDiagnosticsState state;
+    return state;
 }
 
 [[nodiscard]] auto ToWideDebugName(const char* name) -> std::wstring {
@@ -105,12 +62,71 @@ auto EnableD3D12DebugLayer(const RHIConfig& config) -> Result<void> {
 
     debug->EnableDebugLayer();
 
-    auto dxgiDebugResult = ConfigureDXGIDebugInfoQueue();
-    if (dxgiDebugResult.IsErr()) {
-        return dxgiDebugResult;
+    ComPtr<ID3D12Debug1> debug1;
+    result = debug.As(&debug1);
+    if (SUCCEEDED(result)) {
+        debug1->SetEnableGPUBasedValidation(TRUE);
+        DUCT_LOG_INFO(log::Category{"D3D12"}, "D3D12 GPU-based validation enabled");
+    } else {
+        const std::string error =
+            D3D12HResultMessage("ID3D12Debug::QueryInterface(ID3D12Debug1)", result);
+        DUCT_LOG_WARN(log::Category{"D3D12"},
+                      "D3D12 GPU-based validation unavailable; retaining CPU validation and "
+                      "InfoQueue diagnostics: %s",
+                      error.c_str());
     }
 
-    DUCT_LOG_INFO(log::Category{"D3D12"}, "D3D12 debug layer and DXGI InfoQueue enabled");
+    DUCT_LOG_INFO(log::Category{"D3D12"},
+                  "D3D12 debug layer enabled; validation errors are retained for diagnostics");
+    return Result<void>::Ok();
+}
+
+auto ConfigureD3D12PreDeviceDiagnostics(const RHIConfig& config) -> Result<void> {
+    auto& state = PreDeviceDiagnosticsState();
+    std::scoped_lock lock(state.mutex);
+    if (state.validationEnabled.has_value()) {
+        if (*state.validationEnabled != config.enableValidation) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "D3D12 process diagnostics policy cannot change after the first device probe",
+                ErrorSubsystem::Rendering);
+        }
+        return Result<void>::Ok();
+    }
+
+    auto dred = ConfigureD3D12DredDiagnostics(config);
+    if (dred.IsErr()) {
+        return dred;
+    }
+    auto debug = EnableD3D12DebugLayer(config);
+    if (debug.IsErr()) {
+        return debug;
+    }
+    state.validationEnabled = config.enableValidation;
+    return Result<void>::Ok();
+}
+
+auto ConfigureD3D12DredDiagnostics(const RHIConfig& config) -> Result<void> {
+    if (!config.enableValidation) {
+        return Result<void>::Ok();
+    }
+
+    ComPtr<ID3D12DeviceRemovedExtendedDataSettings> settings;
+    const HRESULT result = D3D12GetDebugInterface(IID_PPV_ARGS(settings.GetAddressOf()));
+    if (FAILED(result)) {
+        const std::string error = D3D12HResultMessage(
+            "D3D12GetDebugInterface(ID3D12DeviceRemovedExtendedDataSettings)", result);
+        DUCT_LOG_WARN(log::Category{"D3D12"},
+                      "DRED diagnostics unavailable; device-loss reports will omit breadcrumbs "
+                      "and page-fault allocations: %s",
+                      error.c_str());
+        return Result<void>::Ok();
+    }
+
+    settings->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+    settings->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+    DUCT_LOG_INFO(log::Category{"D3D12"},
+                  "D3D12 DRED auto-breadcrumbs and page-fault reporting enabled");
     return Result<void>::Ok();
 }
 
@@ -126,18 +142,16 @@ auto ConfigureD3D12InfoQueue(ID3D12Device& device, const RHIConfig& config) -> R
                                                 result, ErrorCode::InvalidData));
     }
 
-    result = infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION, TRUE);
+    result = infoQueue->SetMessageCountLimit(kD3D12InfoQueueMessageLimit);
     if (FAILED(result)) {
-        return Result<void>::Err(MakeD3D12Error("ID3D12InfoQueue::SetBreakOnSeverity(CORRUPTION)",
-                                                result, ErrorCode::InvalidData));
+        return Result<void>::Err(MakeD3D12Error("ID3D12InfoQueue::SetMessageCountLimit", result,
+                                                ErrorCode::InvalidData));
     }
 
-    result = infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, TRUE);
-    if (FAILED(result)) {
-        return Result<void>::Err(MakeD3D12Error("ID3D12InfoQueue::SetBreakOnSeverity(ERROR)",
-                                                result, ErrorCode::InvalidData));
-    }
-
+    // The queue remains observable, but the engine must not turn a validation message into an
+    // unconditional process break. Backend code owns recovery/failure propagation through Result
+    // and captures the retained queue on device loss; an attached debugger can still break by its
+    // own policy.
     return Result<void>::Ok();
 }
 

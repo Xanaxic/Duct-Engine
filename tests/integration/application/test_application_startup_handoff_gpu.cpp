@@ -23,6 +23,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -38,6 +39,7 @@ struct StartupHandoffObservation final {
     bool visibleWhenQuitRequested = false;
     bool quitRequested = false;
     bool resizeInjected = false;
+    bool nativeRevealInjected = false;
     bool observedRunningAfterResizeDrift = false;
     std::uint32_t tickCount = 0;
     std::uint32_t resizeInjectedAtTick = 0;
@@ -48,6 +50,7 @@ struct StartupHandoffObservation final {
 };
 
 struct StartupHandoffScenario final {
+    bool injectNativeRevealBeforeFirstPresentedFrame = false;
     bool injectRevealExtentDrift = false;
     std::uint32_t driftWidth = 384;
     std::uint32_t driftHeight = 240;
@@ -99,6 +102,29 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
         }
         if (!observation_.firstTickVisible.has_value()) {
             observation_.firstTickVisible = visible.Unwrap();
+        }
+
+        if (scenario_.injectNativeRevealBeforeFirstPresentedFrame &&
+            !observation_.nativeRevealInjected) {
+            if (visible.Unwrap()) {
+                return duct::Result<void>::Err(
+                    duct::ErrorCode::InvalidState,
+                    "Startup handoff native-reveal injection requires a deferred first tick",
+                    duct::ErrorSubsystem::Application);
+            }
+            auto nativeHandle = context.window->GetNativeHandle();
+            if (nativeHandle.IsErr()) {
+                return duct::Result<void>::Err(std::move(nativeHandle).TakeError());
+            }
+            auto* nativeWindow = static_cast<SDL_Window*>(nativeHandle.Unwrap());
+            if (nativeWindow == nullptr || !SDL_ShowWindow(nativeWindow)) {
+                return duct::Result<void>::Err(
+                    duct::ErrorCode::PlatformFailure,
+                    std::string("Startup handoff native-reveal injection failed: ") +
+                        SDL_GetError(),
+                    duct::ErrorSubsystem::Platform);
+            }
+            observation_.nativeRevealInjected = true;
         }
 
         if (scenario_.injectRevealExtentDrift && visible.Unwrap() && !observation_.resizeInjected) {
@@ -305,10 +331,10 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
     }
     output << "[window]\n"
               "title = \"Application Startup Handoff GPU Test\"\n"
-              "width = 320\n"
-              "height = 200\n"
-              "resizable = false\n"
-              "high_dpi = false\n\n"
+              "width = 1280\n"
+              "height = 720\n"
+              "resizable = true\n"
+              "high_dpi = true\n\n"
               "[rendering]\n"
               "backend = \""
            << backend
@@ -393,6 +419,9 @@ struct StartupHandoffFixture final {
     desc.renderPathFactory = CreateRenderPathFactory(observation, renderPathGate, scenario);
     desc.initialFramePolicy =
         duct::app::ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame;
+#if defined(_WIN32)
+    desc.windowChromeMode = duct::platform::WindowChromeMode::CustomEditorChrome;
+#endif
     desc.startupTransaction = transaction;
     desc.startupRenderPathGates = renderPathSegment;
     auto applicationResult = duct::app::Application::Create(desc);
@@ -430,6 +459,10 @@ void VerifyStartupHandoff(std::string_view backend, duct::rhi::Backend expectedB
     EXPECT_EQ(*observation.terminalState, duct::app::StartupTransactionState::Ready);
     EXPECT_EQ(fixture.transaction->State(), duct::app::StartupTransactionState::Ready);
 
+    if (scenario.injectNativeRevealBeforeFirstPresentedFrame) {
+        EXPECT_TRUE(observation.nativeRevealInjected);
+    }
+
     if (scenario.injectRevealExtentDrift) {
         EXPECT_TRUE(observation.resizeInjected);
         EXPECT_TRUE(observation.observedRunningAfterResizeDrift);
@@ -448,6 +481,12 @@ TEST(ApplicationStartupHandoffGpu, VulkanReachesReadyOnlyAfterVisiblePresent) {
     VerifyStartupHandoff("vulkan", duct::rhi::Backend::Vulkan, true);
 }
 
+TEST(ApplicationStartupHandoffGpu, VulkanHandlesNativeRevealBeforeFirstPresentedFrame) {
+    VerifyStartupHandoff(
+        "vulkan", duct::rhi::Backend::Vulkan, true,
+        StartupHandoffScenario{.injectNativeRevealBeforeFirstPresentedFrame = true});
+}
+
 TEST(ApplicationStartupHandoffGpu, VulkanWaitsForRecreatedExtentAfterRevealDrift) {
     VerifyStartupHandoff("vulkan", duct::rhi::Backend::Vulkan, true,
                          StartupHandoffScenario{.injectRevealExtentDrift = true});
@@ -456,6 +495,12 @@ TEST(ApplicationStartupHandoffGpu, VulkanWaitsForRecreatedExtentAfterRevealDrift
 #if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
 TEST(ApplicationStartupHandoffGpu, D3D12ReachesReadyOnlyAfterVisiblePresent) {
     VerifyStartupHandoff("d3d12", duct::rhi::Backend::D3D12, false);
+}
+
+TEST(ApplicationStartupHandoffGpu, D3D12HandlesNativeRevealBeforeFirstPresentedFrame) {
+    VerifyStartupHandoff(
+        "d3d12", duct::rhi::Backend::D3D12, false,
+        StartupHandoffScenario{.injectNativeRevealBeforeFirstPresentedFrame = true});
 }
 
 TEST(ApplicationStartupHandoffGpu, D3D12WaitsForRecreatedExtentAfterRevealDrift) {

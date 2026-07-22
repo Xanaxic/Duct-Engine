@@ -1,4 +1,5 @@
 add_library(duct_rhi_d3d12 STATIC
+    d3d12_agility_exports.cpp
     d3d12_adapter.h
     d3d12_adapter.cpp
     d3d12_debug.h
@@ -38,12 +39,24 @@ add_library(duct_rhi_d3d12 STATIC
 
 find_package(SDL3 CONFIG REQUIRED)
 find_package(D3D12MemoryAllocator CONFIG REQUIRED)
+find_package(directx12-agility CONFIG REQUIRED)
+set_property(TARGET Microsoft::DirectX12-Core PROPERTY IMPORTED_GLOBAL TRUE)
+set_property(TARGET Microsoft::DirectX12-Layers PROPERTY IMPORTED_GLOBAL TRUE)
 
 target_include_directories(duct_rhi_d3d12 PUBLIC
     ${PROJECT_SOURCE_DIR}
 )
 
 target_compile_features(duct_rhi_d3d12 PUBLIC cxx_std_20)
+
+if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+    # D3D12SDKVersion/D3D12SDKPath live in this static library. Force the linker to retain their
+    # object file so every final D3D12 executable exposes the Agility SDK loader contract.
+    target_link_options(duct_rhi_d3d12 INTERFACE
+        "/INCLUDE:D3D12SDKVersion"
+        "/INCLUDE:D3D12SDKPath"
+    )
+endif()
 
 target_link_libraries(duct_rhi_d3d12 PUBLIC
     duct_rhi
@@ -63,6 +76,7 @@ duct_set_target_warnings(duct_rhi_d3d12)
 duct_target_precompiled_headers(duct_rhi_d3d12)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    d3d12_agility_exports.cpp
     d3d12_adapter.h
     d3d12_adapter.cpp
     d3d12_debug.h

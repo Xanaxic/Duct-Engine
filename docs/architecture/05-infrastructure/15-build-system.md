@@ -152,7 +152,8 @@ duct_rhi_vulkan  (L2a: Vulkan RHI backend)
 duct_rhi_d3d12  (L2a: D3D12 RHI backend resource/draw slice, Windows-only)
   |-- duct_rhi
   |-- duct_platform
-  |-- SDL3::SDL3 (private, for future HWND extraction)
+  |-- SDL3::SDL3 (private HWND extraction)
+  |-- directx12-agility (vcpkg app-local Core + SDK Layers)
   |-- d3d12.lib / dxgi.lib (Windows SDK)
 
 duct_rhi_dispatch  (L2a: public backend factory/adapter dispatch)
@@ -401,6 +402,10 @@ availability explicitly:
 - Hand-written CTest compatibility entries for GoogleTest executables must use
   `duct_add_runtime_test(target name)` so they inherit the same launcher instead of starting the
   executable with a bare `$<TARGET_FILE:...>` command.
+- When `directx12-agility` targets are available, both runtime helpers stage the package-matched
+  `D3D12Core.dll` and `d3d12SDKLayers.dll` under executable-relative `D3D12/`. D3D12-linked final
+  executables export `D3D12SDKVersion` and `D3D12SDKPath=.\\D3D12\\`; the loader contract therefore
+  selects these files rather than a potentially mismatched host Core/SDK Layers pair.
 - `DUCT_COPY_TEST_RUNTIME_DLLS=ON` is the opt-in fallback when a specific local workflow must launch
   test executables directly outside CTest.
 
@@ -551,6 +556,7 @@ defined in this target. The Vulkan backend exposes backend-neutral named entry p
 
 ```cmake
 add_library(duct_rhi_d3d12 STATIC
+    d3d12_agility_exports.cpp
     d3d12_adapter.h d3d12_adapter.cpp
     d3d12_debug.h d3d12_debug.cpp
     d3d12_descriptor_storage.h d3d12_descriptor_storage.cpp
@@ -565,10 +571,13 @@ add_library(duct_rhi_d3d12 STATIC
 )
 
 find_package(SDL3 CONFIG REQUIRED)
+find_package(D3D12MemoryAllocator CONFIG REQUIRED)
+find_package(directx12-agility CONFIG REQUIRED)
 target_include_directories(duct_rhi_d3d12 PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_rhi_d3d12 PUBLIC cxx_std_20)
 target_link_libraries(duct_rhi_d3d12 PUBLIC duct_rhi duct_platform)
-target_link_libraries(duct_rhi_d3d12 PRIVATE SDL3::SDL3 d3d12.lib dxgi.lib dxguid.lib)
+target_link_libraries(duct_rhi_d3d12 PRIVATE
+    SDL3::SDL3 GPUOpen::D3D12MemoryAllocator d3d12.lib dxgi.lib dxguid.lib)
 duct_set_target_warnings(duct_rhi_d3d12)
 ```
 
@@ -586,6 +595,13 @@ table planning, public bind group update/bind support, and graphics PSO creation
 intentionally no `dxcompiler.lib` or `dxcapi.h` compile/link dependency: missing `dxcompiler.dll` is
 a runtime `Result` error on D3D12 shader module creation, not a configure-time fallback.
 
+The backend's `d3d12_agility_exports.cpp` takes `D3D12SDKVersion` directly from the
+`directx-headers` `D3D12_SDK_VERSION` macro supplied by the Agility dependency and exports the
+executable-relative `D3D12SDKPath`. The static-library link interface force-retains both exports in
+the final executable. `DuctRuntimeDlls.cmake` stages the matching Core and SDK Layers into that path;
+updating the vcpkg baseline therefore updates headers, export version and runtime payload as one
+dependency transaction.
+
 The public D3D12 `RHIDevice` is present-capable and executes the RF-11 resource/draw slice: it
 extracts the Win32 HWND from the SDL window inside backend-private code, creates the D3D12
 device/graphics queue/fence, DXGI swapchain, RTV heap/backbuffers, supports `BeginFrame`,
@@ -593,9 +609,14 @@ device/graphics queue/fence, DXGI swapchain, RTV heap/backbuffers, supports `Beg
 bind group binding, draw/DrawIndexed, push constants, `SubmitAndPresent`, resource last-use
 retirement, and framebuffer resize. `D3D12DeviceLostTracker` records D3D12/DXGI device-removed
 failures once through the public observer registry and is used by command-list close/reset, frame
-fence signal, present, lifetime tracking and copy helper paths. `enableValidation` maps to
-`ID3D12Debug` + DXGI/device `InfoQueue` break-on-error/corruption, and `enableDebugLabels` maps to
-`ID3D12Object::SetName()`. Full 03e global/frame/transient descriptor allocator, native AS
+fence signal/wait, present, lifetime tracking and copy helper paths. Fence completion classifies the
+documented device-removal sentinel before monotonic completion and bounded waits periodically query
+the device-removed reason. `enableValidation` is a process-global D3D12 policy: config-aware adapter
+enumeration and adapter-explicit creation both establish DRED, the debug layer and GPU-based
+validation before their first native device probe; a later conflicting policy fails closed. The
+device keeps a bounded `ID3D12InfoQueue` for diagnostics without forcing process breaks.
+`enableDebugLabels` maps to `ID3D12Object::SetName()`. Full 03e global/frame/transient descriptor
+allocator, native AS
 storage/build ownership, dedicated async transfer/readback queue and Forward product D3D12 golden
 parity remain follow-up work.
 
@@ -906,11 +927,25 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
     },
     "vulkan-headers",
     "vulkan-memory-allocator",
+    {
+      "name": "d3d12-memory-allocator",
+      "platform": "windows"
+    },
+    {
+      "name": "directx12-agility",
+      "platform": "windows"
+    },
     "fmt",
     "gtest",
     "tracy",
     "zstd",
     "entt",
+    "enkits",
+    {
+      "name": "imgui",
+      "default-features": false,
+      "features": ["freetype", "docking-experimental", "wchar32"]
+    },
     "assimp",
     "stb",
     "nlohmann-json"
@@ -925,11 +960,15 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
 | `sdl3` + `[vulkan]` (Windows), `[vulkan,x11,wayland]` (Linux) | vcpkg baseline | `duct_platform`, `duct_rhi_vulkan` | Default features are disabled so Linux static SDL does not pull unused IME backends; Vulkan feature flag required for `SDL_Window` with `VkSurfaceKHR` |
 | `vulkan-headers` | vcpkg baseline | `duct_rhi_vulkan` | Header-only; Vulkan 1.3 required |
 | `vulkan-memory-allocator` | vcpkg baseline | planned / backend-private future | Header-only GPU memory allocation library; current Vulkan allocator remains raw allocation v0 |
+| `d3d12-memory-allocator` | vcpkg baseline, Windows-only | `duct_rhi_d3d12` | Backend-private committed/backing/placed allocation owner |
+| `directx12-agility` | vcpkg baseline, Windows-only | `duct_rhi_d3d12`, runtime staging | Version-matched app-local D3D12 Core + SDK Layers; final executables export the package header's SDK version and executable-relative path |
 | `fmt` | vcpkg baseline | `duct_core` | Compile-time format strings, used by logging + type system |
 | `gtest` | vcpkg baseline | New and migrated test targets | GoogleTest framework, registered through `duct_add_gtest()` and CTest |
 | `tracy` | vcpkg baseline | `duct_core` (optional) | Profiler client; off by default (`DUCT_ENABLE_PROFILING`) |
 | `zstd` | vcpkg baseline | `duct_core` | Compression for VFS and save system |
 | `entt` | vcpkg baseline | `duct_ecs` | Header-only ECS library |
+| `enkits` | vcpkg baseline | `duct_jobs` | Job-system implementation dependency |
+| `imgui` + `[freetype,docking-experimental,wchar32]` | vcpkg baseline | `duct_imgui_backend`, editor UI | Custom RHI/platform integration; wchar32 is part of the text ABI |
 | `assimp` | pinned local vcpkg source + manifest install | `duct_asset_importer_core` | Offline `.gltf/.glb` mesh/material import |
 | `stb` | pinned local vcpkg source + manifest install | `duct_asset_importer_core` | Importer-only image decode for texture sidecars |
 | `nlohmann-json` | pinned local vcpkg source + manifest install | `duct_asset_database`, `duct_asset_manifest_io` | Tooling JSON serialization |

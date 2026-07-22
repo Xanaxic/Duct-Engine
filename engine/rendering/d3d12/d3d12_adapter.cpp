@@ -1,4 +1,6 @@
 #include "d3d12_adapter.h"
+
+#include "d3d12_debug.h"
 #include "d3d12_device_lost.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -160,7 +162,11 @@ using Microsoft::WRL::ComPtr;
 
 } // namespace
 
-auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>> {
+auto EnumerateAdapterInfos(const RHIConfig& config) -> Result<std::vector<AdapterInfo>> {
+    auto diagnostics = ConfigureD3D12PreDeviceDiagnostics(config);
+    if (diagnostics.IsErr()) {
+        return Result<std::vector<AdapterInfo>>::Err(std::move(diagnostics).TakeError());
+    }
     auto factoryResult = CreateFactory();
     if (factoryResult.IsErr()) {
         return Result<std::vector<AdapterInfo>>::Err(std::move(factoryResult).TakeError());

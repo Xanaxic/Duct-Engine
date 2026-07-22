@@ -33,10 +33,9 @@ constexpr duct::platform::WindowSurfaceIntent kSurfaceIntent =
 #elif defined(DUCT_RHI_MULTI_TARGET_TEST_BACKEND_D3D12)
 constexpr duct::rhi::Backend kBackend = duct::rhi::Backend::D3D12;
 constexpr const char* kBackendName = "D3D12";
-// Match the existing D3D12 real-GPU gates: the Windows SDK Graphics Tools package is not a runtime
-// prerequisite, so missing DXGI debug interfaces must not turn presentation certification into an
-// environment probe. D3D12 validation remains covered by its dedicated opt-in validation gates.
-constexpr bool kEnableValidation = false;
+// The app-local Agility SDK supplies a version-matched debug layer, so this lifecycle gate can
+// validate D3D12 without depending on the host's optional Graphics Tools component.
+constexpr bool kEnableValidation = true;
 constexpr duct::platform::WindowSurfaceIntent kSurfaceIntent =
     duct::platform::WindowSurfaceIntent::NativeHandleOnly;
 #endif
@@ -246,7 +245,9 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         return RequireAllWindowsHidden("after presentation target creation");
     }
 
-    [[nodiscard]] auto SubmitOneCommonPresentationBatch() -> duct::Result<void> {
+    [[nodiscard]] auto SubmitOneCommonPresentationBatch(bool requireAllWindowsHidden = true,
+                                                        bool waitForCompletion = true)
+        -> duct::Result<void> {
         std::vector<duct::rhi::PresentationTargetRequest> requests;
         requests.reserve(targets_.size());
         for (const auto target : targets_) {
@@ -408,16 +409,21 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
                 "SubmitAndPresent omitted a requested target from the Presented fact set"));
         }
 
-        auto completed = device_->WaitForFrameCompletion(frame);
-        if (completed.IsErr()) {
-            return duct::Result<void>::Err(std::move(completed).TakeError());
-        }
-        if (!device_->IsGpuProgressRetired(submittedProgress)) {
-            return duct::Result<void>::Err(MakeCertificationError(
-                "Frame completion returned before common GPU progress retired"));
+        if (waitForCompletion) {
+            auto completed = device_->WaitForFrameCompletion(frame);
+            if (completed.IsErr()) {
+                return duct::Result<void>::Err(std::move(completed).TakeError());
+            }
+            if (!device_->IsGpuProgressRetired(submittedProgress)) {
+                return duct::Result<void>::Err(MakeCertificationError(
+                    "Frame completion returned before common GPU progress retired"));
+            }
         }
 
-        return RequireAllWindowsHidden("after SubmitAndPresent");
+        if (requireAllWindowsHidden) {
+            return RequireAllWindowsHidden("after SubmitAndPresent");
+        }
+        return duct::Result<void>::Ok();
     }
 
     [[nodiscard]] auto RequireAllWindowsHidden(const char* stage) const -> duct::Result<void> {
@@ -454,6 +460,66 @@ TEST_F(RhiHiddenMultiTargetPresentationTest, FourTargetsUseOneTrackedHiddenPrese
 
     auto submitted = SubmitOneCommonPresentationBatch();
     ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+}
+
+TEST_F(RhiHiddenMultiTargetPresentationTest,
+       RepeatedVisibleFollowerCreatePresentRetireRemainsTrackable) {
+    auto initialized = Initialize(1U);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+
+    constexpr std::uint32_t kLifecycleCycles = 20U;
+    constexpr std::uint32_t kVisibleFramesPerCycle = 4U;
+    for (std::uint32_t cycle = 0; cycle < kLifecycleCycles; ++cycle) {
+        auto window = platform_->CreateWindow(duct::platform::WindowDesc{
+            .title = "Duct RHI v3 Repeated Follower",
+            .width = kWindowWidth,
+            .height = kWindowHeight,
+            .resizable = false,
+            .surfaceIntent = kSurfaceIntent,
+            .initialVisibility = duct::platform::WindowInitialVisibility::Deferred,
+        });
+        ASSERT_TRUE(window.IsOk()) << "cycle=" << cycle << ' ' << window.GetError().Message();
+        windows_.push_back(std::move(window).Unwrap());
+
+        auto polled = platform_->PollEvents();
+        ASSERT_TRUE(polled.IsOk()) << "cycle=" << cycle << ' ' << polled.GetError().Message();
+
+        auto target = device_->CreatePresentationTarget(
+            windows_.back(), duct::rhi::PresentationTargetDesc{
+                                 .preferredPresentMode = duct::rhi::PresentMode::Fifo,
+                                 .pacingRole = duct::rhi::PresentationPacingRole::Follower,
+                                 .debugName = "RHI v3 repeated follower " + std::to_string(cycle),
+                             });
+        ASSERT_TRUE(target.IsOk()) << "cycle=" << cycle << ' ' << target.GetError().Message();
+        targets_.push_back(target.Unwrap());
+
+        auto firstPresented = SubmitOneCommonPresentationBatch(true, false);
+        ASSERT_TRUE(firstPresented.IsOk())
+            << "cycle=" << cycle << " first-present " << firstPresented.GetError().Message();
+
+        auto shown = windows_.back().Show(duct::platform::WindowShowActivation::NoActivate);
+        ASSERT_TRUE(shown.IsOk()) << "cycle=" << cycle << ' ' << shown.GetError().Message();
+        polled = platform_->PollEvents();
+        ASSERT_TRUE(polled.IsOk()) << "cycle=" << cycle << ' ' << polled.GetError().Message();
+
+        for (std::uint32_t frame = 0; frame < kVisibleFramesPerCycle; ++frame) {
+            auto submitted = SubmitOneCommonPresentationBatch(false, false);
+            ASSERT_TRUE(submitted.IsOk()) << "cycle=" << cycle << " visible-frame=" << frame << ' '
+                                          << submitted.GetError().Message();
+        }
+
+        const auto follower = targets_.back();
+        const bool retired = RetireTargets(
+            std::span<const duct::rhi::PresentationTargetHandle>{&follower, 1U}, "follower cycle");
+        if (retired) {
+            targets_.pop_back();
+            windows_.pop_back();
+        }
+        ASSERT_TRUE(retired) << "cycle=" << cycle;
+
+        polled = platform_->PollEvents();
+        ASSERT_TRUE(polled.IsOk()) << "cycle=" << cycle << ' ' << polled.GetError().Message();
+    }
 }
 
 } // namespace

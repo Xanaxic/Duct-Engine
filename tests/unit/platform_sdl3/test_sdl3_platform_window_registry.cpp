@@ -12,6 +12,10 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+// commctrl.h requires the Win32 callback declarations from windows.h; keep this dependency order.
+// clang-format off
+#include <commctrl.h>
+// clang-format on
 #include <windowsx.h>
 #ifdef CreateWindow
 #undef CreateWindow
@@ -40,6 +44,7 @@ using duct::platform::PlatformEventWaitOutcome;
 using duct::platform::PlatformInitDesc;
 using duct::platform::PointerRoutingPolicy;
 using duct::platform::Window;
+using duct::platform::WindowChromeMode;
 using duct::platform::WindowDesc;
 using duct::platform::WindowId;
 using duct::platform::WindowInitialVisibility;
@@ -48,6 +53,15 @@ using duct::platform::WindowPointerInputMode;
 using duct::platform::WindowShowActivation;
 using duct::platform::WindowSurfaceIntent;
 using duct::platform::WindowTaskbarMode;
+
+#if defined(_WIN32)
+constexpr UINT_PTR kChainedWindowSubclassId = 0x54455354;
+
+LRESULT CALLBACK ChainedWindowSubclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                           UINT_PTR, DWORD_PTR) {
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+#endif
 
 [[nodiscard]] auto TryCreatePlatform(std::optional<Platform>& platform) -> bool {
     auto platformResult =
@@ -535,6 +549,53 @@ TEST(SdlPlatformWindowRegistry, DeferredWindowUsesStrictVisibilityTransitions) {
     ASSERT_TRUE(activate.IsOk()) << activate.GetError().Message();
     ASSERT_TRUE(window.Hide().IsOk());
 }
+
+#if defined(_WIN32)
+TEST(SdlPlatformWindowRegistry, DeferredCustomEditorChromeCoexistsWithChainedSubclass) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto windowResult = platform->CreateWindow(WindowDesc{
+        .title = "S1 Deferred Custom Chrome",
+        .width = 640,
+        .height = 480,
+        .surfaceIntent = WindowSurfaceIntent::VulkanSurface,
+        .chromeMode = WindowChromeMode::CustomEditorChrome,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+    });
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    Window window = std::move(windowResult).Unwrap();
+
+    auto nativeResult = window.GetNativeHandle();
+    ASSERT_TRUE(nativeResult.IsOk()) << nativeResult.GetError().Message();
+    auto* sdlWindow = static_cast<SDL_Window*>(nativeResult.Unwrap());
+    const auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(
+        SDL_GetWindowProperties(sdlWindow), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    ASSERT_NE(hwnd, nullptr);
+
+    auto visible = window.IsVisible();
+    ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
+    EXPECT_FALSE(visible.Unwrap());
+
+    ASSERT_TRUE(SetWindowSubclass(hwnd, ChainedWindowSubclassProc, kChainedWindowSubclassId, 0));
+
+    ASSERT_TRUE(window.SetHitTestProvider(duct::platform::WindowHitTestProvider{}).IsOk());
+    visible = window.IsVisible();
+    ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
+    EXPECT_FALSE(visible.Unwrap());
+
+    auto passthrough = window.SetPointerInputMode(WindowPointerInputMode::Passthrough);
+    EXPECT_TRUE(passthrough.IsOk()) << passthrough.GetError().Message();
+    ASSERT_TRUE(window.SetPointerInputMode(WindowPointerInputMode::Normal).IsOk());
+
+    ASSERT_TRUE(window.Show(WindowShowActivation::NoActivate).IsOk());
+    ASSERT_TRUE(window.Hide().IsOk());
+
+    EXPECT_TRUE(RemoveWindowSubclass(hwnd, ChainedWindowSubclassProc, kChainedWindowSubclassId));
+}
+#endif
 
 TEST(SdlPlatformWindowRegistry, NonFocusableWindowRejectsActivationWithoutBecomingVisible) {
     std::optional<Platform> platform;

@@ -20,6 +20,8 @@ struct RHIDescriptorHeapBudget {
 };
 
 struct RHIConfig {
+    // D3D12 validation is process-global and must remain identical across adapter enumeration and
+    // device creation because both paths can perform native device probes.
     bool enableValidation = true;
     bool enableDebugLabels = true;
     std::uint32_t maxFramesInFlight = 2;

@@ -2635,14 +2635,16 @@ auto D3D12Device::operator=(D3D12Device&& other) noexcept -> D3D12Device& = defa
 
 auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
                          const platform::Window& window) -> Result<RHIDeviceCreateResult> {
+    // The adapter resolver probes a native device. Process-global diagnostics must therefore be
+    // fixed before FindAdapter, even for the adapter-explicit factory path.
+    auto diagnostics = ConfigureD3D12PreDeviceDiagnostics(config);
+    if (diagnostics.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(std::move(diagnostics).TakeError());
+    }
+
     auto adapterResult = FindAdapter(adapter);
     if (adapterResult.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(adapterResult).TakeError());
-    }
-
-    auto debugResult = EnableD3D12DebugLayer(config);
-    if (debugResult.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(debugResult).TakeError());
     }
 
     auto factoryResult = CreateFactory(config.enableValidation);

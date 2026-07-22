@@ -103,7 +103,9 @@ scripted mode 与 `--inject` 互斥，避免把“预期的 owner-local 故障�
 
 ## 平台边界
 
-- 本批认证目标是 Windows Vulkan 与 D3D12；validation/debug-layer 可用性由 backend/config 明确报告。
+- 本批认证目标是 Windows Vulkan 与 D3D12；两条正式路径都开启 validation。Windows D3D12 executable
+  通过 `D3D12SDKVersion`/`D3D12SDKPath` 选择构建时部署在 `D3D12/` 的 vcpkg Agility Core + SDK
+  Layers，不依赖宿主系统 DLL 版本碰巧匹配；部署缺失或版本不一致必须显式初始化失败。
 - X11 必须有独立 capability + GPU/manual evidence 后才能标 supported。
 - Wayland multi-viewport 当前不得宣称可用；Required 初始化失败必须保留 typed diagnostic。
 - lab 通过不等于 Editor 产品启用 multi-viewports；当前 Editor/Project Manager 明确保持 Disabled。

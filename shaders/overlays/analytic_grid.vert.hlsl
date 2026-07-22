@@ -1,3 +1,5 @@
+#include "../common/duct_d3d12_clip_space.hlsli"
+
 cbuffer AnalyticGridPushConstants : register(b0, space3) {
     float4x4 viewProjection;
     float4 originExtent;
@@ -25,7 +27,8 @@ VertexOutput main(uint vertexId : SV_VertexID) {
         float3(originExtent.x + corner.x, originExtent.y, originExtent.z + corner.y);
 
     VertexOutput output;
-    output.position = mul(viewProjection, float4(worldPosition, 1.0));
+    output.position =
+        DuctLogicalClipToD3D12NativeClip(mul(viewProjection, float4(worldPosition, 1.0)));
     output.worldPosition = worldPosition;
     return output;
 }

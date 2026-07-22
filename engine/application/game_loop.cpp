@@ -262,7 +262,7 @@ auto Run(Application& app) -> Result<void> {
             case StartupHandoffAction::Continue:
                 // Every non-qualifying startup frame is lifecycle-bound: this includes an
                 // explicit not-present result, extent drift, pending resize, visibility lag, and
-                // the required post-Show event-pump boundary. Bound all of them so startup cannot
+                // the required post-reveal event-pump boundary. Bound all of them so startup cannot
                 // busy-spin while it waits for platform or presentation state to converge.
                 if (auto waited = waitForLifecycleOpportunity(); waited.IsErr()) {
                     return waited;
@@ -285,6 +285,18 @@ auto Run(Application& app) -> Result<void> {
                 if (detail.IsErr()) {
                     return duct::PropagateError(std::move(detail).TakeError(),
                                                 "Deferred workspace startup detail update failed");
+                }
+                break;
+            }
+            case StartupHandoffAction::NativeRevealObserved: {
+                auto detail = impl->startupHandoffWriter_->UpdateGateDetail(
+                    "Waiting for a stable post-native-reveal presentation");
+                if (detail.IsErr()) {
+                    return duct::PropagateError(std::move(detail).TakeError(),
+                                                "Deferred workspace startup detail update failed");
+                }
+                if (auto waited = waitForLifecycleOpportunity(); waited.IsErr()) {
+                    return waited;
                 }
                 break;
             }

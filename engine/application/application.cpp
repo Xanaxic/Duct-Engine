@@ -561,9 +561,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                 : platform::WindowInitialVisibility::Visible,
     });
     if (windowResult.IsErr()) {
-        return Result<Application>::Err(std::move(windowResult).TakeError().Code(),
-                                        "Failed to create window",
-                                        duct::ErrorSubsystem::Application);
+        return duct::PropagateError(std::move(windowResult).TakeError(),
+                                    "Failed to create application window");
     }
     auto window = std::move(windowResult).Unwrap();
 

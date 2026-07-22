@@ -85,6 +85,30 @@ TEST(StartupHandoff, DeferredRequiresLaterEventPumpVisiblePresentAndStableExtent
     EXPECT_EQ(state.Phase(), StartupReadinessPhase::Complete);
 }
 
+TEST(StartupHandoff, DeferredNativeRevealRequiresLaterEventPumpVisiblePresent) {
+    StartupHandoffStateMachine state(ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame);
+    const FramebufferExtent framebuffer{.width = 1280, .height = 720};
+
+    auto nativeReveal = state.ObserveFrame(Presented(1280, 720), framebuffer, false, true, 1);
+    ASSERT_TRUE(nativeReveal.IsOk());
+    EXPECT_EQ(nativeReveal.Unwrap(), StartupHandoffAction::NativeRevealObserved);
+    EXPECT_EQ(state.Phase(), StartupReadinessPhase::AwaitingVisiblePresent);
+    EXPECT_TRUE(state.ConfirmShowAccepted(1).IsErr());
+
+    auto samePump = state.ObserveFrame(Presented(1280, 720), framebuffer, false, true, 1);
+    ASSERT_TRUE(samePump.IsOk());
+    EXPECT_EQ(samePump.Unwrap(), StartupHandoffAction::Continue);
+
+    auto invisible = state.ObserveFrame(Presented(1280, 720), framebuffer, false, false, 2);
+    ASSERT_TRUE(invisible.IsOk());
+    EXPECT_EQ(invisible.Unwrap(), StartupHandoffAction::Continue);
+
+    auto ready = state.ObserveFrame(Presented(1280, 720), framebuffer, false, true, 2);
+    ASSERT_TRUE(ready.IsOk());
+    EXPECT_EQ(ready.Unwrap(), StartupHandoffAction::MarkReady);
+    EXPECT_EQ(state.Phase(), StartupReadinessPhase::Complete);
+}
+
 TEST(StartupHandoff, RejectsInvalidShowConfirmationAndMissingRenderDevice) {
     StartupHandoffStateMachine immediate(ApplicationInitialFramePolicy::Immediate);
     EXPECT_TRUE(immediate.ConfirmShowAccepted(1).IsErr());

@@ -63,6 +63,14 @@ auto StartupHandoffStateMachine::ObserveFrame(const RenderFrameCompletion& compl
 
     case ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame:
         if (phase_ == StartupReadinessPhase::AwaitingQualifyingPresent) {
+            if (windowVisible) {
+                // A platform/native owner has already revealed the deferred window. Do not turn
+                // the strict Window::Show contract into a no-op: record the observed reveal and
+                // still require an event-pump boundary plus a second visible Present before Ready.
+                revealEventPumpGeneration_ = completedEventPumpGeneration;
+                phase_ = StartupReadinessPhase::AwaitingVisiblePresent;
+                return Result<StartupHandoffAction>::Ok(StartupHandoffAction::NativeRevealObserved);
+            }
             return Result<StartupHandoffAction>::Ok(StartupHandoffAction::ShowWithoutActivation);
         }
         if (phase_ != StartupReadinessPhase::AwaitingVisiblePresent) {
@@ -71,7 +79,7 @@ auto StartupHandoffStateMachine::ObserveFrame(const RenderFrameCompletion& compl
                 "Deferred startup handoff entered an invalid readiness phase",
                 ErrorSubsystem::Application);
         }
-        if (completedEventPumpGeneration <= showEventPumpGeneration_ || !windowVisible) {
+        if (completedEventPumpGeneration <= revealEventPumpGeneration_ || !windowVisible) {
             return Result<StartupHandoffAction>::Ok(StartupHandoffAction::Continue);
         }
         phase_ = StartupReadinessPhase::Complete;
@@ -99,7 +107,7 @@ auto StartupHandoffStateMachine::ConfirmShowAccepted(std::uint64_t completedEven
             ErrorSubsystem::Application);
     }
 
-    showEventPumpGeneration_ = completedEventPumpGeneration;
+    revealEventPumpGeneration_ = completedEventPumpGeneration;
     phase_ = StartupReadinessPhase::AwaitingVisiblePresent;
     return Result<void>::Ok();
 }

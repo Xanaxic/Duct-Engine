@@ -25,6 +25,9 @@ enum class StartupReadinessPhase : std::uint8_t {
 enum class StartupHandoffAction : std::uint8_t {
     Continue,
     ShowWithoutActivation,
+    // A native reveal occurred before Application could issue its owned Show call. Readiness still
+    // requires a later event-pump generation and visible Present; the caller must not re-show.
+    NativeRevealObserved,
     MarkReady,
 };
 
@@ -51,7 +54,7 @@ class StartupHandoffStateMachine final {
   private:
     ApplicationInitialFramePolicy policy_ = ApplicationInitialFramePolicy::Immediate;
     StartupReadinessPhase phase_ = StartupReadinessPhase::AwaitingQualifyingPresent;
-    std::uint64_t showEventPumpGeneration_ = 0;
+    std::uint64_t revealEventPumpGeneration_ = 0;
 };
 
 // Pre-ready routing allow-list. Ordinary input/action events are deliberately excluded.

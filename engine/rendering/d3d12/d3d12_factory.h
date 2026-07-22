@@ -8,7 +8,8 @@ namespace duct::rhi {
                                      const platform::Window& window)
     -> Result<RHIDeviceCreateResult>;
 
-[[nodiscard]] auto EnumerateD3D12Adapters() -> Result<std::vector<AdapterInfo>>;
+[[nodiscard]] auto EnumerateD3D12Adapters(const RHIConfig& config)
+    -> Result<std::vector<AdapterInfo>>;
 
 [[nodiscard]] auto D3D12AdapterSupportsPresentation(const AdapterInfo& adapter,
                                                     const platform::Window& window) -> Result<bool>;

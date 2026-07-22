@@ -6,6 +6,7 @@
 #include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
 #include "engine/platform/win32/window_chrome_win32.h"
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <windowsx.h>
 
@@ -22,6 +23,7 @@ constexpr int kRoundedChromeCornerRadius = 16;
 constexpr wchar_t kInteractiveResizeOverlayClass[] = L"Duct.InteractiveResizeOverlay";
 constexpr UINT_PTR kInteractiveResizeOverlayRetireTimer = 0x44554354;
 constexpr UINT kInteractiveResizeOverlayRetireDelayMs = 80;
+constexpr UINT_PTR kDuctWindowSubclassId = 0x44554354;
 [[nodiscard]] auto RectWidth(const RECT& rect) noexcept -> int {
     return rect.right - rect.left;
 }
@@ -382,18 +384,19 @@ auto Window::Impl::HitTestFromProvider(SIZE providerExtent, int xProvider,
     return win32::HitTestFromProvider(hitTestProvider_, providerExtent, xProvider, yProvider);
 }
 
-LRESULT CALLBACK Window::Impl::WindowWndProc(HWND hwnd, UINT message, WPARAM wParam,
-                                             LPARAM lParam) {
-    auto* impl = static_cast<Window::Impl*>(GetPropW(hwnd, win32::kDuctWindowImplProp));
-    if (impl == nullptr || impl->originalWndProc_ == nullptr) {
-        return DefWindowProcW(hwnd, message, wParam, lParam);
+LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                                  LPARAM lParam, UINT_PTR subclassId,
+                                                  DWORD_PTR referenceData) {
+    if (subclassId != kDuctWindowSubclassId || referenceData == 0) {
+        return DefSubclassProc(hwnd, message, wParam, lParam);
     }
+    auto* impl = reinterpret_cast<Window::Impl*>(referenceData);
 
     if (message == WM_NCHITTEST && impl->pointerInputMode_ == WindowPointerInputMode::Passthrough) {
         return HTTRANSPARENT;
     }
     if (impl->chromeMode_ != WindowChromeMode::CustomEditorChrome) {
-        return CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+        return DefSubclassProc(hwnd, message, wParam, lParam);
     }
 
     if (message == WM_NCHITTEST) {
@@ -485,14 +488,13 @@ LRESULT CALLBACK Window::Impl::WindowWndProc(HWND hwnd, UINT message, WPARAM wPa
                 }
             }
         }
-        return CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+        return DefSubclassProc(hwnd, message, wParam, lParam);
     case WM_NCACTIVATE:
         return TRUE;
     case WM_NCPAINT:
         return 0;
     case WM_SIZE: {
-        const LRESULT result =
-            CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
         ApplyRoundedWindowRegion(hwnd);
         impl->ResizeWin32InteractiveResizeOverlay();
         return result;
@@ -508,7 +510,7 @@ LRESULT CALLBACK Window::Impl::WindowWndProc(HWND hwnd, UINT message, WPARAM wPa
         }
         break;
     case WM_GETMINMAXINFO: {
-        (void)CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+        (void)DefSubclassProc(hwnd, message, wParam, lParam);
         auto* minMax = reinterpret_cast<MINMAXINFO*>(lParam);
         const UINT dpi = win32::DpiForWindowOrDefault(hwnd);
         minMax->ptMinTrackSize.x = win32::ScaleLogicalToPhysical(
@@ -538,8 +540,8 @@ LRESULT CALLBACK Window::Impl::WindowWndProc(HWND hwnd, UINT message, WPARAM wPa
             ShowWindow(hwnd, SW_MINIMIZE);
             return 0;
         case win32::Win32CaptionButtonCommand::MaximizeOrRestore:
-            return CallWindowProcW(impl->originalWndProc_, hwnd, WM_SYSCOMMAND,
-                                   IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, lParam);
+            return DefSubclassProc(hwnd, WM_SYSCOMMAND, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE,
+                                   lParam);
         case win32::Win32CaptionButtonCommand::Close:
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
             return 0;
@@ -562,27 +564,25 @@ LRESULT CALLBACK Window::Impl::WindowWndProc(HWND hwnd, UINT message, WPARAM wPa
         break;
     }
 
-    return CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+    return DefSubclassProc(hwnd, message, wParam, lParam);
 }
 
 auto Window::Impl::EnsureWin32WindowSubclass() -> Result<void> {
     if (win32Subclassed_) {
-        if (hwnd_ == nullptr || originalWndProc_ == nullptr ||
-            GetPropW(hwnd_, win32::kDuctWindowImplProp) != this) {
+        if (hwnd_ == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Win32 window subclass state is inconsistent",
                                      ErrorSubsystem::Platform);
         }
-        SetLastError(ERROR_SUCCESS);
-        const LONG_PTR currentProc = GetWindowLongPtrW(hwnd_, GWLP_WNDPROC);
-        const DWORD currentProcError = GetLastError();
-        if (currentProc == 0 && currentProcError != ERROR_SUCCESS) {
-            return Result<void>::Err(
-                win32::MakeWin32Error("GetWindowLongPtrW(GWLP_WNDPROC)", currentProcError));
-        }
-        if (currentProc != reinterpret_cast<LONG_PTR>(&Window::Impl::WindowWndProc)) {
+        DWORD_PTR referenceData = 0;
+        if (!GetWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId, &referenceData)) {
             return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Another Win32 subclass replaced the Duct window procedure",
+                                     "Duct Win32 subclass is no longer registered",
+                                     ErrorSubsystem::Platform);
+        }
+        if (referenceData != reinterpret_cast<DWORD_PTR>(this)) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Win32 window subclass ownership changed",
                                      ErrorSubsystem::Platform);
         }
         return Result<void>::Ok();
@@ -595,55 +595,20 @@ auto Window::Impl::EnsureWin32WindowSubclass() -> Result<void> {
         hwnd_ = hwndResult.Unwrap();
     }
 
-    if (GetPropW(hwnd_, win32::kDuctWindowImplProp) != nullptr) {
+    DWORD_PTR existingReferenceData = 0;
+    if (GetWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId,
+                          &existingReferenceData)) {
         hwnd_ = nullptr;
         return Result<void>::Err(ErrorCode::AlreadyExists,
                                  "Win32 window already has a Duct subclass owner",
                                  ErrorSubsystem::Platform);
     }
-
-    SetLastError(ERROR_SUCCESS);
-    const LONG_PTR currentProc = GetWindowLongPtrW(hwnd_, GWLP_WNDPROC);
-    const DWORD currentProcError = GetLastError();
-    if (currentProc == 0 && currentProcError != ERROR_SUCCESS) {
-        hwnd_ = nullptr;
-        return Result<void>::Err(
-            win32::MakeWin32Error("GetWindowLongPtrW(GWLP_WNDPROC)", currentProcError));
-    }
-    if (currentProc == 0) {
-        hwnd_ = nullptr;
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Win32 window has no callable window procedure",
-                                 ErrorSubsystem::Platform);
-    }
-    originalWndProc_ = reinterpret_cast<WNDPROC>(currentProc);
-
-    // Publish the complete callback state before installing the procedure so any synchronous
-    // message can always forward to SDL's original WndProc.
-    if (!SetPropW(hwnd_, win32::kDuctWindowImplProp, this)) {
+    if (!SetWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId,
+                           reinterpret_cast<DWORD_PTR>(this))) {
         const DWORD nativeCode = GetLastError();
-        originalWndProc_ = nullptr;
         hwnd_ = nullptr;
-        return Result<void>::Err(win32::MakeWin32Error("SetPropW", nativeCode));
+        return Result<void>::Err(win32::MakeWin32Error("SetWindowSubclass", nativeCode));
     }
-
-    SetLastError(ERROR_SUCCESS);
-    const LONG_PTR previousProc = SetWindowLongPtrW(
-        hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Window::Impl::WindowWndProc));
-    const DWORD subclassError = GetLastError();
-    if (previousProc == 0 && subclassError != ERROR_SUCCESS) {
-        Error error = win32::MakeWin32Error("SetWindowLongPtrW", subclassError);
-        SetLastError(ERROR_SUCCESS);
-        if (RemovePropW(hwnd_, win32::kDuctWindowImplProp) == nullptr &&
-            GetLastError() != ERROR_SUCCESS) {
-            error = std::move(error).WithRelated(
-                win32::MakeWin32Error("RemovePropW(rollback)", GetLastError()));
-        }
-        originalWndProc_ = nullptr;
-        hwnd_ = nullptr;
-        return Result<void>::Err(std::move(error));
-    }
-    originalWndProc_ = reinterpret_cast<WNDPROC>(previousProc);
     win32Subclassed_ = true;
     return Result<void>::Ok();
 }
@@ -651,70 +616,41 @@ auto Window::Impl::EnsureWin32WindowSubclass() -> Result<void> {
 auto Window::Impl::ReleaseWin32WindowSubclass() -> Result<void> {
     if (!win32Subclassed_) {
         hwnd_ = nullptr;
-        originalWndProc_ = nullptr;
         return Result<void>::Ok();
     }
-    if (hwnd_ == nullptr || originalWndProc_ == nullptr) {
+    if (hwnd_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Win32 window subclass state is incomplete",
                                  ErrorSubsystem::Platform);
     }
-    if (GetPropW(hwnd_, win32::kDuctWindowImplProp) != this) {
+    DWORD_PTR referenceData = 0;
+    if (!GetWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId, &referenceData)) {
+        win32Subclassed_ = false;
+        hwnd_ = nullptr;
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Win32 window subclass property ownership changed",
+                                 "Duct Win32 subclass disappeared before release",
                                  ErrorSubsystem::Platform);
     }
-    SetLastError(ERROR_SUCCESS);
-    const LONG_PTR currentProc = GetWindowLongPtrW(hwnd_, GWLP_WNDPROC);
-    const DWORD currentProcError = GetLastError();
-    if (currentProc == 0 && currentProcError != ERROR_SUCCESS) {
-        return Result<void>::Err(
-            win32::MakeWin32Error("GetWindowLongPtrW(GWLP_WNDPROC)", currentProcError));
-    }
-    if (currentProc != reinterpret_cast<LONG_PTR>(&Window::Impl::WindowWndProc)) {
+    if (referenceData != reinterpret_cast<DWORD_PTR>(this)) {
+        win32Subclassed_ = false;
+        hwnd_ = nullptr;
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Another Win32 subclass replaced the Duct window procedure",
+                                 "Win32 window subclass ownership changed before release",
                                  ErrorSubsystem::Platform);
     }
-    SetLastError(ERROR_SUCCESS);
-    const LONG_PTR previousProc =
-        SetWindowLongPtrW(hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(originalWndProc_));
-    const DWORD restoreError = GetLastError();
-    if (previousProc == 0 && restoreError != ERROR_SUCCESS) {
-        return Result<void>::Err(win32::MakeWin32Error("SetWindowLongPtrW(restore)", restoreError));
+    if (!RemoveWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId)) {
+        return Result<void>::Err(win32::MakeWin32Error("RemoveWindowSubclass", GetLastError()));
     }
-
-    SetLastError(ERROR_SUCCESS);
-    const HANDLE removedOwner = RemovePropW(hwnd_, win32::kDuctWindowImplProp);
-    const DWORD removeError = GetLastError();
     win32Subclassed_ = false;
-    originalWndProc_ = nullptr;
     hwnd_ = nullptr;
-    if (removedOwner == nullptr) {
-        if (removeError != ERROR_SUCCESS) {
-            return Result<void>::Err(win32::MakeWin32Error("RemovePropW", removeError));
-        }
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Win32 window subclass property disappeared during release",
-                                 ErrorSubsystem::Platform);
-    }
     return Result<void>::Ok();
 }
 
 void Window::Impl::AbandonWin32WindowSubclass() noexcept {
-    if (hwnd_ != nullptr) {
-        if (win32Subclassed_ && originalWndProc_ != nullptr &&
-            GetWindowLongPtrW(hwnd_, GWLP_WNDPROC) ==
-                reinterpret_cast<LONG_PTR>(&Window::Impl::WindowWndProc)) {
-            (void)SetWindowLongPtrW(hwnd_, GWLP_WNDPROC,
-                                    reinterpret_cast<LONG_PTR>(originalWndProc_));
-        }
-        // Keep the callback state published until our WndProc is no longer installed. A
-        // synchronous teardown message must still be able to forward to SDL's original proc.
-        (void)RemovePropW(hwnd_, win32::kDuctWindowImplProp);
+    if (win32Subclassed_ && hwnd_ != nullptr) {
+        (void)RemoveWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId);
     }
     win32Subclassed_ = false;
-    originalWndProc_ = nullptr;
     hwnd_ = nullptr;
 }
 

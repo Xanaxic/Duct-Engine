@@ -181,3 +181,165 @@ Fail。真实 release cleanup 同时失败时必须显示 sticky fatal 并保留
   `Not run`，不伪造证据；
 - `Rejected`：记录第一个失败 gate ID、backend、操作、日志末尾和可复现频率，停止把后续现象混成
   一个问题。
+
+## 7. 本机实时复验记录（2026-07-22）
+
+本节记录远程 `codex/worktree` 在当前验收机上的实时结果。第 0 节是提交前历史记录；若两者冲突，
+本节的当前实测优先，不能继续引用历史 `100/100` 作为本机通过证据。
+
+| 项目 | 当前实测 |
+|---|---|
+| Branch / commit | `codex/worktree` / `f7779971` |
+| Windows build | `debug-msvc-vcpkg-ninja` + `DUCT_BUILD_LABS=ON` + GPU tests：1150/1150 build targets passed |
+| Windows CPU/default tests | 2850/2850 executed tests passed；68 个 GPU/window tests 因默认配置 disabled |
+| Linux portability | WSL Ubuntu 24.04；GCC 2699/2699 + integration 26/26；Clang 2699/2699 + integration 26/26 |
+| Display coverage | 1920 x 1080、100% DPI、单显示器；200% DPI、跨显示器和 4K 项均 `Not run: display unavailable` |
+| S1 Project Manager baseline | **Pass (partial)**；无参数启动正式 Project Manager，人工确认显示与基本响应正常 |
+| Vulkan scripted soak | 100/100 passed；最终 `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0` |
+| Vulkan manual M1 | **Fail at M1-01**；首次拖出 `Synthetic Inspector` 后进程进入 fatal shutdown 并调用 `abort()` |
+| D3D12 scripted soak | **Pass after fix**；Agility + validation + GPU-based validation 开启，100/100 passed；最终 `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0` |
+| 当前裁决 | **Rejected**；D3D12 稳定性已复验通过，但 Vulkan M1-01 崩溃仍未修复，D3D12 UI 方向修复仍待人工可见签收 |
+
+### S1 实时人工进度
+
+- 无参数启动 `duct_editor.exe`：Pass；人工确认 Project Manager 显示和基本响应正常。
+- 创建 `ForgeWorkspace` 后经 Project Manager 打开：Splash 短暂显示，Workspace/Workbench 窗口
+  随后出现，但启动 gate 因 `Window is already visible` 失败并返回 Project Manager：S1-04、S1-05 Fail。
+- 使用同一 `.ductproj` 经 CLI 打开：复现同一错误，进程返回 Project Manager：S1-06 Fail。
+- 该结果仍未覆盖 D3D12 正式项目入口、200% DPI、跨显示器或 4K；这些项不能填写 Pass。
+
+### LIVE-D3D12-UI-01 — ImGui 垂直翻转
+
+- 复现：`multi_window_lab.exe --backend d3d12 --mode scripted --cycles 100 --quit-on-complete`。
+- 现象：D3D12 窗口内整套 ImGui UI 上下颠倒；Vulkan 同一入口方向正常。
+- 频率：当前人工观察为 1/1；仍需修复后复跑确认。
+- 影响：D3D12 可见 UI gate 直接 Fail；不是可接受的平台差异。
+- 代码定位：ImGui renderer 对所有 backend 使用 `scaleY = +2 / height`、
+  `translateY = -1 - displayPosY * scaleY`，而 D3D12 viewport 使用正高度，缺少 D3D12 Y 轴适配。
+- 建议修复边界：由 ImGui renderer 按 backend 生成投影常量，或由 RHI 明确定义并统一 NDC Y 契约；
+  不应在 lab 脚本或窗口坐标层做补丁式翻转。
+
+### LIVE-D3D12-SOAK-02 — device removed
+
+- 复现：上述 D3D12 100-cycle 命令独立运行两次。
+- 现象：`ID3D12Resource::Map(WriteBuffer)` 返回 `HRESULT=0x887A0005`；
+  `GetDeviceRemovedReason` 返回 `HRESULT=0x887A002B`，随后 command-list recovery 的
+  `CreateCommandList` 同样返回 `0x887A0005`。
+- 频率：2/2；大约发生于 cycle 6--10。
+- 处置：停止继续重复 GPU soak，避免把同一稳定失败产生的日志数量误当作新证据。
+- 边界：此问题与 UI 垂直翻转分开记录；目前没有证据证明两者具有同一根因。
+
+### LIVE-VULKAN-M1-03 — 首次 detach 后 abort
+
+- Gate：`M1-01`。
+- 复现：启动 `multi_window_lab.exe --backend vulkan --mode manual`，将
+  `Synthetic Inspector` 首次拖出主 dockspace。
+- 现象：aux swapchain 创建为 `314x900`，首帧 Presented 后窗口显示；约 240 ms 后弹出
+  Microsoft Visual C++ Runtime Library `Debug Error!`，内容为 `abort() has been called`。
+- 频率：当前人工复验 1/1；由于首个 gate 已导致进程退出，本轮 M1-02 及后续项未执行。
+- 首个运行错误：`Vulkan GPU submission became untrackable during presentation`
+  (`vk_device.cpp:317`)。
+- 二次退出错误：失败清理进入 `MultiWindowLabRenderPath::Shutdown` 时，
+  `DrainInFlightFrames()` 返回 `RenderFrameLifecycle drain requires Idle state`，随后代码调用
+  `std::terminate()`；Runtime Library 对话框是该 fatal shutdown 的最终表现，不是首个 GPU/WSI 错误。
+- 日志：`build/manual-gates/vulkan-manual.stdout.log`、
+  `build/manual-gates/vulkan-manual.stderr.log`。
+- 边界：该结果推翻“Vulkan scripted 100-cycle 通过即可代表人工 detach 可用”的推断；scripted
+  路径和真实鼠标 detach 没有覆盖同一时序。
+
+### LIVE-S1-HANDOFF-04 — Workspace 提前可见导致正式启动失败
+
+- Gates：`S1-04`、`S1-05`、`S1-06`。
+- 项目：`build/manual-gates/ForgeWorkspace/ForgeWorkspace.ductproj`；默认正式 rendering 路径。
+- Project Manager 复现：创建项目后 Splash 短暂显示，Workspace/Workbench 窗口出现，随后弹出
+  `Project Couldn't Open`；错误为
+  `Startup gate: workspace.complete_startup_handoff [Platform/InvalidState] Window is already visible`。
+- CLI 复现：以 `--project` 打开同一项目，得到相同的 `Window is already visible`；因此失败属于
+  PM 与 CLI 共用的 Workspace handoff，而不是 Project Manager 创建后的单一路由。
+- 频率：Project Manager 1/1；CLI 1/1。
+- 状态机违例：`game_loop` 在 deferred reveal 阶段调用 `Window::Show(NoActivate)`，但平台窗口已经
+  可见；隐藏 prepared frame 到首次 Presented 再统一 reveal 的契约没有闭合。
+- 伴随清理错误：返回 Project Manager 时两次记录
+  `Another Win32 subclass replaced the Duct window procedure`。它发生在失败清理期间，目前作为伴随
+  ownership 错误保留，不能替代上述首个 handoff 错误。
+- CLI 日志：`build/manual-gates/s1-cli-20260722-135840.stdout.log`、
+  `build/manual-gates/s1-cli-20260722-135840.stderr.log`。
+
+### LIVE-S1-HANDOFF-04 — 修复后自动与受控运行证据（2026-07-22）
+
+- 规范化修复：窗口 custom chrome 不再独占替换 `GWLP_WNDPROC`，改用 Win32 标准
+  `SetWindowSubclass`/`DefSubclassProc` 链；Deferred handoff 增加显式
+  `NativeRevealObserved` 状态。若首个合格 Present 时平台已报告窗口可见，Application 不重试
+  `Window::Show`，但仍要求下一次 event pump 和稳定的 visible Present 才能 `Ready`。
+- 自动回归：custom-chrome 链式子类、5 个 startup-handoff unit、Vulkan 正常 deferred、原生提前 reveal、
+  reveal 后 extent drift 共 9 项通过。提前 reveal GPU test 在首帧提交前直接调用 SDL native show，
+  验证 Application 不会把严格 `Show` 错误吞成成功。
+- 真实 CLI 受控运行：`duct_editor.exe --project ForgeWorkspace.ductproj` 运行 8 秒后仅由测试脚本终止；
+  进程保持运行，日志没有 `Project launch returned`、`Window is already visible` 或
+  `Another Win32 subclass`。日志：`build/manual-gates/s1-native-reveal-20260722-145339.stdout.log`、
+  `build/manual-gates/s1-native-reveal-20260722-145339.stderr.log`。
+- 人工边界：这不是 Project Manager 点击路径的人工签收；S1-04、S1-05、S1-06 仍需验收者以 PM 与 CLI
+  各实际启动一次后填写结果。D3D12 正式入口也仍未在本节判定通过。
+
+### LIVE-D3D12-UI-01 — 修复后代码与自动证据（2026-07-22）
+
+- 根因：Duct 产品 shader ABI 把逻辑 NDC Y 约定为向下，但正高度 D3D12 viewport 的 native NDC Y
+  方向相反；所有 HLSL vertex stage 直接写逻辑 clip position，导致整套输出垂直翻转。这不是 ImGui
+  projection 常量独有问题。
+- 规范化修复：新增唯一 D3D12 clip-space adapter，scene、skybox、tonemap、analytic grid 与 ImGui
+  vertex stage 在写 `SV_Position` 前恰好一次把 logical clip 转换为 D3D12 native clip；Vulkan shader
+  ABI 不变。全部 DXIL artifact 已从对应 HLSL 重编译，并由 shader package provenance 继续约束。
+- 自动证据：D3D12 Forward shader contract 覆盖 adapter 的唯一调用和禁止 pass-local Y 翻转；相关
+  shader/package 测试通过。
+- 人工边界：仍需验收者在 D3D12 可见窗口确认文字、标题栏、dock 内容与拖出 follower 均为正向后，
+  才能把本项从“代码修复”填写为人工 Pass。
+
+### LIVE-D3D12-SOAK-02 — 根因与修复后证据（2026-07-22）
+
+- 根因证据：默认 RTX 2060 + validation 的最小 repeated-follower gate 会卡在 frame-slot fence；同一
+  executable 强制 Intel UHD 630 可通过。调试器同时报告
+  `D3D12_ERROR_INVALID_REDIST`：宿主 `D3D12Core.dll` 与 `D3D12SDKLayers.dll` 版本不匹配。
+  原 `Map(WriteBuffer)` device-removed 错误只是设备已丢失后的后续症状。
+- 规范化修复：Windows D3D12 final executable 导出由 vcpkg Agility header 驱动的
+  `D3D12SDKVersion` 与 `D3D12SDKPath=.\\D3D12\\`；构建系统把同一 `directx12-agility` 包的 Core
+  与 SDK Layers 部署到该目录。本次两者均为 `1.619.3.0.20260519.1`，不再依赖宿主 Graphics Tools
+  的系统 DLL 版本组合。
+- diagnostics contract：DRED、debug layer 与 GPU-based validation 在任何 device probe 前由
+  config-aware process policy 一次性建立；重复同 policy 幂等，device probe 后切换 policy fail closed。
+- hang 防线：fence completion 先识别 `UINT64_MAX` device-removal sentinel；等待以有界间隔复查
+  `GetDeviceRemovedReason()`，device loss 返回 typed error，不再把 sentinel 当作已完成或只做无限等待。
+- 自动 GPU gate：默认 RTX 2060、validation + GPU-based validation 开启，1-target、4-target 与
+  20-cycle repeated visible follower 共 3/3 passed；fence classification 8/8 passed。
+- 实际 lab：同配置 D3D12 scripted 100-cycle passed，正常 shutdown，最终
+  `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`，未发生 device removal。日志：
+  `build/watchdog-logs/20260722-172246-multi_window_lab.out.log`。
+
+## 8. 下班前提交交接（2026-07-22）
+
+### 已完成的自动证据
+
+- `debug-msvc-vcpkg-ninja` 全量增量构建：392 个 build steps 完成，0 failed。
+- startup/platform/D3D12 diagnostics/shader/Vulkan+D3D12 GPU 定向回归：158/158 passed。
+- D3D12 fence + hidden multi-target 定向回归：11/11 passed。
+- D3D12 `multi_window_lab` validation + GPU-based validation：100/100 cycles passed，资源归零。
+- ArchMap：`check`、`generate`、`check --generated` clean；ArchMap pytest 9/9 passed。
+
+### 明确未完成的测试
+
+- `debug-msvc-ninja-no-benchmark` 全量 CTest 按验收者要求提前停止：398/2930 已完成且均 passed；
+  test 399 正在执行时终止，剩余 2532 项没有形成结果，不能声明全量通过。日志：
+  `build/watchdog-logs/20260722-175418-with_msvc_env.out.log`。
+- 本次提交前不再启动其它编译、CTest、Linux/WSL 或 benchmark。
+
+### 明确未完成人工签收的任务
+
+- S1：只确认 Project Manager baseline 正常；修复后的 PM/CLI 项目启动、Vulkan/D3D12 正式入口及
+  S1-01--S1-12 整体矩阵尚未形成完整人工签收。
+- D3D12 UI：shader 方向修复已有自动 contract，但正向显示、拖出 follower、redock/close 仍未人工复验。
+- Vulkan M1：M1-01 仍是已知 `abort()` 失败；因此 M1-02--M1-11 未继续人工审核。
+- D3D12 M1：修复后的 M1-01--M1-11 未完成人工矩阵。
+- 故障注入：Vulkan/D3D12 的 M1-F1--M1-F4 均未人工审核。
+- 显示环境：200% DPI、跨显示器及 4K 项因当前硬件环境不可用而 Not run。
+
+当前提交不是整套人工验收 Accepted；下次继续时优先复现并解决 Vulkan M1-01，然后依次完成上述
+人工矩阵，不得把 scripted soak 或自动测试替代为人工 Pass。

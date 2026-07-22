@@ -13,6 +13,12 @@
 
 namespace duct::rhi::d3d12 {
 
+namespace {
+
+constexpr DWORD kFenceDeviceHealthPollMilliseconds = 1000;
+
+} // namespace
+
 D3D12FrameExecutor::~D3D12FrameExecutor() {
     Shutdown();
 }
@@ -185,6 +191,11 @@ void D3D12FrameExecutor::EndFrameAfterFailure() noexcept {
 void D3D12FrameExecutor::AbortFrame() noexcept {
     frameInProgress_ = false;
     commandList_.Reset();
+    if (deviceLostTracker_ != nullptr && deviceLostTracker_->IsDeviceLost()) {
+        // A removed device cannot recreate a command list. The device owner will perform the
+        // terminal teardown after the frame failure reaches it.
+        return;
+    }
     if (device_ == nullptr || currentFrameSlot_ >= commandAllocators_.size() ||
         commandAllocators_[currentFrameSlot_] == nullptr) {
         return;
@@ -299,7 +310,22 @@ auto D3D12FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* oper
     if (init.IsErr()) {
         return init;
     }
-    if (fence_->GetCompletedValue() >= value) {
+    const auto classifyCompletion = [this](std::uint64_t requestedValue) {
+        return ClassifyD3D12FenceCompletion(fence_->GetCompletedValue(), requestedValue);
+    };
+    const auto makeDeviceRemovedError = [this, operation]() -> Error {
+        HRESULT removedReason = device_->GetDeviceRemovedReason();
+        if (SUCCEEDED(removedReason)) {
+            removedReason = DXGI_ERROR_DEVICE_REMOVED;
+        }
+        return MakeD3D12Error(*deviceLostTracker_, operation, removedReason, device_);
+    };
+
+    auto completion = classifyCompletion(value);
+    if (completion == D3D12FenceCompletionState::DeviceRemoved) {
+        return Result<void>::Err(makeDeviceRemovedError());
+    }
+    if (completion == D3D12FenceCompletionState::Completed) {
         return Result<void>::Ok();
     }
 
@@ -308,11 +334,38 @@ auto D3D12FrameExecutor::WaitForFenceValue(std::uint64_t value, const char* oper
         return Result<void>::Err(MakeD3D12Error(*deviceLostTracker_, operation, result, device_));
     }
 
-    const DWORD waitResult = WaitForSingleObject(fenceEvent_, INFINITE);
-    if (waitResult != WAIT_OBJECT_0) {
+    for (;;) {
+        const DWORD waitResult =
+            WaitForSingleObject(fenceEvent_, kFenceDeviceHealthPollMilliseconds);
+        if (waitResult == WAIT_OBJECT_0) {
+            break;
+        }
+        if (waitResult == WAIT_TIMEOUT) {
+            completion = classifyCompletion(value);
+            if (completion == D3D12FenceCompletionState::DeviceRemoved ||
+                FAILED(device_->GetDeviceRemovedReason())) {
+                return Result<void>::Err(makeDeviceRemovedError());
+            }
+            if (completion == D3D12FenceCompletionState::Completed) {
+                return Result<void>::Ok();
+            }
+            continue;
+        }
+
         const DWORD nativeError = GetLastError();
         return Result<void>::Err(
             MakeD3D12Win32Error("WaitForSingleObject(D3D12 fence)", nativeError));
+    }
+
+    completion = classifyCompletion(value);
+    if (completion == D3D12FenceCompletionState::DeviceRemoved) {
+        return Result<void>::Err(makeDeviceRemovedError());
+    }
+    if (completion != D3D12FenceCompletionState::Completed) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "D3D12 fence event signaled before the requested fence value completed",
+            duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

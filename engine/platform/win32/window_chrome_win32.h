@@ -22,7 +22,6 @@ struct SDL_Window;
 
 namespace duct::platform::win32 {
 
-inline constexpr wchar_t kDuctWindowImplProp[] = L"Duct.WindowImpl";
 inline constexpr int kDefaultCustomChromeTitleBarHeight = 32;
 inline constexpr int kDefaultCustomChromeResizeBorder = 6;
 

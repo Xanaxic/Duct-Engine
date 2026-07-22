@@ -287,8 +287,9 @@ class RHIDevice {
 auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
                      const platform::Window& window) -> Result<RHIDeviceCreateResult>;
 
-// Convenience overload: enumerate config.preferredBackend, select the default adapter for this
-// window, then delegate to the canonical adapter-explicit factory.
+// Convenience overload: enumerate with config, select the default adapter for this window, then
+// delegate to the canonical adapter-explicit factory. Backends establish pre-device diagnostics
+// during config-aware enumeration before any capability probe creates a native device.
 auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     -> Result<RHIDeviceCreateResult>;
 

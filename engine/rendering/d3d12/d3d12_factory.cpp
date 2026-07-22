@@ -27,8 +27,8 @@ auto CreateD3D12Device(const RHIConfig& config, const AdapterInfo& adapter,
     return Result<RHIDeviceCreateResult>::Ok(std::move(deviceResult).Unwrap());
 }
 
-auto EnumerateD3D12Adapters() -> Result<std::vector<AdapterInfo>> {
-    return d3d12::EnumerateAdapterInfos();
+auto EnumerateD3D12Adapters(const RHIConfig& config) -> Result<std::vector<AdapterInfo>> {
+    return d3d12::EnumerateAdapterInfos(config);
 }
 
 auto D3D12AdapterSupportsPresentation(const AdapterInfo& adapter, const platform::Window& window)

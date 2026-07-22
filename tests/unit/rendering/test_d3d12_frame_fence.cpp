@@ -2,7 +2,25 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 namespace {
+
+TEST(D3D12FenceCompletion, ClassifiesPendingAndCompletedMonotonicValues) {
+    using duct::rhi::d3d12::ClassifyD3D12FenceCompletion;
+    using duct::rhi::d3d12::D3D12FenceCompletionState;
+
+    EXPECT_EQ(ClassifyD3D12FenceCompletion(10, 11), D3D12FenceCompletionState::Pending);
+    EXPECT_EQ(ClassifyD3D12FenceCompletion(11, 11), D3D12FenceCompletionState::Completed);
+    EXPECT_EQ(ClassifyD3D12FenceCompletion(12, 11), D3D12FenceCompletionState::Completed);
+}
+
+TEST(D3D12FenceCompletion, DeviceRemovalSentinelNeverMasqueradesAsCompletion) {
+    const auto removed = (std::numeric_limits<std::uint64_t>::max)();
+
+    EXPECT_EQ(duct::rhi::d3d12::ClassifyD3D12FenceCompletion(removed, 11),
+              duct::rhi::d3d12::D3D12FenceCompletionState::DeviceRemoved);
+}
 
 TEST(D3D12FrameFenceTracker, RecordsFencePerFrameSlotWithoutImmediateWaitRequirement) {
     duct::rhi::d3d12::D3D12FrameFenceTracker tracker;
