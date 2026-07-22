@@ -37,6 +37,7 @@ constexpr std::string_view kKeyWindowWidth = "width";
 constexpr std::string_view kKeyWindowHeight = "height";
 constexpr std::string_view kKeyWindowMaximized = "maximized";
 constexpr std::string_view kChromeNativeDecorated = "native_decorated";
+constexpr std::string_view kChromeBorderless = "borderless";
 constexpr std::string_view kChromeCustomEditor = "custom_editor_chrome";
 
 // Format a float with enough precision to round-trip exactly.
@@ -51,6 +52,8 @@ constexpr std::string_view kChromeCustomEditor = "custom_editor_chrome";
     switch (mode) {
     case platform::WindowChromeMode::NativeDecorated:
         return kChromeNativeDecorated;
+    case platform::WindowChromeMode::Borderless:
+        return kChromeBorderless;
     case platform::WindowChromeMode::CustomEditorChrome:
         return kChromeCustomEditor;
     }
@@ -65,6 +68,9 @@ constexpr std::string_view kChromeCustomEditor = "custom_editor_chrome";
     const std::string mode = parsed.Unwrap();
     if (mode == kChromeNativeDecorated) {
         return Result<platform::WindowChromeMode>::Ok(platform::WindowChromeMode::NativeDecorated);
+    }
+    if (mode == kChromeBorderless) {
+        return Result<platform::WindowChromeMode>::Ok(platform::WindowChromeMode::Borderless);
     }
     if (mode == kChromeCustomEditor) {
         return Result<platform::WindowChromeMode>::Ok(

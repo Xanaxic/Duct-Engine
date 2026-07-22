@@ -352,6 +352,25 @@ TEST(EditorSettings, WriteReadRoundTrip) {
     std::filesystem::remove(path, ec);
 }
 
+TEST(EditorSettings, BorderlessChromeModeRoundTripsWithoutFallback) {
+    const auto dir = TestTempDir();
+    const auto path = dir / "editor_settings_borderless.toml";
+
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+
+    duct::editor_framework::EditorSettings written;
+    written.window.chromeMode = duct::platform::WindowChromeMode::Borderless;
+    auto saved = duct::editor_framework::SaveEditorSettingsAtomic(written, path);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+
+    auto loaded = duct::editor_framework::LoadEditorSettings(path);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(loaded.Unwrap().window.chromeMode, duct::platform::WindowChromeMode::Borderless);
+
+    std::filesystem::remove(path, ec);
+}
+
 TEST(EditorSettings, CorruptedTomlReturnsErr) {
     const auto dir = TestTempDir();
     const auto path = dir / "editor_settings_corrupt.toml";
