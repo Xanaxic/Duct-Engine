@@ -78,7 +78,7 @@ class D3D12PresentationTarget {
     [[nodiscard]] auto GetImageCount() const noexcept -> std::uint32_t { return bufferCount_; }
     [[nodiscard]] auto GetWidth() const noexcept -> std::uint32_t { return width_; }
     [[nodiscard]] auto GetHeight() const noexcept -> std::uint32_t { return height_; }
-    [[nodiscard]] auto GetNativeFormat() const noexcept -> DXGI_FORMAT { return format_; }
+    [[nodiscard]] auto GetNativeFormat() const noexcept -> DXGI_FORMAT { return swapchainFormat_; }
     [[nodiscard]] auto GetFormat() const noexcept -> Format;
     [[nodiscard]] auto GetPresentMode() const noexcept -> PresentMode { return presentMode_; }
     [[nodiscard]] auto GetCurrentImageIndex() const noexcept -> std::uint32_t {
@@ -101,7 +101,10 @@ class D3D12PresentationTarget {
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap_;
     std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> renderTargets_;
 
-    DXGI_FORMAT format_ = DXGI_FORMAT_R8G8B8A8_UNORM;
+    // DXGI flip-model storage remains UNORM. Rendering uses an sRGB RTV over the compatible
+    // back-buffer resource so linear shader output matches Vulkan's sRGB presentation target.
+    DXGI_FORMAT swapchainFormat_ = DXGI_FORMAT_R8G8B8A8_UNORM;
+    DXGI_FORMAT renderTargetFormat_ = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
     PresentMode presentMode_ = PresentMode::Fifo;
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;

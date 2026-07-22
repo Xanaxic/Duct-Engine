@@ -75,8 +75,13 @@ struct FrameResourceContext {
 
 - `FrameResourceContext` 只含 plain values，**不含任何 Vulkan 类型**，不泄漏 `VkDevice`、`VkCommandBuffer` 等 backend 内部句柄。
 - 上层消费方（如 imgui_backend）使用 `frameSlot` 索引其自管理的 per-slot 资源（缓冲区、bind group 等），无需读取 backend 私有状态。
-- `frameSerial` 单调递增，从 1 开始；上层可以用 serial 判断 frame slot 是否发生轮转（`serial % framesInFlight != lastSerial % framesInFlight`）。
+- `frameSerial` 单调递增，从 1 开始，只标识成功建立的 RHI Active batch；`frameSlot` 是 slot 轮转的唯一
+  authority，调用方不得用 serial 取模推导 slot。
 - backend 不得因 `GetFrameResourceContext()` 产生额外同步原语或 GPU wait。
+- product `RenderFrameLifecycle` serial 记录每次 product-frame attempt，包含最终进入
+  `PresentationBatchInactive` 的 attempt；RHI serial 只记录 Active batch，因此两者可合法分叉。Application
+  以 lifecycle serial 为上层 identity，并由 `RhiFrameRetirementWaiter` 显式映射到真实 RHI context；绑定时
+  仍要求 frame slot 与 frames-in-flight 完全一致。
 
 **frame-slot 所有权规则：**
 
@@ -125,6 +130,8 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 1. `BeginPresentationBatch(requests)` 先验证 ordered unique target set 与 primary pacing invariant。
 2. backend 轮询/recreate target-local WSI state并 acquire 每个 request。
 3. 没有任何 target acquired 时返回 `PresentationBatchInactive`；不创建 command frame，也不需要 abort。
+   上层取消本次 lifecycle attempt，但不推进其 resource-slot cursor；attempt serial 保持单调且允许与
+   RHI Active-batch serial 分叉。
 4. 至少一个 target acquired 时等待并 reset 唯一 device frame slot，返回 `PresentationBatchActive`。
 5. caller 使用 Active outcome 的 `FrameResourceContext` 与 acquired target facts 构建/录制 FrameGraph。
 6. 录制失败必须恰好一次 `AbortPresentationBatch(std::move(batch))`，恢复 frame slot/target sync owner。

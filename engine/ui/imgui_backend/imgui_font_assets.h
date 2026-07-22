@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -12,11 +13,17 @@ class VFS;
 
 namespace duct::imgui_backend {
 
+enum class UiFontGlyphCoverage : std::uint8_t {
+    DefaultLatin,
+    SimplifiedChineseCommon,
+};
+
 struct UiFontAssetDesc {
     std::string family;
     std::string style;
     std::filesystem::path path;
     float sizePx = 13.0F;
+    UiFontGlyphCoverage glyphCoverage = UiFontGlyphCoverage::DefaultLatin;
 };
 
 [[nodiscard]] auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)

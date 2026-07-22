@@ -141,8 +141,7 @@ auto RenderFrameLifecycle::BeginFrame(const RenderFrameBeginDesc& desc) -> Resul
         outputResult.IsErr()) {
         return Result<FrameToken>::Err(std::move(outputResult).TakeError());
     }
-    const std::uint32_t slotIndex =
-        static_cast<std::uint32_t>((nextSerial_.value - 1U) % slotStates_.size());
+    const std::uint32_t slotIndex = nextFrameSlot_;
     activeSlot_ = RenderFrameSlot{slotIndex};
 
     if (auto pressureResult = ResolveBackPressureBeforeFrame(activeSlot_); pressureResult.IsErr()) {
@@ -174,6 +173,10 @@ auto RenderFrameLifecycle::AcquireOutputs(const FrameToken& token) -> Result<voi
         return FailTransition("AcquireOutputs");
     }
     state_ = RenderFrameLifecycleState::OutputsAcquired;
+    // BeginFrame serials count product frame attempts, including inactive presentation batches.
+    // Device frame slots advance only after an RHI active batch exists; AcquireOutputs is the first
+    // lifecycle transition that proves that boundary has been crossed.
+    nextFrameSlot_ = (activeSlot_.value + 1U) % static_cast<std::uint32_t>(slotStates_.size());
     return Result<void>::Ok();
 }
 

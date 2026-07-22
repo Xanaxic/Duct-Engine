@@ -49,9 +49,11 @@ standards:
 > `AllowPresentQueueDrain`，ready ticket 仍须由 backend 完成本地 target 销毁后才退休。Vulkan device-global
 > command pool/command buffer/fence ring 位于 `VulkanFrameExecutor`，target 只拥有 surface/swapchain 与
 > target-local acquire/render-finished sync。启用 swapchain-maintenance present fence 时，每个 Vulkan target
-> 另拥有按 swapchain image count 定容的 present-operation fence pool；batch 必须在 acquire/GPU submit 前
-> 非阻塞预留未 pending 或已 signal 的 fence，池全忙时该 target 本帧返回 `NotReady`，不得在提交后升级成
-> device-lost。target retirement 必须确认池中所有 pending present fence 完成，不能只等待最后一次 present。
+> 另拥有 target-local present-operation fence pool：初始按 swapchain image count 建立；全部 fence 仍 pending
+> 时可在显式 64-fence budget 内增长；达到 budget 后该 target 本帧返回 `NotReady`，不得在提交后升级成
+> device-lost。pool 跟踪 present operation 而非 image identity，因此跨 swapchain generation 保留；recreate
+> 先证明全部 pending fence 完成并 reset，失败或零 surface extent 延后都不能破坏旧 pool。target retirement
+> 必须确认池中所有 pending present fence 完成，不能只等待最后一次 present。
 > D3D12 device/queue/allocator/fence ring 同样与每个 DXGI target
 > owner 分离。D3D12 的 shared-drain fallback 只由 Required product/lab owner 在无 active ImGui frame、无
 > active presentation batch 的 lifecycle safe point 显式授权；redock callback 与 Window destructor 都不等待。
@@ -149,7 +151,8 @@ standards:
   higher layer 不依赖 native enum。
 - **resize/recreate**：Window owner 通过 `NotifyPresentationTargetExtentChanged(target, width, height)` 更新
   指定 target。backend 在安全边界重建 target-local native resources；零 extent/out-of-date/occluded 进入
-  typed unavailable/not-present facts，不冒充 Presented。
+  typed unavailable/not-present facts，不冒充 Presented。Vulkan surface capabilities 在最小化期间报告的
+  `0 x 0` 同样分类为 deferred `ZeroExtent`；保留旧 swapchain，恢复到正 extent 后再重建。
 - **release**：release 立即使 live handle lookup 失效，但 native payload 只在 common GPU progress 与 WSI
   completion 都满足后销毁。normal target close 不允许用隐式 device-wide `WaitIdle()` 代替 retirement。
 
@@ -259,6 +262,12 @@ standards:
       source location；operation fallback 不覆盖 host/device OOM 或 device-lost 等具体分类。
       swapchain surface/image 查询失败显式返回，不继续使用默认 format、present mode 或空 image
       list。
+    - `PresentationTargetInfo::colorFormat` 表示实际 color-attachment view format，而不是仅表示
+      swapchain storage format。Vulkan 的 SDR target 使用 sRGB surface format；D3D12 flip-model
+      swapchain storage 保持 `R8G8B8A8_UNORM`，但为 back buffer 创建
+      `R8G8B8A8_UNORM_SRGB` RTV，并向 pipeline/FrameGraph 报告 `R8G8B8A8_SRGB`。禁止把 DXGI
+      storage 限制泄漏成线性 UNORM attachment，从而让同一线性 shader 输出在 backend 间产生 gamma
+      差异。
     - `RHIDevice::GetFeatureProfile()` 返回 public RHI 已暴露并由当前 backend 实际实现的 backend、
       push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler /
       bindless / dedicated copy queue 支持位。

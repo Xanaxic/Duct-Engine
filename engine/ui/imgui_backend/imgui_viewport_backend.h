@@ -43,8 +43,11 @@ class ImGuiViewportBackend {
 
     [[nodiscard]] bool IsRequired() const noexcept;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
-    [[nodiscard]] auto UpdateMouseCursor(ImGuiPlatformInput& input, platform::Window& primaryWindow)
-        -> Result<void>;
+    // Refreshes physical desktop position/hover after queued events, then applies the cursor to the
+    // actual hovered Duct viewport. Required mode must call this immediately before
+    // ImGui::NewFrame.
+    [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
+                                          platform::Window& primaryWindow) -> Result<void>;
     [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
     [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
 

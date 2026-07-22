@@ -7,6 +7,7 @@
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
 #include "engine/platform/platform.h"
@@ -44,6 +45,7 @@ constexpr std::uint32_t kFramesInFlight = 2;
 constexpr render::OwnerThreadToken kRenderOwner{1};
 constexpr std::size_t kMaximumDiagnosticFaults = 16;
 constexpr std::size_t kFrameTimeSampleCount = 180;
+constexpr std::uint32_t kManualBaselineWarmupFrames = 8;
 constexpr std::uint32_t kScriptedCleanupStableFrames = 8;
 constexpr std::uint32_t kScriptedCleanupTimeoutFrames = 600;
 constexpr const char* kInspectorDockLabel = "Synthetic Inspector###Synthetic Inspector";
@@ -251,6 +253,7 @@ struct MultiWindowLabRenderPath::Impl {
     bool scriptedQuitRequested = false;
     bool scriptedPassLogged = false;
     bool scriptedBaselineCaptured = false;
+    bool manualBaselineCaptured = false;
     std::uint32_t scriptedCleanupStableFrames = 0;
     std::uint32_t scriptedCleanupWaitFrames = 0;
     std::string scriptedCertificationDiagnostic{"not started"};
@@ -317,11 +320,26 @@ struct MultiWindowLabRenderPath::Impl {
         if (fonts.IsErr()) {
             return Result<void>::Err(std::move(fonts).TakeError());
         }
+        auto imeProbeFont = engine.vfs->Resolve("/engine/ui/fonts/DuctImeProbe-Regular.otf");
+        if (imeProbeFont.IsErr()) {
+            return duct::PropagateError(std::move(imeProbeFont).TakeError(),
+                                        "MultiWindowLab IME probe font");
+        }
+        auto fontAssets = std::move(fonts).Unwrap();
+        fontAssets.insert(
+            fontAssets.begin(),
+            imgui_backend::UiFontAssetDesc{
+                .family = "Duct IME Probe",
+                .style = "Regular",
+                .path = imeProbeFont.Unwrap(),
+                .sizePx = 14.0F * dpi.Unwrap(),
+                .glyphCoverage = imgui_backend::UiFontGlyphCoverage::SimplifiedChineseCommon,
+            });
 
         imgui_backend::ImGuiBackendDesc desc;
         desc.device = engine.rhiDevice;
         desc.shaderDir = shaderDir;
-        desc.fontAssets = std::move(fonts).Unwrap();
+        desc.fontAssets = std::move(fontAssets);
         desc.colorFormat = targetInfo.Unwrap().colorFormat;
         desc.framesInFlight = kFramesInFlight;
         desc.multiViewportPolicy = imgui_backend::MultiViewportPolicy::Required;
@@ -347,9 +365,7 @@ struct MultiWindowLabRenderPath::Impl {
         }
         imguiInitialized = true;
         resourceSnapshot = engine.rhiDevice->CaptureResourceLeakReport();
-        baselineResourceCount = ResourceCount(resourceSnapshot);
         descriptorSnapshot = engine.rhiDevice->CaptureDescriptorHeapDiagnostics();
-        baselineDescriptorSnapshot = descriptorSnapshot;
         auto supplemental = imgui.GetSupplementalPresentationDiagnostics();
         if (supplemental.IsErr()) {
             imgui.Shutdown();
@@ -426,6 +442,7 @@ struct MultiWindowLabRenderPath::Impl {
             ImGui::SameLine();
             ImGui::RadioButton("Mode B", &mode, 1);
             ImGui::SeparatorText("UTF-8 and IME probe");
+            ImGui::TextUnformatted("Type exactly: 中文输入测试");
             ImGui::InputText("Input", unicodeInput.data(), unicodeInput.size());
             if (ImGui::Button("Apply input as native title") && unicodeInput[0] != '\0') {
                 inspectorLabel = std::string(unicodeInput.data()) + "###Synthetic Inspector";
@@ -476,6 +493,26 @@ struct MultiWindowLabRenderPath::Impl {
         }
         supplementalDiagnostics = supplemental.Unwrap();
         return Result<void>::Ok();
+    }
+
+    void CaptureManualBaselineIfReady(app::EngineContext& engine) {
+        if (options.mode != MultiWindowLabMode::Manual || manualBaselineCaptured ||
+            frameCount < kManualBaselineWarmupFrames ||
+            ImGui::GetPlatformIO().Viewports.Size != 1 || !lastCollectedTargets.empty() ||
+            supplementalDiagnostics.liveAuxiliaryWindows != 0 ||
+            supplementalDiagnostics.retiringWindowLeases != 0 ||
+            supplementalDiagnostics.liveAuxiliaryPresentationTargets != 0 ||
+            supplementalDiagnostics.unreleasedRetiringTargets != 0 ||
+            supplementalDiagnostics.pendingRetirementTickets != 0 ||
+            supplementalDiagnostics.queuedFaults != 0 || supplementalDiagnostics.stickyFatalError) {
+            return;
+        }
+
+        resourceSnapshot = engine.rhiDevice->CaptureResourceLeakReport();
+        baselineResourceCount = ResourceCount(resourceSnapshot);
+        descriptorSnapshot = engine.rhiDevice->CaptureDescriptorHeapDiagnostics();
+        baselineDescriptorSnapshot = descriptorSnapshot;
+        manualBaselineCaptured = true;
     }
 
     [[nodiscard]] auto ServiceLifecycleRetirementSafePoint() -> Result<void> {
@@ -651,6 +688,7 @@ struct MultiWindowLabRenderPath::Impl {
         const auto lastGpu = engine.rhiDevice->GetLastSubmittedGpuProgress();
         const auto completedGpu = engine.rhiDevice->GetCompletedGpuProgress();
         const std::size_t resourceCount = ResourceCount(resourceSnapshot);
+        const bool baselineCaptured = manualBaselineCaptured || scriptedBaselineCaptured;
         ImGui::Text("backend: %s", rhi::BackendName(engine.rhiDevice->GetBackend()));
         ImGui::Text("policy: Required / CrossWindowDrag");
         ImGui::Text("ImGui platform viewports: %d", ImGui::GetPlatformIO().Viewports.Size);
@@ -673,8 +711,12 @@ struct MultiWindowLabRenderPath::Impl {
                     lastPresentFailureCount);
         ImGui::Text("last unavailable/acquire-failed: %u / %u", lastUnavailableCount,
                     lastAcquireFailureCount);
-        ImGui::Text("tracked RHI resources: %zu (baseline %llu)", resourceCount,
-                    static_cast<unsigned long long>(baselineResourceCount));
+        if (baselineCaptured) {
+            ImGui::Text("tracked RHI resources: %zu (baseline %llu)", resourceCount,
+                        static_cast<unsigned long long>(baselineResourceCount));
+        } else {
+            ImGui::Text("tracked RHI resources: %zu (baseline warming up)", resourceCount);
+        }
         ImGui::Text("aux Windows live/retiring: %zu / %zu",
                     supplementalDiagnostics.liveAuxiliaryWindows,
                     supplementalDiagnostics.retiringWindowLeases);
@@ -690,14 +732,23 @@ struct MultiWindowLabRenderPath::Impl {
         ImGui::Text("sticky backend fault: %s",
                     supplementalDiagnostics.stickyFatalError ? "yes" : "no");
         if (descriptorSnapshot.supported) {
-            ImGui::Text("view descriptors live/baseline/high: %u / %u / %u",
-                        descriptorSnapshot.viewDescriptors.liveCount,
-                        baselineDescriptorSnapshot.viewDescriptors.liveCount,
-                        descriptorSnapshot.viewDescriptors.highWaterMark);
-            ImGui::Text("sampler descriptors live/baseline/high: %u / %u / %u",
-                        descriptorSnapshot.samplerDescriptors.liveCount,
-                        baselineDescriptorSnapshot.samplerDescriptors.liveCount,
-                        descriptorSnapshot.samplerDescriptors.highWaterMark);
+            if (baselineCaptured) {
+                ImGui::Text("view descriptors live/baseline/high: %u / %u / %u",
+                            descriptorSnapshot.viewDescriptors.liveCount,
+                            baselineDescriptorSnapshot.viewDescriptors.liveCount,
+                            descriptorSnapshot.viewDescriptors.highWaterMark);
+                ImGui::Text("sampler descriptors live/baseline/high: %u / %u / %u",
+                            descriptorSnapshot.samplerDescriptors.liveCount,
+                            baselineDescriptorSnapshot.samplerDescriptors.liveCount,
+                            descriptorSnapshot.samplerDescriptors.highWaterMark);
+            } else {
+                ImGui::Text("view descriptors live/high: %u / %u (baseline warming up)",
+                            descriptorSnapshot.viewDescriptors.liveCount,
+                            descriptorSnapshot.viewDescriptors.highWaterMark);
+                ImGui::Text("sampler descriptors live/high: %u / %u (baseline warming up)",
+                            descriptorSnapshot.samplerDescriptors.liveCount,
+                            descriptorSnapshot.samplerDescriptors.highWaterMark);
+            }
         }
 
         ImGui::SeparatorText("Viewport and target identities");
@@ -831,6 +882,7 @@ struct MultiWindowLabRenderPath::Impl {
             runtimeDiagnostic = std::string(refreshed.GetError().Message());
             return refreshed;
         }
+        CaptureManualBaselineIfReady(engine);
         DrawDiagnostics(engine, dockspaceId);
         return Result<void>::Ok();
     }

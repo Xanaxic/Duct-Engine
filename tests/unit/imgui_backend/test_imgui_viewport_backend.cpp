@@ -418,6 +418,61 @@ TEST(ImGuiViewportBackend, ResizeInjectionClosesOnlyItsAuxiliaryAndQueuesTypedFa
             .IsOk());
 }
 
+TEST(ImGuiViewportBackend, ResizeInjectionCloseRequestSurvivesPlatformWindowUpdate) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(640.0F, 480.0F);
+    io.DeltaTime = 1.0F / 60.0F;
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int atlasWidth = 0;
+    int atlasHeight = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &atlasWidth, &atlasHeight);
+
+    const ImVec2 mainPosition = ImGui::GetMainViewport()->Pos;
+    bool open = true;
+    const auto drawFrame = [&](ImVec2 size) {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(mainPosition.x + 680.0F, mainPosition.y + 40.0F),
+                                ImGuiCond_Always);
+        ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+        ImGui::Begin("Resize injection platform update", &open, ImGuiWindowFlags_NoSavedSettings);
+        ImGui::TextUnformatted("resize fault probe");
+        ImGui::End();
+        ImGui::Render();
+        return harness.viewports.UpdateAfterRender();
+    };
+
+    ASSERT_TRUE(drawFrame(ImVec2(360.0F, 240.0F)).IsOk());
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    ASSERT_GT(platformIo.Viewports.Size, 1);
+    ImGuiViewport* auxiliary = platformIo.Viewports.back();
+    ASSERT_NE(auxiliary, nullptr);
+    ASSERT_NE(auxiliary->RendererUserData, nullptr);
+
+    using Access = duct::imgui_backend::detail::ImGuiBackendFaultInjectionAccess;
+    using Stage = duct::imgui_backend::SupplementalPresentationFaultStage;
+    ASSERT_TRUE(Access::ArmOneShot(harness.viewports, Stage::Resize).IsOk());
+    ASSERT_TRUE(drawFrame(ImVec2(520.0F, 310.0F)).IsOk());
+
+    auto faults = harness.viewports.TakeFaults();
+    ASSERT_TRUE(faults.IsOk());
+    ASSERT_EQ(faults.Unwrap().size(), 1U);
+    EXPECT_EQ(faults.Unwrap().front().stage, Stage::Resize);
+    EXPECT_TRUE(auxiliary->PlatformRequestClose)
+        << "UpdatePlatformWindows cleared the resize-failure close request";
+}
+
 TEST(ImGuiViewportBackend, PresentInjectionKeepsAuxiliaryHiddenAndQueuesTypedFault) {
     RequiredHarness harness;
     auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
@@ -684,6 +739,73 @@ TEST(ImGuiViewportBackend, AuxiliaryEventsSetOnlyTheirOwningViewportRequests) {
     EXPECT_TRUE(harness.viewports.ProcessEvent(closed).IsErr());
 
     platformIo.Renderer_DestroyWindow(&auxiliary);
+    platformIo.Platform_DestroyWindow(&auxiliary);
+}
+
+TEST(ImGuiViewportBackend, PhysicalPointerSnapshotOverridesCapturedAuxiliaryEventTarget) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    auto pointer = harness.platform->GetGlobalPointerPosition();
+    ASSERT_TRUE(pointer.IsOk()) << pointer.GetError().Message();
+    const auto physicalPosition = pointer.Unwrap();
+    ASSERT_TRUE(harness.window
+                    ->SetPosition({.x = static_cast<std::int32_t>(physicalPosition.x) - 100,
+                                   .y = static_cast<std::int32_t>(physicalPosition.y) - 100})
+                    .IsOk());
+    ASSERT_TRUE(harness.window->SetAlwaysOnTop(true).IsOk());
+    ASSERT_TRUE(harness.window->Activate().IsOk());
+
+    auto physicalHover = harness.platform->GetPointerFocusWindowId();
+    ASSERT_TRUE(physicalHover.IsOk()) << physicalHover.GetError().Message();
+    if (!physicalHover.Unwrap().has_value() || *physicalHover.Unwrap() != harness.window->Id()) {
+        GTEST_SKIP() << "The native window manager did not place the main test window under the "
+                        "physical pointer";
+    }
+
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0xE8E8U);
+    platformIo.Platform_CreateWindow(&auxiliary);
+    ASSERT_NE(auxiliary.PlatformHandle, nullptr);
+    const auto* auxiliaryWindow = static_cast<const Window*>(auxiliary.PlatformHandle);
+
+    duct::platform::Event capturedMove;
+    capturedMove.type = duct::platform::EventType::MouseMove;
+    capturedMove.windowId = auxiliaryWindow->Id();
+    capturedMove.data.mouseMove.position.desktop = {
+        .x = physicalPosition.x + 900.0F,
+        .y = physicalPosition.y + 700.0F,
+    };
+    capturedMove.data.mouseMove.position.hasDesktop = true;
+    ASSERT_TRUE(harness.viewports.ProcessEvent(capturedMove).IsOk());
+    ASSERT_TRUE(harness.input.ProcessEvent(capturedMove).IsOk());
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(640.0F, 480.0F);
+    io.DeltaTime = 1.0F / 60.0F;
+    io.ConfigInputTrickleEventQueue = false;
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+
+    ASSERT_TRUE(harness.viewports.UpdatePointerState(harness.input, *harness.window).IsOk());
+    ImGui::NewFrame();
+    EXPECT_FLOAT_EQ(io.MousePos.x, physicalPosition.x);
+    EXPECT_FLOAT_EQ(io.MousePos.y, physicalPosition.y);
+    EXPECT_EQ(io.MouseHoveredViewport, ImGui::GetMainViewport()->ID);
+    ImGui::EndFrame();
+
     platformIo.Platform_DestroyWindow(&auxiliary);
 }
 

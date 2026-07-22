@@ -87,6 +87,50 @@ TEST(WindowResizeCoordinator, IgnoresZeroExtent) {
         coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{}).has_value());
 }
 
+TEST(WindowResizeCoordinator, PrimaryRestoreRequestsLiveFramebufferReconciliation) {
+    const duct::platform::WindowId primary{1, 4};
+    WindowResizeCoordinator coordinator(primary);
+    auto restored = SystemEvent(EventType::WindowRestored);
+    restored.windowId = primary;
+
+    coordinator.Observe(restored);
+
+    EXPECT_TRUE(coordinator.NeedsFramebufferExtentReconciliation());
+    EXPECT_TRUE(coordinator.NeedsFramebufferExtentReconciliation());
+    coordinator.ConfirmFramebufferExtentReconciled();
+    EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
+}
+
+TEST(WindowResizeCoordinator, SupplementalRestoreDoesNotRequestPrimaryReconciliation) {
+    const duct::platform::WindowId primary{1, 4};
+    const duct::platform::WindowId supplemental{2, 7};
+    WindowResizeCoordinator coordinator(primary);
+    auto restored = SystemEvent(EventType::WindowRestored);
+    restored.windowId = supplemental;
+
+    coordinator.Observe(restored);
+
+    EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
+}
+
+TEST(WindowResizeCoordinator, NonZeroResizeSupersedesRestoreReconciliationRequest) {
+    const duct::platform::WindowId primary{1, 4};
+    WindowResizeCoordinator coordinator(primary);
+    auto restored = SystemEvent(EventType::WindowRestored);
+    restored.windowId = primary;
+    auto resized = Resize(1280, 720);
+    resized.windowId = primary;
+
+    coordinator.Observe(restored);
+    coordinator.Observe(resized);
+
+    EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
+    const auto extent = coordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::time_point{});
+    ASSERT_TRUE(extent.has_value());
+    EXPECT_EQ(extent->width, 1280U);
+    EXPECT_EQ(extent->height, 720U);
+}
+
 TEST(WindowResizeCoordinator, IgnoresSupplementalWindowEvents) {
     const duct::platform::WindowId primary{1, 4};
     const duct::platform::WindowId supplemental{2, 7};

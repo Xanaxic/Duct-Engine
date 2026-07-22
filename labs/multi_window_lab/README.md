@@ -17,8 +17,9 @@ submission timeline；不 include/link `editor-app`，也不修改现有 panel�
 build\debug-msvc-ninja\labs\multi_window_lab\multi_window_lab.exe
 ```
 
-`--backend vulkan|d3d12` 必填。界面文字固定为英文；本 lab 只提供 UTF-8/IME 输入探针，用户输入的
-文本不会被当作产品本地化内容。
+`--backend vulkan|d3d12` 必填。界面说明固定为英文；本 lab 只提供 UTF-8/IME 输入探针，用户输入的
+文本不会被当作产品本地化内容。探针字体只覆盖 ASCII 与固定短语 `中文输入测试`；输入其他中文出现
+缺字形不属于该 gate，固定短语本身显示成问号则是失败。
 
 ## 自动 detach/redock
 
@@ -53,8 +54,12 @@ undock → native viewport first-present → redock。最后不会因 ImGui view
 aux redock/close 的 callback 只登记 target retirement 和 Window lease，不执行阻塞等待。下一次 lab
 `Tick()` 入口位于 ImGui frame 与 RHI presentation batch 之外；若 diagnostics 显示有 retiring lease/ticket，
 lab 在这里显式授权一次 `AllowPresentQueueDrain` lifecycle safe point。Vulkan 在 acquire/GPU submit 前从
-target-local present fence pool 非阻塞预留 fence；池忙只让该 target 本帧 `NotReady`，retirement 等待该
-target 的全部 pending fence。D3D12 的 DXGI fallback 在该显式边界完成 GPU/WSI drain；overlay 的
+target-local present fence pool 非阻塞预留 fence；初始 pool 全 pending 时可在每 target 64-fence budget
+内增长，达到上限才让该 target 本帧 `NotReady`，retirement 等待该 target 的全部 pending fence。pool
+跨 swapchain generation 保留；最小化产生的零 surface extent 是 deferred `ZeroExtent`，不是 fatal
+recreate。primary `WindowRestored` 即使没有伴随新的 framebuffer-resize event，Application 也会从
+live framebuffer 重同步 primary target；恢复不能依赖用户再最大化/拖边来解除 deferred zero extent。
+D3D12 的 DXGI fallback 在该显式边界完成 GPU/WSI drain；overlay 的
 `explicit lifecycle drains` 计数可核对它没有进入普通无 retirement 的 frame。
 
 ## 人工模式
@@ -74,9 +79,17 @@ windows。Diagnostics overlay 显示：
 - live/retiring Window、live/unreleased target、pending ticket、fault queue 与固定 budget；
 - RHI resource、descriptor live/initial/high-water 数和 CPU frame interval。
 
+manual baseline 不在 `ImGuiBackend::Initialize()` 返回时立即记录；lab 先等待 8 个 warmup frame，让
+惰性创建的 ImGui render resources 进入稳定状态，并且只在单 viewport、无 aux、无 retirement/fault
+时取样。warmup 完成前 overlay 显示 `baseline warming up`，不得把初始化瞬间的不完整计数当作泄漏基线。
+
 必须在 Vulkan、D3D12 分别人工验证：detach 首次可见即有内容、redock、aux close 不退出 app、primary
 close、每个 aux 独立 resize、primary minimized 时 aux 继续、all minimized 不 busy-spin、100%↔200%
 DPI monitor、main/aux 之间的 UTF-8/IME focus，以及 2/4 native-window pacing。
+
+IME gate 在 `Synthetic Inspector/Input` 中严格输入 `中文输入测试`：docked、detached aux、redocked 三种
+状态都必须显示原文而不是问号，候选窗跟随当前 caret/native viewport；点击
+`Apply input as native title` 后，detached native title 也必须保持同一短语。
 
 ## 一次性故障注入
 

@@ -166,6 +166,23 @@ auto Run(Application& app) -> Result<void> {
         }
         resizeCoordinator.CompleteEventPump();
 
+        if (resizeCoordinator.NeedsFramebufferExtentReconciliation()) {
+            auto framebuffer = impl->window_.GetFramebufferSize();
+            if (framebuffer.IsErr()) {
+                return duct::PropagateError(std::move(framebuffer).TakeError(),
+                                            "Restored framebuffer extent query failed");
+            }
+            const auto [width, height] = framebuffer.Unwrap();
+            if (width > 0 && height > 0) {
+                auto applied =
+                    applyFramebufferExtent(FramebufferExtent{.width = width, .height = height});
+                if (applied.IsErr()) {
+                    return applied;
+                }
+                resizeCoordinator.ConfirmFramebufferExtentReconciled();
+            }
+        }
+
         if (auto extent = resizeCoordinator.TakeReadyExtent(WindowResizeCoordinator::Clock::now());
             extent.has_value()) {
             auto applied = applyFramebufferExtent(*extent);

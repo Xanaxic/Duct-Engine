@@ -488,6 +488,24 @@ TEST(RenderCoreLifecycle, CancelUnsubmittedFrameReleasesExactSlotWithoutAdvancin
     EXPECT_EQ(subscriber.observedSerials, (std::vector<std::uint64_t>{1U}));
 }
 
+TEST(RenderCoreLifecycle, InactiveAttemptKeepsResourceSlotWhileSerialRemainsMonotonic) {
+    auto lifecycle = MakeLifecycle(2, 2);
+    auto inactiveBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(inactiveBegin.IsOk()) << inactiveBegin.GetError().Message();
+    auto inactiveToken = inactiveBegin.Unwrap();
+    ASSERT_EQ(inactiveToken.GetFrameSlot().Unwrap().value, 0U);
+    ASSERT_EQ(inactiveToken.GetFrameSerial().Unwrap().value, 1U);
+    ASSERT_TRUE(lifecycle.Abort(inactiveToken, RenderFrameAbortReason::ResizeRequired).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{1}).IsOk());
+
+    auto restoredBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(restoredBegin.IsOk()) << restoredBegin.GetError().Message();
+    auto restoredToken = restoredBegin.Unwrap();
+    EXPECT_EQ(restoredToken.GetFrameSlot().Unwrap().value, 0U);
+    EXPECT_EQ(restoredToken.GetFrameSerial().Unwrap().value, 2U);
+}
+
 TEST(RenderCoreLifecycle, CancelRejectsConfirmedFrameAfterGlobalRetirement) {
     auto lifecycle = MakeLifecycle();
     SubmitIdleFrame(lifecycle);

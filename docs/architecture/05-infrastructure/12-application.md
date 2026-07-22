@@ -288,9 +288,12 @@ transaction evidence exist. `RenderPipelineInstance` existing by itself does not
 gates; pipelines already own their transient pools and ledger state without owning the outer
 Application/RHI frame. See ADR 0002.
 
-Current scene validation may compare lifecycle token serial/slot to the RHI frame context because
-both are minted in the same single-threaded transaction. That equality is a migration guard, not a
-future cross-thread public contract.
+Lifecycle token serial and RHI frame serial are distinct domains even in the current single-threaded
+transaction. The lifecycle serial counts product-frame attempts; the RHI serial counts only Active
+presentation batches, because an Inactive batch owns no command frame. Resource binding therefore
+requires a valid RHI serial plus exact frames-in-flight/slot alignment, but never serial equality.
+The lifecycle resource-slot cursor advances only after `AcquireOutputs`, and
+`RhiFrameRetirementWaiter` maps the lifecycle serial to the submitted RHI context.
 
 RF-03/RHI v3 make the injected frame identity mandatory for current-frame presentation-target imports. Render paths
 must declare imported presentation/viewport/offscreen resources with ownership, target identity, extent, output
@@ -604,6 +607,12 @@ while (!shouldQuit) {
 
     // Keep only the newest framebuffer extent. During interactive resize rebuild at most
     // every 33 ms; WindowInteractiveResizeEnd forces the final extent immediately.
+    // A primary WindowRestored without a later non-zero framebuffer-resize event keeps a
+    // reconciliation request alive until the live framebuffer can be queried at non-zero size.
+    if resizeCoordinator.NeedsFramebufferExtentReconciliation() and liveFramebuffer > 0 →
+      RHI.NotifyPresentationTargetExtentChanged(primaryTarget, liveFramebuffer) +
+      renderPath.OnFramebufferResized
+      resizeCoordinator.ConfirmFramebufferExtentReconciled()
     if resizeCoordinator.TakeReadyExtent() →
       RHI.NotifyPresentationTargetExtentChanged(primaryTarget, extent) +
       renderPath.OnFramebufferResized
@@ -653,6 +662,13 @@ while (!shouldQuit) {
   DUCT_PROFILE_FRAME()
 }
 ```
+
+`WindowRestored` is an availability boundary, not proof that the operating system will also emit a
+new framebuffer-resize event. If the restored normal size equals the pre-minimize size, Windows may
+emit only the restore lifecycle fact. Application therefore reconciles the primary target from the
+live framebuffer after the event pump and keeps retrying while that query is still zero. This clears
+backend-local deferred `ZeroExtent` state without requiring a maximize/resize gesture. Supplemental
+restore events never mutate the primary presentation target.
 
 ### Event Routing Rules
 

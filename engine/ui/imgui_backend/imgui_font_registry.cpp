@@ -88,6 +88,15 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
                                      "ImGuiFontRegistry: font size must be positive",
                                      duct::ErrorSubsystem::Editor);
         }
+        switch (desc.glyphCoverage) {
+        case UiFontGlyphCoverage::DefaultLatin:
+        case UiFontGlyphCoverage::SimplifiedChineseCommon:
+            break;
+        default:
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ImGuiFontRegistry: invalid glyph coverage",
+                                     duct::ErrorSubsystem::Editor);
+        }
         auto fileResult = ValidateFontFile(desc.path);
         if (fileResult.IsErr()) {
             return fileResult;
@@ -151,6 +160,14 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
         // FreeType hinting remains enabled. A small coverage lift keeps Inter's 12-17 px
         // strokes crisp on dark editor surfaces without changing metrics or layout.
         config.RasterizerMultiply = 1.10F;
+        switch (desc.glyphCoverage) {
+        case UiFontGlyphCoverage::DefaultLatin:
+            config.GlyphRanges = io.Fonts->GetGlyphRangesDefault();
+            break;
+        case UiFontGlyphCoverage::SimplifiedChineseCommon:
+            config.GlyphRanges = io.Fonts->GetGlyphRangesChineseSimplifiedCommon();
+            break;
+        }
         ImFont* font = io.Fonts->AddFontFromFileTTF(path.c_str(), desc.sizePx, &config);
         if (font == nullptr) {
             for (const auto allocated : handles) {

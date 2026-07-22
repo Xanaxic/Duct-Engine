@@ -130,17 +130,17 @@ descriptor live count 与初始值一致。
 
 | ID | 动作 | 通过条件 | Vulkan | D3D12 |
 |---|---|---|---|---|
-| M1-01 | 把 `Synthetic Inspector` 拖出主 dockspace | 产生真实 OS aux window；首次可见即有 panel 内容，无黑/白空窗或连续闪屏 | ☐ P ☐ F | ☐ P ☐ F |
-| M1-02 | 把 aux 拖回 docking preview | panel 正常 redock，aux OS window 消失；diagnostics 最终无 target/ticket/Window 残留 | ☐ P ☐ F | ☐ P ☐ F |
-| M1-03 | 再拖出并点 aux 标题栏关闭 | 只关闭 aux；main 继续运行，`ShouldQuit` 不被置位 | ☐ P ☐ F | ☐ P ☐ F |
-| M1-04 | 三个 synthetic tools 全部拖出 | 主窗口 + 3 个 aux，共 4 个 native windows；仍只有一个 device 和一个 submission timeline | ☐ P ☐ F | ☐ P ☐ F |
-| M1-05 | 分别拉伸三个 aux | 只有目标 aux extent/generation 改变；main 和其他 aux 不被错误 resize | ☐ P ☐ F | ☐ P ☐ F |
-| M1-06 | 保持 aux 可见并最小化 main | aux 继续响应和刷新；primary minimized 不冻结 supplemental presentation | ☐ P ☐ F | ☐ P ☐ F |
-| M1-07 | 最小化全部窗口，再恢复任一窗口 | 无明显 busy-spin/失控占用；恢复后继续渲染和交互 | ☐ P ☐ F | ☐ P ☐ F |
+| M1-01 | 把 `Synthetic Inspector` 拖出主 dockspace | 产生真实 OS aux window；首次可见即有 panel 内容，无黑/白空窗或连续闪屏 | ☒ P ☐ F | ☒ P ☐ F |
+| M1-02 | 把 aux 拖回 docking preview | panel 正常 redock，aux OS window 消失；diagnostics 最终无 target/ticket/Window 残留 | ☒ P ☐ F | ☒ P ☐ F |
+| M1-03 | 再拖出并点 aux 标题栏关闭 | 只关闭 aux；main 继续运行，`ShouldQuit` 不被置位 | ☒ P ☐ F | ☒ P ☐ F |
+| M1-04 | 三个 synthetic tools 全部拖出 | 主窗口 + 3 个 aux，共 4 个 native windows；仍只有一个 device 和一个 submission timeline | ☒ P ☐ F | ☒ P ☐ F |
+| M1-05 | 分别拉伸三个 aux | 只有目标 aux extent/generation 改变；main 和其他 aux 不被错误 resize | ☒ P ☐ F | ☒ P ☐ F |
+| M1-06 | 保持 aux 可见并最小化 main | aux 继续响应和刷新；primary minimized 不冻结 supplemental presentation | ☒ P ☐ F | ☒ P ☐ F |
+| M1-07 | 最小化全部窗口，再恢复任一窗口 | 无明显 busy-spin/失控占用；恢复后继续渲染和交互 | ☒ P ☐ F | ☒ P ☐ F |
 | M1-08 | aux 在 100% 与 200% DPI 显示器之间来回拖动 | 窗口、鼠标命中、裁剪和 framebuffer extent 对齐，无跳位或错误缩放 | ☐ P ☐ F | ☐ P ☐ F |
-| M1-09 | main/aux 文本框交替做 IME 输入 | candidate window 跟随当前 viewport；旧窗口停止 text input；输入内容只是用户测试数据，不是产品中文文案 | ☐ P ☐ F | ☐ P ☐ F |
-| M1-10 | 观察 1/2/4 window 的 diagnostics | submission 仍为每帧一次；增加窗口不出现近似 N 倍 refresh stall；计数/budget 不单调泄漏 | ☐ P ☐ F | ☐ P ☐ F |
-| M1-11 | 关闭 main | 进入 primary close/退出流程；不是由某个 aux callback 越权直接销毁 Application | ☐ P ☐ F | ☐ P ☐ F |
+| M1-09 | 在 `Synthetic Inspector/Input` 依次以 docked → detached aux → redocked 状态输入固定短语 `中文输入测试`，并在 detached 状态点击 `Apply input as native title` | 三种状态均显示原文而不是问号；candidate window 跟随当前 caret/native viewport；离焦窗口停止 text input；native title 保持同一 UTF-8 短语；该子集探针不冒充产品中文字体/文案 | ☒ P ☐ F | ☒ P ☐ F |
+| M1-10 | 观察 1/2/4 window 的 diagnostics | submission 仍为每帧一次；增加窗口不出现近似 N 倍 refresh stall；计数/budget 不单调泄漏 | ☒ P ☐ F | ☒ P ☐ F |
+| M1-11 | 关闭 main | 进入 primary close/退出流程；不是由某个 aux callback 越权直接销毁 Application | ☒ P ☐ F | ☒ P ☐ F |
 
 ## 5. M1 一次性故障注入
 
@@ -148,8 +148,8 @@ descriptor live count 与初始值一致。
 
 | ID | Arm 与触发动作 | 通过条件 | Vulkan | D3D12 |
 |---|---|---|---|---|
-| M1-F1 | `Inject create target`，再拖出 tool | aux 保持隐藏并关闭；显示 typed create fault；main 继续 | ☐ P ☐ F | ☐ P ☐ F |
-| M1-F2 | 先拖出 tool，点 `Inject resize`，再拉伸 aux | 只关闭故障 aux；显示 typed resize fault；main 继续 | ☐ P ☐ F | ☐ P ☐ F |
+| M1-F1 | `Inject create target`，再拖出 tool | aux 保持隐藏并关闭；显示 typed create fault；main 继续 | ☐ P ☐ F | ☒ P ☐ F |
+| M1-F2 | 先拖出 tool，点 `Inject resize`，再拉伸 aux | 只关闭故障 aux；显示 typed resize fault；main 继续 | ☐ P ☐ F | ☒ P ☐ F |
 | M1-F3 | `Inject present`，再拖出 tool | 首次 Present 被替换为 typed fault；aux 不先闪出空帧；main 继续 | ☐ P ☐ F | ☐ P ☐ F |
 | M1-F4 | 拖出 tool，点 `Inject release`，再 redock/关闭 | 实际 cleanup 仍执行；显示 typed retirement fault；Window 不提前析构 | ☐ P ☐ F | ☐ P ☐ F |
 
@@ -189,16 +189,17 @@ Fail。真实 release cleanup 同时失败时必须显示 sticky fatal 并保留
 
 | 项目 | 当前实测 |
 |---|---|
-| Branch / commit | `codex/worktree` / `f7779971` |
-| Windows build | `debug-msvc-vcpkg-ninja` + `DUCT_BUILD_LABS=ON` + GPU tests：1150/1150 build targets passed |
-| Windows CPU/default tests | 2850/2850 executed tests passed；68 个 GPU/window tests 因默认配置 disabled |
+| Branch / commit | `codex/worktree` / `54d7084a` + M1 manual working-tree fixes |
+| Windows build | `debug-msvc-vcpkg-ninja` 最新完整增量构建 42/42 steps passed；`multi_window_lab` 已重链 |
+| Windows CPU/default tests | 2948 scheduled，0 failed；2947 passed + 1 条 D3D12 条件性 case declared Skipped |
 | Linux portability | WSL Ubuntu 24.04；GCC 2699/2699 + integration 26/26；Clang 2699/2699 + integration 26/26 |
 | Display coverage | 1920 x 1080、100% DPI、单显示器；200% DPI、跨显示器和 4K 项均 `Not run: display unavailable` |
 | S1 Project Manager baseline | **Pass (partial)**；无参数启动正式 Project Manager，人工确认显示与基本响应正常 |
-| Vulkan scripted soak | 100/100 passed；最终 `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0` |
-| Vulkan manual M1 | **Fail at M1-01**；首次拖出 `Synthetic Inspector` 后进程进入 fatal shutdown 并调用 `abort()` |
-| D3D12 scripted soak | **Pass after fix**；Agility + validation + GPU-based validation 开启，100/100 passed；最终 `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0` |
-| 当前裁决 | **Rejected**；D3D12 稳定性已复验通过，但 Vulkan M1-01 崩溃仍未修复，D3D12 UI 方向修复仍待人工可见签收 |
+| Vulkan scripted soak | **Pass after M1-07 fix**；100/100 passed；最终 `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0` |
+| Vulkan manual M1 | M1-01--M1-07、M1-09--M1-11 人工通过；M1-08 因显示环境不可用保持 Not run；1/2/3/4 viewport 与 0/1/2/3 aux 状态对应，全部 redock 后资源和辅助状态回到稳定值；关闭 main 后进程正常退出；aux 拖动帧率体感偏低仍是非阻塞观察 |
+| D3D12 scripted soak | **Pass after M1-07 fix**；Agility + validation + GPU-based validation 开启，100/100 passed；最终 `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0` |
+| D3D12 manual M1 | M1-01--M1-07、M1-09--M1-11 人工通过；方向、颜色、detach/redock/close/resize/minimize/restore/pacing 与固定中文三态均正常；M1-08 因显示环境不可用保持 Not run |
+| 当前裁决 | **Rejected pending remaining manual gates**；Vulkan/D3D12 在当前单显示器环境可执行的常规 M1 项均已签收；双 backend fault injection 和显示器缺失项仍未完成 |
 
 ### S1 实时人工进度
 
@@ -246,6 +247,149 @@ Fail。真实 release cleanup 同时失败时必须显示 sticky fatal 并保留
   `build/manual-gates/vulkan-manual.stderr.log`。
 - 边界：该结果推翻“Vulkan scripted 100-cycle 通过即可代表人工 detach 可用”的推断；scripted
   路径和真实鼠标 detach 没有覆盖同一时序。
+- 后续状态：该问题已由 `54d7084a` 修复；验收者随后完成 M1-01--M1-05，反复 detach/redock/close
+  后 target、ticket 与 Window 均回收，未再复现 abort。
+
+### LIVE-VULKAN-M1-06 — primary 最小化退出与多窗口 pacing（2026-07-22）
+
+- Gate：M1-06；同时阻塞 M1-10 pacing 签收。
+- 人工现象：主窗口 + aux 可见时最小化 main，所有窗口消失；移动多窗口时存在明显周期性卡顿。
+- 退出根因：最小化后的 surface capabilities 报告 `0 x 0`，旧路径把它作为 fatal swapchain-create
+  error；recreate 又在新 swapchain 成功前先销毁 present fence pool，导致退出清理追加
+  `presentation retirement fence pool storage is inconsistent`。
+- pacing 根因：每 target present fence pool 固定为 3（swapchain image count）。四窗口稳定段的可见
+  frame interval 为 P50 15 ms、P95 154 ms、P99 167 ms；单窗口基线为 P50 17 ms、P95 19 ms。
+  多 target 同步耗尽 pool 后连续返回 `NotReady`，形成约 150 ms 的周期性空洞。
+- 同时发现的恢复状态机缺口：`PresentationBatchInactive` 按 RHI 合同不推进 device frame serial/slot，
+  但 product lifecycle attempt 继续递增；全窗口 unavailable 后恢复会触发 serial/slot mismatch。
+- 修复：Vulkan 把 surface `0 x 0` 分类为 deferred `ZeroExtent`，recreate transaction 保留旧
+  swapchain 与跨 generation fence pool；present fence pool 在每 target 64-fence budget 内按需增长；
+  product lifecycle serial 与 RHI Active-batch serial 明确分域，resource-slot cursor 只在
+  `AcquireOutputs` 后推进。
+- 自动证据：Vulkan status/fence/extent、render lifecycle 与 Application frame transaction 定向
+  99/99 passed；默认 CTest 2943 scheduled、0 failed（1 declared Skipped）；Vulkan 与 D3D12 scripted
+  均 100/100 passed，最终均为
+  `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`，且 stderr 无 validation、device-loss
+  或 fatal match。日志：`build/watchdog-logs/20260722-231852-multi_window_lab.out.log`、
+  `build/watchdog-logs/20260722-232257-multi_window_lab.out.log`。
+- 人工复验：M1-06 Pass；最小化 main 后 aux 未消失，恢复后继续正常，移动窗口未见功能问题或
+  明显卡顿。验收者主观认为 aux 拖动帧率仍不算高，但整体体验可接受。该观察不替代 M1-10
+  的 submission、refresh stall 与 budget diagnostics 检查；M1-07--M1-11 仍需逐项验收。
+
+### LIVE-VULKAN-M1-07 — 全窗口恢复后 redock hover 失配（2026-07-23）
+
+- Gate：M1-07 Fail before fix。全部窗口最小化期间 CPU/风扇无异常；恢复后所有窗口继续刷新、移动，
+  但 aux 拖回 main 时 docking target 对不上，无法正常 redock。
+- 根因：Required backend 已声明 `ImGuiBackendFlags_HasMouseHoveredViewport`，Platform 也能在 Win32
+  capture 下通过 hit-test 返回鼠标实际下方且忽略 `NoInputs` dragged viewport 的 typed WindowId；但
+  backend 只把 captured mouse event 的 source WindowId 喂给 ImGui。最小化/恢复后的 focus/enter/leave
+  变化使该陈旧 source identity 持续存在，docking 因而把被拖 aux 而不是 main 当作 hovered viewport。
+- 修复：`ImGuiBackend::BeginFrame()` 在处理完 queued event 后、`ImGui::NewFrame()` 前采样物理 desktop
+  pointer 与 hovered Duct window，并用同一 snapshot 覆盖 event-time mouse position/viewport identity；
+  cursor 同步也在该边界执行。
+- RED/GREEN：回归测试先确认旧路径保留伪造 aux 坐标 `(2028, 1150)` 和 aux viewport ID，随后确认修复后
+  恢复真实物理坐标 `(1128, 450)` 与 main viewport ID。ImGui platform/viewport 定向测试 35/35 passed。
+- 自动证据：修复后 Vulkan 与 D3D12 scripted 均 100/100 passed，最终均为
+  `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`。日志：
+  `build/watchdog-logs/20260723-000726-multi_window_lab.out.log`、
+  `build/watchdog-logs/20260723-000826-multi_window_lab.out.log`。
+- 人工边界：scripted redock 不产生真实鼠标 capture/hover；M1-07 仍为 Fail，直到验收者重新执行
+  “全部最小化 → 恢复 → 手动 redock”并确认 docking preview 与回收状态正常。
+
+### LIVE-VULKAN-M1-07B — redock 已成功但 primary 需最大化才重绘（2026-07-23）
+
+- Gate：M1-07 继续 Fail。验收者确认 hover 修复后三个 aux 都能拖回 docking target，但 normal-size
+  primary 只显示灰色；执行 maximize 后三个已 redock panel 立即全部出现。
+- 结论：dock tree 与 panel ownership 没丢，失败边界是 primary presentation availability。Vulkan 在
+  minimize 时把 target 保留为 deferred `ZeroExtent`；恢复到原尺寸时 Windows 可以只发
+  `WindowRestored`，旧 Application 只消费非零 `WindowFramebufferResize`，因此 target 保持 zero pending。
+  maximize 产生的新 resize 恰好解除该状态。
+- 修复：`WindowResizeCoordinator` 仅为 primary `WindowRestored` 保留 framebuffer reconciliation 请求；
+  `game_loop` 在 event pump 后查询 live framebuffer，成功应用非零 extent 后才确认请求。若恢复查询仍为
+  zero，请求跨帧保留；同一 pump 已收到非零 framebuffer resize 时不重复查询；aux restore 不影响 primary。
+- 自动回归：`duct_test_window_resize_coordinator` 新增 primary restore、supplemental isolation、non-zero
+  resize supersession 三个用例；完整非 benchmark CTest 2947/2947 scheduled、0 failed（2946 passed +
+  1 declared skipped）。修复后 Vulkan/D3D12 scripted 各 100/100 passed，最终均为
+  `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`；日志：
+  `build/watchdog-logs/20260723-004542-multi_window_lab.out.log`、
+  `build/watchdog-logs/20260723-004638-multi_window_lab.out.log`。自动证据本身不替代下述真实 GUI
+  复验签收。
+- 人工复验：Pass。验收者再次执行“全部三个 tool 拖出 → `Win+D` → 恢复 → 保持 normal-size
+  primary 依次 redock 三个 aux”，主窗口立即正常显示，未再依赖 maximize 或 resize；M1-07 正式签收。
+
+### LIVE-VULKAN-M1-09 — 中文 IME 提交显示为问号（2026-07-23）
+
+- Gate：M1-09 blocked before fix。验收者在 `Synthetic Inspector/Input` 提交中文后只看到问号，无法
+  区分 UTF-8 数据损坏与字体缺字形，也不能据此签收。
+- 根因：SDL text input → typed UTF-8 event → `AddInputCharactersUTF8` 链保持多字节数据；真正缺口是
+  legacy single-atlas 只注册 Inter/JetBrains Mono 的 Latin coverage，没有可观察的中文字形。
+- 修复：`UiFontAssetDesc` 增加显式 `UiFontGlyphCoverage`；registry 在 atlas 上传前写入对应 glyph
+  ranges。lab 使用 OFL 的 63 KB `Duct IME Probe` 子集作为默认字体，只覆盖 ASCII 与固定短语
+  `中文输入测试`，不冒充产品 CJK fallback。
+- 自动证据：glyph coverage 回归先红后绿；font/IME/SDL event 定向 141/141 passed；完整默认 CTest
+  2948 scheduled、0 failed（2947 passed + 1 declared Skipped）；Vulkan/D3D12 scripted 1/1 均回到
+  `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`。
+- 人工复验：Pass。验收者确认固定短语在 docked → detached aux → redocked 三态均正常显示；只有
+  `Synthetic Inspector` 按设计改变标题，detached/redocked 后标题保持；candidate window 跟随当前
+  caret/native viewport，离焦后停止 text input。M1-09 正式签收。
+
+### LIVE-VULKAN-M1-10 — 1/2/4 窗口 pacing 与资源回收（2026-07-23）
+
+- 人工复验：Pass。依次观察全 docked、1 个 aux、2 个 aux、3 个 aux 和最终全部 redock；ImGui
+  viewport 数为 1/2/3/4/1，live aux Window 与 target 同步为 0/1/2/3/0，retiring、unreleased、ticket、
+  fault 和 sticky fatal 始终为 0。
+- submission 证据：各截图中 frame 与 submitted GPU progress 始终只差当前在建帧，submitted 与
+  completed 相等；2-window 与 4-window 的 180-sample 平均 CPU frame interval 分别为 17.328 ms 和
+  17.422 ms，最终全部 redock 后为 16.767 ms，没有近似随窗口数倍增的 refresh stall。
+- 资源证据：RHI live resource 在全部状态均为 5，最终 redock 后仍为 5，没有单调增长。人工界面曾把
+  `baseline` 显示为 1；根因是 manual mode 在首帧惰性创建 ImGui render resources 之前取样。lab 已改为
+  等待 8 个 warmup frame，并且只在单 viewport、无 aux/retirement/fault 状态下记录 manual baseline；
+  这是诊断取样错误，不是资源泄漏。
+- 修复后自动证据：`multi_window_lab` 定向构建通过；Vulkan 与 D3D12 scripted 1-cycle 均通过并回到
+  `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`。
+
+### LIVE-VULKAN-M1-11 — primary close（2026-07-23）
+
+- 人工复验：Pass。验收者在新版 Vulkan manual lab 中确认 warmup 后 RHI resource 显示为稳定
+  `5 (baseline 5)`，随后点击 main 右上角关闭；所有窗口随 primary close 流程退出，无错误弹窗、
+  残留窗口或卡死。Vulkan 在当前单显示器环境可执行的 M1 gate 全部完成。
+
+### LIVE-D3D12-M1-COLOR-03 — UI 颜色与固定中文修复后复验通过（2026-07-23）
+
+- 人工结果：验收者按 Vulkan 流程完整操作 D3D12 manual lab；UI 方向正常，detach/redock、aux close、
+  三窗口全拖出/拖回、resize、最大化后 redock、pacing 和 primary close 均无功能问题。因此
+  M1-01--M1-07、M1-09--M1-11 签收；M1-08 仍受显示环境限制。
+- 中文边界：lab 探针字体只含固定短语 `中文输入测试` 的字形；输入其他中文显示 `?` 是已声明的子集
+  限制，不是 D3D12 IME 数据损坏。验收者已确认固定短语在 docked/detached/redocked 三态均正常，
+  native title 保持中文且没有问号；M1-09 正式签收。
+- 颜色现象：同一 ImGui 主题在 D3D12 显著深于 Vulkan。Vulkan SDR swapchain attachment 为 sRGB；
+  D3D12 flip-model swapchain 使用 `R8G8B8A8_UNORM` storage，并把同一 UNORM format 同时作为 RTV 与
+  `PresentationTargetInfo::colorFormat`，导致线性 ImGui shader 输出缺少 sRGB encode。
+- 修复：DXGI swapchain storage 与 `ResizeBuffers` 继续使用 flip-model 要求的
+  `R8G8B8A8_UNORM`；back buffer 显式创建 `R8G8B8A8_UNORM_SRGB` RTV，RHI 对外报告实际 attachment
+  format `R8G8B8A8_SRGB`，从而让 FrameGraph/PSO/RTV 与 Vulkan 颜色空间一致。没有在 lab/theme/shader
+  中硬调颜色。
+- RED/GREEN：`D3D12ClearIntegration` 先因实际返回 UNORM 而失败，修复后通过；`multi_window_lab`
+  D3D12 validation + GPU-based validation scripted 1-cycle 通过，最终
+  `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`，无 PSO/RTV format validation error。
+- 人工复验：Pass。验收者确认新版 D3D12 颜色正常，不再显著深于 Vulkan；sRGB attachment parity
+  正式签收。
+
+### LIVE-D3D12-M1-FAULT-04 — 一次性故障注入（2026-07-23）
+
+- M1-F1：Pass。点击 `Inject target creation` 后拖出 `Synthetic Inspector`，aux 直接关闭，没有留下
+  空白窗口；main 继续运行；`Recovered supplemental faults` 显示
+  `presentation-target-create ... Injected one-shot presentation-target creation failure`。
+- M1-F2：Fail before fix。验收者先拖出 `Synthetic Metrics`，再点击 `Inject resize` 并拉伸；typed
+  `presentation-target-resize` fault 正常入队，但 aux 仍可继续 resize/redock。根因是 resize fault 在
+  Dear ImGui `UpdatePlatformWindows()` 的 `Renderer_SetWindowSize` callback 内设置
+  `PlatformRequestClose`，同一次 platform update 末尾又被 Dear ImGui 清除。
+- M1-F2 修复：Duct viewport record 持久保存 resize-failure close request，并在
+  `UpdatePlatformWindows()` 返回后重新提交。真实帧序回归先红后绿；ImGui viewport backend 20/20
+  passed；`multi_window_lab` 已重新链接。
+- M1-F2 人工复验：Pass。验收者在重启后的新版 D3D12 lab 中重新执行 resize injection；
+  `Synthetic Metrics` 正确关闭，main 继续运行，`Recovered supplemental faults` 显示 typed
+  `presentation-target-resize` fault。
 
 ### LIVE-S1-HANDOFF-04 — Workspace 提前可见导致正式启动失败
 
@@ -318,28 +462,66 @@ Fail。真实 release cleanup 同时失败时必须显示 sticky fatal 并保留
 
 ### 已完成的自动证据
 
-- `debug-msvc-vcpkg-ninja` 全量增量构建：392 个 build steps 完成，0 failed。
+- `debug-msvc-vcpkg-ninja` 最新完整增量构建：42 个 build steps 完成，0 failed。
+- `debug-msvc-ninja-no-benchmark` 默认 CTest：2948 scheduled，0 failed；2947 passed，1 条
+  D3D12 条件性 case declared Skipped。日志：
+  `build/watchdog-logs/20260723-015028-with_msvc_env.out.log`。
+- font/IME/SDL event 定向回归：141/141 passed；Vulkan/D3D12 scripted smoke：各 1/1 passed。
 - startup/platform/D3D12 diagnostics/shader/Vulkan+D3D12 GPU 定向回归：158/158 passed。
 - D3D12 fence + hidden multi-target 定向回归：11/11 passed。
 - D3D12 `multi_window_lab` validation + GPU-based validation：100/100 cycles passed，资源归零。
 - ArchMap：`check`、`generate`、`check --generated` clean；ArchMap pytest 9/9 passed。
 
-### 明确未完成的测试
+### 当前未重跑的自动范围
 
-- `debug-msvc-ninja-no-benchmark` 全量 CTest 按验收者要求提前停止：398/2930 已完成且均 passed；
-  test 399 正在执行时终止，剩余 2532 项没有形成结果，不能声明全量通过。日志：
-  `build/watchdog-logs/20260722-175418-with_msvc_env.out.log`。
-- 本次提交前不再启动其它编译、CTest、Linux/WSL 或 benchmark。
+- 本 working tree 未重新执行 Linux/WSL portability 与 opt-in benchmark；不得引用本节更早提交的结果
+  作为当前改动后的新证据。
 
 ### 明确未完成人工签收的任务
 
 - S1：只确认 Project Manager baseline 正常；修复后的 PM/CLI 项目启动、Vulkan/D3D12 正式入口及
   S1-01--S1-12 整体矩阵尚未形成完整人工签收。
-- D3D12 UI：shader 方向修复已有自动 contract，但正向显示、拖出 follower、redock/close 仍未人工复验。
-- Vulkan M1：M1-01 仍是已知 `abort()` 失败；因此 M1-02--M1-11 未继续人工审核。
-- D3D12 M1：修复后的 M1-01--M1-11 未完成人工矩阵。
-- 故障注入：Vulkan/D3D12 的 M1-F1--M1-F4 均未人工审核。
+- D3D12 UI：正向显示、颜色、detach/redock/close 与固定中文三态均已人工通过。
+- Vulkan M1：M1-01--M1-07、M1-09--M1-11 已人工通过；aux 拖动帧率体感偏低作为非阻塞观察保留；
+  M1-08 因当前无 200% DPI 第二显示器为 Not run。
+- D3D12 M1：M1-01--M1-07、M1-09--M1-11 已人工通过；M1-08 因显示环境不可用为 Not run。
+- 故障注入：D3D12 M1-F1--M1-F2 已人工通过；D3D12 M1-F3--M1-F4 与 Vulkan M1-F1--M1-F4
+  尚未人工审核。
 - 显示环境：200% DPI、跨显示器及 4K 项因当前硬件环境不可用而 Not run。
 
-当前提交不是整套人工验收 Accepted；下次继续时优先复现并解决 Vulkan M1-01，然后依次完成上述
-人工矩阵，不得把 scripted soak 或自动测试替代为人工 Pass。
+当前 working tree 不是整套人工验收 Accepted；下一步执行双 backend fault injection。
+M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
+自动测试或单屏缩放替代为人工 Pass。
+
+## 9. 下班前提交交接（2026-07-23）
+
+### 今日最终状态
+
+- Vulkan 与 D3D12 在当前单显示器环境可执行的常规 M1 项均已人工签收；两者 M1-08 因缺少
+  100%/200% DPI 双显示器保持 Not run。
+- D3D12 M1-F1、M1-F2 已人工通过。M1-F2 曾复现“typed resize fault 已记录但 aux 不关闭”，已修复
+  Dear ImGui platform update 清除瞬时 close request 的真实帧序缺口，并由人工复验签收。
+- D3D12 M1-F3 已观察到 `present ... Injected one-shot presentation-target present failure`，且
+  `Synthetic Inspector` 关闭；但验收者未能确认过程中是否出现空白/黑白闪窗，因此本项仍不签收，
+  明日需在诊断面板改造后重跑。
+- `Multi-Window Diagnostics` 当前以强制左上角浮层覆盖 dockspace 并拦截后方输入，严重妨碍人工测试。
+  已选定“作为第四个普通 dockable 工具窗口、默认与 `Synthetic Hierarchy` 共用左侧标签组”的方案，
+  设计规格见 `docs/plans/batch-m1-multi-window-diagnostics-docking-spec.md`；尚未实现。
+
+### 本提交最新验证边界
+
+- resize close request 真实 platform-update 帧序回归先红后绿。
+- ImGui viewport backend：20/20 passed。
+- `multi_window_lab` 已在 `debug-msvc-vcpkg-ninja` 重新链接。
+- `clang-format --dry-run --Werror`（本次改动的 ImGui viewport 源码/测试）通过；`git diff --check`
+  通过。
+- 完整默认 CTest 的最近结果仍为本文件上节记录的 2948 scheduled、0 failed；M1-F2 最后增量之后只
+  重跑了上述 20 项定向测试，不得把它表述为最后增量后的全量重跑。
+
+### 明日唯一续接顺序
+
+1. 实现并验证 `batch-m1-multi-window-diagnostics-docking-spec.md`。
+2. Vulkan/D3D12 各跑一次 scripted 1-cycle，确认仍只操作三个 synthetic tools 且最终资源归零。
+3. 重跑 D3D12 M1-F3，明确检查首次 present 前没有空白/黑白窗口闪现；通过后执行 M1-F4。
+4. 执行 Vulkan M1-F1--M1-F4。
+5. S1 完整人工矩阵与双显示器 M1-08 继续作为独立未完成项保留，不与本轮 fault injection 混签。

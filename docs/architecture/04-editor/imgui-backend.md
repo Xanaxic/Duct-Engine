@@ -51,7 +51,7 @@ ImGui flags 和 RHI binding 细节都留在 `.cpp`/private helpers。实验室�
 | --- | --- |
 | `ImGuiPlatformInput` | platform event → input capture/native IO |
 | `ImGuiViewportBackend` | Required policy 的 PlatformIO/Renderer callbacks、主窗口 borrow、aux Window/target/retirement ownership、typed fault mailbox |
-| `ImGuiFontRegistry` | asset-backed fonts，实现 `ui_theme::IUiFontResolver` |
+| `ImGuiFontRegistry` | asset-backed fonts，实现 `ui_theme::IUiFontResolver`；`UiFontAssetDesc` 显式声明 legacy atlas 的 glyph coverage，禁止把动态 glyph 查询误当成已上传字形 |
 | `ImGuiTextureRegistry` | opaque texture handle、跨 backend rebuild 单调 generation、per-frame binding 和显式 budget |
 | `ImGuiRhiRenderer` | native draw data 的 RHI translation/submission |
 | `ImGuiBackend` | 上述组件的生命周期 facade |
@@ -84,11 +84,19 @@ aux acquire/present/create/resize 的可完整回滚失败进入有界 `Suppleme
 quit、伪造 primary Presented 或暗中把 Required 切回 Disabled。
 
 绝对桌面鼠标、hovered viewport、跨窗口 capture、focus、cursor、per-window DPI、monitor snapshot 和
-IME 都按 typed `WindowId` 路由。一个 ImGui context 的 mixed-DPI 字体锐度仍是未来 UI owner 的产品策略；
-当前 contract 保证坐标、framebuffer scale、candidate rect 和 target extent 事实真实，不冒充视觉 polish。
+IME 都按 typed `WindowId` 路由。Required 路径在 queued event 处理完成后、`ImGui::NewFrame()` 前重新采样
+物理 desktop pointer 与 hovered Duct window；该 snapshot 必须覆盖 capture source event 的窗口身份，且
+Win32 hit-test 忽略 `NoInputs` dragged viewport，保证 restore 后和跨窗口拖拽期间 docking target 仍由鼠标
+实际下方 viewport 决定。一个 ImGui context 的 mixed-DPI 字体锐度仍是未来 UI owner 的产品策略；当前
+contract 保证坐标、framebuffer scale、candidate rect 和 target extent 事实真实，不冒充视觉 polish。
 
 默认 UI texture budget 是固定值；超限返回显式错误，禁止隐式扩容、每帧 reset descriptor 或
 固定 texture ceiling 由初始化描述显式提供；backend 不会静默扩容，也不拥有任何视觉 quality/effect tier。
+
+字体 coverage 默认是 Latin；需要中文认证的 owner 必须显式选择
+`UiFontGlyphCoverage::SimplifiedChineseCommon` 并提供真实含目标字形的字体。`multi_window_lab` 使用只含
+ASCII 与固定短语 `中文输入测试` 的 OFL 子集，目的是让 M1 IME/UTF-8 gate 可观察；它不是产品中文
+fallback、localization coverage 或复杂文本 shaping 的完成声明。
 
 `UiTextureHandle` 的失效真实性只由 `ImGuiTextureRegistry` 拥有。registry 的 generation allocator
 贯穿同一 registry 对象的全部 `Initialize()` / `Shutdown()` 周期，不随 DPI rebuild 重置；逻辑

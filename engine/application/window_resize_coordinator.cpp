@@ -19,11 +19,18 @@ void WindowResizeCoordinator::Observe(const platform::Event& event) noexcept {
             forceCommit_ = true;
         }
         break;
+    case platform::EventType::WindowMinimized:
+        framebufferExtentReconciliationPending_ = false;
+        break;
+    case platform::EventType::WindowRestored:
+        framebufferExtentReconciliationPending_ = true;
+        break;
     case platform::EventType::WindowFramebufferResize: {
         const auto width = event.data.windowFramebufferResize.width;
         const auto height = event.data.windowFramebufferResize.height;
         if (width > 0 && height > 0) {
             pendingExtent_ = FramebufferExtent{.width = width, .height = height};
+            framebufferExtentReconciliationPending_ = false;
         }
         break;
     }
@@ -55,6 +62,14 @@ auto WindowResizeCoordinator::TakeReadyExtent(Clock::time_point now) noexcept
     lastCommit_ = now;
     forceCommit_ = false;
     return extent;
+}
+
+bool WindowResizeCoordinator::NeedsFramebufferExtentReconciliation() const noexcept {
+    return framebufferExtentReconciliationPending_;
+}
+
+void WindowResizeCoordinator::ConfirmFramebufferExtentReconciled() noexcept {
+    framebufferExtentReconciliationPending_ = false;
 }
 
 bool WindowResizeCoordinator::IsInteractiveResize() const noexcept {

@@ -27,6 +27,11 @@ class WindowResizeCoordinator {
     void CompleteEventPump() noexcept;
     [[nodiscard]] auto TakeReadyExtent(Clock::time_point now) noexcept
         -> std::optional<FramebufferExtent>;
+    // A restore is not guaranteed to emit a framebuffer-resize event when the restored size is
+    // unchanged. Keep reconciliation pending until the caller has queried and applied a live,
+    // non-zero framebuffer extent.
+    [[nodiscard]] bool NeedsFramebufferExtentReconciliation() const noexcept;
+    void ConfirmFramebufferExtentReconciled() noexcept;
     [[nodiscard]] bool IsInteractiveResize() const noexcept;
     [[nodiscard]] bool HasPendingExtent() const noexcept;
     [[nodiscard]] auto EventPumpGeneration() const noexcept -> std::uint64_t;
@@ -38,6 +43,7 @@ class WindowResizeCoordinator {
     std::optional<Clock::time_point> lastCommit_;
     bool interactiveResize_ = false;
     bool forceCommit_ = false;
+    bool framebufferExtentReconciliationPending_ = false;
     std::uint64_t eventPumpGeneration_ = 0;
     platform::WindowId primaryWindowId_{};
 };

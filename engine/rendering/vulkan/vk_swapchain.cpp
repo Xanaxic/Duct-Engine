@@ -273,7 +273,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     const VkPresentModeKHR presentMode = std::move(presentModeResult).Unwrap();
     const VkExtent2D extent = ChooseExtent(capabilities, preferredWidth, preferredHeight);
 
-    if (extent.width == 0 || extent.height == 0) {
+    if (detail::ClassifyVulkanSwapchainExtent(extent) ==
+        detail::VulkanSwapchainExtentDisposition::ZeroExtent) {
         return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
                                             "Swapchain extent is 0 (window minimized?)",
                                             duct::ErrorSubsystem::Rendering);
@@ -447,22 +448,49 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
 
 // ── VulkanSwapchain::Recreate ───────────────────────────────────
 
-auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Result<void> {
-    if (width == 0 || height == 0) {
-        // Minimized — defer recreation.
+auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height)
+    -> Result<VulkanSwapchainRecreateDisposition> {
+    const auto deferZeroExtent = [this](VkExtent2D extent) {
         needsRecreation_ = true;
-        pendingWidth_ = width;
-        pendingHeight_ = height;
-        return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-                                 "Cannot recreate swapchain with zero-sized framebuffer",
-                                 duct::ErrorSubsystem::Rendering);
+        pendingWidth_ = extent.width;
+        pendingHeight_ = extent.height;
+        return Result<VulkanSwapchainRecreateDisposition>::Ok(
+            VulkanSwapchainRecreateDisposition::DeferredZeroExtent);
+    };
+    if (width == 0 || height == 0) {
+        return deferZeroExtent(VkExtent2D{.width = width, .height = height});
+    }
+
+    VkSurfaceCapabilitiesKHR capabilities{};
+    const VkResult capabilitiesResult =
+        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice_, surface_, &capabilities);
+    if (capabilitiesResult != VK_SUCCESS) {
+        return Result<VulkanSwapchainRecreateDisposition>::Err(
+            MakeVkError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR(recreate)", capabilitiesResult,
+                        ErrorCode::SwapchainCreationFailed));
+    }
+    const VkExtent2D recreateExtent = ChooseExtent(capabilities, width, height);
+    if (detail::ClassifyVulkanSwapchainExtent(recreateExtent) ==
+        detail::VulkanSwapchainExtentDisposition::ZeroExtent) {
+        return deferZeroExtent(recreateExtent);
     }
 
     auto recreated = Create(physicalDevice_, device_, surface_, graphicsQueueFamily_,
                             presentQueueFamily_, requestedMaxFramesInFlight_, preferredPresentMode_,
                             width, height, requireTransferSrc_, swapchain_, frameSyncSlotCount_);
     if (recreated.IsErr()) {
-        return Result<void>::Err(std::move(recreated).TakeError());
+        // The surface can become minimized between the preflight query and Create's query. Preserve
+        // the old swapchain and classify that race as deferred availability instead of a fatal
+        // recreation failure.
+        VkSurfaceCapabilitiesKHR retryCapabilities{};
+        const VkResult retryResult = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
+            physicalDevice_, surface_, &retryCapabilities);
+        if (retryResult == VK_SUCCESS &&
+            detail::ClassifyVulkanSwapchainExtent(ChooseExtent(retryCapabilities, width, height)) ==
+                detail::VulkanSwapchainExtentDisposition::ZeroExtent) {
+            return deferZeroExtent(ChooseExtent(retryCapabilities, width, height));
+        }
+        return Result<VulkanSwapchainRecreateDisposition>::Err(std::move(recreated).TakeError());
     }
 
     *this = std::move(recreated).Unwrap();
@@ -470,7 +498,8 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
     pendingWidth_ = 0;
     pendingHeight_ = 0;
 
-    return Result<void>::Ok();
+    return Result<VulkanSwapchainRecreateDisposition>::Ok(
+        VulkanSwapchainRecreateDisposition::Recreated);
 }
 
 // ── VulkanSwapchain::AcquireNextImage ───────────────────────────

@@ -185,25 +185,15 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
     }
 
     auto BindFrameResourceContext(RenderFrameResourceContext context) -> Result<void> override {
-        if (!activeToken_.has_value()) {
-            return Result<void>::Err(ErrorCode::InvalidData, "missing active token",
-                                     duct::ErrorSubsystem::Application);
-        }
-        if (context.framesInFlight == 0) {
-            return Result<void>::Err(ErrorCode::InvalidData, "invalid frames in flight",
-                                     duct::ErrorSubsystem::Application);
-        }
-        if (context.frameSerial != activeSerial_.value) {
-            return Result<void>::Err(ErrorCode::InvalidData, "RHI serial mismatch",
-                                     duct::ErrorSubsystem::Application);
-        }
-        auto slot = activeToken_->GetFrameSlot();
-        if (slot.IsErr()) {
-            return Result<void>::Err(std::move(slot).TakeError());
-        }
-        if (context.frameSlot != slot.Unwrap().value) {
-            return Result<void>::Err(ErrorCode::InvalidData, "RHI slot mismatch",
-                                     duct::ErrorSubsystem::Application);
+        auto valid =
+            duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+                .ownerName = "TestManagedLifecyclePath",
+                .activeToken = activeToken_.has_value() ? &*activeToken_ : nullptr,
+                .expectedFramesInFlight = 2,
+                .context = context,
+            });
+        if (valid.IsErr()) {
+            return valid;
         }
         activeFrameResource_ = context;
         return Result<void>::Ok();
@@ -744,6 +734,29 @@ TEST(ApplicationRenderPathLifecycle,
         << "the unavailable target is detected before runtime/UI frame acquisition";
 }
 
+TEST(ApplicationRenderPathLifecycle,
+     PrimaryRestoreAfterInactiveFrameKeepsLifecycleAndRhiResourceDomainsAligned) {
+    MockDevice device;
+    device.SetPrimaryPresentationTarget(0, 0, duct::rhi::Format::B8G8R8A8_UNorm);
+    auto runtime = MakeTestRenderRuntime();
+    auto& path = *runtime.path;
+    auto context = MakeProductContext(device);
+
+    auto inactive = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+    ASSERT_TRUE(inactive.IsOk()) << inactive.GetError().Message();
+    ASSERT_TRUE(std::holds_alternative<duct::app::RenderFrameNotPresented>(inactive.Unwrap()));
+
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    auto restored = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(restored.IsOk()) << restored.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<duct::app::RenderFramePresented>(restored.Unwrap()));
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+}
+
 TEST(ApplicationRenderPathLifecycle, InvalidBatchFrameContextAbortsActiveRhiAndLifecycleFrames) {
     MockDevice device;
     device.SetFrameConfig(0);
@@ -997,7 +1010,7 @@ TEST(ApplicationRenderPathLifecycle, FrameSlotComesFromBoundRhiFrameContext) {
     EXPECT_TRUE(path.CurrentRenderFrameSlot().IsErr());
 }
 
-TEST(ApplicationRenderPathLifecycle, RejectsRhiFrameResourceThatDoesNotMatchLifecycleToken) {
+TEST(ApplicationRenderPathLifecycle, RejectsMismatchedRhiSlotButAllowsDistinctSerialDomain) {
     TestSceneRuntimeLifecyclePath path;
     EngineContext context{};
 
@@ -1013,7 +1026,7 @@ TEST(ApplicationRenderPathLifecycle, RejectsRhiFrameResourceThatDoesNotMatchLife
                                                   .framesInFlight = 2,
                                                   .frameSerial = 2,
                                               })
-                    .IsErr());
+                    .IsOk());
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
 }
 
@@ -1083,7 +1096,7 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsExactToken
             .IsOk());
 }
 
-TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatchedSerial) {
+TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingAcceptsDistinctRhiSerialDomain) {
     auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
         .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
         .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
@@ -1111,6 +1124,39 @@ TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsMismatched
                                                                   .frameSlot = 0,
                                                                   .framesInFlight = 2,
                                                                   .frameSerial = 2,
+                                                              },
+                                                      })
+            .IsOk());
+}
+
+TEST(ApplicationRenderPathLifecycle, SharedFrameResourceBindingRejectsInvalidRhiSerial) {
+    auto lifecycleResult = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
+        .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kOwner,
+    });
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
+    auto lifecycle = std::move(lifecycleResult).Unwrap();
+
+    auto tokenResult = lifecycle.BeginFrame(RenderFrameBeginDesc{
+        .kind = RenderFrameKind::SceneWithUiComposite,
+        .ownerToken = kOwner,
+        .outputSet = MakeOutputSet(),
+    });
+    ASSERT_TRUE(tokenResult.IsOk()) << tokenResult.GetError().Message();
+    auto token = std::move(tokenResult).Unwrap();
+
+    EXPECT_TRUE(
+        duct::app::ValidateRenderFrameResourceBinding(duct::app::RenderFrameResourceBindingDesc{
+                                                          .ownerName = "test lifecycle",
+                                                          .activeToken = &token,
+                                                          .expectedFramesInFlight = 2,
+                                                          .context =
+                                                              RenderFrameResourceContext{
+                                                                  .frameSlot = 0,
+                                                                  .framesInFlight = 2,
+                                                                  .frameSerial = 0,
                                                               },
                                                       })
             .IsErr());

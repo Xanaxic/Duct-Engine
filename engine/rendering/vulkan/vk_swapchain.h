@@ -12,6 +12,11 @@
 
 namespace duct::rhi::vulkan {
 
+enum class VulkanSwapchainRecreateDisposition : std::uint8_t {
+    Recreated,
+    DeferredZeroExtent,
+};
+
 // Manages one Vulkan presentation target: swapchain images/views plus target-local acquire/present
 // synchronization. Device command buffers and submission fences belong to VulkanFrameExecutor.
 class VulkanSwapchain {
@@ -36,7 +41,8 @@ class VulkanSwapchain {
 
     // Rebuild the swapchain (e.g. after window resize).
     // The device must be idle before this is called.
-    auto Recreate(std::uint32_t width, std::uint32_t height) -> Result<void>;
+    auto Recreate(std::uint32_t width, std::uint32_t height)
+        -> Result<VulkanSwapchainRecreateDisposition>;
 
     // Acquire one image while preserving the native status for the typed batch classifier.
     [[nodiscard]] auto AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFence fence,

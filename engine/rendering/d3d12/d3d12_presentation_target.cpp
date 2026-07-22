@@ -16,7 +16,8 @@ namespace duct::rhi::d3d12 {
 
 namespace {
 
-constexpr DXGI_FORMAT kPresentationFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+constexpr DXGI_FORMAT kPresentationSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+constexpr DXGI_FORMAT kPresentationRenderTargetFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 constexpr UINT kPresentationSwapchainFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 
 [[nodiscard]] auto PresentationTargetError(ErrorCode code, std::string message) -> Error {
@@ -113,7 +114,7 @@ auto D3D12PresentationTarget::Create(D3D12PresentationTargetCreateInfo info)
     DXGI_SWAP_CHAIN_DESC1 desc{};
     desc.Width = target->width_;
     desc.Height = target->height_;
-    desc.Format = kPresentationFormat;
+    desc.Format = kPresentationSwapchainFormat;
     desc.SampleDesc.Count = 1;
     desc.SampleDesc.Quality = 0;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -162,7 +163,8 @@ auto D3D12PresentationTarget::Create(D3D12PresentationTargetCreateInfo info)
             MakeD3D12Error(*target->deviceLostTracker_, "IDXGIFactory::MakeWindowAssociation",
                            result, target->device_, ErrorCode::SwapchainCreationFailed));
     }
-    target->format_ = kPresentationFormat;
+    target->swapchainFormat_ = kPresentationSwapchainFormat;
+    target->renderTargetFormat_ = kPresentationRenderTargetFormat;
 
     auto rebuild = target->RebuildRenderTargets();
     if (rebuild.IsErr()) {
@@ -210,7 +212,7 @@ auto D3D12PresentationTarget::ApplyPendingResizeAfterGpuIdle() -> Result<void> {
 
     renderTargets_.clear();
     const HRESULT result = swapchain_->ResizeBuffers(bufferCount_, pendingWidth_, pendingHeight_,
-                                                     format_, kPresentationSwapchainFlags);
+                                                     swapchainFormat_, kPresentationSwapchainFlags);
     if (FAILED(result)) {
         Error error = MakeD3D12Error(*deviceLostTracker_, "IDXGISwapChain::ResizeBuffers", result,
                                      device_, ErrorCode::SwapchainCreationFailed);
@@ -270,7 +272,7 @@ auto D3D12PresentationTarget::IsFrameLatencyCompletionReady() const noexcept -> 
 }
 
 auto D3D12PresentationTarget::GetFormat() const noexcept -> Format {
-    return ToRhiFormat(format_);
+    return ToRhiFormat(renderTargetFormat_);
 }
 
 auto D3D12PresentationTarget::RebuildRenderTargets() -> Result<void> {
@@ -291,7 +293,12 @@ auto D3D12PresentationTarget::RebuildRenderTargets() -> Result<void> {
                                                     "IDXGISwapChain::GetBuffer", result, device_,
                                                     ErrorCode::SwapchainCreationFailed));
         }
-        device_->CreateRenderTargetView(renderTargets[index].Get(), nullptr, handle);
+        D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{};
+        rtvDesc.Format = renderTargetFormat_;
+        rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+        rtvDesc.Texture2D.MipSlice = 0;
+        rtvDesc.Texture2D.PlaneSlice = 0;
+        device_->CreateRenderTargetView(renderTargets[index].Get(), &rtvDesc, handle);
         if (enableDebugLabels_) {
             std::array<char, 64> name{};
             std::snprintf(name.data(), name.size(), "D3D12 presentation buffer %u", index);

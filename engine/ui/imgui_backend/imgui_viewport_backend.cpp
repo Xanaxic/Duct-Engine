@@ -106,6 +106,7 @@ struct ImGuiViewportBackend::Impl {
         bool textInputEnabled = false;
         bool lastFocused = false;
         bool lastMinimized = false;
+        bool resizeFailureCloseRequested = false;
 
         [[nodiscard]] auto WindowRef() noexcept -> platform::Window* {
             return borrowed ? borrowedWindow
@@ -545,6 +546,7 @@ struct ImGuiViewportBackend::Impl {
                        record->target,
                        MakeViewportError(ErrorCode::BackendFailure,
                                          "Injected one-shot presentation-target resize failure"));
+            record->resizeFailureCloseRequested = true;
             viewport->PlatformRequestClose = true;
             return Result<void>::Ok();
         }
@@ -553,6 +555,7 @@ struct ImGuiViewportBackend::Impl {
         if (resized.IsErr()) {
             QueueFault(SupplementalPresentationFaultStage::Resize, record->WindowRef()->Id(),
                        record->target, std::move(resized).TakeError());
+            record->resizeFailureCloseRequested = true;
             viewport->PlatformRequestClose = true;
         }
         return Result<void>::Ok();
@@ -1312,22 +1315,33 @@ auto ImGuiViewportBackend::ProcessEvent(const platform::Event& event) -> Result<
     return impl_->CheckFatal();
 }
 
-auto ImGuiViewportBackend::UpdateMouseCursor(ImGuiPlatformInput& input,
-                                             platform::Window& primaryWindow) -> Result<void> {
+auto ImGuiViewportBackend::UpdatePointerState(ImGuiPlatformInput& input,
+                                              platform::Window& primaryWindow) -> Result<void> {
     if (!IsRequired()) {
         return input.UpdateMouseCursor(primaryWindow);
     }
-    auto focused = impl_->platform->GetPointerFocusWindowId();
-    if (focused.IsErr()) {
-        return Result<void>::Err(std::move(focused).TakeError());
+
+    auto position = impl_->platform->GetGlobalPointerPosition();
+    if (position.IsErr()) {
+        return Result<void>::Err(std::move(position).TakeError());
     }
-    if (focused.Unwrap().has_value()) {
-        auto* record = impl_->FindRecord(*focused.Unwrap());
+    ImGui::GetIO().AddMousePosEvent(position.Unwrap().x, position.Unwrap().y);
+
+    auto hovered = impl_->platform->GetPointerFocusWindowId();
+    if (hovered.IsErr()) {
+        return Result<void>::Err(std::move(hovered).TakeError());
+    }
+    platform::Window* cursorWindow = &primaryWindow;
+    ImGuiID hoveredViewportId = 0;
+    if (hovered.Unwrap().has_value()) {
+        auto* record = impl_->FindRecord(*hovered.Unwrap());
         if (record != nullptr && record->WindowRef() != nullptr) {
-            return input.UpdateMouseCursor(*record->WindowRef());
+            cursorWindow = record->WindowRef();
+            hoveredViewportId = record->viewport->ID;
         }
     }
-    return input.UpdateMouseCursor(primaryWindow);
+    ImGui::GetIO().AddMouseViewportEvent(hoveredViewportId);
+    return input.UpdateMouseCursor(*cursorWindow);
 }
 
 auto ImGuiViewportBackend::UpdateImeState(platform::Window& primaryWindow) -> Result<void> {
@@ -1402,6 +1416,13 @@ auto ImGuiViewportBackend::UpdateAfterRender() -> Result<void> {
         return monitors;
     }
     ImGui::UpdatePlatformWindows();
+    for (const auto& [id, record] : impl_->records) {
+        (void)id;
+        if (record != nullptr && record->resizeFailureCloseRequested &&
+            record->viewport != nullptr) {
+            record->viewport->PlatformRequestClose = true;
+        }
+    }
     auto service = ServiceRetirements(rhi::PresentationRetirementServiceMode::PollOnly);
     if (service.IsErr()) {
         return service;

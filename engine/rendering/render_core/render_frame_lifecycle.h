@@ -144,6 +144,7 @@ class RenderFrameLifecycle {
     RenderFrameLifecycleDesc desc_{};
     RenderFrameLifecycleState state_ = RenderFrameLifecycleState::Idle;
     RenderFrameSerial nextSerial_{1};
+    std::uint32_t nextFrameSlot_ = 0;
     RenderFrameSerial activeSerial_{};
     RenderFrameSlot activeSlot_{};
     std::uint64_t tokenGeneration_ = 1;

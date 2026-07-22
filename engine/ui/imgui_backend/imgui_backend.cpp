@@ -293,6 +293,10 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
     if (metrics.IsErr()) {
         return Result<ui_runtime::UiHostFrameToken>::Err(std::move(metrics).TakeError());
     }
+    auto pointer = impl_->viewports_.UpdatePointerState(impl_->input_, window);
+    if (pointer.IsErr()) {
+        return Result<ui_runtime::UiHostFrameToken>::Err(std::move(pointer).TakeError());
+    }
     ImGui::NewFrame();
     impl_->frameStarted_ = true;
     if (impl_->nextFrameSerial_ == 0) {
@@ -316,7 +320,6 @@ auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::UiHostFrameTok
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
 
-    auto cursorResult = impl_->viewports_.UpdateMouseCursor(impl_->input_, window);
     ImGui::Render();
     impl_->frameStarted_ = false;
 
@@ -326,16 +329,6 @@ auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::UiHostFrameTok
     // Reconcile IME after Render so the callback has this frame's focused viewport.
     auto imeResult = impl_->viewports_.IsRequired() ? impl_->viewports_.UpdateImeState(window)
                                                     : impl_->input_.UpdateImeState(window);
-    if (cursorResult.IsErr()) {
-        if (imeResult.IsErr()) {
-            const std::string imeMessage{imeResult.GetError().Message()};
-            DUCT_LOG_WARN(kLogCategory, "ImGuiBackend::EndFrame also failed to update IME: %s",
-                          imeMessage.c_str());
-        }
-        impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
-        impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
-        return Result<UiBackendFinalizedFrameToken>::Err(std::move(cursorResult).TakeError());
-    }
     if (viewportResult.IsErr()) {
         if (imeResult.IsErr()) {
             DUCT_LOG_WARN(kLogCategory, "ImGuiBackend::EndFrame also failed to update IME: %s",

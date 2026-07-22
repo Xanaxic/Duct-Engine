@@ -136,6 +136,7 @@ struct VulkanPresentStatus {
 
 enum class VulkanPresentFenceSelectionDisposition : std::uint8_t {
     Ready,
+    Grow,
     Busy,
     Failed,
     Invalid,
@@ -154,14 +155,16 @@ struct VulkanPresentFenceSelection {
 };
 
 // Present fences track presentation operations, not swapchain-image identities. A target may use
-// any fence that is not pending, or a previously pending fence whose host-visible status is now
-// signaled. VK_NOT_READY is ordinary WSI back-pressure and must be resolved before GPU submission.
-[[nodiscard]] constexpr auto
-SelectVulkanPresentFence(std::span<const std::uint8_t> pending,
-                         std::span<const VkResult> pendingStatuses) noexcept
+// any fence that is not pending, a previously pending fence whose host-visible status is now
+// signaled, or grow its target-local pool within an explicit budget. VK_NOT_READY is ordinary WSI
+// back-pressure and must be resolved before GPU submission.
+[[nodiscard]] constexpr auto SelectVulkanPresentFence(std::span<const std::uint8_t> pending,
+                                                      std::span<const VkResult> pendingStatuses,
+                                                      std::uint32_t maxFenceCount) noexcept
     -> VulkanPresentFenceSelection {
     if (pending.empty() || pending.size() != pendingStatuses.size() ||
-        pending.size() > std::numeric_limits<std::uint32_t>::max()) {
+        pending.size() > std::numeric_limits<std::uint32_t>::max() ||
+        maxFenceCount < pending.size()) {
         return {};
     }
     for (std::size_t index = 0; index < pending.size(); ++index) {
@@ -193,12 +196,42 @@ SelectVulkanPresentFence(std::span<const std::uint8_t> pending,
             };
         }
     }
+    if (pending.size() < maxFenceCount) {
+        return {
+            .disposition = VulkanPresentFenceSelectionDisposition::Grow,
+            .index = static_cast<std::uint32_t>(pending.size()),
+            .nativeResult = VK_NOT_READY,
+            .requiresReset = false,
+        };
+    }
     return {
         .disposition = VulkanPresentFenceSelectionDisposition::Busy,
         .index = std::numeric_limits<std::uint32_t>::max(),
         .nativeResult = VK_NOT_READY,
         .requiresReset = false,
     };
+}
+
+[[nodiscard]] constexpr auto
+SelectVulkanPresentFence(std::span<const std::uint8_t> pending,
+                         std::span<const VkResult> pendingStatuses) noexcept
+    -> VulkanPresentFenceSelection {
+    if (pending.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return {};
+    }
+    return SelectVulkanPresentFence(pending, pendingStatuses,
+                                    static_cast<std::uint32_t>(pending.size()));
+}
+
+enum class VulkanSwapchainExtentDisposition : std::uint8_t {
+    Usable,
+    ZeroExtent,
+};
+
+[[nodiscard]] constexpr auto ClassifyVulkanSwapchainExtent(VkExtent2D extent) noexcept
+    -> VulkanSwapchainExtentDisposition {
+    return extent.width == 0 || extent.height == 0 ? VulkanSwapchainExtentDisposition::ZeroExtent
+                                                   : VulkanSwapchainExtentDisposition::Usable;
 }
 
 } // namespace duct::rhi::vulkan::detail

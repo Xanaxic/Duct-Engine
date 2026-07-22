@@ -106,7 +106,8 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
 
     auto targetInfo = device->GetPresentationTargetInfo(primaryTarget);
     ASSERT_TRUE(targetInfo.IsOk()) << targetInfo.GetError().Message();
-    EXPECT_EQ(targetInfo.Unwrap().colorFormat, duct::rhi::Format::R8G8B8A8_UNorm);
+    EXPECT_EQ(targetInfo.Unwrap().colorFormat, duct::rhi::Format::R8G8B8A8_SRGB)
+        << "D3D12 presentation info must expose the actual sRGB render-target view format";
 
     auto frameResult = ClearFrame(*device, primaryTarget, {0.0f, 0.0f, 0.3f, 1.0f}, "Frame 1");
     if (!frameResult.result && frameResult.allowEnvironmentSkip) {

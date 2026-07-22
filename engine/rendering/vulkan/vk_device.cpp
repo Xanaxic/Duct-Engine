@@ -179,6 +179,7 @@ struct PresentationTargetHandleHasher {
 };
 
 constexpr std::uint32_t kMaxOutstandingPresentationRetirements = 64;
+constexpr std::uint32_t kMaxPresentFencesPerTarget = 64;
 
 struct VulkanPresentationRecord {
     VkSurfaceKHR surface = VK_NULL_HANDLE;
@@ -352,8 +353,11 @@ auto VulkanDevice::Impl::CreatePresentFences(VulkanPresentationRecord& record) -
                                  "CreatePresentFences requires a live Vulkan swapchain",
                                  ErrorSubsystem::Rendering);
     }
-    record.presentFences.assign(record.swapchain->GetImageCount(), VK_NULL_HANDLE);
-    record.presentFencePending.assign(record.swapchain->GetImageCount(), false);
+    const std::uint32_t initialFenceCount = record.swapchain->GetImageCount();
+    record.presentFences.reserve(std::max(initialFenceCount, kMaxPresentFencesPerTarget));
+    record.presentFencePending.reserve(std::max(initialFenceCount, kMaxPresentFencesPerTarget));
+    record.presentFences.assign(initialFenceCount, VK_NULL_HANDLE);
+    record.presentFencePending.assign(initialFenceCount, false);
     VkFenceCreateInfo fenceInfo{};
     fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     for (VkFence& fence : record.presentFences) {
@@ -561,10 +565,30 @@ auto VulkanDevice::Impl::SelectPresentFence(VulkanPresentationRecord& record)
         }
     }
 
-    const auto selection = detail::SelectVulkanPresentFence(record.presentFencePending, statuses);
+    const std::uint32_t fenceBudget = std::max(
+        kMaxPresentFencesPerTarget, static_cast<std::uint32_t>(record.presentFences.size()));
+    const auto selection =
+        detail::SelectVulkanPresentFence(record.presentFencePending, statuses, fenceBudget);
     switch (selection.disposition) {
     case detail::VulkanPresentFenceSelectionDisposition::Ready:
         break;
+    case detail::VulkanPresentFenceSelectionDisposition::Grow: {
+        VkFenceCreateInfo fenceInfo{};
+        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        VkFence fence = VK_NULL_HANDLE;
+        const VkResult createResult = vkCreateFence(device_, &fenceInfo, nullptr, &fence);
+        if (createResult != VK_SUCCESS) {
+            RecordVkFailure("vkCreateFence(presentation pool growth)", createResult);
+            return Result<std::optional<std::uint32_t>>::Err(
+                MakeVkError("vkCreateFence(presentation pool growth)", createResult));
+        }
+        record.presentFences.push_back(fence);
+        record.presentFencePending.push_back(false);
+        DUCT_LOG_INFO(log::Category{"Vulkan"},
+                      "Grew target-local presentation fence pool to %zu (budget=%u)",
+                      record.presentFences.size(), fenceBudget);
+        break;
+    }
     case detail::VulkanPresentFenceSelectionDisposition::Busy:
         return Result<std::optional<std::uint32_t>>::Ok(std::nullopt);
     case detail::VulkanPresentFenceSelectionDisposition::Failed:
@@ -605,9 +629,10 @@ auto VulkanDevice::Impl::RecreatePresentationTarget(VulkanPresentationRecord& re
     const std::uint32_t height =
         record.extentChanged ? record.pendingHeight : record.swapchain->GetExtent().height;
     if (width == 0 || height == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(operation) + ": zero extent cannot be recreated",
-                                 ErrorSubsystem::Rendering);
+        record.extentChanged = true;
+        record.pendingWidth = width;
+        record.pendingHeight = height;
+        return Result<void>::Ok();
     }
 
     const VkResult gpuIdle = vkDeviceWaitIdle(device_);
@@ -617,17 +642,45 @@ auto VulkanDevice::Impl::RecreatePresentationTarget(VulkanPresentationRecord& re
     }
     frameExecutor_.MarkDeviceIdleAfterExternalWait();
     if (presentFenceEnabled_) {
+        if (record.presentFences.empty() ||
+            record.presentFences.size() != record.presentFencePending.size()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     std::string(operation) +
+                                         ": Vulkan presentation fence pool is inconsistent",
+                                     ErrorSubsystem::Rendering);
+        }
+        std::vector<VkFence> pendingFences;
+        pendingFences.reserve(record.presentFences.size());
         for (std::size_t index = 0; index < record.presentFences.size(); ++index) {
             if (!record.presentFencePending[index]) {
                 continue;
             }
             const VkFence fence = record.presentFences[index];
-            const VkResult waitResult = vkWaitForFences(device_, 1, &fence, VK_TRUE, UINT64_MAX);
+            if (fence == VK_NULL_HANDLE) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         std::string(operation) +
+                                             ": Vulkan presentation fence pool contains null",
+                                         ErrorSubsystem::Rendering);
+            }
+            pendingFences.push_back(fence);
+        }
+        if (!pendingFences.empty()) {
+            const VkResult waitResult =
+                vkWaitForFences(device_, static_cast<std::uint32_t>(pendingFences.size()),
+                                pendingFences.data(), VK_TRUE, UINT64_MAX);
             if (waitResult != VK_SUCCESS) {
                 RecordVkFailure("vkWaitForFences(presentation recreate)", waitResult);
                 return Result<void>::Err(
                     MakeVkError("vkWaitForFences(presentation recreate)", waitResult));
             }
+            const VkResult resetResult = vkResetFences(
+                device_, static_cast<std::uint32_t>(pendingFences.size()), pendingFences.data());
+            if (resetResult != VK_SUCCESS) {
+                RecordVkFailure("vkResetFences(presentation recreate)", resetResult);
+                return Result<void>::Err(
+                    MakeVkError("vkResetFences(presentation recreate)", resetResult));
+            }
+            std::fill(record.presentFencePending.begin(), record.presentFencePending.end(), false);
         }
     } else if (record.hasQueuedPresent) {
         const VkResult presentIdle = vkQueueWaitIdle(presentQueue_);
@@ -636,10 +689,18 @@ auto VulkanDevice::Impl::RecreatePresentationTarget(VulkanPresentationRecord& re
             return Result<void>::Err(MakeVkError("vkQueueWaitIdle(target recreate)", presentIdle));
         }
     }
-    DestroyPresentFences(record);
+    record.hasQueuedPresent = false;
+    record.lastPresentSerial = 0;
     auto recreated = record.swapchain->Recreate(width, height);
     if (recreated.IsErr()) {
         return Result<void>::Err(std::move(recreated).TakeError());
+    }
+    if (recreated.Unwrap() == VulkanSwapchainRecreateDisposition::DeferredZeroExtent) {
+        record.extentChanged = true;
+        record.pendingWidth = 0;
+        record.pendingHeight = 0;
+        record.acquireWasSuboptimal = false;
+        return Result<void>::Ok();
     }
     if (record.swapchain->GetFrameSyncSlotCount() != maxFramesInFlight_) {
         return Result<void>::Err(
@@ -647,16 +708,10 @@ auto VulkanDevice::Impl::RecreatePresentationTarget(VulkanPresentationRecord& re
             "Vulkan target recreation changed the frozen device frame-slot count",
             ErrorSubsystem::Rendering);
     }
-    auto fences = CreatePresentFences(record);
-    if (fences.IsErr()) {
-        return fences;
-    }
     record.extentChanged = false;
     record.pendingWidth = 0;
     record.pendingHeight = 0;
     record.acquireWasSuboptimal = false;
-    record.hasQueuedPresent = false;
-    record.lastPresentSerial = 0;
     return Result<void>::Ok();
 }
 
