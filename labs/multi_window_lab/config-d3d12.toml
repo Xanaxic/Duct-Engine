@@ -1,0 +1,16 @@
+[window]
+title = "Duct Multi-Window Lab - D3D12"
+width = 1440
+height = 900
+resizable = true
+high_dpi = true
+
+[rendering]
+mode = "scene"
+backend = "d3d12"
+shader_dir = "shaders"
+validation = true
+vsync = "on"
+
+[simulation]
+tick_rate = 60

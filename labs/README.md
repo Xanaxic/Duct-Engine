@@ -13,6 +13,7 @@
 | `native_chrome_lab` | 真实 OS/native window chrome 验证：NativeDecorated / CustomEditorChrome、client hit-test、maximize action owner、SDL video driver、窗口命令、dirty close guard 和 DPI diagnostics | `engine/application` + `engine/platform` + `engine/ui/editor_framework` / `editor_widgets` |
 | `rendering_lab` | 隔离验证渲染管线地基；当前有 app shell + Clear/PBR/Grid screen registry，PBR/Grid 尚未毕业为真实 GPU 管线 | `engine/application` + `engine/rendering/rhi/frame_graph` 装配所需 |
 | `startup_handoff_probe` | Windows-only S1-0 可行性验证：原生响应式 Splash、SDL hidden Workspace、双后端首帧交接与可复核证据 | `engine/core` + SDL3 + Windows SDK；不得成为生产依赖 |
+| `multi_window_lab` | M1-E 真实 detach/redock 认证宿主：一个 Application/device/submission timeline，主窗口 + synthetic tool 原生辅助窗口，双 backend lifecycle/fault/IME/DPI diagnostics | `engine/application` + `engine/platform` + `engine/rendering` + `engine/ui/imgui_backend`；不依赖 `editor-app` |
 
 labs 在概念上是 `editor-app` / `runtime-app` 的兄弟，但目的是实验和验证，不是发布。
 默认不参与构建。
@@ -48,6 +49,10 @@ checker 验证。
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target native_chrome_lab
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target rendering_lab
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target startup_handoff_probe
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target multi_window_lab
 ```
+
+`multi_window_lab` 的运行参数、脚本循环、故障注入和人工矩阵见
+[`multi_window_lab/README.md`](multi_window_lab/README.md)。
 
 `check_include_boundaries.py` 扫描全仓、与 `DUCT_BUILD_LABS` 开关无关。
