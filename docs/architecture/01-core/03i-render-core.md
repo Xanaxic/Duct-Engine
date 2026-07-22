@@ -81,7 +81,10 @@ out-of-order cancellation，而不依赖它仍是最新 active serial。`OwnerTh
 `FramesInFlightConfig` 是真实合同：owner mismatch、无限 CPU lead、未退休 slot 复用都会返回显式错误并写入
 diagnostics。`FrameBackPressurePolicy::WaitForRetirement` 不是静态声明项；它必须绑定显式
 `IFrameRetirementWaiter`，等待成功后由 lifecycle 标记对应 GPU fence retired，不能隐式清理 frame
-slot。
+slot。普通 shutdown 只允许从 `Idle` 调用 `DrainInFlightFrames()`；一旦进入 `DeviceLost`，GPU 完成已不可
+证明，owner 必须调用 `AbandonDeviceLostFrames()` 进入 `Destroyed` 终态并销毁整个 device-owned
+generation。该路径只清除 lifecycle bookkeeping，不发送 retired/canceled subscriber 通知，也不推进
+retirement frontier，禁止把不可跟踪提交伪装成已退休或未提交取消。
 
 `FrameContext` 的 resource declaration 必须在声明阶段闭合：resource handle/name、concrete
 state、access intent、resource kind 必须明确；texture 和 buffer 必须恰好一个有效，且 read/write

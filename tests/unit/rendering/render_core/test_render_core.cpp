@@ -369,6 +369,37 @@ TEST(RenderCoreLifecycle, ExplicitDrainRejectsNonIdleState) {
     EXPECT_EQ(drained.GetError().Code(), ErrorCode::InvalidState);
 }
 
+TEST(RenderCoreLifecycle, DeviceLostTeardownAbandonsWithoutFabricatingRetirement) {
+    auto lifecycle = MakeLifecycle();
+    FrontierRecordingSubscriber subscriber(lifecycle);
+    ASSERT_TRUE(lifecycle.RegisterRetirementSubscriber(&subscriber).IsOk());
+    SubmitIdleFrame(lifecycle);
+    ASSERT_EQ(lifecycle.InFlightCount(), 1U);
+
+    ASSERT_TRUE(lifecycle.NotifyDeviceLost("unit-test untrackable submission").IsOk());
+    auto abandoned = lifecycle.AbandonDeviceLostFrames();
+
+    ASSERT_TRUE(abandoned.IsOk()) << abandoned.GetError().Message();
+    EXPECT_EQ(lifecycle.State(), RenderFrameLifecycleState::Destroyed);
+    EXPECT_EQ(lifecycle.InFlightCount(), 0U);
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
+    EXPECT_TRUE(subscriber.observedSerials.empty());
+    EXPECT_TRUE(subscriber.canceledSerials.empty());
+    EXPECT_TRUE(lifecycle.DrainInFlightFrames().IsErr());
+    EXPECT_TRUE(lifecycle.AbandonDeviceLostFrames().IsErr());
+    ASSERT_GE(lifecycle.Diagnostics().entries.size(), 2U);
+}
+
+TEST(RenderCoreLifecycle, DeviceLostAbandonRejectsHealthyLifecycle) {
+    auto lifecycle = MakeLifecycle();
+
+    auto abandoned = lifecycle.AbandonDeviceLostFrames();
+
+    EXPECT_TRUE(abandoned.IsErr());
+    EXPECT_EQ(abandoned.GetError().Code(), ErrorCode::InvalidState);
+    EXPECT_EQ(lifecycle.State(), RenderFrameLifecycleState::Idle);
+}
+
 TEST(RenderCoreLifecycle, DrainWaitFailureLeavesRemainingFramesAndFrontierUntouched) {
     RecordingRetirementWaiter waiter;
     waiter.failSerial = RenderFrameSerial{1};

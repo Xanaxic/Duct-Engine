@@ -96,6 +96,10 @@ class RenderFrameLifecycle {
     /// safe precondition for destroying generation-owned GPU resources.
     [[nodiscard]] auto DrainInFlightFrames() -> Result<void>;
     [[nodiscard]] auto NotifyDeviceLost(std::string message) -> Result<void>;
+    /// Terminal device-loss teardown. Clears frame bookkeeping without reporting retirement or
+    /// cancellation to subscribers because GPU completion can no longer be proven. Resource owners
+    /// must destroy their whole device-owned generation after this transition, never reuse it.
+    [[nodiscard]] auto AbandonDeviceLostFrames() -> Result<void>;
     [[nodiscard]] auto ValidateOwner(OwnerThreadToken token) const -> Result<void>;
     [[nodiscard]] auto ValidateToken(const FrameToken& token) const -> Result<void>;
 

@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <optional>
 
 namespace {
@@ -19,9 +20,11 @@ using duct::rhi::vulkan::detail::ClassifyVulkanPresentResult;
 using duct::rhi::vulkan::detail::ResolvePresentationFrameSyncSlotCount;
 using duct::rhi::vulkan::detail::ResolveSwapchainFrameSlotCount;
 using duct::rhi::vulkan::detail::ResolveVulkanTargetPresentResult;
+using duct::rhi::vulkan::detail::SelectVulkanPresentFence;
 using duct::rhi::vulkan::detail::VulkanAcquireDisposition;
 using duct::rhi::vulkan::detail::VulkanPresentCallQueuedOperations;
 using duct::rhi::vulkan::detail::VulkanPresentDisposition;
+using duct::rhi::vulkan::detail::VulkanPresentFenceSelectionDisposition;
 
 TEST(VulkanError, PreservesNativeMetadataAndDistinguishesHostAndDeviceMemory) {
     const auto hostError = MakeVkError("host allocation", VK_ERROR_OUT_OF_HOST_MEMORY);
@@ -196,6 +199,60 @@ TEST(VulkanPresentStatus, WsiQueueUseIsIndependentFromPresentedReadiness) {
     EXPECT_TRUE(VulkanPresentCallQueuedOperations(VK_ERROR_SURFACE_LOST_KHR));
     EXPECT_FALSE(VulkanPresentCallQueuedOperations(VK_ERROR_OUT_OF_HOST_MEMORY));
     EXPECT_FALSE(VulkanPresentCallQueuedOperations(VK_ERROR_DEVICE_LOST));
+}
+
+TEST(VulkanPresentFencePool, PrefersNeverSubmittedFenceWithoutHostReset) {
+    constexpr std::array<std::uint8_t, 3> pending = {1, 0, 1};
+    constexpr std::array statuses = {VK_NOT_READY, VK_ERROR_UNKNOWN, VK_SUCCESS};
+
+    constexpr auto selection = SelectVulkanPresentFence(pending, statuses);
+
+    EXPECT_EQ(selection.disposition, VulkanPresentFenceSelectionDisposition::Ready);
+    EXPECT_EQ(selection.index, 1U);
+    EXPECT_FALSE(selection.requiresReset);
+}
+
+TEST(VulkanPresentFencePool, ReclaimsSignaledFenceInsteadOfRejectingReacquiredImage) {
+    constexpr std::array<std::uint8_t, 3> pending = {1, 1, 1};
+    constexpr std::array statuses = {VK_NOT_READY, VK_SUCCESS, VK_NOT_READY};
+
+    constexpr auto selection = SelectVulkanPresentFence(pending, statuses);
+
+    EXPECT_EQ(selection.disposition, VulkanPresentFenceSelectionDisposition::Ready);
+    EXPECT_EQ(selection.index, 1U);
+    EXPECT_TRUE(selection.requiresReset);
+}
+
+TEST(VulkanPresentFencePool, ReportsOrdinaryBackPressureWhenEveryPresentIsPending) {
+    constexpr std::array<std::uint8_t, 2> pending = {1, 1};
+    constexpr std::array statuses = {VK_NOT_READY, VK_NOT_READY};
+
+    constexpr auto selection = SelectVulkanPresentFence(pending, statuses);
+
+    EXPECT_EQ(selection.disposition, VulkanPresentFenceSelectionDisposition::Busy);
+    EXPECT_FALSE(selection.IsReady());
+    EXPECT_EQ(selection.nativeResult, VK_NOT_READY);
+}
+
+TEST(VulkanPresentFencePool, PreservesNativeProbeFailure) {
+    constexpr std::array<std::uint8_t, 2> pending = {1, 1};
+    constexpr std::array statuses = {VK_NOT_READY, VK_ERROR_DEVICE_LOST};
+
+    constexpr auto selection = SelectVulkanPresentFence(pending, statuses);
+
+    EXPECT_EQ(selection.disposition, VulkanPresentFenceSelectionDisposition::Failed);
+    EXPECT_EQ(selection.index, 1U);
+    EXPECT_EQ(selection.nativeResult, VK_ERROR_DEVICE_LOST);
+}
+
+TEST(VulkanPresentFencePool, RejectsMismatchedStorage) {
+    constexpr std::array<std::uint8_t, 2> pending = {1, 0};
+    constexpr std::array statuses = {VK_NOT_READY};
+
+    constexpr auto selection = SelectVulkanPresentFence(pending, statuses);
+
+    EXPECT_EQ(selection.disposition, VulkanPresentFenceSelectionDisposition::Invalid);
+    EXPECT_FALSE(selection.IsReady());
 }
 
 TEST(VulkanSwapchainPolicy, PresentModeFallbackUsesFifoWhenImmediateIsUnavailable) {

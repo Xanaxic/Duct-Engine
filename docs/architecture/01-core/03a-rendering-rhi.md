@@ -48,7 +48,11 @@ standards:
 > GPU + WSI 双完成，不能伪造 shared-present-queue drain。只有显式 safe point 可使用
 > `AllowPresentQueueDrain`，ready ticket 仍须由 backend 完成本地 target 销毁后才退休。Vulkan device-global
 > command pool/command buffer/fence ring 位于 `VulkanFrameExecutor`，target 只拥有 surface/swapchain 与
-> target-local acquire/render-finished sync；D3D12 device/queue/allocator/fence ring 同样与每个 DXGI target
+> target-local acquire/render-finished sync。启用 swapchain-maintenance present fence 时，每个 Vulkan target
+> 另拥有按 swapchain image count 定容的 present-operation fence pool；batch 必须在 acquire/GPU submit 前
+> 非阻塞预留未 pending 或已 signal 的 fence，池全忙时该 target 本帧返回 `NotReady`，不得在提交后升级成
+> device-lost。target retirement 必须确认池中所有 pending present fence 完成，不能只等待最后一次 present。
+> D3D12 device/queue/allocator/fence ring 同样与每个 DXGI target
 > owner 分离。D3D12 的 shared-drain fallback 只由 Required product/lab owner 在无 active ImGui frame、无
 > active presentation batch 的 lifecycle safe point 显式授权；redock callback 与 Window destructor 都不等待。
 > 公共 v2 frame symbols、隐式 attachment 和兼容 shim 已删除。真实 1/4-window 双 backend GPU

@@ -184,10 +184,9 @@ struct VulkanPresentationRecord {
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     std::unique_ptr<VulkanSwapchain> swapchain;
     std::vector<VkFence> presentFences;
-    std::vector<bool> presentFencePending;
+    std::vector<std::uint8_t> presentFencePending;
     GpuProgressValue lastGpuProgress{};
     std::uint64_t lastPresentSerial = 0;
-    std::uint32_t lastPresentFenceIndex = 0;
     std::uint32_t pendingWidth = 0;
     std::uint32_t pendingHeight = 0;
     bool extentChanged = false;
@@ -283,6 +282,8 @@ struct VulkanDevice::Impl {
         presentationRetirementRecords_;
     PresentationTargetHandle primaryPresentationTarget_{};
     std::vector<PresentationTargetHandle> activePresentationTargets_;
+    std::unordered_map<PresentationTargetHandle, std::uint32_t, PresentationTargetHandleHasher>
+        activePresentFenceIndices_;
     std::uint64_t activePresentationBatchSerial_ = 0;
     std::uint64_t nextPresentationBatchSerial_ = 1;
     std::uint64_t nextPresentSerial_ = 1;
@@ -307,6 +308,8 @@ struct VulkanDevice::Impl {
                                                   const char* operation) -> Result<void>;
     [[nodiscard]] auto PresentActiveTargets(GpuProgressValue submittedProgress)
         -> Result<std::vector<PresentationTargetSubmitOutcome>>;
+    [[nodiscard]] auto SelectPresentFence(VulkanPresentationRecord& record)
+        -> Result<std::optional<std::uint32_t>>;
     [[nodiscard]] auto CreatePresentFences(VulkanPresentationRecord& record) -> Result<void>;
     void DestroyPresentFences(VulkanPresentationRecord& record) noexcept;
 
@@ -523,7 +526,73 @@ auto VulkanDevice::Impl::IsAcquiredInActiveBatch(PresentationTargetHandle handle
 
 void VulkanDevice::Impl::ClearActivePresentationBatch() noexcept {
     activePresentationTargets_.clear();
+    activePresentFenceIndices_.clear();
     activePresentationBatchSerial_ = 0;
+}
+
+auto VulkanDevice::Impl::SelectPresentFence(VulkanPresentationRecord& record)
+    -> Result<std::optional<std::uint32_t>> {
+    if (!presentFenceEnabled_) {
+        return Result<std::optional<std::uint32_t>>::Ok(std::nullopt);
+    }
+    if (record.presentFences.empty() ||
+        record.presentFences.size() != record.presentFencePending.size()) {
+        return Result<std::optional<std::uint32_t>>::Err(
+            ErrorCode::InvalidState, "Vulkan presentation fence pool storage is inconsistent",
+            ErrorSubsystem::Rendering);
+    }
+
+    std::vector<VkResult> statuses(record.presentFences.size(), VK_NOT_READY);
+    for (std::size_t index = 0; index < record.presentFences.size(); ++index) {
+        const VkFence fence = record.presentFences[index];
+        if (fence == VK_NULL_HANDLE) {
+            return Result<std::optional<std::uint32_t>>::Err(
+                ErrorCode::InvalidState, "Vulkan presentation fence pool contains a null fence",
+                ErrorSubsystem::Rendering);
+        }
+        if (!record.presentFencePending[index]) {
+            continue;
+        }
+        statuses[index] = vkGetFenceStatus(device_, fence);
+        if (statuses[index] != VK_SUCCESS && statuses[index] != VK_NOT_READY) {
+            RecordVkFailure("vkGetFenceStatus(presentation pool)", statuses[index]);
+            return Result<std::optional<std::uint32_t>>::Err(
+                MakeVkError("vkGetFenceStatus(presentation pool)", statuses[index]));
+        }
+    }
+
+    const auto selection = detail::SelectVulkanPresentFence(record.presentFencePending, statuses);
+    switch (selection.disposition) {
+    case detail::VulkanPresentFenceSelectionDisposition::Ready:
+        break;
+    case detail::VulkanPresentFenceSelectionDisposition::Busy:
+        return Result<std::optional<std::uint32_t>>::Ok(std::nullopt);
+    case detail::VulkanPresentFenceSelectionDisposition::Failed:
+        RecordVkFailure("vkGetFenceStatus(presentation pool)", selection.nativeResult);
+        return Result<std::optional<std::uint32_t>>::Err(
+            MakeVkError("vkGetFenceStatus(presentation pool)", selection.nativeResult));
+    case detail::VulkanPresentFenceSelectionDisposition::Invalid:
+        return Result<std::optional<std::uint32_t>>::Err(
+            ErrorCode::InvalidState, "Vulkan presentation fence pool selection is invalid",
+            ErrorSubsystem::Rendering);
+    }
+
+    if (selection.index >= record.presentFences.size()) {
+        return Result<std::optional<std::uint32_t>>::Err(
+            ErrorCode::InvalidState, "Vulkan presentation fence selection is outside the pool",
+            ErrorSubsystem::Rendering);
+    }
+    if (selection.requiresReset) {
+        const VkFence fence = record.presentFences[selection.index];
+        const VkResult reset = vkResetFences(device_, 1, &fence);
+        if (reset != VK_SUCCESS) {
+            RecordVkFailure("vkResetFences(presentation pool)", reset);
+            return Result<std::optional<std::uint32_t>>::Err(
+                MakeVkError("vkResetFences(presentation pool)", reset));
+        }
+        record.presentFencePending[selection.index] = false;
+    }
+    return Result<std::optional<std::uint32_t>>::Ok(selection.index);
 }
 
 auto VulkanDevice::Impl::RecreatePresentationTarget(VulkanPresentationRecord& record,
@@ -631,36 +700,24 @@ auto VulkanDevice::Impl::PresentActiveTargets(GpuProgressValue submittedProgress
         imageIndices.push_back(imageIndex);
 #if defined(VK_EXT_swapchain_maintenance1)
         if (presentFenceEnabled_) {
-            if (imageIndex >= record.presentFences.size() ||
-                imageIndex >= record.presentFencePending.size()) {
+            const auto selected = activePresentFenceIndices_.find(handle);
+            if (selected == activePresentFenceIndices_.end() ||
+                selected->second >= record.presentFences.size() ||
+                selected->second >= record.presentFencePending.size()) {
                 return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
                     ErrorCode::InvalidState,
-                    "Vulkan presentation fence storage does not match swapchain images",
+                    "Vulkan active presentation target has no pre-submission fence reservation",
                     ErrorSubsystem::Rendering);
             }
-            VkFence fence = record.presentFences[imageIndex];
-            if (record.presentFencePending[imageIndex]) {
-                const VkResult status = vkGetFenceStatus(device_, fence);
-                if (status != VK_SUCCESS) {
-                    if (status == VK_NOT_READY) {
-                        return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
-                            ErrorCode::InvalidState,
-                            "Reacquired Vulkan image still has an incomplete prior present fence",
-                            ErrorSubsystem::Rendering);
-                    }
-                    RecordVkFailure("vkGetFenceStatus(presentation reuse)", status);
-                    return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
-                        MakeVkError("vkGetFenceStatus(presentation reuse)", status));
-                }
-                const VkResult reset = vkResetFences(device_, 1, &fence);
-                if (reset != VK_SUCCESS) {
-                    RecordVkFailure("vkResetFences(presentation reuse)", reset);
-                    return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
-                        MakeVkError("vkResetFences(presentation reuse)", reset));
-                }
-                record.presentFencePending[imageIndex] = false;
+            const std::uint32_t fenceIndex = selected->second;
+            if (record.presentFencePending[fenceIndex] ||
+                record.presentFences[fenceIndex] == VK_NULL_HANDLE) {
+                return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
+                    ErrorCode::InvalidState,
+                    "Vulkan active presentation fence reservation is not submit-ready",
+                    ErrorSubsystem::Rendering);
             }
-            presentFences.push_back(fence);
+            presentFences.push_back(record.presentFences[fenceIndex]);
         }
 #endif
     }
@@ -707,10 +764,17 @@ auto VulkanDevice::Impl::PresentActiveTargets(GpuProgressValue submittedProgress
         if (queuedPresentOperations) {
             record.hasQueuedPresent = true;
             record.lastPresentSerial = nextPresentSerial_++;
-            record.lastPresentFenceIndex = imageIndices[index];
 #if defined(VK_EXT_swapchain_maintenance1)
             if (presentFenceEnabled_) {
-                record.presentFencePending[imageIndices[index]] = true;
+                const auto selected = activePresentFenceIndices_.find(handle);
+                if (selected == activePresentFenceIndices_.end() ||
+                    selected->second >= record.presentFencePending.size()) {
+                    return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
+                        ErrorCode::InvalidState,
+                        "Vulkan queued presentation lost its reserved fence identity",
+                        ErrorSubsystem::Rendering);
+                }
+                record.presentFencePending[selected->second] = true;
             }
 #endif
         }
@@ -1410,6 +1474,38 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
     acquiredHandles.reserve(requests.size());
     const std::uint32_t frameSlot = impl_->frameExecutor_.GetCurrentFrameSlot();
 
+    std::unordered_map<PresentationTargetHandle, std::uint32_t, PresentationTargetHandleHasher>
+        preselectedPresentFences;
+    std::unordered_map<PresentationTargetHandle, std::uint32_t, PresentationTargetHandleHasher>
+        acquiredPresentFences;
+    std::unordered_set<PresentationTargetHandle, PresentationTargetHandleHasher>
+        presentFenceBackPressure;
+    if (impl_->presentFenceEnabled_) {
+        preselectedPresentFences.reserve(requests.size());
+        acquiredPresentFences.reserve(requests.size());
+        presentFenceBackPressure.reserve(requests.size());
+        for (const PresentationTargetRequest& request : requests) {
+            auto& record =
+                impl_->ResolvePresentationRecord(request.target, "BeginPresentationBatch fence")
+                    .Unwrap()
+                    .get();
+            if (record.extentChanged && (record.pendingWidth == 0 || record.pendingHeight == 0)) {
+                continue;
+            }
+            auto selected = impl_->SelectPresentFence(record);
+            if (selected.IsErr()) {
+                impl_->frameExecutor_.CancelFrameSlotPreparation();
+                return Result<BeginPresentationBatchOutcome>::Err(std::move(selected).TakeError());
+            }
+            const std::optional<std::uint32_t> selectedIndex = selected.Unwrap();
+            if (!selectedIndex.has_value()) {
+                presentFenceBackPressure.insert(request.target);
+                continue;
+            }
+            preselectedPresentFences.emplace(request.target, *selectedIndex);
+        }
+    }
+
     for (const PresentationTargetRequest& request : requests) {
         auto& record = impl_->ResolvePresentationRecord(request.target, "BeginPresentationBatch")
                            .Unwrap()
@@ -1418,6 +1514,13 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
             unavailable.push_back(UnavailablePresentationTarget{
                 .target = request.target,
                 .reason = PresentationUnavailableReason::ZeroExtent,
+            });
+            continue;
+        }
+        if (presentFenceBackPressure.contains(request.target)) {
+            unavailable.push_back(UnavailablePresentationTarget{
+                .target = request.target,
+                .reason = PresentationUnavailableReason::NotReady,
             });
             continue;
         }
@@ -1459,6 +1562,19 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
                 .info = info.Unwrap(),
             });
             acquiredHandles.push_back(request.target);
+            if (impl_->presentFenceEnabled_) {
+                const auto selected = preselectedPresentFences.find(request.target);
+                if (selected == preselectedPresentFences.end()) {
+                    impl_->frameExecutor_.CancelFrameSlotPreparation();
+                    impl_->RecordDeviceLost(
+                        "Vulkan acquired an image without a presentation fence reservation");
+                    return Result<BeginPresentationBatchOutcome>::Err(
+                        ErrorCode::InvalidState,
+                        "Vulkan acquired target lost its presentation fence reservation",
+                        ErrorSubsystem::Rendering);
+                }
+                acquiredPresentFences.emplace(request.target, selected->second);
+            }
             break;
         }
         case detail::VulkanAcquireDisposition::NotReady:
@@ -1510,6 +1626,7 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
     const std::uint64_t batchSerial = impl_->nextPresentationBatchSerial_++;
     impl_->activePresentationBatchSerial_ = batchSerial;
     impl_->activePresentationTargets_ = std::move(acquiredHandles);
+    impl_->activePresentFenceIndices_ = std::move(acquiredPresentFences);
     return Result<BeginPresentationBatchOutcome>::Ok(PresentationBatchActive{
         .batch = CreatePresentationBatchToken(batchSerial),
         .frame = frame.Unwrap(),
@@ -1757,14 +1874,15 @@ auto VulkanDevice::ReleasePresentationTarget(PresentationTargetHandle target)
     std::uint64_t wsiCompletionIdentity = 0;
     if (native.hasQueuedPresent) {
         if (impl_->presentFenceEnabled_) {
-            if (native.lastPresentFenceIndex >= native.presentFences.size() ||
-                native.lastPresentFenceIndex >= native.presentFencePending.size()) {
+            if (native.presentFences.empty() ||
+                native.presentFences.size() != native.presentFencePending.size()) {
                 return Result<PresentationTargetRetirementTicket>::Err(
                     ErrorCode::InvalidState,
-                    "Vulkan presentation retirement fence identity is outside target storage",
+                    "Vulkan presentation retirement fence pool storage is inconsistent",
                     ErrorSubsystem::Rendering);
             }
-            if (native.presentFencePending[native.lastPresentFenceIndex]) {
+            if (std::any_of(native.presentFencePending.begin(), native.presentFencePending.end(),
+                            [](bool pending) { return pending; })) {
                 if (native.lastPresentSerial == 0) {
                     return Result<PresentationTargetRetirementTicket>::Err(
                         ErrorCode::InvalidState,
@@ -1829,15 +1947,15 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
     }
     GpuProgressValue completedGpuProgress = completedGpuProgressResult.Unwrap();
 
-    struct CompletedPresentFence {
+    struct CompletedPresentFencePool {
         ::duct::rhi::detail::BackendPresentationTargetRetirementKey key{};
-        std::uint32_t fenceIndex = 0;
+        std::vector<std::uint32_t> fenceIndices;
     };
     std::vector<::duct::rhi::detail::BackendPollablePresentCompletionEvidence>
         completedPresentations;
-    std::vector<CompletedPresentFence> completedPresentFences;
+    std::vector<CompletedPresentFencePool> completedPresentFencePools;
     completedPresentations.reserve(impl_->presentationRetirementRecords_.size());
-    completedPresentFences.reserve(impl_->presentationRetirementRecords_.size());
+    completedPresentFencePools.reserve(impl_->presentationRetirementRecords_.size());
     for (const auto& [serial, ticket] : impl_->presentationRetirementRecords_) {
         (void)serial;
         if (ticket.retired ||
@@ -1858,41 +1976,75 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
                 ErrorSubsystem::Rendering);
         }
         auto& native = impl_->presentationTargets_[ticket.key.index];
-        const std::uint32_t fenceIndex = native.lastPresentFenceIndex;
-        if (fenceIndex >= native.presentFences.size() ||
-            fenceIndex >= native.presentFencePending.size() ||
-            native.presentFences[fenceIndex] == VK_NULL_HANDLE) {
+        if (native.presentFences.empty() ||
+            native.presentFences.size() != native.presentFencePending.size()) {
             return Result<PresentationRetirementServiceResult>::Err(
-                ErrorCode::InvalidState, "Vulkan pollable retirement lost its presentation fence",
+                ErrorCode::InvalidState,
+                "Vulkan pollable retirement fence pool storage is inconsistent",
                 ErrorSubsystem::Rendering);
         }
-        if (!native.presentFencePending[fenceIndex]) {
-            continue;
+
+        std::vector<VkFence> pendingFences;
+        std::vector<std::uint32_t> pendingFenceIndices;
+        pendingFences.reserve(native.presentFences.size());
+        pendingFenceIndices.reserve(native.presentFences.size());
+        for (std::size_t index = 0; index < native.presentFences.size(); ++index) {
+            if (!native.presentFencePending[index]) {
+                continue;
+            }
+            if (native.presentFences[index] == VK_NULL_HANDLE) {
+                return Result<PresentationRetirementServiceResult>::Err(
+                    ErrorCode::InvalidState,
+                    "Vulkan pollable retirement fence pool contains a null pending fence",
+                    ErrorSubsystem::Rendering);
+            }
+            pendingFences.push_back(native.presentFences[index]);
+            pendingFenceIndices.push_back(static_cast<std::uint32_t>(index));
         }
-        VkResult fenceStatus = vkGetFenceStatus(impl_->device_, native.presentFences[fenceIndex]);
-        if (fenceStatus == VK_NOT_READY) {
+
+        if (pendingFences.empty()) {
+            return Result<PresentationRetirementServiceResult>::Err(
+                ErrorCode::InvalidState,
+                "Vulkan pollable retirement lost all pending presentation fences",
+                ErrorSubsystem::Rendering);
+        }
+        bool allPresentationsComplete = true;
+        for (VkFence fence : pendingFences) {
+            const VkResult fenceStatus = vkGetFenceStatus(impl_->device_, fence);
+            if (fenceStatus == VK_NOT_READY) {
+                allPresentationsComplete = false;
+                continue;
+            }
+            if (fenceStatus != VK_SUCCESS) {
+                impl_->RecordVkFailure("Vulkan presentation retirement fence poll", fenceStatus);
+                return Result<PresentationRetirementServiceResult>::Err(
+                    MakeVkError("Vulkan presentation retirement fence poll", fenceStatus));
+            }
+        }
+        if (!allPresentationsComplete) {
             if (mode == PresentationRetirementServiceMode::PollOnly) {
                 continue;
             }
-            fenceStatus = vkWaitForFences(impl_->device_, 1, &native.presentFences[fenceIndex],
-                                          VK_TRUE, UINT64_MAX);
-        }
-        if (fenceStatus != VK_SUCCESS) {
-            impl_->RecordVkFailure("Vulkan presentation retirement fence wait", fenceStatus);
-            return Result<PresentationRetirementServiceResult>::Err(
-                MakeVkError("Vulkan presentation retirement fence wait", fenceStatus));
+            const VkResult waitStatus =
+                vkWaitForFences(impl_->device_, static_cast<std::uint32_t>(pendingFences.size()),
+                                pendingFences.data(), VK_TRUE, UINT64_MAX);
+            if (waitStatus != VK_SUCCESS) {
+                impl_->RecordVkFailure("Vulkan presentation retirement fence wait", waitStatus);
+                return Result<PresentationRetirementServiceResult>::Err(
+                    MakeVkError("Vulkan presentation retirement fence wait", waitStatus));
+            }
         }
         completedPresentations.push_back(
             ::duct::rhi::detail::BackendPollablePresentCompletionEvidence{
                 .key = ticket.key,
                 .completionIdentity = ticket.wsiCompletionIdentity,
             });
-        completedPresentFences.push_back(
-            CompletedPresentFence{.key = ticket.key, .fenceIndex = fenceIndex});
+        completedPresentFencePools.push_back(CompletedPresentFencePool{
+            .key = ticket.key, .fenceIndices = std::move(pendingFenceIndices)});
     }
 
     if (mode == PresentationRetirementServiceMode::AllowPresentQueueDrain &&
-        !completedPresentFences.empty()) {
+        !completedPresentFencePools.empty()) {
         auto refreshedGpuProgress = impl_->frameExecutor_.PollCompletedGpuProgress();
         if (refreshedGpuProgress.IsErr()) {
             return Result<PresentationRetirementServiceResult>::Err(
@@ -1910,9 +2062,11 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
     if (service.IsErr()) {
         return Result<PresentationRetirementServiceResult>::Err(std::move(service).TakeError());
     }
-    for (const CompletedPresentFence& completed : completedPresentFences) {
+    for (const CompletedPresentFencePool& completed : completedPresentFencePools) {
         auto& native = impl_->presentationTargets_[completed.key.index];
-        native.presentFencePending[completed.fenceIndex] = false;
+        for (std::uint32_t fenceIndex : completed.fenceIndices) {
+            native.presentFencePending[fenceIndex] = false;
+        }
     }
 
     auto backendResult = std::move(service).Unwrap();

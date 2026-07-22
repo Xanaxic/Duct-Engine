@@ -52,8 +52,9 @@ undock → native viewport first-present → redock。最后不会因 ImGui view
 
 aux redock/close 的 callback 只登记 target retirement 和 Window lease，不执行阻塞等待。下一次 lab
 `Tick()` 入口位于 ImGui frame 与 RHI presentation batch 之外；若 diagnostics 显示有 retiring lease/ticket，
-lab 在这里显式授权一次 `AllowPresentQueueDrain` lifecycle safe point。Vulkan 的 pollable present fence 正常
-完成，D3D12 的 DXGI fallback 在该显式边界完成 GPU/WSI drain；overlay 的
+lab 在这里显式授权一次 `AllowPresentQueueDrain` lifecycle safe point。Vulkan 在 acquire/GPU submit 前从
+target-local present fence pool 非阻塞预留 fence；池忙只让该 target 本帧 `NotReady`，retirement 等待该
+target 的全部 pending fence。D3D12 的 DXGI fallback 在该显式边界完成 GPU/WSI drain；overlay 的
 `explicit lifecycle drains` 计数可核对它没有进入普通无 retirement 的 frame。
 
 ## 人工模式

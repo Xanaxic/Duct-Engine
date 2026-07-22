@@ -1007,12 +1007,26 @@ void MultiWindowLabRenderPath::Shutdown(app::RenderPathShutdownContext context) 
         }
     }
     if (impl_->lifecycle.has_value()) {
-        impl_->retirementWaiter.SetDevice(context.engine.rhiDevice);
-        auto drained = impl_->lifecycle->DrainInFlightFrames();
-        if (drained.IsErr()) {
-            DUCT_LOG_FATAL(kLogCategory, "frame drain failed: %s",
-                           std::string(drained.GetError().Message()).c_str());
-            std::terminate();
+        const bool deviceLost =
+            impl_->lifecycle->State() == render::RenderFrameLifecycleState::DeviceLost;
+        if (deviceLost) {
+            auto abandoned = impl_->lifecycle->AbandonDeviceLostFrames();
+            if (abandoned.IsErr()) {
+                DUCT_LOG_FATAL(kLogCategory, "device-lost frame abandonment failed: %s",
+                               std::string(abandoned.GetError().Message()).c_str());
+                std::terminate();
+            }
+            DUCT_LOG_WARN(kLogCategory,
+                          "Device-lost shutdown abandoned untrackable frame slots; no GPU "
+                          "retirement was fabricated");
+        } else {
+            impl_->retirementWaiter.SetDevice(context.engine.rhiDevice);
+            auto drained = impl_->lifecycle->DrainInFlightFrames();
+            if (drained.IsErr()) {
+                DUCT_LOG_FATAL(kLogCategory, "frame drain failed: %s",
+                               std::string(drained.GetError().Message()).c_str());
+                std::terminate();
+            }
         }
         if (impl_->retirementSubscriberRegistered) {
             auto unregistered = impl_->lifecycle->UnregisterRetirementSubscriber(this);
@@ -1036,7 +1050,7 @@ void MultiWindowLabRenderPath::Shutdown(app::RenderPathShutdownContext context) 
     }
     impl_->retirementWaiter.Reset();
     impl_->lifecycle.reset();
-    DUCT_LOG_INFO(kLogCategory, "Multi-window lab shut down after lifecycle drain");
+    DUCT_LOG_INFO(kLogCategory, "Multi-window lab shut down after lifecycle terminalization");
 }
 
 auto MultiWindowLabRenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)

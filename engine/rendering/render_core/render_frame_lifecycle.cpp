@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 
+#include <algorithm>
 #include <string>
 
 namespace duct::render {
@@ -425,6 +426,27 @@ auto RenderFrameLifecycle::UnregisterRetirementSubscriber(IFrameRetirementSubscr
 auto RenderFrameLifecycle::NotifyDeviceLost(std::string message) -> Result<void> {
     diagnostics_.Add(RenderDiagnosticSeverity::Error, "render.device_lost", std::move(message));
     state_ = RenderFrameLifecycleState::DeviceLost;
+    ExpireActiveToken();
+    return Result<void>::Ok();
+}
+
+auto RenderFrameLifecycle::AbandonDeviceLostFrames() -> Result<void> {
+    if (state_ != RenderFrameLifecycleState::DeviceLost) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "RenderFrameLifecycle can abandon frames only from DeviceLost state",
+            duct::ErrorSubsystem::Rendering);
+    }
+
+    diagnostics_.Add(
+        RenderDiagnosticSeverity::Warning, "render.device_lost_frames_abandoned",
+        "Device-lost teardown abandoned frame slots without fabricating GPU retirement");
+    std::fill(slotSerials_.begin(), slotSerials_.end(), RenderFrameSerial{});
+    std::fill(slotStates_.begin(), slotStates_.end(), FrameSlotState::Free);
+    inFlightCount_ = 0;
+    activeSerial_ = {};
+    activeSlot_ = {};
+    state_ = RenderFrameLifecycleState::Destroyed;
     ExpireActiveToken();
     return Result<void>::Ok();
 }

@@ -3,6 +3,8 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <limits>
+#include <span>
 
 namespace duct::rhi::vulkan::detail {
 
@@ -130,6 +132,73 @@ struct VulkanPresentStatus {
     default:
         return false;
     }
+}
+
+enum class VulkanPresentFenceSelectionDisposition : std::uint8_t {
+    Ready,
+    Busy,
+    Failed,
+    Invalid,
+};
+
+struct VulkanPresentFenceSelection {
+    VulkanPresentFenceSelectionDisposition disposition =
+        VulkanPresentFenceSelectionDisposition::Invalid;
+    std::uint32_t index = std::numeric_limits<std::uint32_t>::max();
+    VkResult nativeResult = VK_ERROR_UNKNOWN;
+    bool requiresReset = false;
+
+    [[nodiscard]] constexpr auto IsReady() const noexcept -> bool {
+        return disposition == VulkanPresentFenceSelectionDisposition::Ready;
+    }
+};
+
+// Present fences track presentation operations, not swapchain-image identities. A target may use
+// any fence that is not pending, or a previously pending fence whose host-visible status is now
+// signaled. VK_NOT_READY is ordinary WSI back-pressure and must be resolved before GPU submission.
+[[nodiscard]] constexpr auto
+SelectVulkanPresentFence(std::span<const std::uint8_t> pending,
+                         std::span<const VkResult> pendingStatuses) noexcept
+    -> VulkanPresentFenceSelection {
+    if (pending.empty() || pending.size() != pendingStatuses.size() ||
+        pending.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return {};
+    }
+    for (std::size_t index = 0; index < pending.size(); ++index) {
+        if (!pending[index]) {
+            return {
+                .disposition = VulkanPresentFenceSelectionDisposition::Ready,
+                .index = static_cast<std::uint32_t>(index),
+                .nativeResult = VK_SUCCESS,
+                .requiresReset = false,
+            };
+        }
+    }
+    for (std::size_t index = 0; index < pendingStatuses.size(); ++index) {
+        const VkResult status = pendingStatuses[index];
+        if (status == VK_SUCCESS) {
+            return {
+                .disposition = VulkanPresentFenceSelectionDisposition::Ready,
+                .index = static_cast<std::uint32_t>(index),
+                .nativeResult = status,
+                .requiresReset = true,
+            };
+        }
+        if (status != VK_NOT_READY) {
+            return {
+                .disposition = VulkanPresentFenceSelectionDisposition::Failed,
+                .index = static_cast<std::uint32_t>(index),
+                .nativeResult = status,
+                .requiresReset = false,
+            };
+        }
+    }
+    return {
+        .disposition = VulkanPresentFenceSelectionDisposition::Busy,
+        .index = std::numeric_limits<std::uint32_t>::max(),
+        .nativeResult = VK_NOT_READY,
+        .requiresReset = false,
+    };
 }
 
 } // namespace duct::rhi::vulkan::detail
