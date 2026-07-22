@@ -3648,10 +3648,6 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
         return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("WriteBuffer"),
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "WriteBuffer");
-    if (frameGuard.IsErr()) {
-        return frameGuard;
-    }
     if (data.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: empty data span",
                                  duct::ErrorSubsystem::Rendering);

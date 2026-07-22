@@ -181,7 +181,10 @@ class RHIDevice {
     // Query buffer info (size, usage, memory type).
     [[nodiscard]] virtual auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> = 0;
 
-    // Write data to a CPU-visible buffer. GPU-only buffer write returns an error.
+    // Write data directly to CPU-visible buffer memory. This performs no GPU submission or wait,
+    // so it may run during an active presentation batch. The caller owns range synchronization;
+    // per-frame writers must use a retired frame-slot resource before overwriting its bytes.
+    // GPU-only buffer writes return an error.
     [[nodiscard]] virtual auto WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                            std::span<const std::byte> data) -> Result<void> = 0;
 

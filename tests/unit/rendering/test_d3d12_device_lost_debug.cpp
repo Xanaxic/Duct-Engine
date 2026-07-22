@@ -267,7 +267,7 @@ TEST(D3D12Debug, ValidationEnabledReportsMissingDebugComponentsExplicitly) {
         EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
         EXPECT_TRUE(
             result.GetError().Message().find("D3D12GetDebugInterface") != std::string_view::npos ||
-            result.GetError().Message().find("dxgidebug.dll") != std::string_view::npos ||
+            result.GetError().Message().find("dxgi.dll") != std::string_view::npos ||
             result.GetError().Message().find("DXGIGetDebugInterface1") != std::string_view::npos ||
             result.GetError().Message().find("InfoQueue") != std::string_view::npos);
     }

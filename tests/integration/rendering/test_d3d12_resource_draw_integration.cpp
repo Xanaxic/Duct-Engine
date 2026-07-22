@@ -1749,7 +1749,34 @@ TEST(D3D12ResourceDrawIntegration, BufferToBufferCopyRoundTripsThroughReadback) 
     EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
 }
 
-TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExplicitly) {
+TEST(D3D12ResourceDrawIntegration, CpuVisibleFrameSlotWriteIsAllowedDuringActiveFrame) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetError().Message();
+    }
+    LiveD3D12Device live = std::move(setup).Unwrap();
+    auto& device = *live.device;
+    ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
+
+    auto frameBuffer = device.CreateBuffer(MakeBufferDesc(duct::rhi::MemoryUsage::CpuToGpu));
+    ASSERT_TRUE(frameBuffer.IsOk()) << frameBuffer.GetError().Message();
+    auto begin =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto active = std::move(begin).Unwrap();
+
+    const std::array<std::byte, 4> frameBytes{std::byte{0x10}, std::byte{0x20}, std::byte{0x30},
+                                              std::byte{0x40}};
+    auto write = device.WriteBuffer(frameBuffer.Unwrap(), 0, frameBytes);
+    ASSERT_TRUE(write.IsOk()) << write.GetError().Message();
+
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+    device.DestroyBuffer(frameBuffer.Unwrap());
+    EXPECT_FALSE(device.CaptureResourceLeakReport().HasLeaks());
+}
+
+TEST(D3D12ResourceDrawIntegration, BlockingHelpersRejectActiveFrameUsageExplicitly) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
@@ -1763,13 +1790,6 @@ TEST(D3D12ResourceDrawIntegration, SynchronousHelpersRejectActiveFrameUsageExpli
         duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
     ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     auto active = std::move(begin).Unwrap();
-
-    std::byte writeByte{0x7f};
-    auto write =
-        device.WriteBuffer(duct::rhi::BufferHandle{}, 0, std::span<const std::byte>(&writeByte, 1));
-    ASSERT_TRUE(write.IsErr());
-    EXPECT_EQ(write.GetError().Code(), duct::ErrorCode::InvalidState);
-    EXPECT_NE(write.GetError().Message().find("active frame"), std::string_view::npos);
 
     auto copy = device.CopyBuffer(duct::rhi::BufferHandle{}, duct::rhi::BufferHandle{}, 0, 0, 1);
     ASSERT_TRUE(copy.IsErr());

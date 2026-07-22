@@ -30,16 +30,16 @@ using Microsoft::WRL::ComPtr;
     using DXGIGetDebugInterface1Proc = HRESULT(WINAPI*)(UINT, REFIID, void**);
     static_assert(sizeof(DXGIGetDebugInterface1Proc) == sizeof(FARPROC));
 
-    HMODULE dxgiDebug = LoadLibraryA("dxgidebug.dll");
-    if (dxgiDebug == nullptr) {
+    HMODULE dxgiRuntime = LoadLibraryA("dxgi.dll");
+    if (dxgiRuntime == nullptr) {
         const DWORD nativeError = GetLastError();
-        return Result<void>::Err(MakeD3D12Win32Error("LoadLibraryA(dxgidebug.dll)", nativeError,
-                                                     ErrorCode::InvalidData));
+        return Result<void>::Err(
+            MakeD3D12Win32Error("LoadLibraryA(dxgi.dll)", nativeError, ErrorCode::InvalidData));
     }
 
-    auto freeLibrary = [&]() noexcept { FreeLibrary(dxgiDebug); };
+    auto freeLibrary = [&]() noexcept { FreeLibrary(dxgiRuntime); };
 
-    const FARPROC rawProc = GetProcAddress(dxgiDebug, "DXGIGetDebugInterface1");
+    const FARPROC rawProc = GetProcAddress(dxgiRuntime, "DXGIGetDebugInterface1");
     if (rawProc == nullptr) {
         const DWORD nativeError = GetLastError();
         freeLibrary();
