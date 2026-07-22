@@ -1001,6 +1001,7 @@
         "core",
         "ui-theme",
         "rendering-rhi",
+        "pipeline-cache",
         "platform"
       ],
       "depends_on_planned": [],
@@ -2453,6 +2454,11 @@
     {
       "from": "imgui-backend",
       "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "imgui-backend",
+      "to": "pipeline-cache",
       "kind": "depends_on"
     },
     {

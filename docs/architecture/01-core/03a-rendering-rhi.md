@@ -49,13 +49,21 @@ standards:
 > `AllowPresentQueueDrain`，ready ticket 仍须由 backend 完成本地 target 销毁后才退休。Vulkan device-global
 > command pool/command buffer/fence ring 位于 `VulkanFrameExecutor`，target 只拥有 surface/swapchain 与
 > target-local acquire/render-finished sync；D3D12 device/queue/allocator/fence ring 同样与每个 DXGI target
-> owner 分离。公共 v2 frame symbols、隐式 attachment 和兼容 shim 已删除。真实 1/4-window 双 backend GPU
+> owner 分离。D3D12 的 shared-drain fallback 只由 Required product/lab owner 在无 active ImGui frame、无
+> active presentation batch 的 lifecycle safe point 显式授权；redock callback 与 Window destructor 都不等待。
+> 公共 v2 frame symbols、隐式 attachment 和兼容 shim 已删除。真实 1/4-window 双 backend GPU
 > certification 已由 `duct_test_vulkan_hidden_multi_target_presentation` 与
 > `duct_test_d3d12_hidden_multi_target_presentation` 在 public v3 路径通过：原生窗口全程保持 deferred/hidden，
 > 一个 batch 只产生一个 common progress，并返回完整逐 target `Presented` facts；frame completion 与
 > follower-before-primary 的 GPU + WSI retirement 同样受门禁约束。Vulkan gate 启用 validation；D3D12 gate
-> 沿用现有 production-path GPU 测试策略，在缺少 Windows SDK DXGI debug components 的机器上关闭 validation，
-> D3D12 debug availability/cleanliness 仍由独立 diagnostics gate 负责。
+> 沿用现有 production-path GPU 测试策略；validation 开启时从系统 `dxgi.dll` 解析
+> `DXGIGetDebugInterface1`，不误把仅导出旧入口的 `dxgidebug.dll` 当作 runtime owner。D3D12 debug
+> availability/cleanliness 仍由独立 diagnostics gate 负责。
+>
+> `WriteBuffer()` 只直接写 CPU-visible mapped memory，不提交 GPU work，也不等待 fence，因此允许在 active
+> presentation batch 内为已经退休并重新取得的 frame-slot resource 写入本帧数据。range/frame-slot 同步由
+> caller 显式负责；`CopyBuffer*` / readback 等会提交并同步内部 GPU work 的 blocking helper 继续拒绝 active
+> frame。Vulkan 与 D3D12 遵守同一公共语义。
 
 > 现代化边界（2026-06-02）：本文保留 L2a 的 RHI/Frame Graph 总览，但 descriptor/bindless、pipeline
 > cache、GPU memory、frame-resource sync 的细化合约分别以 `03e-descriptor-bindless.md`、

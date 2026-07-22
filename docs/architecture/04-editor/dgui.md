@@ -33,6 +33,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 ```
 
 - backend 是 native/GPU/context owner；DGUI 不创建或销毁它。
+- backend 可以在显式 Required policy 下把同一 DGUI/ImGui frame 投影到多个 native viewport；
+  DGUI 不创建 Window、presentation target、viewport ID 或 supplemental owner，也不决定何时启用。
 - runtime 是 theme/icon/texture service owner；DGUI frame/context 每帧按值捕获
   `UiDrawContext` 的 Duct-owned service 指针集合，避免上层保存 draw context 生命周期补丁。
 - widgets 负责可复用控件的语义映射；surface/panel/app 负责页面、状态、命令和 IO。
@@ -81,6 +83,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 ## 非职责
 
 - 不拥有 backend context、RHI device、window、swapchain、font atlas 或 GPU texture lifetime。
+- 不拥有 multi-viewport activation、aux close/redock、target failure 或 mixed-DPI font rebuild 产品策略；
+  当前 Editor/Project Manager 继续以 backend Disabled policy 消费相同 DGUI contract。
 - 不拥有 Project Manager、Content Browser、Inspector、Console、settings workflow 或持久化。
 - 不提供旧 gallery、theme gallery、visual-budget/effect compatibility surface；UI0 已移除旧
   DGUI Lab、tool-shell reference、旧 effects/visual-budget API。

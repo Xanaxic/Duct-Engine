@@ -51,7 +51,7 @@
 | Name | Dear ImGui |
 | Purpose | Immediate-mode editor UI |
 | Source | https://github.com/ocornut/imgui |
-| Pinned version / commit | v1.92.7（vcpkg baseline `imgui:x64-windows@1.92.7`） |
+| Pinned version / commit | v1.92.8（active vcpkg dependency tree: `imgui:x64-windows@1.92.8`；`IMGUI_VERSION_NUM == 19280`） |
 | License | MIT |
 | Integration mode | vcpkg（`imgui::imgui` target，features: `freetype`, `docking-experimental`） |
 | CMake target | `duct_imgui_backend`（backend owner）；`imgui::imgui`（vcpkg 提供） |
@@ -60,8 +60,8 @@
 | Runtime dependency allowed | yes |
 | Persistent data ownership | Duct owns identity / document / command / serialization / project ownership |
 | Replacement strategy | DGUI is the replacement seam: a future native UI backend can change without changing widgets, surfaces, or app workflow |
-| Known limitations | E6 关闭 Multi-Viewport（`io.ConfigFlags` 不含 `ImGuiConfigFlags_ViewportsEnable`）；docking-experimental 分支 API 非稳定；ImGui 1.92.7 是当前 vcpkg baseline 版本 |
-| Verification test | `duct_imgui_backend` 编译 + GPU smoke（已存在）；`tools/check_include_boundaries.py` 持续校验 |
+| Known limitations | 当前 Editor/Project Manager 产品显式保持 `MultiViewportPolicy::Disabled`；Required adapter 只由 engine-only `multi_window_lab` / explicit future product opt-in 使用。docking-experimental 内部 API 非稳定，scripted lab 用 `IMGUI_VERSION_NUM == 19280` compile lock 强制升级时重新审查。Windows Vulkan/D3D12 是本批目标；X11/Wayland 尚未认证，不能标 supported。 |
+| Verification test | `duct_test_imgui_viewport_backend` 覆盖 Disabled/Required callbacks、typed faults、budgets 与 retirement；`multi_window_lab` 提供双 backend 真实 detach/redock gate；`tools/check_include_boundaries.py` 持续校验 |
 
 ### 2. FreeType
 
@@ -166,7 +166,7 @@
 
 | 检查项 | 现状（代码/CMake/vcpkg） | 初版矩阵（plan §5.4） | drift? |
 |--------|------------------------|---------------------|--------|
-| ImGui 版本 | v1.92.7（vcpkg baseline `imgui:x64-windows@1.92.7`） | plan 未 pin 版本 | 无冲突。本矩阵填入精确版本 |
+| ImGui 版本 | v1.92.8（active dependency tree `imgui:x64-windows@1.92.8`，header `IMGUI_VERSION_NUM == 19280`） | plan 未 pin 版本 | 无冲突。本矩阵填入当前真实版本；旧 build tree 中的 1.92.7 不作为 active dependency truth |
 | ImGui vcpkg features | `freetype`, `docking-experimental`（`vcpkg.json:27-29`） | plan §5.4 列 "freetype / docking-experimental" | **一致** |
 | FreeType 接入方式 | imgui freetype feature 传递依赖；无独立 `find_package(freetype)`；版本 v2.14.3 | plan 将其列为独立 vendor | **drift**：本矩阵如实记录传递依赖关系，不照抄 plan 的"独立 vcpkg 项"描述 |
 | `editor_widgets` 现状 | `EditorGizmo` / `EditorViewGizmo` / `EditorViewportRect` are Duct-owned semantic contracts; no native ImGui/ImGuizmo dependency; PUBLIC depends on `duct_ui_runtime` + `duct_ui_theme`, PRIVATE on `duct_dgui` | plan §5.4 未提及 | **drift 已闭合**：本矩阵记录当前真实依赖与 DGUI boundary |

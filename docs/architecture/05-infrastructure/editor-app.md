@@ -128,6 +128,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   新扫描取消旧 worker 并仅保留最新请求，旧结果不得回写。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
+- 当前 `EditorProductUiBackend` 显式把 `MultiViewportPolicy` 固定为 `Disabled`，Application 也保留
+  `SingleWindowDefault` pointer routing。M1 已提供 future product opt-in 所需的 Application supplemental
+  contract 和 backend Required implementation，但 Editor/Project Manager 不能靠配置字段、默认值变化或
+  lab 成功自行开启；未来启用必须先在 Application 创建时选择 `CrossWindowDrag`，并在 S1 transaction
+  `Ready`、native Loading 已关闭且产品错误/布局策略明确后的安全边界接入。M1 不修改现有 panel、dock
+  layout、toolbar、custom chrome 或持久化格式。
 - `EditorInteractiveResizeController` 是 Product UI Host 的 resize state/presentation owner，状态机固定为
   `Idle -> InteractiveResize -> AwaitingFinalPresent -> Idle`。它从 platform capability 读取 presentation
   owner：Win32 custom chrome 由 Platform native overlay 呈现，Linux SDL custom chrome 才在
@@ -216,3 +222,7 @@ Startup 产品组合的自动证据包括：`duct_test_editor_startup_visual_spe
 正式 Editor + Splash 的可见视觉、focus、黑/白帧人工门。真实 150% Project Manager 视觉门与
 install/package asset staging 仍未完成，当前只宣称 repo-run Windows 产品接线；Linux presentation 保持
 typed-unavailable/headless。
+
+Multi-window 的真实交互证据由 opt-in `multi_window_lab` 单独产生；它只依赖 engine libraries。lab 的
+detach/redock 或双 backend 通过不能写成 Editor 产品已启用，Editor 仍须在未来产品批次重新完成 panel
+语义、错误 UX、布局持久化、启动后启用时机和正式视觉验收。

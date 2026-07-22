@@ -909,23 +909,25 @@ EventQueue (固定大小 ring buffer):
 | Win32 / generic interactive resize | native/custom signal 先携 SDL window ID 回到 `Platform::PollEvents()`，再走同一 registry | begin/end 也必须 targeted | Platform boundary 已闭合 |
 | `Window::RequestClose()` | 只向 SDL queue 注入该 lease 的 native close request；converter 再生成 typed close | 不直接设置 process quit | Platform boundary 已闭合 |
 | `Platform::ShouldQuit()` | 只在 `SDL_EVENT_QUIT` 后为 true | `WindowClose` 永不修改 | Platform boundary 已闭合 |
-| `application/event_routing.cpp` | 当前把任一 `WindowClose` 当产品 close | 仅因 Application 目前只拥有一个 primary Window 才成立 | M1-C 接入 aux 前必须按 primary ID 分流 |
-| `WindowResizeCoordinator` / `RHIDevice::OnFramebufferResize()` | 当前观察同一全局 stream 并作用于唯一 swapchain | 尚未筛 primary/target | M1-C/RHI v3 接入 aux 前必须替换 |
-| Editor UI host / current ImGui input | UI 先处理，未消费 input 才进入 global `Input` | 当前未按 target 切 primary/supplemental | 仅 single-product-window 合法；M1-C 必须 fail-closed 分流 |
-| `labs/*` 自有 SDL loop | isolated executable 自己 pump raw SDL | 不进入 `duct_platform` 产品 stream | deletable leaf，不是产品 source |
+| `application/event_routing.cpp` | process Quit、primary close 与 supplemental owner 是三个 closed route；live unowned non-primary event fail closed | primary 以 `EngineContext::primaryWindowId` 比较；aux 必须由唯一 captured owner claim | M1-C 已闭合 |
+| `WindowResizeCoordinator` / presentation target resize | coordinator 只观察 primary；supplemental resize 只进入 owning render path/target | 每次都按 typed WindowId/target identity 配对 | M1-C/RHI v3 已闭合 |
+| Editor UI host / ImGui input | 当前产品 Disabled 保持 primary-only；Required lab 按 WindowId 将 aux 事件只交 viewport owner | aux input 不进入 global `Input`，primary 未消费 input 才进入 | M1-D/M1-E engine seam 已闭合；Editor 产品仍未 opt-in |
+| `labs/*` | lab 是 deletable leaf；`multi_window_lab` 复用真实 Application/Platform route，少数 native proof 有自有隔离 loop | 不建立第二套产品 event bus | 只提供证据，不是产品 source |
 
-因此 M1-A 允许 Platform contract test 直接创建 2/4 个 hidden ordinary windows，但在 M1-C 建立
-primary/supplemental owner map 之前，Application/Editor 产品路径不得接入第二个 Window。不得通过新增
-Platform broadcast 或让 global `Input` 接收所有 target 来绕过这个 gate。
+Platform contract test 可以直接创建 2/4 个 hidden ordinary windows；Application 的
+primary/supplemental owner map 现已落地。当前 Editor 仍显式选择 single-window/Disabled，不得把 engine
+seam 存在写成产品 opt-in；任何 future product 也不得通过 Platform broadcast 或让 global `Input` 接收
+所有 target 来绕过唯一 owner。
 
 ```text
-当前单产品窗口 Application 顺序:
+当前 Application 顺序:
   Platform::PollEvents
     -> for Event in Platform::GetEvents()
-       -> WindowResizeCoordinator::Observe
-       -> render path / UI HandleEvent
-       -> if unconsumed: Input::ApplyEvent
-       -> close decision / primary quit
+       -> process Quit
+       -> primary resize / render path / close decision
+       -> supplemental owner-only HandleEvent
+       -> live unowned non-primary: Err
+       -> only unconsumed primary input: Input::ApplyEvent
 ```
 
 #### 线程安全
@@ -1456,7 +1458,7 @@ Ring Buffer 超预算与 owner-thread 违规在所有构建配置中都是显式
 | 主线程限定几乎所有 API | 与 SDL3 的线程模型兼容；简化同步逻辑（无锁）；游戏引擎天然的主线程驱动架构 |
 | SDL3 Gamepad API（统一按钮标签） | 自动映射不同手柄到标准布局；无需每个手柄品牌单独适配；触摸板/陀螺仪等高级功能可访问 |
 | TEXTINPUT 与 KeyDown 分离 | IME 组合输入（中文/日文）不能简单映射为按键；编辑器文本输入需独立处理 |
-| owner 直接分发，而非 EventBus 优先级/广播 | source 只产出 typed target；产品 owner 按 UI → global Input → close decision 的确定顺序调用 consumer；M1-C 负责多窗口 owner map |
+| owner 直接分发，而非 EventBus 优先级/广播 | source 只产出 typed target；Application 已按 process → primary → supplemental owner → primary global Input 的确定顺序分流 |
 | 不实现 Input Recording/Replay（Phase 0） | 复杂度高；当前用纯 converter fixture 与受控 SDL hidden-window integration test 提供确定证据，不增加 public event injection seam |
 
 ---
@@ -1467,7 +1469,7 @@ Ring Buffer 超预算与 owner-thread 违规在所有构建配置中都是显式
 - `03a-rendering-rhi.md` — 渲染需 Window 的 native handle 创建 Vulkan surface + swapchain 尺寸
 - `12-application.md` — Application 拥有 Platform/primary Window，直接 `PollEvents()` 并按产品顺序分发 typed event
 - `24-camera.md` — 相机控制使用 `Input.GetAction()` / `Input.GetMouseDelta()`
-- `11-editor.md` — 编辑器宿主、视口操作与快捷键消费 primary Window event；M1-C 后才允许 supplemental Window
+- `11-editor.md` — 当前编辑器宿主仍只消费 primary Window event；future opt-in 可使用已落地的 supplemental owner seam
 - `10-scripting.md` — Lua 脚本通过 ActionMap 查询输入
 - `13-runtime-ui.md` — 当前 ImGui consumer 由 Application/render path 直接调用，先于 global `Input::ApplyEvent`
 - `30-debugging.md` — ImGui 控制台和 CVar 通过 ActionMap 绑定快捷键（如 `~` 键）

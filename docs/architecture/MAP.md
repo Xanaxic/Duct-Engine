@@ -249,6 +249,7 @@ flowchart TB
   m_imgui_backend --> m_core
   m_imgui_backend --> m_ui_theme
   m_imgui_backend --> m_rendering_rhi
+  m_imgui_backend --> m_pipeline_cache
   m_imgui_backend --> m_platform
   m_ocean --> m_rendering_rhi
   m_ocean --> m_scene
@@ -570,7 +571,7 @@ flowchart TB
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
 | audio | L7 | Audio | planned |  | [02-systems/09-audio.md](02-systems/09-audio.md) | ecs, resource, scene |
-| imgui-backend | L7 | Native UI Backend | v1 | duct_imgui_backend | [04-editor/imgui-backend.md](04-editor/imgui-backend.md) | core, ui-theme, rendering-rhi, platform |
+| imgui-backend | L7 | Native UI Backend | v1 | duct_imgui_backend | [04-editor/imgui-backend.md](04-editor/imgui-backend.md) | core, ui-theme, rendering-rhi, pipeline-cache, platform |
 | ocean | L7 | Ocean | planned |  | [03-world/18-ocean.md](03-world/18-ocean.md) | rendering-rhi, scene, terrain |
 | pcg | L7 | PCG | planned |  | [03-world/19-pcg.md](03-world/19-pcg.md) | ecs, scene, resource, terrain |
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |

@@ -6,7 +6,7 @@ status: v1
 path: engine/ui/imgui_backend/
 group: editor-ui
 cmake_targets: [duct_imgui_backend]
-depends_on: [core, ui-theme, rendering-rhi, platform]
+depends_on: [core, ui-theme, rendering-rhi, pipeline-cache, platform]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -27,8 +27,10 @@ draw data 交给 RHI renderer。editor、Project Manager、widgets、surfaces �
 ## Public boundary
 
 `imgui_backend.h` 只暴露 Duct-owned descriptors、`UiTextureHandle`、font resolver、input
-capture state 以及 `UiBackendFrameToken` / `UiBackendFinalizedFrameToken`。native context、
-draw list、font pointer、ImGui flags 和 RHI binding 细节都留在 `.cpp`/private helpers。
+capture state、typed supplemental-presentation facts/diagnostics 以及
+`UiHostFrameToken` / `UiBackendFinalizedFrameToken`。native context、draw list、font pointer、
+ImGui flags 和 RHI binding 细节都留在 `.cpp`/private helpers。实验室的一次性 failure injection
+通过单独的 `imgui_backend_fault_injection_internal.h` 暴露，不是产品 API。
 
 核心顺序是：
 
@@ -37,18 +39,53 @@ draw list、font pointer、ImGui flags 和 RHI binding 细节都留在 `.cpp`/pr
 2. `BeginFrame()` 返回唯一 active token；`ProcessEvent()` 只能在初始化后调用。
 3. app 通过 `DguiFrame::Begin()` 进入 semantic UI frame；DGUI 负责窗口、控件、canvas 和
    native draw-list 转换。
-4. `EndFrame()` 消费 active backend token，返回 finalized token；`Render()` 只能消费该 token。
-5. `Shutdown()` 在无 active frame 后释放 native/GPU state。
+4. `EndFrame()` 消费 active backend token，返回 finalized token。Disabled 路径由 `Render()` 消费；
+   Required 路径由 `BuildMultiViewportFrameGraph()` 把主辅 viewport draw data 聚合进同一个
+   FrameGraph、RHI frame slot 和 render lifecycle serial。
+5. `Shutdown()` 在无 active frame 后先销毁 auxiliary platform windows、release targets、证明
+   retirement tickets 完成，再释放 renderer/context；main Window/target 始终是 borrowed。
 
 ## Owned components
 
 | 组件 | 所有权 |
 | --- | --- |
 | `ImGuiPlatformInput` | platform event → input capture/native IO |
+| `ImGuiViewportBackend` | Required policy 的 PlatformIO/Renderer callbacks、主窗口 borrow、aux Window/target/retirement ownership、typed fault mailbox |
 | `ImGuiFontRegistry` | asset-backed fonts，实现 `ui_theme::IUiFontResolver` |
 | `ImGuiTextureRegistry` | opaque texture handle、跨 backend rebuild 单调 generation、per-frame binding 和显式 budget |
 | `ImGuiRhiRenderer` | native draw data 的 RHI translation/submission |
 | `ImGuiBackend` | 上述组件的生命周期 facade |
+
+## Multi-viewport policy
+
+`MultiViewportPolicy::Disabled` 是默认值，也是当前 Editor、Project Manager 和 runtime 产品的显式
+策略：不安装 viewport callbacks/flags，不创建第二个 OS window。`Required` 只允许在创建 Platform 时已
+选择 `PointerRoutingPolicy::CrossWindowDrag`、且 Platform/RHI capabilities、primary Window/target identity、
+backend 对应 surface intent 全部成立时初始化；任何缺项返回 `Err`，不存在 BestEffort 或 silent fallback。
+
+Required 路径的所有 secondary viewport 都是真实 Duct owner：Platform callback 创建 deferred-visible
+move-only `Window` lease，renderer callback 在同一个 `RHIDevice` 上创建 Follower
+`PresentationTargetHandle`。ImGui 只在对应 target 首次产生 `PresentedTarget` 后执行 native `Show`，
+因此不会先暴露空 backbuffer。close/redock 先 release target，再由 GPU + WSI retirement ticket 保持
+Window lease，ticket 完成前禁止析构 native Window；正常路径不在 callback/destructor 中调用
+device-wide wait。每帧边界只执行 `PollOnly`；若 backend 返回 shared-present-queue drain requirement，
+Required product/lab owner 必须在无 active ImGui frame、无 active presentation batch 的 lifecycle safe point
+显式调用 `AllowPresentQueueDrain`。当前 `multi_window_lab` 在下一次 `Tick()` 入口执行该政策，Editor 的
+Disabled 路径不会产生 aux drain。
+
+`MultiViewportBudgetDesc` 同时约束 live + retiring auxiliary Window lease 和 typed fault queue；达到
+managed-window budget 后新 viewport fail closed，达到 fault budget 后 sticky fatal，两个容器都不得
+无界增长。`SupplementalPresentationDiagnostics` 暴露 live Window/target、retiring lease、pending ticket、
+unreleased target、queued fault 和 budget，供 lab/未来产品诊断，不暴露 vendor/native 类型。
+
+Application 通过 UI-agnostic supplemental owner contract 返回完整 `Inactive` 或 `Submitted` frame facts。
+aux acquire/present/create/resize 的可完整回滚失败进入有界 `SupplementalPresentationFault`；破坏 cleanup
+不变量的 callback/release failure 进入 sticky backend error。aux fault 只关闭该 viewport，不得设置全局
+quit、伪造 primary Presented 或暗中把 Required 切回 Disabled。
+
+绝对桌面鼠标、hovered viewport、跨窗口 capture、focus、cursor、per-window DPI、monitor snapshot 和
+IME 都按 typed `WindowId` 路由。一个 ImGui context 的 mixed-DPI 字体锐度仍是未来 UI owner 的产品策略；
+当前 contract 保证坐标、framebuffer scale、candidate rect 和 target extent 事实真实，不冒充视觉 polish。
 
 默认 UI texture budget 是固定值；超限返回显式错误，禁止隐式扩容、每帧 reset descriptor 或
 固定 texture ceiling 由初始化描述显式提供；backend 不会静默扩容，也不拥有任何视觉 quality/effect tier。
@@ -68,6 +105,9 @@ handle，不能维护第二份 generation tracker。
 
 ## 验证
 
-backend unit tests 覆盖 token 生命周期、font registry、texture registry 和 error paths；GPU
-integration test 覆盖真实 RHI upload/update/render。产品 smoke 必须另外验证 editor 和
-Project Manager 通过 DGUI 进入 backend，而不是只验证 backend 单独能画。
+backend unit tests 覆盖 token 生命周期、font/texture registry、Disabled/Required flag ordering、
+main borrow、aux callback/first-present/target-local fault、failure injection、bounded diagnostics 和
+retirement error paths；GPU integration test 覆盖真实 RHI upload/update/render。隔离的
+`multi_window_lab` 负责 Vulkan/D3D12 detach/redock、resize、close、pacing、DPI/IME 与长期循环人工/真实
+GPU gate。产品 smoke 仍须另外验证 Editor 和 Project Manager 通过 DGUI 进入 backend；lab 通过不等于
+当前 Editor 已启用 multi-viewports。

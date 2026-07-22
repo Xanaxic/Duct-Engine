@@ -48,7 +48,7 @@
 | 40 | ai-navigation | L7 | planned |  | ecs, scene, physics |
 | 41 | audio | L7 | planned |  | ecs, resource, scene |
 | 42 | ui-theme | L7 | v1 | duct_ui_theme | core |
-| 43 | imgui-backend | L7 | v1 | duct_imgui_backend | core, ui-theme, rendering-rhi, platform |
+| 43 | imgui-backend | L7 | v1 | duct_imgui_backend | core, ui-theme, rendering-rhi, pipeline-cache, platform |
 | 44 | terrain | L7 | planned |  | rendering-rhi, ecs, scene, resource |
 | 45 | ocean | L7 | planned |  | rendering-rhi, scene, terrain |
 | 46 | pcg | L7 | planned |  | ecs, scene, resource, terrain |
@@ -251,7 +251,7 @@
 - `duct_render_pipeline_forward_runtime_provider` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_transient_runtime`, `duct_scene_renderer`, `duct_render_assets`, `duct_render_residency`, `duct_postprocess`, `duct_shader_system`, `duct_scene`, `duct_camera`, `duct_gpu_runtime`, `duct_ecs`, `duct_jobs`, `duct_resource`
 - `duct_render_runtime` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_scene`
 - `duct_render_transient_runtime` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_gpu_runtime`
-- `duct_imgui_backend` -> `duct_core`, `duct_ui_theme`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_platform`
+- `duct_imgui_backend` -> `duct_core`, `duct_ui_theme`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_shader_system`, `duct_platform`
 - `duct_ui_runtime` -> `duct_core`, `duct_ui_theme`
 - `duct_ui_theme` -> `duct_core`
 - `duct_dgui` -> `duct_core`, `duct_ui_theme`, `duct_ui_runtime`
