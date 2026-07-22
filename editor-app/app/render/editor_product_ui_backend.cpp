@@ -78,6 +78,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     desc.colorFormat = targetInfo.colorFormat;
     desc.framesInFlight = framesInFlight;
     desc.textureBudget.maxTextures = kEditorUiMaxTextures;
+    desc.multiViewportPolicy = imgui_backend::MultiViewportPolicy::Disabled;
 
     auto initResult = imgui.Initialize(desc);
     if (initResult.IsErr()) {

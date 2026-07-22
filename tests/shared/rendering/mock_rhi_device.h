@@ -315,7 +315,7 @@ struct MockPresentationTargetRecord {
     duct::rhi::PresentationTargetInfo info{};
     std::uint32_t generation = 1;
     bool live = true;
-    std::optional<MockTargetPresentBehavior> submitBehavior;
+    std::optional<MockTargetPresentBehavior> submitBehavior{};
 };
 
 class MockDevice final : public duct::rhi::RHIDevice {

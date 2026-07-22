@@ -63,10 +63,18 @@ class ImGuiViewportBackend {
     [[nodiscard]] auto ProcessFrameReport(const SupplementalPresentationFrameReportView& report)
         -> Result<void>;
     [[nodiscard]] auto TakeFaults() -> Result<std::vector<SupplementalPresentationFault>>;
+    [[nodiscard]] auto GetDiagnostics() const -> Result<SupplementalPresentationDiagnostics>;
     [[nodiscard]] auto ServiceRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
 
   private:
+    friend struct detail::ImGuiBackendFaultInjectionAccess;
+
+    [[nodiscard]] auto ArmFailureInjection(SupplementalPresentationFaultStage stage)
+        -> Result<void>;
+    [[nodiscard]] auto PendingFailureInjection() const
+        -> Result<std::optional<SupplementalPresentationFaultStage>>;
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
     detail::ImGuiPlatformBackendUserData platformUserData_{};

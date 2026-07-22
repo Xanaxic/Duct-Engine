@@ -14,6 +14,7 @@
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -38,6 +39,10 @@ struct Event;
 
 namespace duct::imgui_backend {
 
+namespace detail {
+struct ImGuiBackendFaultInjectionAccess;
+} // namespace detail
+
 enum class MultiViewportPolicy : std::uint8_t {
     Disabled = 0,
     Required,
@@ -46,6 +51,16 @@ enum class MultiViewportPolicy : std::uint8_t {
 struct UiTextureBudgetDesc {
     static constexpr std::uint32_t kDefaultMaxTextures = 3;
     std::uint32_t maxTextures = kDefaultMaxTextures;
+};
+
+struct MultiViewportBudgetDesc {
+    static constexpr std::uint32_t kDefaultMaxManagedAuxiliaryWindows = 32;
+    static constexpr std::uint32_t kDefaultMaxQueuedFaults = 32;
+
+    // Counts live and retiring auxiliary Window leases together so a close storm cannot overflow
+    // the retirement queue after creation has already succeeded.
+    std::uint32_t maxManagedAuxiliaryWindows = kDefaultMaxManagedAuxiliaryWindows;
+    std::uint32_t maxQueuedFaults = kDefaultMaxQueuedFaults;
 };
 
 struct ImGuiBackendDesc {
@@ -67,6 +82,7 @@ struct ImGuiBackendDesc {
     platform::WindowSurfaceIntent supplementalWindowSurfaceIntent =
         platform::WindowSurfaceIntent::NativeHandleOnly;
     rhi::PresentMode supplementalPresentMode = rhi::PresentMode::Fifo;
+    MultiViewportBudgetDesc multiViewportBudget{};
 };
 
 enum class SupplementalPresentationFaultStage : std::uint8_t {
@@ -92,6 +108,18 @@ struct SupplementalPresentationFrameReportView {
     std::span<const rhi::FailedPresentationTargetAcquire> failedAcquires{};
     std::span<const rhi::PresentationTargetSubmitOutcome> outcomes{};
     bool submitted = false;
+};
+
+struct SupplementalPresentationDiagnostics {
+    std::size_t liveAuxiliaryWindows = 0;
+    std::size_t liveAuxiliaryPresentationTargets = 0;
+    std::size_t retiringWindowLeases = 0;
+    std::size_t pendingRetirementTickets = 0;
+    std::size_t unreleasedRetiringTargets = 0;
+    std::size_t queuedFaults = 0;
+    std::uint32_t managedAuxiliaryWindowBudget = 0;
+    std::uint32_t faultQueueBudget = 0;
+    bool stickyFatalError = false;
 };
 
 struct UiIconAtlasInfo {
@@ -147,16 +175,16 @@ class ImGuiBackend {
         const SupplementalPresentationFrameReportView& report) -> Result<void>;
     [[nodiscard]] auto TakeSupplementalPresentationFaults()
         -> Result<std::vector<SupplementalPresentationFault>>;
+    [[nodiscard]] auto GetSupplementalPresentationDiagnostics() const
+        -> Result<SupplementalPresentationDiagnostics>;
     [[nodiscard]] auto
     ServiceSupplementalPresentationRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
-    [[nodiscard]] auto
-    BuildMultiViewportFrameGraph(frame_graph::FrameGraph& frameGraph,
-                                 std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
-                                 rhi::FrameResourceContext frameResource,
-                                 std::uint64_t renderFrameSerial,
-                                 UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor)
-        -> Result<void>;
+    [[nodiscard]] auto BuildMultiViewportFrameGraph(
+        frame_graph::FrameGraph& frameGraph,
+        std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
+        rhi::FrameResourceContext frameResource, std::uint64_t renderFrameSerial,
+        UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor) -> Result<void>;
 
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
         -> Result<ui_runtime::UiTextureHandle>;
@@ -176,6 +204,8 @@ class ImGuiBackend {
     [[nodiscard]] auto GetIconAtlasInfos() const -> Result<std::vector<UiIconAtlasInfo>>;
 
   private:
+    friend struct detail::ImGuiBackendFaultInjectionAccess;
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

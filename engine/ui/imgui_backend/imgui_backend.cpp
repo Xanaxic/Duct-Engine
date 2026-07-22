@@ -1,5 +1,7 @@
 #include "imgui_backend.h"
 
+#include "imgui_backend_fault_injection_internal.h"
+
 #include "imgui_context.h"
 #include "imgui_font_atlas.h"
 #include "imgui_font_registry.h"
@@ -568,9 +570,25 @@ auto ImGuiBackend::TakeSupplementalPresentationFaults()
     return impl_->viewports_.TakeFaults();
 }
 
+auto ImGuiBackend::GetSupplementalPresentationDiagnostics() const
+    -> Result<SupplementalPresentationDiagnostics> {
+    return impl_->viewports_.GetDiagnostics();
+}
+
 auto ImGuiBackend::ServiceSupplementalPresentationRetirements(
     rhi::PresentationRetirementServiceMode mode) -> Result<void> {
     return impl_->viewports_.ServiceRetirements(mode);
+}
+
+auto detail::ImGuiBackendFaultInjectionAccess::ArmOneShot(ImGuiBackend& backend,
+                                                          SupplementalPresentationFaultStage stage)
+    -> Result<void> {
+    return backend.impl_->viewports_.ArmFailureInjection(stage);
+}
+
+auto detail::ImGuiBackendFaultInjectionAccess::PendingOneShot(const ImGuiBackend& backend)
+    -> Result<std::optional<SupplementalPresentationFaultStage>> {
+    return backend.impl_->viewports_.PendingFailureInjection();
 }
 
 auto ImGuiBackend::BuildMultiViewportFrameGraph(

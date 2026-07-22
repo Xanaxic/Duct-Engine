@@ -4,6 +4,7 @@ find_package(Stb REQUIRED)
 add_library(duct_imgui_backend STATIC
     imgui_backend.h
     imgui_backend.cpp
+    imgui_backend_fault_injection_internal.h
     imgui_context.h
     imgui_context.cpp
     imgui_font_assets.h
@@ -61,6 +62,7 @@ duct_target_precompiled_headers(duct_imgui_backend)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     imgui_backend.h
     imgui_backend.cpp
+    imgui_backend_fault_injection_internal.h
     imgui_context.h
     imgui_context.cpp
     imgui_font_assets.h
