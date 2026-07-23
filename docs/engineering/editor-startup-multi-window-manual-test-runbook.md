@@ -95,11 +95,13 @@ Vulkan 与 D3D12 各执行一次 Project Manager 路径和一次 CLI 路径，�
 | S1-08 | 启动后立即拖动 Splash | 窗口拖动连续、可重绘；拖动不取消项目启动，也不破坏最终焦点 | ☐ Pass ☐ Fail |
 | S1-09 | 在 100% 与 200% DPI 显示器分别启动 | 文字清晰、布局不漂移；200% 下仍保持 16:9 且任一维不超过目标显示器 usable work area 的 70% | ☐ Pass ☐ Fail |
 | S1-10 | 快速启动路径 | 若项目在 120 ms reveal delay 内 Ready，则不为展示 Splash 人为拖慢启动；Workspace 仍无黑/白帧并取得焦点 | ☐ Pass ☐ Fail |
+| S1-11 | Splash 获得焦点后按 Alt+F4 | 整个 Editor 启动被取消并正常退出；不打开 Workspace、不回到 Project Manager、不崩溃或残留 Splash/后台进程 | ☐ Pass ☐ Fail |
 | S1-12 | 检查当前产品窗口 | Ready 前后都没有 ImGui aux viewport；Splash 不出现在 M1 lab diagnostics 的 SDL Window/RHI target 记录里 | ☐ Pass ☐ Fail |
 
-Splash 是无边框、非交互、自动关闭的启动 presentation，不提供关闭按钮。底层收到意外
-`WM_CLOSE`/`ClosedByUser` 时不得取消项目启动事务，这属于自动健壮性合同，不是人工产品交互项；
-不得为了测试该分支给 Splash 增加容易被误解为“取消启动”的关闭入口。
+Splash 是无边框、自动关闭的启动 presentation，不提供关闭按钮。它默认以不抢焦点方式显示；人工执行
+S1-11 时，先单击 Splash 让它取得焦点，再按 Alt+F4。系统关闭请求只发出 startup cancellation，底层不会
+当场销毁 HWND；必须等 Application 资源回收后再由 `Aborted` 终态关闭 Splash。不要用任务管理器强杀来
+代替此项，也不要为了测试增加右上角关闭按钮。
 
 若有 3840 x 2160、100% DPI 环境，再验证 Splash client 为 800 x 450 physical。没有该环境时记录
 `Not run: display unavailable`，不得填 Pass。
@@ -580,6 +582,10 @@ M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
   完整进度动画观察。不得把 S1-03 据此填写 Pass。
 - S1-08：Pass。验收者在 D3D12 Project Manager 路径中抓住可见 Splash 背景完成拖动，随后项目
   正常进入 Workspace；拖动未取消启动或破坏交接。
+- S1-11：Pass。2026-07-24 验收者从 CLI 项目入口启动正式 Editor，单击 Splash 取得焦点后按
+  Alt+F4；整个 Editor 正常退出，未打开 Workspace、未返回 Project Manager，未观察到崩溃、
+  Splash 或后台进程残留。该关闭请求发生在 backend 分叉之前，共享 Win32 startup cancellation
+  链路，不要求分别重复 Vulkan/D3D12。
 - 当前显示环境无法覆盖 200% DPI、跨显示器或 4K；S1-09 的完整 DPI 矩阵保持 Not run。
 
 ### D3D12 正式入口阻断与修复
@@ -601,7 +607,8 @@ M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
 
 ### 当前 S1 裁决
 
-- 已通过：S1-01、S1-02、S1-04、S1-05、S1-06、S1-07、S1-10 的当前显示环境可观察部分。
+- 已通过：S1-01、S1-02、S1-04、S1-05、S1-06、S1-07、S1-10 的当前显示环境可观察部分，
+  以及 S1-11。
 - 未独立签收：S1-03（进度动画过快）、S1-12（M1 registry/ImGui aux viewport 独立观察）。
 - 环境不可用：S1-09 的 200% DPI、跨显示器与 4K 部分。
 

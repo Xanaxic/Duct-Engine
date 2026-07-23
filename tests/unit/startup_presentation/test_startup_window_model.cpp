@@ -291,17 +291,19 @@ TEST(StartupWindowMailbox, ComparesChangingRationalDenominatorsWithoutOverflow) 
     EXPECT_EQ(taken->progressNumerator, std::numeric_limits<std::uint64_t>::max());
 }
 
-TEST(StartupWindowTerminalMailbox, FirstNativeTerminalEventWinsAndIsDeliveredOnlyOnce) {
+TEST(StartupWindowTerminalMailbox, FirstNativeFailureWinsAndIsDeliveredOnlyOnce) {
     StartupWindowTerminalMailbox terminal;
-    terminal.ReportClosedByUser();
-    terminal.ReportFailure(duct::Error(duct::ErrorCode::PlatformFailure, "late failure",
+    terminal.ReportFailure(duct::Error(duct::ErrorCode::PlatformFailure, "first failure",
                                        duct::ErrorSubsystem::Platform));
+    terminal.ReportFailure(duct::Error(duct::ErrorCode::BackendFailure, "late failure",
+                                       duct::ErrorSubsystem::Rendering));
 
     EXPECT_TRUE(terminal.IsTerminal());
     const auto event = terminal.Take();
     ASSERT_TRUE(event.has_value());
-    EXPECT_EQ(event->kind, StartupWindowTerminalKind::ClosedByUser);
-    EXPECT_FALSE(event->failure.has_value());
+    EXPECT_EQ(event->kind, StartupWindowTerminalKind::Failed);
+    ASSERT_TRUE(event->failure.has_value());
+    EXPECT_EQ(event->failure->Message(), "first failure");
     EXPECT_FALSE(terminal.Take().has_value());
     EXPECT_TRUE(terminal.IsTerminal());
 }
@@ -314,7 +316,8 @@ TEST(StartupWindowTerminalMailbox, PreservesTheOriginalNativeFailureDiagnostic) 
                     duct::ErrorSubsystem::Platform,
                     duct::NativeErrorCode{.domain = duct::NativeErrorDomain::HResult,
                                           .value = kNativeFailure}));
-    terminal.ReportClosedByUser();
+    terminal.ReportFailure(duct::Error(duct::ErrorCode::BackendFailure, "late failure",
+                                       duct::ErrorSubsystem::Rendering));
 
     auto event = terminal.Take();
     ASSERT_TRUE(event.has_value());

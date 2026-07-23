@@ -28,6 +28,7 @@ struct StartupTransactionControl final {
     std::vector<StartupGateSpec> plan;
     std::vector<bool> claimedGates;
     std::vector<SegmentClaim> segmentClaims;
+    std::shared_ptr<StartupAbortSignal> abortSignal;
     std::shared_ptr<IStartupProgressObserver> observer;
     std::optional<Error> observerFailure;
     std::vector<Error> recoveredDiagnostics;
@@ -135,6 +136,15 @@ template <typename Value>
     if (IsTerminal(control.state)) {
         return StartupError<void>(ErrorCode::InvalidState,
                                   "Startup transaction is already terminal");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto CheckAbortRequested(const detail::StartupTransactionControl& control)
+    -> Result<void> {
+    if (control.abortSignal != nullptr && control.abortSignal->RequestedReason().has_value()) {
+        return StartupError<void>(ErrorCode::OperationCancelled,
+                                  "Startup cancellation was requested");
     }
     return Result<void>::Ok();
 }
@@ -254,6 +264,30 @@ auto StartupGateId::Parse(std::string_view text) -> Result<StartupGateId> {
     return Result<StartupGateId>::Ok(StartupGateId(std::string(text)));
 }
 
+void StartupAbortSignal::RequestUserQuit() noexcept {
+    Request(StartupAbortReason::UserQuit);
+}
+
+void StartupAbortSignal::RequestOperatingSystemShutdown() noexcept {
+    Request(StartupAbortReason::OperatingSystemShutdown);
+}
+
+auto StartupAbortSignal::RequestedReason() const noexcept -> std::optional<StartupAbortReason> {
+    const std::uint8_t encoded = requestedReason_.load(std::memory_order_acquire);
+    if (encoded == 0) {
+        return std::nullopt;
+    }
+    return static_cast<StartupAbortReason>(encoded - 1);
+}
+
+void StartupAbortSignal::Request(StartupAbortReason reason) noexcept {
+    const auto encoded =
+        static_cast<std::uint8_t>(static_cast<std::uint8_t>(reason) + std::uint8_t{1});
+    std::uint8_t expected = 0;
+    (void)requestedReason_.compare_exchange_strong(expected, encoded, std::memory_order_release,
+                                                   std::memory_order_relaxed);
+}
+
 StartupGateWriter::StartupGateWriter(std::weak_ptr<detail::StartupTransactionControl> control,
                                      std::uint64_t token, std::size_t segmentBegin,
                                      std::size_t segmentEnd) noexcept
@@ -272,6 +306,11 @@ auto StartupGateWriter::LockControl() const
     if (mutationContext.IsErr()) {
         return Result<std::shared_ptr<detail::StartupTransactionControl>>::Err(
             std::move(mutationContext).TakeError());
+    }
+    auto abortRequested = CheckAbortRequested(*control);
+    if (abortRequested.IsErr()) {
+        return Result<std::shared_ptr<detail::StartupTransactionControl>>::Err(
+            std::move(abortRequested).TakeError());
     }
     const auto* claim = FindClaim(*control, token_);
     if (claim == nullptr || claim->begin != segmentBegin_ || claim->end != segmentEnd_) {
@@ -319,7 +358,7 @@ auto StartupGateWriter::BeginGate(const StartupGateId& id, std::string_view deta
         .visibleLocalProgress = std::nullopt,
     });
     EmitProgress(*control, sequence.Unwrap());
-    return Result<void>::Ok();
+    return CheckAbortRequested(*control);
 }
 
 auto StartupGateWriter::UpdateGateDetail(std::string_view detail) -> Result<void> {
@@ -340,7 +379,7 @@ auto StartupGateWriter::UpdateGateDetail(std::string_view detail) -> Result<void
 
     control->activeGate->detail = std::string(detail);
     EmitProgress(*control, sequence.Unwrap());
-    return Result<void>::Ok();
+    return CheckAbortRequested(*control);
 }
 
 auto StartupGateWriter::UpdateGate(StartupGateProgress progress, std::string_view detail)
@@ -371,7 +410,7 @@ auto StartupGateWriter::UpdateGate(StartupGateProgress progress, std::string_vie
     }
     control->activeGate->detail = std::string(detail);
     EmitProgress(*control, sequence.Unwrap());
-    return Result<void>::Ok();
+    return CheckAbortRequested(*control);
 }
 
 auto StartupGateWriter::FinishActiveGate(const Error* recoveredDiagnostic) -> Result<void> {
@@ -397,7 +436,7 @@ auto StartupGateWriter::FinishActiveGate(const Error* recoveredDiagnostic) -> Re
     ++control->completedGates;
     ++nextGateIndex_;
     EmitProgress(*control, sequence.Unwrap());
-    return Result<void>::Ok();
+    return CheckAbortRequested(*control);
 }
 
 auto StartupGateWriter::CompleteGate() -> Result<void> {
@@ -409,7 +448,8 @@ auto StartupGateWriter::RecoverGate(const Error& diagnostic) -> Result<void> {
 }
 
 auto StartupTransaction::Create(std::vector<StartupGateSpec> plan,
-                                std::shared_ptr<IStartupProgressObserver> observer)
+                                std::shared_ptr<IStartupProgressObserver> observer,
+                                std::shared_ptr<StartupAbortSignal> abortSignal)
     -> Result<std::shared_ptr<StartupTransaction>> {
     if (plan.empty()) {
         return StartupError<std::shared_ptr<StartupTransaction>>(
@@ -434,8 +474,12 @@ auto StartupTransaction::Create(std::vector<StartupGateSpec> plan,
     }
 
     auto control = std::make_shared<detail::StartupTransactionControl>();
+    if (abortSignal == nullptr) {
+        abortSignal = std::make_shared<StartupAbortSignal>();
+    }
     control->plan = std::move(plan);
     control->claimedGates.resize(control->plan.size(), false);
+    control->abortSignal = std::move(abortSignal);
     control->observer = std::move(observer);
     control->ownerThread = std::this_thread::get_id();
     EmitProgress(*control, 1);
@@ -443,11 +487,27 @@ auto StartupTransaction::Create(std::vector<StartupGateSpec> plan,
         std::shared_ptr<StartupTransaction>(new StartupTransaction(std::move(control))));
 }
 
+void StartupTransaction::RequestUserQuit() noexcept {
+    control_->abortSignal->RequestUserQuit();
+}
+
+void StartupTransaction::RequestOperatingSystemShutdown() noexcept {
+    control_->abortSignal->RequestOperatingSystemShutdown();
+}
+
+auto StartupTransaction::PendingAbortReason() const noexcept -> std::optional<StartupAbortReason> {
+    return control_->abortSignal->RequestedReason();
+}
+
 auto StartupTransaction::CreateGateWriter(std::span<const StartupGateSpec> orderedOwnerSegment)
     -> Result<StartupGateWriter> {
     auto mutationContext = ValidateMutationContext(*control_);
     if (mutationContext.IsErr()) {
         return Result<StartupGateWriter>::Err(std::move(mutationContext).TakeError());
+    }
+    auto abortRequested = CheckAbortRequested(*control_);
+    if (abortRequested.IsErr()) {
+        return Result<StartupGateWriter>::Err(std::move(abortRequested).TakeError());
     }
     if (orderedOwnerSegment.empty()) {
         return StartupError<StartupGateWriter>(ErrorCode::InvalidData,
@@ -500,6 +560,10 @@ auto StartupTransaction::ValidateGateSegmentCompleted(
     auto mutationContext = ValidateMutationContext(*control_);
     if (mutationContext.IsErr()) {
         return mutationContext;
+    }
+    auto abortRequested = CheckAbortRequested(*control_);
+    if (abortRequested.IsErr()) {
+        return abortRequested;
     }
     if (orderedOwnerSegment.empty()) {
         return StartupError<void>(ErrorCode::InvalidData,
@@ -593,6 +657,10 @@ auto StartupTransaction::MarkReady() -> Result<void> {
     auto mutationContext = ValidateMutationContext(*control_);
     if (mutationContext.IsErr()) {
         return mutationContext;
+    }
+    auto abortRequested = CheckAbortRequested(*control_);
+    if (abortRequested.IsErr()) {
+        return abortRequested;
     }
     if (control_->state != StartupTransactionState::Running || control_->activeGate.has_value() ||
         control_->completedGates != control_->plan.size()) {

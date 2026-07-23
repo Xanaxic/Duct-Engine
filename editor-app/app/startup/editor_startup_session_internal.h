@@ -16,13 +16,14 @@ class IEditorStartupPresentation {
     virtual ~IEditorStartupPresentation() = default;
 
     [[nodiscard]] virtual auto Update(startup_presentation::StartupSplashSnapshot snapshot)
-        -> Result<startup_presentation::StartupWindowUpdateOutcome> = 0;
+        -> Result<void> = 0;
     [[nodiscard]] virtual auto Close() -> Result<void> = 0;
 };
 
 using EditorStartupPresentationFactory =
     std::function<Result<std::unique_ptr<IEditorStartupPresentation>>(
-        startup_presentation::StartupSplashSpec, startup_presentation::StartupSplashSnapshot)>;
+        startup_presentation::StartupSplashSpec, startup_presentation::StartupSplashSnapshot,
+        std::shared_ptr<startup_presentation::IStartupWindowEventSink>)>;
 
 class EditorStartupSessionFactory final {
   public:

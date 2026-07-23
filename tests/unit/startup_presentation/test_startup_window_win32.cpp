@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -31,9 +32,9 @@ using duct::ErrorSubsystem;
 using duct::NativeErrorCode;
 using duct::NativeErrorDomain;
 using duct::Result;
+using duct::startup_presentation::IStartupWindowEventSink;
 using duct::startup_presentation::StartupWindow;
 using duct::startup_presentation::StartupWindowAvailable;
-using duct::startup_presentation::StartupWindowUpdateOutcome;
 using duct::startup_presentation::detail::StartupMonitorWorkArea;
 using duct::startup_presentation::detail::StartupWindowRevealState;
 using duct::startup_presentation::detail::StartupWindowTestAccess;
@@ -46,6 +47,15 @@ static_assert(!std::is_copy_constructible_v<StartupWindow>);
 static_assert(!std::is_copy_assignable_v<StartupWindow>);
 static_assert(std::is_nothrow_move_constructible_v<StartupWindow>);
 static_assert(std::is_nothrow_move_assignable_v<StartupWindow>);
+
+class RecordingStartupWindowEventSink final : public IStartupWindowEventSink {
+  public:
+    void OnUserExitRequested() noexcept override {
+        userExitRequests.fetch_add(1, std::memory_order_release);
+    }
+
+    std::atomic<std::uint32_t> userExitRequests{0};
+};
 
 [[nodiscard]] auto NextPollingSnapshot(std::uint64_t sequence) {
     auto snapshot = MakeSnapshot(sequence);
@@ -284,7 +294,6 @@ TEST_F(StartupWindowWin32Fixture, HiddenNativeThreadRespondsUpdatesMovesAndClose
     EXPECT_TRUE(StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{1}).IsOk());
     auto update = window.Update(NextPollingSnapshot(1));
     ASSERT_TRUE(update.IsOk()) << update.GetError().Message();
-    EXPECT_EQ(update.Unwrap(), StartupWindowUpdateOutcome::Applied);
 
     StartupWindow moved = std::move(window);
     EXPECT_TRUE(window.Close().IsOk());
@@ -316,28 +325,18 @@ TEST_F(StartupWindowWin32Fixture, CreationFailureHandshakeJoinsAfterPartialNativ
     EXPECT_TRUE(window.Close().IsOk());
 }
 
-TEST_F(StartupWindowWin32Fixture, UserCloseIsReportedOnceAndStartupCanContinueHeadless) {
-    auto created = StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot());
+TEST_F(StartupWindowWin32Fixture, UserCloseRequestsExitWithoutDestroyingNativePresentation) {
+    auto eventSink = std::make_shared<RecordingStartupWindowEventSink>();
+    auto created =
+        StartupWindowTestAccess::CreateHidden(MakeValidSpec(), MakeSnapshot(), eventSink);
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
     ASSERT_TRUE(StartupWindowTestAccess::RequestUserClose(window).IsOk());
+    ASSERT_TRUE(StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{1}).IsOk());
 
-    bool observedClosedByUser = false;
-    std::uint64_t nextSequence = 1;
-    for (; nextSequence < 500; ++nextSequence) {
-        auto update = window.Update(NextPollingSnapshot(nextSequence));
-        ASSERT_TRUE(update.IsOk()) << update.GetError().Message();
-        if (update.Unwrap() == StartupWindowUpdateOutcome::ClosedByUser) {
-            observedClosedByUser = true;
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }
-    ASSERT_TRUE(observedClosedByUser);
-
-    auto repeated = window.Update(NextPollingSnapshot(nextSequence + 1));
-    ASSERT_TRUE(repeated.IsErr());
-    EXPECT_EQ(repeated.GetError().Code(), ErrorCode::InvalidState);
+    EXPECT_EQ(eventSink->userExitRequests.load(std::memory_order_acquire), 1U);
+    auto update = window.Update(NextPollingSnapshot(1));
+    ASSERT_TRUE(update.IsOk()) << update.GetError().Message();
     EXPECT_TRUE(window.Close().IsOk());
 }
 
@@ -411,7 +410,7 @@ TEST_F(StartupWindowWin32Fixture, WrongOwnerThreadIsRejectedWithoutLosingMainThr
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto window = std::move(created).Unwrap();
 
-    std::optional<Result<StartupWindowUpdateOutcome>> crossThreadUpdate;
+    std::optional<Result<void>> crossThreadUpdate;
     std::thread foreignThread([&window, &crossThreadUpdate] {
         crossThreadUpdate.emplace(window.Update(NextPollingSnapshot(1)));
     });

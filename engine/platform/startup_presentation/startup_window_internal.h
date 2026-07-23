@@ -43,17 +43,16 @@ class LatestStartupSnapshotMailbox final {
 };
 
 enum class StartupWindowTerminalKind : std::uint8_t {
-    ClosedByUser,
     Failed,
 };
 
 struct StartupWindowTerminalEvent {
-    StartupWindowTerminalKind kind = StartupWindowTerminalKind::ClosedByUser;
+    StartupWindowTerminalKind kind = StartupWindowTerminalKind::Failed;
     std::optional<Error> failure;
 };
 
-// The first native terminal event wins. It is delivered at most once to Update or Close, while
-// IsTerminal remains true afterward so a closed presentation cannot accept more snapshots.
+// The first native failure wins. It is delivered at most once to Update or Close, while IsTerminal
+// remains true afterward so a failed presentation cannot accept more snapshots.
 class StartupWindowTerminalMailbox final {
   public:
     StartupWindowTerminalMailbox() = default;
@@ -63,7 +62,6 @@ class StartupWindowTerminalMailbox final {
     StartupWindowTerminalMailbox(StartupWindowTerminalMailbox&&) = delete;
     auto operator=(StartupWindowTerminalMailbox&&) -> StartupWindowTerminalMailbox& = delete;
 
-    void ReportClosedByUser();
     void ReportFailure(Error error);
     [[nodiscard]] auto Take() -> std::optional<StartupWindowTerminalEvent>;
     [[nodiscard]] auto IsTerminal() const -> bool;
@@ -91,6 +89,7 @@ class StartupWindowFactory final {
   public:
     [[nodiscard]] static auto
     Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+           std::shared_ptr<IStartupWindowEventSink> eventSink = nullptr,
            std::optional<InjectedStartupWindowInitializationFailure> injectedFailure = std::nullopt,
            std::optional<std::uint32_t> initialDpiOverride = std::nullopt,
            bool suppressRevealForTest = false) -> Result<StartupWindow>;
@@ -99,7 +98,9 @@ class StartupWindowFactory final {
 // Narrow integration seam for deterministic hidden-window lifetime and failure-path tests.
 class StartupWindowTestAccess final {
   public:
-    [[nodiscard]] static auto CreateHidden(StartupSplashSpec spec, StartupSplashSnapshot snapshot)
+    [[nodiscard]] static auto
+    CreateHidden(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+                 std::shared_ptr<IStartupWindowEventSink> eventSink = nullptr)
         -> Result<StartupWindow>;
     [[nodiscard]] static auto CreateWithInitializationFailure(StartupSplashSpec spec,
                                                               StartupSplashSnapshot snapshot,

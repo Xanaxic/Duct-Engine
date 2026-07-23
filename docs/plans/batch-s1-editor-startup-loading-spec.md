@@ -1106,17 +1106,19 @@ struct StartupWindowUnavailable { Error diagnostic; };
 using StartupWindowCapability =
     std::variant<StartupWindowAvailable, StartupWindowUnavailable>;
 
-enum class StartupWindowUpdateOutcome : std::uint8_t {
-    Applied,
-    ClosedByUser,
+class IStartupWindowEventSink {
+  public:
+    virtual ~IStartupWindowEventSink() = default;
+    virtual void OnUserExitRequested() noexcept = 0;
 };
 
 class StartupWindow final {
   public:
     static auto QueryCapability() -> StartupWindowCapability;
-    static auto Create(StartupSplashSpec, StartupSplashSnapshot)
+    static auto Create(StartupSplashSpec, StartupSplashSnapshot,
+                       std::shared_ptr<IStartupWindowEventSink> = nullptr)
         -> Result<StartupWindow>;
-    auto Update(StartupSplashSnapshot) -> Result<StartupWindowUpdateOutcome>;
+    auto Update(StartupSplashSnapshot) -> Result<void>;
     auto Close() -> Result<void>;
 };
 ```
@@ -1169,19 +1171,20 @@ Windows v0 使用：
 - `Update` 只复制 snapshot 到 mutex-protected latest slot，并 `PostMessage` 唤醒；不排队播放旧进度；
 - `EndDraw()` 返回 `D2DERR_RECREATE_TARGET` 时在 native thread 重建 device-dependent resources；
   同一 generation 重建再次失败则关闭 presentation 并返回/记录原始 `HRESULT`，不无限重试；
-- native thread 的异步 failure/ClosedByUser 是 sticky single-assignment mailbox；下一次 `Update` 必须先
+- native thread 的异步 failure 是 sticky single-assignment mailbox；下一次 `Update` 必须先
   消费它，若直到 terminal 都没有新 snapshot，则 `Close` 在确保 thread/HWND 已收口后返回该原始 failure。
-  `Applied` 只表示 snapshot 已成功投递，不能声称某次 `EndDraw` 已同步完成；
-- native thread 永不回调 Application/editor 对象；
-- 客户区无交互控件，背景安全区按 native hit-test 提供 drag；用户点击系统 Close 只关闭 presentation，
-  startup transaction 继续 headless，不把“关图”解释成“取消开项目”；
+  成功的 `Update()` 只表示 snapshot 已成功投递，不能声称某次 `EndDraw` 已同步完成；
+- native thread 只允许调用 platform-neutral、`noexcept` 的 `IStartupWindowEventSink`；产品 sink 只写
+  thread-safe cancellation signal，不在 native thread 销毁窗口或操作 transaction；
+- 客户区无交互控件，背景安全区按 native hit-test 提供 drag；用户主动聚焦后使用 Alt+F4/系统 Close
+  表示取消整个 Editor 启动；
 - `Close` 第一次发关闭消息并 join，成功后重复调用幂等返回 Ok；显式 Close 后 `Update` 返回
   InvalidState；析构只做 no-throw 安全兜底，显式 `Close` 错误仍由调用者处理；
 - reveal delay 初始为 120 ms：启动更快时窗口从未 show，不人为拖慢；
 - 可见时仅在 snapshot 到达或 30 Hz 动效 tick 重绘，不 busy-spin；
-- Splash 用户关闭/系统关机消息只结束 presentation，不直接退出 engine transaction；`Update` 在首次
-  观察用户关闭时返回 `Ok(StartupWindowUpdateOutcome::ClosedByUser)`，observer 将自身
-  切换为 headless 并停止后续 `Update`。
+- Splash 用户关闭/系统关机消息先写入 first-wins `StartupAbortSignal`；writer/Ready 边界返回
+  `OperationCancelled`。Application 完成 render/GPU/RHI/Window 清理后，bootstrap coordinator 才把
+  transaction 终结为 `Aborted`，terminal observer 最后关闭/join presentation。
 
 “主线程每次进度回调 pump 一下”的实现禁止进入产品，因为任一 shader/RHI 长调用都会让窗口停止
 响应并被系统标成 hung。
@@ -1709,11 +1712,11 @@ tests 已由 M1 平台地基先行落地，不重复造第二套 visibility API�
 步骤 4 已于 2026-07-21 通过：public `StartupWindow` 已是 move-only opaque RAII handle；Windows backend
 在 creator-thread contract 下，用 dedicated STA thread 独占隐藏 `WS_POPUP + WS_EX_TOOLWINDOW` HWND 与
 message loop，Create handshake 在 COM/Per-Monitor V2/HWND/initial owned snapshot 成功后才返回。Update 只向
-latest-wins mailbox + native thread queue 投递，Close 用 event 唤醒并确定性 join；ClosedByUser/async failure
+latest-wins mailbox + native thread queue 投递，Close 用 event 唤醒并确定性 join；async failure
 first-wins 且 single-delivery，未被 Update 消费的原始 native error 由 Close 在 join 后返回，重复 Close
 幂等，析构兜底 no-throw 收口。`duct_test_startup_window_model` 22/22 通过，其中 9 个真实隐藏 HWND 的
 `no_window` Win32 cases repeat-until-fail 20 轮通过，覆盖部分初始化失败、响应性、thread affinity、move、
-user close、sticky HRESULT、Update/Close 两条 error observation 与 RAII。该步骤切片绝不调用 ShowWindow，
+sticky HRESULT、Update/Close 两条 error observation 与 RAII。该步骤切片绝不调用 ShowWindow，
 也未进入产品路径。
 
 步骤 5 已于 2026-07-21 通过：target-private backend 按技术 owner 拆为 WIC image、DirectWrite text 与
@@ -1864,9 +1867,9 @@ owner-thread 约束且不直接写 window、不自增 sequence，下一次 trans
 subject。gate 文案按 frozen plan 预验证并持有 owned copy；总进度与真实 local rational 精确组合，portable
 三 limb 算法避免依赖 compiler-specific `uint128`，确实无法装入 presentation `uint64_t` contract 时显式
 记录 observer diagnostic 并转 headless。capability/Create/update/terminal-close failure 均不改变真实 startup
-transaction；用户关闭 presentation 后只关闭/join window 并继续 headless；Ready/Failed/Aborted terminal
+transaction；presentation capability/render failure 继续转 headless；Ready/Failed/Aborted terminal
 全部同步 close exactly once。17 个无窗口 session cases 覆盖 PM/CLI 文案、0→1 sequence、subject 单一发布、
-local fraction 极值、failure detach、user close、headless capability、terminal 与跨线程拒绝；MSVC Ninja target
+local fraction 极值、failure detach、headless capability、terminal 与跨线程拒绝；MSVC Ninja target
 编译且 17/17 通过，既有 transaction/gate/visual-spec 合并回归为 43/43。build-graph 与 include boundary
 仍为 0 error/0 warning。
 
@@ -1880,9 +1883,9 @@ diagnostic 被显式 drain + warning 后继续 headless，不改变 startup tran
 证明 CLI/PM source、Unicode-ready manifest subject、sequence 1—3、1/18 progress、validation failure terminal
 close exactly once；bootstrap 22/22，transaction/gate/visual-spec/session/bootstrap 合并回归 65/65，且
 build-graph audit、include-boundary scan、`git diff --check` 全部通过。以上测试均未创建或显示 native window；
-`RunEditor` 的 successful-Application-run 分类现已只接受 unmanaged、`Ready` 或显式 `Aborted`；managed
-transaction 若仍为 `Planned` / `Running` 或已经 `Failed`，一律返回 product invariant `Err`，不能伪装成
-普通 user exit。该判断位于真实 `RunEditor` 成功返回口，独立 6/6 无窗口 cases 覆盖全部合法/非法终态。
+`RunEditor` 的 successful-Application-run 分类接受 unmanaged、`Ready`、显式 `Aborted`，以及携带 pending
+abort reason 的 `Planned` / `Running` 两阶段取消返回；没有 pending request 的 `Planned` / `Running` 或已经
+`Failed` 仍返回 product invariant `Err`，不能伪装成普通 user exit。该判断位于真实 `RunEditor` 返回口。
 startup 组合回归 71/71、editor-app 全标签 235/235、MSVC Ninja Debug 全量增量构建 68/68 通过；
 editor-app 对 `startup-presentation` 的真实 CMake 依赖已登记进 architecture front-matter 并重新生成
 ArchMap，build-graph、include-boundary、ArchMap source check 与 9/9 ArchMap tests 均通过。
@@ -1899,7 +1902,7 @@ handoff cases 各 1/1、既有 backend-selection cases 2/2 通过。测试窗口
 步骤 5 已于 2026-07-22 通过自动组合门：visual spec 的 120 ms reveal policy 现在由 session factory seam
 锁定为不改写地交给 presentation owner；native hidden-window case 证明 deadline 前 terminal close 保持
 `Waiting` 且从未尝试 native Show。session 18/18 cases 同时锁定 `Ready`/`Failed`/`Aborted` terminal update +
-close exactly once、用户关闭后 headless continuation，以及 capability/Create/update/terminal-close failure 只产生
+close exactly once，以及 capability/Create/update/terminal-close failure 只产生
 一次可 drain diagnostic、不改变真实 transaction。组合定向回归 19/19 通过，其中 native case 使用受抑制的
 hidden HWND，未显示 Splash。正式产品快速启动后的 Workspace focus 仍属于第 18 节人工 gate，不由该自动门代替。
 
@@ -2031,7 +2034,8 @@ install/package staging，以及用户后续提供的最终 3200 × 1800 clean m
   Presented，重建/Present 失败才上传真实 Err；S1-0 未证明 backend surface-stable 的机制不得启用；
 - pre-ready 多帧只处理 lifecycle event；普通键鼠/action 与 fixed simulation count 保持 0，Ready 后首帧
   不补跑等待时间；
-- Ready 前 Quit -> Aborted + user exit，不回 PM；
+- Ready 前 Quit/聚焦 Splash 后 Alt+F4 -> cancellation request -> Application teardown -> Aborted + user exit，
+  不回 PM；
 - Ready 后 runtime error 不回 PM；
 - CLI 使用同一 gate plan 与 expected identity；pre-ready failure 进入 PM，但无伪造 workspace recovery。
 
@@ -2043,11 +2047,11 @@ install/package staging，以及用户后续提供的最终 3200 × 1800 clean m
 - producer 快于 consumer 时只渲染最高 sequence；
 - 非法 UTF-8 的初始/更新 snapshot 显式失败；Unicode 转换不借用 filesystem path codec；
 - Create failure handshake 无悬挂 thread；Close 首次 join、重复 Close 幂等 Ok、显式 Close 后 Update
-  明确失败；用户关闭则产生一次 typed `ClosedByUser` 并转 headless；
+  明确失败；用户 Close 只发出 startup cancellation request，窗口保持响应直到上层 terminal close；
 - native `EndDraw` 等异步 failure 是 sticky：下一次 Update 或 terminal Close 精确保留原始 HRESULT，且 Close
   返回错误前仍完成 join/HWND/COM 收口；
 - 10 秒无 snapshot 时窗口持续响应；
-- 背景安全区可拖动；用户关闭只结束 presentation，startup 继续 headless；
+- 背景安全区可拖动；用户主动聚焦后 Alt+F4 取消整个启动，资源清理后正常退出且不回 Project Manager；
 - reveal delay 内 Ready 时窗口从不 show；
 - Unicode 项目名不乱码、不按 UTF-8 byte 截断；
 - 100%/150%/200% DPI 与双显示器负坐标定位正确；

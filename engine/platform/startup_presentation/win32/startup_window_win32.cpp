@@ -37,26 +37,23 @@ using detail::win32::NativeStartupWindowState;
 using detail::win32::NativeThreadMain;
 
 [[nodiscard]] auto TakeTerminalForUpdate(NativeStartupWindowState& state)
-    -> std::optional<Result<StartupWindowUpdateOutcome>> {
+    -> std::optional<Result<void>> {
     auto terminal = state.terminal.Take();
     if (!terminal.has_value()) {
         if (state.terminal.IsTerminal()) {
-            return Result<StartupWindowUpdateOutcome>::Err(
-                ErrorCode::InvalidState, "Startup presentation is already terminal",
-                ErrorSubsystem::Platform);
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Startup presentation is already terminal",
+                                     ErrorSubsystem::Platform);
         }
         return std::nullopt;
     }
 
-    if (terminal->kind == detail::StartupWindowTerminalKind::ClosedByUser) {
-        return Result<StartupWindowUpdateOutcome>::Ok(StartupWindowUpdateOutcome::ClosedByUser);
-    }
     if (!terminal->failure.has_value()) {
-        return Result<StartupWindowUpdateOutcome>::Err(
-            ErrorCode::InvalidState, "Startup presentation failure lost its diagnostic",
-            ErrorSubsystem::Platform);
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup presentation failure lost its diagnostic",
+                                 ErrorSubsystem::Platform);
     }
-    return Result<StartupWindowUpdateOutcome>::Err(std::move(*terminal->failure));
+    return Result<void>::Err(std::move(*terminal->failure));
 }
 
 } // namespace
@@ -82,23 +79,25 @@ auto StartupWindow::QueryCapability() -> StartupWindowCapability {
     return StartupWindowAvailable{};
 }
 
-auto StartupWindow::Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot)
+auto StartupWindow::Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+                           std::shared_ptr<IStartupWindowEventSink> eventSink)
     -> Result<StartupWindow> {
-    return detail::StartupWindowFactory::Create(std::move(spec), std::move(snapshot));
+    return detail::StartupWindowFactory::Create(std::move(spec), std::move(snapshot),
+                                                std::move(eventSink));
 }
 
-auto StartupWindow::Update(StartupSplashSnapshot snapshot) -> Result<StartupWindowUpdateOutcome> {
+auto StartupWindow::Update(StartupSplashSnapshot snapshot) -> Result<void> {
     if (state_ == nullptr) {
-        return Result<StartupWindowUpdateOutcome>::Err(
-            ErrorCode::InvalidState, "StartupWindow is moved-from", ErrorSubsystem::Platform);
+        return Result<void>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
+                                 ErrorSubsystem::Platform);
     }
     auto owner = state_->ValidateOwnerThread("StartupWindow::Update");
     if (owner.IsErr()) {
-        return Result<StartupWindowUpdateOutcome>::Err(std::move(owner).TakeError());
+        return owner;
     }
     if (state_->closeRequested.load(std::memory_order_acquire) || state_->joined) {
-        return Result<StartupWindowUpdateOutcome>::Err(
-            ErrorCode::InvalidState, "Startup presentation is closed", ErrorSubsystem::Platform);
+        return Result<void>::Err(ErrorCode::InvalidState, "Startup presentation is closed",
+                                 ErrorSubsystem::Platform);
     }
     if (auto terminal = TakeTerminalForUpdate(*state_); terminal.has_value()) {
         return std::move(*terminal);
@@ -106,7 +105,7 @@ auto StartupWindow::Update(StartupSplashSnapshot snapshot) -> Result<StartupWind
 
     auto publish = state_->snapshots.Publish(std::move(snapshot));
     if (publish.IsErr()) {
-        return Result<StartupWindowUpdateOutcome>::Err(std::move(publish).TakeError());
+        return publish;
     }
     auto post = state_->PostThreadCommand(kSnapshotAvailableMessage,
                                           "PostThreadMessageW(startup snapshot)");
@@ -115,9 +114,9 @@ auto StartupWindow::Update(StartupSplashSnapshot snapshot) -> Result<StartupWind
             return std::move(*terminal);
         }
         state_->RequestCloseNoThrow();
-        return Result<StartupWindowUpdateOutcome>::Err(std::move(post).TakeError());
+        return post;
     }
-    return Result<StartupWindowUpdateOutcome>::Ok(StartupWindowUpdateOutcome::Applied);
+    return Result<void>::Ok();
 }
 
 auto StartupWindow::Close() -> Result<void> {
@@ -176,6 +175,7 @@ namespace detail {
 
 auto StartupWindowFactory::Create(
     StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+    std::shared_ptr<IStartupWindowEventSink> eventSink,
     std::optional<InjectedStartupWindowInitializationFailure> injectedFailure,
     std::optional<std::uint32_t> initialDpiOverride, bool suppressRevealForTest)
     -> Result<StartupWindow> {
@@ -191,7 +191,8 @@ auto StartupWindowFactory::Create(
 
     std::unique_ptr<StartupWindow::State> state;
     try {
-        state = std::make_unique<StartupWindow::State>(std::move(spec), std::this_thread::get_id());
+        state = std::make_unique<StartupWindow::State>(std::move(spec), std::move(eventSink),
+                                                       std::this_thread::get_id());
     } catch (const std::bad_alloc&) {
         return Result<StartupWindow>::Err(ErrorCode::OutOfMemory,
                                           "Unable to allocate StartupWindow state",
@@ -237,10 +238,11 @@ auto StartupWindowFactory::Create(
     return Result<StartupWindow>::Ok(StartupWindow{std::move(state)});
 }
 
-auto StartupWindowTestAccess::CreateHidden(StartupSplashSpec spec, StartupSplashSnapshot snapshot)
+auto StartupWindowTestAccess::CreateHidden(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+                                           std::shared_ptr<IStartupWindowEventSink> eventSink)
     -> Result<StartupWindow> {
-    return StartupWindowFactory::Create(std::move(spec), std::move(snapshot), std::nullopt,
-                                        std::nullopt, true);
+    return StartupWindowFactory::Create(std::move(spec), std::move(snapshot), std::move(eventSink),
+                                        std::nullopt, std::nullopt, true);
 }
 
 auto StartupWindowTestAccess::CreateWithInitializationFailure(StartupSplashSpec spec,
@@ -248,7 +250,7 @@ auto StartupWindowTestAccess::CreateWithInitializationFailure(StartupSplashSpec 
                                                               Error error)
     -> Result<StartupWindow> {
     return StartupWindowFactory::Create(
-        std::move(spec), std::move(snapshot),
+        std::move(spec), std::move(snapshot), nullptr,
         InjectedStartupWindowInitializationFailure{.error = std::move(error)}, std::nullopt, true);
 }
 
@@ -260,8 +262,8 @@ auto StartupWindowTestAccess::CreateWithInitialDpi(StartupSplashSpec spec,
                                           "Startup test DPI override must be non-zero",
                                           ErrorSubsystem::Platform);
     }
-    return StartupWindowFactory::Create(std::move(spec), std::move(snapshot), std::nullopt, dpi,
-                                        true);
+    return StartupWindowFactory::Create(std::move(spec), std::move(snapshot), nullptr, std::nullopt,
+                                        dpi, true);
 }
 
 auto StartupWindowTestAccess::CurrentPhysicalLayout(StartupWindow& window)

@@ -22,6 +22,7 @@ using duct::ErrorSubsystem;
 using duct::Result;
 using duct::app::IStartupProgressObserver;
 using duct::app::StartupAbortReason;
+using duct::app::StartupAbortSignal;
 using duct::app::StartupGateId;
 using duct::app::StartupGateProgress;
 using duct::app::StartupGateSpec;
@@ -111,6 +112,26 @@ class ReentrantObserver final : public IStartupProgressObserver {
     std::weak_ptr<StartupTransaction> transaction;
     bool attemptedMutation = false;
     ErrorCode mutationError = ErrorCode::Unknown;
+};
+
+class CancellingObserver final : public IStartupProgressObserver {
+  public:
+    explicit CancellingObserver(std::shared_ptr<StartupAbortSignal> signal)
+        : signal_(std::move(signal)) {}
+
+    auto OnStartupProgress(const StartupProgressSnapshot& snapshot) -> Result<void> override {
+        if (snapshot.transactionState == StartupTransactionState::Running) {
+            signal_->RequestUserQuit();
+        }
+        return Result<void>::Ok();
+    }
+
+    auto OnStartupTerminal(const StartupProgressSnapshot&) -> Result<void> override {
+        return Result<void>::Ok();
+    }
+
+  private:
+    std::shared_ptr<StartupAbortSignal> signal_;
 };
 
 [[nodiscard]] auto CreateTransaction(const std::vector<StartupGateSpec>& plan,
@@ -479,6 +500,66 @@ TEST(StartupTransactionTest, AbortIsOneShotFromPlannedOrRunning) {
     ASSERT_TRUE(running->Abort(StartupAbortReason::UserQuit, "window closed").IsOk());
     ASSERT_TRUE(runningObserver->terminalSnapshots[0].activeGate.has_value());
     EXPECT_EQ(runningObserver->terminalSnapshots[0].activeGate->detail, "window closed");
+}
+
+TEST(StartupTransactionTest, AbortSignalIsThreadSafeFirstWinsAndDoesNotTerminalize) {
+    auto signal = std::make_shared<StartupAbortSignal>();
+    auto plan = Plan({"bootstrap.validate"});
+    auto transactionResult = StartupTransaction::Create(plan, nullptr, signal);
+    ASSERT_TRUE(transactionResult.IsOk()) << transactionResult.GetError().Message();
+    auto transaction = std::move(transactionResult).Unwrap();
+
+    std::thread requester([signal] { signal->RequestUserQuit(); });
+    requester.join();
+    signal->RequestOperatingSystemShutdown();
+
+    ASSERT_EQ(signal->RequestedReason(), StartupAbortReason::UserQuit);
+    ASSERT_EQ(transaction->PendingAbortReason(), StartupAbortReason::UserQuit);
+    EXPECT_EQ(transaction->State(), StartupTransactionState::Planned);
+
+    auto writer = transaction->CreateGateWriter(plan);
+    ASSERT_TRUE(writer.IsErr());
+    EXPECT_EQ(writer.GetError().Code(), ErrorCode::OperationCancelled);
+    EXPECT_EQ(transaction->State(), StartupTransactionState::Planned);
+
+    EXPECT_TRUE(
+        transaction->Abort(*transaction->PendingAbortReason(), "user requested exit").IsOk());
+    EXPECT_EQ(transaction->State(), StartupTransactionState::Aborted);
+}
+
+TEST(StartupTransactionTest, CancellationRequestedDuringObserverCallbackStopsWriterAfterPublish) {
+    auto signal = std::make_shared<StartupAbortSignal>();
+    auto observer = std::make_shared<CancellingObserver>(signal);
+    auto plan = Plan({"bootstrap.validate"});
+    auto transactionResult = StartupTransaction::Create(plan, observer, signal);
+    ASSERT_TRUE(transactionResult.IsOk()) << transactionResult.GetError().Message();
+    auto transaction = std::move(transactionResult).Unwrap();
+    auto writer = CreateWriter(transaction, plan);
+
+    auto begin = writer.BeginGate(plan[0].id, "validating");
+    ASSERT_TRUE(begin.IsErr());
+    EXPECT_EQ(begin.GetError().Code(), ErrorCode::OperationCancelled);
+    EXPECT_EQ(transaction->State(), StartupTransactionState::Running);
+    EXPECT_EQ(transaction->PendingAbortReason(), StartupAbortReason::UserQuit);
+
+    ASSERT_TRUE(transaction->Abort(StartupAbortReason::UserQuit, "user requested exit").IsOk());
+    EXPECT_EQ(transaction->State(), StartupTransactionState::Aborted);
+}
+
+TEST(StartupTransactionTest, PendingCancellationWinsOverReadyTransition) {
+    auto plan = Plan({"bootstrap.validate"});
+    auto transaction = CreateTransaction(plan, nullptr);
+    auto writer = CreateWriter(transaction, plan);
+
+    ASSERT_TRUE(writer.BeginGate(plan[0].id).IsOk());
+    ASSERT_TRUE(writer.CompleteGate().IsOk());
+    transaction->RequestOperatingSystemShutdown();
+
+    auto ready = transaction->MarkReady();
+    ASSERT_TRUE(ready.IsErr());
+    EXPECT_EQ(ready.GetError().Code(), ErrorCode::OperationCancelled);
+    EXPECT_EQ(transaction->State(), StartupTransactionState::Running);
+    EXPECT_EQ(transaction->PendingAbortReason(), StartupAbortReason::OperatingSystemShutdown);
 }
 
 TEST(StartupTransactionTest, ObserverProgressFailureIsCapturedAndDetached) {

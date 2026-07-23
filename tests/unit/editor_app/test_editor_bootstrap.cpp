@@ -48,7 +48,8 @@ auto CreateHeadlessStartupSession(std::vector<duct::app::StartupGateSpec> produc
     -> duct::Result<duct::editor::EditorStartupSession> {
     const duct::editor::detail::EditorStartupPresentationFactory unavailablePresentation =
         [](duct::startup_presentation::StartupSplashSpec,
-           duct::startup_presentation::StartupSplashSnapshot)
+           duct::startup_presentation::StartupSplashSnapshot,
+           std::shared_ptr<duct::startup_presentation::IStartupWindowEventSink>)
         -> duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>> {
         return duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>>::Err(
             duct::ErrorCode::InvalidState, "test intentionally runs the startup session headless",
@@ -72,10 +73,9 @@ class BootstrapRecordingPresentation final
         : state_(std::move(state)) {}
 
     auto Update(duct::startup_presentation::StartupSplashSnapshot snapshot)
-        -> duct::Result<duct::startup_presentation::StartupWindowUpdateOutcome> override {
+        -> duct::Result<void> override {
         state_->updates.push_back(std::move(snapshot));
-        return duct::Result<duct::startup_presentation::StartupWindowUpdateOutcome>::Ok(
-            duct::startup_presentation::StartupWindowUpdateOutcome::Applied);
+        return duct::Result<void>::Ok();
     }
 
     auto Close() -> duct::Result<void> override {
@@ -93,7 +93,8 @@ auto CreateRecordingStartupSession(std::vector<duct::app::StartupGateSpec> produ
     -> duct::Result<duct::editor::EditorStartupSession> {
     const duct::editor::detail::EditorStartupPresentationFactory recordingPresentation =
         [state](duct::startup_presentation::StartupSplashSpec,
-                duct::startup_presentation::StartupSplashSnapshot initialSnapshot)
+                duct::startup_presentation::StartupSplashSnapshot initialSnapshot,
+                std::shared_ptr<duct::startup_presentation::IStartupWindowEventSink>)
         -> duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>> {
         state->initialSnapshot.emplace(std::move(initialSnapshot));
         std::unique_ptr<duct::editor::detail::IEditorStartupPresentation> presentation =
@@ -273,6 +274,54 @@ TEST(EditorBootstrapCoordinator, CliPublishesValidatedManifestNameThroughStartup
     EXPECT_EQ(workspaceCalls, 1);
     ASSERT_TRUE(launchSource.has_value());
     EXPECT_EQ(*launchSource, duct::editor::EditorStartupLaunchSource::CommandLine);
+}
+
+TEST(EditorBootstrapCoordinator, StartupCancellationAbortsAndExitsWithoutOpeningWorkspace) {
+    auto temp = duct::tests::TempDir::Create("editor_bootstrap_startup_cancel").Unwrap();
+    const auto projectPath = CreateValidProject(temp);
+    auto presentationState = std::make_shared<BootstrapPresentationState>();
+    std::shared_ptr<duct::app::StartupTransaction> transaction;
+    int managerCalls = 0;
+    int workspaceCalls = 0;
+
+    duct::editor::EditorBootstrapDesc desc;
+    desc.projectPath = projectPath;
+    duct::editor::detail::EditorBootstrapOperations operations{
+        .runProjectManager =
+            [&](const auto&) {
+                ++managerCalls;
+                return duct::Result<duct::editor::ProjectManagerRunResult>::Ok(
+                    duct::editor::ProjectManagerUserExit{});
+            },
+        .runEditor =
+            [&](const auto&) {
+                ++workspaceCalls;
+                return WorkspaceUserExitResult();
+            },
+        .createStartupSession = [&](std::vector<duct::app::StartupGateSpec> productPlan,
+                                    duct::editor::EditorStartupLaunchSource source)
+            -> duct::Result<duct::editor::EditorStartupSession> {
+            auto created =
+                CreateRecordingStartupSession(std::move(productPlan), source, presentationState);
+            if (created.IsErr()) {
+                return duct::Result<duct::editor::EditorStartupSession>::Err(
+                    std::move(created).TakeError());
+            }
+            auto session = std::move(created).Unwrap();
+            transaction = session.ShareTransaction();
+            transaction->RequestUserQuit();
+            return duct::Result<duct::editor::EditorStartupSession>::Ok(std::move(session));
+        },
+    };
+
+    auto result = duct::editor::detail::RunEditorBootstrapCoordinator(desc, operations);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_NE(transaction, nullptr);
+    EXPECT_EQ(transaction->State(), duct::app::StartupTransactionState::Aborted);
+    EXPECT_EQ(managerCalls, 0);
+    EXPECT_EQ(workspaceCalls, 0);
+    EXPECT_EQ(presentationState->closeCalls, 1U);
 }
 
 TEST(EditorBootstrapCoordinator, CorruptedCliProjectReturnsToManagerWithoutFakeRecovery) {

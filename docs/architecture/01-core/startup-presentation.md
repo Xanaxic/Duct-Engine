@@ -26,7 +26,7 @@ startup transaction。
 
 当前 S1-D foundation 已落纯数据 visual contract、创建前 validation、跨线程 latest-wins mailbox，以及
 Windows move-only handle、专用 native thread、隐藏 HWND/message loop、create handshake、sticky terminal
-failure、确定性 close/join 和 target-private WIC/DirectWrite/Direct2D compositor。步骤 6 已闭合 pure physical
+failure、异步 user-exit event、确定性 close/join 和 target-private WIC/DirectWrite/Direct2D compositor。步骤 6 已闭合 pure physical
 resolver、初始 cursor-monitor/真实 DPI/native placement/selected-tier compositor、运行中 `WM_DPICHANGED`
 transactional target/tier rebuild、delayed reveal、background safe-zone native drag 与 `WM_EXITSIZEMOVE`
 monitor/layout 归一化。pure animation owner 以调用方提供的单调时间生成 400 ms 省略号、120 ms 事实进度
@@ -54,7 +54,7 @@ Workspace bootstrap 路径消费本模块；产品 session、visual spec、资�
   gate activity pulse 与下一次视觉相位 deadline；
 - `linux/startup_window_linux.cpp`：Linux public symbol owner；只返回 typed unavailable capability/diagnostic，
   不创建 native state/thread 或接触 startup assets；
-- `win32/startup_window_win32.cpp`：creator-thread public handle/factory、terminal observation、test seam；
+- `win32/startup_window_win32.cpp`：creator-thread public handle/factory、failure observation、test seam；
 - `win32/startup_window_thread_win32.cpp`：dedicated STA thread、隐藏 HWND/message loop、create handshake 与
   reveal/animation deadline 调度和 native cleanup；`startup_window_win32_internal.h` 是 public handle、thread
   与 compositor 的 target-private state contract；
@@ -97,8 +97,9 @@ Windows `StartupWindow` 额外固定：
    client geometry；进入 compositor 前必须核对 client/window bounds、最终 monitor 和 DPI 均与解析结果一致；
 4. main thread 不读写 HWND，只向 native thread queue 投递 snapshot notification；close event 可在消息队列
    空闲时立即唤醒 thread，message loop 不 busy-spin；
-5. `Update/Close` 强制 creator-thread affinity。用户关闭和异步 failure first-wins、单次交付；failure 保留
-   原始 `NativeErrorCode`，没有后续 Update 消费时由 terminal `Close` 在 join 后返回；
+5. `Update/Close` 强制 creator-thread affinity。异步 failure first-wins、单次交付并保留原始
+   `NativeErrorCode`，没有后续 Update 消费时由 terminal `Close` 在 join 后返回；用户来源 `WM_CLOSE`
+   不销毁 HWND、不进入 failure mailbox，而是通过线程安全 `IStartupWindowEventSink` 请求上层退出；
 6. 首次 `Close` 无论 terminal success/failure 都先 join；重复 Close 为 Ok；显式 Close 后 Update 为
    `InvalidState`；析构与 move assignment 具有 no-throw close/join fallback；
 7. compositor 只选择并读取 resolver 指定的 density tier，其他文件不会被 Create 预读；WIC 只接受真实
@@ -107,7 +108,7 @@ Windows `StartupWindow` 额外固定：
 8. 两个 bundled TTF 各自建立 isolated DirectWrite private collection，不调用全局字体注册 API；每次
    snapshot draw 前均用显式长度和 `MB_ERR_INVALID_CHARS` 转换五段 UTF-8 文本；
 9. Create handshake 只有在 WIC decode、private font/text format、D2D HWND target、bitmap/brush 和 initial
-   full draw 全部成功后才返回；`Update::Applied` 仍只表示 mailbox/message 投递，不伪称同步 present；
+   full draw 全部成功后才返回；成功的 `Update()` 仍只表示 mailbox/message 投递，不伪称同步 present；
 10. initial/WM_PAINT 做 full redraw；snapshot update 依赖 retain-contents，只恢复六个经 `q/50` 变换后的
     physical dirty slots，再在同一 physical scale 下绘制动态 overlay；bitmap 和 target 均钉在 96 DPI，
     避免图片 metadata 引入隐性单位换算、source crop 或二次缩放；
@@ -126,16 +127,20 @@ Windows `StartupWindow` 额外固定：
     实际 HWND bounds、target monitor/work area 与 DPI；target sizing/tier 不变时保留用户选择的 origin 并
     原子更新 monitor/layout owner，policy 改变时复用事务式 reconfiguration。native move 若意外改变 fixed
     client size 或任何查询失败，presentation 进入 sticky terminal/headless。
-15. `StartupWindowAnimation` 只接受不回退的调用方单调毫秒值：status base text 的尾部 0..3 个点按
+15. 用户来源 `WM_CLOSE`（包括 Splash 获得焦点时的 Alt+F4）只调用 event sink；Splash 保持可更新、可响应，
+    直到上层完成 Application/渲染资源回收并以 `Aborted` 终结 startup transaction，terminal observer 才
+    调用内部 `Close()` 唤醒并 join native thread。窗口没有可见关闭按钮；`SW_SHOWNOACTIVATE` 保留，但不
+    使用 `WS_EX_NOACTIVATE`/`MA_NOACTIVATE`，因此用户主动聚焦后仍可用系统关闭快捷键退出卡住的启动。
+16. `StartupWindowAnimation` 只接受不回退的调用方单调毫秒值：status base text 的尾部 0..3 个点按
     400 ms 循环，progress 在 120 ms 内向已接受的 exact rational fact 插值且不超前/回退，activity 只覆盖
     target fact 之后一个尚未获得的 gate interval，绝不改变 fill endpoint。动画帧按绝对 epoch/interpolation
     phase 计算下一 deadline，迟到时跳过已错过 sample，不累积漂移、不追帧突发；可见/测试抑制显示后约
     30 Hz，idle 时只为下一次 400 ms 文字变化唤醒。合法 `uint64_t` gate 若在 `double` presentation precision
     中坍缩为零宽则不画 activity，也不为不可见 pulse 持续调度。
-16. Linux 不伪造可用 backend：`QueryCapability()` 返回携带 Platform diagnostic 的 typed
+17. Linux 不伪造可用 backend：`QueryCapability()` 返回携带 Platform diagnostic 的 typed
     `StartupWindowUnavailable`，`Create()` 返回同一显式 Err；不会创建假的 headless handle、native thread，
     不读取 startup assets，也不把 presentation 缺失注册成被跳过的 engine startup 工作量。
-17. dependency boundary 必须机器执行：startup source 不得 include Application、product app、editor UI、
+18. dependency boundary 必须机器执行：startup source 不得 include Application、product app、editor UI、
     rendering/RHI、SDL 或 Dear ImGui；startup target 只链接 `duct_core` 与审定 Win32 compositor libraries；
     production 仅 `duct_editor_app` 可 PRIVATE 消费，unit tests 可直链；`duct_platform` 不得链接 startup target
     或 `d2d1`/`dwrite`/`windowscodecs`。
@@ -145,8 +150,9 @@ Windows `StartupWindow` 额外固定：
 - layout 在 Create 前验证和冻结；运行期不能注册任意 element/callback；
 - 普通文字不复用 filesystem path codec；模块先做 platform-neutral UTF-8 validation，未来 Win32 backend
   仍用显式长度的 native conversion；
-- mailbox 的 mutex 是 product/main producer 与 native window consumer 之间的唯一数据共享面；native
-  thread 永不回调 Application/Editor；
+- snapshot mailbox 是 product/main producer 到 native window consumer 的唯一视觉数据共享面；反向只允许
+  无参数、`noexcept` 的 `IStartupWindowEventSink::OnUserExitRequested()`。platform 模块不认识
+  Application/Editor，产品 sink 只能写线程安全取消信号，不能在 native thread 销毁窗口或终结事务；
 - hidden HWND 已是 compositor 的真实 lifetime owner，且初始 sizing/placement 已接入；只有 reveal deadline
   到达且 native presentation 仍有效时才调用 `ShowWindow(SW_SHOWNOACTIVATE)`，public main thread 仍只知道
   opaque state；target-private test factory 可抑制真实显示并观测 reveal state，不向产品 API 暴露测试开关；
@@ -162,7 +168,7 @@ Windows `StartupWindow` 额外固定：
   status 字段是事实 base text，动画尾点由 presentation 单点拥有；
 - Linux policy 通过 capability variant 表达不可用；产品 startup session 负责记录一次 warning 后继续真实
   startup transaction，presentation backend 不吞错、不模拟成功；
-- Win32 create fault、user close、async failure 与 responsiveness 使用 internal deterministic seam 测试；
+- Win32 create fault、user-exit request、async failure 与 responsiveness 使用 internal deterministic seam 测试；
   seam 不进入 public API；
 - runtime 已拥有 selected-tier 文件存在性、container/decode、actual dimensions 与 DirectWrite font
   load；repo asset gate 已对完整 1x/2x/4x catalog 的 hash、16:9、ICC/sRGB、opaque pixel、density、字体授权和

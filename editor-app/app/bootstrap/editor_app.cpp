@@ -170,11 +170,17 @@ auto detail::ResolveSuccessfulEditorRunOutcome(
     case app::StartupTransactionState::Aborted:
         return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
     case app::StartupTransactionState::Planned:
+        if (startupTransaction->PendingAbortReason().has_value()) {
+            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        }
         return Result<EditorWorkspaceRunOutcome>::Err(
             ErrorCode::InvalidState,
             "Editor application returned success while startup was still Planned",
             ErrorSubsystem::Editor);
     case app::StartupTransactionState::Running:
+        if (startupTransaction->PendingAbortReason().has_value()) {
+            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        }
         return Result<EditorWorkspaceRunOutcome>::Err(
             ErrorCode::InvalidState,
             "Editor application returned success while startup was still Running",
@@ -229,6 +235,11 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
+        if (launchDesc.startupTransaction != nullptr &&
+            appResult.GetError().Code() == ErrorCode::OperationCancelled &&
+            launchDesc.startupTransaction->PendingAbortReason().has_value()) {
+            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        }
         if (launchDesc.startupTransaction != nullptr) {
             auto activeGate = launchDesc.startupTransaction->ActiveGateId();
             if (activeGate.has_value()) {
@@ -243,6 +254,11 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
     auto application = std::move(appResult).Unwrap();
     auto runResult = application.Run();
     if (runResult.IsErr()) {
+        if (launchDesc.startupTransaction != nullptr &&
+            runResult.GetError().Code() == ErrorCode::OperationCancelled &&
+            launchDesc.startupTransaction->PendingAbortReason().has_value()) {
+            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        }
         if (launchDesc.startupTransaction != nullptr) {
             auto activeGate = launchDesc.startupTransaction->ActiveGateId();
             if (activeGate.has_value()) {

@@ -160,6 +160,8 @@ auto ErrorCodeName(ErrorCode code) noexcept -> std::string_view {
         return "BackendFailure";
     case ErrorCode::SwapchainOutOfDate:
         return "SwapchainOutOfDate";
+    case ErrorCode::OperationCancelled:
+        return "OperationCancelled";
     }
     return "InvalidErrorCode";
 }

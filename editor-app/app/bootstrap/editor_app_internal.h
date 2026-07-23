@@ -4,8 +4,8 @@
 
 namespace duct::editor::detail {
 
-// Maps a successful Application::Run() return into the product outcome. A managed startup may
-// leave RunEditor only after Application has terminalized the transaction as Ready or Aborted.
+// Maps Application success/cancellation into the product outcome. Planned/Running are accepted only
+// when a two-phase abort request is pending; otherwise a managed startup must already be terminal.
 [[nodiscard]] auto ResolveSuccessfulEditorRunOutcome(
     const std::shared_ptr<app::StartupTransaction>& startupTransaction)
     -> Result<EditorWorkspaceRunOutcome>;

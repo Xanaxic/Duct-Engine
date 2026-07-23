@@ -230,6 +230,29 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
 
 namespace detail {
 
+[[nodiscard]] auto
+FinalizePendingStartupAbort(const std::shared_ptr<app::StartupTransaction>& transaction,
+                            std::string_view detail) -> Result<bool> {
+    if (transaction == nullptr) {
+        return Result<bool>::Ok(false);
+    }
+    const auto state = transaction->State();
+    if (state != app::StartupTransactionState::Planned &&
+        state != app::StartupTransactionState::Running) {
+        return Result<bool>::Ok(false);
+    }
+    const auto reason = transaction->PendingAbortReason();
+    if (!reason.has_value()) {
+        return Result<bool>::Ok(false);
+    }
+    auto aborted = transaction->Abort(*reason, detail);
+    if (aborted.IsErr()) {
+        return Result<bool>::Err(std::move(aborted).TakeError().WithContext(
+            "Pending startup cancellation terminalization failed"));
+    }
+    return Result<bool>::Ok(true);
+}
+
 auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                                    const EditorBootstrapOperations& operations) -> Result<void> {
     if (!operations.runProjectManager || !operations.runEditor ||
@@ -311,20 +334,56 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             auto startupSession = std::move(startupSessionResult).Unwrap();
             auto startupTransaction = startupSession.ShareTransaction();
             LogStartupPresentationDiagnostics(startupSession);
+            auto cancelled = FinalizePendingStartupAbort(
+                startupTransaction, "user requested exit during startup presentation creation");
+            if (cancelled.IsErr()) {
+                return Result<void>::Err(std::move(cancelled).TakeError());
+            }
+            if (cancelled.Unwrap()) {
+                LogStartupPresentationDiagnostics(startupSession);
+                return Result<void>::Ok();
+            }
 
             const std::array bootstrapSegment{EditorBootstrapValidationGate()};
             auto bootstrapWriterResult = startupTransaction->CreateGateWriter(bootstrapSegment);
             if (bootstrapWriterResult.IsErr()) {
+                cancelled = FinalizePendingStartupAbort(
+                    startupTransaction, "user requested exit before workspace validation");
+                if (cancelled.IsErr()) {
+                    return Result<void>::Err(std::move(cancelled).TakeError());
+                }
+                if (cancelled.Unwrap()) {
+                    LogStartupPresentationDiagnostics(startupSession);
+                    return Result<void>::Ok();
+                }
                 return Result<void>::Err(std::move(bootstrapWriterResult).TakeError());
             }
             auto bootstrapWriter = std::move(bootstrapWriterResult).Unwrap();
             auto beginValidation = bootstrapWriter.BeginGate(EditorBootstrapValidationGate().id);
             if (beginValidation.IsErr()) {
+                cancelled = FinalizePendingStartupAbort(
+                    startupTransaction, "user requested exit during workspace validation");
+                if (cancelled.IsErr()) {
+                    return Result<void>::Err(std::move(cancelled).TakeError());
+                }
+                if (cancelled.Unwrap()) {
+                    LogStartupPresentationDiagnostics(startupSession);
+                    return Result<void>::Ok();
+                }
                 return Result<void>::Err(std::move(beginValidation).TakeError());
             }
             LogStartupPresentationDiagnostics(startupSession);
 
             auto validated = ValidateWorkspaceCandidate(*plan.workspaceCandidate);
+            cancelled = FinalizePendingStartupAbort(
+                startupTransaction, "user requested exit during workspace validation");
+            if (cancelled.IsErr()) {
+                return Result<void>::Err(std::move(cancelled).TakeError());
+            }
+            if (cancelled.Unwrap()) {
+                LogStartupPresentationDiagnostics(startupSession);
+                return Result<void>::Ok();
+            }
             if (validated.IsErr()) {
                 auto failure = std::move(validated).TakeError();
                 auto terminal = startupTransaction->Fail(failure);
@@ -367,6 +426,15 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             }
             auto validationComplete = bootstrapWriter.CompleteGate();
             if (validationComplete.IsErr()) {
+                cancelled = FinalizePendingStartupAbort(
+                    startupTransaction, "user requested exit after workspace validation");
+                if (cancelled.IsErr()) {
+                    return Result<void>::Err(std::move(cancelled).TakeError());
+                }
+                if (cancelled.Unwrap()) {
+                    LogStartupPresentationDiagnostics(startupSession);
+                    return Result<void>::Ok();
+                }
                 return Result<void>::Err(std::move(validationComplete).TakeError());
             }
             LogStartupPresentationDiagnostics(startupSession);
@@ -382,10 +450,25 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
             }
             auto outcome = std::move(runResult).Unwrap();
             if (std::holds_alternative<EditorWorkspaceUserExit>(outcome)) {
+                cancelled = FinalizePendingStartupAbort(
+                    startupTransaction, "user requested exit before workspace startup completed");
+                if (cancelled.IsErr()) {
+                    return Result<void>::Err(std::move(cancelled).TakeError());
+                }
+                LogStartupPresentationDiagnostics(startupSession);
                 return Result<void>::Ok();
             }
 
             auto startupFailure = std::move(std::get<EditorWorkspaceStartupFailed>(outcome));
+            cancelled = FinalizePendingStartupAbort(
+                startupTransaction, "user requested exit before workspace startup completed");
+            if (cancelled.IsErr()) {
+                return Result<void>::Err(std::move(cancelled).TakeError());
+            }
+            if (cancelled.Unwrap()) {
+                LogStartupPresentationDiagnostics(startupSession);
+                return Result<void>::Ok();
+            }
             auto activeGate = startupTransaction->ActiveGateId();
             if (!activeGate.has_value() || *activeGate != startupFailure.gateId) {
                 return Result<void>::Err(

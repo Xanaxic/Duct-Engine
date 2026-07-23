@@ -274,8 +274,8 @@
 ### 5. Splash 的非交互产品定义与 user-close/headless 实现冲突
 
 - **严重级别**：P1
-- **核实结果**：明确属实；修复前需要产品裁决
-- **当前状态**：待修复
+- **核实结果**：明确属实；产品裁决已完成
+- **当前状态**：已修复，S1-11 人工验收通过
 - **位置**：
   - window style：
     `engine/platform/startup_presentation/win32/startup_window_thread_win32.cpp:379-382`
@@ -284,7 +284,7 @@
     `engine/platform/startup_presentation/win32/startup_window_thread_win32.cpp:194-300`
   - Editor observer：`editor-app/app/startup/editor_startup_session.cpp:310-320`
   - 产品语义测试：`tests/unit/editor_app/test_editor_startup_session.cpp:367-387`
-- **证据**：
+- **修复前证据**：
   - Splash 使用 `WS_POPUP | WS_EX_TOOLWINDOW`，未设置 `WS_EX_NOACTIVATE`。
   - 首次显示使用 `SW_SHOWNOACTIVATE`，但窗口过程没有 `WM_MOUSEACTIVATE → MA_NOACTIVATE`。
   - 背景 hit-test 返回 `HTCAPTION`，支持拖动。
@@ -293,18 +293,26 @@
   - 单元测试名称和断言明确锁定“user close 后 headless 继续”。
 - **影响**：UI 没有关闭/取消 affordance，但系统级关闭路径具有正式语义；用户关闭窗口后项目仍无
   反馈地继续启动。
-- **建议（最小修正）**：
-  - 必须先在产品层二选一，不能只改 Win32 handler。
-  - 当前人工验收已明确否定“为 Splash 增加右上角关闭按钮”的方向，因此推荐裁决为：
-    Splash 不可由用户取消，忽略用户 `WM_CLOSE`，内部 shutdown 使用独立命令；删除
-    `ClosedByUser → headless continuation` 产品契约。
-  - 同时补齐非激活政策，并保留背景拖动。
+- **产品裁决与实现**：
+  - Splash 不增加可见关闭按钮，继续使用 `SW_SHOWNOACTIVATE`，背景拖动保持不变。
+  - 用户主动聚焦 Splash 后，Alt+F4/`WM_CLOSE` 表示取消整个 Editor 启动，不能只关闭 Splash 后继续
+    headless，也不能由 native thread 当场销毁 HWND。
+  - platform event sink 只写 first-wins `StartupAbortSignal`；startup writer/Ready 边界返回
+    `OperationCancelled`。Application 先完成 render/GPU/RHI/Window 清理，bootstrap coordinator 再
+    `Abort(reason)`，terminal observer 最后关闭/join Splash。
+  - presentation capability/绘制 failure 仍是 diagnostic + headless continuation；只有明确 user/OS exit
+    请求取消真实 startup transaction。
 - **修复收益**：UI、输入激活、关闭语义、状态机和测试统一，避免隐藏行为。
 - **关联原则**：产品行为必须显式裁决、测试不得发明产品语义
 - **修复提交**：—
-- **验证记录**：—
+- **验证记录**：2026-07-24，正式 Editor CLI 项目入口中聚焦 Splash 后按 Alt+F4，进程正常退出；
+  未打开 Workspace、未返回 Project Manager，未观察到崩溃、Splash 或后台进程残留。
+  MSVC Ninja 全量构建通过，startup transaction/window/editor session/bootstrap/run-outcome
+  定向测试 119/119 通过；Linux GCC 与 Clang 同组测试分别 98/98 通过。
 - **处理历史**：
   - 2026-07-23：在 `6232a303` 核实冲突存在，未修改代码。
+  - 2026-07-23：产品裁决改为“无按钮，但聚焦后 Alt+F4 可取消整个启动”；完成两阶段取消与清理顺序修复。
+  - 2026-07-24：S1-11 正式产品人工验收通过。
 
 ### 6. D3D12 与 Vulkan resize/recreate 都会执行 device-wide idle
 

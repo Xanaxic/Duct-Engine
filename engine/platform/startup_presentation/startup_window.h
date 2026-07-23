@@ -143,15 +143,19 @@ struct StartupWindowUnavailable {
 
 using StartupWindowCapability = std::variant<StartupWindowAvailable, StartupWindowUnavailable>;
 
-enum class StartupWindowUpdateOutcome : std::uint8_t {
-    Applied,
-    ClosedByUser,
+class IStartupWindowEventSink {
+  public:
+    virtual ~IStartupWindowEventSink() = default;
+
+    // May be called from the native presentation thread. Implementations must be thread-safe.
+    virtual void OnUserExitRequested() noexcept = 0;
 };
 
 class StartupWindow final {
   public:
     [[nodiscard]] static auto QueryCapability() -> StartupWindowCapability;
-    [[nodiscard]] static auto Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot)
+    [[nodiscard]] static auto Create(StartupSplashSpec spec, StartupSplashSnapshot snapshot,
+                                     std::shared_ptr<IStartupWindowEventSink> eventSink = nullptr)
         -> Result<StartupWindow>;
 
     StartupWindow(StartupWindow&&) noexcept;
@@ -161,7 +165,7 @@ class StartupWindow final {
     StartupWindow(const StartupWindow&) = delete;
     auto operator=(const StartupWindow&) -> StartupWindow& = delete;
 
-    [[nodiscard]] auto Update(StartupSplashSnapshot snapshot) -> Result<StartupWindowUpdateOutcome>;
+    [[nodiscard]] auto Update(StartupSplashSnapshot snapshot) -> Result<void>;
     [[nodiscard]] auto Close() -> Result<void>;
 
   private:

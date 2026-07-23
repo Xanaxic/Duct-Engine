@@ -312,11 +312,6 @@ class EditorStartupPresentationObserver final : public app::IStartupProgressObse
             if (update.IsErr()) {
                 return Result<void>::Err(std::move(update).TakeError());
             }
-            if (update.Unwrap() == startup_presentation::StartupWindowUpdateOutcome::ClosedByUser) {
-                auto close = presentation_->Close();
-                presentation_.reset();
-                return close;
-            }
             return Result<void>::Ok();
         }
 
@@ -348,13 +343,23 @@ class EditorStartupPresentationObserver final : public app::IStartupProgressObse
     bool terminalPublished_ = false;
 };
 
+class EditorStartupWindowEventSink final : public startup_presentation::IStartupWindowEventSink {
+  public:
+    explicit EditorStartupWindowEventSink(std::shared_ptr<app::StartupAbortSignal> abortSignal)
+        : abortSignal_(std::move(abortSignal)) {}
+
+    void OnUserExitRequested() noexcept override { abortSignal_->RequestUserQuit(); }
+
+  private:
+    std::shared_ptr<app::StartupAbortSignal> abortSignal_;
+};
+
 class NativeEditorStartupPresentation final : public IEditorStartupPresentation {
   public:
     explicit NativeEditorStartupPresentation(startup_presentation::StartupWindow window)
         : window_(std::move(window)) {}
 
-    auto Update(startup_presentation::StartupSplashSnapshot snapshot)
-        -> Result<startup_presentation::StartupWindowUpdateOutcome> override {
+    auto Update(startup_presentation::StartupSplashSnapshot snapshot) -> Result<void> override {
         return window_.Update(std::move(snapshot));
     }
 
@@ -366,7 +371,8 @@ class NativeEditorStartupPresentation final : public IEditorStartupPresentation 
 
 [[nodiscard]] auto
 CreateNativePresentation(startup_presentation::StartupSplashSpec visualSpec,
-                         startup_presentation::StartupSplashSnapshot initialSnapshot)
+                         startup_presentation::StartupSplashSnapshot initialSnapshot,
+                         std::shared_ptr<startup_presentation::IStartupWindowEventSink> eventSink)
     -> Result<std::unique_ptr<IEditorStartupPresentation>> {
     auto capability = startup_presentation::StartupWindow::QueryCapability();
     if (auto* unavailable =
@@ -375,8 +381,8 @@ CreateNativePresentation(startup_presentation::StartupSplashSpec visualSpec,
             std::move(unavailable->diagnostic));
     }
 
-    auto window = startup_presentation::StartupWindow::Create(std::move(visualSpec),
-                                                              std::move(initialSnapshot));
+    auto window = startup_presentation::StartupWindow::Create(
+        std::move(visualSpec), std::move(initialSnapshot), std::move(eventSink));
     if (window.IsErr()) {
         return Result<std::unique_ptr<IEditorStartupPresentation>>::Err(
             std::move(window).TakeError());
@@ -435,7 +441,10 @@ auto EditorStartupSessionFactory::CreateWithFactory(
     std::shared_ptr<app::IStartupProgressObserver> observer;
     std::weak_ptr<EditorStartupProductModelControl> weakProductModel;
     std::optional<Error> presentationDiagnostic;
-    auto presentation = presentationFactory(std::move(visualSpec), std::move(initialSnapshot));
+    auto abortSignal = std::make_shared<app::StartupAbortSignal>();
+    auto eventSink = std::make_shared<EditorStartupWindowEventSink>(abortSignal);
+    auto presentation = presentationFactory(std::move(visualSpec), std::move(initialSnapshot),
+                                            std::move(eventSink));
     if (presentation.IsErr()) {
         presentationDiagnostic.emplace(std::move(presentation).TakeError());
         productModel.reset();
@@ -453,7 +462,8 @@ auto EditorStartupSessionFactory::CreateWithFactory(
             ownerThread);
     }
 
-    auto transaction = app::StartupTransaction::Create(std::move(productPlan), std::move(observer));
+    auto transaction = app::StartupTransaction::Create(std::move(productPlan), std::move(observer),
+                                                       std::move(abortSignal));
     if (transaction.IsErr()) {
         return Result<EditorStartupSession>::Err(std::move(transaction).TakeError());
     }

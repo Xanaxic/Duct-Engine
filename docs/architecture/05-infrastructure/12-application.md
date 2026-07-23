@@ -199,6 +199,15 @@ once and then detaches the observer. A null observer is a valid headless path. T
 failure is retained for `TakeObserverFailure()`, the observer is detached, and the real startup state
 machine continues unchanged.
 
+`StartupAbortSignal` 是独立于事务终态的线程安全、first-wins 请求通道；允许 native Splash thread 或
+owner-thread lifecycle event 请求 `UserQuit` / `OperatingSystemShutdown`。请求本身不调用 observer、不
+销毁 presentation，也不把事务自动改成 `Aborted`。后续 writer/segment/Ready 边界返回
+`OperationCancelled`，Application 先按 `StartupFailed` disposition 完整回收 render path、GPU Runtime、
+presentation target、RHI、JobSystem、Window/Platform，之后 bootstrap coordinator 才以记录的 reason
+调用 `Abort()`。`Aborted` terminal callback 在这个清理边界之后关闭并 join Splash；用户取消不会回到
+Project Manager，也不会被映射成 workspace startup failure。若取消请求在 owner 已观察并提交 `Ready`
+之后到达，则不反转 Ready 终态。
+
 The contract is owner-thread-only and is not a task executor, global service, persisted DTO, product
 text catalog, or presentation implementation. Workspace bootstrap now creates the frozen 18-gate plan;
 Application claims gates 2-12 and gate 18, while `RenderPathCreateContext` moves the contiguous editor
@@ -588,8 +597,8 @@ while (!shouldQuit) {
 
     if startupPending:
       if Quit or WindowClose:
-        StartupTransaction.Abort(...)
-        shouldQuit = true
+        StartupTransaction.RequestUserQuit/RequestOperatingSystemShutdown()
+        return OperationCancelled
       else if IsStartupLifecycleEvent(event.type):
         RouteEventDecision(event, renderPath, context)
       // ordinary key/mouse/text/action events are intentionally discarded
@@ -678,8 +687,10 @@ restore events never mutate the primary presentation target.
 
 - While startup gate 18 is active, only quit/close/resize/DPI/move/focus/minimize/restore lifecycle
   events reach the narrow route; ordinary input, text, pointer and product action handling are suppressed.
-- A pre-ready quit terminalizes the transaction as `Aborted`, releases the retained writer/transaction,
-  and exits without returning the user to Project Manager as a startup failure.
+- A pre-ready quit first records a thread-safe cancellation request and returns
+  `OperationCancelled`. Application teardown releases retained startup/render/platform resources;
+  only then does the bootstrap coordinator terminalize the transaction as `Aborted` and exit without
+  returning the user to Project Manager as a startup failure.
 - `HandleEvent` is called **before** `Input.ApplyEvent` for all non-system events.
 - Close/framebuffer system events bypass `HandleEvent`; interactive-resize begin/end also notify the render path but cannot be consumed.
 - System events never enter the ordinary `Input` state.

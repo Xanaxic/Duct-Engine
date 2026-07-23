@@ -364,13 +364,6 @@ auto LatestStartupSnapshotMailbox::TakeLatest() -> std::optional<StartupSplashSn
     return latest;
 }
 
-void StartupWindowTerminalMailbox::ReportClosedByUser() {
-    std::scoped_lock lock(mutex_);
-    if (!kind_.has_value()) {
-        kind_ = StartupWindowTerminalKind::ClosedByUser;
-    }
-}
-
 void StartupWindowTerminalMailbox::ReportFailure(Error error) {
     std::scoped_lock lock(mutex_);
     if (!kind_.has_value()) {

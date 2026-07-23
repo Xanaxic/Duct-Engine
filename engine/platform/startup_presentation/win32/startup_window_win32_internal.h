@@ -74,7 +74,9 @@ class StartupWindowCompositor;
 // mailboxes, atomics, handshake, and probe seam below.
 class NativeStartupWindowState {
   public:
-    NativeStartupWindowState(StartupSplashSpec startupSpec, std::thread::id owner);
+    NativeStartupWindowState(StartupSplashSpec startupSpec,
+                             std::shared_ptr<IStartupWindowEventSink> startupEventSink,
+                             std::thread::id owner);
     ~NativeStartupWindowState();
 
     NativeStartupWindowState(const NativeStartupWindowState&) = delete;
@@ -88,6 +90,7 @@ class NativeStartupWindowState {
     void RequestCloseNoThrow() noexcept;
 
     StartupSplashSpec spec;
+    std::shared_ptr<IStartupWindowEventSink> eventSink;
     LatestStartupSnapshotMailbox snapshots;
     StartupWindowTerminalMailbox terminal;
     const std::thread::id ownerThread;

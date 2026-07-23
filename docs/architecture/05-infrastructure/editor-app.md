@@ -89,8 +89,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   跨帧 handoff gate；`EditorRenderPath` 只在同步 factory call 内消费 move-only gates 13-17 writer。
   `RunEditor()` 只在 transaction 仍有 active gate 时把 Application create/run failure 转成
   `EditorWorkspaceStartupFailed`；Ready 后的 runtime error 仍保持 outer `Err`，不能猜成 startup failure。
-  `Application::Run()` 返回 `Ok` 后，`RunEditor()` 只接受 unmanaged、`Ready` 或显式 `Aborted` transaction；
-  `Planned` / `Running` / `Failed` 是 product invariant `Err`，不得伪装成普通 user exit。
+  `RunEditor()` 接受 unmanaged、`Ready`、显式 `Aborted`，以及携带 pending abort reason 的
+  `Planned` / `Running` 两阶段取消返回；没有 pending request 的 `Planned` / `Running` 和任何 `Failed`
+  transaction 都是 product invariant `Err`，不得伪装成普通 user exit。Splash 的 Alt+F4 通过 thread-safe
+  event sink 请求取消；Application 完整析构后 coordinator 才 `Abort`，terminal observer 最后 close/join
+  presentation。
   pre-ready shutdown 使用 `StartupFailed` disposition，使 Workbench 丢弃 transient settings/layout；正常退出
   与 post-ready runtime failure 保留既有 persist policy。Windows Workspace 在 transaction 存在时使用 deferred
   primary visibility，经 hidden Presented -> `Show(NoActivate)` -> event/resize settle -> matching post-show

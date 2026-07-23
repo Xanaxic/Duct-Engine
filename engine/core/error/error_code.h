@@ -61,6 +61,7 @@ enum class ErrorCode : std::uint32_t {
     PlatformFailure = 37,
     BackendFailure = 38,
     SwapchainOutOfDate = 39,
+    OperationCancelled = 40,
 };
 
 } // namespace duct

@@ -17,7 +17,6 @@ namespace {
 using duct::ErrorCode;
 using duct::NativeErrorDomain;
 using duct::startup_presentation::StartupWindow;
-using duct::startup_presentation::StartupWindowUpdateOutcome;
 using duct::startup_presentation::detail::StartupWindowTestAccess;
 using duct::startup_presentation::test::FixturePath;
 using duct::startup_presentation::test::MakeSnapshot;
@@ -102,7 +101,6 @@ TEST_F(StartupWindowWin32Fixture, UnicodeUpdateIsDrawnBeforeFollowingResponsiven
     snapshot.status = "正在加载纹理 — étape 1";
     auto update = window.Update(std::move(snapshot));
     ASSERT_TRUE(update.IsOk()) << update.GetError().Message();
-    EXPECT_EQ(update.Unwrap(), StartupWindowUpdateOutcome::Applied);
     EXPECT_TRUE(StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{1}).IsOk());
     EXPECT_TRUE(window.Close().IsOk());
 }

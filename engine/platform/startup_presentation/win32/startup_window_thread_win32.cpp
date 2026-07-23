@@ -54,9 +54,10 @@ auto HasPerMonitorV2Awareness() noexcept -> bool {
            AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 }
 
-NativeStartupWindowState::NativeStartupWindowState(StartupSplashSpec startupSpec,
-                                                   std::thread::id owner)
-    : spec(std::move(startupSpec)), ownerThread(owner) {
+NativeStartupWindowState::NativeStartupWindowState(
+    StartupSplashSpec startupSpec, std::shared_ptr<IStartupWindowEventSink> startupEventSink,
+    std::thread::id owner)
+    : spec(std::move(startupSpec)), eventSink(std::move(startupEventSink)), ownerThread(owner) {
     const std::uint64_t now = GetTickCount64();
     const std::int64_t requestedDelay = spec.revealDelay.count();
     const std::uint64_t delay = requestedDelay > 0 ? static_cast<std::uint64_t>(requestedDelay) : 0;
@@ -287,15 +288,18 @@ LRESULT CALLBACK StartupWindowProcedure(HWND window, UINT message, WPARAM wParam
         if (state == nullptr) {
             return DefWindowProcW(window, message, wParam, lParam);
         }
+        if (!state->closeRequested.load(std::memory_order_acquire)) {
+            if (state->eventSink != nullptr) {
+                state->eventSink->OnUserExitRequested();
+            }
+            return 0;
+        }
         state->compositor.reset();
         if (!DestroyWindow(window)) {
             state->terminal.ReportFailure(
-                MakeWin32Error("DestroyWindow(user close)", GetLastError()));
+                MakeWin32Error("DestroyWindow(startup close)", GetLastError()));
             PostQuitMessage(0);
             return 0;
-        }
-        if (!state->closeRequested.load(std::memory_order_acquire)) {
-            state->terminal.ReportClosedByUser();
         }
         return 0;
     case WM_DESTROY:

@@ -77,6 +77,11 @@ auto Run(Application& app) -> Result<void> {
                 "Startup handoff state requires its transaction and gate writer",
                 duct::ErrorSubsystem::Application);
         }
+        if (startupPending && impl->startupTransaction_->PendingAbortReason().has_value()) {
+            return Result<void>::Err(ErrorCode::OperationCancelled,
+                                     "Startup cancellation was requested",
+                                     duct::ErrorSubsystem::Application);
+        }
 
         auto pollResult = impl->platform_.PollEvents();
         if (pollResult.IsErr()) {
@@ -106,21 +111,14 @@ auto Run(Application& app) -> Result<void> {
                 if (event.type == platform::EventType::Quit ||
                     (event.type == platform::EventType::WindowClose &&
                      event.windowId == context.primaryWindowId)) {
-                    const auto reason = event.type == platform::EventType::Quit
-                                            ? StartupAbortReason::OperatingSystemShutdown
-                                            : StartupAbortReason::UserQuit;
-                    auto aborted = impl->startupTransaction_->Abort(
-                        reason, "quit before workspace startup handoff completed");
-                    if (aborted.IsErr()) {
-                        return duct::PropagateError(std::move(aborted).TakeError(),
-                                                    "Pre-ready startup transaction abort failed");
+                    if (event.type == platform::EventType::Quit) {
+                        impl->startupTransaction_->RequestOperatingSystemShutdown();
+                    } else {
+                        impl->startupTransaction_->RequestUserQuit();
                     }
-                    impl->startupAbortedBeforeReady_ = true;
-                    impl->startupHandoffWriter_.reset();
-                    impl->startupHandoff_.reset();
-                    impl->startupTransaction_.reset();
-                    impl->shouldQuit_ = true;
-                    break;
+                    return Result<void>::Err(ErrorCode::OperationCancelled,
+                                             "Workspace quit before startup handoff completed",
+                                             duct::ErrorSubsystem::Application);
                 }
 
                 if (IsStartupLifecycleEvent(event.type)) {

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -44,6 +45,20 @@ enum class StartupTransactionState : std::uint8_t {
 enum class StartupAbortReason : std::uint8_t {
     UserQuit,
     OperatingSystemShutdown,
+};
+
+class StartupAbortSignal final {
+  public:
+    void RequestUserQuit() noexcept;
+    void RequestOperatingSystemShutdown() noexcept;
+
+    [[nodiscard]] auto RequestedReason() const noexcept -> std::optional<StartupAbortReason>;
+
+  private:
+    void Request(StartupAbortReason reason) noexcept;
+
+    // Zero means no request. Non-zero values encode StartupAbortReason plus one.
+    std::atomic<std::uint8_t> requestedReason_{0};
 };
 
 struct StartupGateProgress {
@@ -123,8 +138,13 @@ class StartupTransaction final {
     // Shared ownership may cross synchronous creation into first-present readiness. Transaction
     // mutation, writer mutation, and observer callbacks remain owner-thread-only contracts.
     [[nodiscard]] static auto Create(std::vector<StartupGateSpec> plan,
-                                     std::shared_ptr<IStartupProgressObserver> observer)
+                                     std::shared_ptr<IStartupProgressObserver> observer,
+                                     std::shared_ptr<StartupAbortSignal> abortSignal = nullptr)
         -> Result<std::shared_ptr<StartupTransaction>>;
+
+    void RequestUserQuit() noexcept;
+    void RequestOperatingSystemShutdown() noexcept;
+    [[nodiscard]] auto PendingAbortReason() const noexcept -> std::optional<StartupAbortReason>;
 
     [[nodiscard]] auto CreateGateWriter(std::span<const StartupGateSpec> orderedOwnerSegment)
         -> Result<StartupGateWriter>;

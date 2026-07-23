@@ -83,7 +83,6 @@ struct Application::Impl final : IApplicationControl {
     std::shared_ptr<StartupTransaction> startupTransaction_;
     std::optional<StartupGateWriter> startupHandoffWriter_;
     std::optional<StartupHandoffStateMachine> startupHandoff_;
-    bool startupAbortedBeforeReady_ = false;
     RenderPathShutdownDisposition renderPathShutdownDisposition_ =
         RenderPathShutdownDisposition::NormalExit;
     bool shouldQuit_ = false;

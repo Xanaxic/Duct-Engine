@@ -906,9 +906,7 @@ auto Application::Run() -> Result<void> {
     impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::RuntimeFailure;
     auto runResult = game_loop::Run(*this);
     if (runResult.IsOk()) {
-        impl_->renderPathShutdownDisposition_ = impl_->startupAbortedBeforeReady_
-                                                    ? RenderPathShutdownDisposition::StartupFailed
-                                                    : RenderPathShutdownDisposition::NormalExit;
+        impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::NormalExit;
     } else if (impl_->startupHandoff_.has_value()) {
         impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::StartupFailed;
     }

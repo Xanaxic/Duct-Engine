@@ -79,6 +79,15 @@ TEST(EditorRunOutcomeTest, PlannedSuccessfulRunIsInvariantFailure) {
     ExpectInvariantFailure(result, "Planned");
 }
 
+TEST(EditorRunOutcomeTest, PlannedCancellationIsUserExit) {
+    auto startup = CreateStartupFixture();
+    startup.transaction->RequestUserQuit();
+
+    auto result = duct::editor::detail::ResolveSuccessfulEditorRunOutcome(startup.transaction);
+
+    ExpectUserExit(result);
+}
+
 TEST(EditorRunOutcomeTest, RunningSuccessfulRunIsInvariantFailure) {
     auto startup = CreateStartupFixture();
     auto writer = startup.transaction->CreateGateWriter(startup.plan).Unwrap();
@@ -87,6 +96,17 @@ TEST(EditorRunOutcomeTest, RunningSuccessfulRunIsInvariantFailure) {
     auto result = duct::editor::detail::ResolveSuccessfulEditorRunOutcome(startup.transaction);
 
     ExpectInvariantFailure(result, "Running");
+}
+
+TEST(EditorRunOutcomeTest, RunningCancellationIsUserExit) {
+    auto startup = CreateStartupFixture();
+    auto writer = startup.transaction->CreateGateWriter(startup.plan).Unwrap();
+    ASSERT_TRUE(writer.BeginGate(startup.plan.front().id).IsOk());
+    startup.transaction->RequestOperatingSystemShutdown();
+
+    auto result = duct::editor::detail::ResolveSuccessfulEditorRunOutcome(startup.transaction);
+
+    ExpectUserExit(result);
 }
 
 TEST(EditorRunOutcomeTest, FailedSuccessfulRunIsInvariantFailure) {

@@ -27,7 +27,6 @@ struct RecordingPresentationState final {
     std::vector<startup::StartupSplashSnapshot> updates;
     std::size_t closeCalls = 0;
     std::size_t destructions = 0;
-    std::optional<std::size_t> closeByUserOnUpdate;
     std::optional<std::size_t> failOnUpdate;
     bool failClose = false;
 };
@@ -39,21 +38,15 @@ class RecordingPresentation final : public duct::editor::detail::IEditorStartupP
 
     ~RecordingPresentation() override { ++state_->destructions; }
 
-    auto Update(startup::StartupSplashSnapshot snapshot)
-        -> duct::Result<startup::StartupWindowUpdateOutcome> override {
+    auto Update(startup::StartupSplashSnapshot snapshot) -> duct::Result<void> override {
         state_->updates.push_back(std::move(snapshot));
         const std::size_t updateNumber = state_->updates.size();
         if (state_->failOnUpdate == updateNumber) {
-            return duct::Result<startup::StartupWindowUpdateOutcome>::Err(
-                duct::ErrorCode::PlatformFailure, "injected presentation update failure",
-                duct::ErrorSubsystem::Platform);
+            return duct::Result<void>::Err(duct::ErrorCode::PlatformFailure,
+                                           "injected presentation update failure",
+                                           duct::ErrorSubsystem::Platform);
         }
-        if (state_->closeByUserOnUpdate == updateNumber) {
-            return duct::Result<startup::StartupWindowUpdateOutcome>::Ok(
-                startup::StartupWindowUpdateOutcome::ClosedByUser);
-        }
-        return duct::Result<startup::StartupWindowUpdateOutcome>::Ok(
-            startup::StartupWindowUpdateOutcome::Applied);
+        return duct::Result<void>::Ok();
     }
 
     auto Close() -> duct::Result<void> override {
@@ -74,6 +67,7 @@ struct RecordingFactoryState final {
     std::size_t calls = 0;
     std::optional<startup::StartupSplashSpec> visualSpec;
     std::optional<startup::StartupSplashSnapshot> initialSnapshot;
+    std::shared_ptr<startup::IStartupWindowEventSink> eventSink;
     std::shared_ptr<RecordingPresentationState> presentation =
         std::make_shared<RecordingPresentationState>();
     bool failCreation = false;
@@ -82,11 +76,13 @@ struct RecordingFactoryState final {
 [[nodiscard]] auto MakeFactory(const std::shared_ptr<RecordingFactoryState>& state)
     -> duct::editor::detail::EditorStartupPresentationFactory {
     return [state](startup::StartupSplashSpec visualSpec,
-                   startup::StartupSplashSnapshot initialSnapshot)
+                   startup::StartupSplashSnapshot initialSnapshot,
+                   std::shared_ptr<startup::IStartupWindowEventSink> eventSink)
                -> duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>> {
         ++state->calls;
         state->visualSpec.emplace(std::move(visualSpec));
         state->initialSnapshot.emplace(std::move(initialSnapshot));
+        state->eventSink = std::move(eventSink);
         if (state->failCreation) {
             return duct::Result<std::unique_ptr<duct::editor::detail::IEditorStartupPresentation>>::
                 Err(duct::ErrorCode::InvalidState, "injected presentation capability unavailable",
@@ -364,22 +360,25 @@ TEST(EditorStartupSessionTest, AbortedTerminalFromPlannedClosesPresentation) {
     EXPECT_EQ(transaction->State(), duct::app::StartupTransactionState::Aborted);
 }
 
-TEST(EditorStartupSessionTest, UserCloseSwitchesObserverToHeadlessWithoutFailingStartup) {
+TEST(EditorStartupSessionTest, UserCloseRequestsCancellationAndCoordinatorCanAbort) {
     auto factoryState = std::make_shared<RecordingFactoryState>();
-    factoryState->presentation->closeByUserOnUpdate = 2U;
     auto result = CreateSession(BootstrapOnlyPlan(), MakeFactory(factoryState));
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     auto session = std::move(result).Unwrap();
     auto transaction = session.ShareTransaction();
+    ASSERT_NE(factoryState->eventSink, nullptr);
+    factoryState->eventSink->OnUserExitRequested();
+
+    EXPECT_EQ(transaction->PendingAbortReason(), duct::app::StartupAbortReason::UserQuit);
+    EXPECT_EQ(transaction->State(), duct::app::StartupTransactionState::Planned);
     const std::array segment{duct::editor::EditorBootstrapValidationGate()};
     auto writerResult = transaction->CreateGateWriter(segment);
-    ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
-    auto writer = std::move(writerResult).Unwrap();
-    ASSERT_TRUE(writer.BeginGate(duct::editor::EditorBootstrapValidationGate().id).IsOk());
-    ASSERT_TRUE(writer.CompleteGate().IsOk());
-    ASSERT_TRUE(transaction->MarkReady().IsOk());
+    ASSERT_TRUE(writerResult.IsErr());
+    EXPECT_EQ(writerResult.GetError().Code(), duct::ErrorCode::OperationCancelled);
+    ASSERT_TRUE(
+        transaction->Abort(*transaction->PendingAbortReason(), "user requested exit").IsOk());
 
-    EXPECT_EQ(transaction->State(), duct::app::StartupTransactionState::Ready);
+    EXPECT_EQ(transaction->State(), duct::app::StartupTransactionState::Aborted);
     EXPECT_EQ(factoryState->presentation->updates.size(), 2U);
     EXPECT_EQ(factoryState->presentation->closeCalls, 1U);
     EXPECT_EQ(factoryState->presentation->destructions, 1U);
