@@ -210,6 +210,60 @@ TEST_F(RendererRenderTest, RepackedVertexContentMatchesSource) {
     ImGui::DestroyContext(ctx);
 }
 
+TEST_F(RendererRenderTest, BufferGrowthDefersOldBufferDestructionUntilSafePoint) {
+    IMGUI_CHECKVERSION();
+    ImGuiContext* context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(640.0F, 480.0F);
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    io.Fonts->SetTexID(static_cast<ImTextureID>(fontId_.Pack()));
+    io.DeltaTime = 1.0F / 60.0F;
+
+    ImGui::NewFrame();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(1, 1), ImVec2(20, 20),
+                                                  IM_COL32_WHITE);
+    ImGui::Render();
+    RecordingCommandList firstCommands;
+    ASSERT_TRUE(
+        renderer_.Render(firstCommands, ImGui::GetDrawData(), /*frameSlot=*/0,
+                         /*renderFrameSerial=*/1)
+            .IsOk());
+    ASSERT_EQ(firstCommands.vertexBuffers.size(), 1U);
+    ASSERT_EQ(firstCommands.indexBuffers.size(), 1U);
+    const auto firstVertexBuffer = firstCommands.vertexBuffers.front();
+    const auto firstIndexBuffer = firstCommands.indexBuffers.front();
+
+    ImGui::NewFrame();
+    ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+    for (int index = 0; index < 2'000; ++index) {
+        const float x = static_cast<float>(index % 100);
+        const float y = static_cast<float>((index / 100) % 100);
+        drawList->AddRectFilled(ImVec2(x, y), ImVec2(x + 2.0F, y + 2.0F), IM_COL32_WHITE);
+    }
+    ImGui::Render();
+    RecordingCommandList grownCommands;
+    ASSERT_TRUE(
+        renderer_.Render(grownCommands, ImGui::GetDrawData(), /*frameSlot=*/0,
+                         /*renderFrameSerial=*/2)
+            .IsOk());
+    ASSERT_EQ(grownCommands.vertexBuffers.size(), 1U);
+    ASSERT_EQ(grownCommands.indexBuffers.size(), 1U);
+    EXPECT_NE(grownCommands.vertexBuffers.front(), firstVertexBuffer);
+    EXPECT_NE(grownCommands.indexBuffers.front(), firstIndexBuffer);
+    EXPECT_FALSE(device_.GetBufferDestroyed(firstVertexBuffer.index));
+    EXPECT_FALSE(device_.GetBufferDestroyed(firstIndexBuffer.index));
+
+    renderer_.CollectDeferredBuffersAtSafePoint();
+    EXPECT_TRUE(device_.GetBufferDestroyed(firstVertexBuffer.index));
+    EXPECT_TRUE(device_.GetBufferDestroyed(firstIndexBuffer.index));
+    ImGui::DestroyContext(context);
+}
+
 TEST_F(RendererRenderTest, StaleTextureIdInDrawPropagatesError) {
     IMGUI_CHECKVERSION();
     ImGuiContext* ctx = ImGui::CreateContext();

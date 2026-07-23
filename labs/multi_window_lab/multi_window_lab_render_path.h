@@ -68,6 +68,9 @@ class MultiWindowLabRenderPath final : public app::IRenderPath,
     OnSupplementalPresentationFrameResult(app::EngineContext& engine,
                                           const app::SupplementalPresentationFrameResult& result)
         -> Result<void> override;
+    [[nodiscard]] auto
+    ServiceSupplementalPresentationRetirementsAtSafePoint(app::EngineContext& engine)
+        -> Result<void> override;
 
     // IRenderFrameLifecyclePath
     [[nodiscard]] auto BeginRenderFrame(app::EngineContext& engine) -> Result<void> override;

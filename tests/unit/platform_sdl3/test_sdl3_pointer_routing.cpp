@@ -11,6 +11,7 @@
 namespace {
 
 using duct::platform::PointerRoutingPolicy;
+using duct::platform::PointerCaptureUpdateOutcome;
 using duct::platform::WindowId;
 using duct::platform::detail::SdlPointerCaptureController;
 using duct::platform::detail::SdlPointerCaptureOperations;
@@ -33,6 +34,7 @@ struct FakeCaptureState {
     bool active = false;
     bool failEnable = false;
     bool failDisable = false;
+    bool exposeCaptureFlag = true;
     int enableCalls = 0;
     int disableCalls = 0;
     SDL_Window* target = nullptr;
@@ -60,6 +62,7 @@ auto SDLCALL FakeCaptureMouse(bool enabled) -> bool {
 
 auto SDLCALL FakeGetWindowFlags(SDL_Window* window) -> SDL_WindowFlags {
     if (gFakeCaptureState != nullptr && gFakeCaptureState->active &&
+        gFakeCaptureState->exposeCaptureFlag &&
         gFakeCaptureState->target == window) {
         return SDL_WINDOW_MOUSE_CAPTURE;
     }
@@ -166,11 +169,11 @@ TEST(SdlPointerCaptureController, RequiresForegroundWindowAndActiveButtonInterva
     state.target = target;
 
     auto wrongForeground = controller.Begin(targetId, target, other, SDL_BUTTON_LMASK);
-    ASSERT_TRUE(wrongForeground.IsErr());
-    EXPECT_EQ(wrongForeground.GetError().Code(), duct::ErrorCode::InvalidState);
+    ASSERT_TRUE(wrongForeground.IsOk());
+    EXPECT_EQ(wrongForeground.Unwrap(), PointerCaptureUpdateOutcome::DeferredFocusChanged);
     auto noButton = controller.Begin(targetId, target, target, 0);
-    ASSERT_TRUE(noButton.IsErr());
-    EXPECT_EQ(noButton.GetError().Code(), duct::ErrorCode::InvalidState);
+    ASSERT_TRUE(noButton.IsOk());
+    EXPECT_EQ(noButton.Unwrap(), PointerCaptureUpdateOutcome::DeferredButtonReleased);
     EXPECT_EQ(state.enableCalls, 0);
 }
 
@@ -259,6 +262,25 @@ TEST(SdlPointerCaptureController, RepeatedBeginReacquiresAfterNativeAutoRelease)
     EXPECT_EQ(controller.Target(), targetId);
     EXPECT_TRUE(state.active);
     EXPECT_EQ(state.enableCalls, 2);
+}
+
+TEST(SdlPointerCaptureController, NativeConfirmationRaceRollsBackAndDefers) {
+    FakeCaptureState state{};
+    SdlPointerCaptureController controller(FakeOperations());
+    controller.Configure(true);
+
+    const WindowId targetId{.index = 17U, .generation = 18U};
+    auto* target = reinterpret_cast<SDL_Window*>(static_cast<std::uintptr_t>(9U));
+    state.target = target;
+    state.exposeCaptureFlag = false;
+
+    auto begin = controller.Begin(targetId, target, target, SDL_BUTTON_LMASK);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    EXPECT_EQ(begin.Unwrap(), PointerCaptureUpdateOutcome::DeferredFocusChanged);
+    EXPECT_EQ(state.enableCalls, 1);
+    EXPECT_EQ(state.disableCalls, 1);
+    EXPECT_FALSE(state.active);
+    EXPECT_FALSE(controller.Target().has_value());
 }
 
 TEST(SdlPointerCaptureController, NativeFailuresNeverInventSuccessfulState) {

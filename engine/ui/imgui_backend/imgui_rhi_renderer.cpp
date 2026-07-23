@@ -277,7 +277,7 @@ auto ImGuiRhiRenderer::EnsureBuffers(std::uint32_t frameSlot, std::uint64_t vert
         }
         // Replace only this (current, safe) slot's buffer.
         if (frame.vertexBuffer.IsValid()) {
-            device_->DestroyBuffer(frame.vertexBuffer);
+            deferredBuffers_.push_back(frame.vertexBuffer);
         }
         frame.vertexBuffer = result.Unwrap();
         frame.vertexCapacityBytes = newCapacity;
@@ -295,7 +295,7 @@ auto ImGuiRhiRenderer::EnsureBuffers(std::uint32_t frameSlot, std::uint64_t vert
             return Result<void>::Err(std::move(result).TakeError());
         }
         if (frame.indexBuffer.IsValid()) {
-            device_->DestroyBuffer(frame.indexBuffer);
+            deferredBuffers_.push_back(frame.indexBuffer);
         }
         frame.indexBuffer = result.Unwrap();
         frame.indexCapacityBytes = newCapacity;
@@ -838,10 +838,24 @@ auto ImGuiRhiRenderer::FinishPreparedBatch(PreparedBatchToken token) -> Result<v
     return Result<void>::Ok();
 }
 
+void ImGuiRhiRenderer::CollectDeferredBuffersAtSafePoint() noexcept {
+    if (device_ == nullptr) {
+        deferredBuffers_.clear();
+        return;
+    }
+    for (const auto buffer : deferredBuffers_) {
+        if (buffer.IsValid()) {
+            device_->DestroyBuffer(buffer);
+        }
+    }
+    deferredBuffers_.clear();
+}
+
 void ImGuiRhiRenderer::Shutdown() noexcept {
     if (device_ == nullptr) {
         return;
     }
+    CollectDeferredBuffersAtSafePoint();
     for (auto& frame : frames_) {
         if (frame.vertexBuffer.IsValid()) {
             device_->DestroyBuffer(frame.vertexBuffer);

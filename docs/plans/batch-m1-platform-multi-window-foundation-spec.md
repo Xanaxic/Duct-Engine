@@ -1215,8 +1215,9 @@ ImGuiBackendRendererState
 ViewportPlatformData
   -> borrowed main Window* OR owned auxiliary Window
   -> last-known logical position/size/DPI
-  -> showRequested + requested activation
-  -> lifecycle {Creating, AwaitingFirstPresent, Live, Retiring}
+  -> requested activation
+  -> presentation lifecycle {Hidden, AwaitingFirstPresent, Visible, Minimized, Retiring}
+  -> request eligibility {AwaitingFirstPresent, Visible}
 
 ViewportRendererData
   -> borrowed primary target OR owned auxiliary target
@@ -1285,7 +1286,7 @@ Platform_CreateWindow (hidden)
   -> next Duct presentation batch includes AwaitingFirstPresent target
   -> target Presented
   -> safe-boundary Window::Show(requested activation)
-  -> Live
+  -> Visible
 ```
 
 main viewport 已由 S1 handoff 证明可见，不走这条 aux first-show 状态机。若一个 aux 在首次 Presented 前
@@ -1825,17 +1826,18 @@ lab 提供：
   进入 bounded event wait。
 - **M1-D 已实现：** `Required` 在 creation-time `CrossWindowDrag` 与 Platform/RHI capability
   完整时安装 PlatformIO/Renderer callbacks；main Window/target borrowed，aux owned；主辅 draw data
-  aggregate upload/recording，aux 只在自己首次 typed Presented 后 Show。typed fault queue、sticky fatal、
+  aggregate upload/recording，aux 只在自己首次 typed Presented 后 Show；显式 presentation 状态机只让
+  `AwaitingFirstPresent`/`Visible` 进入 request set，排除 `Hidden`/`Minimized`/`Retiring`。typed fault queue、sticky fatal、
   managed-window/fault budget、target ticket → Window retirement 与一次性内部故障注入均已闭合；
-  18 个 viewport backend unit cases 进入 Windows 全量 CTest。当前 Editor/Project Manager 明确
+  25 个 viewport backend unit cases 进入 Windows CTest。当前 Editor/Project Manager 明确
   保持 `MultiViewportPolicy::Disabled`。
 - **M1-E 已实现：** `labs/multi_window_lab` 只依赖 engine libraries，提供 Vulkan/D3D12、
   manual/scripted mode、3 个 synthetic tools、diagnostics 和 create/resize/present/release 故障注入。
   Dear ImGui scripted docking 被 `IMGUI_VERSION_NUM == 19280` 精确版本门 fail closed。
   Vulkan 与 D3D12 各 100 次 detach/redock 都自行 exit 0，最终均为
   `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`。D3D12 shared-present-queue
-  fallback 只由 lab `Tick()` 在无 active ImGui frame/RHI batch 的显式 lifecycle safe point 授权，
-  不藏入 callback、destructor 或普通帧。
+  fallback 只由 Application 在 render transaction 成功返回终态后的正式 lifecycle safe point 授权；
+  lab 只消费该 supplemental contract，不把 drain 藏入 `Tick()`、callback 或 destructor。
 - **统一自动验证：** Windows `debug-msvc-vcpkg-ninja` + `DUCT_BUILD_LABS=ON` 重新配置/
   全构建通过；匹配 build tree 的 `debug-msvc-ninja-no-benchmark` 为 2918/2918 通过，
   1 个自身前置不满足的 D3D12 case Skipped。include/build-graph/error/UI/startup-asset 静态门

@@ -537,10 +537,10 @@ struct MultiWindowLabRenderPath::Impl {
             return Result<void>::Ok();
         }
 
-        // This Tick entry is outside both the ImGui frame and the RHI presentation batch. The lab
-        // explicitly authorizes the backend's lifecycle drain here so a backend without pollable
-        // WSI completion (currently D3D12/DXGI) cannot leave a Window lease pending forever. Never
-        // move this call into an ImGui callback, Window destructor, or ordinary per-frame path.
+        // The Application invokes this only after the render-frame transaction has retired its
+        // lifecycle token and consumed or aborted the RHI presentation batch. This explicit
+        // lifecycle opportunity lets a backend without pollable WSI completion (currently
+        // D3D12/DXGI) finish Window retirement without hiding a drain in a callback or destructor.
         auto serviced = imgui.ServiceSupplementalPresentationRetirements(
             rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
         if (serviced.IsErr()) {
@@ -982,11 +982,6 @@ auto MultiWindowLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
                                  ErrorSubsystem::Editor);
     }
 
-    auto lifecycleDrain = impl_->ServiceLifecycleRetirementSafePoint();
-    if (lifecycleDrain.IsErr()) {
-        return lifecycleDrain;
-    }
-
     const auto now = std::chrono::steady_clock::now();
     float deltaSeconds = 1.0F / 60.0F;
     if (impl_->haveLastTick) {
@@ -1201,6 +1196,11 @@ auto MultiWindowLabRenderPath::OnSupplementalPresentationFrameResult(
     }
     impl_->RecordFaults(std::move(faults).Unwrap());
     return Result<void>::Ok();
+}
+
+auto MultiWindowLabRenderPath::ServiceSupplementalPresentationRetirementsAtSafePoint(
+    app::EngineContext&) -> Result<void> {
+    return impl_->ServiceLifecycleRetirementSafePoint();
 }
 
 auto MultiWindowLabRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {

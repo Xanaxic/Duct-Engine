@@ -137,6 +137,11 @@ class ControlledSupplementalRenderPath final : public IRenderPath,
         return Result<void>::Ok();
     }
 
+    auto ServiceSupplementalPresentationRetirementsAtSafePoint(EngineContext&)
+        -> Result<void> override {
+        return Result<void>::Ok();
+    }
+
     WindowId supplementalWindow{2, 1};
     bool failHandleEvent = false;
     int handleEventCallCount = 0;

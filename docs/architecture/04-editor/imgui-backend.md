@@ -70,8 +70,17 @@ move-only `Window` lease，renderer callback 在同一个 `RHIDevice` 上创建 
 Window lease，ticket 完成前禁止析构 native Window；正常路径不在 callback/destructor 中调用
 device-wide wait。每帧边界只执行 `PollOnly`；若 backend 返回 shared-present-queue drain requirement，
 Required product/lab owner 必须在无 active ImGui frame、无 active presentation batch 的 lifecycle safe point
-显式调用 `AllowPresentQueueDrain`。当前 `multi_window_lab` 在下一次 `Tick()` 入口执行该政策，Editor 的
-Disabled 路径不会产生 aux drain。
+显式调用 `AllowPresentQueueDrain`。该 safe point 由 Application 在 render transaction 成功返回终态
+之后统一调用，`multi_window_lab` 只消费正式 supplemental contract，不再从 `Tick()` 维护
+第二套入口；Editor 的 Disabled 路径不会产生 aux drain。
+
+owned auxiliary 使用单一 presentation 状态机：
+`Hidden -> AwaitingFirstPresent -> Visible <-> Minimized -> Retiring`。只有
+`AwaitingFirstPresent` 与 `Visible` 可以进入 Application request set；初始 `Hidden`、
+`Minimized` 与 `Retiring` 必须排除。`Platform_ShowWindow` 只把初始 hidden viewport 推进到
+`AwaitingFirstPresent`，`NotPresentedTarget` 保持该状态，首次 `PresentedTarget` 完成 native show
+并推进到 `Visible`；typed minimize/restore 事件驱动 `Visible <-> Minimized`。terminal target 或
+platform fault 在请求关闭 viewport 的同时推进到 `Retiring`，避免关闭窗口继续 acquire/present。
 
 `MultiViewportBudgetDesc` 同时约束 live + retiring auxiliary Window lease 和 typed fault queue；达到
 managed-window budget 后新 viewport fail closed，达到 fault budget 后 sticky fatal，两个容器都不得

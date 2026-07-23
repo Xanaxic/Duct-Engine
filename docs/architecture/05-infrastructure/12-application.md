@@ -255,9 +255,9 @@ terminal device-lost ownership without a fabricated retirement token.
 
 `RenderPathRuntimeContract` captures `ISupplementalPresentationPath*` only when the concrete owned path
 implements that interface; there is no runtime registration table, RTTI discovery or second owner.
-The interface exposes exactly three capabilities: `OwnsSupplementalWindow(WindowId)`, collect current
-targets, and consume one complete call-scoped frame result. Returned vectors are Application-owned;
-references do not escape the callback.
+The interface exposes exactly four capabilities: `OwnsSupplementalWindow(WindowId)`, collect current
+targets, consume one complete call-scoped frame result, and service runtime retirement at the formal
+Application safe point. Returned vectors are Application-owned; references do not escape the callback.
 
 Event order is process `Quit`, primary close/resize/input, then supplemental ownership. A valid
 non-primary WindowId must be claimed by the captured owner or the frame fails closed; it is never
@@ -274,11 +274,15 @@ Target-local failure is data for the supplemental owner, not an automatic primar
 failure itself is an invariant/cleanup failure and propagates only after the transaction has completed
 the required no-submit cleanup or post-submit tracking.
 
-Each safe frame boundary services presentation retirement in `PollOnly` mode. A backend-declared shared
-present-queue drain is allowed only at an explicit no-active-batch safe point; no Window destructor or
-aux callback performs a hidden device-wide wait. If the primary is minimized but an eligible aux target
-exists, the batch still runs. When no target is eligible, the loop uses bounded `WaitForEvents` pacing
-instead of busy-spinning, then returns through the one normal poll/route path.
+Each safe frame boundary services presentation retirement in `PollOnly` mode. After
+`RunRenderFrameTransaction()` returns a successful terminal completion—having ended command recording,
+consumed or aborted its presentation batch, and retired or aborted its lifecycle frame—
+`RunProductRenderFrame()` invokes the supplemental owner's formal retirement safe-point capability
+exactly once. A backend-declared shared present-queue drain is allowed only there; no Window destructor,
+aux callback, or render-path `Tick()` performs a hidden device-wide wait. Safe-point failure is returned
+as the product frame failure. If the primary is minimized but an eligible aux target exists, the batch
+still runs. When no target is eligible, the loop uses bounded `WaitForEvents` pacing instead of
+busy-spinning, then returns through the one normal poll/route path.
 
 This orchestration deliberately remains in `duct_application` because the real product entry is
 single-threaded and still borrows mutable `EngineContext`, window/output, and Application-owned RHI

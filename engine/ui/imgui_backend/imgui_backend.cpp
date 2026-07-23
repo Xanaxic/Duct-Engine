@@ -288,6 +288,7 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
             duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
+    impl_->renderer_.CollectDeferredBuffersAtSafePoint();
 
     auto metrics = impl_->input_.NewFrame(window, deltaSeconds);
     if (metrics.IsErr()) {

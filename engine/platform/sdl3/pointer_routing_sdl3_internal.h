@@ -51,7 +51,8 @@ class SdlPointerCaptureController final {
     void Configure(bool enabled) noexcept;
 
     [[nodiscard]] auto Begin(WindowId targetId, SDL_Window* targetWindow, SDL_Window* mouseFocus,
-                             SDL_MouseButtonFlags buttonsDown) -> Result<void>;
+                             SDL_MouseButtonFlags buttonsDown)
+        -> Result<PointerCaptureUpdateOutcome>;
     [[nodiscard]] auto Release() -> Result<void>;
     [[nodiscard]] auto ReleaseIfOwned(WindowId targetId) -> Result<void>;
     [[nodiscard]] auto ObserveButtonDown(WindowId targetId, Uint8 button) -> Result<void>;

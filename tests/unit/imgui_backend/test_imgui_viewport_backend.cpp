@@ -516,6 +516,9 @@ TEST(ImGuiViewportBackend, PresentInjectionKeepsAuxiliaryHiddenAndQueuesTypedFau
     auto visible = auxiliaryWindow->IsVisible();
     ASSERT_TRUE(visible.IsOk());
     EXPECT_FALSE(visible.Unwrap());
+    targets = harness.viewports.CollectPresentationTargets();
+    ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
+    EXPECT_TRUE(targets.Unwrap().empty());
     auto faults = harness.viewports.TakeFaults();
     ASSERT_TRUE(faults.IsOk());
     ASSERT_EQ(faults.Unwrap().size(), 1U);
@@ -596,11 +599,11 @@ TEST(ImGuiViewportBackend, FirstShowFailureKeepsAuxiliaryHiddenAndUsesLocalFault
     ASSERT_NE(auxiliary.RendererUserData, nullptr);
     auto* auxiliaryWindow = static_cast<Window*>(auxiliary.PlatformHandle);
     ASSERT_NE(auxiliaryWindow, nullptr);
+    platformIo.Platform_ShowWindow(&auxiliary);
     auto targets = harness.viewports.CollectPresentationTargets();
     ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
     ASSERT_EQ(targets.Unwrap().size(), 1U);
     const auto target = targets.Unwrap().front();
-    platformIo.Platform_ShowWindow(&auxiliary);
     ASSERT_TRUE(Access::ArmOneShot(harness.viewports, Stage::PlatformWindowOperation).IsOk());
 
     const duct::rhi::PresentationTargetSubmitOutcome outcome = duct::rhi::PresentedTarget{
@@ -713,7 +716,7 @@ TEST(ImGuiViewportBackend, RealReleaseFailureHoldsWindowLeaseUntilRetryAndStaysF
     EXPECT_TRUE(diagnostics.Unwrap().stickyFatalError);
 }
 
-TEST(ImGuiViewportBackend, AuxiliaryWindowStaysHiddenUntilItsFirstPresentedOutcome) {
+TEST(ImGuiViewportBackend, AuxiliaryPresentationEligibilityTracksItsExplicitLifecycle) {
     RequiredHarness harness;
     auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
     if (initialized.IsErr()) {
@@ -746,13 +749,16 @@ TEST(ImGuiViewportBackend, AuxiliaryWindowStaysHiddenUntilItsFirstPresentedOutco
     ASSERT_NE(auxiliary.RendererUserData, nullptr);
     auto targets = harness.viewports.CollectPresentationTargets();
     ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
-    ASSERT_EQ(targets.Unwrap().size(), 1U);
-    const auto target = targets.Unwrap().front();
+    EXPECT_TRUE(targets.Unwrap().empty());
 
     platformIo.Platform_ShowWindow(&auxiliary);
     auto stillHidden = auxiliaryWindow->IsVisible();
     ASSERT_TRUE(stillHidden.IsOk()) << stillHidden.GetError().Message();
     EXPECT_FALSE(stillHidden.Unwrap());
+    targets = harness.viewports.CollectPresentationTargets();
+    ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
+    ASSERT_EQ(targets.Unwrap().size(), 1U);
+    const auto target = targets.Unwrap().front();
 
     const duct::rhi::PresentationTargetSubmitOutcome notPresented = duct::rhi::NotPresentedTarget{
         .target = target,
@@ -768,6 +774,10 @@ TEST(ImGuiViewportBackend, AuxiliaryWindowStaysHiddenUntilItsFirstPresentedOutco
     stillHidden = auxiliaryWindow->IsVisible();
     ASSERT_TRUE(stillHidden.IsOk()) << stillHidden.GetError().Message();
     EXPECT_FALSE(stillHidden.Unwrap());
+    targets = harness.viewports.CollectPresentationTargets();
+    ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
+    ASSERT_EQ(targets.Unwrap().size(), 1U);
+    EXPECT_EQ(targets.Unwrap().front(), target);
 
     const duct::rhi::PresentationTargetSubmitOutcome outcome = duct::rhi::PresentedTarget{
         .target = target,
@@ -783,6 +793,27 @@ TEST(ImGuiViewportBackend, AuxiliaryWindowStaysHiddenUntilItsFirstPresentedOutco
     auto visible = auxiliaryWindow->IsVisible();
     ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
     EXPECT_TRUE(visible.Unwrap());
+    targets = harness.viewports.CollectPresentationTargets();
+    ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
+    ASSERT_EQ(targets.Unwrap().size(), 1U);
+    EXPECT_EQ(targets.Unwrap().front(), target);
+
+    duct::platform::Event minimized{};
+    minimized.type = duct::platform::EventType::WindowMinimized;
+    minimized.windowId = auxiliaryWindow->Id();
+    ASSERT_TRUE(harness.viewports.ProcessEvent(minimized).IsOk());
+    targets = harness.viewports.CollectPresentationTargets();
+    ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
+    EXPECT_TRUE(targets.Unwrap().empty());
+
+    duct::platform::Event restored{};
+    restored.type = duct::platform::EventType::WindowRestored;
+    restored.windowId = auxiliaryWindow->Id();
+    ASSERT_TRUE(harness.viewports.ProcessEvent(restored).IsOk());
+    targets = harness.viewports.CollectPresentationTargets();
+    ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
+    ASSERT_EQ(targets.Unwrap().size(), 1U);
+    EXPECT_EQ(targets.Unwrap().front(), target);
 
     platformIo.Renderer_DestroyWindow(&auxiliary);
     platformIo.Platform_DestroyWindow(&auxiliary);
@@ -813,6 +844,7 @@ TEST(ImGuiViewportBackend, AcquireSurfaceLostClosesOnlyItsAuxiliaryTarget) {
     ConfigureAuxiliaryViewport(auxiliary, 0xD0C8U);
     platformIo.Platform_CreateWindow(&auxiliary);
     platformIo.Renderer_CreateWindow(&auxiliary);
+    platformIo.Platform_ShowWindow(&auxiliary);
     auto targets = harness.viewports.CollectPresentationTargets();
     ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
     ASSERT_EQ(targets.Unwrap().size(), 1U);
@@ -875,6 +907,7 @@ TEST(ImGuiViewportBackend, PresentSurfaceLostClosesOnlyItsAuxiliaryTarget) {
     ConfigureAuxiliaryViewport(auxiliary, 0xD0C9U);
     platformIo.Platform_CreateWindow(&auxiliary);
     platformIo.Renderer_CreateWindow(&auxiliary);
+    platformIo.Platform_ShowWindow(&auxiliary);
     auto targets = harness.viewports.CollectPresentationTargets();
     ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
     ASSERT_EQ(targets.Unwrap().size(), 1U);
@@ -1024,6 +1057,38 @@ TEST(ImGuiViewportBackend, PhysicalPointerSnapshotOverridesCapturedAuxiliaryEven
     EXPECT_FLOAT_EQ(io.MousePos.y, physicalPosition.y);
     EXPECT_EQ(io.MouseHoveredViewport, ImGui::GetMainViewport()->ID);
     ImGui::EndFrame();
+
+    platformIo.Platform_DestroyWindow(&auxiliary);
+}
+
+TEST(ImGuiViewportBackend, StaleAuxiliaryButtonDownDefersCaptureWithoutFailingClosed) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0xE9E9U);
+    platformIo.Platform_CreateWindow(&auxiliary);
+    ASSERT_NE(auxiliary.PlatformHandle, nullptr);
+    const auto* auxiliaryWindow = static_cast<const Window*>(auxiliary.PlatformHandle);
+
+    duct::platform::Event staleButtonDown{};
+    staleButtonDown.type = duct::platform::EventType::MouseButtonDown;
+    staleButtonDown.windowId = auxiliaryWindow->Id();
+    staleButtonDown.data.mouseButton.button = 1;
+    EXPECT_TRUE(harness.viewports.ProcessEvent(staleButtonDown).IsOk());
+
+    duct::platform::Event buttonUp = staleButtonDown;
+    buttonUp.type = duct::platform::EventType::MouseButtonUp;
+    EXPECT_TRUE(harness.viewports.ProcessEvent(buttonUp).IsOk());
 
     platformIo.Platform_DestroyWindow(&auxiliary);
 }

@@ -83,6 +83,10 @@ class FakeSupplementalRenderPath final : public IRenderPath, public ISupplementa
         -> Result<void> override {
         return Result<void>::Ok();
     }
+    auto ServiceSupplementalPresentationRetirementsAtSafePoint(EngineContext&)
+        -> Result<void> override {
+        return Result<void>::Ok();
+    }
 };
 
 } // namespace

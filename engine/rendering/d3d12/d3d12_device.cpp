@@ -761,7 +761,7 @@ struct PresentationTargetHandleHasher {
 struct D3D12PresentationRecord {
     std::unique_ptr<D3D12PresentationTarget> target;
     GpuProgressValue lastGpuProgress{};
-    bool everPresented = false;
+    detail::D3D12PresentationRetirementState retirementState;
     bool transferSource = false;
 };
 
@@ -5085,7 +5085,9 @@ auto D3D12Device::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cm
         const auto pacingRole = ToPublicPacingRole(identity.Unwrap().get().pacingRole);
         const HRESULT nativeResult = record.target->Present(pacingRole);
         const auto status = detail::ClassifyD3D12PresentResult(nativeResult);
-        record.everPresented = record.everPresented || status.RequiresWsiRetirement();
+        if (status.RequiresWsiRetirement()) {
+            record.retirementState.RequireWsiRetirement();
+        }
         switch (status.disposition) {
         case detail::D3D12PresentDisposition::Presented:
             record.target->RefreshCurrentBackBufferIndex();
@@ -5171,7 +5173,8 @@ auto D3D12Device::ReleasePresentationTarget(PresentationTargetHandle target)
         return Result<PresentationTargetRetirementTicket>::Err(std::move(record).TakeError());
     }
     const auto lastGpuProgress = record.Unwrap().get().lastGpuProgress;
-    const bool everPresented = record.Unwrap().get().everPresented;
+    const bool requiresWsiRetirement =
+        record.Unwrap().get().retirementState.RequiresSharedPresentQueueDrain();
     auto retirement = impl_->presentationTargetRegistry_.BeginRetirement(ToBackendTarget(target));
     if (retirement.IsErr()) {
         return Result<PresentationTargetRetirementTicket>::Err(std::move(retirement).TakeError());
@@ -5182,7 +5185,7 @@ auto D3D12Device::ReleasePresentationTarget(PresentationTargetHandle target)
             .key = key,
             .lastGpuProgress = lastGpuProgress,
             .wsiMode =
-                everPresented
+                requiresWsiRetirement
                     ? ::duct::rhi::detail::BackendPresentationWsiRetirementMode::
                           SharedPresentQueueDrain
                     : ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete,
@@ -5221,27 +5224,60 @@ auto D3D12Device::ServicePresentationTargetRetirements(PresentationRetirementSer
     auto backendResult = std::move(service).Unwrap();
     if (backendResult.presentQueueDrainRequired &&
         mode == PresentationRetirementServiceMode::AllowPresentQueueDrain) {
-        auto wait = impl_->WaitForGpu();
-        if (wait.IsErr()) {
-            return Result<PresentationRetirementServiceResult>::Err(std::move(wait).TakeError());
+        bool frameLatencyCompletionsObserved = true;
+        for (auto& [serial, retirement] : impl_->presentationRetirementRecords_) {
+            (void)serial;
+            if (retirement.retired) {
+                continue;
+            }
+            if (retirement.key.index >= impl_->presentationTargets_.size()) {
+                return Result<PresentationRetirementServiceResult>::Err(
+                    ErrorCode::InvalidState,
+                    "D3D12 retirement readiness references a target slot outside native storage",
+                    ErrorSubsystem::Rendering);
+            }
+            auto& record = impl_->presentationTargets_[retirement.key.index];
+            if (!record.retirementState.RequiresSharedPresentQueueDrain()) {
+                continue;
+            }
+            if (record.target == nullptr) {
+                return Result<PresentationRetirementServiceResult>::Err(
+                    ErrorCode::InvalidState,
+                    "D3D12 retirement readiness requires a live native presentation target",
+                    ErrorSubsystem::Rendering);
+            }
+            record.retirementState.ObserveFrameLatencyCompletion(
+                record.target->IsFrameLatencyCompletionReady());
+            frameLatencyCompletionsObserved =
+                frameLatencyCompletionsObserved &&
+                record.retirementState.CanDrainSharedPresentQueue();
         }
-        const HRESULT flushResult = DwmFlush();
-        if (FAILED(flushResult)) {
-            return Result<PresentationRetirementServiceResult>::Err(
-                Error(ErrorCode::BackendFailure, "DwmFlush presentation retirement drain failed",
-                      ErrorSubsystem::Rendering,
-                      NativeErrorCode{NativeErrorDomain::HResult, flushResult}));
+        if (frameLatencyCompletionsObserved) {
+            auto wait = impl_->WaitForGpu();
+            if (wait.IsErr()) {
+                return Result<PresentationRetirementServiceResult>::Err(std::move(wait).TakeError());
+            }
+            const HRESULT flushResult = DwmFlush();
+            if (FAILED(flushResult)) {
+                return Result<PresentationRetirementServiceResult>::Err(
+                    Error(ErrorCode::BackendFailure,
+                          "DwmFlush presentation retirement drain failed",
+                          ErrorSubsystem::Rendering,
+                          NativeErrorCode{NativeErrorDomain::HResult, flushResult}));
+            }
+            auto drained = impl_->presentationRetirementTracker_->Service(
+                ::duct::rhi::detail::BackendPresentationRetirementServiceMode::
+                    AllowPresentQueueDrain,
+                ::duct::rhi::detail::BackendPresentationRetirementServiceEvidence{
+                    .completedGpuProgress = impl_->RefreshCompletedGpuProgress(),
+                    .sharedPresentQueueDrainCompleted = true,
+                });
+            if (drained.IsErr()) {
+                return Result<PresentationRetirementServiceResult>::Err(
+                    std::move(drained).TakeError());
+            }
+            backendResult = std::move(drained).Unwrap();
         }
-        auto drained = impl_->presentationRetirementTracker_->Service(
-            ::duct::rhi::detail::BackendPresentationRetirementServiceMode::AllowPresentQueueDrain,
-            ::duct::rhi::detail::BackendPresentationRetirementServiceEvidence{
-                .completedGpuProgress = impl_->RefreshCompletedGpuProgress(),
-                .sharedPresentQueueDrainCompleted = true,
-            });
-        if (drained.IsErr()) {
-            return Result<PresentationRetirementServiceResult>::Err(std::move(drained).TakeError());
-        }
-        backendResult = std::move(drained).Unwrap();
     }
 
     std::uint32_t retiredCount = 0;

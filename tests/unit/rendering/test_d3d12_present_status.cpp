@@ -11,6 +11,7 @@ using duct::rhi::d3d12::ResolveD3D12PresentationBufferCount;
 using duct::rhi::d3d12::ResolveD3D12PresentationMode;
 using duct::rhi::d3d12::detail::ClassifyD3D12PresentResult;
 using duct::rhi::d3d12::detail::D3D12PresentDisposition;
+using duct::rhi::d3d12::detail::D3D12PresentationRetirementState;
 
 TEST(D3D12PresentationTargetPolicy, BufferCountStaysWithinFlipModelBounds) {
     EXPECT_EQ(ResolveD3D12PresentationBufferCount(1), 2U);
@@ -90,6 +91,24 @@ TEST(D3D12PresentStatus, FailurePreservesNativeResultForErrorClassification) {
     EXPECT_FALSE(status.IsPresented());
     EXPECT_FALSE(status.ShouldRefreshBackBufferIndex());
     EXPECT_FALSE(status.RequiresWsiRetirement());
+}
+
+TEST(D3D12PresentationRetirementState, SharedQueueDrainWaitsForLatchedFrameLatencyCompletion) {
+    D3D12PresentationRetirementState state;
+
+    EXPECT_TRUE(state.CanDrainSharedPresentQueue());
+
+    state.RequireWsiRetirement();
+    EXPECT_FALSE(state.CanDrainSharedPresentQueue());
+
+    state.ObserveFrameLatencyCompletion(false);
+    EXPECT_FALSE(state.CanDrainSharedPresentQueue());
+
+    state.ObserveFrameLatencyCompletion(true);
+    EXPECT_TRUE(state.CanDrainSharedPresentQueue());
+
+    state.ObserveFrameLatencyCompletion(false);
+    EXPECT_TRUE(state.CanDrainSharedPresentQueue());
 }
 
 } // namespace

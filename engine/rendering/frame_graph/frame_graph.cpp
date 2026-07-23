@@ -1105,8 +1105,6 @@ auto FrameGraph::Compile() -> Result<void> {
     lastDebugDump_ = compilePlan_.debugDump;
     compiled_ = true;
     compiledBuilderGeneration_ = builder_.GetMutationGeneration();
-    DUCT_LOG_INFO(duct::log::Category{"FrameGraph"}, "Compiled %zu passes",
-                  compilePlan_.passes.size());
     return Result<void>::Ok();
 }
 
@@ -1171,7 +1169,6 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
         const auto& pass = plan.passes[passIndex];
         const auto& declaration = declarations[pass.declarationIndex];
         ExecuteContext ctx{device, commandList, plan, pass, physicalization};
-        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", pass.name.c_str());
 
         // Emit aliasing barriers for any reused backing range whose after-resource first
         // becomes live in this pass. The physicalize step produced these; Execute is the

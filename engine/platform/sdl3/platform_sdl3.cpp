@@ -591,45 +591,60 @@ auto Platform::GetPointerFocusWindowId() const -> Result<std::optional<WindowId>
     return Result<std::optional<WindowId>>::Ok(id.Unwrap());
 }
 
-auto Platform::SetPointerCapture(std::optional<WindowId> windowId) -> Result<void> {
+auto Platform::SetPointerCapture(std::optional<WindowId> windowId)
+    -> Result<PointerCaptureUpdateOutcome> {
     if (!impl_ || !impl_->sdlInitialized_) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Platform not initialized",
-                                 ErrorSubsystem::Platform);
+        return Result<PointerCaptureUpdateOutcome>::Err(
+            ErrorCode::NotInitialized, "Platform not initialized", ErrorSubsystem::Platform);
     }
     if (!impl_->platformLifetime_ ||
         std::this_thread::get_id() != impl_->platformLifetime_->ownerThread) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "SetPointerCapture must run on the Platform owner thread",
-                                 ErrorSubsystem::Platform);
+        return Result<PointerCaptureUpdateOutcome>::Err(
+            ErrorCode::InvalidState, "SetPointerCapture must run on the Platform owner thread",
+            ErrorSubsystem::Platform);
     }
 
     const char* videoDriver = SDL_GetCurrentVideoDriver();
     if (videoDriver == nullptr ||
         !detail::ResolveSdlMultiWindowCapabilities(videoDriver).crossWindowPointerCapture) {
-        return Result<void>::Err(
+        return Result<PointerCaptureUpdateOutcome>::Err(
             ErrorCode::InvalidData,
             std::string("Pointer capture is unsupported by SDL video driver: ") +
                 (videoDriver != nullptr ? videoDriver : "<none>"),
             ErrorSubsystem::Platform);
     }
     if (impl_->pointerRouting_ != PointerRoutingPolicy::CrossWindowDrag) {
-        return Result<void>::Err(
+        return Result<PointerCaptureUpdateOutcome>::Err(
             ErrorCode::InvalidState,
             "Pointer capture requires Platform PointerRoutingPolicy::CrossWindowDrag",
             ErrorSubsystem::Platform);
     }
     if (!windowId.has_value()) {
-        return impl_->pointerCapture_.Release();
+        auto release = impl_->pointerCapture_.Release();
+        if (release.IsErr()) {
+            return Result<PointerCaptureUpdateOutcome>::Err(std::move(release).TakeError());
+        }
+        return Result<PointerCaptureUpdateOutcome>::Ok(PointerCaptureUpdateOutcome::Applied);
     }
 
     auto recordResult = impl_->windowRegistry_.ResolveLive(*windowId);
     if (recordResult.IsErr()) {
-        return Result<void>::Err(
+        return Result<PointerCaptureUpdateOutcome>::Err(
             std::move(recordResult).TakeError().WithContext("Pointer capture target is not live"));
     }
     const detail::SdlWindowRegistryRecord& record = recordResult.Unwrap().get();
     const SDL_MouseButtonFlags buttons = SDL_GetGlobalMouseState(nullptr, nullptr);
-    return impl_->pointerCapture_.Begin(record.id, record.window, SDL_GetMouseFocus(), buttons);
+#if defined(_WIN32)
+    auto hoveredWindow = detail::GetWin32HoveredSdlWindow();
+    if (hoveredWindow.IsErr()) {
+        return Result<PointerCaptureUpdateOutcome>::Err(
+            std::move(hoveredWindow).TakeError());
+    }
+    SDL_Window* pointerFocus = hoveredWindow.Unwrap().value_or(nullptr);
+#else
+    SDL_Window* pointerFocus = SDL_GetMouseFocus();
+#endif
+    return impl_->pointerCapture_.Begin(record.id, record.window, pointerFocus, buttons);
 }
 
 auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
@@ -841,7 +856,6 @@ auto Platform::PollEvents() -> Result<void> {
         return Result<void>::Err(std::move(eventPumpGuardResult).TakeError());
     }
     [[maybe_unused]] auto eventPumpGuard = std::move(eventPumpGuardResult).Unwrap();
-
     impl_->eventQueue_.Clear();
 
     std::vector<Event> converted;

@@ -33,8 +33,8 @@
 ## 审核结论
 
 - **原始结论**：不通过；PR 保持 `REQUEST CHANGES`。
-- **当前分支状态**：三个 P0 已在 `bfc38d9c` 修复并完成定向验证；本台账与该修复提交
-  一并推送到 `origin/codex/worktree`。七个 P1 尚未处理，因此仍不能改为通过。
+- **当前分支状态**：三个 P0 已在 `bfc38d9c` 修复并完成定向验证；P1 #4、#8 已在当前
+  工作区完成实现和定向验证，尚待本批提交。其余五个 P1 尚未处理，因此仍不能改为通过。
 - **汇总**：P0: 3，P1: 7，P2: 2，P3: 0，待证据补充: 0。
 - **核实裁决**：
   - 明确属实：#1、#2、#3、#5、#6、#7、#8、#9、#11。
@@ -50,11 +50,11 @@
 | 1 | `BeginRetirement()` 部分成功却返回失败 | P0 | 明确属实 | 已验证 | 已修复 |
 | 2 | auxiliary callback 错误政策不统一 | P0 | 明确属实 | 已验证 | 已修复 |
 | 3 | Vulkan `SurfaceLost` 无 owner 策略 | P0 | 明确属实 | 已验证 | 已修复 |
-| 4 | 正常运行 retirement safe point 缺失 | P1 | 部分属实 | 待修复 | 产品启用 multi-window 前必须修复 |
+| 4 | 正常运行 retirement safe point 缺失 | P1 | 部分属实 | 已验证 | 已修复，待本批提交 |
 | 5 | Splash user-close 语义冲突 | P1 | 明确属实 | 待修复 | 必须完成产品裁决并统一实现 |
 | 6 | resize/recreate 使用 device-wide idle | P1 | 明确属实 | 待修复 | 修复，或明确降级为 milestone limitation |
 | 7 | strict GPU gate 漏掉核心测试 | P1 | 明确属实 | 待修复 | 必须修复 |
-| 8 | Hidden/Minimized auxiliary 仍参与 present | P1 | 明确属实 | 待修复 | 产品启用 multi-window 前必须修复 |
+| 8 | Hidden/Minimized auxiliary 仍参与 present | P1 | 明确属实 | 已验证 | 已修复，待本批提交 |
 | 9 | Editor 不支持 aux-only active batch | P1 | 明确属实 | 待修复 | 修复产品路径，或收缩 PR 声明 |
 | 10 | 验收证据与当前 head/产品层级未完全对齐 | P1 | 部分属实 | 待修复 | 必须修正文档与证据边界 |
 | 11 | recovered startup diagnostics 只写不读 | P2 | 明确属实 | 待修复 | 建议本 PR 修复 |
@@ -234,7 +234,7 @@
 
 - **严重级别**：P1
 - **核实结果**：部分属实；“safe point 只存在于 lab”字面上不准确
-- **当前状态**：待修复
+- **当前状态**：已验证
 - **位置**：
   - 常规帧：`engine/application/render_frame_transaction.cpp:352-360,417-423,801-807,873-879`
   - Application shutdown：
@@ -260,10 +260,16 @@
 - **修复收益**：产品、lab 和 integration test 使用同一生命周期入口，auxiliary target 可在运行期
   确定退休。
 - **关联原则**：Application 统一 owner、labs 只消费生产 contract
-- **修复提交**：—
-- **验证记录**：—
+- **修复提交**：待本批提交
+- **验证记录**：
+  - `duct_test_application_render_path::*`：39/39 passed。
+  - `duct_test_render_path_factory::*` + `duct_test_event_routing::*`：34/34 passed。
+  - `duct_test_application_render_path`、`duct_test_render_path_factory`、
+    `duct_test_event_routing`、`multi_window_lab` targets 构建成功。
 - **处理历史**：
   - 2026-07-23：确认 runtime safe point 缺口；同时纠正“Application 完全没有 drain”的过度表述。
+  - 2026-07-23：Application 在 render transaction 成功返回终态后正式调用 supplemental
+    retirement safe point；lab 删除 `Tick()` 私有入口并消费同一 contract，定向验证通过。
 
 ### 5. Splash 的非交互产品定义与 user-close/headless 实现冲突
 
@@ -367,7 +373,7 @@
 
 - **严重级别**：P1
 - **核实结果**：明确属实
-- **当前状态**：待修复
+- **当前状态**：已验证
 - **位置**：
   - record flags：
     `engine/ui/imgui_backend/imgui_viewport_backend.cpp:96-127`
@@ -389,10 +395,20 @@
   - 加入 minimize/restore/hide/first-show 的 request-set 测试。
 - **修复收益**：presentation request set 与真实窗口状态一致，减少无效提交和 pacing 干扰。
 - **关联原则**：用状态机消除无效布尔组合、请求集必须表达真实 eligibility
-- **修复提交**：—
-- **验证记录**：—
+- **修复提交**：待本批提交
+- **验证记录**：
+  - `duct_test_imgui_viewport_backend::*`：25/25 passed。
+  - `duct_test_imgui_viewport_backend` target 构建成功。
+  - 回归覆盖 `Hidden` 排除、`AwaitingFirstPresent` 进入 request set、`NotPresented` 保持等待、
+    首次 `Presented` 显示、minimize 排除、restore 恢复以及 retirement 排除。
+  - 本批相关 Application/ImGui suites 合计 98/98 passed；完整定向集合 293/293 passed。
+  - Vulkan 与 D3D12 scripted detach/redock 各 100/100 passed，最终均为
+    `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`。
+  - include-boundary 与 `git diff --check` 通过。
 - **处理历史**：
   - 2026-07-23：在 `6232a303` 核实属实，未修改代码。
+  - 2026-07-23：用显式 presentation 状态机替换三个独立布尔状态，terminal fault 与
+    close/redock 统一进入 `Retiring`，定向验证通过。
 
 ### 9. Editor 产品仍禁用 multi-viewport，且 render path 不支持 aux-only active batch
 
@@ -540,10 +556,10 @@
 - [ ] **通过** — 无 P0/P1 问题
 - [ ] **有条件通过** — 需先修复少量前置条件
 - [x] **不通过** — 当前工作区已清除三个 P0，但以下条件仍未闭合：
-  1. P0 修复尚未形成提交并推送到 PR。
-  2. 正常运行期 retirement safe point、auxiliary eligibility 与 aux-only Editor 产品路径仍未闭合。
+  1. P1 #4、#8 已修复但尚未形成提交并推送到 PR。
+  2. Splash user-close 语义与 aux-only Editor 产品路径仍未闭合。
   3. resize device-wide idle 与 strict GPU gate 尚未处理。
-  4. PR 对 Editor 产品 multi-window 的声明仍超出正式接线和验收证据。
+  4. 当前 head/产品层级的验收证据仍需收口。
 
 ### 汇总统计
 
@@ -558,10 +574,11 @@
 
 ### 建议修复优先级
 
-1. **已完成待提交（P0）**：#1、#2、#3。
-2. **下一批（P1 lifecycle/product）**：#4、#5、#8、#9、#6。
-3. **随后（P1 evidence/gate）**：#7、#10。
-4. **计划修复（P2）**：#11、#12。
+1. **已完成已提交（P0）**：#1、#2、#3。
+2. **当前批已完成待提交（P1 lifecycle）**：#4、#8。
+3. **下一批（P1 product/runtime）**：#5、#9、#6。
+4. **随后（P1 evidence/gate）**：#7、#10。
+5. **计划修复（P2）**：#11、#12。
 
 ### 变更影响
 

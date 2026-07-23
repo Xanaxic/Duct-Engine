@@ -107,43 +107,41 @@ void SdlPointerCaptureController::Configure(bool enabled) noexcept {
 
 auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWindow,
                                         SDL_Window* mouseFocus, SDL_MouseButtonFlags buttonsDown)
-    -> Result<void> {
+    -> Result<PointerCaptureUpdateOutcome> {
     if (!enabled_) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Cross-window pointer capture is not enabled",
-                                 ErrorSubsystem::Platform);
-    }
-    if (!targetId.IsValid() || targetWindow == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Pointer capture requires a live target window",
-                                 ErrorSubsystem::Platform);
-    }
-    if (mouseFocus != targetWindow) {
-        return Result<void>::Err(
-            ErrorCode::InvalidState,
-            "Pointer capture target is not the foreground pointer-focus window",
+        return Result<PointerCaptureUpdateOutcome>::Err(
+            ErrorCode::InvalidState, "Cross-window pointer capture is not enabled",
             ErrorSubsystem::Platform);
     }
+    if (!targetId.IsValid() || targetWindow == nullptr) {
+        return Result<PointerCaptureUpdateOutcome>::Err(
+            ErrorCode::InvalidData, "Pointer capture requires a live target window",
+            ErrorSubsystem::Platform);
+    }
+    if (mouseFocus != targetWindow) {
+        return Result<PointerCaptureUpdateOutcome>::Ok(
+            PointerCaptureUpdateOutcome::DeferredFocusChanged);
+    }
     if (buttonsDown == 0) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Pointer capture requires an active mouse-button drag",
-                                 ErrorSubsystem::Platform);
+        return Result<PointerCaptureUpdateOutcome>::Ok(
+            PointerCaptureUpdateOutcome::DeferredButtonReleased);
     }
     if (operations_.captureMouse == nullptr || operations_.getWindowFlags == nullptr ||
         operations_.getError == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Pointer capture backend operations are incomplete",
-                                 ErrorSubsystem::Platform);
+        return Result<PointerCaptureUpdateOutcome>::Err(
+            ErrorCode::InvalidState, "Pointer capture backend operations are incomplete",
+            ErrorSubsystem::Platform);
     }
     if (targetId_.has_value()) {
         if (*targetId_ != targetId || targetWindow_ != targetWindow) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Pointer capture is already owned by another window",
-                                     ErrorSubsystem::Platform);
+            return Result<PointerCaptureUpdateOutcome>::Err(
+                ErrorCode::InvalidState, "Pointer capture is already owned by another window",
+                ErrorSubsystem::Platform);
         }
         if ((operations_.getWindowFlags(targetWindow_) & SDL_WINDOW_MOUSE_CAPTURE) != 0) {
             buttonsDown_ |= buttonsDown;
-            return Result<void>::Ok();
+            return Result<PointerCaptureUpdateOutcome>::Ok(
+                PointerCaptureUpdateOutcome::Applied);
         }
         // SDL may release native capture independently (for example, after an OS focus change).
         // Clear the stale logical owner before trying to reacquire for the current drag interval.
@@ -152,7 +150,8 @@ auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWin
         buttonsDown_ = 0;
     }
     if (!operations_.captureMouse(true)) {
-        return Result<void>::Err(NativeFailure("SDL_CaptureMouse(true)"));
+        return Result<PointerCaptureUpdateOutcome>::Err(
+            NativeFailure("SDL_CaptureMouse(true)"));
     }
     if ((operations_.getWindowFlags(targetWindow) & SDL_WINDOW_MOUSE_CAPTURE) == 0) {
         const bool rolledBack = operations_.captureMouse(false);
@@ -162,6 +161,10 @@ auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWin
         }
         const bool captureStillActive =
             (operations_.getWindowFlags(targetWindow) & SDL_WINDOW_MOUSE_CAPTURE) != 0;
+        if (rolledBack && !captureStillActive) {
+            return Result<PointerCaptureUpdateOutcome>::Ok(
+                PointerCaptureUpdateOutcome::DeferredFocusChanged);
+        }
         if (captureStillActive) {
             targetId_ = targetId;
             targetWindow_ = targetWindow;
@@ -174,12 +177,12 @@ auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWin
         if (rollbackError.has_value()) {
             error = std::move(error).WithRelated(std::move(*rollbackError));
         }
-        return Result<void>::Err(std::move(error));
+        return Result<PointerCaptureUpdateOutcome>::Err(std::move(error));
     }
     targetId_ = targetId;
     targetWindow_ = targetWindow;
     buttonsDown_ = buttonsDown;
-    return Result<void>::Ok();
+    return Result<PointerCaptureUpdateOutcome>::Ok(PointerCaptureUpdateOutcome::Applied);
 }
 
 auto SdlPointerCaptureController::Release() -> Result<void> {

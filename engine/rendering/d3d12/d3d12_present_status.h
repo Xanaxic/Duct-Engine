@@ -51,6 +51,30 @@ struct D3D12PresentStatus {
     }
 };
 
+// Per-target proof used before the backend performs its final shared DXGI/DWM queue drain.
+// Polling the frame-latency object is deliberately non-blocking. Once observed, the proof is
+// latched because waiting on a native synchronization object may consume its signaled state.
+class D3D12PresentationRetirementState final {
+  public:
+    constexpr void RequireWsiRetirement() noexcept { requiresWsiRetirement_ = true; }
+
+    constexpr void ObserveFrameLatencyCompletion(bool ready) noexcept {
+        frameLatencyCompletionObserved_ = frameLatencyCompletionObserved_ || ready;
+    }
+
+    [[nodiscard]] constexpr auto RequiresSharedPresentQueueDrain() const noexcept -> bool {
+        return requiresWsiRetirement_;
+    }
+
+    [[nodiscard]] constexpr auto CanDrainSharedPresentQueue() const noexcept -> bool {
+        return !requiresWsiRetirement_ || frameLatencyCompletionObserved_;
+    }
+
+  private:
+    bool requiresWsiRetirement_ = false;
+    bool frameLatencyCompletionObserved_ = false;
+};
+
 [[nodiscard]] constexpr auto ClassifyD3D12PresentResult(HRESULT result) noexcept
     -> D3D12PresentStatus {
     if (result == S_OK) {

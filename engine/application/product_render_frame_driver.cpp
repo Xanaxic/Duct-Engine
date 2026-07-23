@@ -17,7 +17,23 @@ auto detail::RunProductRenderFrame(rhi::RHIDevice& device,
     if (transaction.IsErr()) {
         return Result<RenderFrameCompletion>::Err(std::move(transaction).TakeError());
     }
-    return std::move(transaction).Unwrap().Run();
+    auto completion = std::move(transaction).Unwrap().Run();
+    if (completion.IsErr()) {
+        return completion;
+    }
+
+    if (auto* supplemental = renderPathRuntime.SupplementalPresentation();
+        supplemental != nullptr) {
+        auto retirement =
+            supplemental->ServiceSupplementalPresentationRetirementsAtSafePoint(context);
+        if (retirement.IsErr()) {
+            return Result<RenderFrameCompletion>::Err(
+                std::move(retirement)
+                    .TakeError()
+                    .WithContext("Supplemental presentation runtime retirement safe point failed"));
+        }
+    }
+    return completion;
 }
 
 auto RenderOneFrame(Application& app) -> Result<RenderFrameCompletion> {

@@ -445,9 +445,21 @@ class TestSupplementalRenderPath final : public IRenderPath,
         EngineContext&, const duct::app::SupplementalPresentationFrameResult& result)
         -> Result<void> override {
         ++reportCount;
+        callOrder.push_back("report");
         reports.push_back(result);
         if (failReport) {
             return Result<void>::Err(ErrorCode::BackendFailure, "test supplemental report failed",
+                                     duct::ErrorSubsystem::Application);
+        }
+        return Result<void>::Ok();
+    }
+    auto ServiceSupplementalPresentationRetirementsAtSafePoint(EngineContext&)
+        -> Result<void> override {
+        ++retirementSafePointCount;
+        callOrder.push_back("retirement-safe-point");
+        if (failRetirementSafePoint) {
+            return Result<void>::Err(ErrorCode::BackendFailure,
+                                     "test supplemental retirement safe point failed",
                                      duct::ErrorSubsystem::Application);
         }
         return Result<void>::Ok();
@@ -460,8 +472,11 @@ class TestSupplementalRenderPath final : public IRenderPath,
     std::vector<duct::app::SupplementalPresentationFrameResult> reports;
     std::uint32_t buildCount = 0;
     std::uint32_t reportCount = 0;
+    std::uint32_t retirementSafePointCount = 0;
     bool primaryWasAcquired = false;
     bool failReport = false;
+    bool failRetirementSafePoint = false;
+    std::vector<std::string> callOrder;
 };
 
 struct TestSupplementalRuntime {
@@ -1357,6 +1372,9 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_EQ(report->outcomes.size(), 1U);
     EXPECT_EQ(std::get<duct::rhi::PresentedTarget>(report->outcomes.front()).target,
               supplementalTarget);
+    EXPECT_EQ(runtime.path->retirementSafePointCount, 1U);
+    EXPECT_EQ(runtime.path->callOrder,
+              (std::vector<std::string>{"report", "retirement-safe-point"}));
 }
 
 TEST(ApplicationRenderPathLifecycle,
@@ -1381,6 +1399,38 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_NE(report, nullptr);
     ASSERT_EQ(report->unavailable.size(), 1U);
     EXPECT_EQ(report->unavailable.front().target, supplementalTarget);
+    EXPECT_EQ(runtime.path->retirementSafePointCount, 1U);
+    EXPECT_EQ(runtime.path->callOrder,
+              (std::vector<std::string>{"report", "retirement-safe-point"}));
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     SupplementalRetirementSafePointFailurePropagatesAfterTerminalFrame) {
+    MockDevice device;
+    const auto supplementalTarget =
+        device.AddSupplementalPresentationTargetForTest(duct::platform::WindowId{2, 1});
+    auto runtime = MakeSupplementalRuntime(supplementalTarget);
+    runtime.path->failRetirementSafePoint = true;
+    duct::platform::Platform platform;
+    auto context = MakeSupplementalProductContext(device, platform);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Code(), ErrorCode::BackendFailure);
+    EXPECT_NE(std::string(rendered.GetError().Message())
+                  .find("test supplemental retirement safe point failed"),
+              std::string::npos);
+    ASSERT_EQ(rendered.GetError().Contexts().size(), 1U);
+    EXPECT_EQ(rendered.GetError().Contexts()[0].message,
+              "Supplemental presentation runtime retirement safe point failed");
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+    EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
+    EXPECT_EQ(runtime.path->reportCount, 1U);
+    EXPECT_EQ(runtime.path->retirementSafePointCount, 1U);
+    EXPECT_EQ(runtime.path->callOrder,
+              (std::vector<std::string>{"report", "retirement-safe-point"}));
 }
 
 TEST(ApplicationRenderPathLifecycle, SupplementalPresentFailureDoesNotPollutePrimaryCompletion) {
@@ -1423,6 +1473,7 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
     EXPECT_EQ(runtime.path->reportCount, 1U);
+    EXPECT_EQ(runtime.path->retirementSafePointCount, 0U);
 }
 
 TEST(ApplicationRenderPathLifecycle, DuplicateSupplementalTargetCollectionFailsBeforeRhiBegin) {
@@ -1441,6 +1492,7 @@ TEST(ApplicationRenderPathLifecycle, DuplicateSupplementalTargetCollectionFailsB
     EXPECT_EQ(rendered.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(runtime.path->buildCount, 0U);
+    EXPECT_EQ(runtime.path->retirementSafePointCount, 0U);
 }
 
 TEST(ApplicationRenderPathLifecycle, SupplementalTargetWindowMustBelongToCapturedOwner) {

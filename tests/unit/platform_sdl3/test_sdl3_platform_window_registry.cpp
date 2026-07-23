@@ -391,7 +391,7 @@ TEST(SdlPlatformWindowRegistry, PointerQueriesRespectCapabilitiesAndTypedOwnersh
     }
 }
 
-TEST(SdlPlatformWindowRegistry, CrossWindowCaptureRejectsNonForegroundOrIdleWindow) {
+TEST(SdlPlatformWindowRegistry, CrossWindowCaptureDefersNonForegroundWindow) {
     auto platformResult = Platform::Create(PlatformInitDesc{
         .appName = "M1 Pointer Capture Guard",
         .pointerRouting = PointerRoutingPolicy::CrossWindowDrag,
@@ -410,12 +410,13 @@ TEST(SdlPlatformWindowRegistry, CrossWindowCaptureRejectsNonForegroundOrIdleWind
     auto capabilities = platform.GetMultiWindowCapabilities();
     ASSERT_TRUE(capabilities.IsOk()) << capabilities.GetError().Message();
     auto capture = platform.SetPointerCapture(window.Id());
-    ASSERT_TRUE(capture.IsErr());
-    EXPECT_EQ(capture.GetError().Code(), capabilities.Unwrap().crossWindowPointerCapture
-                                             ? duct::ErrorCode::InvalidState
-                                             : duct::ErrorCode::InvalidData);
     if (capabilities.Unwrap().crossWindowPointerCapture) {
+        ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
+        EXPECT_EQ(capture.Unwrap(), duct::platform::PointerCaptureUpdateOutcome::DeferredFocusChanged);
         EXPECT_TRUE(platform.SetPointerCapture(std::nullopt).IsOk());
+    } else {
+        ASSERT_TRUE(capture.IsErr());
+        EXPECT_EQ(capture.GetError().Code(), duct::ErrorCode::InvalidData);
     }
 }
 

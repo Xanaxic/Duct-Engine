@@ -43,6 +43,16 @@ enum class PointerRoutingPolicy : std::uint8_t {
     CrossWindowDrag,
 };
 
+/// Outcome of a process-global pointer-capture update.
+/// A focus change or a button release is an expected race while native windows are created or
+/// retired during a drag; callers must retry on a later frame instead of treating either as a
+/// platform failure.
+enum class PointerCaptureUpdateOutcome : std::uint8_t {
+    Applied,
+    DeferredFocusChanged,
+    DeferredButtonReleased,
+};
+
 /// Virtual-desktop position in native logical coordinates. Negative coordinates are valid.
 struct WindowLogicalPosition {
     std::int32_t x = 0;

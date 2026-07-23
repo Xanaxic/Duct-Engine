@@ -95,6 +95,10 @@ class ImGuiRhiRenderer {
         -> Result<void>;
     [[nodiscard]] auto FinishPreparedBatch(PreparedBatchToken token) -> Result<void>;
 
+    // Buffer growth happens while the presentation batch is active. Old per-slot buffers are
+    // therefore queued and destroyed from the next pre-batch UI frame safe point.
+    void CollectDeferredBuffersAtSafePoint() noexcept;
+
     void Shutdown() noexcept;
 
     // ── Test seam ────────────────────────────────────────────────────────────
@@ -166,6 +170,7 @@ class ImGuiRhiRenderer {
     rhi::Format primaryColorFormat_ = rhi::Format::Undefined;
     std::vector<PipelineRecord> additionalPipelines_{};
     std::vector<FrameBuffers> frames_{};
+    std::vector<rhi::BufferHandle> deferredBuffers_{};
     std::uint32_t framesInFlight_ = 0;
 
     // Scratch CPU buffers reused across frames for repacking.

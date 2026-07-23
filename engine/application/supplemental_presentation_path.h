@@ -47,6 +47,14 @@ class ISupplementalPresentationPath {
     OnSupplementalPresentationFrameResult(EngineContext& engine,
                                           const SupplementalPresentationFrameResult& result)
         -> Result<void> = 0;
+
+    // Called by the Application only after the frame transaction has ended command recording,
+    // consumed or aborted its presentation batch, and retired or aborted its lifecycle token.
+    // Supplemental owners may authorize a blocking WSI retirement drain here when polling alone
+    // cannot complete a pending Window/presentation-target retirement.
+    [[nodiscard]] virtual auto
+    ServiceSupplementalPresentationRetirementsAtSafePoint(EngineContext& engine)
+        -> Result<void> = 0;
 };
 
 } // namespace duct::app
