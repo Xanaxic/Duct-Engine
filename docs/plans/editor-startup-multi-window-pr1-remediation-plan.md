@@ -52,7 +52,7 @@
 | 3 | Vulkan `SurfaceLost` 无 owner 策略 | P0 | 明确属实 | 已修复 | 提交 `bfc38d9c` |
 | 4 | 正常运行 retirement safe point 缺失 | P1 | 部分属实 | 已修复 | 提交 `a95d55f6` |
 | 5 | Splash user-close 语义冲突 | P1 | 明确属实 | 已修复 | 提交 `98fdea51`；S1-11 人工通过 |
-| 6 | resize/recreate 使用 device-wide idle | P1 | 明确属实 | 已修复 | 自动与双 backend 人工验证通过 |
+| 6 | resize/recreate 使用 device-wide idle | P1 | 明确属实 | 已修复 | 提交 `c98adb76`；自动与双 backend 人工验证通过 |
 | 7 | strict GPU gate 漏掉核心测试 | P1 | 明确属实 | 待修复 | 必须修复 |
 | 8 | Hidden/Minimized auxiliary 仍参与 present | P1 | 明确属实 | 已修复 | 提交 `a95d55f6` |
 | 9 | Editor 不支持 aux-only active batch | P1 | 明确属实 | 待修复 | 修复产品路径，或收缩 PR 声明 |
@@ -342,7 +342,7 @@
     长期生产级多窗口完成。
 - **修复收益**：窗口 resize 不再阻塞整个 device，为真正多窗口交互性能建立可扩展基础。
 - **关联原则**：target-local lifetime、禁止正常路径全局 idle
-- **修复提交**：本提交
+- **修复提交**：`c98adb76`
 - **验证记录**：
   - `duct_test_presentation_target_retirement`：9/9 passed。
   - `duct_test_d3d12_hidden_multi_target_presentation` 与
@@ -469,12 +469,21 @@
     2. 完成 Editor arbitrary acquired target set、aux-only graph、产品 multi-viewport 开关和正式
        人工验收。
   - 不得只把 `MultiViewportPolicy` 改为 `Required`，否则会暴露未闭合 render path。
+- **用户范围约束与当前裁决（2026-07-24）**：
+  - 正式 Editor 的 UI 与布局将由后续独立任务推翻重做，不属于本 remediation 批次。
+  - 本批不得为关闭 #9 临时改造 Editor UI/布局、强开 multi-viewport，或接入随后会被推翻的产品路径。
+  - 因此本项采用上述方案 1：当前工作只声明 startup presentation、engine/application
+    multi-window foundation 与 lab 证据；正式 Editor detach/aux-only 产品能力不得写入完成声明。
+  - #9 在 PR body、架构状态和验收口径完成相同范围收缩前继续保持待修复；未来 Editor 重做任务必须
+    重新核实 arbitrary acquired target set、aux-only graph 和正式人工验收，不得把本次 lab 证据直接
+    当作产品验收。
 - **修复收益**：产品声明与真实接线一致，避免以 lab 成功冒充 Editor 产品能力。
 - **关联原则**：真实产品入口优先、存在模块不等于架构闭环
 - **修复提交**：—
 - **验证记录**：—
 - **处理历史**：
   - 2026-07-23：确认产品开关和 primary requirement，未修改代码。
+  - 2026-07-24：记录用户的 Editor UI/布局独立重做范围；裁决本批收缩声明，不建设临时产品路径。
 
 ### 10. 验收材料混合历史 probe、lab、integration 与当前 Editor 产品证据
 
@@ -589,10 +598,10 @@
 - [ ] **通过** — 无 P0/P1 问题
 - [ ] **有条件通过** — 需先修复少量前置条件
 - [x] **不通过** — 当前工作区已清除三个 P0，但以下条件仍未闭合：
-  1. P1 #4、#8 已修复但尚未形成提交并推送到 PR。
-  2. Splash user-close 语义与 aux-only Editor 产品路径仍未闭合。
-  3. resize device-wide idle 与 strict GPU gate 尚未处理。
-  4. 当前 head/产品层级的验收证据仍需收口。
+  1. strict GPU gate #7 尚未覆盖核心 startup/multi-target 测试。
+  2. #9 尚未把“正式 Editor UI/布局另行重做、本批只交付 foundation/lab”的裁决同步到 PR body、
+     架构状态和验收口径。
+  3. #10 当前 head/产品层级的验收证据仍需收口。
 
 ### 汇总统计
 
@@ -608,7 +617,7 @@
 ### 建议修复优先级
 
 1. **已完成已提交**：#1、#2、#3、#4、#5、#8。
-2. **当前批已完成待提交**：#6。
+2. **当前批已完成已提交**：#6（`c98adb76`）。
 3. **剩余 P1**：#7、#9、#10。
 4. **剩余 P2**：#11、#12。
 
