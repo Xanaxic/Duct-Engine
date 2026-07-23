@@ -47,14 +47,14 @@
 
 | ID | 问题 | 级别 | 核实结果 | 当前状态 | 合并前要求 |
 |---|---|---:|---|---|---|
-| 1 | `BeginRetirement()` 部分成功却返回失败 | P0 | 明确属实 | 已验证 | 已修复 |
-| 2 | auxiliary callback 错误政策不统一 | P0 | 明确属实 | 已验证 | 已修复 |
-| 3 | Vulkan `SurfaceLost` 无 owner 策略 | P0 | 明确属实 | 已验证 | 已修复 |
-| 4 | 正常运行 retirement safe point 缺失 | P1 | 部分属实 | 已验证 | 已修复，待本批提交 |
-| 5 | Splash user-close 语义冲突 | P1 | 明确属实 | 待修复 | 必须完成产品裁决并统一实现 |
-| 6 | resize/recreate 使用 device-wide idle | P1 | 明确属实 | 待修复 | 修复，或明确降级为 milestone limitation |
+| 1 | `BeginRetirement()` 部分成功却返回失败 | P0 | 明确属实 | 已修复 | 提交 `bfc38d9c` |
+| 2 | auxiliary callback 错误政策不统一 | P0 | 明确属实 | 已修复 | 提交 `bfc38d9c` |
+| 3 | Vulkan `SurfaceLost` 无 owner 策略 | P0 | 明确属实 | 已修复 | 提交 `bfc38d9c` |
+| 4 | 正常运行 retirement safe point 缺失 | P1 | 部分属实 | 已修复 | 提交 `a95d55f6` |
+| 5 | Splash user-close 语义冲突 | P1 | 明确属实 | 已修复 | 提交 `98fdea51`；S1-11 人工通过 |
+| 6 | resize/recreate 使用 device-wide idle | P1 | 明确属实 | 已修复 | 自动与双 backend 人工验证通过 |
 | 7 | strict GPU gate 漏掉核心测试 | P1 | 明确属实 | 待修复 | 必须修复 |
-| 8 | Hidden/Minimized auxiliary 仍参与 present | P1 | 明确属实 | 已验证 | 已修复，待本批提交 |
+| 8 | Hidden/Minimized auxiliary 仍参与 present | P1 | 明确属实 | 已修复 | 提交 `a95d55f6` |
 | 9 | Editor 不支持 aux-only active batch | P1 | 明确属实 | 待修复 | 修复产品路径，或收缩 PR 声明 |
 | 10 | 验收证据与当前 head/产品层级未完全对齐 | P1 | 部分属实 | 待修复 | 必须修正文档与证据边界 |
 | 11 | recovered startup diagnostics 只写不读 | P2 | 明确属实 | 待修复 | 建议本 PR 修复 |
@@ -109,7 +109,7 @@
 
 - **严重级别**：P0
 - **核实结果**：明确属实
-- **当前状态**：已验证
+- **当前状态**：已修复，已验证
 - **位置**：
   - 审查记录：原始审查“阻断级问题 #1”
   - 代码：`engine/platform/sdl3/window_sdl3.cpp:758-790`
@@ -155,7 +155,7 @@
 
 - **严重级别**：P0
 - **核实结果**：明确属实
-- **当前状态**：已验证
+- **当前状态**：已修复，已验证
 - **位置**：
   - 代码：`engine/ui/imgui_backend/imgui_viewport_backend.cpp:162-190`
   - callback 注册与错误传播：`engine/ui/imgui_backend/imgui_viewport_backend.cpp:659-901`
@@ -194,7 +194,7 @@
 
 - **严重级别**：P0
 - **核实结果**：明确属实
-- **当前状态**：已验证
+- **当前状态**：已修复，已验证
 - **位置**：
   - backend acquire：`engine/rendering/vulkan/vk_device.cpp:1642-1653`
   - backend present：`engine/rendering/vulkan/vk_device.cpp:851-862`
@@ -234,7 +234,7 @@
 
 - **严重级别**：P1
 - **核实结果**：部分属实；“safe point 只存在于 lab”字面上不准确
-- **当前状态**：已验证
+- **当前状态**：已修复
 - **位置**：
   - 常规帧：`engine/application/render_frame_transaction.cpp:352-360,417-423,801-807,873-879`
   - Application shutdown：
@@ -260,7 +260,7 @@
 - **修复收益**：产品、lab 和 integration test 使用同一生命周期入口，auxiliary target 可在运行期
   确定退休。
 - **关联原则**：Application 统一 owner、labs 只消费生产 contract
-- **修复提交**：待本批提交
+- **修复提交**：`a95d55f6`
 - **验证记录**：
   - `duct_test_application_render_path::*`：39/39 passed。
   - `duct_test_render_path_factory::*` + `duct_test_event_routing::*`：34/34 passed。
@@ -304,7 +304,7 @@
     请求取消真实 startup transaction。
 - **修复收益**：UI、输入激活、关闭语义、状态机和测试统一，避免隐藏行为。
 - **关联原则**：产品行为必须显式裁决、测试不得发明产品语义
-- **修复提交**：—
+- **修复提交**：`98fdea51`
 - **验证记录**：2026-07-24，正式 Editor CLI 项目入口中聚焦 Splash 后按 Alt+F4，进程正常退出；
   未打开 Workspace、未返回 Project Manager，未观察到崩溃、Splash 或后台进程残留。
   MSVC Ninja 全量构建通过，startup transaction/window/editor session/bootstrap/run-outcome
@@ -318,12 +318,14 @@
 
 - **严重级别**：P1
 - **核实结果**：明确属实
-- **当前状态**：待修复
+- **当前状态**：已修复，自动与人工验证通过
 - **位置**：
   - D3D12：
-    `engine/rendering/d3d12/d3d12_device.cpp:2949-2982`
+    `engine/rendering/d3d12/d3d12_device.cpp:2980-3012`、
+    `engine/rendering/d3d12/d3d12_device.cpp:4979-5064`
   - Vulkan：
-    `engine/rendering/vulkan/vk_device.cpp:622-700`
+    `engine/rendering/vulkan/vk_device.cpp:676-805`、
+    `engine/rendering/vulkan/vk_device.cpp:2264-2300`
 - **证据**：
   - D3D12 预扫描所有请求，只要任一非零 target pending resize，就调用
     `impl_->WaitForGpu()`。
@@ -340,10 +342,33 @@
     长期生产级多窗口完成。
 - **修复收益**：窗口 resize 不再阻塞整个 device，为真正多窗口交互性能建立可扩展基础。
 - **关联原则**：target-local lifetime、禁止正常路径全局 idle
-- **修复提交**：—
-- **验证记录**：—
+- **修复提交**：本提交
+- **验证记录**：
+  - `duct_test_presentation_target_retirement`：9/9 passed。
+  - `duct_test_d3d12_hidden_multi_target_presentation` 与
+    `duct_test_vulkan_hidden_multi_target_presentation`：8/8 passed；覆盖 repeated follower resize、
+    primary 继续 active、旧 generation retirement 与 target release。
+  - D3D12 新回归用例在修复前由 debug layer 稳定报告
+    `OBJECT_DELETED_WHILE_STILL_IN_USE`；把 common fence 移到本批所有 `Present` 之后，同一用例通过。
+  - 提交前重复门禁暴露 Vulkan lifecycle 集成测试把一次非阻塞 present-fence poll 错当成必须
+    立即退休；失败证据指向测试等待假设，而非生产状态转换错误。测试 teardown 改为按 ticket
+    状态做 5 秒有界条件轮询后，原失败用例连续 20/20 passed，本批 17 项回归 17/17 passed。
+  - `debug-msvc-vcpkg-ninja` 全量 build passed；默认 non-benchmark CTest 2968/2968 passed，
+    0 failed（另有 1 个测试自声明 skipped）。
+  - include-boundary 与 `archmap check` passed。
+  - 2026-07-24 双 backend 人工连续 resize/detach/redock 通过：D3D12 全程流畅；Vulkan
+    首轮偶发短暂卡顿，但随后两轮无法复现且保持流畅；两者均无累计卡顿、全局冻结或闪退。
+  - D3D12 快速连续拉伸时可见上一帧拉伸残影，停止拉伸后立即恢复；根因是
+    `DXGI_SCALING_STRETCH` 的显式视觉策略。该现象不影响响应、正确性或回收，裁决为非阻塞
+    P2 视觉观察，本批不修改。
 - **处理历史**：
   - 2026-07-23：在 `6232a303` 核实属实，未修改代码。
+  - 2026-07-24：共享 retirement tracker 泛化为 opaque resource retirement id，并增加
+    irreversible transition 前 reservation；Vulkan 改为 active/retired swapchain generation，
+    maintenance1 present fence 可轮询、fallback drain 只允许显式 safe point；D3D12 pending resize 改为
+    target-local progress gate，common fence 排到所有 `Present` 之后，正常 resize 不再 `WaitForGpu()`。
+  - 2026-07-24：双 backend 人工连续 resize/detach/redock 验收通过；D3D12 live-resize 拉伸残影
+    记录为非阻塞 P2 视觉观察。
 
 ### 7. strict GPU gate manifest 未包含 startup handoff 与 hidden multi-target 测试
 
@@ -381,7 +406,7 @@
 
 - **严重级别**：P1
 - **核实结果**：明确属实
-- **当前状态**：已验证
+- **当前状态**：已修复
 - **位置**：
   - record flags：
     `engine/ui/imgui_backend/imgui_viewport_backend.cpp:96-127`
@@ -403,7 +428,7 @@
   - 加入 minimize/restore/hide/first-show 的 request-set 测试。
 - **修复收益**：presentation request set 与真实窗口状态一致，减少无效提交和 pacing 干扰。
 - **关联原则**：用状态机消除无效布尔组合、请求集必须表达真实 eligibility
-- **修复提交**：待本批提交
+- **修复提交**：`a95d55f6`
 - **验证记录**：
   - `duct_test_imgui_viewport_backend::*`：25/25 passed。
   - `duct_test_imgui_viewport_backend` target 构建成功。
@@ -582,11 +607,10 @@
 
 ### 建议修复优先级
 
-1. **已完成已提交（P0）**：#1、#2、#3。
-2. **当前批已完成待提交（P1 lifecycle）**：#4、#8。
-3. **下一批（P1 product/runtime）**：#5、#9、#6。
-4. **随后（P1 evidence/gate）**：#7、#10。
-5. **计划修复（P2）**：#11、#12。
+1. **已完成已提交**：#1、#2、#3、#4、#5、#8。
+2. **当前批已完成待提交**：#6。
+3. **剩余 P1**：#7、#9、#10。
+4. **剩余 P2**：#11、#12。
 
 ### 变更影响
 

@@ -7,12 +7,15 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -125,32 +128,44 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         if (tickets.size() != targets.size()) {
             return false;
         }
-        auto service = device_->ServicePresentationTargetRetirements(
-            duct::rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
-        if (service.IsErr()) {
-            ADD_FAILURE() << "Presentation retirement service failed during " << kBackendName
-                          << " certification " << stage
-                          << " teardown: " << service.GetError().Message();
-            return false;
-        }
-        if (service.Unwrap().retiredTicketCount != tickets.size()) {
-            ADD_FAILURE() << "Presentation retirement service did not retire every " << stage
-                          << " target during " << kBackendName << " certification teardown";
-            return false;
-        }
-        for (const auto ticket : tickets) {
-            auto retired = device_->IsPresentationTargetRetired(ticket);
-            if (retired.IsErr()) {
-                ADD_FAILURE() << "Presentation retirement query failed during " << kBackendName
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+        std::uint32_t retiredTicketCount = 0;
+        for (;;) {
+            auto service = device_->ServicePresentationTargetRetirements(
+                duct::rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
+            if (service.IsErr()) {
+                ADD_FAILURE() << "Presentation retirement service failed during " << kBackendName
                               << " certification " << stage
-                              << " teardown: " << retired.GetError().Message();
+                              << " teardown: " << service.GetError().Message();
                 return false;
             }
-            if (!retired.Unwrap()) {
-                ADD_FAILURE() << "Presentation target remained live after " << kBackendName
-                              << " certification " << stage << " retirement service";
+            retiredTicketCount += service.Unwrap().retiredTicketCount;
+
+            bool allRetired = true;
+            for (const auto ticket : tickets) {
+                auto retired = device_->IsPresentationTargetRetired(ticket);
+                if (retired.IsErr()) {
+                    ADD_FAILURE() << "Presentation retirement query failed during " << kBackendName
+                                  << " certification " << stage
+                                  << " teardown: " << retired.GetError().Message();
+                    return false;
+                }
+                allRetired = allRetired && retired.Unwrap();
+            }
+            if (allRetired) {
+                break;
+            }
+            if (std::chrono::steady_clock::now() >= deadline) {
+                ADD_FAILURE() << "Presentation retirement timed out during " << kBackendName
+                              << " certification " << stage << " teardown";
                 return false;
             }
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        if (retiredTicketCount != tickets.size()) {
+            ADD_FAILURE() << "Presentation retirement count did not match released " << stage
+                          << " targets during " << kBackendName << " certification teardown";
+            return false;
         }
         return true;
     }
@@ -460,6 +475,59 @@ TEST_F(RhiHiddenMultiTargetPresentationTest, FourTargetsUseOneTrackedHiddenPrese
 
     auto submitted = SubmitOneCommonPresentationBatch();
     ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+}
+
+TEST_F(RhiHiddenMultiTargetPresentationTest,
+       RepeatedFollowerResizeKeepsPrimaryActiveAndRetiresOldGenerations) {
+    auto initialized = Initialize(2U);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+
+    auto initialFrame = SubmitOneCommonPresentationBatch();
+    ASSERT_TRUE(initialFrame.IsOk()) << initialFrame.GetError().Message();
+
+    constexpr std::uint32_t kResizeCycles = 12U;
+    for (std::uint32_t cycle = 0; cycle < kResizeCycles; ++cycle) {
+        const std::uint32_t width = kWindowWidth + 16U + cycle;
+        const std::uint32_t height = kWindowHeight + 8U + cycle;
+        auto notified = device_->NotifyPresentationTargetExtentChanged(targets_[1], width, height);
+        ASSERT_TRUE(notified.IsOk()) << "cycle=" << cycle << ' ' << notified.GetError().Message();
+
+        const std::array requests{
+            duct::rhi::PresentationTargetRequest{.target = targets_[0]},
+            duct::rhi::PresentationTargetRequest{.target = targets_[1]},
+        };
+        auto begin = device_->BeginPresentationBatch(requests);
+        ASSERT_TRUE(begin.IsOk()) << "cycle=" << cycle << ' ' << begin.GetError().Message();
+        auto outcome = std::move(begin).Unwrap();
+        auto* active = std::get_if<duct::rhi::PresentationBatchActive>(&outcome);
+        ASSERT_NE(active, nullptr) << "cycle=" << cycle;
+        ASSERT_TRUE(active->failed.empty()) << "cycle=" << cycle;
+        ASSERT_TRUE(std::any_of(active->acquired.begin(), active->acquired.end(),
+                                [this](const duct::rhi::AcquiredPresentationTarget& acquired) {
+                                    return acquired.target == targets_[0];
+                                }))
+            << "cycle=" << cycle << " primary target stalled behind follower resize";
+        for (const auto& unavailable : active->unavailable) {
+            EXPECT_EQ(unavailable.target, targets_[1]) << "cycle=" << cycle;
+            EXPECT_EQ(unavailable.reason, duct::rhi::PresentationUnavailableReason::NotReady)
+                << "cycle=" << cycle;
+        }
+
+        const auto frame = active->frame;
+        auto aborted = device_->AbortPresentationBatch(std::move(active->batch));
+        ASSERT_TRUE(aborted.IsOk()) << "cycle=" << cycle << ' ' << aborted.GetError().Message();
+        auto completed = device_->WaitForFrameCompletion(frame);
+        ASSERT_TRUE(completed.IsOk()) << "cycle=" << cycle << ' ' << completed.GetError().Message();
+
+        auto serviced = device_->ServicePresentationTargetRetirements(
+            duct::rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
+        ASSERT_TRUE(serviced.IsOk()) << "cycle=" << cycle << ' ' << serviced.GetError().Message();
+        EXPECT_EQ(serviced.Unwrap().retiredTicketCount, 0U) << "cycle=" << cycle;
+
+        auto resizedFrame = SubmitOneCommonPresentationBatch();
+        ASSERT_TRUE(resizedFrame.IsOk())
+            << "cycle=" << cycle << ' ' << resizedFrame.GetError().Message();
+    }
 }
 
 TEST_F(RhiHiddenMultiTargetPresentationTest,

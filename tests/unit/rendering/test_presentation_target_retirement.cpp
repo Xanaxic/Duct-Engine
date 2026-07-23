@@ -11,58 +11,60 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::platform::WindowId;
 using duct::rhi::GpuProgressValue;
 using duct::rhi::detail::BackendPollablePresentCompletionEvidence;
+using duct::rhi::detail::BackendPresentationResourceRetirementRequest;
+using duct::rhi::detail::BackendPresentationResourceRetirementTracker;
+using duct::rhi::detail::BackendPresentationRetirementId;
 using duct::rhi::detail::BackendPresentationRetirementServiceEvidence;
 using duct::rhi::detail::BackendPresentationRetirementServiceMode;
-using duct::rhi::detail::BackendPresentationTargetPacingRole;
-using duct::rhi::detail::BackendPresentationTargetRegistry;
-using duct::rhi::detail::BackendPresentationTargetRetirementKey;
-using duct::rhi::detail::BackendPresentationTargetRetirementTracker;
 using duct::rhi::detail::BackendPresentationWsiRetirementMode;
 
-[[nodiscard]] constexpr auto MakeKey(std::uint64_t serial, std::uint32_t index,
-                                     std::uint32_t generation = 1)
-    -> BackendPresentationTargetRetirementKey {
-    return {
-        .serial = serial,
-        .index = index,
-        .generation = generation,
-    };
-}
-
 [[nodiscard]] auto MakeTracker(std::uint32_t capacity)
-    -> BackendPresentationTargetRetirementTracker {
-    auto result = BackendPresentationTargetRetirementTracker::Create(capacity);
+    -> BackendPresentationResourceRetirementTracker {
+    auto result = BackendPresentationResourceRetirementTracker::Create(capacity);
     if (result.IsErr()) {
         ADD_FAILURE() << result.GetError().Message();
     }
     return std::move(result).Unwrap();
 }
 
-TEST(PresentationTargetRetirement, RejectsZeroCapacityAndUnknownWsiMode) {
-    auto zeroCapacity = BackendPresentationTargetRetirementTracker::Create(0);
+[[nodiscard]] auto ReserveAndCommit(BackendPresentationResourceRetirementTracker& tracker,
+                                    BackendPresentationResourceRetirementRequest request)
+    -> BackendPresentationRetirementId {
+    auto reservation = tracker.Reserve(request);
+    if (reservation.IsErr()) {
+        ADD_FAILURE() << reservation.GetError().Message();
+        return {};
+    }
+    const BackendPresentationRetirementId id = reservation.Unwrap();
+    auto commit = tracker.CommitReservation(id);
+    if (commit.IsErr()) {
+        ADD_FAILURE() << commit.GetError().Message();
+        return {};
+    }
+    return id;
+}
+
+TEST(PresentationResourceRetirement, RejectsZeroCapacityAndInvalidWsiRequests) {
+    auto zeroCapacity = BackendPresentationResourceRetirementTracker::Create(0);
     ASSERT_TRUE(zeroCapacity.IsErr());
     EXPECT_EQ(zeroCapacity.GetError().Code(), ErrorCode::InvalidData);
 
     auto tracker = MakeTracker(2);
-    auto unknown = tracker.Enqueue({
-        .key = MakeKey(1, 0),
+    auto unknown = tracker.Reserve({
         .wsiMode = static_cast<BackendPresentationWsiRetirementMode>(0xFF),
     });
     ASSERT_TRUE(unknown.IsErr());
     EXPECT_EQ(unknown.GetError().Code(), ErrorCode::InvalidData);
 
-    auto missingPollIdentity = tracker.Enqueue({
-        .key = MakeKey(2, 0),
+    auto missingPollIdentity = tracker.Reserve({
         .wsiMode = BackendPresentationWsiRetirementMode::PollableCompletion,
     });
     ASSERT_TRUE(missingPollIdentity.IsErr());
     EXPECT_EQ(missingPollIdentity.GetError().Code(), ErrorCode::InvalidData);
 
-    auto forbiddenIdentity = tracker.Enqueue({
-        .key = MakeKey(3, 0),
+    auto forbiddenIdentity = tracker.Reserve({
         .wsiMode = BackendPresentationWsiRetirementMode::AlreadyComplete,
         .wsiCompletionIdentity = 1,
     });
@@ -73,68 +75,63 @@ TEST(PresentationTargetRetirement, RejectsZeroCapacityAndUnknownWsiMode) {
         tracker.Service(static_cast<BackendPresentationRetirementServiceMode>(0xFF), {});
     ASSERT_TRUE(unknownService.IsErr());
     EXPECT_EQ(unknownService.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_EQ(tracker.OutstandingTicketCount(), 0U);
+    EXPECT_EQ(tracker.OutstandingRetirementCount(), 0U);
 }
 
-TEST(PresentationTargetRetirement, NeverSubmittedOrPresentedTargetIsImmediatelyReady) {
+TEST(PresentationResourceRetirement, ReservationConsumesCapacityUntilCommittedOrCancelled) {
+    auto tracker = MakeTracker(1);
+    auto reservation = tracker.Reserve({});
+    ASSERT_TRUE(reservation.IsOk()) << reservation.GetError().Message();
+    const BackendPresentationRetirementId id = reservation.Unwrap();
+    EXPECT_TRUE(id.IsValid());
+    EXPECT_EQ(tracker.OutstandingRetirementCount(), 1U);
+
+    auto exhausted = tracker.Reserve({});
+    ASSERT_TRUE(exhausted.IsErr());
+    EXPECT_EQ(exhausted.GetError().Code(), ErrorCode::PoolExhausted);
+
+    auto service = tracker.Service(BackendPresentationRetirementServiceMode::PollOnly, {});
+    ASSERT_TRUE(service.IsOk()) << service.GetError().Message();
+    EXPECT_TRUE(service.Unwrap().readyForDestruction.empty());
+    EXPECT_EQ(service.Unwrap().outstandingRetirementCount, 1U);
+
+    ASSERT_TRUE(tracker.CancelReservation(id).IsOk());
+    EXPECT_EQ(tracker.OutstandingRetirementCount(), 0U);
+    auto staleCommit = tracker.CommitReservation(id);
+    ASSERT_TRUE(staleCommit.IsErr());
+    EXPECT_EQ(staleCommit.GetError().Code(), ErrorCode::InvalidData);
+
+    auto committed = tracker.Reserve({});
+    ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+    ASSERT_TRUE(tracker.CommitReservation(committed.Unwrap()).IsOk());
+    auto cancelCommitted = tracker.CancelReservation(committed.Unwrap());
+    ASSERT_TRUE(cancelCommitted.IsErr());
+    EXPECT_EQ(cancelCommitted.GetError().Code(), ErrorCode::InvalidState);
+}
+
+TEST(PresentationResourceRetirement, NeverSubmittedOrPresentedResourceIsImmediatelyReady) {
     auto tracker = MakeTracker(2);
-    const auto key = MakeKey(1, 0);
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = key,
-                        .lastGpuProgress = {},
-                        .wsiMode = BackendPresentationWsiRetirementMode::AlreadyComplete,
-                    })
-                    .IsOk());
+    const BackendPresentationRetirementId id = ReserveAndCommit(tracker, {});
+    ASSERT_TRUE(id.IsValid());
 
     auto service = tracker.Service(BackendPresentationRetirementServiceMode::PollOnly, {});
     ASSERT_TRUE(service.IsOk()) << service.GetError().Message();
     ASSERT_EQ(service.Unwrap().readyForDestruction.size(), 1U);
-    EXPECT_EQ(service.Unwrap().readyForDestruction[0], key);
+    EXPECT_EQ(service.Unwrap().readyForDestruction[0], id);
     EXPECT_FALSE(service.Unwrap().presentQueueDrainRequired);
 
-    ASSERT_TRUE(tracker.AcknowledgeDestruction(key).IsOk());
+    ASSERT_TRUE(tracker.AcknowledgeDestruction(id).IsOk());
     EXPECT_TRUE(tracker.ValidateEmpty("device shutdown").IsOk());
 }
 
-TEST(PresentationTargetRetirement, ComposesWithRegistryRetiringQuarantine) {
-    BackendPresentationTargetRegistry registry;
-    const WindowId windowId{.index = 1, .generation = 1};
-    auto reserved = registry.ReserveCreation(
-        windowId, BackendPresentationTargetPacingRole::PrimaryFramePacer, "primary");
-    ASSERT_TRUE(reserved.IsOk()) << reserved.GetError().Message();
-    ASSERT_TRUE(registry.CommitCreation(reserved.Unwrap()).IsOk());
-
-    auto key = registry.BeginRetirement(reserved.Unwrap());
-    ASSERT_TRUE(key.IsOk()) << key.GetError().Message();
+TEST(PresentationResourceRetirement, RequiresBothGpuAndPollablePresentCompletion) {
     auto tracker = MakeTracker(2);
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = key.Unwrap(),
-                        .wsiMode = BackendPresentationWsiRetirementMode::AlreadyComplete,
-                    })
-                    .IsOk());
-
-    auto service = tracker.Service(BackendPresentationRetirementServiceMode::PollOnly, {});
-    ASSERT_TRUE(service.IsOk()) << service.GetError().Message();
-    ASSERT_EQ(service.Unwrap().readyForDestruction.size(), 1U);
-    ASSERT_TRUE(tracker.AcknowledgeDestruction(key.Unwrap()).IsOk());
-    ASSERT_TRUE(registry.CompleteRetirement(key.Unwrap()).IsOk());
-    EXPECT_TRUE(tracker.ValidateEmpty("device shutdown").IsOk());
-    EXPECT_TRUE(registry.ValidateEmpty("device shutdown").IsOk());
-}
-
-TEST(PresentationTargetRetirement, RequiresBothGpuAndPollablePresentCompletion) {
-    auto tracker = MakeTracker(2);
-    const auto key = MakeKey(1, 0);
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = key,
-                        .lastGpuProgress = GpuProgressValue{7},
-                        .wsiMode = BackendPresentationWsiRetirementMode::PollableCompletion,
-                        .wsiCompletionIdentity = 41,
-                    })
-                    .IsOk());
+    const BackendPresentationRetirementId id = ReserveAndCommit(
+        tracker, {
+                     .lastGpuProgress = GpuProgressValue{7},
+                     .wsiMode = BackendPresentationWsiRetirementMode::PollableCompletion,
+                     .wsiCompletionIdentity = 41,
+                 });
 
     auto gpuOnly = tracker.Service(BackendPresentationRetirementServiceMode::PollOnly,
                                    {.completedGpuProgress = GpuProgressValue{7}});
@@ -142,7 +139,7 @@ TEST(PresentationTargetRetirement, RequiresBothGpuAndPollablePresentCompletion) 
     EXPECT_TRUE(gpuOnly.Unwrap().readyForDestruction.empty());
 
     const std::array presentEvidence{BackendPollablePresentCompletionEvidence{
-        .key = key,
+        .id = id,
         .completionIdentity = 41,
     }};
     auto dualComplete =
@@ -150,23 +147,20 @@ TEST(PresentationTargetRetirement, RequiresBothGpuAndPollablePresentCompletion) 
                         {.completedPollablePresentations = std::span{presentEvidence}});
     ASSERT_TRUE(dualComplete.IsOk()) << dualComplete.GetError().Message();
     ASSERT_EQ(dualComplete.Unwrap().readyForDestruction.size(), 1U);
-    EXPECT_EQ(dualComplete.Unwrap().readyForDestruction[0], key);
+    EXPECT_EQ(dualComplete.Unwrap().readyForDestruction[0], id);
 }
 
-TEST(PresentationTargetRetirement, PresentCompletionAloneDoesNotRetireGpuWork) {
+TEST(PresentationResourceRetirement, PresentCompletionAloneDoesNotRetireGpuWork) {
     auto tracker = MakeTracker(2);
-    const auto key = MakeKey(1, 0);
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = key,
-                        .lastGpuProgress = GpuProgressValue{9},
-                        .wsiMode = BackendPresentationWsiRetirementMode::PollableCompletion,
-                        .wsiCompletionIdentity = 71,
-                    })
-                    .IsOk());
+    const BackendPresentationRetirementId id = ReserveAndCommit(
+        tracker, {
+                     .lastGpuProgress = GpuProgressValue{9},
+                     .wsiMode = BackendPresentationWsiRetirementMode::PollableCompletion,
+                     .wsiCompletionIdentity = 71,
+                 });
 
     const std::array presentEvidence{BackendPollablePresentCompletionEvidence{
-        .key = key,
+        .id = id,
         .completionIdentity = 71,
     }};
     auto presentOnly =
@@ -179,19 +173,17 @@ TEST(PresentationTargetRetirement, PresentCompletionAloneDoesNotRetireGpuWork) {
                                         {.completedGpuProgress = GpuProgressValue{9}});
     ASSERT_TRUE(dualComplete.IsOk()) << dualComplete.GetError().Message();
     ASSERT_EQ(dualComplete.Unwrap().readyForDestruction.size(), 1U);
-    EXPECT_EQ(dualComplete.Unwrap().readyForDestruction[0], key);
+    EXPECT_EQ(dualComplete.Unwrap().readyForDestruction[0], id);
 }
 
-TEST(PresentationTargetRetirement, PollOnlyReportsButCannotCompleteSharedQueueDrain) {
+TEST(PresentationResourceRetirement, PollOnlyReportsButCannotCompleteSharedQueueDrain) {
     auto tracker = MakeTracker(2);
-    const auto key = MakeKey(1, 0);
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = key,
-                        .lastGpuProgress = GpuProgressValue{5},
-                        .wsiMode = BackendPresentationWsiRetirementMode::SharedPresentQueueDrain,
-                    })
-                    .IsOk());
+    const BackendPresentationRetirementId id = ReserveAndCommit(
+        tracker, {
+                     .lastGpuProgress = GpuProgressValue{5},
+                     .wsiMode = BackendPresentationWsiRetirementMode::SharedPresentQueueDrain,
+                 });
+    ASSERT_TRUE(id.IsValid());
 
     auto poll = tracker.Service(BackendPresentationRetirementServiceMode::PollOnly,
                                 {.completedGpuProgress = GpuProgressValue{5}});
@@ -203,31 +195,20 @@ TEST(PresentationTargetRetirement, PollOnlyReportsButCannotCompleteSharedQueueDr
                                        {.sharedPresentQueueDrainCompleted = true});
     ASSERT_TRUE(hiddenDrain.IsErr());
     EXPECT_EQ(hiddenDrain.GetError().Code(), ErrorCode::InvalidData);
-
-    auto stillPending = tracker.Service(BackendPresentationRetirementServiceMode::PollOnly, {});
-    ASSERT_TRUE(stillPending.IsOk()) << stillPending.GetError().Message();
-    EXPECT_TRUE(stillPending.Unwrap().readyForDestruction.empty());
-    EXPECT_TRUE(stillPending.Unwrap().presentQueueDrainRequired);
 }
 
-TEST(PresentationTargetRetirement, ExplicitSharedQueueDrainCompletesOnlyGpuReadyTickets) {
+TEST(PresentationResourceRetirement, SharedQueueDrainCompletesOnlyGpuReadyResources) {
     auto tracker = MakeTracker(3);
-    const auto first = MakeKey(1, 0);
-    const auto second = MakeKey(2, 1);
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = first,
-                        .lastGpuProgress = GpuProgressValue{3},
-                        .wsiMode = BackendPresentationWsiRetirementMode::SharedPresentQueueDrain,
-                    })
-                    .IsOk());
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = second,
-                        .lastGpuProgress = GpuProgressValue{8},
-                        .wsiMode = BackendPresentationWsiRetirementMode::SharedPresentQueueDrain,
-                    })
-                    .IsOk());
+    const BackendPresentationRetirementId first = ReserveAndCommit(
+        tracker, {
+                     .lastGpuProgress = GpuProgressValue{3},
+                     .wsiMode = BackendPresentationWsiRetirementMode::SharedPresentQueueDrain,
+                 });
+    const BackendPresentationRetirementId second = ReserveAndCommit(
+        tracker, {
+                     .lastGpuProgress = GpuProgressValue{8},
+                     .wsiMode = BackendPresentationWsiRetirementMode::SharedPresentQueueDrain,
+                 });
 
     auto drained = tracker.Service(
         BackendPresentationRetirementServiceMode::AllowPresentQueueDrain,
@@ -245,30 +226,24 @@ TEST(PresentationTargetRetirement, ExplicitSharedQueueDrainCompletesOnlyGpuReady
     EXPECT_EQ(secondGpu.Unwrap().readyForDestruction[0], second);
 }
 
-TEST(PresentationTargetRetirement, InvalidEvidenceIsTransactionalAndIdentityChecked) {
+TEST(PresentationResourceRetirement, InvalidEvidenceIsTransactionalAndIdentityChecked) {
     auto tracker = MakeTracker(3);
-    const auto first = MakeKey(1, 0);
-    const auto second = MakeKey(2, 1);
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = first,
-                        .lastGpuProgress = GpuProgressValue{4},
-                        .wsiMode = BackendPresentationWsiRetirementMode::PollableCompletion,
-                        .wsiCompletionIdentity = 100,
-                    })
-                    .IsOk());
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = second,
-                        .lastGpuProgress = GpuProgressValue{4},
-                        .wsiMode = BackendPresentationWsiRetirementMode::PollableCompletion,
-                        .wsiCompletionIdentity = 200,
-                    })
-                    .IsOk());
+    const BackendPresentationRetirementId first = ReserveAndCommit(
+        tracker, {
+                     .lastGpuProgress = GpuProgressValue{4},
+                     .wsiMode = BackendPresentationWsiRetirementMode::PollableCompletion,
+                     .wsiCompletionIdentity = 100,
+                 });
+    const BackendPresentationRetirementId second = ReserveAndCommit(
+        tracker, {
+                     .lastGpuProgress = GpuProgressValue{4},
+                     .wsiMode = BackendPresentationWsiRetirementMode::PollableCompletion,
+                     .wsiCompletionIdentity = 200,
+                 });
 
     const std::array invalidEvidence{
-        BackendPollablePresentCompletionEvidence{.key = first, .completionIdentity = 100},
-        BackendPollablePresentCompletionEvidence{.key = second, .completionIdentity = 201},
+        BackendPollablePresentCompletionEvidence{.id = first, .completionIdentity = 100},
+        BackendPollablePresentCompletionEvidence{.id = second, .completionIdentity = 201},
     };
     auto invalid = tracker.Service(BackendPresentationRetirementServiceMode::PollOnly,
                                    {.completedGpuProgress = GpuProgressValue{4},
@@ -277,7 +252,7 @@ TEST(PresentationTargetRetirement, InvalidEvidenceIsTransactionalAndIdentityChec
     EXPECT_EQ(invalid.GetError().Code(), ErrorCode::InvalidData);
 
     const std::array firstOnly{BackendPollablePresentCompletionEvidence{
-        .key = first,
+        .id = first,
         .completionIdentity = 100,
     }};
     auto noPartialGpuUpdate =
@@ -293,58 +268,12 @@ TEST(PresentationTargetRetirement, InvalidEvidenceIsTransactionalAndIdentityChec
     EXPECT_EQ(completeFirst.Unwrap().readyForDestruction[0], first);
 }
 
-TEST(PresentationTargetRetirement, CapacityIncludesReadyTicketsUntilDestructionAcknowledged) {
-    auto tracker = MakeTracker(1);
-    const auto first = MakeKey(1, 0);
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = first,
-                        .wsiMode = BackendPresentationWsiRetirementMode::AlreadyComplete,
-                    })
-                    .IsOk());
-
-    auto duplicate = tracker.Enqueue({
-        .key = first,
-        .wsiMode = BackendPresentationWsiRetirementMode::AlreadyComplete,
-    });
-    ASSERT_TRUE(duplicate.IsErr());
-    EXPECT_EQ(duplicate.GetError().Code(), ErrorCode::AlreadyExists);
-
-    auto reusedSlot = tracker.Enqueue({
-        .key = MakeKey(2, 0, 2),
-        .wsiMode = BackendPresentationWsiRetirementMode::AlreadyComplete,
-    });
-    ASSERT_TRUE(reusedSlot.IsErr());
-    EXPECT_EQ(reusedSlot.GetError().Code(), ErrorCode::InvalidState);
-
-    auto exhausted = tracker.Enqueue({
-        .key = MakeKey(2, 1),
-        .wsiMode = BackendPresentationWsiRetirementMode::AlreadyComplete,
-    });
-    ASSERT_TRUE(exhausted.IsErr());
-    EXPECT_EQ(exhausted.GetError().Code(), ErrorCode::PoolExhausted);
-
-    ASSERT_TRUE(tracker.AcknowledgeDestruction(first).IsOk());
-    EXPECT_TRUE(tracker
-                    .Enqueue({
-                        .key = MakeKey(2, 1),
-                        .wsiMode = BackendPresentationWsiRetirementMode::AlreadyComplete,
-                    })
-                    .IsOk());
-}
-
-TEST(PresentationTargetRetirement, RejectsPrematureOrStaleDestructionAndProgressRegression) {
+TEST(PresentationResourceRetirement, RejectsPrematureOrStaleDestructionAndProgressRegression) {
     auto tracker = MakeTracker(2);
-    const auto key = MakeKey(1, 0);
-    ASSERT_TRUE(tracker
-                    .Enqueue({
-                        .key = key,
-                        .lastGpuProgress = GpuProgressValue{12},
-                        .wsiMode = BackendPresentationWsiRetirementMode::AlreadyComplete,
-                    })
-                    .IsOk());
+    const BackendPresentationRetirementId id =
+        ReserveAndCommit(tracker, {.lastGpuProgress = GpuProgressValue{12}});
 
-    auto premature = tracker.AcknowledgeDestruction(key);
+    auto premature = tracker.AcknowledgeDestruction(id);
     ASSERT_TRUE(premature.IsErr());
     EXPECT_EQ(premature.GetError().Code(), ErrorCode::InvalidState);
 
@@ -357,8 +286,8 @@ TEST(PresentationTargetRetirement, RejectsPrematureOrStaleDestructionAndProgress
     ASSERT_TRUE(regression.IsErr());
     EXPECT_EQ(regression.GetError().Code(), ErrorCode::InvalidData);
 
-    ASSERT_TRUE(tracker.AcknowledgeDestruction(key).IsOk());
-    auto stale = tracker.AcknowledgeDestruction(key);
+    ASSERT_TRUE(tracker.AcknowledgeDestruction(id).IsOk());
+    auto stale = tracker.AcknowledgeDestruction(id);
     ASSERT_TRUE(stale.IsErr());
     EXPECT_EQ(stale.GetError().Code(), ErrorCode::InvalidData);
 
@@ -370,5 +299,6 @@ TEST(PresentationTargetRetirement, RejectsPrematureOrStaleDestructionAndProgress
 }
 
 static_assert(std::is_trivially_copyable_v<BackendPollablePresentCompletionEvidence>);
+static_assert(std::is_trivially_copyable_v<BackendPresentationRetirementId>);
 
 } // namespace

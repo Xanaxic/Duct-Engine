@@ -1,6 +1,8 @@
 #include "presentation_target_retirement_internal.h"
 
 #include <algorithm>
+#include <limits>
+#include <new>
 #include <utility>
 
 namespace duct::rhi::detail {
@@ -36,81 +38,103 @@ IsKnownServiceMode(BackendPresentationRetirementServiceMode mode) noexcept -> bo
     return false;
 }
 
-[[nodiscard]] constexpr auto SameRegistrySlot(BackendPresentationTargetRetirementKey left,
-                                              BackendPresentationTargetRetirementKey right) noexcept
-    -> bool {
-    return left.index == right.index;
-}
-
 } // namespace
 
-auto BackendPresentationTargetRetirementTracker::Create(std::uint32_t maxOutstandingTickets)
-    -> Result<BackendPresentationTargetRetirementTracker> {
-    if (maxOutstandingTickets == 0) {
-        return Result<BackendPresentationTargetRetirementTracker>::Err(RetirementError(
-            ErrorCode::InvalidData, "Presentation target retirement capacity must be non-zero"));
+auto BackendPresentationResourceRetirementTracker::Create(std::uint32_t maxOutstandingRetirements)
+    -> Result<BackendPresentationResourceRetirementTracker> {
+    if (maxOutstandingRetirements == 0) {
+        return Result<BackendPresentationResourceRetirementTracker>::Err(RetirementError(
+            ErrorCode::InvalidData, "Presentation resource retirement capacity must be non-zero"));
     }
-    return Result<BackendPresentationTargetRetirementTracker>::Ok(
-        BackendPresentationTargetRetirementTracker(maxOutstandingTickets));
+    BackendPresentationResourceRetirementTracker tracker(maxOutstandingRetirements);
+    try {
+        tracker.entries_.reserve(maxOutstandingRetirements);
+    } catch (const std::bad_alloc&) {
+        return Result<BackendPresentationResourceRetirementTracker>::Err(
+            RetirementError(ErrorCode::PoolExhausted,
+                            "Presentation resource retirement storage allocation failed"));
+    }
+    return Result<BackendPresentationResourceRetirementTracker>::Ok(std::move(tracker));
 }
 
-auto BackendPresentationTargetRetirementTracker::Enqueue(
-    BackendPresentationTargetRetirementRequest request) -> Result<void> {
-    if (!request.key.IsValid()) {
-        return Result<void>::Err(RetirementError(
-            ErrorCode::InvalidData, "Presentation target retirement requires a valid key"));
-    }
+auto BackendPresentationResourceRetirementTracker::Reserve(
+    BackendPresentationResourceRetirementRequest request)
+    -> Result<BackendPresentationRetirementId> {
     if (!IsKnownWsiMode(request.wsiMode)) {
-        return Result<void>::Err(RetirementError(
+        return Result<BackendPresentationRetirementId>::Err(RetirementError(
             ErrorCode::InvalidData, "Presentation target retirement received an unknown WSI mode"));
     }
     switch (request.wsiMode) {
     case BackendPresentationWsiRetirementMode::AlreadyComplete:
     case BackendPresentationWsiRetirementMode::SharedPresentQueueDrain:
         if (request.wsiCompletionIdentity != 0) {
-            return Result<void>::Err(RetirementError(
+            return Result<BackendPresentationRetirementId>::Err(RetirementError(
                 ErrorCode::InvalidData,
                 "Only pollable presentation retirement may carry a WSI completion identity"));
         }
         break;
     case BackendPresentationWsiRetirementMode::PollableCompletion:
         if (request.wsiCompletionIdentity == 0) {
-            return Result<void>::Err(RetirementError(
+            return Result<BackendPresentationRetirementId>::Err(RetirementError(
                 ErrorCode::InvalidData,
                 "Pollable presentation retirement requires a WSI completion identity"));
         }
         break;
     }
 
-    for (const Entry& entry : entries_) {
-        if (entry.request.key == request.key) {
-            return Result<void>::Err(RetirementError(
-                ErrorCode::AlreadyExists, "Presentation target retirement key is already queued"));
-        }
-        if (SameRegistrySlot(entry.request.key, request.key)) {
-            return Result<void>::Err(RetirementError(
-                ErrorCode::InvalidState,
-                "Presentation target registry slot already has another retirement queued"));
-        }
-    }
-    if (entries_.size() >= maxOutstandingTickets_) {
-        return Result<void>::Err(RetirementError(
-            ErrorCode::PoolExhausted, "Presentation target retirement queue budget is exhausted"));
+    if (entries_.size() >= maxOutstandingRetirements_ || nextRetirementId_ == 0) {
+        return Result<BackendPresentationRetirementId>::Err(RetirementError(
+            ErrorCode::PoolExhausted, "Presentation resource retirement budget is exhausted"));
     }
 
+    const BackendPresentationRetirementId id{nextRetirementId_};
+    nextRetirementId_ =
+        nextRetirementId_ == std::numeric_limits<std::uint64_t>::max() ? 0 : nextRetirementId_ + 1;
     Entry entry{
+        .id = id,
         .request = request,
         .gpuComplete = !request.lastGpuProgress.IsValid() ||
                        (observedCompletedGpuProgress_.IsValid() &&
                         request.lastGpuProgress <= observedCompletedGpuProgress_),
         .wsiComplete = request.wsiMode == BackendPresentationWsiRetirementMode::AlreadyComplete,
     };
-    RefreshEntryState(entry);
     entries_.push_back(std::move(entry));
+    return Result<BackendPresentationRetirementId>::Ok(id);
+}
+
+auto BackendPresentationResourceRetirementTracker::CommitReservation(
+    BackendPresentationRetirementId id) -> Result<void> {
+    Entry* entry = FindEntry(id);
+    if (entry == nullptr) {
+        return Result<void>::Err(RetirementError(
+            ErrorCode::InvalidData, "Presentation retirement commit references a stale id"));
+    }
+    if (entry->state != EntryState::Reserved) {
+        return Result<void>::Err(RetirementError(
+            ErrorCode::InvalidState, "Presentation retirement reservation is already committed"));
+    }
+    entry->state = EntryState::WaitingForCompletion;
+    RefreshEntryState(*entry);
     return Result<void>::Ok();
 }
 
-auto BackendPresentationTargetRetirementTracker::Service(
+auto BackendPresentationResourceRetirementTracker::CancelReservation(
+    BackendPresentationRetirementId id) -> Result<void> {
+    const auto found = std::find_if(entries_.begin(), entries_.end(),
+                                    [id](const Entry& entry) { return entry.id == id; });
+    if (found == entries_.end()) {
+        return Result<void>::Err(RetirementError(
+            ErrorCode::InvalidData, "Presentation retirement cancel references a stale id"));
+    }
+    if (found->state != EntryState::Reserved) {
+        return Result<void>::Err(RetirementError(
+            ErrorCode::InvalidState, "Committed presentation retirement cannot be cancelled"));
+    }
+    entries_.erase(found);
+    return Result<void>::Ok();
+}
+
+auto BackendPresentationResourceRetirementTracker::Service(
     BackendPresentationRetirementServiceMode mode,
     BackendPresentationRetirementServiceEvidence evidence)
     -> Result<BackendPresentationRetirementServiceResult> {
@@ -134,6 +158,9 @@ auto BackendPresentationTargetRetirementTracker::Service(
 
     bool hasPendingSharedDrain = false;
     for (const Entry& entry : entries_) {
+        if (entry.state == EntryState::Reserved) {
+            continue;
+        }
         if (entry.request.wsiMode ==
                 BackendPresentationWsiRetirementMode::SharedPresentQueueDrain &&
             !entry.wsiComplete) {
@@ -151,22 +178,27 @@ auto BackendPresentationTargetRetirementTracker::Service(
     // partially advance earlier tickets or the device GPU frontier.
     for (std::size_t index = 0; index < evidence.completedPollablePresentations.size(); ++index) {
         const auto& completion = evidence.completedPollablePresentations[index];
-        if (!completion.key.IsValid() || completion.completionIdentity == 0) {
+        if (!completion.id.IsValid() || completion.completionIdentity == 0) {
             return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
                 ErrorCode::InvalidData, "Pollable presentation completion evidence is invalid"));
         }
         for (std::size_t prior = 0; prior < index; ++prior) {
-            if (evidence.completedPollablePresentations[prior].key == completion.key) {
+            if (evidence.completedPollablePresentations[prior].id == completion.id) {
                 return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
                     ErrorCode::InvalidData,
                     "Pollable presentation completion evidence contains a duplicate key"));
             }
         }
-        const Entry* entry = FindEntry(completion.key);
+        const Entry* entry = FindEntry(completion.id);
         if (entry == nullptr) {
             return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
                 ErrorCode::InvalidData,
                 "Pollable presentation completion references a stale retirement key"));
+        }
+        if (entry->state == EntryState::Reserved) {
+            return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
+                ErrorCode::InvalidState,
+                "Pollable presentation completion references an uncommitted reservation"));
         }
         if (entry->request.wsiMode != BackendPresentationWsiRetirementMode::PollableCompletion) {
             return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
@@ -184,17 +216,23 @@ auto BackendPresentationTargetRetirementTracker::Service(
         observedCompletedGpuProgress_ = evidence.completedGpuProgress;
     }
     for (Entry& entry : entries_) {
+        if (entry.state == EntryState::Reserved) {
+            continue;
+        }
         if (!entry.gpuComplete && observedCompletedGpuProgress_.IsValid() &&
             entry.request.lastGpuProgress <= observedCompletedGpuProgress_) {
             entry.gpuComplete = true;
         }
     }
     for (const auto& completion : evidence.completedPollablePresentations) {
-        Entry* entry = FindEntry(completion.key);
+        Entry* entry = FindEntry(completion.id);
         entry->wsiComplete = true;
     }
     if (evidence.sharedPresentQueueDrainCompleted) {
         for (Entry& entry : entries_) {
+            if (entry.state == EntryState::Reserved) {
+                continue;
+            }
             if (entry.request.wsiMode ==
                 BackendPresentationWsiRetirementMode::SharedPresentQueueDrain) {
                 entry.wsiComplete = true;
@@ -203,12 +241,15 @@ auto BackendPresentationTargetRetirementTracker::Service(
     }
 
     BackendPresentationRetirementServiceResult result;
-    result.outstandingTicketCount = static_cast<std::uint32_t>(entries_.size());
+    result.outstandingRetirementCount = static_cast<std::uint32_t>(entries_.size());
     result.readyForDestruction.reserve(entries_.size());
     for (Entry& entry : entries_) {
+        if (entry.state == EntryState::Reserved) {
+            continue;
+        }
         RefreshEntryState(entry);
         if (entry.state == EntryState::ReadyForDestruction) {
-            result.readyForDestruction.push_back(entry.request.key);
+            result.readyForDestruction.push_back(entry.id);
         }
         if (entry.request.wsiMode ==
                 BackendPresentationWsiRetirementMode::SharedPresentQueueDrain &&
@@ -219,14 +260,14 @@ auto BackendPresentationTargetRetirementTracker::Service(
     return Result<BackendPresentationRetirementServiceResult>::Ok(std::move(result));
 }
 
-auto BackendPresentationTargetRetirementTracker::AcknowledgeDestruction(
-    BackendPresentationTargetRetirementKey key) -> Result<void> {
-    if (!key.IsValid()) {
+auto BackendPresentationResourceRetirementTracker::AcknowledgeDestruction(
+    BackendPresentationRetirementId id) -> Result<void> {
+    if (!id.IsValid()) {
         return Result<void>::Err(RetirementError(
-            ErrorCode::InvalidData, "Presentation target destruction requires a valid key"));
+            ErrorCode::InvalidData, "Presentation resource destruction requires a valid id"));
     }
     const auto found = std::find_if(entries_.begin(), entries_.end(),
-                                    [key](const Entry& entry) { return entry.request.key == key; });
+                                    [id](const Entry& entry) { return entry.id == id; });
     if (found == entries_.end()) {
         return Result<void>::Err(
             RetirementError(ErrorCode::InvalidData,
@@ -242,37 +283,40 @@ auto BackendPresentationTargetRetirementTracker::AcknowledgeDestruction(
     return Result<void>::Ok();
 }
 
-auto BackendPresentationTargetRetirementTracker::ValidateEmpty(const char* operation) const
+auto BackendPresentationResourceRetirementTracker::ValidateEmpty(const char* operation) const
     -> Result<void> {
     if (entries_.empty()) {
         return Result<void>::Ok();
     }
     return Result<void>::Err(RetirementError(
         ErrorCode::InvalidState,
-        OperationName(operation) + ": presentation target retirement queue is not empty; tickets=" +
+        OperationName(operation) + ": presentation resource retirement queue is not empty; count=" +
             std::to_string(entries_.size())));
 }
 
-auto BackendPresentationTargetRetirementTracker::OutstandingTicketCount() const noexcept
+auto BackendPresentationResourceRetirementTracker::OutstandingRetirementCount() const noexcept
     -> std::uint32_t {
     return static_cast<std::uint32_t>(entries_.size());
 }
 
-auto BackendPresentationTargetRetirementTracker::FindEntry(
-    BackendPresentationTargetRetirementKey key) noexcept -> Entry* {
+auto BackendPresentationResourceRetirementTracker::FindEntry(
+    BackendPresentationRetirementId id) noexcept -> Entry* {
     const auto found = std::find_if(entries_.begin(), entries_.end(),
-                                    [key](const Entry& entry) { return entry.request.key == key; });
+                                    [id](const Entry& entry) { return entry.id == id; });
     return found != entries_.end() ? &*found : nullptr;
 }
 
-auto BackendPresentationTargetRetirementTracker::FindEntry(
-    BackendPresentationTargetRetirementKey key) const noexcept -> const Entry* {
+auto BackendPresentationResourceRetirementTracker::FindEntry(
+    BackendPresentationRetirementId id) const noexcept -> const Entry* {
     const auto found = std::find_if(entries_.begin(), entries_.end(),
-                                    [key](const Entry& entry) { return entry.request.key == key; });
+                                    [id](const Entry& entry) { return entry.id == id; });
     return found != entries_.end() ? &*found : nullptr;
 }
 
-void BackendPresentationTargetRetirementTracker::RefreshEntryState(Entry& entry) noexcept {
+void BackendPresentationResourceRetirementTracker::RefreshEntryState(Entry& entry) noexcept {
+    if (entry.state == EntryState::Reserved) {
+        return;
+    }
     entry.state = entry.gpuComplete && entry.wsiComplete ? EntryState::ReadyForDestruction
                                                          : EntryState::WaitingForCompletion;
 }

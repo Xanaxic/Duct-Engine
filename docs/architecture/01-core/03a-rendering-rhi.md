@@ -152,9 +152,17 @@ standards:
 - **resize/recreate**：Window owner 通过 `NotifyPresentationTargetExtentChanged(target, width, height)` 更新
   指定 target。backend 在安全边界重建 target-local native resources；零 extent/out-of-date/occluded 进入
   typed unavailable/not-present facts，不冒充 Presented。Vulkan surface capabilities 在最小化期间报告的
-  `0 x 0` 同样分类为 deferred `ZeroExtent`；保留旧 swapchain，恢复到正 extent 后再重建。
+  `0 x 0` 同样分类为 deferred `ZeroExtent`；保留旧 swapchain，恢复到正 extent 后再重建。D3D12
+  只在该 target 最后一次 post-present queue progress 已完成时执行 `ResizeBuffers`；否则该 target
+  当批返回 `NotReady`，同批其他 target 继续。Vulkan 使用 `oldSwapchain` 创建 replacement，并把旧
+  swapchain generation 移入有界 retirement storage；即使 native replacement 创建已使旧 generation
+  retired 后失败，旧 payload 也仍由 GPU + WSI 两道 completion gate 持有，不会丢失或提前销毁。
+  正常 resize/recreate 路径不执行 device-wide idle 或 present-queue drain。
 - **release**：release 立即使 live handle lookup 失效，但 native payload 只在 common GPU progress 与 WSI
-  completion 都满足后销毁。normal target close 不允许用隐式 device-wide `WaitIdle()` 代替 retirement。
+  completion 都满足后销毁。shared backend tracker 以 opaque retirement id 同时管理 target 与 retired
+  swapchain generation；irreversible native/registry transition 前必须先预留容量。normal target close
+  不允许用隐式 device-wide `WaitIdle()` 代替 retirement；缺少 pollable WSI completion 的 backend 只能
+  在显式 `AllowPresentQueueDrain` safe point 使用共享 present-queue drain。
 
 #### 1.3 资源创建 API (Resource Creation)
 - **RHIBuffer 详细参数**：
@@ -325,11 +333,15 @@ standards:
       和 `SubmitAndPresent`，并支撑当前 Forward D3D12 product path。AS storage/barrier execution、
       dedicated async queue、shader-visible bindless product table、压缩/深度 copy/readback 和更完整
       image-diff/perf gates 仍是显式缺口。
-      D3D12 submit 使用 per-frame command allocator 与 per-frame fence slot：submit 后 signal 并记录
-      当前 frame slot 的 fence，下一次 active presentation batch 复用该 slot 时才等待；
+      D3D12 submit 使用 per-frame command allocator 与 per-frame fence slot：command list 执行并完成
+      本批所有 `Present` 后才向同一 direct queue signal，所得 common progress 同时作为 frame slot、
+      submitted resource last-use 与 acquired target post-present completion frontier；下一次 active
+      presentation batch 复用该 slot 时才等待；
       `Present` 失败也保留已提交 slot fence 并推进 frame slot；`ID3D12GraphicsCommandList::Close`
-      失败会丢弃并重建 command list，避免复用不可再 reset 的对象；`WaitIdle()`、resize 和
-      teardown 才执行全队列 flush，禁止每帧 present 后强制 `WaitForGpu()`。
+      失败会丢弃并重建 command list，避免复用不可再 reset 的对象；pending resize 只轮询目标的
+      post-present frontier，未完成时返回 target-local `NotReady`，不会阻塞其他 target。只有显式
+      `WaitIdle()`、teardown 或获批的 retirement drain safe point 才执行全队列 flush，禁止常规
+      resize 或每帧 present 强制 `WaitForGpu()`。
       `RHIDevice::WaitForFrameCompletion(FrameResourceContext)` 是 backend-neutral frame
       retirement 合同：调用方只能在真实 backend fence 已 signal 后把对应 render-core
       frame token 标记为 GPU retired，不能在 submit/present 后立即伪造退休。当前 Vulkan 与

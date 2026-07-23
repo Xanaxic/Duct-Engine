@@ -246,9 +246,26 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
                              std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
                              std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
                              std::uint32_t preferredWidth, std::uint32_t preferredHeight,
-                             bool requireTransferSrc, VkSwapchainKHR oldSwapchain,
+                             bool requireTransferSrc,
                              std::optional<std::uint32_t> frozenDeviceFrameSlotCount)
     -> Result<VulkanSwapchain> {
+    bool nativeCreateAttempted = false;
+    return CreateTracked(physicalDevice, device, surface, graphicsQueueFamily, presentQueueFamily,
+                         maxFramesInFlight, preferredPresentMode, preferredWidth, preferredHeight,
+                         requireTransferSrc, VK_NULL_HANDLE, frozenDeviceFrameSlotCount,
+                         nativeCreateAttempted);
+}
+
+auto VulkanSwapchain::CreateTracked(VkPhysicalDevice physicalDevice, VkDevice device,
+                                    VkSurfaceKHR surface, std::uint32_t graphicsQueueFamily,
+                                    std::uint32_t presentQueueFamily,
+                                    std::uint32_t maxFramesInFlight,
+                                    PresentMode preferredPresentMode, std::uint32_t preferredWidth,
+                                    std::uint32_t preferredHeight, bool requireTransferSrc,
+                                    VkSwapchainKHR oldSwapchain,
+                                    std::optional<std::uint32_t> frozenDeviceFrameSlotCount,
+                                    bool& nativeCreateAttempted) -> Result<VulkanSwapchain> {
+    nativeCreateAttempted = false;
 
     // ── Surface queries ─────────────────────────────────────────
     auto surfaceFormatResult = ChooseSurfaceFormat(physicalDevice, surface);
@@ -331,6 +348,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
 
     // ── Create swapchain ────────────────────────────────────────
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    nativeCreateAttempted = true;
     const VkResult result = vkCreateSwapchainKHR(device, &createInfo, nullptr, &swapchain);
     if (result != VK_SUCCESS) {
         return Result<VulkanSwapchain>::Err(
@@ -446,60 +464,89 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
         maxFramesInFlight, preferredPresentMode, requireTransferSrc));
 }
 
-// ── VulkanSwapchain::Recreate ───────────────────────────────────
+// ── VulkanSwapchain replacement ─────────────────────────────────
 
-auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height)
-    -> Result<VulkanSwapchainRecreateDisposition> {
-    const auto deferZeroExtent = [this](VkExtent2D extent) {
-        needsRecreation_ = true;
-        pendingWidth_ = extent.width;
-        pendingHeight_ = extent.height;
-        return Result<VulkanSwapchainRecreateDisposition>::Ok(
-            VulkanSwapchainRecreateDisposition::DeferredZeroExtent);
-    };
+auto VulkanSwapchainReplacementOutcome::DeferredZeroExtent() -> VulkanSwapchainReplacementOutcome {
+    return VulkanSwapchainReplacementOutcome(
+        VulkanSwapchainReplacementDisposition::DeferredZeroExtent, std::nullopt, std::nullopt);
+}
+
+auto VulkanSwapchainReplacementOutcome::Created(VulkanSwapchain replacement)
+    -> VulkanSwapchainReplacementOutcome {
+    return VulkanSwapchainReplacementOutcome(VulkanSwapchainReplacementDisposition::Created,
+                                             std::move(replacement), std::nullopt);
+}
+
+auto VulkanSwapchainReplacementOutcome::FailedBeforeOldRetirement(Error error)
+    -> VulkanSwapchainReplacementOutcome {
+    return VulkanSwapchainReplacementOutcome(
+        VulkanSwapchainReplacementDisposition::FailedBeforeOldRetirement, std::nullopt,
+        std::move(error));
+}
+
+auto VulkanSwapchainReplacementOutcome::FailedAfterOldRetirement(Error error)
+    -> VulkanSwapchainReplacementOutcome {
+    return VulkanSwapchainReplacementOutcome(
+        VulkanSwapchainReplacementDisposition::FailedAfterOldRetirement, std::nullopt,
+        std::move(error));
+}
+
+auto VulkanSwapchainReplacementOutcome::TakeReplacement() && -> VulkanSwapchain {
+    DUCT_ASSERT(disposition_ == VulkanSwapchainReplacementDisposition::Created &&
+                    replacement_.has_value(),
+                "Vulkan swapchain replacement outcome has no replacement");
+    return std::move(*replacement_);
+}
+
+auto VulkanSwapchainReplacementOutcome::TakeError() && -> Error {
+    DUCT_ASSERT((disposition_ == VulkanSwapchainReplacementDisposition::FailedBeforeOldRetirement ||
+                 disposition_ == VulkanSwapchainReplacementDisposition::FailedAfterOldRetirement) &&
+                    error_.has_value(),
+                "Vulkan swapchain replacement outcome has no error");
+    return std::move(*error_);
+}
+
+auto VulkanSwapchain::CreateReplacement(std::uint32_t width, std::uint32_t height) const
+    -> VulkanSwapchainReplacementOutcome {
     if (width == 0 || height == 0) {
-        return deferZeroExtent(VkExtent2D{.width = width, .height = height});
+        return VulkanSwapchainReplacementOutcome::DeferredZeroExtent();
     }
 
     VkSurfaceCapabilitiesKHR capabilities{};
     const VkResult capabilitiesResult =
         vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice_, surface_, &capabilities);
     if (capabilitiesResult != VK_SUCCESS) {
-        return Result<VulkanSwapchainRecreateDisposition>::Err(
+        return VulkanSwapchainReplacementOutcome::FailedBeforeOldRetirement(
             MakeVkError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR(recreate)", capabilitiesResult,
                         ErrorCode::SwapchainCreationFailed));
     }
     const VkExtent2D recreateExtent = ChooseExtent(capabilities, width, height);
     if (detail::ClassifyVulkanSwapchainExtent(recreateExtent) ==
         detail::VulkanSwapchainExtentDisposition::ZeroExtent) {
-        return deferZeroExtent(recreateExtent);
+        return VulkanSwapchainReplacementOutcome::DeferredZeroExtent();
     }
 
-    auto recreated = Create(physicalDevice_, device_, surface_, graphicsQueueFamily_,
-                            presentQueueFamily_, requestedMaxFramesInFlight_, preferredPresentMode_,
-                            width, height, requireTransferSrc_, swapchain_, frameSyncSlotCount_);
+    bool nativeCreateAttempted = false;
+    auto recreated =
+        CreateTracked(physicalDevice_, device_, surface_, graphicsQueueFamily_, presentQueueFamily_,
+                      requestedMaxFramesInFlight_, preferredPresentMode_, width, height,
+                      requireTransferSrc_, swapchain_, frameSyncSlotCount_, nativeCreateAttempted);
     if (recreated.IsErr()) {
-        // The surface can become minimized between the preflight query and Create's query. Preserve
-        // the old swapchain and classify that race as deferred availability instead of a fatal
-        // recreation failure.
+        Error error = std::move(recreated).TakeError();
+        if (nativeCreateAttempted) {
+            return VulkanSwapchainReplacementOutcome::FailedAfterOldRetirement(std::move(error));
+        }
         VkSurfaceCapabilitiesKHR retryCapabilities{};
         const VkResult retryResult = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
             physicalDevice_, surface_, &retryCapabilities);
         if (retryResult == VK_SUCCESS &&
             detail::ClassifyVulkanSwapchainExtent(ChooseExtent(retryCapabilities, width, height)) ==
                 detail::VulkanSwapchainExtentDisposition::ZeroExtent) {
-            return deferZeroExtent(ChooseExtent(retryCapabilities, width, height));
+            return VulkanSwapchainReplacementOutcome::DeferredZeroExtent();
         }
-        return Result<VulkanSwapchainRecreateDisposition>::Err(std::move(recreated).TakeError());
+        return VulkanSwapchainReplacementOutcome::FailedBeforeOldRetirement(std::move(error));
     }
-
-    *this = std::move(recreated).Unwrap();
-    needsRecreation_ = false;
-    pendingWidth_ = 0;
-    pendingHeight_ = 0;
-
-    return Result<VulkanSwapchainRecreateDisposition>::Ok(
-        VulkanSwapchainRecreateDisposition::Recreated);
+    return VulkanSwapchainReplacementOutcome::Created(std::move(recreated).Unwrap());
 }
 
 // ── VulkanSwapchain::AcquireNextImage ───────────────────────────

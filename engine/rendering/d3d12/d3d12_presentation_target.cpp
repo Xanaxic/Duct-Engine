@@ -195,7 +195,7 @@ void D3D12PresentationTarget::RequestResize(std::uint32_t width, std::uint32_t h
     pendingHeight_ = height;
 }
 
-auto D3D12PresentationTarget::ApplyPendingResizeAfterGpuIdle() -> Result<void> {
+auto D3D12PresentationTarget::ApplyPendingResizeAfterGpuCompletion() -> Result<void> {
     if (!resizePending_) {
         return Result<void>::Err(PresentationTargetError(
             ErrorCode::InvalidState, "D3D12 presentation target has no pending resize"));

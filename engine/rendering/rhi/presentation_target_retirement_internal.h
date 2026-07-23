@@ -1,6 +1,5 @@
 #pragma once
 
-#include "presentation_target_registry_internal.h"
 #include "rhi_device.h"
 
 #include <cstdint>
@@ -9,9 +8,9 @@
 
 namespace duct::rhi::detail {
 
-// Backend-private retirement policy for public presentation targets. Native Vulkan/DXGI
-// completion primitives stay in their backend; this tracker accepts only evidence produced by
-// those owners and prevents GPU-only retirement from destroying a live presentation resource.
+// Backend-private retirement policy for presentation resources. Native Vulkan/DXGI completion
+// primitives and resource payloads stay in their backend; this tracker accepts only evidence
+// produced by those owners and prevents GPU-only retirement from destroying a live WSI resource.
 enum class BackendPresentationWsiRetirementMode : std::uint8_t {
     AlreadyComplete,
     PollableCompletion,
@@ -23,8 +22,15 @@ enum class BackendPresentationRetirementServiceMode : std::uint8_t {
     AllowPresentQueueDrain,
 };
 
-struct BackendPresentationTargetRetirementRequest {
-    BackendPresentationTargetRetirementKey key{};
+struct BackendPresentationRetirementId {
+    std::uint64_t value = 0;
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0; }
+    constexpr auto operator==(const BackendPresentationRetirementId&) const noexcept
+        -> bool = default;
+};
+
+struct BackendPresentationResourceRetirementRequest {
     GpuProgressValue lastGpuProgress{};
     BackendPresentationWsiRetirementMode wsiMode =
         BackendPresentationWsiRetirementMode::AlreadyComplete;
@@ -34,7 +40,7 @@ struct BackendPresentationTargetRetirementRequest {
 };
 
 struct BackendPollablePresentCompletionEvidence {
-    BackendPresentationTargetRetirementKey key{};
+    BackendPresentationRetirementId id{};
     std::uint64_t completionIdentity = 0;
 };
 
@@ -48,66 +54,71 @@ struct BackendPresentationRetirementServiceEvidence {
 };
 
 struct BackendPresentationRetirementServiceResult {
-    // Stable enqueue order. Entries remain tracked and continue to appear until the backend
+    // Stable reservation order. Entries remain tracked and continue to appear until the backend
     // destroys native resources and calls AcknowledgeDestruction().
-    std::vector<BackendPresentationTargetRetirementKey> readyForDestruction;
-    std::uint32_t outstandingTicketCount = 0;
+    std::vector<BackendPresentationRetirementId> readyForDestruction;
+    std::uint32_t outstandingRetirementCount = 0;
     bool presentQueueDrainRequired = false;
 };
 
-// Device-owned, single-threaded policy. The bounded queue includes entries already ready for
-// destruction so a stalled native destroy/registry completion path cannot silently exceed budget.
-class BackendPresentationTargetRetirementTracker {
+// Device-owned, single-threaded policy. Reserve before an irreversible native/registry transition,
+// then commit only after that transition occurs. The bounded queue includes reservations and
+// entries already ready for destruction so no failure path can silently exceed the resource budget.
+class BackendPresentationResourceRetirementTracker {
   public:
-    [[nodiscard]] static auto Create(std::uint32_t maxOutstandingTickets)
-        -> Result<BackendPresentationTargetRetirementTracker>;
+    [[nodiscard]] static auto Create(std::uint32_t maxOutstandingRetirements)
+        -> Result<BackendPresentationResourceRetirementTracker>;
 
-    BackendPresentationTargetRetirementTracker(const BackendPresentationTargetRetirementTracker&) =
-        delete;
-    auto operator=(const BackendPresentationTargetRetirementTracker&)
-        -> BackendPresentationTargetRetirementTracker& = delete;
-    BackendPresentationTargetRetirementTracker(
-        BackendPresentationTargetRetirementTracker&&) noexcept = default;
-    auto operator=(BackendPresentationTargetRetirementTracker&&) noexcept
-        -> BackendPresentationTargetRetirementTracker& = default;
+    BackendPresentationResourceRetirementTracker(
+        const BackendPresentationResourceRetirementTracker&) = delete;
+    auto operator=(const BackendPresentationResourceRetirementTracker&)
+        -> BackendPresentationResourceRetirementTracker& = delete;
+    BackendPresentationResourceRetirementTracker(
+        BackendPresentationResourceRetirementTracker&&) noexcept = default;
+    auto operator=(BackendPresentationResourceRetirementTracker&&) noexcept
+        -> BackendPresentationResourceRetirementTracker& = default;
 
-    [[nodiscard]] auto Enqueue(BackendPresentationTargetRetirementRequest request) -> Result<void>;
+    [[nodiscard]] auto Reserve(BackendPresentationResourceRetirementRequest request)
+        -> Result<BackendPresentationRetirementId>;
+    [[nodiscard]] auto CommitReservation(BackendPresentationRetirementId id) -> Result<void>;
+    [[nodiscard]] auto CancelReservation(BackendPresentationRetirementId id) -> Result<void>;
     [[nodiscard]] auto Service(BackendPresentationRetirementServiceMode mode,
                                BackendPresentationRetirementServiceEvidence evidence)
         -> Result<BackendPresentationRetirementServiceResult>;
 
-    // Call only after backend-native views/framebuffers, swapchain, and surface have been destroyed
-    // in that order. This method never performs destruction and never completes the registry key.
-    [[nodiscard]] auto AcknowledgeDestruction(BackendPresentationTargetRetirementKey key)
-        -> Result<void>;
+    // Call only after the backend-native payload has been destroyed in its required order. This
+    // method never performs destruction and never completes a public presentation-target registry.
+    [[nodiscard]] auto AcknowledgeDestruction(BackendPresentationRetirementId id) -> Result<void>;
 
     [[nodiscard]] auto ValidateEmpty(const char* operation) const -> Result<void>;
-    [[nodiscard]] auto OutstandingTicketCount() const noexcept -> std::uint32_t;
+    [[nodiscard]] auto OutstandingRetirementCount() const noexcept -> std::uint32_t;
 
   private:
     enum class EntryState : std::uint8_t {
+        Reserved,
         WaitingForCompletion,
         ReadyForDestruction,
     };
 
     struct Entry {
-        BackendPresentationTargetRetirementRequest request{};
+        BackendPresentationRetirementId id{};
+        BackendPresentationResourceRetirementRequest request{};
         bool gpuComplete = false;
         bool wsiComplete = false;
-        EntryState state = EntryState::WaitingForCompletion;
+        EntryState state = EntryState::Reserved;
     };
 
-    explicit BackendPresentationTargetRetirementTracker(std::uint32_t maxOutstandingTickets)
-        : maxOutstandingTickets_(maxOutstandingTickets) {}
+    explicit BackendPresentationResourceRetirementTracker(std::uint32_t maxOutstandingRetirements)
+        : maxOutstandingRetirements_(maxOutstandingRetirements) {}
 
-    [[nodiscard]] auto FindEntry(BackendPresentationTargetRetirementKey key) noexcept -> Entry*;
-    [[nodiscard]] auto FindEntry(BackendPresentationTargetRetirementKey key) const noexcept
-        -> const Entry*;
+    [[nodiscard]] auto FindEntry(BackendPresentationRetirementId id) noexcept -> Entry*;
+    [[nodiscard]] auto FindEntry(BackendPresentationRetirementId id) const noexcept -> const Entry*;
     void RefreshEntryState(Entry& entry) noexcept;
 
     std::vector<Entry> entries_;
     GpuProgressValue observedCompletedGpuProgress_{};
-    std::uint32_t maxOutstandingTickets_ = 0;
+    std::uint64_t nextRetirementId_ = 1;
+    std::uint32_t maxOutstandingRetirements_ = 0;
 };
 
 } // namespace duct::rhi::detail

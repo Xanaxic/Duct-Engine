@@ -29,6 +29,7 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <new>
 #include <optional>
 #include <set>
 #include <string>
@@ -181,27 +182,42 @@ struct PresentationTargetHandleHasher {
 constexpr std::uint32_t kMaxOutstandingPresentationRetirements = 64;
 constexpr std::uint32_t kMaxPresentFencesPerTarget = 64;
 
-struct VulkanPresentationRecord {
-    VkSurfaceKHR surface = VK_NULL_HANDLE;
-    std::unique_ptr<VulkanSwapchain> swapchain;
+struct VulkanPresentationGeneration {
+    std::optional<VulkanSwapchain> swapchain;
     std::vector<VkFence> presentFences;
     std::vector<std::uint8_t> presentFencePending;
     GpuProgressValue lastGpuProgress{};
     std::uint64_t lastPresentSerial = 0;
+    bool hasQueuedPresent = false;
+};
+
+struct VulkanPresentationRecord {
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    std::unique_ptr<VulkanPresentationGeneration> activeGeneration;
     std::uint32_t pendingWidth = 0;
     std::uint32_t pendingHeight = 0;
+    std::uint32_t retiredGenerationCount = 0;
     bool extentChanged = false;
-    bool hasQueuedPresent = false;
     bool acquireWasSuboptimal = false;
     bool transferSource = false;
 };
 
 struct VulkanPresentationRetirementRecord {
     ::duct::rhi::detail::BackendPresentationTargetRetirementKey key{};
+    ::duct::rhi::detail::BackendPresentationRetirementId retirementId{};
     ::duct::rhi::detail::BackendPresentationWsiRetirementMode wsiMode =
         ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete;
     std::uint64_t wsiCompletionIdentity = 0;
     bool retired = false;
+};
+
+struct VulkanRetiredGenerationRecord {
+    ::duct::rhi::detail::BackendPresentationRetirementId retirementId{};
+    PresentationTargetHandle owner{};
+    std::unique_ptr<VulkanPresentationGeneration> generation;
+    ::duct::rhi::detail::BackendPresentationWsiRetirementMode wsiMode =
+        ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete;
+    std::uint64_t wsiCompletionIdentity = 0;
 };
 
 } // namespace
@@ -229,18 +245,22 @@ struct VulkanDevice::Impl {
         resourceManager_.Shutdown();
 
         for (auto& record : presentationTargets_) {
-            for (VkFence fence : record.presentFences) {
-                if (fence != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
-                    vkDestroyFence(device_, fence, nullptr);
-                }
+            if (record.activeGeneration != nullptr) {
+                DestroyPresentFences(*record.activeGeneration);
+                record.activeGeneration.reset();
             }
-            record.presentFences.clear();
-            record.swapchain.reset();
             if (record.surface != VK_NULL_HANDLE && instance_.Get() != VK_NULL_HANDLE) {
                 vkDestroySurfaceKHR(instance_.Get(), record.surface, nullptr);
                 record.surface = VK_NULL_HANDLE;
             }
         }
+        for (auto& record : retiredGenerationRecords_) {
+            if (record.generation != nullptr) {
+                DestroyPresentFences(*record.generation);
+                record.generation.reset();
+            }
+        }
+        retiredGenerationRecords_.clear();
         presentationTargets_.clear();
 
         if (device_ != VK_NULL_HANDLE) {
@@ -276,11 +296,11 @@ struct VulkanDevice::Impl {
     VulkanCopyService copyService_;
 
     ::duct::rhi::detail::BackendPresentationTargetRegistry presentationTargetRegistry_;
-    std::optional<::duct::rhi::detail::BackendPresentationTargetRetirementTracker>
+    std::optional<::duct::rhi::detail::BackendPresentationResourceRetirementTracker>
         presentationRetirementTracker_;
     std::vector<VulkanPresentationRecord> presentationTargets_;
-    std::unordered_map<std::uint64_t, VulkanPresentationRetirementRecord>
-        presentationRetirementRecords_;
+    std::vector<VulkanPresentationRetirementRecord> presentationRetirementRecords_;
+    std::vector<VulkanRetiredGenerationRecord> retiredGenerationRecords_;
     PresentationTargetHandle primaryPresentationTarget_{};
     std::vector<PresentationTargetHandle> activePresentationTargets_;
     std::unordered_map<PresentationTargetHandle, std::uint32_t, PresentationTargetHandleHasher>
@@ -299,20 +319,25 @@ struct VulkanDevice::Impl {
     [[nodiscard]] auto ResolvePresentationRecord(PresentationTargetHandle handle,
                                                  const char* operation)
         -> Result<std::reference_wrapper<VulkanPresentationRecord>>;
+    [[nodiscard]] auto ResolvePresentationOwnerRecord(PresentationTargetHandle handle,
+                                                      const char* operation)
+        -> Result<std::reference_wrapper<VulkanPresentationRecord>>;
     [[nodiscard]] auto ResolveActivePresentationRecord(PresentationTargetHandle handle,
                                                        const char* operation)
         -> Result<std::reference_wrapper<VulkanPresentationRecord>>;
     [[nodiscard]] auto IsAcquiredInActiveBatch(PresentationTargetHandle handle) const noexcept
         -> bool;
     void ClearActivePresentationBatch() noexcept;
-    [[nodiscard]] auto RecreatePresentationTarget(VulkanPresentationRecord& record,
+    [[nodiscard]] auto RecreatePresentationTarget(PresentationTargetHandle owner,
+                                                  VulkanPresentationRecord& record,
                                                   const char* operation) -> Result<void>;
     [[nodiscard]] auto PresentActiveTargets(GpuProgressValue submittedProgress)
         -> Result<std::vector<PresentationTargetSubmitOutcome>>;
-    [[nodiscard]] auto SelectPresentFence(VulkanPresentationRecord& record)
+    [[nodiscard]] auto SelectPresentFence(VulkanPresentationGeneration& generation)
         -> Result<std::optional<std::uint32_t>>;
-    [[nodiscard]] auto CreatePresentFences(VulkanPresentationRecord& record) -> Result<void>;
-    void DestroyPresentFences(VulkanPresentationRecord& record) noexcept;
+    [[nodiscard]] auto CreatePresentFences(VulkanPresentationGeneration& generation)
+        -> Result<void>;
+    void DestroyPresentFences(VulkanPresentationGeneration& generation) noexcept;
 
     void RecordDeviceLost(std::string message) {
         if (deviceLostObservers_.HasDeviceLost()) {
@@ -344,26 +369,33 @@ struct VulkanDevice::Impl {
     }
 };
 
-auto VulkanDevice::Impl::CreatePresentFences(VulkanPresentationRecord& record) -> Result<void> {
+auto VulkanDevice::Impl::CreatePresentFences(VulkanPresentationGeneration& generation)
+    -> Result<void> {
     if (!presentFenceEnabled_) {
         return Result<void>::Ok();
     }
-    if (record.swapchain == nullptr || record.swapchain->GetImageCount() == 0) {
+    if (!generation.swapchain.has_value() || generation.swapchain->GetImageCount() == 0) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "CreatePresentFences requires a live Vulkan swapchain",
                                  ErrorSubsystem::Rendering);
     }
-    const std::uint32_t initialFenceCount = record.swapchain->GetImageCount();
-    record.presentFences.reserve(std::max(initialFenceCount, kMaxPresentFencesPerTarget));
-    record.presentFencePending.reserve(std::max(initialFenceCount, kMaxPresentFencesPerTarget));
-    record.presentFences.assign(initialFenceCount, VK_NULL_HANDLE);
-    record.presentFencePending.assign(initialFenceCount, false);
+    const std::uint32_t initialFenceCount = generation.swapchain->GetImageCount();
+    if (initialFenceCount > kMaxPresentFencesPerTarget) {
+        return Result<void>::Err(
+            ErrorCode::PoolExhausted,
+            "Vulkan presentation image count exceeds the target-local presentation fence budget",
+            ErrorSubsystem::Rendering);
+    }
+    generation.presentFences.reserve(kMaxPresentFencesPerTarget);
+    generation.presentFencePending.reserve(kMaxPresentFencesPerTarget);
+    generation.presentFences.assign(initialFenceCount, VK_NULL_HANDLE);
+    generation.presentFencePending.assign(initialFenceCount, false);
     VkFenceCreateInfo fenceInfo{};
     fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    for (VkFence& fence : record.presentFences) {
+    for (VkFence& fence : generation.presentFences) {
         const VkResult result = vkCreateFence(device_, &fenceInfo, nullptr, &fence);
         if (result != VK_SUCCESS) {
-            DestroyPresentFences(record);
+            DestroyPresentFences(generation);
             RecordVkFailure("vkCreateFence(presentation)", result);
             return Result<void>::Err(MakeVkError("vkCreateFence(presentation)", result));
         }
@@ -371,16 +403,16 @@ auto VulkanDevice::Impl::CreatePresentFences(VulkanPresentationRecord& record) -
     return Result<void>::Ok();
 }
 
-void VulkanDevice::Impl::DestroyPresentFences(VulkanPresentationRecord& record) noexcept {
+void VulkanDevice::Impl::DestroyPresentFences(VulkanPresentationGeneration& generation) noexcept {
     if (device_ != VK_NULL_HANDLE) {
-        for (VkFence fence : record.presentFences) {
+        for (VkFence fence : generation.presentFences) {
             if (fence != VK_NULL_HANDLE) {
                 vkDestroyFence(device_, fence, nullptr);
             }
         }
     }
-    record.presentFences.clear();
-    record.presentFencePending.clear();
+    generation.presentFences.clear();
+    generation.presentFencePending.clear();
 }
 
 auto VulkanDevice::Impl::CreatePresentationTargetRecord(const platform::Window& window,
@@ -405,8 +437,10 @@ auto VulkanDevice::Impl::CreatePresentationTargetRecord(const platform::Window& 
     nativeRecord.surface = existingSurface;
 
     auto rollback = [&](Error root) -> Result<PresentationTargetHandle> {
-        DestroyPresentFences(nativeRecord);
-        nativeRecord.swapchain.reset();
+        if (nativeRecord.activeGeneration != nullptr) {
+            DestroyPresentFences(*nativeRecord.activeGeneration);
+            nativeRecord.activeGeneration.reset();
+        }
         if (nativeRecord.surface != VK_NULL_HANDLE && instance_.Get() != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(instance_.Get(), nativeRecord.surface, nullptr);
             nativeRecord.surface = VK_NULL_HANDLE;
@@ -453,13 +487,14 @@ auto VulkanDevice::Impl::CreatePresentationTargetRecord(const platform::Window& 
     auto swapchainResult = VulkanSwapchain::Create(
         physicalDevice_, device_, nativeRecord.surface, graphicsQueueFamily_, presentQueueFamily_,
         maxFramesInFlight_, desc.preferredPresentMode, width, height, desc.transferSource,
-        VK_NULL_HANDLE, maxFramesInFlight_);
+        maxFramesInFlight_);
     if (swapchainResult.IsErr()) {
         return rollback(std::move(swapchainResult).TakeError());
     }
-    nativeRecord.swapchain = std::make_unique<VulkanSwapchain>(std::move(swapchainResult).Unwrap());
+    nativeRecord.activeGeneration = std::make_unique<VulkanPresentationGeneration>();
+    nativeRecord.activeGeneration->swapchain.emplace(std::move(swapchainResult).Unwrap());
     nativeRecord.transferSource = desc.transferSource;
-    auto fences = CreatePresentFences(nativeRecord);
+    auto fences = CreatePresentFences(*nativeRecord.activeGeneration);
     if (fences.IsErr()) {
         return rollback(std::move(fences).TakeError());
     }
@@ -471,8 +506,10 @@ auto VulkanDevice::Impl::CreatePresentationTargetRecord(const platform::Window& 
     auto committed = presentationTargetRegistry_.CommitCreation(backendHandle);
     if (committed.IsErr()) {
         auto& stored = presentationTargets_[publicHandle.index];
-        DestroyPresentFences(stored);
-        stored.swapchain.reset();
+        if (stored.activeGeneration != nullptr) {
+            DestroyPresentFences(*stored.activeGeneration);
+            stored.activeGeneration.reset();
+        }
         if (stored.surface != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(instance_.Get(), stored.surface, nullptr);
         }
@@ -493,13 +530,30 @@ auto VulkanDevice::Impl::CreatePresentationTargetRecord(const platform::Window& 
 auto VulkanDevice::Impl::ResolvePresentationRecord(PresentationTargetHandle handle,
                                                    const char* operation)
     -> Result<std::reference_wrapper<VulkanPresentationRecord>> {
+    auto owner = ResolvePresentationOwnerRecord(handle, operation);
+    if (owner.IsErr()) {
+        return owner;
+    }
+    if (owner.Unwrap().get().activeGeneration == nullptr ||
+        !owner.Unwrap().get().activeGeneration->swapchain.has_value()) {
+        return Result<std::reference_wrapper<VulkanPresentationRecord>>::Err(
+            ErrorCode::InvalidState,
+            std::string(operation) + ": presentation target has no active Vulkan generation",
+            ErrorSubsystem::Rendering);
+    }
+    return owner;
+}
+
+auto VulkanDevice::Impl::ResolvePresentationOwnerRecord(PresentationTargetHandle handle,
+                                                        const char* operation)
+    -> Result<std::reference_wrapper<VulkanPresentationRecord>> {
     auto identity = presentationTargetRegistry_.ResolveLive(ToBackendTarget(handle), operation);
     if (identity.IsErr()) {
         return Result<std::reference_wrapper<VulkanPresentationRecord>>::Err(
             std::move(identity).TakeError());
     }
     if (handle.index >= presentationTargets_.size() ||
-        presentationTargets_[handle.index].swapchain == nullptr) {
+        presentationTargets_[handle.index].surface == VK_NULL_HANDLE) {
         return Result<std::reference_wrapper<VulkanPresentationRecord>>::Err(
             ErrorCode::InvalidState,
             std::string(operation) + ": presentation identity has no native Vulkan target",
@@ -534,27 +588,27 @@ void VulkanDevice::Impl::ClearActivePresentationBatch() noexcept {
     activePresentationBatchSerial_ = 0;
 }
 
-auto VulkanDevice::Impl::SelectPresentFence(VulkanPresentationRecord& record)
+auto VulkanDevice::Impl::SelectPresentFence(VulkanPresentationGeneration& generation)
     -> Result<std::optional<std::uint32_t>> {
     if (!presentFenceEnabled_) {
         return Result<std::optional<std::uint32_t>>::Ok(std::nullopt);
     }
-    if (record.presentFences.empty() ||
-        record.presentFences.size() != record.presentFencePending.size()) {
+    if (generation.presentFences.empty() ||
+        generation.presentFences.size() != generation.presentFencePending.size()) {
         return Result<std::optional<std::uint32_t>>::Err(
             ErrorCode::InvalidState, "Vulkan presentation fence pool storage is inconsistent",
             ErrorSubsystem::Rendering);
     }
 
-    std::vector<VkResult> statuses(record.presentFences.size(), VK_NOT_READY);
-    for (std::size_t index = 0; index < record.presentFences.size(); ++index) {
-        const VkFence fence = record.presentFences[index];
+    std::vector<VkResult> statuses(generation.presentFences.size(), VK_NOT_READY);
+    for (std::size_t index = 0; index < generation.presentFences.size(); ++index) {
+        const VkFence fence = generation.presentFences[index];
         if (fence == VK_NULL_HANDLE) {
             return Result<std::optional<std::uint32_t>>::Err(
                 ErrorCode::InvalidState, "Vulkan presentation fence pool contains a null fence",
                 ErrorSubsystem::Rendering);
         }
-        if (!record.presentFencePending[index]) {
+        if (!generation.presentFencePending[index]) {
             continue;
         }
         statuses[index] = vkGetFenceStatus(device_, fence);
@@ -566,9 +620,9 @@ auto VulkanDevice::Impl::SelectPresentFence(VulkanPresentationRecord& record)
     }
 
     const std::uint32_t fenceBudget = std::max(
-        kMaxPresentFencesPerTarget, static_cast<std::uint32_t>(record.presentFences.size()));
+        kMaxPresentFencesPerTarget, static_cast<std::uint32_t>(generation.presentFences.size()));
     const auto selection =
-        detail::SelectVulkanPresentFence(record.presentFencePending, statuses, fenceBudget);
+        detail::SelectVulkanPresentFence(generation.presentFencePending, statuses, fenceBudget);
     switch (selection.disposition) {
     case detail::VulkanPresentFenceSelectionDisposition::Ready:
         break;
@@ -582,11 +636,11 @@ auto VulkanDevice::Impl::SelectPresentFence(VulkanPresentationRecord& record)
             return Result<std::optional<std::uint32_t>>::Err(
                 MakeVkError("vkCreateFence(presentation pool growth)", createResult));
         }
-        record.presentFences.push_back(fence);
-        record.presentFencePending.push_back(false);
+        generation.presentFences.push_back(fence);
+        generation.presentFencePending.push_back(false);
         DUCT_LOG_INFO(log::Category{"Vulkan"},
                       "Grew target-local presentation fence pool to %zu (budget=%u)",
-                      record.presentFences.size(), fenceBudget);
+                      generation.presentFences.size(), fenceBudget);
         break;
     }
     case detail::VulkanPresentFenceSelectionDisposition::Busy:
@@ -601,33 +655,41 @@ auto VulkanDevice::Impl::SelectPresentFence(VulkanPresentationRecord& record)
             ErrorSubsystem::Rendering);
     }
 
-    if (selection.index >= record.presentFences.size()) {
+    if (selection.index >= generation.presentFences.size()) {
         return Result<std::optional<std::uint32_t>>::Err(
             ErrorCode::InvalidState, "Vulkan presentation fence selection is outside the pool",
             ErrorSubsystem::Rendering);
     }
     if (selection.requiresReset) {
-        const VkFence fence = record.presentFences[selection.index];
+        const VkFence fence = generation.presentFences[selection.index];
         const VkResult reset = vkResetFences(device_, 1, &fence);
         if (reset != VK_SUCCESS) {
             RecordVkFailure("vkResetFences(presentation pool)", reset);
             return Result<std::optional<std::uint32_t>>::Err(
                 MakeVkError("vkResetFences(presentation pool)", reset));
         }
-        record.presentFencePending[selection.index] = false;
+        generation.presentFencePending[selection.index] = false;
     }
     return Result<std::optional<std::uint32_t>>::Ok(selection.index);
 }
 
-auto VulkanDevice::Impl::RecreatePresentationTarget(VulkanPresentationRecord& record,
+auto VulkanDevice::Impl::RecreatePresentationTarget(PresentationTargetHandle owner,
+                                                    VulkanPresentationRecord& record,
                                                     const char* operation) -> Result<void> {
-    if (!record.extentChanged && !record.swapchain->NeedsRecreation()) {
+    if (record.activeGeneration == nullptr || !record.activeGeneration->swapchain.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(operation) +
+                                     ": Vulkan target has no active generation to replace",
+                                 ErrorSubsystem::Rendering);
+    }
+    auto& active = *record.activeGeneration;
+    if (!record.extentChanged && !active.swapchain->NeedsRecreation()) {
         return Result<void>::Ok();
     }
     const std::uint32_t width =
-        record.extentChanged ? record.pendingWidth : record.swapchain->GetExtent().width;
+        record.extentChanged ? record.pendingWidth : active.swapchain->GetExtent().width;
     const std::uint32_t height =
-        record.extentChanged ? record.pendingHeight : record.swapchain->GetExtent().height;
+        record.extentChanged ? record.pendingHeight : active.swapchain->GetExtent().height;
     if (width == 0 || height == 0) {
         record.extentChanged = true;
         record.pendingWidth = width;
@@ -635,83 +697,126 @@ auto VulkanDevice::Impl::RecreatePresentationTarget(VulkanPresentationRecord& re
         return Result<void>::Ok();
     }
 
-    const VkResult gpuIdle = vkDeviceWaitIdle(device_);
-    if (gpuIdle != VK_SUCCESS) {
-        RecordVkFailure("vkDeviceWaitIdle(target recreate)", gpuIdle);
-        return Result<void>::Err(MakeVkError("vkDeviceWaitIdle(target recreate)", gpuIdle));
-    }
-    frameExecutor_.MarkDeviceIdleAfterExternalWait();
-    if (presentFenceEnabled_) {
-        if (record.presentFences.empty() ||
-            record.presentFences.size() != record.presentFencePending.size()) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     std::string(operation) +
-                                         ": Vulkan presentation fence pool is inconsistent",
-                                     ErrorSubsystem::Rendering);
-        }
-        std::vector<VkFence> pendingFences;
-        pendingFences.reserve(record.presentFences.size());
-        for (std::size_t index = 0; index < record.presentFences.size(); ++index) {
-            if (!record.presentFencePending[index]) {
-                continue;
-            }
-            const VkFence fence = record.presentFences[index];
-            if (fence == VK_NULL_HANDLE) {
+    auto wsiMode = ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete;
+    std::uint64_t wsiCompletionIdentity = 0;
+    if (active.hasQueuedPresent) {
+        if (presentFenceEnabled_) {
+            if (active.presentFences.empty() ||
+                active.presentFences.size() != active.presentFencePending.size()) {
                 return Result<void>::Err(ErrorCode::InvalidState,
                                          std::string(operation) +
-                                             ": Vulkan presentation fence pool contains null",
+                                             ": Vulkan presentation fence pool is inconsistent",
                                          ErrorSubsystem::Rendering);
             }
-            pendingFences.push_back(fence);
-        }
-        if (!pendingFences.empty()) {
-            const VkResult waitResult =
-                vkWaitForFences(device_, static_cast<std::uint32_t>(pendingFences.size()),
-                                pendingFences.data(), VK_TRUE, UINT64_MAX);
-            if (waitResult != VK_SUCCESS) {
-                RecordVkFailure("vkWaitForFences(presentation recreate)", waitResult);
-                return Result<void>::Err(
-                    MakeVkError("vkWaitForFences(presentation recreate)", waitResult));
+            if (std::any_of(active.presentFencePending.begin(), active.presentFencePending.end(),
+                            [](std::uint8_t pending) { return pending != 0; })) {
+                if (active.lastPresentSerial == 0) {
+                    return Result<void>::Err(
+                        ErrorCode::InvalidState,
+                        std::string(operation) +
+                            ": pollable Vulkan generation has no completion identity",
+                        ErrorSubsystem::Rendering);
+                }
+                wsiMode =
+                    ::duct::rhi::detail::BackendPresentationWsiRetirementMode::PollableCompletion;
+                wsiCompletionIdentity = active.lastPresentSerial;
             }
-            const VkResult resetResult = vkResetFences(
-                device_, static_cast<std::uint32_t>(pendingFences.size()), pendingFences.data());
-            if (resetResult != VK_SUCCESS) {
-                RecordVkFailure("vkResetFences(presentation recreate)", resetResult);
-                return Result<void>::Err(
-                    MakeVkError("vkResetFences(presentation recreate)", resetResult));
-            }
-            std::fill(record.presentFencePending.begin(), record.presentFencePending.end(), false);
-        }
-    } else if (record.hasQueuedPresent) {
-        const VkResult presentIdle = vkQueueWaitIdle(presentQueue_);
-        if (presentIdle != VK_SUCCESS) {
-            RecordVkFailure("vkQueueWaitIdle(target recreate)", presentIdle);
-            return Result<void>::Err(MakeVkError("vkQueueWaitIdle(target recreate)", presentIdle));
+        } else {
+            wsiMode =
+                ::duct::rhi::detail::BackendPresentationWsiRetirementMode::SharedPresentQueueDrain;
         }
     }
-    record.hasQueuedPresent = false;
-    record.lastPresentSerial = 0;
-    auto recreated = record.swapchain->Recreate(width, height);
-    if (recreated.IsErr()) {
-        return Result<void>::Err(std::move(recreated).TakeError());
+
+    std::unique_ptr<VulkanPresentationGeneration> nextGeneration;
+    try {
+        nextGeneration = std::make_unique<VulkanPresentationGeneration>();
+        nextGeneration->presentFences.reserve(kMaxPresentFencesPerTarget);
+        nextGeneration->presentFencePending.reserve(kMaxPresentFencesPerTarget);
+    } catch (const std::bad_alloc&) {
+        return Result<void>::Err(
+            ErrorCode::PoolExhausted,
+            "Vulkan replacement generation storage allocation failed before native creation",
+            ErrorSubsystem::Rendering);
     }
-    if (recreated.Unwrap() == VulkanSwapchainRecreateDisposition::DeferredZeroExtent) {
+
+    auto reservation = presentationRetirementTracker_->Reserve(
+        ::duct::rhi::detail::BackendPresentationResourceRetirementRequest{
+            .lastGpuProgress = active.lastGpuProgress,
+            .wsiMode = wsiMode,
+            .wsiCompletionIdentity = wsiCompletionIdentity,
+        });
+    if (reservation.IsErr()) {
+        return Result<void>::Err(std::move(reservation).TakeError());
+    }
+    const auto retirementId = reservation.Unwrap();
+    auto cancelReservation = [&](Error error) -> Result<void> {
+        auto cancelled = presentationRetirementTracker_->CancelReservation(retirementId);
+        if (cancelled.IsErr()) {
+            error = std::move(error).WithRelated(std::move(cancelled).TakeError().WithContext(
+                "while cancelling Vulkan generation retirement"));
+        }
+        return Result<void>::Err(std::move(error));
+    };
+
+    auto replacement = active.swapchain->CreateReplacement(width, height);
+    const VulkanSwapchainReplacementDisposition disposition = replacement.GetDisposition();
+    if (disposition == VulkanSwapchainReplacementDisposition::DeferredZeroExtent) {
+        auto cancelled = presentationRetirementTracker_->CancelReservation(retirementId);
+        if (cancelled.IsErr()) {
+            return cancelled;
+        }
         record.extentChanged = true;
         record.pendingWidth = 0;
         record.pendingHeight = 0;
         record.acquireWasSuboptimal = false;
         return Result<void>::Ok();
     }
-    if (record.swapchain->GetFrameSyncSlotCount() != maxFramesInFlight_) {
-        return Result<void>::Err(
-            ErrorCode::InvalidState,
-            "Vulkan target recreation changed the frozen device frame-slot count",
-            ErrorSubsystem::Rendering);
+    if (disposition == VulkanSwapchainReplacementDisposition::FailedBeforeOldRetirement) {
+        return cancelReservation(std::move(replacement).TakeError());
+    }
+
+    std::optional<Error> replacementFailure;
+    if (disposition == VulkanSwapchainReplacementDisposition::Created) {
+        nextGeneration->swapchain.emplace(std::move(replacement).TakeReplacement());
+        if (nextGeneration->swapchain->GetFrameSyncSlotCount() != maxFramesInFlight_) {
+            replacementFailure =
+                Error(ErrorCode::InvalidState,
+                      "Vulkan target recreation changed the frozen device frame-slot count",
+                      ErrorSubsystem::Rendering);
+            nextGeneration.reset();
+        } else {
+            auto fences = CreatePresentFences(*nextGeneration);
+            if (fences.IsErr()) {
+                replacementFailure = std::move(fences).TakeError();
+                nextGeneration.reset();
+            }
+        }
+    } else {
+        replacementFailure = std::move(replacement).TakeError();
+    }
+
+    auto committed = presentationRetirementTracker_->CommitReservation(retirementId);
+    if (committed.IsErr()) {
+        return Result<void>::Err(std::move(committed).TakeError().WithContext(
+            "after vkCreateSwapchainKHR retired the previous generation"));
+    }
+    retiredGenerationRecords_.push_back(VulkanRetiredGenerationRecord{
+        .retirementId = retirementId,
+        .owner = owner,
+        .generation = std::move(record.activeGeneration),
+        .wsiMode = wsiMode,
+        .wsiCompletionIdentity = wsiCompletionIdentity,
+    });
+    ++record.retiredGenerationCount;
+    record.activeGeneration = std::move(nextGeneration);
+    record.acquireWasSuboptimal = false;
+
+    if (replacementFailure.has_value()) {
+        return Result<void>::Err(std::move(*replacementFailure));
     }
     record.extentChanged = false;
     record.pendingWidth = 0;
     record.pendingHeight = 0;
-    record.acquireWasSuboptimal = false;
     return Result<void>::Ok();
 }
 
@@ -742,8 +847,10 @@ auto VulkanDevice::Impl::PresentActiveTargets(GpuProgressValue submittedProgress
                 std::move(recordResult).TakeError());
         }
         auto& record = recordResult.Unwrap().get();
-        const std::uint32_t imageIndex = record.swapchain->GetCurrentImageIndex();
-        const VkSemaphore renderFinished = record.swapchain->GetCurrentRenderFinishedSemaphore();
+        auto& generation = *record.activeGeneration;
+        const std::uint32_t imageIndex = generation.swapchain->GetCurrentImageIndex();
+        const VkSemaphore renderFinished =
+            generation.swapchain->GetCurrentRenderFinishedSemaphore();
         if (renderFinished == VK_NULL_HANDLE) {
             return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
                 ErrorCode::InvalidState,
@@ -751,28 +858,28 @@ auto VulkanDevice::Impl::PresentActiveTargets(GpuProgressValue submittedProgress
                 ErrorSubsystem::Rendering);
         }
         waitSemaphores.push_back(renderFinished);
-        swapchains.push_back(record.swapchain->Get());
+        swapchains.push_back(generation.swapchain->Get());
         imageIndices.push_back(imageIndex);
 #if defined(VK_EXT_swapchain_maintenance1)
         if (presentFenceEnabled_) {
             const auto selected = activePresentFenceIndices_.find(handle);
             if (selected == activePresentFenceIndices_.end() ||
-                selected->second >= record.presentFences.size() ||
-                selected->second >= record.presentFencePending.size()) {
+                selected->second >= generation.presentFences.size() ||
+                selected->second >= generation.presentFencePending.size()) {
                 return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
                     ErrorCode::InvalidState,
                     "Vulkan active presentation target has no pre-submission fence reservation",
                     ErrorSubsystem::Rendering);
             }
             const std::uint32_t fenceIndex = selected->second;
-            if (record.presentFencePending[fenceIndex] ||
-                record.presentFences[fenceIndex] == VK_NULL_HANDLE) {
+            if (generation.presentFencePending[fenceIndex] ||
+                generation.presentFences[fenceIndex] == VK_NULL_HANDLE) {
                 return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
                     ErrorCode::InvalidState,
                     "Vulkan active presentation fence reservation is not submit-ready",
                     ErrorSubsystem::Rendering);
             }
-            presentFences.push_back(record.presentFences[fenceIndex]);
+            presentFences.push_back(generation.presentFences[fenceIndex]);
         }
 #endif
     }
@@ -809,34 +916,35 @@ auto VulkanDevice::Impl::PresentActiveTargets(GpuProgressValue submittedProgress
     for (std::size_t index = 0; index < activePresentationTargets_.size(); ++index) {
         const PresentationTargetHandle handle = activePresentationTargets_[index];
         auto& record = presentationTargets_[handle.index];
+        auto& generation = *record.activeGeneration;
         const VkResult effectiveResult =
             detail::ResolveVulkanTargetPresentResult(overallResult, targetResults[index]);
         const auto status = detail::ClassifyVulkanPresentResult(effectiveResult);
         if (status.RequestsRecreation()) {
-            record.swapchain->RequestRecreation();
+            generation.swapchain->RequestRecreation();
         }
-        record.lastGpuProgress = submittedProgress;
+        generation.lastGpuProgress = submittedProgress;
         if (queuedPresentOperations) {
-            record.hasQueuedPresent = true;
-            record.lastPresentSerial = nextPresentSerial_++;
+            generation.hasQueuedPresent = true;
+            generation.lastPresentSerial = nextPresentSerial_++;
 #if defined(VK_EXT_swapchain_maintenance1)
             if (presentFenceEnabled_) {
                 const auto selected = activePresentFenceIndices_.find(handle);
                 if (selected == activePresentFenceIndices_.end() ||
-                    selected->second >= record.presentFencePending.size()) {
+                    selected->second >= generation.presentFencePending.size()) {
                     return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
                         ErrorCode::InvalidState,
                         "Vulkan queued presentation lost its reserved fence identity",
                         ErrorSubsystem::Rendering);
                 }
-                record.presentFencePending[selected->second] = true;
+                generation.presentFencePending[selected->second] = true;
             }
 #endif
         }
         switch (status.disposition) {
         case detail::VulkanPresentDisposition::Presented:
         case detail::VulkanPresentDisposition::PresentedSuboptimal: {
-            const VkExtent2D extent = record.swapchain->GetExtent();
+            const VkExtent2D extent = generation.swapchain->GetExtent();
             outcomes.emplace_back(PresentedTarget{
                 .target = handle,
                 .width = extent.width,
@@ -1347,10 +1455,18 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     }
 
     auto retirementTracker =
-        ::duct::rhi::detail::BackendPresentationTargetRetirementTracker::Create(
+        ::duct::rhi::detail::BackendPresentationResourceRetirementTracker::Create(
             kMaxOutstandingPresentationRetirements);
     if (retirementTracker.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(retirementTracker).TakeError());
+    }
+    try {
+        impl->presentationRetirementRecords_.reserve(kMaxOutstandingPresentationRetirements);
+        impl->retiredGenerationRecords_.reserve(kMaxOutstandingPresentationRetirements);
+    } catch (const std::bad_alloc&) {
+        return Result<RHIDeviceCreateResult>::Err(
+            ErrorCode::PoolExhausted, "Vulkan retirement payload storage allocation failed",
+            ErrorSubsystem::Rendering);
     }
     impl->presentationRetirementTracker_.emplace(std::move(retirementTracker).Unwrap());
 
@@ -1416,13 +1532,14 @@ auto VulkanDevice::GetPresentationTargetInfo(PresentationTargetHandle target) co
         return Result<PresentationTargetInfo>::Err(std::move(record).TakeError());
     }
     const auto& native = record.Unwrap().get();
-    const VkExtent2D extent = native.swapchain->GetExtent();
+    const auto& swapchain = *native.activeGeneration->swapchain;
+    const VkExtent2D extent = swapchain.GetExtent();
     return Result<PresentationTargetInfo>::Ok(PresentationTargetInfo{
         .windowId = identity.Unwrap().get().windowId,
-        .colorFormat = FromVkSwapchainFormat(native.swapchain->GetFormat()),
+        .colorFormat = FromVkSwapchainFormat(swapchain.GetFormat()),
         .width = extent.width,
         .height = extent.height,
-        .actualPresentMode = FromVkPresentMode(native.swapchain->GetPresentMode()),
+        .actualPresentMode = FromVkPresentMode(swapchain.GetPresentMode()),
         .pacingRole = ToPublicPacingRole(identity.Unwrap().get().pacingRole),
     });
 }
@@ -1509,7 +1626,8 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
         if (record.extentChanged && (record.pendingWidth == 0 || record.pendingHeight == 0)) {
             continue;
         }
-        auto recreate = impl_->RecreatePresentationTarget(record, "BeginPresentationBatch");
+        auto recreate =
+            impl_->RecreatePresentationTarget(request.target, record, "BeginPresentationBatch");
         if (recreate.IsErr()) {
             return Result<BeginPresentationBatchOutcome>::Err(std::move(recreate).TakeError());
         }
@@ -1547,7 +1665,7 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
             if (record.extentChanged && (record.pendingWidth == 0 || record.pendingHeight == 0)) {
                 continue;
             }
-            auto selected = impl_->SelectPresentFence(record);
+            auto selected = impl_->SelectPresentFence(*record.activeGeneration);
             if (selected.IsErr()) {
                 impl_->frameExecutor_.CancelFrameSlotPreparation();
                 return Result<BeginPresentationBatchOutcome>::Err(std::move(selected).TakeError());
@@ -1589,7 +1707,7 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
         const std::uint64_t timeout =
             pacingRole == PresentationPacingRole::PrimaryFramePacer ? UINT64_MAX : 0;
         const VkSemaphore acquireSemaphore =
-            record.swapchain->GetImageAvailableSemaphore(frameSlot);
+            record.activeGeneration->swapchain->GetImageAvailableSemaphore(frameSlot);
         if (acquireSemaphore == VK_NULL_HANDLE) {
             impl_->frameExecutor_.CancelFrameSlotPreparation();
             return Result<BeginPresentationBatchOutcome>::Err(
@@ -1597,8 +1715,8 @@ auto VulkanDevice::BeginPresentationBatch(std::span<const PresentationTargetRequ
                 "Vulkan target has no acquire semaphore for the device frame slot",
                 ErrorSubsystem::Rendering);
         }
-        const VkResult nativeResult =
-            record.swapchain->AcquireNextImage(acquireSemaphore, VK_NULL_HANDLE, timeout);
+        const VkResult nativeResult = record.activeGeneration->swapchain->AcquireNextImage(
+            acquireSemaphore, VK_NULL_HANDLE, timeout);
         const auto status = detail::ClassifyVulkanAcquireResult(nativeResult);
         switch (status.disposition) {
         case detail::VulkanAcquireDisposition::Acquired:
@@ -1719,11 +1837,13 @@ auto VulkanDevice::AbortPresentationBatch(PresentationBatch&& batch) -> Result<v
         }
         auto& record = recordResult.Unwrap().get();
         images.push_back(VulkanAbortPresentationImage{
-            .image = record.swapchain->GetCurrentImage(),
-            .currentLayout = record.swapchain->GetCurrentImageLayout(),
+            .image = record.activeGeneration->swapchain->GetCurrentImage(),
+            .currentLayout = record.activeGeneration->swapchain->GetCurrentImageLayout(),
         });
-        waitSemaphores.push_back(record.swapchain->GetImageAvailableSemaphore(frameSlot));
-        signalSemaphores.push_back(record.swapchain->GetCurrentRenderFinishedSemaphore());
+        waitSemaphores.push_back(
+            record.activeGeneration->swapchain->GetImageAvailableSemaphore(frameSlot));
+        signalSemaphores.push_back(
+            record.activeGeneration->swapchain->GetCurrentRenderFinishedSemaphore());
     }
     auto submitted = impl_->frameExecutor_.AbortFrame(images, waitSemaphores, signalSemaphores);
     if (submitted.IsErr()) {
@@ -1731,8 +1851,8 @@ auto VulkanDevice::AbortPresentationBatch(PresentationBatch&& batch) -> Result<v
         return Result<void>::Err(std::move(submitted).TakeError());
     }
     for (PresentationTargetHandle handle : impl_->activePresentationTargets_) {
-        impl_->presentationTargets_[handle.index].swapchain->SetCurrentImageLayout(
-            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        impl_->presentationTargets_[handle.index]
+            .activeGeneration->swapchain->SetCurrentImageLayout(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
     auto presented = impl_->PresentActiveTargets(submitted.Unwrap());
     impl_->ClearActivePresentationBatch();
@@ -1778,19 +1898,22 @@ auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& c
             }
             auto& record = recordResult.Unwrap().get();
             images.push_back(VulkanAbortPresentationImage{
-                .image = record.swapchain->GetCurrentImage(),
-                .currentLayout = record.swapchain->GetCurrentImageLayout(),
+                .image = record.activeGeneration->swapchain->GetCurrentImage(),
+                .currentLayout = record.activeGeneration->swapchain->GetCurrentImageLayout(),
             });
-            waits.push_back(record.swapchain->GetImageAvailableSemaphore(frameSlot));
-            signals.push_back(record.swapchain->GetCurrentRenderFinishedSemaphore());
+            waits.push_back(
+                record.activeGeneration->swapchain->GetImageAvailableSemaphore(frameSlot));
+            signals.push_back(
+                record.activeGeneration->swapchain->GetCurrentRenderFinishedSemaphore());
         }
         auto submitted = impl_->frameExecutor_.AbortFrame(images, waits, signals);
         if (submitted.IsErr()) {
             return Result<void>::Err(std::move(submitted).TakeError());
         }
         for (PresentationTargetHandle handle : impl_->activePresentationTargets_) {
-            impl_->presentationTargets_[handle.index].swapchain->SetCurrentImageLayout(
-                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+            impl_->presentationTargets_[handle.index]
+                .activeGeneration->swapchain->SetCurrentImageLayout(
+                    VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         }
         auto presented = impl_->PresentActiveTargets(submitted.Unwrap());
         if (presented.IsErr()) {
@@ -1829,8 +1952,8 @@ auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& c
 
     const auto pendingPresentationLayouts = vulkanCommandList.GetPendingPresentationLayouts();
     for (PresentationTargetHandle handle : impl_->activePresentationTargets_) {
-        VkImageLayout finalLayout =
-            impl_->presentationTargets_[handle.index].swapchain->GetCurrentImageLayout();
+        VkImageLayout finalLayout = impl_->presentationTargets_[handle.index]
+                                        .activeGeneration->swapchain->GetCurrentImageLayout();
         for (auto it = pendingPresentationLayouts.rbegin(); it != pendingPresentationLayouts.rend();
              ++it) {
             if (it->first == handle) {
@@ -1853,8 +1976,10 @@ auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& c
     const std::uint32_t frameSlot = impl_->frameExecutor_.GetCurrentFrameSlot();
     for (PresentationTargetHandle handle : impl_->activePresentationTargets_) {
         auto& record = impl_->presentationTargets_[handle.index];
-        waitSemaphores.push_back(record.swapchain->GetImageAvailableSemaphore(frameSlot));
-        signalSemaphores.push_back(record.swapchain->GetCurrentRenderFinishedSemaphore());
+        waitSemaphores.push_back(
+            record.activeGeneration->swapchain->GetImageAvailableSemaphore(frameSlot));
+        signalSemaphores.push_back(
+            record.activeGeneration->swapchain->GetCurrentRenderFinishedSemaphore());
     }
 
     const std::vector<PresentationTargetHandle> acquiredTargets = impl_->activePresentationTargets_;
@@ -1882,7 +2007,7 @@ auto VulkanDevice::SubmitAndPresent(PresentationBatch&& batch, RHICommandList& c
             return finishUntrackable("Vulkan submitted work lost presentation layout ownership",
                                      std::move(record).TakeError());
         }
-        record.Unwrap().get().swapchain->SetCurrentImageLayout(pending.second);
+        record.Unwrap().get().activeGeneration->swapchain->SetCurrentImageLayout(pending.second);
     }
 
     auto targetOutcomes = impl_->PresentActiveTargets(submittedProgress);
@@ -1913,32 +2038,37 @@ auto VulkanDevice::ReleasePresentationTarget(PresentationTargetHandle target)
             "ReleasePresentationTarget requires no active presentation batch",
             ErrorSubsystem::Rendering);
     }
-    if (impl_->presentationRetirementTracker_->OutstandingTicketCount() >=
+    if (impl_->presentationRetirementTracker_->OutstandingRetirementCount() >=
         kMaxOutstandingPresentationRetirements) {
         return Result<PresentationTargetRetirementTicket>::Err(
             ErrorCode::PoolExhausted, "Vulkan presentation retirement queue budget is exhausted",
             ErrorSubsystem::Rendering);
     }
 
-    auto record = impl_->ResolvePresentationRecord(target, "ReleasePresentationTarget");
+    auto record = impl_->ResolvePresentationOwnerRecord(target, "ReleasePresentationTarget");
     if (record.IsErr()) {
         return Result<PresentationTargetRetirementTicket>::Err(std::move(record).TakeError());
     }
     const auto& native = record.Unwrap().get();
     auto wsiMode = ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete;
     std::uint64_t wsiCompletionIdentity = 0;
-    if (native.hasQueuedPresent) {
-        if (impl_->presentFenceEnabled_) {
-            if (native.presentFences.empty() ||
-                native.presentFences.size() != native.presentFencePending.size()) {
+    GpuProgressValue lastGpuProgress{};
+    if (native.activeGeneration != nullptr) {
+        const auto& active = *native.activeGeneration;
+        lastGpuProgress = active.lastGpuProgress;
+        if (!active.hasQueuedPresent) {
+            // The active generation has no WSI work beyond its GPU frontier.
+        } else if (impl_->presentFenceEnabled_) {
+            if (active.presentFences.empty() ||
+                active.presentFences.size() != active.presentFencePending.size()) {
                 return Result<PresentationTargetRetirementTicket>::Err(
                     ErrorCode::InvalidState,
                     "Vulkan presentation retirement fence pool storage is inconsistent",
                     ErrorSubsystem::Rendering);
             }
-            if (std::any_of(native.presentFencePending.begin(), native.presentFencePending.end(),
-                            [](bool pending) { return pending; })) {
-                if (native.lastPresentSerial == 0) {
+            if (std::any_of(active.presentFencePending.begin(), active.presentFencePending.end(),
+                            [](std::uint8_t pending) { return pending != 0; })) {
+                if (active.lastPresentSerial == 0) {
                     return Result<PresentationTargetRetirementTicket>::Err(
                         ErrorCode::InvalidState,
                         "Vulkan pollable presentation retirement has no completion identity",
@@ -1946,7 +2076,7 @@ auto VulkanDevice::ReleasePresentationTarget(PresentationTargetHandle target)
                 }
                 wsiMode =
                     ::duct::rhi::detail::BackendPresentationWsiRetirementMode::PollableCompletion;
-                wsiCompletionIdentity = native.lastPresentSerial;
+                wsiCompletionIdentity = active.lastPresentSerial;
             }
         } else {
             wsiMode =
@@ -1954,29 +2084,39 @@ auto VulkanDevice::ReleasePresentationTarget(PresentationTargetHandle target)
         }
     }
 
-    auto retirement = impl_->presentationTargetRegistry_.BeginRetirement(ToBackendTarget(target));
-    if (retirement.IsErr()) {
-        return Result<PresentationTargetRetirementTicket>::Err(std::move(retirement).TakeError());
-    }
-    const auto key = retirement.Unwrap();
-    auto enqueue = impl_->presentationRetirementTracker_->Enqueue(
-        ::duct::rhi::detail::BackendPresentationTargetRetirementRequest{
-            .key = key,
-            .lastGpuProgress = native.lastGpuProgress,
+    auto reservation = impl_->presentationRetirementTracker_->Reserve(
+        ::duct::rhi::detail::BackendPresentationResourceRetirementRequest{
+            .lastGpuProgress = lastGpuProgress,
             .wsiMode = wsiMode,
             .wsiCompletionIdentity = wsiCompletionIdentity,
         });
-    if (enqueue.IsErr()) {
-        return Result<PresentationTargetRetirementTicket>::Err(std::move(enqueue).TakeError());
+    if (reservation.IsErr()) {
+        return Result<PresentationTargetRetirementTicket>::Err(std::move(reservation).TakeError());
     }
-    const auto [ticketIt, inserted] = impl_->presentationRetirementRecords_.emplace(
-        key.serial, VulkanPresentationRetirementRecord{
-                        .key = key,
-                        .wsiMode = wsiMode,
-                        .wsiCompletionIdentity = wsiCompletionIdentity,
-                    });
-    (void)ticketIt;
-    DUCT_ASSERT(inserted, "Vulkan presentation retirement serial must be unique");
+    const auto retirementId = reservation.Unwrap();
+    auto retirement = impl_->presentationTargetRegistry_.BeginRetirement(ToBackendTarget(target));
+    if (retirement.IsErr()) {
+        Error error = std::move(retirement).TakeError();
+        auto cancel = impl_->presentationRetirementTracker_->CancelReservation(retirementId);
+        if (cancel.IsErr()) {
+            error = std::move(error).WithRelated(
+                std::move(cancel).TakeError().WithContext("while cancelling Vulkan retirement"));
+        }
+        return Result<PresentationTargetRetirementTicket>::Err(std::move(error));
+    }
+    const auto key = retirement.Unwrap();
+    auto commit = impl_->presentationRetirementTracker_->CommitReservation(retirementId);
+    if (commit.IsErr()) {
+        return Result<PresentationTargetRetirementTicket>::Err(
+            std::move(commit).TakeError().WithContext(
+                "after Vulkan presentation registry entered Retiring"));
+    }
+    impl_->presentationRetirementRecords_.push_back(VulkanPresentationRetirementRecord{
+        .key = key,
+        .retirementId = retirementId,
+        .wsiMode = wsiMode,
+        .wsiCompletionIdentity = wsiCompletionIdentity,
+    });
     return Result<PresentationTargetRetirementTicket>::Ok(
         PresentationTargetRetirementTicket{.serial = key.serial});
 }
@@ -2003,16 +2143,76 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
     GpuProgressValue completedGpuProgress = completedGpuProgressResult.Unwrap();
 
     struct CompletedPresentFencePool {
-        ::duct::rhi::detail::BackendPresentationTargetRetirementKey key{};
+        VulkanPresentationGeneration* generation = nullptr;
         std::vector<std::uint32_t> fenceIndices;
     };
     std::vector<::duct::rhi::detail::BackendPollablePresentCompletionEvidence>
         completedPresentations;
     std::vector<CompletedPresentFencePool> completedPresentFencePools;
-    completedPresentations.reserve(impl_->presentationRetirementRecords_.size());
-    completedPresentFencePools.reserve(impl_->presentationRetirementRecords_.size());
-    for (const auto& [serial, ticket] : impl_->presentationRetirementRecords_) {
-        (void)serial;
+    const std::size_t pollableCapacity =
+        impl_->presentationRetirementRecords_.size() + impl_->retiredGenerationRecords_.size();
+    completedPresentations.reserve(pollableCapacity);
+    completedPresentFencePools.reserve(pollableCapacity);
+
+    auto pollGeneration = [&](::duct::rhi::detail::BackendPresentationRetirementId retirementId,
+                              std::uint64_t completionIdentity,
+                              VulkanPresentationGeneration& generation) -> Result<void> {
+        if (generation.presentFences.empty() ||
+            generation.presentFences.size() != generation.presentFencePending.size()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Vulkan pollable retirement fence pool storage is inconsistent",
+                ErrorSubsystem::Rendering);
+        }
+
+        std::vector<std::uint32_t> pendingFenceIndices;
+        pendingFenceIndices.reserve(generation.presentFences.size());
+        bool allPresentationsComplete = true;
+        for (std::size_t index = 0; index < generation.presentFences.size(); ++index) {
+            if (!generation.presentFencePending[index]) {
+                continue;
+            }
+            const VkFence fence = generation.presentFences[index];
+            if (fence == VK_NULL_HANDLE) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Vulkan pollable retirement fence pool contains a null pending fence",
+                    ErrorSubsystem::Rendering);
+            }
+            pendingFenceIndices.push_back(static_cast<std::uint32_t>(index));
+            const VkResult fenceStatus = vkGetFenceStatus(impl_->device_, fence);
+            if (fenceStatus == VK_NOT_READY) {
+                allPresentationsComplete = false;
+                continue;
+            }
+            if (fenceStatus != VK_SUCCESS) {
+                impl_->RecordVkFailure("Vulkan presentation retirement fence poll", fenceStatus);
+                return Result<void>::Err(
+                    MakeVkError("Vulkan presentation retirement fence poll", fenceStatus));
+            }
+        }
+        if (pendingFenceIndices.empty()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Vulkan pollable retirement lost all pending presentation fences",
+                ErrorSubsystem::Rendering);
+        }
+        if (!allPresentationsComplete) {
+            return Result<void>::Ok();
+        }
+        completedPresentations.push_back(
+            ::duct::rhi::detail::BackendPollablePresentCompletionEvidence{
+                .id = retirementId,
+                .completionIdentity = completionIdentity,
+            });
+        completedPresentFencePools.push_back(CompletedPresentFencePool{
+            .generation = &generation,
+            .fenceIndices = std::move(pendingFenceIndices),
+        });
+        return Result<void>::Ok();
+    };
+
+    for (const auto& ticket : impl_->presentationRetirementRecords_) {
         if (ticket.retired ||
             ticket.wsiMode !=
                 ::duct::rhi::detail::BackendPresentationWsiRetirementMode::PollableCompletion) {
@@ -2031,81 +2231,34 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
                 ErrorSubsystem::Rendering);
         }
         auto& native = impl_->presentationTargets_[ticket.key.index];
-        if (native.presentFences.empty() ||
-            native.presentFences.size() != native.presentFencePending.size()) {
+        if (native.activeGeneration == nullptr) {
             return Result<PresentationRetirementServiceResult>::Err(
                 ErrorCode::InvalidState,
-                "Vulkan pollable retirement fence pool storage is inconsistent",
+                "Vulkan pollable target retirement has no active generation",
                 ErrorSubsystem::Rendering);
         }
-
-        std::vector<VkFence> pendingFences;
-        std::vector<std::uint32_t> pendingFenceIndices;
-        pendingFences.reserve(native.presentFences.size());
-        pendingFenceIndices.reserve(native.presentFences.size());
-        for (std::size_t index = 0; index < native.presentFences.size(); ++index) {
-            if (!native.presentFencePending[index]) {
-                continue;
-            }
-            if (native.presentFences[index] == VK_NULL_HANDLE) {
-                return Result<PresentationRetirementServiceResult>::Err(
-                    ErrorCode::InvalidState,
-                    "Vulkan pollable retirement fence pool contains a null pending fence",
-                    ErrorSubsystem::Rendering);
-            }
-            pendingFences.push_back(native.presentFences[index]);
-            pendingFenceIndices.push_back(static_cast<std::uint32_t>(index));
+        auto polled = pollGeneration(ticket.retirementId, ticket.wsiCompletionIdentity,
+                                     *native.activeGeneration);
+        if (polled.IsErr()) {
+            return Result<PresentationRetirementServiceResult>::Err(std::move(polled).TakeError());
         }
-
-        if (pendingFences.empty()) {
-            return Result<PresentationRetirementServiceResult>::Err(
-                ErrorCode::InvalidState,
-                "Vulkan pollable retirement lost all pending presentation fences",
-                ErrorSubsystem::Rendering);
-        }
-        bool allPresentationsComplete = true;
-        for (VkFence fence : pendingFences) {
-            const VkResult fenceStatus = vkGetFenceStatus(impl_->device_, fence);
-            if (fenceStatus == VK_NOT_READY) {
-                allPresentationsComplete = false;
-                continue;
-            }
-            if (fenceStatus != VK_SUCCESS) {
-                impl_->RecordVkFailure("Vulkan presentation retirement fence poll", fenceStatus);
-                return Result<PresentationRetirementServiceResult>::Err(
-                    MakeVkError("Vulkan presentation retirement fence poll", fenceStatus));
-            }
-        }
-        if (!allPresentationsComplete) {
-            if (mode == PresentationRetirementServiceMode::PollOnly) {
-                continue;
-            }
-            const VkResult waitStatus =
-                vkWaitForFences(impl_->device_, static_cast<std::uint32_t>(pendingFences.size()),
-                                pendingFences.data(), VK_TRUE, UINT64_MAX);
-            if (waitStatus != VK_SUCCESS) {
-                impl_->RecordVkFailure("Vulkan presentation retirement fence wait", waitStatus);
-                return Result<PresentationRetirementServiceResult>::Err(
-                    MakeVkError("Vulkan presentation retirement fence wait", waitStatus));
-            }
-        }
-        completedPresentations.push_back(
-            ::duct::rhi::detail::BackendPollablePresentCompletionEvidence{
-                .key = ticket.key,
-                .completionIdentity = ticket.wsiCompletionIdentity,
-            });
-        completedPresentFencePools.push_back(CompletedPresentFencePool{
-            .key = ticket.key, .fenceIndices = std::move(pendingFenceIndices)});
     }
-
-    if (mode == PresentationRetirementServiceMode::AllowPresentQueueDrain &&
-        !completedPresentFencePools.empty()) {
-        auto refreshedGpuProgress = impl_->frameExecutor_.PollCompletedGpuProgress();
-        if (refreshedGpuProgress.IsErr()) {
-            return Result<PresentationRetirementServiceResult>::Err(
-                std::move(refreshedGpuProgress).TakeError());
+    for (auto& retired : impl_->retiredGenerationRecords_) {
+        if (retired.wsiMode !=
+            ::duct::rhi::detail::BackendPresentationWsiRetirementMode::PollableCompletion) {
+            continue;
         }
-        completedGpuProgress = refreshedGpuProgress.Unwrap();
+        if (retired.generation == nullptr) {
+            return Result<PresentationRetirementServiceResult>::Err(
+                ErrorCode::InvalidState,
+                "Vulkan retired-generation record has no native generation",
+                ErrorSubsystem::Rendering);
+        }
+        auto polled = pollGeneration(retired.retirementId, retired.wsiCompletionIdentity,
+                                     *retired.generation);
+        if (polled.IsErr()) {
+            return Result<PresentationRetirementServiceResult>::Err(std::move(polled).TakeError());
+        }
     }
 
     auto service = impl_->presentationRetirementTracker_->Service(
@@ -2118,9 +2271,10 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
         return Result<PresentationRetirementServiceResult>::Err(std::move(service).TakeError());
     }
     for (const CompletedPresentFencePool& completed : completedPresentFencePools) {
-        auto& native = impl_->presentationTargets_[completed.key.index];
+        DUCT_ASSERT(completed.generation != nullptr,
+                    "Completed Vulkan presentation fence pool must retain its generation");
         for (std::uint32_t fenceIndex : completed.fenceIndices) {
-            native.presentFencePending[fenceIndex] = false;
+            completed.generation->presentFencePending[fenceIndex] = false;
         }
     }
 
@@ -2151,7 +2305,51 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
     }
 
     std::uint32_t retiredCount = 0;
-    for (const auto& key : backendResult.readyForDestruction) {
+    for (const auto retirementId : backendResult.readyForDestruction) {
+        const auto retiredGeneration = std::find_if(
+            impl_->retiredGenerationRecords_.begin(), impl_->retiredGenerationRecords_.end(),
+            [retirementId](const VulkanRetiredGenerationRecord& record) {
+                return record.retirementId == retirementId;
+            });
+        if (retiredGeneration != impl_->retiredGenerationRecords_.end()) {
+            if (retiredGeneration->owner.index >= impl_->presentationTargets_.size() ||
+                retiredGeneration->generation == nullptr) {
+                return Result<PresentationRetirementServiceResult>::Err(
+                    ErrorCode::InvalidState,
+                    "Vulkan retired generation has no matching target owner or native payload",
+                    ErrorSubsystem::Rendering);
+            }
+            auto& owner = impl_->presentationTargets_[retiredGeneration->owner.index];
+            if (owner.retiredGenerationCount == 0) {
+                return Result<PresentationRetirementServiceResult>::Err(
+                    ErrorCode::InvalidState, "Vulkan retired-generation owner count underflow",
+                    ErrorSubsystem::Rendering);
+            }
+            impl_->DestroyPresentFences(*retiredGeneration->generation);
+            retiredGeneration->generation.reset();
+            --owner.retiredGenerationCount;
+            auto acknowledged =
+                impl_->presentationRetirementTracker_->AcknowledgeDestruction(retirementId);
+            if (acknowledged.IsErr()) {
+                return Result<PresentationRetirementServiceResult>::Err(
+                    std::move(acknowledged).TakeError());
+            }
+            impl_->retiredGenerationRecords_.erase(retiredGeneration);
+            continue;
+        }
+
+        const auto ticket = std::find_if(
+            impl_->presentationRetirementRecords_.begin(),
+            impl_->presentationRetirementRecords_.end(), [retirementId](const auto& entry) {
+                return !entry.retired && entry.retirementId == retirementId;
+            });
+        if (ticket == impl_->presentationRetirementRecords_.end()) {
+            return Result<PresentationRetirementServiceResult>::Err(
+                ErrorCode::InvalidState,
+                "Vulkan retirement readiness has no matching native payload",
+                ErrorSubsystem::Rendering);
+        }
+        const auto key = ticket->key;
         auto retiring = impl_->presentationTargetRegistry_.ResolveRetiring(
             key, "ServicePresentationTargetRetirements destruction");
         if (retiring.IsErr()) {
@@ -2165,8 +2363,13 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
                 ErrorSubsystem::Rendering);
         }
         auto& native = impl_->presentationTargets_[key.index];
-        impl_->DestroyPresentFences(native);
-        native.swapchain.reset();
+        if (native.retiredGenerationCount != 0) {
+            continue;
+        }
+        if (native.activeGeneration != nullptr) {
+            impl_->DestroyPresentFences(*native.activeGeneration);
+            native.activeGeneration.reset();
+        }
         if (native.surface != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(impl_->instance_.Get(), native.surface, nullptr);
             native.surface = VK_NULL_HANDLE;
@@ -2182,15 +2385,13 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
             return Result<PresentationRetirementServiceResult>::Err(
                 std::move(registryCompletion).TakeError());
         }
-        auto acknowledged = impl_->presentationRetirementTracker_->AcknowledgeDestruction(key);
+        auto acknowledged =
+            impl_->presentationRetirementTracker_->AcknowledgeDestruction(retirementId);
         if (acknowledged.IsErr()) {
             return Result<PresentationRetirementServiceResult>::Err(
                 std::move(acknowledged).TakeError());
         }
-        auto ticket = impl_->presentationRetirementRecords_.find(key.serial);
-        DUCT_ASSERT(ticket != impl_->presentationRetirementRecords_.end(),
-                    "Vulkan retirement ticket must remain registered until destruction");
-        ticket->second.retired = true;
+        ticket->retired = true;
         ++retiredCount;
     }
     return Result<PresentationRetirementServiceResult>::Ok(PresentationRetirementServiceResult{
@@ -2206,13 +2407,17 @@ auto VulkanDevice::IsPresentationTargetRetired(PresentationTargetRetirementTicke
                                  "IsPresentationTargetRetired requires a valid ticket",
                                  ErrorSubsystem::Rendering);
     }
-    const auto found = impl_->presentationRetirementRecords_.find(ticket.serial);
+    const auto found = std::find_if(impl_->presentationRetirementRecords_.begin(),
+                                    impl_->presentationRetirementRecords_.end(),
+                                    [ticket](const VulkanPresentationRetirementRecord& entry) {
+                                        return entry.key.serial == ticket.serial;
+                                    });
     if (found == impl_->presentationRetirementRecords_.end()) {
         return Result<bool>::Err(ErrorCode::InvalidData,
                                  "IsPresentationTargetRetired received a stale ticket",
                                  ErrorSubsystem::Rendering);
     }
-    return Result<bool>::Ok(found->second.retired);
+    return Result<bool>::Ok(found->retired);
 }
 
 // ── WaitIdle ────────────────────────────────────────────────────
@@ -2323,13 +2528,14 @@ auto VulkanDevice::ResolveActivePresentationImage(PresentationTargetHandle targe
         return Result<VulkanPresentationImageBinding>::Err(std::move(record).TakeError());
     }
     const auto& native = record.Unwrap().get();
+    const auto& swapchain = *native.activeGeneration->swapchain;
     return Result<VulkanPresentationImageBinding>::Ok(VulkanPresentationImageBinding{
-        .image = native.swapchain->GetCurrentImage(),
-        .imageView = native.swapchain->GetCurrentImageView(),
-        .layout = native.swapchain->GetCurrentImageLayout(),
-        .extent = native.swapchain->GetExtent(),
-        .format = native.swapchain->GetFormat(),
-        .colorFormat = FromVkSwapchainFormat(native.swapchain->GetFormat()),
+        .image = swapchain.GetCurrentImage(),
+        .imageView = swapchain.GetCurrentImageView(),
+        .layout = swapchain.GetCurrentImageLayout(),
+        .extent = swapchain.GetExtent(),
+        .format = swapchain.GetFormat(),
+        .colorFormat = FromVkSwapchainFormat(swapchain.GetFormat()),
         .transferSource = native.transferSource,
     });
 }
@@ -2345,7 +2551,7 @@ auto VulkanDevice::CommitActivePresentationImageLayout(PresentationTargetHandle 
     if (record.IsErr()) {
         return Result<void>::Err(std::move(record).TakeError());
     }
-    record.Unwrap().get().swapchain->SetCurrentImageLayout(layout);
+    record.Unwrap().get().activeGeneration->swapchain->SetCurrentImageLayout(layout);
     return Result<void>::Ok();
 }
 

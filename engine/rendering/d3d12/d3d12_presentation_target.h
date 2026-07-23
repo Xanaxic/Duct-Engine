@@ -66,8 +66,9 @@ class D3D12PresentationTarget {
     [[nodiscard]] auto HasZeroPendingExtent() const noexcept -> bool {
         return resizePending_ && (pendingWidth_ == 0 || pendingHeight_ == 0);
     }
-    // Caller must first prove the device queue idle. This method never waits or drains a queue.
-    [[nodiscard]] auto ApplyPendingResizeAfterGpuIdle() -> Result<void>;
+    // Caller must first prove that this target's last GPU use has completed. This method never
+    // waits or drains a queue.
+    [[nodiscard]] auto ApplyPendingResizeAfterGpuCompletion() -> Result<void>;
 
     void RefreshCurrentBackBufferIndex() noexcept;
     [[nodiscard]] auto GetCurrentBackBuffer() const noexcept -> ID3D12Resource*;
