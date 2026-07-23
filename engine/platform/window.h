@@ -39,6 +39,14 @@ enum class CursorShape : std::uint8_t {
     NotAllowed,
 };
 
+/// Result of the irreversible Live -> Retiring lifecycle transition.
+///
+/// An outer Result error means the transition did not occur. An Ok report means event routing was
+/// quarantined and the Window is Retiring even when the best-effort native hide request failed.
+struct WindowRetirementBeginReport {
+    std::optional<Error> nativeHideFailure;
+};
+
 class Window {
   public:
     Window() noexcept;
@@ -69,7 +77,7 @@ class Window {
     [[nodiscard]] auto SetAlwaysOnTop(bool alwaysOnTop) -> Result<void>;
     [[nodiscard]] auto SetParent(std::optional<WindowId> parent) -> Result<void>;
     [[nodiscard]] auto SetPointerInputMode(WindowPointerInputMode mode) -> Result<void>;
-    [[nodiscard]] auto BeginRetirement() -> Result<void>;
+    [[nodiscard]] auto BeginRetirement() -> Result<WindowRetirementBeginReport>;
 
     // Return the native window handle (SDL_Window*) for backend-private surface creation.
     // This is an opaque pointer — cast to SDL_Window* when using SDL3.

@@ -32,6 +32,26 @@
 #include <optional>
 #include <string_view>
 
+namespace duct::platform::detail {
+
+class SdlWindowRegistry;
+
+/// Injectable SDL boundary for the irreversible Window retirement transition.
+struct SdlWindowRetirementOperations {
+    decltype(&SDL_GetWindowFlags) getWindowFlags = &SDL_GetWindowFlags;
+    decltype(&SDL_HideWindow) hideWindow = &SDL_HideWindow;
+    decltype(&SDL_GetError) getError = &SDL_GetError;
+};
+
+/// Quarantines the registry identity before requesting native hide. Once quarantine succeeds, the
+/// outer Result is always Ok and any hide failure is carried by the report.
+[[nodiscard]] auto BeginSdlWindowRetirement(SdlWindowRegistry& registry, WindowId id,
+                                            SDL_Window* window, std::uint64_t timestampNs,
+                                            SdlWindowRetirementOperations operations = {})
+    -> Result<WindowRetirementBeginReport>;
+
+} // namespace duct::platform::detail
+
 namespace duct::platform::sdl3 {
 
 inline constexpr std::size_t kCursorShapeCount =

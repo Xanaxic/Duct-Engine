@@ -142,6 +142,40 @@ constexpr log::Category kLogCategory{"Platform"};
 
 } // namespace
 
+namespace detail {
+
+auto BeginSdlWindowRetirement(SdlWindowRegistry& registry, WindowId id, SDL_Window* window,
+                              std::uint64_t timestampNs, SdlWindowRetirementOperations operations)
+    -> Result<WindowRetirementBeginReport> {
+    if (window == nullptr || operations.getWindowFlags == nullptr ||
+        operations.hideWindow == nullptr || operations.getError == nullptr) {
+        return Result<WindowRetirementBeginReport>::Err(
+            ErrorCode::InvalidData,
+            "Window retirement requires a native Window and complete SDL operations",
+            ErrorSubsystem::Platform);
+    }
+
+    auto quarantine = registry.BeginRetirement(id, timestampNs);
+    if (quarantine.IsErr()) {
+        return Result<WindowRetirementBeginReport>::Err(std::move(quarantine).TakeError());
+    }
+
+    WindowRetirementBeginReport report{};
+    if ((operations.getWindowFlags(window) & SDL_WINDOW_HIDDEN) == 0 &&
+        !operations.hideWindow(window)) {
+        const char* diagnostic = operations.getError();
+        report.nativeHideFailure.emplace(
+            ErrorCode::PlatformFailure,
+            std::string("Window entered retirement but SDL_HideWindow failed: ") +
+                (diagnostic != nullptr && diagnostic[0] != '\0' ? diagnostic
+                                                                : "<no SDL diagnostic>"),
+            ErrorSubsystem::Platform);
+    }
+    return Result<WindowRetirementBeginReport>::Ok(std::move(report));
+}
+
+} // namespace detail
+
 Window::Impl::Impl(SDL_Window* w, Uint32 interactiveResizeEventType, WindowId id,
                    std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime)
     : window_(w), interactiveResizeEventType_(interactiveResizeEventType), id_(id),
@@ -755,39 +789,28 @@ auto Window::SetPointerInputMode(WindowPointerInputMode mode) -> Result<void> {
 #endif
 }
 
-auto Window::BeginRetirement() -> Result<void> {
+auto Window::BeginRetirement() -> Result<WindowRetirementBeginReport> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
-                                 duct::ErrorSubsystem::Platform);
+        return Result<WindowRetirementBeginReport>::Err(
+            ErrorCode::NotInitialized, "Window is not initialized", ErrorSubsystem::Platform);
     }
     auto validation = impl_->ValidateLive("BeginRetirement");
     if (validation.IsErr()) {
-        return validation;
+        return Result<WindowRetirementBeginReport>::Err(std::move(validation).TakeError());
     }
 
     if (impl_->platformLifetime_->pointerCapture != nullptr) {
         auto captureRelease = impl_->platformLifetime_->pointerCapture->ReleaseIfOwned(impl_->id_);
         if (captureRelease.IsErr()) {
-            return Result<void>::Err(
+            return Result<WindowRetirementBeginReport>::Err(
                 std::move(captureRelease)
                     .TakeError()
                     .WithContext("BeginRetirement could not release pointer capture"));
         }
     }
 
-    auto quarantine =
-        impl_->platformLifetime_->registry->BeginRetirement(impl_->id_, SDL_GetTicksNS());
-    if (quarantine.IsErr()) {
-        return quarantine;
-    }
-    if ((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_HIDDEN) == 0 &&
-        !SDL_HideWindow(impl_->window_)) {
-        return Result<void>::Err(
-            ErrorCode::PlatformFailure,
-            std::string("Window entered retirement but SDL_HideWindow failed: ") + SDL_GetError(),
-            duct::ErrorSubsystem::Platform);
-    }
-    return Result<void>::Ok();
+    return detail::BeginSdlWindowRetirement(*impl_->platformLifetime_->registry, impl_->id_,
+                                            impl_->window_, SDL_GetTicksNS());
 }
 
 auto Window::GetNativeHandle() const -> Result<void*> {

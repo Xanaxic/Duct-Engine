@@ -79,9 +79,13 @@ managed-window budget 后新 viewport fail closed，达到 fault budget 后 stic
 unreleased target、queued fault 和 budget，供 lab/未来产品诊断，不暴露 vendor/native 类型。
 
 Application 通过 UI-agnostic supplemental owner contract 返回完整 `Inactive` 或 `Submitted` frame facts。
-aux acquire/present/create/resize 的可完整回滚失败进入有界 `SupplementalPresentationFault`；破坏 cleanup
-不变量的 callback/release failure 进入 sticky backend error。aux fault 只关闭该 viewport，不得设置全局
-quit、伪造 primary Presented 或暗中把 Required 切回 Disabled。
+owned auxiliary 的 platform Window operation、first-show、acquire/present/create/resize 等 target-local
+失败进入有界 `SupplementalPresentationFault` 并只请求关闭该 viewport。acquire 或 present 返回
+`SurfaceLost` 时，supplemental owner 将其视为 target-local terminal fact，随后经正式 target release 和
+Window retirement 回收；`OutOfDate`、`Occluded`、`NotReady`、`ZeroExtent` 等仍保持瞬态。只有
+identity/owner corruption、无法 exactly-once terminalize、release/cleanup 不变量破坏或 fault budget
+耗尽才进入 sticky backend error；不得设置全局 quit、伪造 primary Presented 或暗中把 Required 切回
+Disabled。
 
 绝对桌面鼠标、hovered viewport、跨窗口 capture、focus、cursor、per-window DPI、monitor snapshot 和
 IME 都按 typed `WindowId` 路由。Required 路径在 queued event 处理完成后、`ImGui::NewFrame()` 前重新采样
@@ -114,8 +118,8 @@ handle，不能维护第二份 generation tracker。
 ## 验证
 
 backend unit tests 覆盖 token 生命周期、font/texture registry、Disabled/Required flag ordering、
-main borrow、aux callback/first-present/target-local fault、failure injection、bounded diagnostics 和
-retirement error paths；GPU integration test 覆盖真实 RHI upload/update/render。隔离的
+main borrow、aux platform-operation/first-present/`SurfaceLost` target-local fault、failure injection、
+bounded diagnostics 和 retirement error paths；GPU integration test 覆盖真实 RHI upload/update/render。隔离的
 `multi_window_lab` 负责 Vulkan/D3D12 detach/redock、resize、close、pacing、DPI/IME 与长期循环人工/真实
 GPU gate。产品 smoke 仍须另外验证 Editor 和 Project Manager 通过 DGUI 进入 backend；lab 通过不等于
 当前 Editor 已启用 multi-viewports。

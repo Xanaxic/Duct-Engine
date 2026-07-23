@@ -87,6 +87,7 @@ struct ImGuiBackendDesc {
 
 enum class SupplementalPresentationFaultStage : std::uint8_t {
     PlatformWindowCreate,
+    PlatformWindowOperation,
     PresentationTargetCreate,
     Resize,
     Acquire,

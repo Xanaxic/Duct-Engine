@@ -190,6 +190,39 @@ struct ImGuiViewportBackend::Impl {
         });
     }
 
+    void HandlePlatformWindowFailure(ImGuiViewport* viewport, Error failure,
+                                     const char* operation) {
+        auto* record = FindRecord(viewport);
+        if (record == nullptr || record->borrowed || record->WindowRef() == nullptr) {
+            LatchFatal(std::move(failure).WithContext(operation));
+            return;
+        }
+
+        const std::optional<rhi::PresentationTargetHandle> target =
+            record->target.IsValid() ? std::optional<rhi::PresentationTargetHandle>{record->target}
+                                     : std::nullopt;
+        QueueFault(SupplementalPresentationFaultStage::PlatformWindowOperation,
+                   record->WindowRef()->Id(), target, std::move(failure).WithContext(operation));
+        viewport->PlatformRequestClose = true;
+    }
+
+    void HandlePlatformWindowOperation(ImGuiViewport* viewport, Result<void> result,
+                                       const char* operation) {
+        if (ConsumeInjectedFailure(SupplementalPresentationFaultStage::PlatformWindowOperation)) {
+            Error injected =
+                MakeViewportError(ErrorCode::PlatformFailure,
+                                  "Injected one-shot auxiliary platform Window operation failure");
+            if (result.IsErr()) {
+                injected = std::move(injected).WithRelated(std::move(result).TakeError());
+            }
+            HandlePlatformWindowFailure(viewport, std::move(injected), operation);
+            return;
+        }
+        if (result.IsErr()) {
+            HandlePlatformWindowFailure(viewport, std::move(result).TakeError(), operation);
+        }
+    }
+
     [[nodiscard]] auto ManagedAuxiliaryWindowCount() const noexcept -> std::size_t {
         const auto live = std::count_if(records.begin(), records.end(), [](const auto& entry) {
             return entry.second != nullptr && !entry.second->borrowed;
@@ -318,6 +351,10 @@ struct ImGuiViewportBackend::Impl {
                 failure = std::move(failure).WithRelated(std::move(retirement).TakeError());
                 LatchFatal(std::move(failure));
             } else {
+                auto report = std::move(retirement).Unwrap();
+                if (report.nativeHideFailure.has_value()) {
+                    failure = std::move(failure).WithRelated(std::move(*report.nativeHideFailure));
+                }
                 QueueFault(SupplementalPresentationFaultStage::PlatformWindowCreate,
                            record->ownedWindow->Id(), std::nullopt, std::move(failure));
             }
@@ -370,6 +407,15 @@ struct ImGuiViewportBackend::Impl {
                            .WithContext("Platform_DestroyWindow BeginRetirement"));
         } else {
             retirementBegan = true;
+            auto report = std::move(beginRetirement).Unwrap();
+            if (report.nativeHideFailure.has_value()) {
+                const std::optional<rhi::PresentationTargetHandle> target =
+                    record->target.IsValid()
+                        ? std::optional<rhi::PresentationTargetHandle>{record->target}
+                        : std::nullopt;
+                QueueFault(SupplementalPresentationFaultStage::Retirement, windowId, target,
+                           std::move(*report.nativeHideFailure));
+            }
         }
 
         RetiringWindow retiring{
@@ -692,10 +738,12 @@ struct ImGuiViewportBackend::Impl {
             const auto logical = RoundedPosition(position);
             auto result = record->WindowRef()->SetPosition(logical);
             if (result.IsErr()) {
-                owner->LatchFatal(
-                    std::move(result).TakeError().WithContext("Platform_SetWindowPos"));
+                owner->HandlePlatformWindowOperation(viewport, std::move(result),
+                                                     "Platform_SetWindowPos");
             } else {
                 record->lastPosition = logical;
+                owner->HandlePlatformWindowOperation(viewport, Result<void>::Ok(),
+                                                     "Platform_SetWindowPos");
             }
         }
     }
@@ -713,7 +761,8 @@ struct ImGuiViewportBackend::Impl {
         }
         auto result = record->WindowRef()->GetPosition();
         if (result.IsErr()) {
-            owner->LatchFatal(std::move(result).TakeError().WithContext("Platform_GetWindowPos"));
+            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                               "Platform_GetWindowPos");
         } else {
             record->lastPosition = result.Unwrap();
         }
@@ -723,8 +772,8 @@ struct ImGuiViewportBackend::Impl {
 
     static void PlatformSetWindowSize(ImGuiViewport* viewport, ImVec2 size) {
         if (auto* owner = Current(); owner != nullptr) {
-            owner->LatchCallbackFailure(owner->SetWindowSize(viewport, size),
-                                        "Platform_SetWindowSize");
+            owner->HandlePlatformWindowOperation(viewport, owner->SetWindowSize(viewport, size),
+                                                 "Platform_SetWindowSize");
         }
     }
 
@@ -741,7 +790,8 @@ struct ImGuiViewportBackend::Impl {
         }
         auto result = record->WindowRef()->GetLogicalSize();
         if (result.IsErr()) {
-            owner->LatchFatal(std::move(result).TakeError().WithContext("Platform_GetWindowSize"));
+            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                               "Platform_GetWindowSize");
         } else {
             record->lastWidth = result.Unwrap().first;
             record->lastHeight = result.Unwrap().second;
@@ -765,14 +815,13 @@ struct ImGuiViewportBackend::Impl {
         auto logical = record->WindowRef()->GetLogicalSize();
         auto framebuffer = record->WindowRef()->GetFramebufferSize();
         if (logical.IsErr()) {
-            owner->LatchFatal(
-                std::move(logical).TakeError().WithContext("Platform framebuffer scale logical"));
+            owner->HandlePlatformWindowFailure(viewport, std::move(logical).TakeError(),
+                                               "Platform framebuffer scale logical");
             return ImVec2(record->lastFramebufferScaleX, record->lastFramebufferScaleY);
         }
         if (framebuffer.IsErr()) {
-            owner->LatchFatal(std::move(framebuffer)
-                                  .TakeError()
-                                  .WithContext("Platform framebuffer scale framebuffer"));
+            owner->HandlePlatformWindowFailure(viewport, std::move(framebuffer).TakeError(),
+                                               "Platform framebuffer scale framebuffer");
             return ImVec2(record->lastFramebufferScaleX, record->lastFramebufferScaleY);
         }
         const auto [logicalWidth, logicalHeight] = logical.Unwrap();
@@ -790,7 +839,8 @@ struct ImGuiViewportBackend::Impl {
     static void PlatformSetWindowFocus(ImGuiViewport* viewport) {
         if (auto* owner = Current(); owner != nullptr) {
             auto* window = owner->WindowForViewport(viewport);
-            owner->LatchCallbackFailure(
+            owner->HandlePlatformWindowOperation(
+                viewport,
                 window != nullptr
                     ? window->Activate()
                     : Result<void>::Err(ErrorCode::InvalidState,
@@ -809,7 +859,8 @@ struct ImGuiViewportBackend::Impl {
         }
         auto result = window->IsFocused();
         if (result.IsErr()) {
-            owner->LatchFatal(std::move(result).TakeError().WithContext("Platform_GetWindowFocus"));
+            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                               "Platform_GetWindowFocus");
         } else {
             record->lastFocused = result.Unwrap();
         }
@@ -825,8 +876,8 @@ struct ImGuiViewportBackend::Impl {
         }
         auto result = window->IsMinimized();
         if (result.IsErr()) {
-            owner->LatchFatal(
-                std::move(result).TakeError().WithContext("Platform_GetWindowMinimized"));
+            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                               "Platform_GetWindowMinimized");
         } else {
             record->lastMinimized = result.Unwrap();
         }
@@ -836,7 +887,8 @@ struct ImGuiViewportBackend::Impl {
     static void PlatformSetWindowTitle(ImGuiViewport* viewport, const char* title) {
         if (auto* owner = Current(); owner != nullptr) {
             auto* window = owner->WindowForViewport(viewport);
-            owner->LatchCallbackFailure(
+            owner->HandlePlatformWindowOperation(
+                viewport,
                 window != nullptr && title != nullptr
                     ? window->SetTitle(title)
                     : Result<void>::Err(ErrorCode::InvalidData,
@@ -849,7 +901,8 @@ struct ImGuiViewportBackend::Impl {
     static void PlatformSetWindowAlpha(ImGuiViewport* viewport, float alpha) {
         if (auto* owner = Current(); owner != nullptr) {
             auto* window = owner->WindowForViewport(viewport);
-            owner->LatchCallbackFailure(
+            owner->HandlePlatformWindowOperation(
+                viewport,
                 window != nullptr
                     ? window->SetOpacity(alpha)
                     : Result<void>::Err(ErrorCode::InvalidState,
@@ -861,8 +914,8 @@ struct ImGuiViewportBackend::Impl {
 
     static void PlatformUpdateWindow(ImGuiViewport* viewport) {
         if (auto* owner = Current(); owner != nullptr) {
-            owner->LatchCallbackFailure(owner->UpdateWindowProperties(viewport),
-                                        "Platform_UpdateWindow");
+            owner->HandlePlatformWindowOperation(viewport, owner->UpdateWindowProperties(viewport),
+                                                 "Platform_UpdateWindow");
         }
     }
 
@@ -874,8 +927,8 @@ struct ImGuiViewportBackend::Impl {
         }
         auto result = record->WindowRef()->GetDisplayScale();
         if (result.IsErr()) {
-            owner->LatchFatal(
-                std::move(result).TakeError().WithContext("Platform_GetWindowDpiScale"));
+            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                               "Platform_GetWindowDpiScale");
         } else {
             record->lastDpiScale = result.Unwrap();
         }
@@ -1178,6 +1231,7 @@ auto ImGuiViewportBackend::ArmFailureInjection(SupplementalPresentationFaultStag
             ErrorSubsystem::Editor);
     }
     switch (stage) {
+    case SupplementalPresentationFaultStage::PlatformWindowOperation:
     case SupplementalPresentationFaultStage::PresentationTargetCreate:
     case SupplementalPresentationFaultStage::Resize:
     case SupplementalPresentationFaultStage::Present:
@@ -1544,6 +1598,15 @@ auto ImGuiViewportBackend::ProcessFrameReport(const SupplementalPresentationFram
                                      "Supplemental unavailable target is not owned by ImGui",
                                      ErrorSubsystem::Editor);
         }
+        if (unavailable.reason == rhi::PresentationUnavailableReason::SurfaceLost) {
+            impl_->QueueFault(
+                SupplementalPresentationFaultStage::Acquire, record->WindowRef()->Id(),
+                unavailable.target,
+                MakeViewportError(
+                    ErrorCode::BackendFailure,
+                    "Auxiliary presentation surface was lost while acquiring the target"));
+            record->viewport->PlatformRequestClose = true;
+        }
     }
     for (const auto& failed : report.failedAcquires) {
         auto* record = impl_->FindRecord(failed.target);
@@ -1586,11 +1649,29 @@ auto ImGuiViewportBackend::ProcessFrameReport(const SupplementalPresentationFram
                     (record->viewport->Flags & ImGuiViewportFlags_NoFocusOnAppearing) != 0
                         ? platform::WindowShowActivation::NoActivate
                         : platform::WindowShowActivation::Activate;
-                auto shown = record->WindowRef()->Show(activation);
+                auto shown =
+                    impl_->ConsumeInjectedFailure(
+                        SupplementalPresentationFaultStage::PlatformWindowOperation)
+                        ? Result<void>::Err(ErrorCode::PlatformFailure,
+                                            "Injected one-shot auxiliary first-show failure",
+                                            ErrorSubsystem::Editor)
+                        : record->WindowRef()->Show(activation);
                 if (shown.IsErr()) {
-                    return Result<void>::Err(std::move(shown).TakeError());
+                    impl_->HandlePlatformWindowFailure(
+                        record->viewport, std::move(shown).TakeError(),
+                        "Show auxiliary Window after first Presented outcome");
+                    continue;
                 }
                 record->shownAfterPresent = true;
+            }
+        } else if (const auto* notPresented = std::get_if<rhi::NotPresentedTarget>(&outcome)) {
+            if (notPresented->reason == rhi::NotPresentedReason::SurfaceLost) {
+                impl_->QueueFault(
+                    SupplementalPresentationFaultStage::Present, record->WindowRef()->Id(), target,
+                    MakeViewportError(
+                        ErrorCode::BackendFailure,
+                        "Auxiliary presentation surface was lost while presenting the target"));
+                record->viewport->PlatformRequestClose = true;
             }
         } else if (const auto* failed = std::get_if<rhi::FailedPresentationTarget>(&outcome)) {
             impl_->QueueFault(SupplementalPresentationFaultStage::Present,
@@ -1662,6 +1743,15 @@ auto ImGuiViewportBackend::ServiceRetirements(rhi::PresentationRetirementService
                                             "Retry supplemental Window retirement");
             }
             retiring.retirementBegan = true;
+            auto report = std::move(begin).Unwrap();
+            if (report.nativeHideFailure.has_value()) {
+                const std::optional<rhi::PresentationTargetHandle> target =
+                    retiring.unreleasedTarget.IsValid()
+                        ? std::optional<rhi::PresentationTargetHandle>{retiring.unreleasedTarget}
+                        : std::nullopt;
+                impl_->QueueFault(SupplementalPresentationFaultStage::Retirement, retiring.windowId,
+                                  target, std::move(*report.nativeHideFailure));
+            }
         }
         if (retiring.unreleasedTarget.IsValid() && !retiring.ticket.has_value()) {
             auto released = impl_->device->ReleasePresentationTarget(retiring.unreleasedTarget);

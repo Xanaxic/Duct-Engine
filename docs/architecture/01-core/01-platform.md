@@ -106,8 +106,10 @@ cycle、stale/retiring parent 与重复设置均显式返回 Err。SDL 明确禁
 lease 或 presentation target ownership。
 
 `Window::BeginRetirement()` 是不可回滚转换：registry 先移除 live event mapping 并建立 tombstone，再请求
-OS hide；hide 失败仍保持 Retiring。Retiring lease 保留 typed ID 和 native resource lifetime，但除 `Id()` 与
-析构外的 Window 操作全部显式失败。parent 有 Live child 时不得开始 retirement；child 已 reparent 或进入
+OS hide。外层 `Result` 的 `Err` 只表示尚未进入 Retiring；`Ok(WindowRetirementBeginReport)` 明确证明
+transition 已发生，OS hide 失败作为 report 内的 typed diagnostic 返回，调用方不得因此重试 transition。
+Retiring lease 保留 typed ID 和 native resource lifetime，但除 `Id()` 与析构外的 Window 操作全部显式失败。
+parent 有 Live child 时不得开始 retirement；child 已 reparent 或进入
 Retiring 后才允许 parent retirement。正常 owner 必须按 child-before-parent 释放 lease；若误序析构，backend
 会记录错误并先拆除 native child relation，拆除失败则把 parent native cleanup 延后到最终 SDL shutdown，
 不得让 SDL 的递归 parent destruction 造成 child UAF。
@@ -1265,7 +1267,8 @@ Window:
   SetAlwaysOnTop(bool) → Result<void>
   SetParent(optional<WindowId>) → Result<void>
   SetPointerInputMode(WindowPointerInputMode) → Result<void>
-  BeginRetirement() → Result<void>         // quarantine events，随后 hidden；不可回滚
+  BeginRetirement() → Result<WindowRetirementBeginReport>
+                                            // outer Err = 未转换；Ok = 已 quarantine
 
   // Vulkan 关键接口
   GetNativeHandle() → Result<NativeWindowHandle>  // HWND / X11 Window / Wayland Surface
