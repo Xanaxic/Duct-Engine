@@ -935,8 +935,11 @@ TEST(D3D12GraphicsPipeline, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
     auto pipelineResult = D3D12GraphicsPipeline::Create(*device.Get(), pipelineDesc);
     ASSERT_TRUE(pipelineResult.IsErr());
     EXPECT_EQ(pipelineResult.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(pipelineResult.GetError().Message().find("does not cover shader reflection"),
-              std::string_view::npos);
+    const std::string_view message = pipelineResult.GetError().Message();
+    EXPECT_NE(message.find("does not cover shader reflection"), std::string_view::npos) << message;
+    EXPECT_NE(message.find("resource 'baseColorSampler'"), std::string_view::npos) << message;
+    EXPECT_NE(message.find("kind=sampler, register=1, space=0"), std::string_view::npos) << message;
+    EXPECT_NE(message.find("entry=PSMain"), std::string_view::npos) << message;
 }
 
 TEST(D3D12GraphicsPipeline, RejectsInvalidPipelineStateEnumsBeforePsoCreate) {

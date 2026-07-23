@@ -59,7 +59,7 @@ target-local present fence pool 非阻塞预留 fence；初始 pool 全 pending 
 跨 swapchain generation 保留；最小化产生的零 surface extent 是 deferred `ZeroExtent`，不是 fatal
 recreate。primary `WindowRestored` 即使没有伴随新的 framebuffer-resize event，Application 也会从
 live framebuffer 重同步 primary target；恢复不能依赖用户再最大化/拖边来解除 deferred zero extent。
-D3D12 的 DXGI fallback 在该显式边界完成 GPU/WSI drain；overlay 的
+D3D12 的 DXGI fallback 在该显式边界完成 GPU/WSI drain；Diagnostics 工具窗口的
 `explicit lifecycle drains` 计数可核对它没有进入普通无 retirement 的 frame。
 
 ## 人工模式
@@ -70,8 +70,10 @@ D3D12 的 DXGI fallback 在该显式边界完成 GPU/WSI drain；overlay 的
 ```
 
 主 dockspace 有 `Synthetic Hierarchy`、`Synthetic Inspector`、`Synthetic Metrics` 三个无产品语义的
-tool windows。拖出一个得到 2 个 native windows；全部拖出得到主窗口 + 3 个 aux，即 4 个 native
-windows。Diagnostics overlay 显示：
+synthetic tool windows，以及一个普通 dockable `Multi-Window Diagnostics` 工具窗口。Diagnostics
+默认与 Hierarchy 共用左侧标签组，可正常拖出和重新停靠，但不计入 scripted detach/redock 数量或
+三个 synthetic tool 的验收窗口计数。拖出一个 synthetic tool 得到 2 个 native windows；三个全部
+拖出得到主窗口 + 3 个 aux，即 4 个 native windows。Diagnostics 显示：
 
 - backend、ImGui viewport 数、typed WindowId/target ID、每个 target extent/format；
 - submitted/completed GPU progress、Submitted/Inactive report 和 per-target outcome 计数；
@@ -81,7 +83,8 @@ windows。Diagnostics overlay 显示：
 
 manual baseline 不在 `ImGuiBackend::Initialize()` 返回时立即记录；lab 先等待 8 个 warmup frame，让
 惰性创建的 ImGui render resources 进入稳定状态，并且只在单 viewport、无 aux、无 retirement/fault
-时取样。warmup 完成前 overlay 显示 `baseline warming up`，不得把初始化瞬间的不完整计数当作泄漏基线。
+时取样。warmup 完成前 Diagnostics 显示 `baseline warming up`，不得把初始化瞬间的不完整计数当作
+泄漏基线。
 
 必须在 Vulkan、D3D12 分别人工验证：detach 首次可见即有内容、redock、aux close 不退出 app、primary
 close、每个 aux 独立 resize、primary minimized 时 aux 继续、all minimized 不 busy-spin、100%↔200%
@@ -93,8 +96,8 @@ IME gate 在 `Synthetic Inspector/Input` 中严格输入 `中文输入测试`：
 
 ## 一次性故障注入
 
-故障注入是 internal lab/test seam，不在 `ImGuiBackend` 产品公开 API 中。manual mode 可使用 overlay
-按钮，或启动参数：
+故障注入是 internal lab/test seam，不在 `ImGuiBackend` 产品公开 API 中。manual mode 可使用
+Diagnostics 工具窗口按钮，或启动参数：
 
 ```powershell
 .\build\debug-msvc-ninja\labs\multi_window_lab\multi_window_lab.exe --backend vulkan --mode manual --inject create-target

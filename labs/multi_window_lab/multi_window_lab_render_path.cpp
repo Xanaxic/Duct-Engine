@@ -51,6 +51,7 @@ constexpr std::uint32_t kScriptedCleanupTimeoutFrames = 600;
 constexpr const char* kInspectorDockLabel = "Synthetic Inspector###Synthetic Inspector";
 constexpr const char* kHierarchyDockLabel = "Synthetic Hierarchy";
 constexpr const char* kMetricsDockLabel = "Synthetic Metrics";
+constexpr const char* kDiagnosticsDockLabel = "Multi-Window Diagnostics";
 
 [[nodiscard]] auto ValidateContext(const app::EngineContext& context) -> Result<void> {
     if (context.platform == nullptr || context.window == nullptr || context.rhiDevice == nullptr ||
@@ -247,6 +248,7 @@ struct MultiWindowLabRenderPath::Impl {
     std::vector<float> frameTimesMs{};
     bool initialDockLayoutBuilt = false;
     std::array<bool, 3> toolWindowsOpen{true, true, true};
+    bool diagnosticsWindowOpen = true;
     std::array<char, 256> unicodeInput{};
     std::string inspectorLabel{kInspectorDockLabel};
     ScriptedDetachRedock scriptedScenario{};
@@ -399,10 +401,18 @@ struct MultiWindowLabRenderPath::Impl {
         const ImGuiID inspector =
             ImGui::DockBuilderSplitNode(remaining, ImGuiDir_Right, 0.28F, nullptr, &remaining);
         ImGui::DockBuilderDockWindow(kHierarchyDockLabel, hierarchy);
+        ImGui::DockBuilderDockWindow(kDiagnosticsDockLabel, hierarchy);
         ImGui::DockBuilderDockWindow(kInspectorDockLabel, inspector);
         ImGui::DockBuilderDockWindow(kMetricsDockLabel, remaining);
         ImGui::DockBuilderFinish(dockspaceId);
         initialDockLayoutBuilt = true;
+    }
+
+    void RestoreInitialDockLayout(ImGuiID dockspaceId, const ImGuiViewport& viewport) {
+        initialDockLayoutBuilt = false;
+        toolWindowsOpen = {true, true, true};
+        diagnosticsWindowOpen = true;
+        BuildInitialDockLayout(dockspaceId, viewport);
     }
 
     void DrawHierarchy() {
@@ -670,17 +680,11 @@ struct MultiWindowLabRenderPath::Impl {
     }
 
     void DrawDiagnostics(app::EngineContext& engine, ImGuiID dockspaceId) {
+        if (!diagnosticsWindowOpen) {
+            return;
+        }
         const ImGuiViewport* mainViewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowViewport(mainViewport->ID);
-        ImGui::SetNextWindowPos(
-            ImVec2{mainViewport->WorkPos.x + 12.0F, mainViewport->WorkPos.y + 12.0F},
-            ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2{460.0F, 0.0F}, ImGuiCond_Always);
-        ImGui::SetNextWindowBgAlpha(0.94F);
-        constexpr ImGuiWindowFlags kFlags =
-            ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse |
-            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
-        if (!ImGui::Begin("Multi-Window Diagnostics", nullptr, kFlags)) {
+        if (!ImGui::Begin(kDiagnosticsDockLabel, &diagnosticsWindowOpen)) {
             ImGui::End();
             return;
         }
@@ -799,9 +803,7 @@ struct MultiWindowLabRenderPath::Impl {
         }
         ImGui::SameLine();
         if (ImGui::Button("Restore initial dock layout")) {
-            initialDockLayoutBuilt = false;
-            toolWindowsOpen = {true, true, true};
-            BuildInitialDockLayout(dockspaceId, *mainViewport);
+            RestoreInitialDockLayout(dockspaceId, *mainViewport);
         }
 
         ImGui::SeparatorText("Tool windows");

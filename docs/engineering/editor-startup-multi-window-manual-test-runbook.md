@@ -95,8 +95,11 @@ Vulkan 与 D3D12 各执行一次 Project Manager 路径和一次 CLI 路径，�
 | S1-08 | 启动后立即拖动 Splash | 窗口拖动连续、可重绘；拖动不取消项目启动，也不破坏最终焦点 | ☐ Pass ☐ Fail |
 | S1-09 | 在 100% 与 200% DPI 显示器分别启动 | 文字清晰、布局不漂移；200% 下仍保持 16:9 且任一维不超过目标显示器 usable work area 的 70% | ☐ Pass ☐ Fail |
 | S1-10 | 快速启动路径 | 若项目在 120 ms reveal delay 内 Ready，则不为展示 Splash 人为拖慢启动；Workspace 仍无黑/白帧并取得焦点 | ☐ Pass ☐ Fail |
-| S1-11 | Splash 可见时点右上关闭 | 只关闭 presentation；项目启动事务继续并最终进入 Workspace，不把“关图”误当“取消开项目” | ☐ Pass ☐ Fail |
 | S1-12 | 检查当前产品窗口 | Ready 前后都没有 ImGui aux viewport；Splash 不出现在 M1 lab diagnostics 的 SDL Window/RHI target 记录里 | ☐ Pass ☐ Fail |
+
+Splash 是无边框、非交互、自动关闭的启动 presentation，不提供关闭按钮。底层收到意外
+`WM_CLOSE`/`ClosedByUser` 时不得取消项目启动事务，这属于自动健壮性合同，不是人工产品交互项；
+不得为了测试该分支给 Splash 增加容易被误解为“取消启动”的关闭入口。
 
 若有 3840 x 2160、100% DPI 环境，再验证 Splash client 为 800 x 450 physical。没有该环境时记录
 `Not run: display unavailable`，不得填 Pass。
@@ -525,3 +528,112 @@ M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
 3. 重跑 D3D12 M1-F3，明确检查首次 present 前没有空白/黑白窗口闪现；通过后执行 M1-F4。
 4. 执行 Vulkan M1-F1--M1-F4。
 5. S1 完整人工矩阵与双显示器 M1-08 继续作为独立未完成项保留，不与本轮 fault injection 混签。
+
+## 10. Diagnostics docking 续接（2026-07-23）
+
+- 实现：`Multi-Window Diagnostics` 已删除强制 main viewport、固定位置/宽度/透明度以及
+  `NoDocking`/auto-resize/no-saved-settings 浮层约束，成为第四个普通 dockable 工具窗口。
+- 默认布局：Diagnostics 与 `Synthetic Hierarchy` 共用左侧 tab group；Inspector 仍在右侧，
+  Metrics 仍在中央。Diagnostics 不进入三个 synthetic tool 的开关、scripted 操作数量或验收窗口计数。
+- Restore：`Restore initial dock layout` 会重新打开 Diagnostics 与三个 synthetic tools，并恢复上述
+  tab group。
+- 构建：`multi_window_lab` 38/38 build steps passed。
+- scripted gate：Vulkan 与 D3D12 各 1-cycle passed；两者最终均为
+  `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`。日志：
+  `build/watchdog-logs/20260723-112609-multi_window_lab.out.log`、
+  `build/watchdog-logs/20260723-112615-multi_window_lab.out.log`。
+- 人工边界：Diagnostics 默认 tab、切换点击、detach/redock 与 Restore 行为仍需人工签收；通过后继续
+  D3D12 M1-F3/F4，再执行 Vulkan M1-F1--F4。
+
+### 人工复验结果
+
+- Diagnostics docking：D3D12 下默认与 Hierarchy 共用左侧 tab，Hierarchy 后方内容可点击；
+  Diagnostics detach、redock 与 `Restore initial dock layout` 均通过。Vulkan 下默认 tab group、
+  docked 操作以及 Diagnostics 自身 detach/redock 的对称复核均通过。
+- D3D12 M1-F3：Pass。Present 注入消费后 Inspector 直接关闭，未观察到黑/白/空白窗口；typed
+  `present` fault 可见，main 继续正常响应。
+- D3D12 M1-F4：Pass。已显示的 Inspector 在 release 注入后正常 redock；typed `retirement` fault
+  可见，main 正常，未出现提前销毁或卡死。
+- Vulkan M1-F1：Pass。target-create 注入后 Inspector 直接关闭，typed
+  `presentation-target-create` fault 可见，main 正常。
+- Vulkan M1-F2：Pass。resize 注入后拉伸 Metrics，故障 aux 正确关闭；typed `resize` fault 可见，
+  main 正常。
+- Vulkan M1-F3：Pass。Present 注入后 Inspector 直接关闭，未观察到黑/白/空白窗口；typed
+  `present` fault 可见，main 正常。
+- Vulkan M1-F4：Pass。release 注入后 Inspector 正常 redock；typed `retirement` fault 可见；
+  diagnostics 显示 aux Window/target/ticket 均回到 0，main 正常。
+
+双 backend fault injection 与当前显示环境可执行的 Diagnostics docking 当前全部人工签收。剩余
+人工范围为 S1 正式 Editor 的环境受限项，以及因硬件缺失而保持 Not run 的双显示器 M1-08。
+
+## 11. S1 正式 Editor 人工验收（2026-07-23）
+
+### 四入口结果
+
+| Backend | Project Manager | CLI `--project` |
+|---|---|---|
+| Vulkan | Pass；Splash 与 Workspace 交接正常 | Pass；直接进入 Workspace，与 PM 路径一致 |
+| D3D12 | 首轮 Fail，修复后 Pass | 修复后 Pass；直接进入 Workspace |
+
+- 四次最终通过的启动均未观察到黑屏、白屏、空 Workspace、卡死、错误弹窗或 Splash/任务栏残留。
+- Splash 显示时间很短；验收者确认快速路径体感正常，但无法在本轮可靠观察进度动画，也未完成
+  完整进度动画观察。不得把 S1-03 据此填写 Pass。
+- S1-08：Pass。验收者在 D3D12 Project Manager 路径中抓住可见 Splash 背景完成拖动，随后项目
+  正常进入 Workspace；拖动未取消启动或破坏交接。
+- 当前显示环境无法覆盖 200% DPI、跨显示器或 4K；S1-09 的完整 DPI 矩阵保持 Not run。
+
+### D3D12 正式入口阻断与修复
+
+- 首轮现象：从 Project Manager 打开 `ForgeWorkspace` 后返回 Project Manager，启动门
+  `workspace.complete_startup_handoff` 报
+  `D3D12 root signature does not cover shader reflection`，Workspace 未显示。
+- 诊断改进：根签名兼容性错误现在携带反射资源名、kind、register、space、count 与 entry point；
+  正式入口复现明确定位为
+  `AnalyticGridPushConstants (constant-buffer, register=0, space=3, entry=main)`。
+- 根因：analytic grid pipeline 没有 bind group，D3D12 push constants 按公共映射应位于
+  `b0, space0`；两个 analytic-grid HLSL 错误沿用了 scene pipeline 的 `space3`。
+- 修复：vertex/fragment HLSL 统一改为 `register(b0, space0)`，并使用清单声明的
+  `dxc.exe 1.9.0.5180` 重新生成 `analytic_grid.vs.dxil` 与 `analytic_grid.ps.dxil`。未修改根签名
+  算法去兼容错误 Shader ABI。
+- 自动证据：D3D12 根签名诊断定向测试通过；D3D12 overlay Shader contract 与 analytic-grid
+  tests 5/5 passed；`python tools/validate_shaders.py --root .` passed。
+- 人工复验：D3D12 Project Manager 与 CLI 两条正式产品路径均正常进入 Workspace。
+
+### 当前 S1 裁决
+
+- 已通过：S1-01、S1-02、S1-04、S1-05、S1-06、S1-07、S1-10 的当前显示环境可观察部分。
+- 未独立签收：S1-03（进度动画过快）、S1-12（M1 registry/ImGui aux viewport 独立观察）。
+- 环境不可用：S1-09 的 200% DPI、跨显示器与 4K 部分。
+
+因此 S1 四入口主路径已闭合，但完整 S1 表仍不是全项 Accepted；剩余快速交互项与显示环境项必须保留
+真实人工边界。
+
+## 12. 最新全量 Windows 自动验证（2026-07-23）
+
+- 完整增量构建：`debug-msvc-vcpkg-ninja --parallel 4` 最终 up-to-date 并通过。默认无限并行曾
+  同时拉起大量 MSVC linker 后停滞，改为有界并行完成；最终确认日志：
+  `build/watchdog-logs/20260723-132947-with_msvc_env.out.log`。
+- 修复前全量非 benchmark CTest：2950 scheduled；2947 passed，2 failed，1 条 D3D12 条件性
+  case declared Skipped。两项失败独立重跑后仍稳定失败，不是测试顺序污染。日志：
+  `build/watchdog-logs/20260723-133016-with_msvc_env.out.log`、
+  `build/watchdog-logs/20260723-133640-with_msvc_env.out.log`。
+
+### 自动测试失败根因与修复
+
+1. `D3D12ResourceDrawIntegration.PublicCommandListDrawSubmitTracksResourceLifetime`
+   - 根因：D3D12 presentation target 已按正式 sRGB attachment contract 报告
+     `R8G8B8A8_SRGB`，旧测试仍用写死的 `R8G8B8A8_UNorm` 创建 graphics pipeline；
+     `SetPipeline` 正确拒绝了不兼容格式。
+   - 修复：测试从 `GetPresentationTargetInfo()` 获取实际 `colorFormat`；测试内增加局部 RAII
+     batch guard，保证断言提前退出时仍 exactly-once abort，并让首个错误保持可见。
+2. `RealModelE2EIntegration.ImportsAndRendersRealGltfModel`（Vulkan）
+   - 根因：`SubmitAndPresent` 成功后，测试无条件把 Ok result 传给 `PrefixError`，后者按严格错误
+     分支契约调用 `TakeError()` 并触发 Fatal。
+   - 修复：只在提交结果为 Err 时调用 `PrefixError`，成功时显式返回 `Result<void>::Ok()`。
+
+- 两项测试分别运行通过，随后组合运行 2/2 passed。
+- 修复后全量非 benchmark CTest：2950 scheduled；2949 passed，0 failed，1 条 D3D12 条件性
+  case declared Skipped；总耗时 241.56 秒。日志：
+  `build/watchdog-logs/20260723-134949-with_msvc_env.out.log`。
+
+当前默认 Windows 非 benchmark CTest 全绿；条件性 Skipped 保持原有平台能力语义，不计为失败。

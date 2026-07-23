@@ -1,4 +1,4 @@
-cbuffer AnalyticGridPushConstants : register(b0, space3) {
+cbuffer AnalyticGridPushConstants : register(b0, space0) {
     float4x4 viewProjection;
     float4 originExtent;
     float4 spacingFadeLine;

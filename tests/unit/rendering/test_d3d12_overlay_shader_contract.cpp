@@ -3,6 +3,10 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #ifndef DUCT_SHADER_PACKAGE_ROOT
@@ -11,8 +15,20 @@
 
 namespace {
 
+[[nodiscard]] auto ShaderRoot() -> std::filesystem::path {
+    return std::filesystem::path{DUCT_SHADER_PACKAGE_ROOT};
+}
+
+[[nodiscard]] auto ReadTextFile(const std::filesystem::path& path) -> std::string {
+    std::ifstream input(path, std::ios::binary);
+    if (!input.is_open()) {
+        return {};
+    }
+    return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+}
+
 TEST(D3D12OverlayShaderContract, AcceptsCheckedInAnalyticGridDxilPackages) {
-    auto library = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    auto library = duct::shader::ShaderLibrary::LoadFromPackageRoot(ShaderRoot());
     ASSERT_TRUE(library.IsOk()) << std::string(library.GetError().Message());
 
     duct::shader::ShaderVariantKey key;
@@ -34,6 +50,20 @@ TEST(D3D12OverlayShaderContract, AcceptsCheckedInAnalyticGridDxilPackages) {
     EXPECT_EQ(fragment.Unwrap().bytecode.format, duct::rhi::ShaderBytecodeFormat::Dxil);
     EXPECT_FALSE(fragment.Unwrap().bytecode.bytes.empty());
     EXPECT_NE(fragment.Unwrap().sourcePath.find(".dxil"), std::string::npos);
+}
+
+TEST(D3D12OverlayShaderContract, AnalyticGridPushConstantsFollowZeroBindGroupSpace) {
+    const std::array shaderPaths{
+        ShaderRoot() / "overlays" / "analytic_grid.vert.hlsl",
+        ShaderRoot() / "overlays" / "analytic_grid.frag.hlsl",
+    };
+    for (const auto& shaderPath : shaderPaths) {
+        const std::string source = ReadTextFile(shaderPath);
+        SCOPED_TRACE(shaderPath.string());
+        ASSERT_FALSE(source.empty()) << "Missing analytic grid HLSL source";
+        EXPECT_NE(source.find("register(b0, space0)"), std::string::npos);
+        EXPECT_EQ(source.find("register(b0, space3)"), std::string::npos);
+    }
 }
 
 } // namespace

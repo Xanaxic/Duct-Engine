@@ -41,6 +41,31 @@ struct LiveD3D12Device {
     duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
+class PresentationBatchAbortGuard final {
+  public:
+    PresentationBatchAbortGuard(duct::rhi::RHIDevice& device,
+                                duct::rhi::PresentationBatch& batch) noexcept
+        : device_(&device), batch_(&batch) {}
+
+    ~PresentationBatchAbortGuard() {
+        if (batch_ == nullptr || !batch_->IsValid()) {
+            return;
+        }
+        auto abort = device_->AbortPresentationBatch(std::move(*batch_));
+        if (abort.IsErr()) {
+            ADD_FAILURE() << "AbortPresentationBatch cleanup failed: "
+                          << abort.GetError().Message();
+        }
+    }
+
+    PresentationBatchAbortGuard(const PresentationBatchAbortGuard&) = delete;
+    auto operator=(const PresentationBatchAbortGuard&) -> PresentationBatchAbortGuard& = delete;
+
+  private:
+    duct::rhi::RHIDevice* device_ = nullptr;
+    duct::rhi::PresentationBatch* batch_ = nullptr;
+};
+
 [[nodiscard]] auto CreateLiveD3D12Device() -> duct::Result<LiveD3D12Device> {
     auto platformResult = duct::platform::Platform::Create(
         duct::platform::PlatformInitDesc{.appName = "Duct D3D12 Resource Draw Test"});
@@ -571,6 +596,9 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
     auto& device = *live.device;
     ASSERT_EQ(device.GetBackend(), duct::rhi::Backend::D3D12);
 
+    auto targetInfo = device.GetPresentationTargetInfo(live.primaryPresentationTarget);
+    ASSERT_TRUE(targetInfo.IsOk()) << targetInfo.GetError().Message();
+
     const std::vector<std::byte> vertexBytecode = ReadFixture("d1_shader_reflection.vs.dxil");
     const std::vector<std::byte> pixelBytecode = ReadFixture("d1_shader_reflection.ps.dxil");
     ASSERT_FALSE(vertexBytecode.empty());
@@ -617,7 +645,7 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
         .vertexShader = vertexShader.Unwrap(),
         .fragmentShader = fragmentShader.Unwrap(),
         .pipelineLayout = pipelineLayout.Unwrap(),
-        .colorAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm,
+        .colorAttachmentFormat = targetInfo.Unwrap().colorFormat,
         .vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(vertexBuffers),
         .debugName = "phase7 draw graphics pipeline",
     });
@@ -711,6 +739,7 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
         duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
     ASSERT_TRUE(beginFrame.IsOk()) << beginFrame.GetError().Message();
     auto active = std::move(beginFrame).Unwrap();
+    PresentationBatchAbortGuard batchAbortGuard(device, active.batch);
     auto commandList = device.BeginCommandList();
     ASSERT_TRUE(commandList.IsOk()) << commandList.GetError().Message();
     duct::rhi::RHICommandList* cmd = commandList.Unwrap();
@@ -761,7 +790,8 @@ TEST(D3D12ResourceDrawIntegration, PublicCommandListDrawSubmitTracksResourceLife
                     .IsOk());
     ASSERT_TRUE(
         cmd->SetScissor(duct::rhi::ScissorRect{.x = 0, .y = 0, .width = 64, .height = 64}).IsOk());
-    ASSERT_TRUE(cmd->SetPipeline(graphicsPipeline.Unwrap()).IsOk());
+    auto setPipeline = cmd->SetPipeline(graphicsPipeline.Unwrap());
+    ASSERT_TRUE(setPipeline.IsOk()) << setPipeline.GetError().Message();
     auto mismatchedBind =
         cmd->SetBindGroup(0, alternatePipelineLayout.Unwrap(), bindGroup.Unwrap());
     ASSERT_TRUE(mismatchedBind.IsErr());

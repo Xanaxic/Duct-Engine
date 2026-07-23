@@ -1999,9 +1999,12 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device,
         return abortWith("CommandList::End", recordEnd);
     }
 
-    return PrefixError("SubmitAndPresent",
-                       duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
-                           device.SubmitAndPresent(std::move(active.batch), *commandList)));
+    auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+        device.SubmitAndPresent(std::move(active.batch), *commandList));
+    if (submitResult.IsErr()) {
+        return PrefixError("SubmitAndPresent", std::move(submitResult));
+    }
+    return duct::Result<void>::Ok();
 }
 
 auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,

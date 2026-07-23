@@ -1,6 +1,6 @@
 #include "../common/duct_d3d12_clip_space.hlsli"
 
-cbuffer AnalyticGridPushConstants : register(b0, space3) {
+cbuffer AnalyticGridPushConstants : register(b0, space0) {
     float4x4 viewProjection;
     float4 originExtent;
     float4 spacingFadeLine;
