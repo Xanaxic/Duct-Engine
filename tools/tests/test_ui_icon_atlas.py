@@ -126,7 +126,10 @@ def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> 
     assert "Source format: SVG" in provenance_text
 
 
-def test_provenance_source_hash_is_stable_across_svg_line_endings(tmp_path: Path) -> None:
+def test_provenance_is_stable_across_svg_line_endings_and_process_cwd(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
     source_dir = tmp_path / "source" / "brand"
     source_dir.mkdir(parents=True)
     svg_path = source_dir / "brand-duct-mark-128.svg"
@@ -155,9 +158,12 @@ def test_provenance_source_hash_is_stable_across_svg_line_endings(tmp_path: Path
     image = atlas.RgbaImage(width=128, height=128, pixels=bytes(128 * 128 * 4))
 
     provenance = atlas.render_provenance(manifest, [image], packed)
+    monkeypatch.chdir(tmp_path)
+    provenance_from_other_cwd = atlas.render_provenance(manifest, [image], packed)
 
     normalized_hash = hashlib.sha256(svg_bytes.replace(b"\r\n", b"\n")).hexdigest()
     raw_hash = hashlib.sha256(svg_bytes).hexdigest()
+    assert provenance_from_other_cwd == provenance
     assert normalized_hash in provenance
     assert raw_hash not in provenance
 
