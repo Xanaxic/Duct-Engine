@@ -33,8 +33,9 @@
 ## 审核结论
 
 - **原始结论**：不通过；PR 保持 `REQUEST CHANGES`。
-- **当前分支状态**：#1--#6、#8 已提交；当前纯文档工作区通过范围收缩关闭 #9，并通过证据分层
-  关闭 #10。#7 strict GPU gate 仍未修复，因此仍不能改为通过。
+- **当前分支状态**：#1--#8 已实现修复；#9 通过范围收缩关闭，#10 通过证据分层关闭。
+  #7 已补齐 manifest 与防漂移测试，但新鲜 GitHub strict GPU run 尚未执行，因此当前仍不能
+  改为通过。
 - **汇总**：P0: 3，P1: 7，P2: 2，P3: 0，待证据补充: 0。
 - **核实裁决**：
   - 明确属实：#1、#2、#3、#5、#6、#7、#8、#9、#11。
@@ -53,7 +54,7 @@
 | 4 | 正常运行 retirement safe point 缺失 | P1 | 部分属实 | 已修复 | 提交 `a95d55f6` |
 | 5 | Splash user-close 语义冲突 | P1 | 明确属实 | 已修复 | 提交 `98fdea51`；S1-11 人工通过 |
 | 6 | resize/recreate 使用 device-wide idle | P1 | 明确属实 | 已修复 | 提交 `c98adb76`；自动与双 backend 人工验证通过 |
-| 7 | strict GPU gate 漏掉核心测试 | P1 | 明确属实 | 待修复 | 必须修复 |
+| 7 | strict GPU gate 漏掉核心测试 | P1 | 明确属实 | 已修复待验证 | 新鲜 GitHub strict GPU run 待执行 |
 | 8 | Hidden/Minimized auxiliary 仍参与 present | P1 | 明确属实 | 已修复 | 提交 `a95d55f6` |
 | 9 | Editor 不支持 aux-only active batch | P1 | 明确属实 | 已修复（范围收缩，待提交） | 本批只声明 foundation/lab；Editor 产品路径明确延期 |
 | 10 | 验收证据与当前 head/产品层级未完全对齐 | P1 | 部分属实 | 已修复（待提交） | runbook 已按 H0--H3 分层并锚定当前审查基线 |
@@ -374,7 +375,7 @@
 
 - **严重级别**：P1
 - **核实结果**：明确属实；当前远程 CI 状态无法从本机认证接口复核
-- **当前状态**：待修复
+- **当前状态**：已修复待验证
 - **位置**：
   - manifest：`tools/ci/rendering_gpu_gate_manifest.json:1-39`
   - workflow：`.github/workflows/ci.yml:291`
@@ -386,21 +387,30 @@
     - `duct_test_application_startup_handoff_gpu`
     - `duct_test_d3d12_hidden_multi_target_presentation`
     - `duct_test_vulkan_hidden_multi_target_presentation`
-  - strict manifest 的 `requiredTargets` 不包含这三个目标。
-  - 远程 PR 为私有/未授权读取，本次不能确认“queued”是否仍是当前状态；该时效性主张不作为
-    代码核实结论。
-- **影响**：strict GPU job 即使通过，也没有覆盖本 PR 新增的真实 startup handoff 和双 backend
-  hidden multi-target contract。
-- **建议（最小修正）**：
+  - strict manifest 的 `requiredTargets` 已包含这三个目标；checked-in manifest checker 以子集断言
+    防止它们再次漂移。
+  - 远程 strict GPU run 尚未针对当前未提交修复生成，因此不得把历史或本地结果作为关闭证据。
+- **原始影响**：修复前 strict GPU job 即使通过，也没有覆盖本 PR 新增的真实 startup handoff 和
+  双 backend hidden multi-target contract。
+- **修正方式**：
   - 将三个现有 target 加入 manifest。
   - 更新 manifest/checker 单元测试，防止目标再次漂移。
   - 获得当前修复 head 的新鲜 GitHub GPU run；本地结果不能替代远程 gate。
 - **修复收益**：CI 结论真正覆盖 PR 的核心 GPU 契约，减少“gate 绿但关键路径未执行”。
 - **关联原则**：证据必须覆盖声明、CI manifest 是强合同
-- **修复提交**：—
-- **验证记录**：—
+- **修复提交**：待提交
+- **验证记录**：
+  - checked-in manifest 已加入 startup handoff 与 Vulkan/D3D12 hidden multi-target 三个 target；
+    checker test 以子集断言锁定这三个 PR #1 核心契约，不复制完整 roster。
+  - `git diff --check`：通过。
+  - `python -m pytest tools/tests/test_ci_gpu_rendering_gate.py -q`：**Not run**；当前会话的命令
+    安全分类服务临时不可用，执行未启动，不能记为通过。
+  - GitHub strict GPU run：**Not run / pending**；必须针对本次修复提交的新鲜 head 执行，
+    本地或历史 GPU 结果不能替代。
 - **处理历史**：
   - 2026-07-23：确认 manifest 漏项；远程 CI 实时状态标记为未复核。
+  - 2026-07-24：三个现有 GPU target 已加入 strict manifest，并增加 checked-in manifest
+    防漂移测试；等待本地 checker 与新鲜远程 strict GPU run。
 
 ### 8. auxiliary presentation eligibility 没有排除普通 Hidden/Minimized 状态
 
@@ -619,7 +629,8 @@
 - [ ] **通过** — 无 P0/P1 问题
 - [ ] **有条件通过** — 需先修复少量前置条件
 - [x] **不通过** — 当前工作区已清除三个 P0，但以下条件仍未闭合：
-  1. strict GPU gate #7 尚未覆盖核心 startup/multi-target 测试。
+  1. strict GPU gate #7 已纳入核心 startup/multi-target 测试，但仍缺当前修复 head 的新鲜
+     GitHub strict GPU 成功证据。
   2. #9/#10 的范围与证据文档仍是未提交工作区修改；GitHub PR body 合并前必须同步本文件的
      “PR 对外范围声明”。
 
@@ -638,7 +649,7 @@
 
 1. **已完成已提交**：#1、#2、#3、#4、#5、#6、#8。
 2. **当前纯文档批已完成待提交**：#9、#10。
-3. **剩余 P1**：#7。
+3. **剩余 P1 验证门**：#7 的新鲜 GitHub strict GPU run。
 4. **剩余 P2**：#11、#12。
 
 ### 变更影响

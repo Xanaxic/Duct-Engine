@@ -42,6 +42,21 @@ def test_rf19_and_workflow_paths_require_gpu_gate() -> None:
     assert "docs/plans/batch-rf-19-ci-golden-performance-gates-spec.md" in result.matched_paths
 
 
+def test_gpu_application_and_shared_helper_paths_require_gpu_gate() -> None:
+    module = _load_module()
+
+    result = module.classify_paths([
+        "tests/integration/application/test_application_startup_handoff_gpu.cpp",
+        "tests/shared/rendering/gpu_test_helpers.h",
+    ])
+
+    assert result.requires_gpu is True
+    assert result.matched_paths == [
+        "tests/integration/application/test_application_startup_handoff_gpu.cpp",
+        "tests/shared/rendering/gpu_test_helpers.h",
+    ]
+
+
 def test_unrelated_docs_do_not_require_gpu_gate() -> None:
     module = _load_module()
 

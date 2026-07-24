@@ -19,6 +19,20 @@ def _load_module():
     return module
 
 
+def test_checked_in_manifest_requires_pr1_startup_and_multi_target_contracts() -> None:
+    module = _load_module()
+    manifest = module.load_manifest(
+        REPO_ROOT / "tools" / "ci" / "rendering_gpu_gate_manifest.json"
+    )
+
+    target_names = {target.name for target in manifest.required_targets}
+    assert {
+        "duct_test_application_startup_handoff_gpu",
+        "duct_test_d3d12_hidden_multi_target_presentation",
+        "duct_test_vulkan_hidden_multi_target_presentation",
+    } <= target_names
+
+
 def test_manifest_validation_rejects_missing_required_targets(tmp_path: Path) -> None:
     module = _load_module()
     manifest_path = tmp_path / "manifest.json"
