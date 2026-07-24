@@ -21,6 +21,7 @@ struct Event;
 namespace duct::imgui_backend {
 
 class ImGuiPlatformInput;
+class ImGuiViewportOwner;
 
 // Owns the Dear ImGui PlatformIO/RendererIO multi-viewport adapter. Native
 // windows and presentation targets remain Duct-owned; no SDL/API-private type
@@ -78,9 +79,7 @@ class ImGuiViewportBackend {
     [[nodiscard]] auto PendingFailureInjection() const
         -> Result<std::optional<SupplementalPresentationFaultStage>>;
 
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-    detail::ImGuiPlatformBackendUserData platformUserData_{};
+    std::unique_ptr<ImGuiViewportOwner> owner_;
 };
 
 } // namespace duct::imgui_backend

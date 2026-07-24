@@ -27,6 +27,8 @@ add_library(duct_imgui_backend STATIC
     imgui_platform_backend_state.h
     imgui_viewport_callbacks_internal.h
     imgui_viewport_callbacks_internal.cpp
+    imgui_viewport_owner_internal.h
+    imgui_viewport_owner_internal.cpp
     imgui_viewport_backend.h
     imgui_viewport_backend.cpp
 )
@@ -87,6 +89,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     imgui_platform_backend_state.h
     imgui_viewport_callbacks_internal.h
     imgui_viewport_callbacks_internal.cpp
+    imgui_viewport_owner_internal.h
+    imgui_viewport_owner_internal.cpp
     imgui_viewport_backend.h
     imgui_viewport_backend.cpp
 )

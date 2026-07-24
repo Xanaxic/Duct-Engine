@@ -1,0 +1,82 @@
+#pragma once
+
+#include "imgui_viewport_backend.h"
+#include "imgui_viewport_callbacks_internal.h"
+
+#include <memory>
+
+namespace duct::imgui_backend {
+
+// Backend-private owner for Dear ImGui viewport state, native Window/presentation-target lifetime,
+// target-local fault policy, and retirement. ImGuiViewportBackend remains the public lifecycle
+// facade; native callback adapters resolve this owner and forward exactly once.
+class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
+  public:
+    using ViewportRenderData = ImGuiViewportBackend::ViewportRenderData;
+
+    ImGuiViewportOwner() noexcept;
+    ~ImGuiViewportOwner();
+
+    ImGuiViewportOwner(const ImGuiViewportOwner&) = delete;
+    auto operator=(const ImGuiViewportOwner&) -> ImGuiViewportOwner& = delete;
+    ImGuiViewportOwner(ImGuiViewportOwner&&) = delete;
+    auto operator=(ImGuiViewportOwner&&) -> ImGuiViewportOwner& = delete;
+
+    [[nodiscard]] auto SharedPlatformState() noexcept -> detail::ImGuiPlatformBackendUserData*;
+
+    [[nodiscard]] auto Initialize(ImGuiContext* context, const ImGuiBackendDesc& desc)
+        -> Result<void>;
+    void Shutdown() noexcept;
+
+    [[nodiscard]] bool IsRequired() const noexcept;
+    [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
+    [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
+                                          platform::Window& primaryWindow) -> Result<void>;
+    [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
+    [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
+
+    [[nodiscard]] auto
+    CollectRenderData(std::span<const rhi::AcquiredPresentationTarget> acquired) const
+        -> Result<std::vector<ViewportRenderData>>;
+
+    [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
+    [[nodiscard]] auto CollectPresentationTargets() const
+        -> Result<std::vector<rhi::PresentationTargetHandle>>;
+    [[nodiscard]] auto ProcessFrameReport(const SupplementalPresentationFrameReportView& report)
+        -> Result<void>;
+    [[nodiscard]] auto TakeFaults() -> Result<std::vector<SupplementalPresentationFault>>;
+    [[nodiscard]] auto GetDiagnostics() const -> Result<SupplementalPresentationDiagnostics>;
+    [[nodiscard]] auto ServiceRetirements(rhi::PresentationRetirementServiceMode mode)
+        -> Result<void>;
+
+    [[nodiscard]] auto ArmFailureInjection(SupplementalPresentationFaultStage stage)
+        -> Result<void>;
+    [[nodiscard]] auto PendingFailureInjection() const
+        -> Result<std::optional<SupplementalPresentationFaultStage>>;
+
+    void OnPlatformCreateWindow(ImGuiViewport* viewport) override;
+    void OnPlatformDestroyWindow(ImGuiViewport* viewport) override;
+    void OnPlatformShowWindow(ImGuiViewport* viewport) override;
+    void OnPlatformSetWindowPosition(ImGuiViewport* viewport, ImVec2 position) override;
+    [[nodiscard]] auto OnPlatformGetWindowPosition(ImGuiViewport* viewport) -> ImVec2 override;
+    void OnPlatformSetWindowSize(ImGuiViewport* viewport, ImVec2 size) override;
+    [[nodiscard]] auto OnPlatformGetWindowSize(ImGuiViewport* viewport) -> ImVec2 override;
+    [[nodiscard]] auto OnPlatformGetFramebufferScale(ImGuiViewport* viewport) -> ImVec2 override;
+    void OnPlatformSetWindowFocus(ImGuiViewport* viewport) override;
+    [[nodiscard]] bool OnPlatformGetWindowFocus(ImGuiViewport* viewport) override;
+    [[nodiscard]] bool OnPlatformGetWindowMinimized(ImGuiViewport* viewport) override;
+    void OnPlatformSetWindowTitle(ImGuiViewport* viewport, const char* title) override;
+    void OnPlatformSetWindowAlpha(ImGuiViewport* viewport, float alpha) override;
+    void OnPlatformUpdateWindow(ImGuiViewport* viewport) override;
+    [[nodiscard]] float OnPlatformGetWindowDpiScale(ImGuiViewport* viewport) override;
+    void OnRendererCreateWindow(ImGuiViewport* viewport) override;
+    void OnRendererDestroyWindow(ImGuiViewport* viewport) override;
+    void OnRendererSetWindowSize(ImGuiViewport* viewport, ImVec2 size) override;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+    detail::ImGuiPlatformBackendUserData platformUserData_{};
+};
+
+} // namespace duct::imgui_backend

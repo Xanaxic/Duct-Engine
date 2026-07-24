@@ -2,8 +2,7 @@
 
 > 日期：2026-07-24
 >
-> 状态：活跃，#12 修复中；P12-A 完成，P12-B callback adapter seam 已落地，
-> viewport state owner 物理迁移尚未完成
+> 状态：活跃，#12 修复中；P12-A、P12-B 完成，P12-C 待实施
 >
 > 关联台账：`docs/plans/editor-startup-multi-window-pr1-remediation-plan.md` #12
 
@@ -165,15 +164,18 @@ callback adapter 不得直接读取或写入 `ViewportRecord` 字段。需要的
 
 当前进度（2026-07-24）：
 
-- 已新增 `imgui_viewport_callbacks_internal.*` 与 `ImGuiViewportCallbackOwner`，18 个
-  PlatformIO/Renderer callback 只负责 current-owner lookup、转发和 native-required fallback。
-- callback 安装/清除已从 `imgui_viewport_backend.cpp` 移入 adapter。
-- 状态转换、Window/RHI 操作、failure injection、fault policy 仍由
-  `ImGuiViewportBackend::Impl` 执行；下一步才把它迁为独立 viewport owner，因此 P12-B 尚未完成。
-- 新增无 OS Window 依赖的 `duct_test_imgui_viewport_callbacks`，2 个测试通过。
-- `duct_test_imgui_viewport_backend` 当前 shell 可执行部分为 17 passed / 7 skipped；最后一个
-  Window-dependent 用例在同样的 SDL display 缺失下未使用既有 skip policy 而失败，不能记录为
-  suite 通过，也不能归因为 callback seam 回归。
+- 已新增 `imgui_viewport_callbacks_internal.*` 与 `ImGuiViewportCallbackOwner`；18 个
+  PlatformIO/Renderer callback 只负责 current-owner lookup、一次转发和 native-required fallback。
+- 已新增 `imgui_viewport_owner_internal.*`；`ViewportRecord`、retiring Window lease、lookup maps、
+  presentation state、fault queue/budget、failure injection 和 retirement operations 已物理迁入
+  `ImGuiViewportOwner`。
+- `ImGuiViewportBackend` 只保留 public lifecycle、input/IME/monitor、supplemental frame contract 的
+  facade；public header 和 public API 未变化。
+- fresh Review 工作树构建已实际编译并链接 `imgui_viewport_owner_internal.cpp`；
+  `duct_imgui_backend`、`duct_test_imgui_viewport_callbacks`、
+  `duct_test_imgui_viewport_backend` 构建通过。
+- 定向 CTest 共 27/27 通过：viewport backend 25 个、callback adapter 2 个；无 skip 或 failure。
+- P12-B 完成；#12 仍保持“修复中”，下一步实施 P12-C D3D12 native presentation owner。
 
 ### P12-C：D3D12 native presentation owner
 
