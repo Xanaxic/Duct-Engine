@@ -67,6 +67,16 @@ standards:
 > Layers 恰好版本匹配。DXGI diagnostics 仍从系统 `dxgi.dll` 解析 `DXGIGetDebugInterface1`，不误把仅
 > 导出旧入口的 `dxgidebug.dll` 当作 runtime owner。
 >
+> Backend 实现按私有职责域拆分，公共 RHI、具名 factory 与 CMake target 均未改变。Vulkan 的
+> `vk_device.cpp` 负责 device bootstrap/lifecycle/frame/resource delegation，
+> `vk_device_presentation.cpp` 负责 target/batch/present/retirement，共享 native state 只存在于
+> backend-private `vk_device_internal.h`。D3D12 的 `d3d12_device.cpp` 负责 bootstrap/lifecycle/frame，
+> command recording、memory/resource/copy、binding/pipeline/descriptor 与
+> presentation/retirement 分别由 `d3d12_command_list.cpp`、`d3d12_device_memory.cpp`、
+> `d3d12_device_binding.cpp`、`d3d12_device_presentation.cpp` 实现；两个 private helper header
+> 只保存本 backend 的共享状态和纯工具。上层不得 include 这些 internal header，也不得按源文件边界
+> 推导新的 public subsystem。
+>
 > `WriteBuffer()` 只直接写 CPU-visible mapped memory，不提交 GPU work，也不等待 fence，因此允许在 active
 > presentation batch 内为已经退休并重新取得的 frame-slot resource 写入本帧数据。range/frame-slot 同步由
 > caller 显式负责；`CopyBuffer*` / readback 等会提交并同步内部 GPU work 的 blocking helper 继续拒绝 active
@@ -358,12 +368,15 @@ standards:
       `D3D12SDKVersion` 以及 `D3D12SDKPath=.\\D3D12\\`；构建系统把同一
       `directx12-agility` 包的 Core/SDK Layers 部署到该目录。SDK 升级必须原子更新 header、runtime 与
       export，不允许回退到宿主系统一组可能不匹配的 DLL。
-      `RHIConfig::enableValidation` 的 process-global policy 必须在 adapter enumeration 或
+      `RHIConfig::validationPolicy` 的 process-global policy 必须在 adapter enumeration 或
       adapter-explicit creation 触发任何 `D3D12CreateDevice` probe 前固定；同一进程重复相同 policy
       幂等，首次 probe 后切换 policy 显式返回 `InvalidState`，禁止迟启 debug layer。
-      validation 开启时 bootstrap 配置 DRED、`ID3D12Debug` debug layer 与 GPU-based validation；
-      device 创建后保留有界 `ID3D12InfoQueue` 供错误传播和 device-loss capture 使用，但不把普通
-      validation message 强制升级为不可恢复的进程 break。`RHIConfig::enableDebugLabels` 控制
+      `Required` policy 对 D3D12 debug layer、`ID3D12InfoQueue` 与 DXGI teardown diagnostics
+      fail-closed；GPU-based validation 会在可用时启用并记录，但当前不属于 required baseline。
+      device 创建后保留有界 `ID3D12InfoQueue`，teardown 后通过 lifetime-stable diagnostics handle
+      形成 finalized report；warning/error/corruption、dropped message 或 overflow 都会使 strict
+      workload 失败，但不把普通 validation message 强制升级为不可恢复的进程 break。
+      `RHIConfig::enableDebugLabels` 控制
       D3D12 object `SetName()`。fence wait 必须先识别 `GetCompletedValue()==UINT64_MAX` 的
       device-removed sentinel，并在有界等待间隔复查 `GetDeviceRemovedReason()`；device loss 返回 typed
       error，不得被单调值比较误判为已完成，也不得只靠无限阻塞暴露。PIX event markers 仍等待真实

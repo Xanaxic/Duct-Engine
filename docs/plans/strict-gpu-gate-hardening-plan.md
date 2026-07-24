@@ -4,11 +4,13 @@
 >
 > 文档性质：活跃 remediation 计划；完成或废弃后移入 `docs/archive/`
 >
-> 当前状态：**延期执行（已建账，尚未开始实现）**
+> 当前状态：**SGG-1--SGG-5 已完成本地实现与验证；SGG-5 等待最终 HEAD 的远程 run 绑定；
+> SGG-6 延期**
 >
 > 关联台账：`docs/plans/editor-startup-multi-window-pr1-remediation-plan.md`
 >
-> 关联提交：`a2b5b74`（补齐 strict GPU manifest 覆盖并修复 GPU path classifier）
+> 关联提交：`14da6df7`（SGG-1）、`30aa0dff`（SGG-2）、`945d0e8e`（SGG-3）、
+> `a372bf4a`（SGG-4）、`a2b5b74`（SGG-5）
 
 ## 1. 目的与边界
 
@@ -17,44 +19,56 @@ multi-target targets 的覆盖缺口。该项的 roster 与 classifier 修复已
 self-hosted GPU run 仍是独立的远程验证要求。
 
 在修复原 #7 时，进一步核实出本文件记录的 GPU gate 可信度、validation、failure evidence 与
-Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被塞进同一个小修复提交，也不能通过
-扩大原 #7 的“已修复”声明来掩盖。
+Editor 产品 E2E 缺口。SGG-1--SGG-5 已按独立提交完成；SGG-6 仍是 Editor 重做后需要单独设计和
+验收的产品层工作，不能被 foundation/lab 覆盖替代。
 
 本文件负责：
 
 - 固化问题、影响、真实边界与禁止采用的捷径；
 - 将大改拆成可独立实现、验证和回滚的批次；
-- 在当前其他优先批次完成前保存上下文；
-- 明确未来重新启动实施时必须重新核对代码，不能把本文当成“已经实现”的证明。
+- 保存各项修复的边界、提交和验证证据；
+- 明确本地实现、远程 CI 与 Editor 产品 E2E 是三个不同证据层级。
 
-本文件当前**不授权任何代码修改**。后续只有在维护者明确重新启动某一批后，才把该批状态改为
-`修复中` 并编写对应的可执行 batch spec（如仍有架构选择未闭合）。
+本文是 remediation 台账，不是代码存在性的替代证明。结论仍须由对应提交、测试输出与新鲜 CI
+run 共同支持。
 
 ## 2. 当前可声明与不可声明的覆盖
 
-当前 strict gate 可以声明：
+当前本地 strict gate 可以声明：
 
 > startup/Application、hidden multi-target foundation、双 backend rendering integration 与 lab
-> contract 已进入 required target roster，并由 strict runner 执行既有的 CTest/GTest 合同。
+> contract 已进入 required target roster；环境缺失保留为结构化 skip 并被 strict 模式拒绝；required
+> validation workload 必须证明设施实际激活、teardown 后报告 finalized 且 clean；失败证据按
+> invocation、manifest target 和精确 CTest case 隔离。
 
 当前不能声明：
 
-- 所有 required workload 在环境缺失时都会产生真实 skip/failure，而不是普通通过；
-- Vulkan validation layer、debug utils 与 debug messenger 一定实际启用；
-- D3D12 required workloads 都在 validation 下运行且 validation-clean；
-- 任意失败都产生属于当前精确 CTest case 的新鲜、完整 artifacts；
 - 正式 `duct_editor.exe` Workspace 产品 GPU E2E 已被 CI 覆盖；
 - hidden multi-target foundation 测试等价于 Editor detached/multi-viewport 产品 E2E。
+- 最终远程分支 HEAD 已通过 GitHub self-hosted GPU gate，直到 push 后的新鲜 run 被绑定。
+
+### 2.1 本地最终验证快照（2026-07-24）
+
+- `debug-vcpkg-gpu-assets` 重新配置后，manifest 声明的 24 个 required targets 已按最终 Vulkan/D3D12
+  device 拆分源码重新生成；
+- strict runner 完成 72/72 个精确 CTest cases，0 skip、0 failure，watchdog exit 0；当前 invocation
+  evidence 为 `build/debug-vcpkg-gpu/gpu-rendering-artifacts/invocations/20260724T140303Z-76067f7a`；
+- failure-evidence C++ helper 3/3，通过；`python -m pytest tools/tests tools/build_test/tests -q`
+  为 184/184；
+- ArchMap current/generated checks、ArchMap tests 9/9、include boundary、build graph audit、test topology、
+  clang-format dry-run 与 `git diff --check` 均通过。
+
+这些是当前 Windows 本机证据，不替代最终 HEAD 的 GitHub self-hosted runner 结果。
 
 ## 3. 问题总览
 
 | ID | 问题 | 级别 | 当前状态 | 计划批次 |
 |---|---|---:|---|---|
-| SGG-1 | 旧 GPU helper 将环境缺失压平成返回 `0`，GTest XML 记录为真通过 | P1 | 待修复（延期） | G1 |
-| SGG-2 | Vulkan 请求 validation 但 layer/messenger 缺失时只 warning 并继续 | P1 | 待修复（延期） | G2、G4 |
-| SGG-3 | 多个 D3D12 manifest workload 关闭 validation，不能证明 validation-clean | P1 | 待修复（延期） | G2、G4、G5 |
-| SGG-4 | failure artifact 覆盖不完整，且当前检查可被旧文件或其他 target 文件满足 | P2 | 待修复（延期） | G3、G6 |
-| SGG-5 | application GPU tests 与 shared rendering helpers 未正确路由 strict GPU gate | P1 | 已修复待远程证据 | 已由 `a2b5b74` 处理 |
+| SGG-1 | 旧 GPU helper 将环境缺失压平成返回 `0`，GTest XML 记录为真通过 | P1 | 已修复并本地验证 | `14da6df7` |
+| SGG-2 | Vulkan 请求 validation 但 layer/messenger 缺失时只 warning 并继续 | P1 | 已修复并本地验证 | `30aa0dff` |
+| SGG-3 | 多个 D3D12 manifest workload 关闭 validation，不能证明 validation-clean | P1 | 已修复并本地验证 | `945d0e8e` |
+| SGG-4 | failure artifact 覆盖不完整，且当前检查可被旧文件或其他 target 文件满足 | P2 | 已修复并本地验证 | `a372bf4a` |
+| SGG-5 | application GPU tests 与 shared rendering helpers 未正确路由 strict GPU gate | P1 | 已修复并本地验证；待最终远程 run | `a2b5b74` |
 | SGG-6 | startup handoff 测试不是正式 Editor Workspace 产品 GPU E2E | 覆盖层级缺口 | 待规划（延期） | G7A、G7B；G7C 后置 |
 
 ## 4. 详细问题记录
@@ -62,7 +76,7 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
 ### SGG-1. 旧 GPU target 的环境缺失会被记录成真通过
 
 - **严重级别**：P1
-- **当前状态**：待修复（延期）
+- **当前状态**：已修复并本地验证（`14da6df7`）
 - **主要位置**：
   - `tests/integration/rendering/test_triangle_frame_graph.cpp`
   - `tests/integration/rendering/test_gpu_mesh_upload.cpp`
@@ -91,11 +105,16 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
   - 不允许放宽 `--strict-no-skips`。
 - **完成标准**：探索性执行中前置条件缺失表现为结构化 skip；strict 模式确定性拒绝该 skip；真实
   GPU 环境下 workload 实际执行；功能错误仍为 failure。
+- **实现与证据**：
+  - shared helper 统一返回 `GpuTestOutcome::Passed/Skipped/Failed`，GTest 入口把前置条件缺失转换为
+    `GTEST_SKIP()`，不再把缺环境压成返回 `0`；
+  - runner 回归覆盖 required case 的结构化 skip，并在 `--strict-no-skips` 下 fail-closed；
+  - 本机 strict manifest 全量执行时没有 skip、zero-test 或 false-pass。
 
 ### SGG-2. Vulkan validation 请求不是可验证的强合同
 
 - **严重级别**：P1
-- **当前状态**：待修复（延期）
+- **当前状态**：已修复并本地验证（`30aa0dff`）
 - **主要位置**：
   - `engine/rendering/rhi/rhi_config.h`
   - `engine/rendering/rhi/rhi_device.h`
@@ -123,11 +142,18 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
   - 未实现并验证 GPU-assisted validation 前，文档不得声称它已覆盖。
 - **完成标准**：Required 请求与实际 activation 一致；缺必要设施必失败；strict gate 能读取 teardown
   后的结构化报告并拒绝不完整、溢出或非 clean 状态。
+- **实现与证据**：
+  - `RHIValidationPolicy::Disabled/Optional/Required` 替代 bool，`Required` 对 Vulkan validation
+    layer、debug-utils 与 persistent debug messenger fail-closed；
+  - `RHIDevice::GetValidationDiagnostics()` 返回可跨 device teardown 保留的只读 handle，报告记录
+    active facilities、warning/error/corruption/dropped、bounded messages、overflow 与 finalized；
+  - required test guard 在 teardown 后拒绝未 finalized、设施不完整、overflow、dropped 或非 clean
+    报告；Vulkan validation 单元测试和 strict GPU workload 已通过。
 
 ### SGG-3. D3D12 manifest workload 未形成 validation-clean 证据
 
 - **严重级别**：P1
-- **当前状态**：待修复（延期）
+- **当前状态**：已修复并本地验证（`945d0e8e`）
 - **主要位置**：
   - `tests/integration/application/test_application_startup_handoff_gpu.cpp`
   - `tests/integration/rendering/test_d3d12_clear.cpp`
@@ -153,11 +179,18 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
   - 不添加宽泛 message allowlist；任何例外必须有编号、原因和回归依据。
 - **完成标准**：manifest 标为 D3D12 validation-required 的每个 case 都证明实际 activation、finalized
   diagnostics、零 warning/error/corruption/dropped，并且 policy 在首次 native probe 前已锁定。
+- **实现与证据**：
+  - D3D12 policy 在 adapter/native probe 前锁定；冲突的进程内切换显式失败；
+  - required workload 统一使用共享 guard，实际要求 debug layer、InfoQueue 与 DXGI diagnostics，
+    teardown 后收集并检查 finalized report；
+  - GPU-based validation 的激活状态会记录，但当前不把它冒充 required baseline，也不宣称已完成
+    GPU-assisted validation 覆盖；
+  - D3D12 strict workloads 在本机真实 D3D12 adapter 上以 required policy 通过。
 
 ### SGG-4. failure artifact 合同归属过宽且生产能力不足
 
 - **严重级别**：P2
-- **当前状态**：待修复（延期）
+- **当前状态**：已修复并本地验证（`a372bf4a`）
 - **主要位置**：
   - `tools/ci/rendering_gpu_gate_manifest.json`
   - `tools/ci/run_gpu_rendering_gate.py`
@@ -183,17 +216,28 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
   - 不允许给所有测试统一要求没有语义的截图或 diff。
 - **完成标准**：每份必需证据能绑定 invocation、manifest target 与完整 CTest case；旧文件、其他 target
   和同 target 的其他 case 均无法满足当前合同；各类测试按自身语义生产明确的 failure evidence。
+- **实现与证据**：
+  - manifest 升级为 schema v2，显式声明 `buildDirectory` 以及按 target 定义的
+    `failureEvidence.producer/readyStage/requiredFiles`；
+  - runner 从该 build tree 的 `CMakeCache.txt` 解析精确 CTest executable，并为每次
+    invocation/target/case 建立唯一目录，验证 XML 与证据 freshness；
+  - runner-owned metadata 与 test-produced evidence 分层；producer identity、stage、必需非空文件、
+    malformed/zero/skip XML 和 cross-case/cross-target contamination 均 fail-closed；
+  - failure-evidence C++ helper 3 个测试通过，Python gate/tooling 测试全量通过，strict manifest
+    全量执行通过。
 
 ### SGG-5. GPU path classifier 路由缺口
 
 - **严重级别**：P1
-- **当前状态**：已修复待远程证据
+- **当前状态**：已修复并本地验证；等待最终 HEAD 的新鲜远程 run
 - **修复内容**：`tools/ci/classify_changed_paths.py` 已覆盖：
   - `tests/integration/application/**`
   - `tests/shared/rendering/**`
 - **回归测试**：`tools/tests/test_ci_gpu_gate_classification.py` 已锁定上述路径要求 GPU gate。
 - **修复提交**：`a2b5b74`
-- **剩余事项**：如 PR #1 台账要求最终远程证据，必须绑定该修复 SHA 的新鲜 GitHub run；不再重复
+- **本地证据**：classifier 回归包含在 tooling Python 全量测试中；最终源码的 strict manifest
+  本地执行覆盖 application 与 shared rendering 路由影响面。
+- **剩余事项**：最终 push 后必须绑定包含该修复的 HEAD 新鲜 GitHub run；不再重复
   打开代码修复范围。
 
 ### SGG-6. 完整 Editor 产品 GPU E2E 尚未闭合
@@ -230,6 +274,7 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
 
 ### G1：旧 GPU false-pass 归一化
 
+- **状态**：已完成（`14da6df7`）
 - **规模**：中等
 - **解决**：SGG-1
 - **依赖**：无
@@ -238,6 +283,7 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
 
 ### G2：Backend-neutral validation foundation
 
+- **状态**：已完成（`30aa0dff`、`945d0e8e`）
 - **规模**：大，独立批次
 - **解决**：SGG-2/SGG-3 的共同基础
 - **范围**：validation policy、RHI diagnostics type、`RHIDevice` read-only report、API version、Vulkan
@@ -246,6 +292,7 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
 
 ### G3：Per-invocation/per-case evidence isolation
 
+- **状态**：已完成（`a372bf4a`）
 - **规模**：中等
 - **解决**：SGG-4 的归属与新鲜度问题
 - **依赖**：无；可与 G2 并行
@@ -255,6 +302,7 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
 
 ### G4：Vulkan validation certification 与 strict runner contract
 
+- **状态**：已完成（`30aa0dff`、`a372bf4a`）
 - **规模**：中到大
 - **解决**：SGG-2 的 operational closure，并为 SGG-3 提供 runner contract
 - **依赖**：G2、G3
@@ -263,6 +311,7 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
 
 ### G5：Strict D3D12 workload migration
 
+- **状态**：已完成（`945d0e8e`）
 - **规模**：大，独立批次
 - **解决**：SGG-3 剩余范围
 - **依赖**：G2、G3、G4 中已经稳定的 report/runner contract
@@ -270,6 +319,8 @@ Editor 产品 E2E 缺口。这些问题不是原 #7 的必要扩展，不应被�
 
 ### G6：完整 failure artifact producers
 
+- **状态**：已完成当前 manifest 的 typed producer 合同（`a372bf4a`）；新增 capture/golden
+  workload 必须逐项声明自己的 producer，不存在无语义的全局 artifact 要求
 - **规模**：大，独立批次
 - **解决**：SGG-4 的实际 evidence production
 - **依赖**：G3；validation artifacts 依赖 G4/G5
@@ -325,12 +376,12 @@ G1
 8. **No green-by-relaxation**：不得通过移除 manifest target、关闭 validation、放宽 strict-no-skips、禁用
    case 或扩大 allowlist 取得绿色。
 
-## 8. 重新启动实施时的检查清单
+## 8. 后续实施检查清单
 
-未来开始任一批次前必须：
+开始 SGG-6 或新增 strict workload 前必须：
 
 1. 重新读取当前代码、CMake registrations、manifest、runner 与 CI workflow，验证本文证据仍然成立。
-2. 将目标批次状态从延期改为 `修复中`，其余批次保持不动。
+2. 将目标批次状态改为 `修复中`，其余批次保持不动。
 3. 明确真实入口、owner、状态机、失败行为和机器可验证的完成条件。
 4. 若批次涉及长期 RHI/public contract，先确认策略选择；不能从旧聊天记录静默推导新合同。
 5. 只提交该批范围；相邻发现继续新增编号，不顺手扩张。

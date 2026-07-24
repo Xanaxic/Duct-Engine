@@ -43,8 +43,8 @@ for pinned test assets.
 | Unit tests | `.github/workflows/ci.yml` | `ctest -L unit --output-on-failure` |
 | Python tools/resource artifact tests | `tests/CMakeLists.txt`, `tools/tests`, `tools/build_test/tests` | `duct_py_tools_tests` is registered with CTest labels `unit;tools`, so the existing unit CTest gate validates generator behavior, build/test diagnostics, and checked-in engine resource metadata |
 | Non-GPU integration | `.github/workflows/ci.yml` | `ctest -L integration -LE "gpu|window|vulkan" --output-on-failure` |
-| GPU gate planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | classifies changed paths and marks rendering/RHI/shader/resource residency/GPU upload/window/CI gate changes as requiring the strict GPU gate |
-| Strict GPU rendering | `.github/workflows/ci.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | required for rendering-related PRs; configures `debug-vcpkg-gpu-assets`, fetches real-content assets, builds `debug-vcpkg-gpu`, and runs every manifest target through `debug-gpu` with zero-test/disabled/skipped failures treated as gate failures |
+| GPU gate planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | classifies changed paths and marks rendering/RHI/shader/resource residency/GPU upload/window/application GPU integration/shared rendering helper/CI gate changes as requiring the strict GPU gate |
+| Strict GPU rendering | `.github/workflows/ci.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | required for rendering-related PRs; configures `debug-vcpkg-gpu-assets`, fetches real-content assets, builds `debug-vcpkg-gpu`, and runs every manifest target through the exact CTest executable recorded by that build tree, with zero-test/disabled/skipped failures treated as gate failures |
 | Required GPU status | `.github/workflows/ci.yml` | always runs and fails if `gpu-gate-plan` required GPU but the self-hosted GPU job did not succeed |
 | Fixed-runner performance gate | `.github/workflows/ci.yml`, `tools/benchmark/*` | workflow-dispatch only on a fixed baseline runner; runs `release-benchmark`, aggregates results, and compares with `compare_results.py --gate` |
 | Project Manager baseline integrity | `tools/ui_visual/project_manager_visual_baselines.py`, `tools/tests/test_project_manager_visual_baselines.py` | the normal Python tools/unit gate validates corpus completeness, hashes, provenance and fail-closed approval behavior; it does not capture windows or approve new images |
@@ -121,13 +121,29 @@ Strict CI uses `debug-vcpkg-gpu-assets`, builds `duct_fetch_gltf_samples`, then 
 `tools/ci/run_gpu_rendering_gate.py --preset debug-gpu --manifest tools/ci/rendering_gpu_gate_manifest.json --strict-no-skips`.
 In this mode:
 
+- manifest schema v2 names the exact `buildDirectory`; the runner reads that tree's
+  `CMakeCache.txt` and rejects a missing or mismatched CTest executable instead of accepting a
+  different CMake installation from `PATH`
 - no discovered CTest entries for a required target is a failure
 - disabled required entries are failures
 - any GTest skip is a failure
 - missing real-content assets are failures
 - missing GPU/display/driver preflight is a failure
-- golden-capable target failures must leave actionable artifacts under the configured build-tree
-  artifact directory
+- each run gets a unique invocation directory, with separate manifest-target and exact-CTest-case
+  directories; stale files and evidence from another target/case cannot satisfy the current result
+- the runner always retains runner-owned command/output/metadata evidence and validates fresh XML
+  when the test process produces it; a target that enters its declared capture stage must also
+  satisfy its typed `failureEvidence.producer/readyStage/requiredFiles` contract with fresh,
+  non-empty test-produced files
+- malformed XML, zero executed tests, producer/stage mismatch, missing required files and evidence
+  directory contamination are gate failures
+
+Required validation workloads use `RHIValidationPolicy::Required`, not a configuration bool as
+activation proof. They retain a backend-neutral diagnostics handle across device teardown and
+require a finalized, facility-complete report with zero warning/error/corruption/dropped messages
+and no collector overflow. Vulkan requires the validation layer, debug-utils and persistent debug
+messenger; D3D12 requires the debug layer, InfoQueue and DXGI teardown diagnostics. GPU-based
+validation is reported when available but is not currently claimed as a required baseline.
 
 Current GPU/window tests are smoke, integration, and foundational golden/readback gates. A test is an
 image-diff correctness gate only when it writes deterministic capture metadata and compares pixels
