@@ -82,13 +82,29 @@ struct StartupProgressSnapshot {
     std::optional<StartupActiveGateSnapshot> activeGate;
 };
 
+struct StartupRecoveredDiagnostic {
+    StartupGateId gateId;
+    Error diagnostic;
+};
+
+struct StartupAbortInfo {
+    StartupAbortReason reason;
+    std::string detail;
+};
+
+struct StartupCompletionReport {
+    StartupProgressSnapshot finalProgress;
+    std::vector<StartupRecoveredDiagnostic> recoveredDiagnostics;
+    std::optional<Error> terminalFailure;
+    std::optional<StartupAbortInfo> abort;
+};
+
 class IStartupProgressObserver {
   public:
     virtual ~IStartupProgressObserver() = default;
 
     virtual auto OnStartupProgress(const StartupProgressSnapshot& snapshot) -> Result<void> = 0;
-    virtual auto OnStartupTerminal(const StartupProgressSnapshot& finalSnapshot)
-        -> Result<void> = 0;
+    virtual auto OnStartupTerminal(const StartupCompletionReport& report) -> Result<void> = 0;
 };
 
 namespace detail {
@@ -160,6 +176,8 @@ class StartupTransaction final {
 
     [[nodiscard]] auto State() const noexcept -> StartupTransactionState;
     [[nodiscard]] auto ActiveGateId() const -> std::optional<StartupGateId>;
+    // Returns one immutable owned report after Ready, Failed, or Aborted terminalization.
+    [[nodiscard]] auto GetCompletionReport() const -> Result<StartupCompletionReport>;
     // Observer failures never fail real startup work. The first failure is detached and taken once.
     [[nodiscard]] auto TakeObserverFailure() -> std::optional<Error>;
 

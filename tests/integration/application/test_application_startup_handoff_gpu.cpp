@@ -66,10 +66,10 @@ class RecordingStartupObserver final : public duct::app::IStartupProgressObserve
         return duct::Result<void>::Ok();
     }
 
-    auto OnStartupTerminal(const duct::app::StartupProgressSnapshot& finalSnapshot)
+    auto OnStartupTerminal(const duct::app::StartupCompletionReport& report)
         -> duct::Result<void> override {
         ++observation_.terminalCalls;
-        observation_.terminalState = finalSnapshot.transactionState;
+        observation_.terminalState = report.finalProgress.transactionState;
         return duct::Result<void>::Ok();
     }
 

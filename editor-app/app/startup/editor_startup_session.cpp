@@ -219,14 +219,13 @@ class EditorStartupPresentationObserver final : public app::IStartupProgressObse
         return Publish(snapshot, false);
     }
 
-    auto OnStartupTerminal(const app::StartupProgressSnapshot& finalSnapshot)
-        -> Result<void> override {
-        if (!IsTerminal(finalSnapshot.transactionState)) {
+    auto OnStartupTerminal(const app::StartupCompletionReport& report) -> Result<void> override {
+        if (!IsTerminal(report.finalProgress.transactionState)) {
             return Result<void>::Err(SessionError(
                 ErrorCode::InvalidState,
                 "Editor startup terminal callback received a non-terminal transaction state"));
         }
-        return Publish(finalSnapshot, true);
+        return Publish(report.finalProgress, true);
     }
 
   private:

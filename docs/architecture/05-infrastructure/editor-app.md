@@ -101,12 +101,18 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   validation 前为 CLI/Project Manager 两条路径创建 `EditorStartupSession`，从解析后的 physical engine
   resource root 构造独立视觉规格并接入 native startup presentation；capability/update/close failure 显式记录
   diagnostic 后只退为 headless，不改变真实 transaction。manifest 的 `Project.name` 由下一次 transaction
-  emission 发布，terminal snapshot 负责 close/join presentation。产品 visual spec 单点冻结 800×450 DIP、
+  emission 发布，terminal completion report 负责 close/join presentation。产品 visual spec 单点冻结
+  800×450 DIP、
   固定文字/进度 slots、独立 palette、120 ms reveal，以及 bootstrap loose bundle 的 1x/2x/4x JPEG、
   JetBrains Mono/Inter 字体路径；它不读取 DGUI/Workbench/theme，也不假设 VFS 已挂载。新 product session 在首次 content rebuild
   前由 controller 将对应 recent entry更新为 Missing/Corrupt。index save 失败作为原 handoff
   error 的 related error 保留，runtime fatal error 仍直接向上传播。旧 path-only request overload 仅保留为
   短期 source adapter，不代表正式产品合同。
+- Workspace startup 的 recoverable gate failure 使用 Application-owned
+  `StartupRecoveredDiagnostic { gateId, diagnostic }`；terminal observer 消费同一份冻结
+  `StartupCompletionReport` 完成 Splash close/join，而 transaction 在 observer 缺失、提前脱离或失败时仍
+  保留可读取报告。当前范围只提供结构化日志与 typed diagnostics contract，不新增或重设计 Editor
+  Diagnostics panel。
 - `EditorBootstrapDesc`、`EditorLaunchDesc`、`ApplicationDesc` 的 project/resource-root handoff 均拥有
   `optional<filesystem::path>`；Workspace launch 还拥有非空 expected ProjectId，Application 不借用
   bootstrap 的 config snapshot。Windows executable 从 `wmain` 直接取得 native wide path；Linux argv

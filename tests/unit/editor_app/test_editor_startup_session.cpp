@@ -286,7 +286,7 @@ TEST(EditorStartupSessionTest, UnrepresentableExactFractionDetachesOnlyPresentat
     EXPECT_EQ(factoryState->presentation->destructions, 1U);
 }
 
-TEST(EditorStartupSessionTest, TerminalSnapshotClosesPresentationExactlyOnce) {
+TEST(EditorStartupSessionTest, TerminalReportClosesPresentationExactlyOnce) {
     auto factoryState = std::make_shared<RecordingFactoryState>();
     auto result = CreateSession(BootstrapOnlyPlan(), MakeFactory(factoryState));
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();

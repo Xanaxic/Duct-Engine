@@ -23,6 +23,7 @@ using duct::Result;
 using duct::app::IStartupProgressObserver;
 using duct::app::StartupAbortReason;
 using duct::app::StartupAbortSignal;
+using duct::app::StartupCompletionReport;
 using duct::app::StartupGateId;
 using duct::app::StartupGateProgress;
 using duct::app::StartupGateSpec;
@@ -76,8 +77,8 @@ class RecordingObserver final : public IStartupProgressObserver {
         return Result<void>::Ok();
     }
 
-    auto OnStartupTerminal(const StartupProgressSnapshot& finalSnapshot) -> Result<void> override {
-        terminalSnapshots.push_back(finalSnapshot);
+    auto OnStartupTerminal(const StartupCompletionReport& report) -> Result<void> override {
+        terminalReports.push_back(report);
         if (failTerminal) {
             return Result<void>::Err(ErrorCode::PlatformFailure, "terminal observer failed",
                                      ErrorSubsystem::Platform);
@@ -88,7 +89,7 @@ class RecordingObserver final : public IStartupProgressObserver {
     bool failProgress = false;
     bool failTerminal = false;
     std::vector<StartupProgressSnapshot> progressSnapshots;
-    std::vector<StartupProgressSnapshot> terminalSnapshots;
+    std::vector<StartupCompletionReport> terminalReports;
 };
 
 class ReentrantObserver final : public IStartupProgressObserver {
@@ -105,7 +106,7 @@ class ReentrantObserver final : public IStartupProgressObserver {
         return Result<void>::Ok();
     }
 
-    auto OnStartupTerminal(const StartupProgressSnapshot&) -> Result<void> override {
+    auto OnStartupTerminal(const StartupCompletionReport&) -> Result<void> override {
         return Result<void>::Ok();
     }
 
@@ -126,7 +127,7 @@ class CancellingObserver final : public IStartupProgressObserver {
         return Result<void>::Ok();
     }
 
-    auto OnStartupTerminal(const StartupProgressSnapshot&) -> Result<void> override {
+    auto OnStartupTerminal(const StartupCompletionReport&) -> Result<void> override {
         return Result<void>::Ok();
     }
 
@@ -257,12 +258,21 @@ TEST(StartupTransactionTest, EmitsOwnedMonotonicSnapshotsFromPlannedThroughReady
               StartupTransactionState::Running);
     EXPECT_TRUE(transaction->MarkReady().IsOk());
 
-    ASSERT_EQ(observer->terminalSnapshots.size(), 1U);
-    EXPECT_EQ(observer->terminalSnapshots[0].transactionState, StartupTransactionState::Ready);
-    EXPECT_EQ(observer->terminalSnapshots[0].completedGates, 2U);
-    EXPECT_FALSE(observer->terminalSnapshots[0].activeGate.has_value());
-    EXPECT_EQ(observer->terminalSnapshots[0].sequence,
+    ASSERT_EQ(observer->terminalReports.size(), 1U);
+    EXPECT_EQ(observer->terminalReports[0].finalProgress.transactionState,
+              StartupTransactionState::Ready);
+    EXPECT_EQ(observer->terminalReports[0].finalProgress.completedGates, 2U);
+    EXPECT_FALSE(observer->terminalReports[0].finalProgress.activeGate.has_value());
+    EXPECT_EQ(observer->terminalReports[0].finalProgress.sequence,
               observer->progressSnapshots.back().sequence + 1U);
+    EXPECT_TRUE(observer->terminalReports[0].recoveredDiagnostics.empty());
+    EXPECT_FALSE(observer->terminalReports[0].terminalFailure.has_value());
+    EXPECT_FALSE(observer->terminalReports[0].abort.has_value());
+
+    auto completion = transaction->GetCompletionReport();
+    ASSERT_TRUE(completion.IsOk()) << completion.GetError().Message();
+    EXPECT_EQ(completion.Unwrap().finalProgress.sequence,
+              observer->terminalReports[0].finalProgress.sequence);
 
     std::uint64_t previousSequence = 0;
     for (const auto& snapshot : observer->progressSnapshots) {
@@ -307,20 +317,48 @@ TEST(StartupTransactionTest, RejectsOutOfOrderAndInvalidGateMutation) {
 }
 
 TEST(StartupTransactionTest, RecoveredGateAdvancesWithoutTerminalizing) {
-    auto plan = Plan({"app.profiler"});
+    auto plan = Plan({"app.profiler", "editor.load_scene"});
     auto observer = std::make_shared<RecordingObserver>();
     auto transaction = CreateTransaction(plan, observer);
     auto writer = CreateWriter(transaction, plan);
-    const Error diagnostic(ErrorCode::PlatformFailure, "profiler unavailable",
-                           ErrorSubsystem::Application);
+    const Error profilerDiagnostic(ErrorCode::PlatformFailure, "profiler unavailable",
+                                   ErrorSubsystem::Application);
+    const Error sceneDiagnostic(ErrorCode::FileNotFound, "startup scene unavailable",
+                                ErrorSubsystem::Editor);
 
-    EXPECT_TRUE(writer.RecoverGate(diagnostic).IsErr());
+    EXPECT_TRUE(transaction->GetCompletionReport().IsErr());
+    EXPECT_TRUE(writer.RecoverGate(profilerDiagnostic).IsErr());
     ASSERT_TRUE(writer.BeginGate(plan[0].id).IsOk());
-    ASSERT_TRUE(writer.RecoverGate(diagnostic).IsOk());
+    ASSERT_TRUE(writer.RecoverGate(profilerDiagnostic).IsOk());
+    ASSERT_TRUE(writer.BeginGate(plan[1].id).IsOk());
+    ASSERT_TRUE(writer.RecoverGate(sceneDiagnostic).IsOk());
     EXPECT_EQ(transaction->State(), StartupTransactionState::Running);
-    EXPECT_EQ(observer->progressSnapshots.back().completedGates, 1U);
+    EXPECT_EQ(observer->progressSnapshots.back().completedGates, 2U);
     EXPECT_FALSE(observer->progressSnapshots.back().activeGate.has_value());
-    EXPECT_TRUE(transaction->MarkReady().IsOk());
+    ASSERT_TRUE(transaction->MarkReady().IsOk());
+
+    ASSERT_EQ(observer->terminalReports.size(), 1U);
+    ASSERT_EQ(observer->terminalReports[0].recoveredDiagnostics.size(), 2U);
+    const auto& profilerRecovery = observer->terminalReports[0].recoveredDiagnostics[0];
+    EXPECT_EQ(profilerRecovery.gateId, plan[0].id);
+    EXPECT_EQ(profilerRecovery.diagnostic.Code(), profilerDiagnostic.Code());
+    EXPECT_EQ(profilerRecovery.diagnostic.Message(), profilerDiagnostic.Message());
+    EXPECT_EQ(profilerRecovery.diagnostic.Subsystem(), profilerDiagnostic.Subsystem());
+    const auto& sceneRecovery = observer->terminalReports[0].recoveredDiagnostics[1];
+    EXPECT_EQ(sceneRecovery.gateId, plan[1].id);
+    EXPECT_EQ(sceneRecovery.diagnostic.Code(), sceneDiagnostic.Code());
+    EXPECT_EQ(sceneRecovery.diagnostic.Message(), sceneDiagnostic.Message());
+    EXPECT_EQ(sceneRecovery.diagnostic.Subsystem(), sceneDiagnostic.Subsystem());
+
+    auto completion = transaction->GetCompletionReport();
+    ASSERT_TRUE(completion.IsOk()) << completion.GetError().Message();
+    ASSERT_EQ(completion.Unwrap().recoveredDiagnostics.size(), 2U);
+    completion.Unwrap().recoveredDiagnostics.clear();
+    auto freshCompletion = transaction->GetCompletionReport();
+    ASSERT_TRUE(freshCompletion.IsOk()) << freshCompletion.GetError().Message();
+    ASSERT_EQ(freshCompletion.Unwrap().recoveredDiagnostics.size(), 2U);
+    EXPECT_EQ(freshCompletion.Unwrap().recoveredDiagnostics[0].gateId, plan[0].id);
+    EXPECT_EQ(freshCompletion.Unwrap().recoveredDiagnostics[1].gateId, plan[1].id);
 }
 
 TEST(StartupTransactionTest, SegmentIssuanceRejectsUnknownNonContiguousOverlapAndDuplicate) {
@@ -454,7 +492,7 @@ TEST(StartupTransactionTest, ReadyIsOneShotAndRequiresEveryGateCompleted) {
     EXPECT_TRUE(transaction->Abort(StartupAbortReason::UserQuit).IsErr());
     EXPECT_TRUE(writer.UpdateGateDetail("terminal mutation").IsErr());
     EXPECT_TRUE(transaction->CreateGateWriter(plan).IsErr());
-    EXPECT_EQ(observer->terminalSnapshots.size(), 1U);
+    EXPECT_EQ(observer->terminalReports.size(), 1U);
 }
 
 TEST(StartupTransactionTest, FailRequiresActiveGateAndDoesNotAdvanceProgress) {
@@ -469,10 +507,14 @@ TEST(StartupTransactionTest, FailRequiresActiveGateAndDoesNotAdvanceProgress) {
     ASSERT_TRUE(writer.BeginGate(plan[0].id, "creating device").IsOk());
     ASSERT_TRUE(transaction->Fail(cause).IsOk());
     EXPECT_EQ(transaction->State(), StartupTransactionState::Failed);
-    ASSERT_EQ(observer->terminalSnapshots.size(), 1U);
-    EXPECT_EQ(observer->terminalSnapshots[0].completedGates, 0U);
-    ASSERT_TRUE(observer->terminalSnapshots[0].activeGate.has_value());
-    EXPECT_EQ(observer->terminalSnapshots[0].activeGate->id, plan[0].id);
+    ASSERT_EQ(observer->terminalReports.size(), 1U);
+    EXPECT_EQ(observer->terminalReports[0].finalProgress.completedGates, 0U);
+    ASSERT_TRUE(observer->terminalReports[0].finalProgress.activeGate.has_value());
+    EXPECT_EQ(observer->terminalReports[0].finalProgress.activeGate->id, plan[0].id);
+    ASSERT_TRUE(observer->terminalReports[0].terminalFailure.has_value());
+    EXPECT_EQ(observer->terminalReports[0].terminalFailure->Code(), cause.Code());
+    EXPECT_EQ(observer->terminalReports[0].terminalFailure->Message(), cause.Message());
+    EXPECT_FALSE(observer->terminalReports[0].abort.has_value());
     EXPECT_TRUE(transaction->Fail(cause).IsErr());
     EXPECT_TRUE(writer.CompleteGate().IsErr());
 }
@@ -489,7 +531,12 @@ TEST(StartupTransactionTest, AbortIsOneShotFromPlannedOrRunning) {
     EXPECT_EQ(planned->State(), StartupTransactionState::Planned);
     ASSERT_TRUE(planned->Abort(StartupAbortReason::OperatingSystemShutdown).IsOk());
     EXPECT_EQ(planned->State(), StartupTransactionState::Aborted);
-    EXPECT_EQ(plannedObserver->terminalSnapshots.size(), 1U);
+    ASSERT_EQ(plannedObserver->terminalReports.size(), 1U);
+    ASSERT_TRUE(plannedObserver->terminalReports[0].abort.has_value());
+    EXPECT_EQ(plannedObserver->terminalReports[0].abort->reason,
+              StartupAbortReason::OperatingSystemShutdown);
+    EXPECT_TRUE(plannedObserver->terminalReports[0].abort->detail.empty());
+    EXPECT_FALSE(plannedObserver->terminalReports[0].terminalFailure.has_value());
     EXPECT_TRUE(planned->Abort(StartupAbortReason::UserQuit).IsErr());
 
     auto runningPlan = Plan({"bootstrap.validate"});
@@ -498,8 +545,12 @@ TEST(StartupTransactionTest, AbortIsOneShotFromPlannedOrRunning) {
     auto writer = CreateWriter(running, runningPlan);
     ASSERT_TRUE(writer.BeginGate(runningPlan[0].id).IsOk());
     ASSERT_TRUE(running->Abort(StartupAbortReason::UserQuit, "window closed").IsOk());
-    ASSERT_TRUE(runningObserver->terminalSnapshots[0].activeGate.has_value());
-    EXPECT_EQ(runningObserver->terminalSnapshots[0].activeGate->detail, "window closed");
+    ASSERT_TRUE(runningObserver->terminalReports[0].finalProgress.activeGate.has_value());
+    EXPECT_EQ(runningObserver->terminalReports[0].finalProgress.activeGate->detail,
+              "window closed");
+    ASSERT_TRUE(runningObserver->terminalReports[0].abort.has_value());
+    EXPECT_EQ(runningObserver->terminalReports[0].abort->reason, StartupAbortReason::UserQuit);
+    EXPECT_EQ(runningObserver->terminalReports[0].abort->detail, "window closed");
 }
 
 TEST(StartupTransactionTest, AbortSignalIsThreadSafeFirstWinsAndDoesNotTerminalize) {
@@ -581,6 +632,9 @@ TEST(StartupTransactionTest, ObserverProgressFailureIsCapturedAndDetached) {
     ASSERT_TRUE(failure.has_value());
     EXPECT_EQ(failure->Code(), ErrorCode::PlatformFailure);
     EXPECT_FALSE(transaction->TakeObserverFailure().has_value());
+    auto completion = transaction->GetCompletionReport();
+    ASSERT_TRUE(completion.IsOk()) << completion.GetError().Message();
+    EXPECT_EQ(completion.Unwrap().finalProgress.transactionState, StartupTransactionState::Ready);
 }
 
 TEST(StartupTransactionTest, TerminalCallbackRunsOnceThenDetachesObserver) {
@@ -594,7 +648,7 @@ TEST(StartupTransactionTest, TerminalCallbackRunsOnceThenDetachesObserver) {
     ASSERT_TRUE(writer.BeginGate(plan[0].id).IsOk());
     ASSERT_TRUE(writer.CompleteGate().IsOk());
     ASSERT_TRUE(transaction->MarkReady().IsOk());
-    EXPECT_EQ(observer->terminalSnapshots.size(), 1U);
+    EXPECT_EQ(observer->terminalReports.size(), 1U);
     observer.reset();
     EXPECT_TRUE(observerLifetime.expired());
 
@@ -654,6 +708,9 @@ TEST(StartupTransactionTest, NullObserverPreservesCompleteHeadlessStateMachine) 
     ASSERT_TRUE(transaction->MarkReady().IsOk());
     EXPECT_EQ(transaction->State(), StartupTransactionState::Ready);
     EXPECT_FALSE(transaction->TakeObserverFailure().has_value());
+    auto completion = transaction->GetCompletionReport();
+    ASSERT_TRUE(completion.IsOk()) << completion.GetError().Message();
+    EXPECT_EQ(completion.Unwrap().finalProgress.transactionState, StartupTransactionState::Ready);
 }
 
 } // namespace

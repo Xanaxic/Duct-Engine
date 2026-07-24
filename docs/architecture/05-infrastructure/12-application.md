@@ -199,6 +199,15 @@ once and then detaches the observer. A null observer is a valid headless path. T
 failure is retained for `TakeObserverFailure()`, the observer is detached, and the real startup state
 machine continues unchanged.
 
+`RecoverGate()` completes the active gate while retaining one owned
+`StartupRecoveredDiagnostic { gateId, diagnostic }`. Ready, Failed, and Aborted terminalization each
+freeze exactly one owned `StartupCompletionReport` before logging every retained recovery with its
+stable gate identity and before notifying the observer, so a successful startup cannot silently hide
+degraded initialization. The report contains the final progress snapshot, ordered recovered
+diagnostics, terminal failure or abort facts as applicable, and remains available through
+`GetCompletionReport()` even when the observer is null, detached, or fails. Pre-terminal report access
+fails with `InvalidState`; callers receive an owned copy and cannot mutate transaction internals.
+
 `StartupAbortSignal` 是独立于事务终态的线程安全、first-wins 请求通道；允许 native Splash thread 或
 owner-thread lifecycle event 请求 `UserQuit` / `OperatingSystemShutdown`。请求本身不调用 observer、不
 销毁 presentation，也不把事务自动改成 `Aborted`。后续 writer/segment/Ready 边界返回

@@ -1,6 +1,7 @@
 #include "engine/application/startup_transaction.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
 
 #include <algorithm>
 #include <limits>
@@ -31,10 +32,11 @@ struct StartupTransactionControl final {
     std::shared_ptr<StartupAbortSignal> abortSignal;
     std::shared_ptr<IStartupProgressObserver> observer;
     std::optional<Error> observerFailure;
-    std::vector<Error> recoveredDiagnostics;
+    std::vector<StartupRecoveredDiagnostic> recoveredDiagnostics;
     std::optional<Error> terminalFailure;
     std::optional<StartupAbortReason> abortReason;
     std::string abortDetail;
+    std::optional<StartupCompletionReport> completionReport;
     std::optional<ActiveGate> activeGate;
     StartupTransactionState state = StartupTransactionState::Planned;
     std::uint64_t sequence = 0;
@@ -49,6 +51,7 @@ struct StartupTransactionControl final {
 namespace {
 
 constexpr std::size_t kMaximumStartupGateIdBytes = 96;
+constexpr log::Category kLogCategory{"StartupTransaction"};
 
 template <typename Value>
 [[nodiscard]] auto StartupError(ErrorCode code, std::string message) -> Result<Value> {
@@ -202,14 +205,31 @@ void EmitProgress(detail::StartupTransactionControl& control, std::uint64_t sequ
 
 void EmitTerminal(detail::StartupTransactionControl& control, std::uint64_t sequence) {
     control.sequence = sequence;
+    std::optional<StartupAbortInfo> abort;
+    if (control.abortReason.has_value()) {
+        abort.emplace(StartupAbortInfo{
+            .reason = *control.abortReason,
+            .detail = control.abortDetail,
+        });
+    }
+    control.completionReport.emplace(StartupCompletionReport{
+        .finalProgress = BuildSnapshot(control),
+        .recoveredDiagnostics = control.recoveredDiagnostics,
+        .terminalFailure = control.terminalFailure,
+        .abort = std::move(abort),
+    });
+    for (const auto& recovered : control.completionReport->recoveredDiagnostics) {
+        const std::string formatted = FormatError(recovered.diagnostic);
+        DUCT_LOG_WARN(kLogCategory, "Startup terminal report retained recovered gate '%s': %s",
+                      std::string(recovered.gateId.Value()).c_str(), formatted.c_str());
+    }
     if (control.observer == nullptr) {
         return;
     }
 
     auto observer = std::move(control.observer);
-    const StartupProgressSnapshot snapshot = BuildSnapshot(control);
     control.notifyingObserver = true;
-    auto result = observer->OnStartupTerminal(snapshot);
+    auto result = observer->OnStartupTerminal(*control.completionReport);
     control.notifyingObserver = false;
     if (result.IsErr()) {
         RecordObserverFailure(control, std::move(result).TakeError());
@@ -430,7 +450,10 @@ auto StartupGateWriter::FinishActiveGate(const Error* recoveredDiagnostic) -> Re
     }
 
     if (recoveredDiagnostic != nullptr) {
-        control->recoveredDiagnostics.push_back(*recoveredDiagnostic);
+        control->recoveredDiagnostics.push_back(StartupRecoveredDiagnostic{
+            .gateId = control->plan[control->activeGate->planIndex].id,
+            .diagnostic = *recoveredDiagnostic,
+        });
     }
     control->activeGate.reset();
     ++control->completedGates;
@@ -687,6 +710,15 @@ auto StartupTransaction::ActiveGateId() const -> std::optional<StartupGateId> {
         return std::nullopt;
     }
     return control_->plan[control_->activeGate->planIndex].id;
+}
+
+auto StartupTransaction::GetCompletionReport() const -> Result<StartupCompletionReport> {
+    if (!control_->completionReport.has_value()) {
+        return StartupError<StartupCompletionReport>(
+            ErrorCode::InvalidState,
+            "Startup completion report is unavailable before terminal state");
+    }
+    return Result<StartupCompletionReport>::Ok(*control_->completionReport);
 }
 
 auto StartupTransaction::TakeObserverFailure() -> std::optional<Error> {
