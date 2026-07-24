@@ -137,6 +137,10 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   lab 成功自行开启；未来启用必须先在 Application 创建时选择 `CrossWindowDrag`，并在 S1 transaction
   `Ready`、native Loading 已关闭且产品错误/布局策略明确后的安全边界接入。M1 不修改现有 panel、dock
   layout、toolbar、custom chrome 或持久化格式。
+- 2026-07-24 范围裁决：正式 Editor UI/布局将由后续独立任务推翻重做；本批只交付 startup presentation、
+  engine/application multi-window foundation 与 `multi_window_lab` 证据。`EditorRenderPath` 仍要求
+  已 acquire 的 primary target，不支持 aux-only active batch；不得把 lab detach/redock 或 Application
+  supplemental contract 写成正式 Editor tool-window 产品能力。
 - `EditorInteractiveResizeController` 是 Product UI Host 的 resize state/presentation owner，状态机固定为
   `Idle -> InteractiveResize -> AwaitingFinalPresent -> Idle`。它从 platform capability 读取 presentation
   owner：Win32 custom chrome 由 Platform native overlay 呈现，Linux SDL custom chrome 才在
@@ -227,5 +231,6 @@ install/package asset staging 仍未完成，当前只宣称 repo-run Windows �
 typed-unavailable/headless。
 
 Multi-window 的真实交互证据由 opt-in `multi_window_lab` 单独产生；它只依赖 engine libraries。lab 的
-detach/redock 或双 backend 通过不能写成 Editor 产品已启用，Editor 仍须在未来产品批次重新完成 panel
-语义、错误 UX、布局持久化、启动后启用时机和正式视觉验收。
+detach/redock 或双 backend 通过不能写成 Editor 产品已启用。未来 Editor UI/布局重做任务必须重新核实
+arbitrary acquired target set、aux-only graph、产品 multi-viewport 开关、错误 UX、布局持久化、启动后
+启用时机和正式人工验收；不得把本次 lab 证据直接当作产品验收。

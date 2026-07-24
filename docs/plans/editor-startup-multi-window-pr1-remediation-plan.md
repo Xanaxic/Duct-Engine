@@ -33,8 +33,8 @@
 ## 审核结论
 
 - **原始结论**：不通过；PR 保持 `REQUEST CHANGES`。
-- **当前分支状态**：三个 P0 已在 `bfc38d9c` 修复并完成定向验证；P1 #4、#8 已在当前
-  工作区完成实现和定向验证，尚待本批提交。其余五个 P1 尚未处理，因此仍不能改为通过。
+- **当前分支状态**：#1--#6、#8 已提交；当前纯文档工作区通过范围收缩关闭 #9，并通过证据分层
+  关闭 #10。#7 strict GPU gate 仍未修复，因此仍不能改为通过。
 - **汇总**：P0: 3，P1: 7，P2: 2，P3: 0，待证据补充: 0。
 - **核实裁决**：
   - 明确属实：#1、#2、#3、#5、#6、#7、#8、#9、#11。
@@ -55,8 +55,8 @@
 | 6 | resize/recreate 使用 device-wide idle | P1 | 明确属实 | 已修复 | 提交 `c98adb76`；自动与双 backend 人工验证通过 |
 | 7 | strict GPU gate 漏掉核心测试 | P1 | 明确属实 | 待修复 | 必须修复 |
 | 8 | Hidden/Minimized auxiliary 仍参与 present | P1 | 明确属实 | 已修复 | 提交 `a95d55f6` |
-| 9 | Editor 不支持 aux-only active batch | P1 | 明确属实 | 待修复 | 修复产品路径，或收缩 PR 声明 |
-| 10 | 验收证据与当前 head/产品层级未完全对齐 | P1 | 部分属实 | 待修复 | 必须修正文档与证据边界 |
+| 9 | Editor 不支持 aux-only active batch | P1 | 明确属实 | 已修复（范围收缩，待提交） | 本批只声明 foundation/lab；Editor 产品路径明确延期 |
+| 10 | 验收证据与当前 head/产品层级未完全对齐 | P1 | 部分属实 | 已修复（待提交） | runbook 已按 H0--H3 分层并锚定当前审查基线 |
 | 11 | recovered startup diagnostics 只写不读 | P2 | 明确属实 | 待修复 | 建议本 PR 修复 |
 | 12 | 三个 presentation/viewport god-file | P2 | 风险属实 | 待修复 | 至少先确定拆分计划与边界 |
 
@@ -447,7 +447,7 @@
 
 - **严重级别**：P1
 - **核实结果**：明确属实
-- **当前状态**：待修复
+- **当前状态**：已修复（范围收缩，待提交）
 - **位置**：
   - 产品开关：`editor-app/app/render/editor_product_ui_backend.cpp:77-83`
   - Application request set：
@@ -474,22 +474,35 @@
   - 本批不得为关闭 #9 临时改造 Editor UI/布局、强开 multi-viewport，或接入随后会被推翻的产品路径。
   - 因此本项采用上述方案 1：当前工作只声明 startup presentation、engine/application
     multi-window foundation 与 lab 证据；正式 Editor detach/aux-only 产品能力不得写入完成声明。
-  - #9 在 PR body、架构状态和验收口径完成相同范围收缩前继续保持待修复；未来 Editor 重做任务必须
-    重新核实 arbitrary acquired target set、aux-only graph 和正式人工验收，不得把本次 lab 证据直接
-    当作产品验收。
+  - `docs/architecture/05-infrastructure/editor-app.md`、`docs/architecture/CODEBASE_REALITY.md` 与
+    统一 runbook 已完成相同范围收缩；未来 Editor 重做任务必须重新核实 arbitrary acquired target
+    set、aux-only graph 和正式人工验收，不得把本次 lab 证据直接当作产品验收。
+- **PR 对外范围声明**：
+  - 本 PR 交付 native startup presentation、Platform/RHI/Application/ImGui multi-window
+    foundation，以及 engine-only `multi_window_lab` 的双 backend 验收证据。
+  - 本 PR 不启用正式 Editor multi-viewport，不交付 detached Editor tool window、aux-only
+    Editor frame graph、panel/layout、持久化或产品错误 UX；这些能力属于后续独立 Editor UI/布局任务。
 - **修复收益**：产品声明与真实接线一致，避免以 lab 成功冒充 Editor 产品能力。
 - **关联原则**：真实产品入口优先、存在模块不等于架构闭环
-- **修复提交**：—
-- **验证记录**：—
+- **修复提交**：本批纯文档提交（待创建）
+- **验证记录**：
+  - `editor-app.md` 明确 `EditorRenderPath` 仍要求 acquired primary target，正式 Editor
+    multi-viewport/aux-only/panel-layout 产品路径延期。
+  - `CODEBASE_REALITY.md` 的 application/imgui-backend 行明确只有 `multi_window_lab` 消费
+    aux-capable contract，Editor/Project Manager 继续 Disabled。
+  - runbook 将 multi-window 当前 PR 声明限制在 H1 自动 contract 与 H2 engine-only lab；
+    H3 Editor multi-window 明确为 `Not enabled` / `Not accepted`。
+  - 未修改 `editor-app/**` 或任何产品实现文件。
 - **处理历史**：
   - 2026-07-23：确认产品开关和 primary requirement，未修改代码。
   - 2026-07-24：记录用户的 Editor UI/布局独立重做范围；裁决本批收缩声明，不建设临时产品路径。
+  - 2026-07-24：architecture、runbook 与 remediation 对外声明完成统一范围收缩。
 
 ### 10. 验收材料混合历史 probe、lab、integration 与当前 Editor 产品证据
 
 - **严重级别**：P1
 - **核实结果**：部分属实
-- **当前状态**：待修复
+- **当前状态**：已修复（待提交）
 - **位置**：
   - 当前 runbook：
     `docs/engineering/editor-startup-multi-window-manual-test-runbook.md:183-213,480-608`
@@ -515,10 +528,18 @@
   - 继续保留所有硬件/时序 Not run，不伪造 Accepted。
 - **修复收益**：验收结论可追溯到精确代码和证据层级，跨机器继续工作时不会重复或误判。
 - **关联原则**：证据可追溯、历史 baseline 不冒充当前产品验证
-- **修复提交**：—
-- **验证记录**：—
+- **修复提交**：本批纯文档提交（待创建）
+- **验证记录**：
+  - runbook 新增 H0 历史 probe、H1 自动 contract、H2 engine-only lab、H3 Editor product 四层
+    证据表，逐层规定可证明和不可证明的范围。
+  - 当前审查基线锚定 `codex/worktree@0670cab2`；明确其为 docs-only commit，之前最新行为提交为
+    `c98adb76`，本批纯文档改动不生成新的可执行证据。
+  - 原 `54d7084a + M1 manual working-tree fixes` 汇总改名为历史记录，不再称为当前实测。
+  - 当前 head 索引分别列出 S1 正式 Editor、M1 foundation/lab、未启用 Editor multi-window 与
+    S1-03/S1-12/S1-09、M1-08 等 `Not run`/未全项签收边界。
 - **处理历史**：
   - 2026-07-23：确认 baseline/head 漂移；同时确认当前 runbook 已包含部分最新产品人工证据。
+  - 2026-07-24：完成证据分层、当前审查基线和历史记录降级，禁止跨层推导 Accepted。
 
 ### 11. recovered startup diagnostics 被保存但没有公开消费路径
 
@@ -599,9 +620,8 @@
 - [ ] **有条件通过** — 需先修复少量前置条件
 - [x] **不通过** — 当前工作区已清除三个 P0，但以下条件仍未闭合：
   1. strict GPU gate #7 尚未覆盖核心 startup/multi-target 测试。
-  2. #9 尚未把“正式 Editor UI/布局另行重做、本批只交付 foundation/lab”的裁决同步到 PR body、
-     架构状态和验收口径。
-  3. #10 当前 head/产品层级的验收证据仍需收口。
+  2. #9/#10 的范围与证据文档仍是未提交工作区修改；GitHub PR body 合并前必须同步本文件的
+     “PR 对外范围声明”。
 
 ### 汇总统计
 
@@ -616,9 +636,9 @@
 
 ### 建议修复优先级
 
-1. **已完成已提交**：#1、#2、#3、#4、#5、#8。
-2. **当前批已完成已提交**：#6（`c98adb76`）。
-3. **剩余 P1**：#7、#9、#10。
+1. **已完成已提交**：#1、#2、#3、#4、#5、#6、#8。
+2. **当前纯文档批已完成待提交**：#9、#10。
+3. **剩余 P1**：#7。
 4. **剩余 P2**：#11、#12。
 
 ### 变更影响
@@ -629,7 +649,7 @@
 | 截图更新 | 否 | 当前问题不是受保护 UI 视觉修改 |
 | 脚本更新 | 是 | strict GPU manifest 及其 checker tests 需要更新 |
 | Changelog | 否 | 合并前修复，不需要单独产品 changelog |
-| PR 描述更新 | 是 | 必须区分 foundation/lab 与 Editor product integration |
+| PR 描述更新 | 是 | 合并前同步 #9 的“PR 对外范围声明”，区分 foundation/lab 与 Editor product integration |
 | 对外通知 | 否 | 当前为未合并 PR |
 
 ## 每次修复后的统一验证要求

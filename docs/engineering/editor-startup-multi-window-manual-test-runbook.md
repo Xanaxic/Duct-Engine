@@ -1,6 +1,7 @@
 # Editor Startup 与 Multi-Window 统一人工验收手册
 
-Status: automated verification passed; prepared for post-push manual acceptance; user sign-off pending
+Status: evidence is tiered below; foundation/lab acceptance and Editor product acceptance are
+reported separately
 
 本手册只负责两组需要人眼和真实桌面交互才能裁决的 gate：
 
@@ -15,7 +16,27 @@ engine-only `multi_window_lab`，不得把 lab 通过写成“Editor 已启用�
 当前 `download1.jpg` 衍生背景是本批获准使用的临时图。人工 gate 检查布局、清晰度、动态文案和窗口
 交接，不把它冒充最终 clean master；以后替换用户提供的 3200 x 1800 图时，资产文件名和代码布局不变。
 
-## 0. 提交前自动验证记录（2026-07-22）
+## 0. 证据层级与当前审查基线
+
+本手册中的结果必须保留证据层级，禁止把低层通过外推为高层产品能力：
+
+| 层级 | 证据入口 | 可以证明 | 不能证明 |
+|---|---|---|---|
+| H0 历史 probe | `docs/reference/*-probe-baseline.md` | 旧锚点的可行性与 admission baseline | 当前 head、正式产品路径或当前机器验收 |
+| H1 自动 contract | unit/integration/GPU/checker/soak | Platform、RHI、Application、backend contract 与回归 | 人眼视觉、真实鼠标 detach/redock 或正式 Editor 已启用多窗口 |
+| H2 engine-only lab | `multi_window_lab` scripted/manual | foundation 的真实 native auxiliary Window、双 backend detach/redock、故障隔离与生命周期 | Editor panel/layout 产品接线、Editor aux-only frame graph 或产品 UX |
+| H3 Editor product | Project Manager/CLI 启动的 `duct_editor.exe` | S1 Splash → Workspace 正式产品交接 | Editor multi-viewport；当前产品仍明确 Disabled |
+
+当前审查基线为 `codex/worktree@0670cab2`。该提交只修改 remediation 文档；它之前最新的行为提交为
+`c98adb76`。本次工作区中的 architecture/runbook/remediation 修改仍是纯文档变化，不生成新的可执行
+证据。下文每条历史结果保留原日期、原 commit 或 working-tree 边界；未在当前 head 重跑的结果不得改写为
+“当前 head 新鲜通过”。
+
+当前 PR 的 multi-window 声明只到 H1/H2：startup presentation、engine/application multi-window
+foundation 与 engine-only lab。正式 Editor 的 multi-viewport、detached tool window、aux-only active
+batch、panel/layout 和产品错误 UX 属后续独立 Editor UI/布局任务。
+
+### 0.1 历史提交前自动验证记录（2026-07-22）
 
 | 门 | 结果 |
 |---|---|
@@ -187,10 +208,11 @@ Fail。真实 release cleanup 同时失败时必须显示 sticky fatal 并保留
 - `Rejected`：记录第一个失败 gate ID、backend、操作、日志末尾和可复现频率，停止把后续现象混成
   一个问题。
 
-## 7. 本机实时复验记录（2026-07-22）
+## 7. 历史本机实时复验记录（2026-07-22）
 
-本节记录远程 `codex/worktree` 在当前验收机上的实时结果。第 0 节是提交前历史记录；若两者冲突，
-本节的当前实测优先，不能继续引用历史 `100/100` 作为本机通过证据。
+本节保留当时远程 `codex/worktree` 在验收机上的实时结果，锚定
+`54d7084a + M1 manual working-tree fixes`，不是当前 head 汇总。它只用于追溯当时问题与人工操作；
+不得把其中的 `100/100`、Pass 或 Accepted 直接改写为 `0670cab2` 的新鲜证据。
 
 | 项目 | 当前实测 |
 |---|---|
@@ -644,3 +666,18 @@ M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
   `build/watchdog-logs/20260723-134949-with_msvc_env.out.log`。
 
 当前默认 Windows 非 benchmark CTest 全绿；条件性 Skipped 保持原有平台能力语义，不计为失败。
+
+## 13. 当前 head 证据索引（2026-07-24）
+
+| 证据层级 | 当前可引用结果 | 精确边界 |
+|---|---|---|
+| H0 历史 probe | startup 与 multi-window admission baseline 保留 | 分别锚定各 baseline 文件声明的旧 commit；不代表当前 head |
+| H1 自动 contract | §12 记录的 Windows build、CTest 及定向 GPU/Shader 结果 | 使用各条记录中的日期、日志与修复 commit；本次纯文档修改未重跑 |
+| H2 engine-only lab | §7--§10 记录的双 backend scripted/manual、fault injection、detach/redock 与 resize 结果 | 只验收 foundation/lab；M1-08 的 200% DPI 双显示器仍为 `Not run` |
+| H3 Editor product / S1 | §11 的 Vulkan/D3D12 × Project Manager/CLI 四入口通过；S1-11 startup cancellation 通过 | 只证明 Splash → Workspace；S1-03、S1-12 与完整 S1-09 仍未全项签收 |
+| H3 Editor product / multi-window | `Not enabled` / `Not accepted` | `MultiViewportPolicy::Disabled`；`EditorRenderPath` 不支持 aux-only active batch |
+
+因此，本批可以声明“startup product handoff 已有正式 Editor 证据，multi-window foundation/lab 已有
+H1/H2 证据”；不能声明“Editor 已启用多窗口”“detached Editor tool window 已产品化”或“当前 head
+完成了全硬件矩阵认证”。后续 Editor UI/布局重做必须重新建立 H3 multi-window 产品验收，不能继承
+H2 lab 通过作为产品签收。
