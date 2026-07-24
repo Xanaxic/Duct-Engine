@@ -189,6 +189,7 @@ struct VulkanPresentationGeneration {
     GpuProgressValue lastGpuProgress{};
     std::uint64_t lastPresentSerial = 0;
     bool hasQueuedPresent = false;
+    bool presentCompletionObserved = false;
 };
 
 struct VulkanPresentationRecord {
@@ -926,6 +927,7 @@ auto VulkanDevice::Impl::PresentActiveTargets(GpuProgressValue submittedProgress
         generation.lastGpuProgress = submittedProgress;
         if (queuedPresentOperations) {
             generation.hasQueuedPresent = true;
+            generation.presentCompletionObserved = false;
             generation.lastPresentSerial = nextPresentSerial_++;
 #if defined(VK_EXT_swapchain_maintenance1)
             if (presentFenceEnabled_) {
@@ -2168,6 +2170,17 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
                 "Vulkan pollable retirement fence pool storage is inconsistent",
                 ErrorSubsystem::Rendering);
         }
+        if (generation.presentCompletionObserved) {
+            if (std::any_of(generation.presentFencePending.begin(),
+                            generation.presentFencePending.end(),
+                            [](std::uint8_t pending) { return pending != 0; })) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Vulkan presentation completion was observed with pending fences",
+                    ErrorSubsystem::Rendering);
+            }
+            return Result<void>::Ok();
+        }
 
         std::vector<std::uint32_t> pendingFenceIndices;
         pendingFenceIndices.reserve(generation.presentFences.size());
@@ -2280,6 +2293,7 @@ auto VulkanDevice::ServicePresentationTargetRetirements(PresentationRetirementSe
         for (std::uint32_t fenceIndex : completed.fenceIndices) {
             completed.generation->presentFencePending[fenceIndex] = false;
         }
+        completed.generation->presentCompletionObserved = true;
     }
 
     auto backendResult = std::move(service).Unwrap();
