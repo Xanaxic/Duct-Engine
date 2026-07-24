@@ -27,7 +27,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kRhiApiVersion = 3;
+inline constexpr std::uint32_t kRhiApiVersion = 4;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -75,6 +75,8 @@ class RHIDevice {
 
     [[nodiscard]] virtual Backend GetBackend() const noexcept = 0;
     [[nodiscard]] virtual auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& = 0;
+    [[nodiscard]] virtual auto GetValidationDiagnostics() const noexcept
+        -> RhiValidationDiagnosticsHandle = 0;
     [[nodiscard]] virtual bool IsDeviceLost() const noexcept = 0;
     [[nodiscard]] virtual auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
         -> Result<DeviceLostObserverId> = 0;

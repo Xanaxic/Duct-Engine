@@ -2969,7 +2969,7 @@ auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     gpuDesc.surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
     // D3D12 validation availability is covered by diagnostics gates; this target validates the
     // production real-content Forward path on machines without DXGI debug components.
-    gpuDesc.enableValidation = false;
+    gpuDesc.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
 #else
     gpuDesc.appName = "Duct Test - Real Model E2E";
     gpuDesc.probeAppName = "Duct Test - Real Model E2E GPU Probe";

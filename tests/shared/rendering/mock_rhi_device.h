@@ -349,6 +349,11 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return featureProfile_;
     }
 
+    [[nodiscard]] auto GetValidationDiagnostics() const noexcept
+        -> duct::rhi::RhiValidationDiagnosticsHandle override {
+        return {};
+    }
+
     [[nodiscard]] bool IsDeviceLost() const noexcept override {
         return deviceLostObservers_.HasDeviceLost();
     }

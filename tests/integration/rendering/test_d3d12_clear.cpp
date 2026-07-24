@@ -82,7 +82,7 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     auto window = std::move(windowResult).Unwrap();
 
     duct::rhi::RHIConfig config;
-    config.enableValidation = false;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
     config.enableDebugLabels = true;
     config.maxFramesInFlight = 2;
     config.preferredBackend = duct::rhi::Backend::D3D12;

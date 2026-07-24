@@ -31,7 +31,7 @@ struct D3D12DeviceTestSetup {
 
 [[nodiscard]] auto CreateD3D12DeviceTestSetup() -> Result<D3D12DeviceTestSetup> {
     RHIConfig config;
-    config.enableValidation = false;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
     config.preferredBackend = duct::rhi::Backend::D3D12;
     auto adaptersResult = duct::rhi::d3d12::EnumerateAdapterInfos(config);
     if (adaptersResult.IsErr()) {
@@ -71,7 +71,7 @@ struct D3D12DeviceTestSetup {
 
 [[nodiscard]] auto MakeD3D12Config(RHIDescriptorHeapBudget descriptorHeapBudget) -> RHIConfig {
     RHIConfig config;
-    config.enableValidation = false;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
     config.enableDebugLabels = false;
     config.preferredBackend = duct::rhi::Backend::D3D12;
     config.descriptorHeapBudget = descriptorHeapBudget;

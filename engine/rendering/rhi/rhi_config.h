@@ -11,6 +11,17 @@ enum class Backend : std::uint8_t {
     D3D12,
 };
 
+// Validation is a runtime diagnostics policy, not a physical GPU capability.
+//
+// Optional preserves normal product startup when host diagnostics are unavailable while still
+// activating every supported facility. Required is intended for validation-certified workloads
+// and fails device creation when the backend cannot establish its complete baseline diagnostics.
+enum class RHIValidationPolicy : std::uint8_t {
+    Disabled,
+    Optional,
+    Required,
+};
+
 struct RHIDescriptorHeapBudget {
     // Fixed shader-visible descriptor heap budgets for backends that expose this model.
     // Backends without fixed descriptor heaps must report unsupported diagnostics instead of
@@ -22,7 +33,7 @@ struct RHIDescriptorHeapBudget {
 struct RHIConfig {
     // D3D12 validation is process-global and must remain identical across adapter enumeration and
     // device creation because both paths can perform native device probes.
-    bool enableValidation = true;
+    RHIValidationPolicy validationPolicy = RHIValidationPolicy::Optional;
     bool enableDebugLabels = true;
     std::uint32_t maxFramesInFlight = 2;
     PresentMode preferredPresentMode = PresentMode::Mailbox;

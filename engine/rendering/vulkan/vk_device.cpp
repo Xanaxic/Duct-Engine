@@ -1009,6 +1009,10 @@ auto VulkanDevice::GetFeatureProfile() const noexcept -> const RHIFeatureProfile
     return impl_->featureProfile_;
 }
 
+auto VulkanDevice::GetValidationDiagnostics() const noexcept -> RhiValidationDiagnosticsHandle {
+    return impl_ ? impl_->instance_.GetValidationDiagnostics() : RhiValidationDiagnosticsHandle{};
+}
+
 bool VulkanDevice::IsDeviceLost() const noexcept {
     return impl_ && impl_->deviceLostObservers_.HasDeviceLost();
 }
@@ -1084,7 +1088,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
 #endif
 
     // ── Create Vulkan instance ─────────────────────────────────
-    auto instanceResult = VulkanInstance::Create("Duct Engine", config.enableValidation,
+    auto instanceResult = VulkanInstance::Create("Duct Engine", config.validationPolicy,
                                                  config.enableDebugLabels, surfaceExtensions);
 
     if (instanceResult.IsErr()) {

@@ -1,12 +1,97 @@
 #pragma once
 
+#include "rhi_config.h"
 #include "rhi_resource_desc.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace duct::rhi {
+
+inline constexpr std::size_t kDefaultRhiValidationMessageCapacity = 256;
+
+enum class RhiValidationFacility : std::uint8_t {
+    VulkanValidationLayer,
+    VulkanDebugUtils,
+    VulkanDebugMessenger,
+    D3D12DebugLayer,
+    D3D12InfoQueue,
+    D3D12GpuBasedValidation,
+    DxgiDebug,
+};
+
+enum class RhiValidationMessageSeverity : std::uint8_t {
+    Warning,
+    Error,
+    Corruption,
+};
+
+struct RhiValidationMessage {
+    RhiValidationMessageSeverity severity = RhiValidationMessageSeverity::Warning;
+    std::string message{};
+    bool truncated = false;
+};
+
+struct RhiValidationDiagnosticsReport {
+    Backend backend = Backend::Vulkan;
+    RHIValidationPolicy requestedPolicy = RHIValidationPolicy::Disabled;
+    std::vector<RhiValidationFacility> activeFacilities{};
+    std::uint64_t warningCount = 0;
+    std::uint64_t errorCount = 0;
+    std::uint64_t corruptionCount = 0;
+    std::uint64_t droppedMessageCount = 0;
+    std::vector<RhiValidationMessage> messages{};
+    bool overflowed = false;
+    bool finalized = false;
+
+    [[nodiscard]] auto HasFacility(RhiValidationFacility facility) const noexcept -> bool {
+        return std::find(activeFacilities.begin(), activeFacilities.end(), facility) !=
+               activeFacilities.end();
+    }
+
+    [[nodiscard]] auto SatisfiesRequestedPolicy() const noexcept -> bool {
+        switch (requestedPolicy) {
+        case RHIValidationPolicy::Disabled:
+            if (backend == Backend::Vulkan) {
+                return !HasFacility(RhiValidationFacility::VulkanValidationLayer) &&
+                       !HasFacility(RhiValidationFacility::VulkanDebugMessenger);
+            }
+            return !HasFacility(RhiValidationFacility::D3D12DebugLayer) &&
+                   !HasFacility(RhiValidationFacility::D3D12InfoQueue);
+        case RHIValidationPolicy::Optional:
+            return true;
+        case RHIValidationPolicy::Required:
+            if (backend == Backend::Vulkan) {
+                return HasFacility(RhiValidationFacility::VulkanValidationLayer) &&
+                       HasFacility(RhiValidationFacility::VulkanDebugUtils) &&
+                       HasFacility(RhiValidationFacility::VulkanDebugMessenger);
+            }
+            return HasFacility(RhiValidationFacility::D3D12DebugLayer) &&
+                   HasFacility(RhiValidationFacility::D3D12InfoQueue);
+        }
+        return false;
+    }
+
+    [[nodiscard]] auto IsClean() const noexcept -> bool {
+        return finalized && SatisfiesRequestedPolicy() && warningCount == 0 && errorCount == 0 &&
+               corruptionCount == 0 && droppedMessageCount == 0 && !overflowed;
+    }
+};
+
+// Read-only, lifetime-stable diagnostics view. A caller may retain this handle, destroy the
+// RHIDevice, and then capture the finalized report that includes backend teardown.
+class RhiValidationDiagnostics {
+  public:
+    virtual ~RhiValidationDiagnostics() = default;
+    [[nodiscard]] virtual auto CaptureReport() const -> RhiValidationDiagnosticsReport = 0;
+};
+
+using RhiValidationDiagnosticsHandle = std::shared_ptr<const RhiValidationDiagnostics>;
 
 enum class GpuMemoryPressureLevel : std::uint8_t {
     Normal,

@@ -29,12 +29,16 @@ constexpr UINT64 kD3D12InfoQueueMessageLimit = 1024;
 
 struct D3D12PreDeviceDiagnosticsState {
     std::mutex mutex{};
-    std::optional<bool> validationEnabled{};
+    std::optional<RHIValidationPolicy> validationPolicy{};
 };
 
 [[nodiscard]] auto PreDeviceDiagnosticsState() -> D3D12PreDeviceDiagnosticsState& {
     static D3D12PreDeviceDiagnosticsState state;
     return state;
+}
+
+[[nodiscard]] auto ValidationEnabled(const RHIConfig& config) noexcept -> bool {
+    return config.validationPolicy != RHIValidationPolicy::Disabled;
 }
 
 [[nodiscard]] auto ToWideDebugName(const char* name) -> std::wstring {
@@ -49,7 +53,7 @@ struct D3D12PreDeviceDiagnosticsState {
 } // namespace
 
 auto EnableD3D12DebugLayer(const RHIConfig& config) -> Result<void> {
-    if (!config.enableValidation) {
+    if (!ValidationEnabled(config)) {
         return Result<void>::Ok();
     }
 
@@ -84,8 +88,8 @@ auto EnableD3D12DebugLayer(const RHIConfig& config) -> Result<void> {
 auto ConfigureD3D12PreDeviceDiagnostics(const RHIConfig& config) -> Result<void> {
     auto& state = PreDeviceDiagnosticsState();
     std::scoped_lock lock(state.mutex);
-    if (state.validationEnabled.has_value()) {
-        if (*state.validationEnabled != config.enableValidation) {
+    if (state.validationPolicy.has_value()) {
+        if (*state.validationPolicy != config.validationPolicy) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 "D3D12 process diagnostics policy cannot change after the first device probe",
@@ -102,12 +106,12 @@ auto ConfigureD3D12PreDeviceDiagnostics(const RHIConfig& config) -> Result<void>
     if (debug.IsErr()) {
         return debug;
     }
-    state.validationEnabled = config.enableValidation;
+    state.validationPolicy = config.validationPolicy;
     return Result<void>::Ok();
 }
 
 auto ConfigureD3D12DredDiagnostics(const RHIConfig& config) -> Result<void> {
-    if (!config.enableValidation) {
+    if (!ValidationEnabled(config)) {
         return Result<void>::Ok();
     }
 
@@ -131,7 +135,7 @@ auto ConfigureD3D12DredDiagnostics(const RHIConfig& config) -> Result<void> {
 }
 
 auto ConfigureD3D12InfoQueue(ID3D12Device& device, const RHIConfig& config) -> Result<void> {
-    if (!config.enableValidation) {
+    if (!ValidationEnabled(config)) {
         return Result<void>::Ok();
     }
 

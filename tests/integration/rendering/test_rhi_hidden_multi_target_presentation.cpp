@@ -106,6 +106,25 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
 
         targets_.clear();
         device_.reset();
+
+        if constexpr (kBackend == duct::rhi::Backend::Vulkan) {
+            ASSERT_NE(validationDiagnostics_, nullptr);
+            const auto report = validationDiagnostics_->CaptureReport();
+            EXPECT_TRUE(report.finalized);
+            EXPECT_EQ(report.requestedPolicy, duct::rhi::RHIValidationPolicy::Required);
+            EXPECT_TRUE(
+                report.HasFacility(duct::rhi::RhiValidationFacility::VulkanValidationLayer));
+            EXPECT_TRUE(report.HasFacility(duct::rhi::RhiValidationFacility::VulkanDebugUtils));
+            EXPECT_TRUE(report.HasFacility(duct::rhi::RhiValidationFacility::VulkanDebugMessenger));
+            EXPECT_EQ(report.warningCount, 0U);
+            EXPECT_EQ(report.errorCount, 0U);
+            EXPECT_EQ(report.corruptionCount, 0U);
+            EXPECT_EQ(report.droppedMessageCount, 0U);
+            EXPECT_FALSE(report.overflowed);
+            EXPECT_TRUE(report.IsClean());
+            validationDiagnostics_.reset();
+        }
+
         windows_.clear();
         platform_.reset();
     }
@@ -177,7 +196,7 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         }
 
         auto platform = duct::platform::Platform::Create(
-            duct::platform::PlatformInitDesc{.appName = "Duct RHI v3 Hidden Certification"});
+            duct::platform::PlatformInitDesc{.appName = "Duct RHI v4 Hidden Certification"});
         if (platform.IsErr()) {
             return duct::Result<void>::Err(std::move(platform).TakeError());
         }
@@ -186,7 +205,7 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         windows_.reserve(targetCount);
         for (std::uint32_t index = 0; index < targetCount; ++index) {
             auto window = platform_->CreateWindow(duct::platform::WindowDesc{
-                .title = "Duct RHI v3 Hidden Presentation Target",
+                .title = "Duct RHI v4 Hidden Presentation Target",
                 .width = kWindowWidth,
                 .height = kWindowHeight,
                 .resizable = false,
@@ -211,7 +230,8 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
 
         duct::rhi::RHIConfig config;
         config.preferredBackend = kBackend;
-        config.enableValidation = kEnableValidation;
+        config.validationPolicy = kEnableValidation ? duct::rhi::RHIValidationPolicy::Required
+                                                    : duct::rhi::RHIValidationPolicy::Disabled;
         config.enableDebugLabels = true;
         config.maxFramesInFlight = 2;
         auto device = duct::rhi::CreateRHIDevice(config, windows_.front());
@@ -227,12 +247,29 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
                 MakeCertificationError("RHI factory returned the wrong backend"));
         }
 
+        if constexpr (kBackend == duct::rhi::Backend::Vulkan) {
+            validationDiagnostics_ = device_->GetValidationDiagnostics();
+            if (validationDiagnostics_ == nullptr) {
+                return duct::Result<void>::Err(
+                    MakeCertificationError("Vulkan device did not expose validation diagnostics"));
+            }
+            const auto report = validationDiagnostics_->CaptureReport();
+            if (report.finalized ||
+                report.requestedPolicy != duct::rhi::RHIValidationPolicy::Required ||
+                !report.HasFacility(duct::rhi::RhiValidationFacility::VulkanValidationLayer) ||
+                !report.HasFacility(duct::rhi::RhiValidationFacility::VulkanDebugUtils) ||
+                !report.HasFacility(duct::rhi::RhiValidationFacility::VulkanDebugMessenger)) {
+                return duct::Result<void>::Err(MakeCertificationError(
+                    "Vulkan Required validation facilities were not fully activated"));
+            }
+        }
+
         for (std::uint32_t index = 1; index < targetCount; ++index) {
             auto target = device_->CreatePresentationTarget(
                 windows_[index], duct::rhi::PresentationTargetDesc{
                                      .preferredPresentMode = duct::rhi::PresentMode::Fifo,
                                      .pacingRole = duct::rhi::PresentationPacingRole::Follower,
-                                     .debugName = "RHI v3 hidden follower " + std::to_string(index),
+                                     .debugName = "RHI v4 hidden follower " + std::to_string(index),
                                  });
             if (target.IsErr()) {
                 return duct::Result<void>::Err(std::move(target).TakeError());
@@ -458,6 +495,7 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
     std::optional<duct::platform::Platform> platform_;
     std::vector<duct::platform::Window> windows_;
     std::unique_ptr<duct::rhi::RHIDevice> device_;
+    duct::rhi::RhiValidationDiagnosticsHandle validationDiagnostics_;
     std::vector<duct::rhi::PresentationTargetHandle> targets_;
 };
 
@@ -539,7 +577,7 @@ TEST_F(RhiHiddenMultiTargetPresentationTest,
     constexpr std::uint32_t kVisibleFramesPerCycle = 4U;
     for (std::uint32_t cycle = 0; cycle < kLifecycleCycles; ++cycle) {
         auto window = platform_->CreateWindow(duct::platform::WindowDesc{
-            .title = "Duct RHI v3 Repeated Follower",
+            .title = "Duct RHI v4 Repeated Follower",
             .width = kWindowWidth,
             .height = kWindowHeight,
             .resizable = false,
@@ -556,7 +594,7 @@ TEST_F(RhiHiddenMultiTargetPresentationTest,
             windows_.back(), duct::rhi::PresentationTargetDesc{
                                  .preferredPresentMode = duct::rhi::PresentMode::Fifo,
                                  .pacingRole = duct::rhi::PresentationPacingRole::Follower,
-                                 .debugName = "RHI v3 repeated follower " + std::to_string(cycle),
+                                 .debugName = "RHI v4 repeated follower " + std::to_string(cycle),
                              });
         ASSERT_TRUE(target.IsOk()) << "cycle=" << cycle << ' ' << target.GetError().Message();
         targets_.push_back(target.Unwrap());

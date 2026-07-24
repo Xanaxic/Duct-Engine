@@ -182,7 +182,7 @@ struct GpuWindowTestContextDesc {
     std::uint32_t width = 800;
     std::uint32_t height = 600;
     bool resizable = true;
-    bool enableValidation = true;
+    duct::rhi::RHIValidationPolicy validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
     std::uint32_t maxFramesInFlight = 2;
     duct::rhi::Backend preferredBackend = duct::rhi::Backend::Vulkan;
     duct::platform::WindowSurfaceIntent surfaceIntent =
@@ -307,7 +307,7 @@ struct GpuAdapterSelectionResult {
     result.context.window.emplace(std::move(windowResult).Unwrap());
 
     duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.enableValidation = desc.enableValidation;
+    rhiConfig.validationPolicy = desc.validationPolicy;
     rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
     rhiConfig.preferredBackend = desc.preferredBackend;
 

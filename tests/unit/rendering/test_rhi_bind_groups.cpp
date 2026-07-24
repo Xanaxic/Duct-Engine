@@ -203,7 +203,7 @@ TEST(RhibindGroups, RenderingInfoDefaults) {
 }
 
 TEST(RhibindGroups, RhiApiVersionIsExplicit) {
-    EXPECT_EQ(duct::rhi::kRhiApiVersion, 3U);
+    EXPECT_EQ(duct::rhi::kRhiApiVersion, 4U);
 }
 
 TEST(RhibindGroups, RenderingInfoCustom) {

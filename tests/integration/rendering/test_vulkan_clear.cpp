@@ -363,7 +363,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
 
     // ── Create RHI device ───────────────────────────────────────────
     duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.enableValidation = true;
+    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2;
 
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);

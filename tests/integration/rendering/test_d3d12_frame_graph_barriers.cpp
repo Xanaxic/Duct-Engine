@@ -58,7 +58,7 @@ struct LiveD3D12Device {
 
     duct::rhi::RHIConfig config{};
     config.preferredBackend = duct::rhi::Backend::D3D12;
-    config.enableValidation = false;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
     config.enableDebugLabels = false;
     config.maxFramesInFlight = 1;
 

@@ -19,15 +19,15 @@ namespace {
 
 [[nodiscard]] auto CreateAdapterEnumerationInstance() -> Result<vulkan::VulkanInstance> {
     const std::vector<const char*> extensions;
-    return vulkan::VulkanInstance::Create("Duct Engine Adapter Enumeration", false, false,
-                                          extensions);
+    return vulkan::VulkanInstance::Create("Duct Engine Adapter Enumeration",
+                                          RHIValidationPolicy::Disabled, false, extensions);
 }
 
 [[nodiscard]] auto CreatePresentationQueryInstance(const platform::Window& window)
     -> Result<vulkan::VulkanInstance> {
     const auto extensions = platform::GetRequiredVulkanInstanceExtensions(window);
-    return vulkan::VulkanInstance::Create("Duct Engine Presentation Query", false, false,
-                                          extensions);
+    return vulkan::VulkanInstance::Create("Duct Engine Presentation Query",
+                                          RHIValidationPolicy::Disabled, false, extensions);
 }
 
 } // namespace

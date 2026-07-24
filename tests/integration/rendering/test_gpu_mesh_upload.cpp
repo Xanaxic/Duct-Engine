@@ -118,7 +118,7 @@ auto RunGpuMeshUploadIntegration() -> duct::tests::rendering::GpuTestOutcome {
 
     // ── Create RHI device ───────────────────────────────────────────
     duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.enableValidation = true;
+    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2;
 
     auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);

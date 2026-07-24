@@ -70,7 +70,7 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     auto window = std::move(windowResult).Unwrap();
 
     duct::rhi::RHIConfig config;
-    config.enableValidation = true;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
     config.enableDebugLabels = true;
     config.maxFramesInFlight = 2;
     config.preferredBackend = duct::rhi::Backend::Vulkan;

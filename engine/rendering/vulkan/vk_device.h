@@ -54,6 +54,8 @@ class VulkanDevice final : public RHIDevice {
     // ── RHIDevice overrides ──────────────────────────────────────
     [[nodiscard]] Backend GetBackend() const noexcept override;
     [[nodiscard]] auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& override;
+    [[nodiscard]] auto GetValidationDiagnostics() const noexcept
+        -> RhiValidationDiagnosticsHandle override;
     [[nodiscard]] bool IsDeviceLost() const noexcept override;
     [[nodiscard]] auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
         -> Result<DeviceLostObserverId> override;

@@ -365,7 +365,7 @@ auto RunTriangleFrameGraphIntegration() -> duct::tests::rendering::GpuTestOutcom
 
     // ── Create RHI device ───────────────────────────────────────────
     duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.enableValidation = true;
+    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2; // default
 
     auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);

@@ -8,7 +8,7 @@ namespace {
 
 [[nodiscard]] auto MakeD3D12TestConfig() -> duct::rhi::RHIConfig {
     duct::rhi::RHIConfig config;
-    config.enableValidation = false;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
     config.preferredBackend = duct::rhi::Backend::D3D12;
     return config;
 }

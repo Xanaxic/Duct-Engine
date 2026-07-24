@@ -121,7 +121,7 @@ struct LogScope {
 
     duct::rhi::RHIConfig rhiConfig;
     rhiConfig.preferredBackend = duct::rhi::Backend::D3D12;
-    rhiConfig.enableValidation = desc.enableValidation;
+    rhiConfig.validationPolicy = desc.validationPolicy;
     rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
     if (deviceResult.IsErr()) {
@@ -792,9 +792,9 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
             // D3D12 validation availability is a separate explicit diagnostic gate; this target
             // verifies the production Forward path on machines without DXGI debug components.
-            .enableValidation = false,
+            .validationPolicy = duct::rhi::RHIValidationPolicy::Disabled,
 #else
-            .enableValidation = true,
+            .validationPolicy = duct::rhi::RHIValidationPolicy::Optional,
 #endif
             .maxFramesInFlight = 2,
         });

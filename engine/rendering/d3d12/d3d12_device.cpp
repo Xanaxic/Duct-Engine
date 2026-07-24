@@ -2647,7 +2647,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         return Result<RHIDeviceCreateResult>::Err(std::move(adapterResult).TakeError());
     }
 
-    auto factoryResult = CreateFactory(config.enableValidation);
+    auto factoryResult = CreateFactory(config.validationPolicy != RHIValidationPolicy::Disabled);
     if (factoryResult.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(factoryResult).TakeError());
     }
@@ -2766,6 +2766,13 @@ auto D3D12Device::GetFeatureProfile() const noexcept -> const RHIFeatureProfile&
         Fatal("D3D12Device", "D3D12Device::GetFeatureProfile called before initialization");
     }
     return impl_->featureProfile_;
+}
+
+auto D3D12Device::GetValidationDiagnostics() const noexcept -> RhiValidationDiagnosticsHandle {
+    // D3D12 structured collection and teardown finalization are introduced by SGG-3. Returning an
+    // empty handle makes the missing proof explicit; callers must never infer activation from the
+    // requested policy.
+    return {};
 }
 
 bool D3D12Device::IsDeviceLost() const noexcept {

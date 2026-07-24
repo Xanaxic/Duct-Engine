@@ -11,7 +11,7 @@ namespace {
 
 [[nodiscard]] auto MakeD3D12AdapterTestConfig() -> duct::rhi::RHIConfig {
     duct::rhi::RHIConfig config;
-    config.enableValidation = false;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
     config.preferredBackend = duct::rhi::Backend::D3D12;
     return config;
 }
@@ -57,7 +57,7 @@ TEST(D3D12Adapter, RejectsValidationPolicyChangesAfterFirstDeviceProbe) {
     ASSERT_TRUE(repeated.IsOk()) << repeated.GetError().Message();
 
     duct::rhi::RHIConfig conflictingConfig = initialConfig;
-    conflictingConfig.enableValidation = true;
+    conflictingConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Required;
     auto conflicting = duct::rhi::d3d12::ConfigureD3D12PreDeviceDiagnostics(conflictingConfig);
     ASSERT_TRUE(conflicting.IsErr());
     EXPECT_EQ(conflicting.GetError().Code(), duct::ErrorCode::InvalidState);

@@ -670,7 +670,7 @@ auto RunTexturedMaterialDrawIntegration() -> duct::tests::rendering::GpuTestOutc
 
     // ── RHI Device ──────────────────────────────────────────────────
     duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.enableValidation = true;
+    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2;
     auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
     if (adapterSelection.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {

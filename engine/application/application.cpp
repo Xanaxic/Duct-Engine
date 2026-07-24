@@ -580,7 +580,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     rhi::PresentationTargetHandle primaryPresentationTarget{};
     if (desc.enableRendering) {
         rhi::RHIConfig rhiConfig{
-            .enableValidation = config.rendering.validation,
+            .validationPolicy = config.rendering.validation ? rhi::RHIValidationPolicy::Optional
+                                                            : rhi::RHIValidationPolicy::Disabled,
             .enableDebugLabels = config.rendering.validation,
             .maxFramesInFlight = 2,
             .preferredPresentMode = ToRhiPresentMode(config.rendering.vsync),

@@ -296,7 +296,7 @@ TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailurePoisonsDevice) {
 
 TEST(D3D12Debug, ValidationDisabledDoesNotRequireDebugLayer) {
     RHIConfig config;
-    config.enableValidation = false;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
 
     auto result = EnableD3D12DebugLayer(config);
     EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -304,7 +304,7 @@ TEST(D3D12Debug, ValidationDisabledDoesNotRequireDebugLayer) {
 
 TEST(D3D12Debug, ValidationDisabledDoesNotForceDredDiagnostics) {
     RHIConfig config;
-    config.enableValidation = false;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
 
     auto result = ConfigureD3D12DredDiagnostics(config);
     EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -312,7 +312,7 @@ TEST(D3D12Debug, ValidationDisabledDoesNotForceDredDiagnostics) {
 
 TEST(D3D12Debug, ValidationEnabledReportsMissingDebugComponentsExplicitly) {
     RHIConfig config;
-    config.enableValidation = true;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Required;
 
     auto result = EnableD3D12DebugLayer(config);
     if (result.IsErr()) {
