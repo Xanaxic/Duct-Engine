@@ -2,6 +2,7 @@
 
 #include "imgui_backend_fault_injection_internal.h"
 #include "imgui_platform_input.h"
+#include "imgui_viewport_callbacks_internal.h"
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
@@ -96,7 +97,7 @@ enum class AuxiliaryViewportPresentationState : std::uint8_t {
 
 } // namespace
 
-struct ImGuiViewportBackend::Impl {
+struct ImGuiViewportBackend::Impl final : detail::ImGuiViewportCallbackOwner {
     struct ViewportRecord {
         Impl* owner = nullptr;
         ImGuiViewport* viewport = nullptr;
@@ -172,13 +173,6 @@ struct ImGuiViewportBackend::Impl {
     std::optional<platform::WindowId> capturedWindow{};
     std::optional<platform::WindowId> activeTextInputWindow{};
     bool initialized = false;
-
-    [[nodiscard]] static auto Current() noexcept -> Impl* {
-        ImGuiIO& io = ImGui::GetIO();
-        auto* shared =
-            static_cast<detail::ImGuiPlatformBackendUserData*>(io.BackendPlatformUserData);
-        return shared != nullptr ? static_cast<Impl*>(shared->viewportOwner) : nullptr;
-    }
 
     void LatchFatal(Error error) {
         if (!fatalError.has_value()) {
@@ -722,83 +716,66 @@ struct ImGuiViewportBackend::Impl {
         return Result<void>::Err(std::move(copy));
     }
 
-    static void PlatformCreateWindow(ImGuiViewport* viewport) {
-        if (auto* owner = Current(); owner != nullptr) {
-            owner->LatchCallbackFailure(owner->CreatePlatformWindow(viewport),
-                                        "Platform_CreateWindow");
+    void OnPlatformCreateWindow(ImGuiViewport* viewport) override {
+        LatchCallbackFailure(CreatePlatformWindow(viewport), "Platform_CreateWindow");
+    }
+
+    void OnPlatformDestroyWindow(ImGuiViewport* viewport) override {
+        LatchCallbackFailure(DestroyPlatformWindow(viewport), "Platform_DestroyWindow");
+    }
+
+    void OnPlatformShowWindow(ImGuiViewport* viewport) override {
+        auto* record = FindRecord(viewport);
+        if (record == nullptr || record->borrowed) {
+            LatchFatal(
+                MakeViewportError(ErrorCode::InvalidState,
+                                  "Platform_ShowWindow requires an owned auxiliary viewport"));
+            return;
+        }
+        switch (record->presentationState) {
+        case AuxiliaryViewportPresentationState::Hidden:
+            record->presentationState = AuxiliaryViewportPresentationState::AwaitingFirstPresent;
+            break;
+        case AuxiliaryViewportPresentationState::AwaitingFirstPresent:
+            break;
+        case AuxiliaryViewportPresentationState::Visible:
+        case AuxiliaryViewportPresentationState::Minimized:
+        case AuxiliaryViewportPresentationState::Retiring:
+            LatchFatal(MakeViewportError(
+                ErrorCode::InvalidState,
+                "Platform_ShowWindow received an auxiliary viewport outside Hidden state"));
+            break;
         }
     }
 
-    static void PlatformDestroyWindow(ImGuiViewport* viewport) {
-        if (auto* owner = Current(); owner != nullptr) {
-            owner->LatchCallbackFailure(owner->DestroyPlatformWindow(viewport),
-                                        "Platform_DestroyWindow");
-        }
-    }
-
-    static void PlatformShowWindow(ImGuiViewport* viewport) {
-        if (auto* owner = Current(); owner != nullptr) {
-            auto* record = owner->FindRecord(viewport);
-            if (record == nullptr || record->borrowed) {
-                owner->LatchFatal(
-                    MakeViewportError(ErrorCode::InvalidState,
-                                      "Platform_ShowWindow requires an owned auxiliary viewport"));
-                return;
-            }
-            switch (record->presentationState) {
-            case AuxiliaryViewportPresentationState::Hidden:
-                record->presentationState =
-                    AuxiliaryViewportPresentationState::AwaitingFirstPresent;
-                break;
-            case AuxiliaryViewportPresentationState::AwaitingFirstPresent:
-                break;
-            case AuxiliaryViewportPresentationState::Visible:
-            case AuxiliaryViewportPresentationState::Minimized:
-            case AuxiliaryViewportPresentationState::Retiring:
-                owner->LatchFatal(MakeViewportError(
-                    ErrorCode::InvalidState,
-                    "Platform_ShowWindow received an auxiliary viewport outside Hidden state"));
-                break;
-            }
-        }
-    }
-
-    static void PlatformSetWindowPos(ImGuiViewport* viewport, ImVec2 position) {
-        if (auto* owner = Current(); owner != nullptr) {
-            auto* record = owner->FindRecord(viewport);
-            if (record == nullptr || record->WindowRef() == nullptr) {
-                owner->LatchFatal(MakeViewportError(
-                    ErrorCode::InvalidState, "Platform_SetWindowPos has no live Duct window"));
-                return;
-            }
-            const auto logical = RoundedPosition(position);
-            auto result = record->WindowRef()->SetPosition(logical);
-            if (result.IsErr()) {
-                owner->HandlePlatformWindowOperation(viewport, std::move(result),
-                                                     "Platform_SetWindowPos");
-            } else {
-                record->lastPosition = logical;
-                owner->HandlePlatformWindowOperation(viewport, Result<void>::Ok(),
-                                                     "Platform_SetWindowPos");
-            }
-        }
-    }
-
-    static auto PlatformGetWindowPos(ImGuiViewport* viewport) -> ImVec2 {
-        auto* owner = Current();
-        if (owner == nullptr) {
-            return {};
-        }
-        auto* record = owner->FindRecord(viewport);
+    void OnPlatformSetWindowPosition(ImGuiViewport* viewport, ImVec2 position) override {
+        auto* record = FindRecord(viewport);
         if (record == nullptr || record->WindowRef() == nullptr) {
-            owner->LatchFatal(MakeViewportError(ErrorCode::InvalidState,
-                                                "Platform_GetWindowPos has no live Duct window"));
+            LatchFatal(MakeViewportError(ErrorCode::InvalidState,
+                                         "Platform_SetWindowPos has no live Duct window"));
+            return;
+        }
+        const auto logical = RoundedPosition(position);
+        auto result = record->WindowRef()->SetPosition(logical);
+        if (result.IsErr()) {
+            HandlePlatformWindowOperation(viewport, std::move(result), "Platform_SetWindowPos");
+        } else {
+            record->lastPosition = logical;
+            HandlePlatformWindowOperation(viewport, Result<void>::Ok(), "Platform_SetWindowPos");
+        }
+    }
+
+    [[nodiscard]] auto OnPlatformGetWindowPosition(ImGuiViewport* viewport) -> ImVec2 override {
+        auto* record = FindRecord(viewport);
+        if (record == nullptr || record->WindowRef() == nullptr) {
+            LatchFatal(MakeViewportError(ErrorCode::InvalidState,
+                                         "Platform_GetWindowPos has no live Duct window"));
             return {};
         }
         auto result = record->WindowRef()->GetPosition();
         if (result.IsErr()) {
-            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
-                                               "Platform_GetWindowPos");
+            HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                        "Platform_GetWindowPos");
         } else {
             record->lastPosition = result.Unwrap();
         }
@@ -806,28 +783,22 @@ struct ImGuiViewportBackend::Impl {
                       static_cast<float>(record->lastPosition.y));
     }
 
-    static void PlatformSetWindowSize(ImGuiViewport* viewport, ImVec2 size) {
-        if (auto* owner = Current(); owner != nullptr) {
-            owner->HandlePlatformWindowOperation(viewport, owner->SetWindowSize(viewport, size),
-                                                 "Platform_SetWindowSize");
-        }
+    void OnPlatformSetWindowSize(ImGuiViewport* viewport, ImVec2 size) override {
+        HandlePlatformWindowOperation(viewport, SetWindowSize(viewport, size),
+                                      "Platform_SetWindowSize");
     }
 
-    static auto PlatformGetWindowSize(ImGuiViewport* viewport) -> ImVec2 {
-        auto* owner = Current();
-        if (owner == nullptr) {
-            return {};
-        }
-        auto* record = owner->FindRecord(viewport);
+    [[nodiscard]] auto OnPlatformGetWindowSize(ImGuiViewport* viewport) -> ImVec2 override {
+        auto* record = FindRecord(viewport);
         if (record == nullptr || record->WindowRef() == nullptr) {
-            owner->LatchFatal(MakeViewportError(ErrorCode::InvalidState,
-                                                "Platform_GetWindowSize has no live Duct window"));
+            LatchFatal(MakeViewportError(ErrorCode::InvalidState,
+                                         "Platform_GetWindowSize has no live Duct window"));
             return {};
         }
         auto result = record->WindowRef()->GetLogicalSize();
         if (result.IsErr()) {
-            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
-                                               "Platform_GetWindowSize");
+            HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                        "Platform_GetWindowSize");
         } else {
             record->lastWidth = result.Unwrap().first;
             record->lastHeight = result.Unwrap().second;
@@ -836,14 +807,10 @@ struct ImGuiViewportBackend::Impl {
                       static_cast<float>(record->lastHeight));
     }
 
-    static auto PlatformGetFramebufferScale(ImGuiViewport* viewport) -> ImVec2 {
-        auto* owner = Current();
-        if (owner == nullptr) {
-            return ImVec2(1.0F, 1.0F);
-        }
-        auto* record = owner->FindRecord(viewport);
+    [[nodiscard]] auto OnPlatformGetFramebufferScale(ImGuiViewport* viewport) -> ImVec2 override {
+        auto* record = FindRecord(viewport);
         if (record == nullptr || record->WindowRef() == nullptr) {
-            owner->LatchFatal(
+            LatchFatal(
                 MakeViewportError(ErrorCode::InvalidState,
                                   "Platform_GetWindowFramebufferScale has no live Duct window"));
             return ImVec2(1.0F, 1.0F);
@@ -851,13 +818,13 @@ struct ImGuiViewportBackend::Impl {
         auto logical = record->WindowRef()->GetLogicalSize();
         auto framebuffer = record->WindowRef()->GetFramebufferSize();
         if (logical.IsErr()) {
-            owner->HandlePlatformWindowFailure(viewport, std::move(logical).TakeError(),
-                                               "Platform framebuffer scale logical");
+            HandlePlatformWindowFailure(viewport, std::move(logical).TakeError(),
+                                        "Platform framebuffer scale logical");
             return ImVec2(record->lastFramebufferScaleX, record->lastFramebufferScaleY);
         }
         if (framebuffer.IsErr()) {
-            owner->HandlePlatformWindowFailure(viewport, std::move(framebuffer).TakeError(),
-                                               "Platform framebuffer scale framebuffer");
+            HandlePlatformWindowFailure(viewport, std::move(framebuffer).TakeError(),
+                                        "Platform framebuffer scale framebuffer");
             return ImVec2(record->lastFramebufferScaleX, record->lastFramebufferScaleY);
         }
         const auto [logicalWidth, logicalHeight] = logical.Unwrap();
@@ -872,123 +839,101 @@ struct ImGuiViewportBackend::Impl {
         return ImVec2(record->lastFramebufferScaleX, record->lastFramebufferScaleY);
     }
 
-    static void PlatformSetWindowFocus(ImGuiViewport* viewport) {
-        if (auto* owner = Current(); owner != nullptr) {
-            auto* window = owner->WindowForViewport(viewport);
-            owner->HandlePlatformWindowOperation(
-                viewport,
-                window != nullptr
-                    ? window->Activate()
-                    : Result<void>::Err(ErrorCode::InvalidState,
-                                        "Platform_SetWindowFocus has no live Duct window",
-                                        ErrorSubsystem::Editor),
-                "Platform_SetWindowFocus");
-        }
+    void OnPlatformSetWindowFocus(ImGuiViewport* viewport) override {
+        auto* window = WindowForViewport(viewport);
+        HandlePlatformWindowOperation(
+            viewport,
+            window != nullptr ? window->Activate()
+                              : Result<void>::Err(ErrorCode::InvalidState,
+                                                  "Platform_SetWindowFocus has no live Duct window",
+                                                  ErrorSubsystem::Editor),
+            "Platform_SetWindowFocus");
     }
 
-    static auto PlatformGetWindowFocus(ImGuiViewport* viewport) -> bool {
-        auto* owner = Current();
-        auto* record = owner != nullptr ? owner->FindRecord(viewport) : nullptr;
+    [[nodiscard]] bool OnPlatformGetWindowFocus(ImGuiViewport* viewport) override {
+        auto* record = FindRecord(viewport);
         auto* window = record != nullptr ? record->WindowRef() : nullptr;
-        if (owner == nullptr || record == nullptr || window == nullptr) {
+        if (record == nullptr || window == nullptr) {
             return false;
         }
         auto result = window->IsFocused();
         if (result.IsErr()) {
-            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
-                                               "Platform_GetWindowFocus");
+            HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                        "Platform_GetWindowFocus");
         } else {
             record->lastFocused = result.Unwrap();
         }
         return record->lastFocused;
     }
 
-    static auto PlatformGetWindowMinimized(ImGuiViewport* viewport) -> bool {
-        auto* owner = Current();
-        auto* record = owner != nullptr ? owner->FindRecord(viewport) : nullptr;
+    [[nodiscard]] bool OnPlatformGetWindowMinimized(ImGuiViewport* viewport) override {
+        auto* record = FindRecord(viewport);
         auto* window = record != nullptr ? record->WindowRef() : nullptr;
-        if (owner == nullptr || record == nullptr || window == nullptr) {
+        if (record == nullptr || window == nullptr) {
             return false;
         }
         auto result = window->IsMinimized();
         if (result.IsErr()) {
-            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
-                                               "Platform_GetWindowMinimized");
+            HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                        "Platform_GetWindowMinimized");
             return false;
         }
         return result.Unwrap();
     }
 
-    static void PlatformSetWindowTitle(ImGuiViewport* viewport, const char* title) {
-        if (auto* owner = Current(); owner != nullptr) {
-            auto* window = owner->WindowForViewport(viewport);
-            owner->HandlePlatformWindowOperation(
-                viewport,
-                window != nullptr && title != nullptr
-                    ? window->SetTitle(title)
-                    : Result<void>::Err(ErrorCode::InvalidData,
-                                        "Platform_SetWindowTitle has invalid input",
-                                        ErrorSubsystem::Editor),
-                "Platform_SetWindowTitle");
-        }
+    void OnPlatformSetWindowTitle(ImGuiViewport* viewport, const char* title) override {
+        auto* window = WindowForViewport(viewport);
+        HandlePlatformWindowOperation(
+            viewport,
+            window != nullptr && title != nullptr
+                ? window->SetTitle(title)
+                : Result<void>::Err(ErrorCode::InvalidData,
+                                    "Platform_SetWindowTitle has invalid input",
+                                    ErrorSubsystem::Editor),
+            "Platform_SetWindowTitle");
     }
 
-    static void PlatformSetWindowAlpha(ImGuiViewport* viewport, float alpha) {
-        if (auto* owner = Current(); owner != nullptr) {
-            auto* window = owner->WindowForViewport(viewport);
-            owner->HandlePlatformWindowOperation(
-                viewport,
-                window != nullptr
-                    ? window->SetOpacity(alpha)
-                    : Result<void>::Err(ErrorCode::InvalidState,
-                                        "Platform_SetWindowAlpha has no live Duct window",
-                                        ErrorSubsystem::Editor),
-                "Platform_SetWindowAlpha");
-        }
+    void OnPlatformSetWindowAlpha(ImGuiViewport* viewport, float alpha) override {
+        auto* window = WindowForViewport(viewport);
+        HandlePlatformWindowOperation(
+            viewport,
+            window != nullptr ? window->SetOpacity(alpha)
+                              : Result<void>::Err(ErrorCode::InvalidState,
+                                                  "Platform_SetWindowAlpha has no live Duct window",
+                                                  ErrorSubsystem::Editor),
+            "Platform_SetWindowAlpha");
     }
 
-    static void PlatformUpdateWindow(ImGuiViewport* viewport) {
-        if (auto* owner = Current(); owner != nullptr) {
-            owner->HandlePlatformWindowOperation(viewport, owner->UpdateWindowProperties(viewport),
-                                                 "Platform_UpdateWindow");
-        }
+    void OnPlatformUpdateWindow(ImGuiViewport* viewport) override {
+        HandlePlatformWindowOperation(viewport, UpdateWindowProperties(viewport),
+                                      "Platform_UpdateWindow");
     }
 
-    static auto PlatformGetWindowDpiScale(ImGuiViewport* viewport) -> float {
-        auto* owner = Current();
-        auto* record = owner != nullptr ? owner->FindRecord(viewport) : nullptr;
-        if (owner == nullptr || record == nullptr || record->WindowRef() == nullptr) {
+    [[nodiscard]] float OnPlatformGetWindowDpiScale(ImGuiViewport* viewport) override {
+        auto* record = FindRecord(viewport);
+        if (record == nullptr || record->WindowRef() == nullptr) {
             return 1.0F;
         }
         auto result = record->WindowRef()->GetDisplayScale();
         if (result.IsErr()) {
-            owner->HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
-                                               "Platform_GetWindowDpiScale");
+            HandlePlatformWindowFailure(viewport, std::move(result).TakeError(),
+                                        "Platform_GetWindowDpiScale");
         } else {
             record->lastDpiScale = result.Unwrap();
         }
         return record->lastDpiScale;
     }
 
-    static void RendererCreateWindow(ImGuiViewport* viewport) {
-        if (auto* owner = Current(); owner != nullptr) {
-            owner->LatchCallbackFailure(owner->CreateRendererWindow(viewport),
-                                        "Renderer_CreateWindow");
-        }
+    void OnRendererCreateWindow(ImGuiViewport* viewport) override {
+        LatchCallbackFailure(CreateRendererWindow(viewport), "Renderer_CreateWindow");
     }
 
-    static void RendererDestroyWindow(ImGuiViewport* viewport) {
-        if (auto* owner = Current(); owner != nullptr) {
-            owner->LatchCallbackFailure(owner->DestroyRendererWindow(viewport),
-                                        "Renderer_DestroyWindow");
-        }
+    void OnRendererDestroyWindow(ImGuiViewport* viewport) override {
+        LatchCallbackFailure(DestroyRendererWindow(viewport), "Renderer_DestroyWindow");
     }
 
-    static void RendererSetWindowSize(ImGuiViewport* viewport, ImVec2 size) {
-        if (auto* owner = Current(); owner != nullptr) {
-            owner->LatchCallbackFailure(owner->SetRendererWindowSize(viewport, size),
-                                        "Renderer_SetWindowSize");
-        }
+    void OnRendererSetWindowSize(ImGuiViewport* viewport, ImVec2 size) override {
+        LatchCallbackFailure(SetRendererWindowSize(viewport, size), "Renderer_SetWindowSize");
     }
 };
 
@@ -1017,7 +962,7 @@ auto ImGuiViewportBackend::Initialize(ImGuiContext* context, const ImGuiBackendD
     impl_->context = context;
     impl_->policy = desc.multiViewportPolicy;
     impl_->sharedPlatformState = &platformUserData_;
-    platformUserData_.viewportOwner = impl_.get();
+    platformUserData_.viewportOwner = static_cast<detail::ImGuiViewportCallbackOwner*>(impl_.get());
 
     if (desc.multiViewportPolicy == MultiViewportPolicy::Disabled) {
         impl_->initialized = true;
@@ -1133,30 +1078,11 @@ auto ImGuiViewportBackend::Initialize(ImGuiContext* context, const ImGuiBackendD
                                static_cast<float>(mainRecordPointer->lastPosition.y));
     mainViewport->DpiScale = mainRecordPointer->lastDpiScale;
 
-    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
-    platformIo.Platform_CreateWindow = &Impl::PlatformCreateWindow;
-    platformIo.Platform_DestroyWindow = &Impl::PlatformDestroyWindow;
-    platformIo.Platform_ShowWindow = &Impl::PlatformShowWindow;
-    platformIo.Platform_SetWindowPos = &Impl::PlatformSetWindowPos;
-    platformIo.Platform_GetWindowPos = &Impl::PlatformGetWindowPos;
-    platformIo.Platform_SetWindowSize = &Impl::PlatformSetWindowSize;
-    platformIo.Platform_GetWindowSize = &Impl::PlatformGetWindowSize;
-    platformIo.Platform_GetWindowFramebufferScale = &Impl::PlatformGetFramebufferScale;
-    platformIo.Platform_SetWindowFocus = &Impl::PlatformSetWindowFocus;
-    platformIo.Platform_GetWindowFocus = &Impl::PlatformGetWindowFocus;
-    platformIo.Platform_GetWindowMinimized = &Impl::PlatformGetWindowMinimized;
-    platformIo.Platform_SetWindowTitle = &Impl::PlatformSetWindowTitle;
-    platformIo.Platform_SetWindowAlpha = &Impl::PlatformSetWindowAlpha;
-    platformIo.Platform_UpdateWindow = &Impl::PlatformUpdateWindow;
-    platformIo.Platform_GetWindowDpiScale = &Impl::PlatformGetWindowDpiScale;
-    platformIo.Renderer_CreateWindow = &Impl::RendererCreateWindow;
-    platformIo.Renderer_DestroyWindow = &Impl::RendererDestroyWindow;
-    platformIo.Renderer_SetWindowSize = &Impl::RendererSetWindowSize;
+    detail::InstallImGuiViewportCallbacks();
 
     auto monitors = impl_->UpdateMonitors();
     if (monitors.IsErr()) {
-        platformIo.ClearRendererHandlers();
-        platformIo.ClearPlatformHandlers();
+        detail::ClearImGuiViewportCallbacks();
         mainViewport->PlatformUserData = nullptr;
         mainViewport->RendererUserData = nullptr;
         mainViewport->PlatformHandle = nullptr;
@@ -1214,9 +1140,8 @@ void ImGuiViewportBackend::Shutdown() noexcept {
                         "DestroyPlatformWindows left an owned auxiliary viewport alive");
         }
 
+        detail::ClearImGuiViewportCallbacks();
         ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
-        platformIo.ClearRendererHandlers();
-        platformIo.ClearPlatformHandlers();
         platformIo.Monitors.resize(0);
 
         ImGuiIO& io = ImGui::GetIO();

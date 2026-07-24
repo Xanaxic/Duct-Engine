@@ -599,7 +599,7 @@
 
 - **严重级别**：P2
 - **核实结果**：结构风险属实；仅凭文件大小不能单独证明必须阻断 foundation PR
-- **当前状态**：待修复
+- **当前状态**：修复中（P12-A 拆分边界已落盘，物理拆分未完成）
 - **位置**：
   - `engine/rendering/d3d12/d3d12_device.cpp`：5294 行 / 253675 bytes
   - `engine/rendering/vulkan/vk_device.cpp`：2740 行 / 133388 bytes
@@ -624,6 +624,11 @@
 - **验证记录**：—
 - **处理历史**：
   - 2026-07-23：确认责任集中和文件规模；merge-blocking 时点需随 PR 范围裁决。
+  - 2026-07-24：新增 `presentation-owner-decomposition-plan.md`，锁定 Device/frame submission、
+    backend presentation owner 与 ImGui viewport owner/callback adapter 边界；#12 尚未关闭。
+  - 2026-07-24：P12-B 首步已将 18 个 ImGui PlatformIO/Renderer callbacks 抽成只转发的
+    private adapter seam，并新增 2 个无窗口依赖的 callback contract tests；viewport state owner、
+    D3D12/Vulkan presentation owner 尚未物理拆分。
 
 ## 已核对但无需推翻的架构方向
 

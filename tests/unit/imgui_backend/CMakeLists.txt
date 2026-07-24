@@ -39,6 +39,14 @@ target_compile_definitions(duct_test_imgui_viewport_backend
     PRIVATE DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
 )
 
+duct_add_gtest(duct_test_imgui_viewport_callbacks
+    SOURCES test_imgui_viewport_callbacks.cpp
+    LIBS
+        duct_core
+        duct_imgui_backend
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_imgui_rhi_renderer
     SOURCES test_imgui_rhi_renderer.cpp
     LIBS

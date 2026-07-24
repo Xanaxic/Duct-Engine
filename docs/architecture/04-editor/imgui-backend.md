@@ -30,7 +30,10 @@ draw data 交给 RHI renderer。editor、Project Manager、widgets、surfaces �
 capture state、typed supplemental-presentation facts/diagnostics 以及
 `UiHostFrameToken` / `UiBackendFinalizedFrameToken`。native context、draw list、font pointer、
 ImGui flags 和 RHI binding 细节都留在 `.cpp`/private helpers。实验室的一次性 failure injection
-通过单独的 `imgui_backend_fault_injection_internal.h` 暴露，不是产品 API。
+通过单独的 `imgui_backend_fault_injection_internal.h` 暴露，不是产品 API。PlatformIO/Renderer
+native callbacks 由 private `imgui_viewport_callbacks_internal.*` 安装；adapter 只从当前 ImGui
+context 解析唯一 callback owner 并转发，viewport state、Window/RHI 操作和 fault policy 不进入
+callback 文件。
 
 核心顺序是：
 
@@ -50,7 +53,8 @@ ImGui flags 和 RHI binding 细节都留在 `.cpp`/private helpers。实验室�
 | 组件 | 所有权 |
 | --- | --- |
 | `ImGuiPlatformInput` | platform event → input capture/native IO |
-| `ImGuiViewportBackend` | Required policy 的 PlatformIO/Renderer callbacks、主窗口 borrow、aux Window/target/retirement ownership、typed fault mailbox |
+| `ImGuiViewportBackend` | Required policy facade、主窗口 borrow、aux Window/target/retirement ownership、typed fault mailbox |
+| `ImGuiViewportCallbackOwner` | private callback seam；native callback adapter 只转发，owner 执行状态转换、错误政策和 Window/RHI 操作 |
 | `ImGuiFontRegistry` | asset-backed fonts，实现 `ui_theme::IUiFontResolver`；`UiFontAssetDesc` 显式声明 legacy atlas 的 glyph coverage，禁止把动态 glyph 查询误当成已上传字形 |
 | `ImGuiTextureRegistry` | opaque texture handle、跨 backend rebuild 单调 generation、per-frame binding 和显式 budget |
 | `ImGuiRhiRenderer` | native draw data 的 RHI translation/submission |
