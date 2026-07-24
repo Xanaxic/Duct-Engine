@@ -4,11 +4,7 @@
 //
 // Requires a Vulkan-capable GPU. Skips gracefully if none is available.
 //
-// Return semantics (plan 2.5.5):
-//   0 + SKIP:  environment missing (no GPU, no display, minimized window)
-//   0 + OK:    all passed
-//   1 + FAIL:  engine logic failure
-//   2 + CONFIG: shader files not found
+// Returns a structured GPU test outcome so GTest XML distinguishes environment skips from passes.
 
 #include "engine/core/error/result.h"
 #include "engine/core/log/log.h"
@@ -22,6 +18,7 @@
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_shader.h"
+#include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
@@ -255,7 +252,10 @@ template <typename T> void PrintResultError(std::string_view step, const duct::R
 
 } // namespace
 
-auto RunTexturedQuadIntegration() -> int {
+using GpuTestOutcome = duct::tests::rendering::GpuTestOutcome;
+using GpuTestOutcomeStatus = duct::tests::rendering::GpuTestOutcomeStatus;
+
+auto RunTexturedQuadIntegration() -> GpuTestOutcome {
     // ── Install crash handler (Windows) ─────────────────────────────
 #ifdef DUCT_PLATFORM_WINDOWS
     SetUnhandledExceptionFilter(VulkanCrashHandler);
@@ -266,7 +266,7 @@ auto RunTexturedQuadIntegration() -> int {
     // ── Check GPU availability ──────────────────────────────────────
     if (!HasVulkanCapableGPU()) {
         std::printf("[SKIP] No Vulkan-capable GPU found. Integration test skipped.\n");
-        return 0;
+        return GpuTestOutcome::Skipped("No Vulkan-capable GPU found");
     }
 
     std::printf("[INFO] Vulkan GPU detected. Starting textured quad integration test...\n");
@@ -280,7 +280,7 @@ auto RunTexturedQuadIntegration() -> int {
         std::fprintf(stderr, "[FAIL] %.*s\n",
                      static_cast<int>(vertSpirvResult.GetError().Message().size()),
                      vertSpirvResult.GetError().Message().data());
-        return 2;
+        return GpuTestOutcome::Failed("Vertex shader bytecode could not be loaded");
     }
 
     auto fragSpirvResult = ReadSpirvFile(fragPath);
@@ -288,7 +288,7 @@ auto RunTexturedQuadIntegration() -> int {
         std::fprintf(stderr, "[FAIL] %.*s\n",
                      static_cast<int>(fragSpirvResult.GetError().Message().size()),
                      fragSpirvResult.GetError().Message().data());
-        return 2;
+        return GpuTestOutcome::Failed("Fragment shader bytecode could not be loaded");
     }
 
     auto vertSpirv = std::move(vertSpirvResult).Unwrap();
@@ -301,7 +301,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto logInitResult = duct::log::Init();
     if (logInitResult.IsErr()) {
         PrintResultError("log::Init", logInitResult);
-        return 1;
+        return GpuTestOutcome::Failed("log::Init failed");
     }
     duct::log::SetLevel(duct::log::Level::Info);
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "Textured quad integration test starting...");
@@ -318,7 +318,7 @@ auto RunTexturedQuadIntegration() -> int {
         std::printf("[SKIP] Platform::Create failed. SDL video driver=%s SDL_GetError=%s\n",
                     sdlDriver ? sdlDriver : "(null)", sdlError ? sdlError : "(null)");
         (void)duct::log::Shutdown();
-        return 0;
+        return GpuTestOutcome::Skipped("Platform::Create failed: no usable display");
     }
 
     auto platform = std::move(platformResult).Unwrap();
@@ -336,7 +336,7 @@ auto RunTexturedQuadIntegration() -> int {
         std::printf("[SKIP] CreateWindow failed. SDL_GetError=%s\n",
                     sdlError ? sdlError : "(null)");
         (void)duct::log::Shutdown();
-        return 0;
+        return GpuTestOutcome::Skipped("CreateWindow failed");
     }
 
     auto window = std::move(windowResult).Unwrap();
@@ -348,11 +348,23 @@ auto RunTexturedQuadIntegration() -> int {
     rhiConfig.enableValidation = true;
     rhiConfig.maxFramesInFlight = 2;
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
+    auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
+    if (adapterSelection.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        (void)duct::log::Shutdown();
+        return GpuTestOutcome::Skipped(std::string(adapterSelection.step) + ": " +
+                                       adapterSelection.message);
+    }
+    if (adapterSelection.status != duct::tests::rendering::GpuWindowSetupStatus::Ready) {
+        (void)duct::log::Shutdown();
+        return GpuTestOutcome::Failed(std::string(adapterSelection.step) + ": " +
+                                      adapterSelection.message);
+    }
+
+    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("CreateRHIDevice failed");
     }
 
     auto created = std::move(deviceResult).Unwrap();
@@ -362,7 +374,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("RHI device backend is not Vulkan");
     }
 
     std::printf("[INFO] RHI device created (backend=Vulkan).\n");
@@ -374,7 +386,7 @@ auto RunTexturedQuadIntegration() -> int {
                     static_cast<int>(targetInfoResult.GetError().Message().size()),
                     targetInfoResult.GetError().Message().data());
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Presentation target query failed");
     }
     const auto targetInfo = targetInfoResult.Unwrap();
     const duct::rhi::Format presentationFormat = targetInfo.colorFormat;
@@ -391,7 +403,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (vertShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (vertex)", vertShaderResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Vertex shader module creation failed");
     }
     auto vertShader = vertShaderResult.Unwrap();
 
@@ -404,7 +416,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (fragShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (fragment)", fragShaderResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Fragment shader module creation failed");
     }
     auto fragShader = fragShaderResult.Unwrap();
 
@@ -416,7 +428,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (runtimeResult.IsErr()) {
         PrintResultError("GpuRuntime::Create", runtimeResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("GpuRuntime::Create failed");
     }
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
 
@@ -452,7 +464,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (texResult.IsErr()) {
         PrintResultError("CreateTexture", texResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Texture creation failed");
     }
     auto textureHandle = texResult.Unwrap();
 
@@ -470,13 +482,13 @@ auto RunTexturedQuadIntegration() -> int {
     if (uploadResult.IsErr()) {
         PrintResultError("UploadTexture2D", uploadResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Texture upload failed");
     }
     auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
         PrintResultError("ConsumeUpload", consumeResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Texture upload completion failed");
     }
 
     std::printf("[INFO] Texture uploaded via GpuRuntime: %zu bytes\n", sizeof(checkerData));
@@ -493,7 +505,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (samplerResult.IsErr()) {
         PrintResultError("CreateSampler", samplerResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Sampler creation failed");
     }
     auto samplerHandle = samplerResult.Unwrap();
 
@@ -514,7 +526,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (layoutResult.IsErr()) {
         PrintResultError("CreateBindGroupLayout", layoutResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Bind-group layout creation failed");
     }
     auto bindGroupLayoutHandle = layoutResult.Unwrap();
 
@@ -525,7 +537,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (bindGroupResult.IsErr()) {
         PrintResultError("AllocateBindGroup", bindGroupResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Bind-group allocation failed");
     }
     auto bindGroupHandle = bindGroupResult.Unwrap();
 
@@ -544,7 +556,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (updateResult.IsErr()) {
         PrintResultError("UpdateBindGroup", updateResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Bind-group update failed");
     }
 
     std::printf("[INFO] Bind group updated (texture + sampler bound).\n");
@@ -559,7 +571,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (pipelineLayoutResult.IsErr()) {
         PrintResultError("CreatePipelineLayout", pipelineLayoutResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Pipeline layout creation failed");
     }
     auto pipelineLayoutHandle = pipelineLayoutResult.Unwrap();
 
@@ -598,7 +610,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (pipelineResult.IsErr()) {
         PrintResultError("CreateGraphicsPipeline", pipelineResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Graphics pipeline creation failed");
     }
     auto pipelineHandle = pipelineResult.Unwrap();
 
@@ -630,7 +642,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (vbResult.IsErr()) {
         PrintResultError("CreateBuffer (vertex)", vbResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Vertex buffer creation failed");
     }
     auto vbHandle = vbResult.Unwrap();
 
@@ -639,7 +651,7 @@ auto RunTexturedQuadIntegration() -> int {
     if (writeVBResult.IsErr()) {
         PrintResultError("WriteBuffer (vertex)", writeVBResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Vertex buffer upload failed");
     }
 
     std::printf("[INFO] Vertex buffer uploaded via RHI WriteBuffer: %zu bytes\n",
@@ -647,7 +659,7 @@ auto RunTexturedQuadIntegration() -> int {
 
     // ── Render loop: fixed frame count for automated GPU runs ──────
     int framesRendered = 0;
-    bool skipped = false;
+    std::string skipReason;
     constexpr int kTargetFrames = 3;
 
     while (framesRendered < kTargetFrames) {
@@ -656,12 +668,12 @@ auto RunTexturedQuadIntegration() -> int {
         for (const auto& event : platform.GetEvents()) {
             if (event.type == duct::platform::EventType::WindowClose) {
                 std::printf("[SKIP] Window closed before completing GPU frames.\n");
-                skipped = true;
+                skipReason = "Window closed before completing GPU frames";
                 break;
             }
         }
 
-        if (skipped)
+        if (!skipReason.empty())
             break;
         std::printf("[INFO] Frame %d\n", framesRendered + 1);
 
@@ -671,7 +683,7 @@ auto RunTexturedQuadIntegration() -> int {
                         framesRendered + 1,
                         static_cast<int>(beginResult.GetError().Message().size()),
                         beginResult.GetError().Message().data());
-            skipped = true;
+            skipReason = "Presentation target became unavailable before completing GPU frames";
             break;
         }
         auto active = std::move(beginResult).Unwrap();
@@ -679,7 +691,8 @@ auto RunTexturedQuadIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             std::printf("[FAIL] Primary presentation batch did not acquire exactly one target.\n");
             (void)duct::log::Shutdown();
-            return 1;
+            return GpuTestOutcome::Failed(
+                "Primary presentation batch did not acquire exactly one target");
         }
         const auto acquired = active.acquired.front();
         const std::uint32_t fbWidth = acquired.info.width;
@@ -691,7 +704,7 @@ auto RunTexturedQuadIntegration() -> int {
             PrintResultError("BeginCommandList", cmdListResult);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return GpuTestOutcome::Failed("Command list creation failed");
         }
         auto* cmdList = cmdListResult.Unwrap();
 
@@ -701,7 +714,7 @@ auto RunTexturedQuadIntegration() -> int {
             PrintResultError("CommandList::Begin", recBegin);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return GpuTestOutcome::Failed("Command list recording could not begin");
         }
 
         duct::frame_graph::FrameGraph graph;
@@ -711,7 +724,7 @@ auto RunTexturedQuadIntegration() -> int {
             PrintResultError("FrameGraphBuilder::ImportPresentationTarget", presentationResource);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return GpuTestOutcome::Failed("FrameGraph presentation-target import failed");
         }
         auto passResult = graph.GetBuilder().BeginPass(
             "textured_quad", duct::frame_graph::PassType::Graphics,
@@ -768,7 +781,7 @@ auto RunTexturedQuadIntegration() -> int {
             PrintResultError("FrameGraphBuilder::BeginPass", passResult);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return GpuTestOutcome::Failed("FrameGraph textured-quad pass construction failed");
         }
 
         auto compileResult = graph.Compile();
@@ -776,7 +789,7 @@ auto RunTexturedQuadIntegration() -> int {
             PrintResultError("FrameGraph::Compile", compileResult);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return GpuTestOutcome::Failed("FrameGraph compilation failed");
         }
 
         auto executeResult = graph.Execute(*device, *cmdList, {});
@@ -784,7 +797,7 @@ auto RunTexturedQuadIntegration() -> int {
             PrintResultError("FrameGraph::Execute", executeResult);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return GpuTestOutcome::Failed("FrameGraph execution failed");
         }
 
         // End recording.
@@ -793,7 +806,7 @@ auto RunTexturedQuadIntegration() -> int {
             PrintResultError("CommandList::End", recEnd);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return GpuTestOutcome::Failed("Command list recording could not end");
         }
 
         // Submit and present (RHI API).
@@ -802,7 +815,7 @@ auto RunTexturedQuadIntegration() -> int {
         if (submitResult.IsErr()) {
             PrintResultError("SubmitAndPresent", submitResult);
             (void)duct::log::Shutdown();
-            return 1;
+            return GpuTestOutcome::Failed("SubmitAndPresent failed");
         }
 
         ++framesRendered;
@@ -828,22 +841,26 @@ auto RunTexturedQuadIntegration() -> int {
 
     (void)duct::log::Shutdown();
 
-    if (skipped) {
+    if (!skipReason.empty()) {
         std::printf("[SKIP] Textured quad rendered %d/%d frames before environment "
                     "stopped rendering.\n",
                     framesRendered, kTargetFrames);
-        return 0;
+        return GpuTestOutcome::Skipped(std::move(skipReason));
     }
 
     std::printf("[OK] Textured quad rendered %d frames through FrameGraph.\n", framesRendered);
-    return 0;
+    return GpuTestOutcome::Passed();
 }
 
 TEST(TexturedQuadIntegration, RendersTexturedQuad) {
-    EXPECT_EQ(RunTexturedQuadIntegration(), 0);
+    const auto outcome = RunTexturedQuadIntegration();
+    if (outcome.Status() == GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), GpuTestOutcomeStatus::Passed) << outcome.Reason();
 }
 
-auto RunGpuRetirementIntegration() -> int {
+auto RunGpuRetirementIntegration() -> GpuTestOutcome {
 #ifdef DUCT_PLATFORM_WINDOWS
     SetUnhandledExceptionFilter(VulkanCrashHandler);
 #endif
@@ -852,7 +869,7 @@ auto RunGpuRetirementIntegration() -> int {
 
     if (!HasVulkanCapableGPU()) {
         std::printf("[SKIP] No Vulkan-capable GPU found. Retirement integration test skipped.\n");
-        return 0;
+        return GpuTestOutcome::Skipped("No Vulkan-capable GPU found");
     }
 
     const char* vertPath = DUCT_SHADER_DIR "/textured_quad/textured_quad.vert.spv";
@@ -863,7 +880,7 @@ auto RunGpuRetirementIntegration() -> int {
         std::fprintf(stderr, "[FAIL] %.*s\n",
                      static_cast<int>(vertSpirvResult.GetError().Message().size()),
                      vertSpirvResult.GetError().Message().data());
-        return 2;
+        return GpuTestOutcome::Failed("Vertex shader bytecode could not be loaded");
     }
 
     auto fragSpirvResult = ReadSpirvFile(fragPath);
@@ -871,7 +888,7 @@ auto RunGpuRetirementIntegration() -> int {
         std::fprintf(stderr, "[FAIL] %.*s\n",
                      static_cast<int>(fragSpirvResult.GetError().Message().size()),
                      fragSpirvResult.GetError().Message().data());
-        return 2;
+        return GpuTestOutcome::Failed("Fragment shader bytecode could not be loaded");
     }
 
     auto vertSpirv = std::move(vertSpirvResult).Unwrap();
@@ -880,7 +897,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto logInitResult = duct::log::Init();
     if (logInitResult.IsErr()) {
         PrintResultError("log::Init", logInitResult);
-        return 1;
+        return GpuTestOutcome::Failed("log::Init failed");
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
@@ -891,7 +908,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (platformResult.IsErr()) {
         PrintResultError("Platform::Create", platformResult);
         (void)duct::log::Shutdown();
-        return 0;
+        return GpuTestOutcome::Skipped("Platform::Create failed: no usable display");
     }
     auto platform = std::move(platformResult).Unwrap();
 
@@ -905,7 +922,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (windowResult.IsErr()) {
         PrintResultError("Platform::CreateWindow", windowResult);
         (void)duct::log::Shutdown();
-        return 0;
+        return GpuTestOutcome::Skipped("CreateWindow failed");
     }
     auto window = std::move(windowResult).Unwrap();
 
@@ -913,11 +930,23 @@ auto RunGpuRetirementIntegration() -> int {
     rhiConfig.enableValidation = true;
     rhiConfig.maxFramesInFlight = 2;
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
+    auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
+    if (adapterSelection.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        (void)duct::log::Shutdown();
+        return GpuTestOutcome::Skipped(std::string(adapterSelection.step) + ": " +
+                                       adapterSelection.message);
+    }
+    if (adapterSelection.status != duct::tests::rendering::GpuWindowSetupStatus::Ready) {
+        (void)duct::log::Shutdown();
+        return GpuTestOutcome::Failed(std::string(adapterSelection.step) + ": " +
+                                      adapterSelection.message);
+    }
+
+    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("CreateRHIDevice failed");
     }
     auto created = std::move(deviceResult).Unwrap();
     auto device = std::move(created.device);
@@ -927,7 +956,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (targetInfoResult.IsErr()) {
         PrintResultError("GetPresentationTargetInfo", targetInfoResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Presentation target query failed");
     }
     const duct::rhi::Format presentationFormat = targetInfoResult.Unwrap().colorFormat;
 
@@ -940,7 +969,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (vertShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (vertex)", vertShaderResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Vertex shader module creation failed");
     }
     auto vertShader = vertShaderResult.Unwrap();
 
@@ -953,7 +982,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (fragShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (fragment)", fragShaderResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Fragment shader module creation failed");
     }
     auto fragShader = fragShaderResult.Unwrap();
 
@@ -962,7 +991,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (runtimeResult.IsErr()) {
         PrintResultError("GpuRuntime::Create", runtimeResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("GpuRuntime::Create failed");
     }
     auto gpuRuntime = std::move(runtimeResult).Unwrap();
 
@@ -992,7 +1021,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (textureAResult.IsErr()) {
         PrintResultError("CreateTexture (A)", textureAResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Initial texture creation failed");
     }
     auto textureA = textureAResult.Unwrap();
 
@@ -1006,13 +1035,13 @@ auto RunGpuRetirementIntegration() -> int {
     if (uploadResult.IsErr()) {
         PrintResultError("UploadTexture2D (A)", uploadResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Initial texture upload failed");
     }
     auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
         PrintResultError("ConsumeUpload (A)", consumeResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Initial texture upload completion failed");
     }
 
     duct::rhi::SamplerDesc samplerDesc{};
@@ -1026,7 +1055,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (samplerAResult.IsErr()) {
         PrintResultError("CreateSampler (A)", samplerAResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Initial sampler creation failed");
     }
     auto samplerA = samplerAResult.Unwrap();
 
@@ -1044,7 +1073,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (bindGroupLayoutResult.IsErr()) {
         PrintResultError("CreateBindGroupLayout", bindGroupLayoutResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Bind-group layout creation failed");
     }
     auto bindGroupLayout = bindGroupLayoutResult.Unwrap();
 
@@ -1052,7 +1081,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (bindGroupResult.IsErr()) {
         PrintResultError("AllocateBindGroup", bindGroupResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Bind-group allocation failed");
     }
     auto bindGroup = bindGroupResult.Unwrap();
 
@@ -1067,7 +1096,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (updateResult.IsErr()) {
         PrintResultError("UpdateBindGroup (A)", updateResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Initial bind-group update failed");
     }
 
     duct::rhi::PipelineLayoutDesc pipelineLayoutDesc{};
@@ -1078,7 +1107,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (pipelineLayoutResult.IsErr()) {
         PrintResultError("CreatePipelineLayout", pipelineLayoutResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Pipeline layout creation failed");
     }
     auto pipelineLayout = pipelineLayoutResult.Unwrap();
 
@@ -1112,7 +1141,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (pipelineResult.IsErr()) {
         PrintResultError("CreateGraphicsPipeline", pipelineResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Graphics pipeline creation failed");
     }
     auto pipelineHandle = pipelineResult.Unwrap();
 
@@ -1132,7 +1161,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (vbAResult.IsErr()) {
         PrintResultError("CreateBuffer (A)", vbAResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Initial vertex buffer creation failed");
     }
     auto vbA = vbAResult.Unwrap();
 
@@ -1140,7 +1169,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (writeVBResult.IsErr()) {
         PrintResultError("WriteBuffer (A)", writeVBResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Initial vertex buffer upload failed");
     }
 
     auto renderTexturedFrame = [&]() -> duct::Result<void> {
@@ -1276,7 +1305,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (frameOneResult.IsErr()) {
         PrintResultError("Render frame 1", frameOneResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Initial textured frame failed");
     }
 
     const std::uint32_t retiredBufferIndex = vbA.index;
@@ -1291,53 +1320,53 @@ auto RunGpuRetirementIntegration() -> int {
     if (oldBufferInfo.IsOk()) {
         std::printf("[FAIL] DestroyBuffer did not invalidate the old handle immediately.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Destroyed buffer handle remained valid before retirement");
     }
 
     auto oldTextureInfo = device->GetTextureInfo(textureA);
     if (oldTextureInfo.IsOk()) {
         std::printf("[FAIL] DestroyTexture did not invalidate the old handle immediately.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Destroyed texture handle remained valid before retirement");
     }
 
     auto vbBResult = device->CreateBuffer(vbDesc);
     if (vbBResult.IsErr()) {
         PrintResultError("CreateBuffer (B)", vbBResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Replacement vertex buffer creation failed");
     }
     auto vbB = vbBResult.Unwrap();
     if (vbB.index == retiredBufferIndex) {
         std::printf("[FAIL] Buffer index was reused before fence retirement.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Buffer index was reused before fence retirement");
     }
 
     auto textureBResult = device->CreateTexture(texDesc);
     if (textureBResult.IsErr()) {
         PrintResultError("CreateTexture (B)", textureBResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Replacement texture creation failed");
     }
     auto textureB = textureBResult.Unwrap();
     if (textureB.index == retiredTextureIndex) {
         std::printf("[FAIL] Texture index was reused before fence retirement.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Texture index was reused before fence retirement");
     }
 
     auto samplerBResult = device->CreateSampler(samplerDesc);
     if (samplerBResult.IsErr()) {
         PrintResultError("CreateSampler (B)", samplerBResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Replacement sampler creation failed");
     }
     auto samplerB = samplerBResult.Unwrap();
     if (samplerB.index == retiredSamplerIndex) {
         std::printf("[FAIL] Sampler index was reused before fence retirement.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Sampler index was reused before fence retirement");
     }
 
     duct::rhi::BindGroupWrite invalidSamplerWrite{};
@@ -1351,21 +1380,21 @@ auto RunGpuRetirementIntegration() -> int {
     if (invalidSamplerUpdate.IsOk()) {
         std::printf("[FAIL] DestroySampler did not invalidate the old handle immediately.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Destroyed sampler handle remained valid before retirement");
     }
 
     auto frameTwoResult = clearFrame({0.0f, 0.0f, 0.2f, 1.0f});
     if (frameTwoResult.IsErr()) {
         PrintResultError("Clear frame 2", frameTwoResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Retirement progress frame failed");
     }
 
     auto beginFrameThree = duct::tests::rendering::BeginPresentationFrame(*device, primaryTarget);
     if (beginFrameThree.IsErr()) {
         PrintResultError("BeginPresentationFrame (frame 3)", beginFrameThree);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Retirement verification frame could not begin");
     }
     auto activeFrameThree = std::move(beginFrameThree).Unwrap();
 
@@ -1373,42 +1402,45 @@ auto RunGpuRetirementIntegration() -> int {
     if (vbCResult.IsErr()) {
         PrintResultError("CreateBuffer (C)", vbCResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Post-retirement vertex buffer creation failed");
     }
     auto vbC = vbCResult.Unwrap();
     if (vbC.index != retiredBufferIndex) {
         std::printf(
             "[FAIL] Retired buffer index was not returned to the free list after fence flush.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed(
+            "Retired buffer index was not reclaimed after fence completion");
     }
 
     auto textureCResult = device->CreateTexture(texDesc);
     if (textureCResult.IsErr()) {
         PrintResultError("CreateTexture (C)", textureCResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Post-retirement texture creation failed");
     }
     auto textureC = textureCResult.Unwrap();
     if (textureC.index != retiredTextureIndex) {
         std::printf(
             "[FAIL] Retired texture index was not returned to the free list after fence flush.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed(
+            "Retired texture index was not reclaimed after fence completion");
     }
 
     auto samplerCResult = device->CreateSampler(samplerDesc);
     if (samplerCResult.IsErr()) {
         PrintResultError("CreateSampler (C)", samplerCResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Post-retirement sampler creation failed");
     }
     auto samplerC = samplerCResult.Unwrap();
     if (samplerC.index != retiredSamplerIndex) {
         std::printf(
             "[FAIL] Retired sampler index was not returned to the free list after fence flush.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed(
+            "Retired sampler index was not reclaimed after fence completion");
     }
 
     auto frameThreeResult = duct::tests::rendering::SubmitActivePresentationClearFrame(
@@ -1416,7 +1448,7 @@ auto RunGpuRetirementIntegration() -> int {
     if (frameThreeResult.IsErr()) {
         PrintResultError("Clear frame 3", frameThreeResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return GpuTestOutcome::Failed("Post-retirement verification frame failed");
     }
 
     device->WaitIdle();
@@ -1424,9 +1456,13 @@ auto RunGpuRetirementIntegration() -> int {
     (void)duct::log::Shutdown();
 
     std::printf("[OK] GPU retirement integration test passed.\n");
-    return 0;
+    return GpuTestOutcome::Passed();
 }
 
 TEST(TexturedQuadIntegration, RetiresGpuResourcesAfterFence) {
-    EXPECT_EQ(RunGpuRetirementIntegration(), 0);
+    const auto outcome = RunGpuRetirementIntegration();
+    if (outcome.Status() == GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), GpuTestOutcomeStatus::Passed) << outcome.Reason();
 }

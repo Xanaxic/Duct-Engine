@@ -4,11 +4,7 @@
 //
 // Requires a Vulkan-capable GPU. Skips gracefully if none is available.
 //
-// Return semantics (plan 2.5.5):
-//   0 + SKIP:  environment missing (no GPU, no display, minimized window)
-//   0 + OK:    all passed
-//   1 + FAIL:  engine logic failure
-//   2 + CONFIG: shader files not found
+// Returns a structured GPU test outcome so GTest XML distinguishes environment skips from passes.
 
 #include "engine/core/error/result.h"
 #include "engine/core/log/log.h"
@@ -19,6 +15,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_shader.h"
+#include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
@@ -275,7 +272,7 @@ template <typename T> void PrintResultError(std::string_view step, const duct::R
 
 } // namespace
 
-auto RunTriangleFrameGraphIntegration() -> int {
+auto RunTriangleFrameGraphIntegration() -> duct::tests::rendering::GpuTestOutcome {
     // ── Install crash handler (Windows) ─────────────────────────────
 #ifdef DUCT_PLATFORM_WINDOWS
     SetUnhandledExceptionFilter(VulkanCrashHandler);
@@ -286,7 +283,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     // ── Check GPU availability ──────────────────────────────────────
     if (!HasVulkanCapableGPU()) {
         std::printf("[SKIP] No Vulkan-capable GPU found. Integration test skipped.\n");
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped("No Vulkan-capable GPU found");
     }
 
     std::printf("[INFO] Vulkan GPU detected. Starting triangle integration test...\n");
@@ -300,7 +297,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
         std::fprintf(stderr, "[FAIL] %.*s\n",
                      static_cast<int>(vertSpirvResult.GetError().Message().size()),
                      vertSpirvResult.GetError().Message().data());
-        return 2;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Vertex shader bytecode could not be loaded");
     }
 
     auto fragSpirvResult = ReadSpirvFile(fragPath);
@@ -308,7 +306,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
         std::fprintf(stderr, "[FAIL] %.*s\n",
                      static_cast<int>(fragSpirvResult.GetError().Message().size()),
                      fragSpirvResult.GetError().Message().data());
-        return 2;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Fragment shader bytecode could not be loaded");
     }
 
     auto vertSpirv = std::move(vertSpirvResult).Unwrap();
@@ -321,7 +320,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     auto logInitResult = duct::log::Init();
     if (logInitResult.IsErr()) {
         PrintResultError("log::Init", logInitResult);
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("log::Init failed");
     }
     duct::log::SetLevel(duct::log::Level::Info);
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "Triangle integration test starting...");
@@ -338,7 +337,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
         std::printf("[SKIP] Platform::Create failed. SDL video driver=%s SDL_GetError=%s\n",
                     sdlDriver ? sdlDriver : "(null)", sdlError ? sdlError : "(null)");
         (void)duct::log::Shutdown();
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped(
+            "Platform::Create failed: no usable display");
     }
 
     auto platform = std::move(platformResult).Unwrap();
@@ -356,7 +356,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         std::printf("[SKIP] CreateWindow failed. SDL_GetError=%s\n",
                     sdlError ? sdlError : "(null)");
         (void)duct::log::Shutdown();
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped("CreateWindow failed");
     }
 
     auto window = std::move(windowResult).Unwrap();
@@ -368,11 +368,23 @@ auto RunTriangleFrameGraphIntegration() -> int {
     rhiConfig.enableValidation = true;
     rhiConfig.maxFramesInFlight = 2; // default
 
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
+    auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
+    if (adapterSelection.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        (void)duct::log::Shutdown();
+        return duct::tests::rendering::GpuTestOutcome::Skipped(std::string(adapterSelection.step) +
+                                                               ": " + adapterSelection.message);
+    }
+    if (adapterSelection.status != duct::tests::rendering::GpuWindowSetupStatus::Ready) {
+        (void)duct::log::Shutdown();
+        return duct::tests::rendering::GpuTestOutcome::Failed(std::string(adapterSelection.step) +
+                                                              ": " + adapterSelection.message);
+    }
+
+    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("CreateRHIDevice failed");
     }
 
     auto created = std::move(deviceResult).Unwrap();
@@ -382,7 +394,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("RHI device backend is not Vulkan");
     }
 
     std::printf("[INFO] RHI device created (backend=Vulkan).\n");
@@ -394,7 +406,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
                     static_cast<int>(targetInfoResult.GetError().Message().size()),
                     targetInfoResult.GetError().Message().data());
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("Presentation target query failed");
     }
     const auto targetInfo = targetInfoResult.Unwrap();
     const duct::rhi::Format presentationFormat = targetInfo.colorFormat;
@@ -411,7 +423,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
     if (vertShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (vertex)", vertShaderResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Vertex shader module creation failed");
     }
     auto vertShader = vertShaderResult.Unwrap();
 
@@ -424,7 +437,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
     if (fragShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (fragment)", fragShaderResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Fragment shader module creation failed");
     }
     auto fragShader = fragShaderResult.Unwrap();
 
@@ -437,7 +451,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     if (layoutResult.IsErr()) {
         PrintResultError("CreatePipelineLayout", layoutResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("Pipeline layout creation failed");
     }
     auto layoutHandle = layoutResult.Unwrap();
 
@@ -468,7 +482,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     if (pipelineResult.IsErr()) {
         PrintResultError("CreateGraphicsPipeline", pipelineResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("Graphics pipeline creation failed");
     }
     auto pipelineHandle = pipelineResult.Unwrap();
 
@@ -487,7 +501,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     if (vbResult.IsErr()) {
         PrintResultError("CreateBuffer (vertex)", vbResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("Vertex buffer creation failed");
     }
     auto vbHandle = vbResult.Unwrap();
 
@@ -496,7 +510,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     if (writeResult.IsErr()) {
         PrintResultError("WriteBuffer", writeResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("Vertex buffer upload failed");
     }
 
     std::printf("[INFO] Vertex buffer uploaded via RHI WriteBuffer: %zu bytes\n",
@@ -504,7 +518,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
 
     // ── Render loop: fixed frame count for automated GPU runs ──────
     int framesRendered = 0;
-    bool skipped = false;
+    std::string skipReason;
     constexpr int kTargetFrames = 3;
 
     while (framesRendered < kTargetFrames) {
@@ -513,12 +527,12 @@ auto RunTriangleFrameGraphIntegration() -> int {
         for (const auto& event : platform.GetEvents()) {
             if (event.type == duct::platform::EventType::WindowClose) {
                 std::printf("[SKIP] Window closed before completing GPU frames.\n");
-                skipped = true;
+                skipReason = "Window closed before completing GPU frames";
                 break;
             }
         }
 
-        if (skipped)
+        if (!skipReason.empty())
             break;
         std::printf("[INFO] Frame %d\n", framesRendered + 1);
 
@@ -529,7 +543,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
                         framesRendered + 1,
                         static_cast<int>(beginResult.GetError().Message().size()),
                         beginResult.GetError().Message().data());
-            skipped = true;
+            skipReason = "Presentation target became unavailable before completing GPU frames";
             break;
         }
         auto active = std::move(beginResult).Unwrap();
@@ -537,7 +551,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             std::printf("[FAIL] Primary presentation batch did not acquire exactly one target.\n");
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Primary presentation batch did not acquire exactly one target");
         }
         const auto acquired = active.acquired.front();
         const std::uint32_t fbWidth = acquired.info.width;
@@ -549,7 +564,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
             PrintResultError("BeginCommandList", cmdListResult);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("Command list creation failed");
         }
         auto* cmdList = cmdListResult.Unwrap();
 
@@ -559,7 +574,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
             PrintResultError("CommandList::Begin", recBegin);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Command list recording could not begin");
         }
 
         duct::frame_graph::FrameGraph graph;
@@ -569,7 +585,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
             PrintResultError("FrameGraphBuilder::ImportPresentationTarget", presentationResource);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "FrameGraph presentation-target import failed");
         }
         auto passResult = graph.GetBuilder().BeginPass(
             "triangle", duct::frame_graph::PassType::Graphics,
@@ -621,7 +638,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
             PrintResultError("FrameGraphBuilder::BeginPass", passResult);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "FrameGraph triangle pass construction failed");
         }
 
         auto compileResult = graph.Compile();
@@ -629,7 +647,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
             PrintResultError("FrameGraph::Compile", compileResult);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("FrameGraph compilation failed");
         }
 
         auto executeResult = graph.Execute(*device, *cmdList, {});
@@ -637,7 +655,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
             PrintResultError("FrameGraph::Execute", executeResult);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("FrameGraph execution failed");
         }
 
         // End recording.
@@ -646,7 +664,8 @@ auto RunTriangleFrameGraphIntegration() -> int {
             PrintResultError("CommandList::End", recEnd);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Command list recording could not end");
         }
 
         // Submit and present (RHI API).
@@ -655,7 +674,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         if (submitResult.IsErr()) {
             PrintResultError("SubmitAndPresent", submitResult);
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("SubmitAndPresent failed");
         }
 
         ++framesRendered;
@@ -677,16 +696,21 @@ auto RunTriangleFrameGraphIntegration() -> int {
 
     (void)duct::log::Shutdown();
 
-    if (skipped) {
+    if (!skipReason.empty()) {
         std::printf("[SKIP] Triangle rendered %d/%d frames before environment stopped rendering.\n",
                     framesRendered, kTargetFrames);
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped(std::move(skipReason));
     }
 
     std::printf("[OK] Triangle rendered %d frames through FrameGraph.\n", framesRendered);
-    return 0;
+    return duct::tests::rendering::GpuTestOutcome::Passed();
 }
 
 TEST(TriangleFrameGraphIntegration, RendersTriangleFrames) {
-    EXPECT_EQ(RunTriangleFrameGraphIntegration(), 0);
+    const auto outcome = RunTriangleFrameGraphIntegration();
+    if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
 }

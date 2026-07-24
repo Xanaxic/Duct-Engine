@@ -4,6 +4,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/rhi/rhi_adapter.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
@@ -13,6 +14,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <vulkan/vulkan.h>
 
@@ -23,6 +26,37 @@
 #endif
 
 namespace duct::tests::rendering {
+
+enum class GpuTestOutcomeStatus : std::uint8_t {
+    Passed,
+    Skipped,
+    Failed,
+};
+
+class GpuTestOutcome {
+  public:
+    [[nodiscard]] static auto Passed() -> GpuTestOutcome {
+        return GpuTestOutcome(GpuTestOutcomeStatus::Passed, {});
+    }
+
+    [[nodiscard]] static auto Skipped(std::string reason) -> GpuTestOutcome {
+        return GpuTestOutcome(GpuTestOutcomeStatus::Skipped, std::move(reason));
+    }
+
+    [[nodiscard]] static auto Failed(std::string reason) -> GpuTestOutcome {
+        return GpuTestOutcome(GpuTestOutcomeStatus::Failed, std::move(reason));
+    }
+
+    [[nodiscard]] auto Status() const noexcept -> GpuTestOutcomeStatus { return status_; }
+    [[nodiscard]] auto Reason() const noexcept -> const std::string& { return reason_; }
+
+  private:
+    GpuTestOutcome(GpuTestOutcomeStatus status, std::string reason)
+        : status_(status), reason_(std::move(reason)) {}
+
+    GpuTestOutcomeStatus status_ = GpuTestOutcomeStatus::Failed;
+    std::string reason_;
+};
 
 using PFN_vkCreateInstance_Proxy = VkResult(VKAPI_PTR*)(const VkInstanceCreateInfo*,
                                                         const VkAllocationCallbacks*, VkInstance*);
@@ -150,6 +184,9 @@ struct GpuWindowTestContextDesc {
     bool resizable = true;
     bool enableValidation = true;
     std::uint32_t maxFramesInFlight = 2;
+    duct::rhi::Backend preferredBackend = duct::rhi::Backend::Vulkan;
+    duct::platform::WindowSurfaceIntent surfaceIntent =
+        duct::platform::WindowSurfaceIntent::VulkanSurface;
 };
 
 struct GpuWindowTestContext {
@@ -168,11 +205,73 @@ struct GpuWindowSetupResult {
     GpuWindowTestContext context;
 };
 
+struct GpuAdapterSelectionResult {
+    GpuWindowSetupStatus status = GpuWindowSetupStatus::Fail;
+    duct::ErrorCode error = duct::ErrorCode::Unknown;
+    const char* step = "";
+    std::string message;
+    std::optional<duct::rhi::AdapterInfo> adapter;
+};
+
+[[nodiscard]] inline auto SelectGpuTestAdapter(const duct::rhi::RHIConfig& config,
+                                               const duct::platform::Window& window)
+    -> GpuAdapterSelectionResult {
+    GpuAdapterSelectionResult result;
+    auto adaptersResult = duct::rhi::EnumerateAdapters(config);
+    if (adaptersResult.IsErr()) {
+        result.status = GpuWindowSetupStatus::Skip;
+        result.error = adaptersResult.GetError().Code();
+        result.step = "EnumerateAdapters";
+        result.message = adaptersResult.GetError().Message();
+        return result;
+    }
+
+    std::vector<duct::rhi::AdapterInfo> presentCapableAdapters;
+    for (const auto& adapter : adaptersResult.Unwrap()) {
+        if (!adapter.supportsRequiredFeatures) {
+            continue;
+        }
+        auto presentResult = duct::rhi::AdapterSupportsPresentation(adapter, window);
+        if (presentResult.IsErr()) {
+            result.status = GpuWindowSetupStatus::Fail;
+            result.error = presentResult.GetError().Code();
+            result.step = "AdapterSupportsPresentation";
+            result.message = presentResult.GetError().Message();
+            return result;
+        }
+        if (presentResult.Unwrap()) {
+            presentCapableAdapters.push_back(adapter);
+        }
+    }
+    if (presentCapableAdapters.empty()) {
+        result.status = GpuWindowSetupStatus::Skip;
+        result.error = duct::ErrorCode::InvalidData;
+        result.step = "AdapterSupportsPresentation";
+        result.message = "No adapter supports the required features and presentation";
+        return result;
+    }
+
+    auto selectedAdapter = duct::rhi::SelectDefaultAdapter(presentCapableAdapters);
+    if (selectedAdapter.IsErr()) {
+        result.status = GpuWindowSetupStatus::Fail;
+        result.error = selectedAdapter.GetError().Code();
+        result.step = "SelectDefaultAdapter";
+        result.message = selectedAdapter.GetError().Message();
+        return result;
+    }
+
+    result.status = GpuWindowSetupStatus::Ready;
+    result.step = "SelectGpuTestAdapter";
+    result.adapter.emplace(std::move(selectedAdapter).Unwrap());
+    return result;
+}
+
 [[nodiscard]] inline auto CreateGpuWindowTestContext(const GpuWindowTestContextDesc& desc)
     -> GpuWindowSetupResult {
     GpuWindowSetupResult result;
 
-    if (!HasVulkanCapableGPU(desc.probeAppName)) {
+    if (desc.preferredBackend == duct::rhi::Backend::Vulkan &&
+        !HasVulkanCapableGPU(desc.probeAppName)) {
         result.status = GpuWindowSetupStatus::Skip;
         result.step = "HasVulkanCapableGPU";
         result.message = "No Vulkan-capable GPU found";
@@ -196,6 +295,7 @@ struct GpuWindowSetupResult {
     windowDesc.width = desc.width;
     windowDesc.height = desc.height;
     windowDesc.resizable = desc.resizable;
+    windowDesc.surfaceIntent = desc.surfaceIntent;
     auto windowResult = result.context.platform->CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Skip;
@@ -209,9 +309,21 @@ struct GpuWindowSetupResult {
     duct::rhi::RHIConfig rhiConfig;
     rhiConfig.enableValidation = desc.enableValidation;
     rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
+    rhiConfig.preferredBackend = desc.preferredBackend;
+
+    auto adapterSelection = SelectGpuTestAdapter(rhiConfig, *result.context.window);
+    if (adapterSelection.status != GpuWindowSetupStatus::Ready) {
+        result.status = adapterSelection.status;
+        result.error = adapterSelection.error;
+        result.step = adapterSelection.step;
+        result.message = std::move(adapterSelection.message);
+        return result;
+    }
+
+    auto deviceResult =
+        duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, *result.context.window);
     if (deviceResult.IsErr()) {
-        result.status = GpuWindowSetupStatus::Skip;
+        result.status = GpuWindowSetupStatus::Fail;
         result.error = deviceResult.GetError().Code();
         result.step = "CreateRHIDevice";
         result.message = deviceResult.GetError().Message();
@@ -221,11 +333,11 @@ struct GpuWindowSetupResult {
     result.context.device = std::move(created.device);
     result.context.primaryPresentationTarget = created.primaryPresentationTarget;
 
-    if (result.context.device->GetBackend() != duct::rhi::Backend::Vulkan) {
+    if (result.context.device->GetBackend() != desc.preferredBackend) {
         result.status = GpuWindowSetupStatus::Fail;
         result.error = duct::ErrorCode::InvalidData;
         result.step = "CreateRHIDevice";
-        result.message = "RHI device backend is not Vulkan";
+        result.message = "RHI device backend does not match the requested backend";
         return result;
     }
 

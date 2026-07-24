@@ -79,7 +79,7 @@ def test_parse_gtest_xml_counts_skipped_tests(tmp_path: Path) -> None:
     xml_path = tmp_path / "gtest.xml"
     xml_path.write_text(
         """
-<testsuites tests="1" failures="0" skipped="1">
+<testsuites tests="1" failures="0" disabled="0" errors="0">
   <testsuite name="Gpu" tests="1" failures="0" skipped="1">
     <testcase name="CreatesDevice">
       <skipped message="No present-capable adapter" />
@@ -143,4 +143,35 @@ def test_gtest_xml_with_zero_tests_is_failure(tmp_path: Path) -> None:
     )
 
     with pytest.raises(module.GateFailure, match="reported zero GTest tests"):
+        module.enforce_results([result], strict_no_skips=True, artifact_dir=tmp_path)
+
+
+def test_structured_gtest_skip_is_rejected_only_in_strict_mode(tmp_path: Path) -> None:
+    module = _load_module()
+    target = module.TargetSpec(name="duct_test_triangle_frame_graph")
+    xml_path = tmp_path / "gtest.xml"
+    xml_path.write_text(
+        """
+<testsuites tests="1" failures="0" disabled="0" errors="0">
+  <testsuite name="TriangleFrameGraphIntegration"
+             tests="1" failures="0" disabled="0" skipped="1">
+    <testcase name="RendersTriangleFrames">
+      <skipped message="No Vulkan-capable GPU found" />
+    </testcase>
+  </testsuite>
+</testsuites>
+""".strip(),
+        encoding="utf-8",
+    )
+    result = module.TestResult(
+        name="duct_test_triangle_frame_graph::TriangleFrameGraphIntegration.RendersTriangleFrames",
+        target=target,
+        returncode=0,
+        stdout_path=tmp_path / "stdout.log",
+        xml_path=xml_path,
+        summary=module.parse_gtest_xml(xml_path),
+    )
+
+    module.enforce_results([result], strict_no_skips=False, artifact_dir=tmp_path)
+    with pytest.raises(module.GateFailure, match="reported 1 skipped test"):
         module.enforce_results([result], strict_no_skips=True, artifact_dir=tmp_path)

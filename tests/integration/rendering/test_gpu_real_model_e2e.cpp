@@ -12,10 +12,7 @@
 // (configure with -DDUCT_FETCH_TEST_ASSETS=ON and build duct_fetch_gltf_samples).
 // Skips gracefully if any are missing.
 //
-// Return semantics:
-//   0 + SKIP:  environment missing (no GPU, no display, or model not fetched)
-//   0 + OK:    all passed
-//   1 + FAIL:  engine logic failure
+// Returns a structured GPU test outcome so GTest XML distinguishes environment skips from passes.
 
 #include "engine/application/engine_resources.h"
 #include "engine/camera/camera_component.h"
@@ -199,83 +196,6 @@ auto FindSampleModel() -> std::filesystem::path {
         return {};
     }
     return modelPath;
-}
-
-[[nodiscard]] auto
-CreateRealModelGpuWindowTestContext(const duct::tests::rendering::GpuWindowTestContextDesc& desc)
-    -> duct::tests::rendering::GpuWindowSetupResult {
-#if defined(DUCT_D3D12_REAL_MODEL_E2E)
-    duct::tests::rendering::GpuWindowSetupResult result;
-
-    duct::platform::PlatformInitDesc platformDesc;
-    platformDesc.appName = desc.appName;
-    auto platformResult = duct::platform::Platform::Create(platformDesc);
-    if (platformResult.IsErr()) {
-        result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
-        result.error = platformResult.GetError().Code();
-        result.step = "Platform::Create";
-        result.message = platformResult.GetError().Message();
-        return result;
-    }
-    result.context.platform.emplace(std::move(platformResult).Unwrap());
-
-    duct::platform::WindowDesc windowDesc;
-    windowDesc.title = desc.windowTitle;
-    windowDesc.width = desc.width;
-    windowDesc.height = desc.height;
-    windowDesc.resizable = desc.resizable;
-    windowDesc.surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
-    auto windowResult = result.context.platform->CreateWindow(windowDesc);
-    if (windowResult.IsErr()) {
-        result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
-        result.error = windowResult.GetError().Code();
-        result.step = "Platform::CreateWindow";
-        result.message = windowResult.GetError().Message();
-        return result;
-    }
-    result.context.window.emplace(std::move(windowResult).Unwrap());
-
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.preferredBackend = duct::rhi::Backend::D3D12;
-    rhiConfig.enableValidation = desc.enableValidation;
-    rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
-    if (deviceResult.IsErr()) {
-        result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
-        result.error = deviceResult.GetError().Code();
-        result.step = "CreateRHIDevice";
-        result.message = deviceResult.GetError().Message();
-        return result;
-    }
-    auto created = std::move(deviceResult).Unwrap();
-    result.context.device = std::move(created.device);
-    result.context.primaryPresentationTarget = created.primaryPresentationTarget;
-
-    if (result.context.device->GetBackend() != duct::rhi::Backend::D3D12) {
-        result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
-        result.error = duct::ErrorCode::InvalidData;
-        result.step = "CreateRHIDevice";
-        result.message = "RHI device backend is not D3D12";
-        return result;
-    }
-
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = result.context.device.get()});
-    if (runtimeResult.IsErr()) {
-        result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
-        result.error = runtimeResult.GetError().Code();
-        result.step = "GpuRuntime::Create";
-        result.message = runtimeResult.GetError().Message();
-        return result;
-    }
-    result.context.gpuRuntime =
-        std::make_unique<duct::gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
-    result.status = duct::tests::rendering::GpuWindowSetupStatus::Ready;
-    result.step = "CreateRealModelGpuWindowTestContext";
-    return result;
-#else
-    return duct::tests::rendering::CreateGpuWindowTestContext(desc);
-#endif
 }
 
 auto ReadBinaryFileBytes(const std::filesystem::path& path)
@@ -3021,7 +2941,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
 } // namespace
 
-auto RunRealModelE2EIntegration() -> int {
+auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     duct::tests::rendering::InstallGpuTestCrashHandler();
 
     std::printf("[INFO] test_gpu_real_model_e2e starting.\n");
@@ -3030,13 +2950,13 @@ auto RunRealModelE2EIntegration() -> int {
     if (modelPath.empty()) {
         std::printf("[SKIP] glTF sample model not found. Configure with "
                     "-DDUCT_FETCH_TEST_ASSETS=ON and build duct_fetch_gltf_samples.\n");
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped("glTF sample model is unavailable");
     }
 
     auto logInitResult = duct::log::Init();
     if (logInitResult.IsErr()) {
         PrintResultError("log::Init", logInitResult);
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("log::Init failed");
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
@@ -3045,6 +2965,8 @@ auto RunRealModelE2EIntegration() -> int {
     gpuDesc.appName = "Duct Test - D3D12 Real Model E2E";
     gpuDesc.probeAppName = "Duct Test - D3D12 Real Model E2E GPU Probe";
     gpuDesc.windowTitle = "D3D12 Real Model E2E Test";
+    gpuDesc.preferredBackend = duct::rhi::Backend::D3D12;
+    gpuDesc.surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
     // D3D12 validation availability is covered by diagnostics gates; this target validates the
     // production real-content Forward path on machines without DXGI debug components.
     gpuDesc.enableValidation = false;
@@ -3053,18 +2975,20 @@ auto RunRealModelE2EIntegration() -> int {
     gpuDesc.probeAppName = "Duct Test - Real Model E2E GPU Probe";
     gpuDesc.windowTitle = "Real Model E2E Test";
 #endif
-    auto gpuSetup = CreateRealModelGpuWindowTestContext(gpuDesc);
+    auto gpuSetup = duct::tests::rendering::CreateGpuWindowTestContext(gpuDesc);
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
         std::printf("[SKIP] GPU window setup skipped.\n");
         (void)duct::log::Shutdown();
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped(std::string(gpuSetup.step) + ": " +
+                                                               gpuSetup.message);
     }
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Fail) {
         PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
         std::printf("[FAIL] GPU window setup failed.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(std::string(gpuSetup.step) + ": " +
+                                                              gpuSetup.message);
     }
 
     auto& platform = *gpuSetup.context.platform;
@@ -3080,7 +3004,8 @@ auto RunRealModelE2EIntegration() -> int {
         gpuSetup.context.gpuRuntime.reset();
         gpuSetup.context.device.reset();
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Real model E2E helper reported a test failure");
     }
 
     device.WaitIdle();
@@ -3090,9 +3015,14 @@ auto RunRealModelE2EIntegration() -> int {
     (void)duct::log::Shutdown();
 
     std::printf("[OK] Real model E2E test passed.\n");
-    return 0;
+    return duct::tests::rendering::GpuTestOutcome::Passed();
 }
 
 TEST(RealModelE2EIntegration, ImportsAndRendersRealGltfModel) {
-    EXPECT_EQ(RunRealModelE2EIntegration(), 0);
+    const auto outcome = RunRealModelE2EIntegration();
+    if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
 }

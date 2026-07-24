@@ -2,11 +2,7 @@
 // Platform -> Window -> RHI Device -> render_runtime RenderRuntimeInstance -> FrameGraph -> Submit
 // -> Present.
 //
-// Return semantics:
-//   0 + SKIP:  environment missing (no GPU or no display/window)
-//   0 + OK:    all passed
-//   1 + FAIL:  engine logic failure
-//   2 + CONFIG: shader files missing or corrupt
+// Returns a structured GPU test outcome so GTest XML distinguishes environment skips from passes.
 
 #include "engine/application/engine_context.h"
 #include "engine/application/engine_resources.h"
@@ -565,20 +561,20 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
 
 } // namespace
 
-auto RunSceneRendererIntegration() -> int {
+auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
     duct::tests::rendering::InstallGpuTestCrashHandler();
 
     std::printf("[INFO] test_scene_renderer starting.\n");
 
     if (!duct::tests::rendering::HasVulkanCapableGPU("Duct Test - Scene Renderer GPU Probe")) {
         std::printf("[SKIP] No Vulkan-capable GPU found. Integration test skipped.\n");
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped("No Vulkan-capable GPU found");
     }
 
     auto logInitResult = duct::log::Init();
     if (logInitResult.IsErr()) {
         PrintResultError("log::Init", logInitResult);
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("log::Init failed");
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
@@ -591,13 +587,15 @@ auto RunSceneRendererIntegration() -> int {
         std::printf("[SKIP] GPU window setup skipped at %s: %s\n", gpuSetup.step,
                     gpuSetup.message.c_str());
         (void)duct::log::Shutdown();
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped(std::string(gpuSetup.step) + ": " +
+                                                               gpuSetup.message);
     }
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Fail) {
         std::printf("[FAIL] GPU window setup failed at %s: ErrorCode=%u message=%s\n",
                     gpuSetup.step, static_cast<unsigned>(gpuSetup.error), gpuSetup.message.c_str());
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(std::string(gpuSetup.step) + ": " +
+                                                              gpuSetup.message);
     }
 
     auto& platform = *gpuSetup.context.platform;
@@ -612,7 +610,7 @@ auto RunSceneRendererIntegration() -> int {
     if (engineResourceResult.IsErr()) {
         PrintResultError("MountEngineResources", engineResourceResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("Engine resource mount failed");
     }
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
@@ -624,7 +622,7 @@ auto RunSceneRendererIntegration() -> int {
     if (jobInitResult.IsErr()) {
         PrintResultError("JobSystem::Initialize", jobInitResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("JobSystem::Initialize failed");
     }
 
     duct::app::EngineContext context{
@@ -649,24 +647,27 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("JobSystem::Shutdown", jobShutdownResult);
         }
         (void)duct::log::Shutdown();
-        return externalCameraResult;
+        return duct::tests::rendering::GpuTestOutcome::Failed("External camera mode checks failed");
     }
 
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
     if (shaderLibrary.IsErr()) {
         PrintResultError("ShaderLibrary::LoadFromPackageRoot", shaderLibrary);
-        const int exitCode = IsShaderConfigError(shaderLibrary.GetError().Code()) ? 2 : 1;
         (void)duct::log::Shutdown();
-        return exitCode;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            IsShaderConfigError(shaderLibrary.GetError().Code())
+                ? "Shader package is missing or invalid"
+                : "Shader library creation failed");
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
     auto pipelineRegistrationResult = CreateForwardPipelineRegistration();
     if (pipelineRegistrationResult.IsErr()) {
         PrintResultError("CreateForwardPipelineRegistration", pipelineRegistrationResult);
-        const int exitCode =
-            IsShaderConfigError(pipelineRegistrationResult.GetError().Code()) ? 2 : 1;
         (void)duct::log::Shutdown();
-        return exitCode;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            IsShaderConfigError(pipelineRegistrationResult.GetError().Code())
+                ? "Forward pipeline shader configuration is missing or invalid"
+                : "Forward pipeline registration failed");
     }
     auto pipelineRegistration = std::move(pipelineRegistrationResult).Unwrap();
 
@@ -686,9 +687,11 @@ auto RunSceneRendererIntegration() -> int {
         });
     if (scenePathResult.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Create", scenePathResult);
-        const int exitCode = IsShaderConfigError(scenePathResult.GetError().Code()) ? 2 : 1;
         (void)duct::log::Shutdown();
-        return exitCode;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            IsShaderConfigError(scenePathResult.GetError().Code())
+                ? "Render runtime shader configuration is missing or invalid"
+                : "RenderRuntimeInstance::Create failed");
     }
     auto scenePath = std::move(scenePathResult).Unwrap();
 
@@ -701,7 +704,8 @@ auto RunSceneRendererIntegration() -> int {
         std::printf("[FAIL] SetViewportRenderSize(0,0) must be rejected\n");
         scenePath.reset();
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Render runtime accepted a zero viewport size");
     }
     auto mismatchedSwapchainSize = scenePath->SetViewportRenderSize(640, 360);
     if (mismatchedSwapchainSize.IsOk()) {
@@ -709,14 +713,16 @@ auto RunSceneRendererIntegration() -> int {
             "[FAIL] SetViewportRenderSize(640,360) must be rejected for swapchain output\n");
         scenePath.reset();
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Swapchain output accepted a mismatched viewport size");
     }
     const std::string mismatchMessage{mismatchedSwapchainSize.GetError().Message()};
     if (mismatchMessage.find("swapchain output requires") == std::string::npos) {
         PrintResultError("SetViewportRenderSize(640,360)", mismatchedSwapchainSize);
         scenePath.reset();
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Swapchain viewport-size failure reported the wrong contract");
     }
 
     std::vector<TestRuntimeFrame> submittedFrames;
@@ -731,7 +737,8 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("BeginTestRuntimeFrame", runtimeFrameResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render frame lifecycle could not begin");
         }
         auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
         auto pipelineBegin = scenePath->BeginFrame(runtimeFrame.snapshot, runtimeFrame.token);
@@ -739,14 +746,16 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("RenderRuntimeInstance::BeginFrame", pipelineBegin);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render runtime frame could not begin");
         }
         auto tickResult = scenePath->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext);
         if (tickResult.IsErr()) {
             PrintResultError("RenderRuntimeInstance::Tick", tickResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render runtime extraction failed");
         }
         const auto visibleRenderableCount = CountVisibleRenderableEntities(world);
         if (visibleRenderableCount != 1) {
@@ -754,7 +763,8 @@ auto RunSceneRendererIntegration() -> int {
                         visibleRenderableCount);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview visible-renderable count mismatch");
         }
 
         auto noDefaultEnvironmentResult = ValidateScenePreviewHasNoDefaultEnvironment(world);
@@ -763,13 +773,15 @@ auto RunSceneRendererIntegration() -> int {
                              noDefaultEnvironmentResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview default-environment validation failed");
         }
         if (scenePath->GetFrameDiagnostics().allowedNoEnvironmentUseCount != 1U) {
             std::printf("[FAIL] AllowNoEnvironment must record the inert environment policy use\n");
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "AllowNoEnvironment policy use was not recorded");
         }
 
         auto beginResult = duct::tests::rendering::BeginPresentationFrame(
@@ -778,7 +790,8 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("BeginPresentationFrame", beginResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Presentation frame could not begin after GPU setup");
         }
         auto active = std::move(beginResult).Unwrap();
 
@@ -788,7 +801,7 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("Command list creation failed");
         }
         auto* commandList = commandListResult.Unwrap();
 
@@ -798,7 +811,8 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Command list recording could not begin");
         }
 
         duct::render_runtime::RenderRuntimeFrameGraphContext frameContext{
@@ -814,7 +828,8 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render frame graph lifecycle could not begin");
         }
         auto buildGraphResult = scenePath->BuildFrameGraph(runtimeFrame.snapshot,
                                                            runtimeFrame.frameContext, frameContext);
@@ -823,7 +838,8 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render runtime frame-graph construction failed");
         }
 
         auto compileResult = graph.Compile();
@@ -832,7 +848,7 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("FrameGraph compilation failed");
         }
         auto planResult = graph.GetCompilePlan();
         if (planResult.IsErr()) {
@@ -840,7 +856,8 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "FrameGraph compile plan query failed");
         }
         auto planValidation = ValidateScenePreviewCompilePlan(
             planResult.Unwrap().get(), gpuSetup.context.primaryPresentationTarget);
@@ -849,7 +866,8 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview compile plan validation failed");
         }
 
         auto executeResult = graph.Execute(*device, *commandList, {});
@@ -858,7 +876,7 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("FrameGraph execution failed");
         }
 
         auto recordEnd = commandList->End();
@@ -867,7 +885,8 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Command list recording could not end");
         }
 
         auto pipelineSubmit = SubmitTestRuntimeFrame(*scenePath, runtimeFrame);
@@ -876,7 +895,8 @@ auto RunSceneRendererIntegration() -> int {
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render runtime frame submission failed");
         }
 
         auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
@@ -885,7 +905,7 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("RHIDevice::SubmitAndPresent", submitResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("RHI submit and present failed");
         }
 
         auto lifecyclePresented = PresentAndRetireSubmittedTestRuntimeFrame(runtimeFrame);
@@ -893,7 +913,8 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("PresentAndRetireSubmittedTestRuntimeFrame", lifecyclePresented);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render frame present/retire lifecycle failed");
         }
         submittedFrames.push_back(std::move(runtimeFrame));
     }
@@ -907,7 +928,8 @@ auto RunSceneRendererIntegration() -> int {
             gpuRuntime.reset();
             device.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Submitted render frame retirement failed");
         }
     }
     runtimeContext = ToRenderRuntimeContext(context);
@@ -920,15 +942,20 @@ auto RunSceneRendererIntegration() -> int {
     if (jobShutdownResult.IsErr()) {
         PrintResultError("JobSystem::Shutdown", jobShutdownResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("JobSystem::Shutdown failed");
     }
 
     (void)duct::log::Shutdown();
 
     std::printf("[OK] Scene renderer integration rendered 2 frame(s).\n");
-    return 0;
+    return duct::tests::rendering::GpuTestOutcome::Passed();
 }
 
 TEST(SceneRendererIntegration, RendersScenePreviewFrames) {
-    EXPECT_EQ(RunSceneRendererIntegration(), 0);
+    const auto outcome = RunSceneRendererIntegration();
+    if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
 }

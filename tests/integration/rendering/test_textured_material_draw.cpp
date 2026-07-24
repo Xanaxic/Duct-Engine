@@ -3,7 +3,7 @@
 // resident material bind groups.
 //
 // Requires Vulkan-capable GPU + display. Skips gracefully if unavailable.
-// Exit codes: 0 = pass (or skip), 1 = engine logic failure.
+// Returns a structured GPU test outcome so GTest XML distinguishes environment skips from passes.
 
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
@@ -38,6 +38,7 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/shared/rendering/gpu_test_helpers.h"
 
 #include <gtest/gtest.h>
 
@@ -622,7 +623,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
 
 } // namespace
 
-auto RunTexturedMaterialDrawIntegration() -> int {
+auto RunTexturedMaterialDrawIntegration() -> duct::tests::rendering::GpuTestOutcome {
 #ifdef DUCT_PLATFORM_WINDOWS
     SetUnhandledExceptionFilter(VulkanCrashHandler);
 #endif
@@ -631,13 +632,13 @@ auto RunTexturedMaterialDrawIntegration() -> int {
 
     if (!HasVulkanCapableGPU()) {
         std::printf("[SKIP] No Vulkan-capable GPU found.\n");
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped("No Vulkan-capable GPU found");
     }
 
     auto logInitResult = duct::log::Init();
     if (logInitResult.IsErr()) {
         PrintResultError("log::Init", logInitResult);
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("log::Init failed");
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
@@ -649,7 +650,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
         PrintResultError("Platform::Create", platformResult);
         std::printf("[SKIP] Platform::Create failed.\n");
         (void)duct::log::Shutdown();
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped("Platform::Create failed");
     }
     auto platform = std::move(platformResult).Unwrap();
 
@@ -663,7 +664,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
         PrintResultError("CreateWindow", windowResult);
         std::printf("[SKIP] CreateWindow failed.\n");
         (void)duct::log::Shutdown();
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped("CreateWindow failed");
     }
     auto window = std::move(windowResult).Unwrap();
 
@@ -671,12 +672,24 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     duct::rhi::RHIConfig rhiConfig;
     rhiConfig.enableValidation = true;
     rhiConfig.maxFramesInFlight = 2;
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
+    auto adapterSelection = duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, window);
+    if (adapterSelection.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        (void)duct::log::Shutdown();
+        return duct::tests::rendering::GpuTestOutcome::Skipped(std::string(adapterSelection.step) +
+                                                               ": " + adapterSelection.message);
+    }
+    if (adapterSelection.status != duct::tests::rendering::GpuWindowSetupStatus::Ready) {
+        (void)duct::log::Shutdown();
+        return duct::tests::rendering::GpuTestOutcome::Failed(std::string(adapterSelection.step) +
+                                                              ": " + adapterSelection.message);
+    }
+
+    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
-        std::printf("[SKIP] CreateRHIDevice failed.\n");
+        std::printf("[FAIL] CreateRHIDevice failed after GPU/window preflight.\n");
         (void)duct::log::Shutdown();
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Failed("CreateRHIDevice failed");
     }
     auto created = std::move(deviceResult).Unwrap();
     auto device = std::move(created.device);
@@ -684,7 +697,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] Not Vulkan.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("RHI device backend is not Vulkan");
     }
 
     // ── GPU Runtime ─────────────────────────────────────────────────
@@ -693,7 +706,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
         PrintResultError("GpuRuntime", gpuRuntimeResult);
         device->WaitIdle();
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("GpuRuntime::Create failed");
     }
     auto gpuRuntime = std::move(gpuRuntimeResult).Unwrap();
 
@@ -714,9 +727,14 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     (void)duct::log::Shutdown();
 
     std::printf("[OK] All textured material draw tests passed.\n");
-    return 0;
+    return duct::tests::rendering::GpuTestOutcome::Passed();
 }
 
 TEST(TexturedMaterialDrawIntegration, EmitsMaterialDescriptorDraws) {
-    EXPECT_EQ(RunTexturedMaterialDrawIntegration(), 0);
+    const auto outcome = RunTexturedMaterialDrawIntegration();
+    if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
 }
