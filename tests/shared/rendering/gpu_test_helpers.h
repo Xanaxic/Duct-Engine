@@ -192,6 +192,7 @@ struct GpuWindowTestContextDesc {
 struct GpuWindowTestContext {
     std::optional<duct::platform::Platform> platform;
     std::optional<duct::platform::Window> window;
+    std::optional<duct::rhi::AdapterInfo> adapter;
     std::unique_ptr<duct::rhi::RHIDevice> device;
     duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
     std::unique_ptr<duct::gpu_runtime::GpuRuntime> gpuRuntime;
@@ -319,6 +320,7 @@ struct GpuAdapterSelectionResult {
         result.message = std::move(adapterSelection.message);
         return result;
     }
+    result.context.adapter = *adapterSelection.adapter;
 
     auto deviceResult =
         duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, *result.context.window);

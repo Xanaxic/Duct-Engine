@@ -1,5 +1,6 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "buildDirectory": "build/debug-vcpkg-gpu",
   "artifactDirectory": "build/debug-vcpkg-gpu/gpu-rendering-artifacts",
   "requiredTargets": [
     "duct_test_vulkan_clear",
@@ -8,14 +9,31 @@
     "duct_test_vulkan_texture_readback",
     {
       "name": "duct_test_vulkan_rendering_golden",
-      "artifactsOnFailure": true
+      "failureEvidence": {
+        "producer": "vulkan-clear-readback-v1",
+        "readyStage": "evidence-ready",
+        "requiredFiles": [
+          "actual/clear.ppm",
+          "expected/clear.ppm",
+          "diff/clear.ppm",
+          "metadata/comparison.json"
+        ]
+      }
     },
     "duct_test_triangle_frame_graph",
     "duct_test_forward_transparency",
     "duct_test_gpu_real_model_e2e",
     {
       "name": "duct_test_forward_real_model_golden",
-      "artifactsOnFailure": true
+      "failureEvidence": {
+        "producer": "forward-real-model-capture-v1",
+        "readyStage": "evidence-ready",
+        "requiredFiles": [
+          "actual/viewport.ppm",
+          "metadata/comparison.json",
+          "metadata/adapter.json"
+        ]
+      }
     },
     "duct_test_scene_renderer_integration",
     "duct_test_scene_renderer_e2e",
@@ -31,11 +49,29 @@
     "duct_test_d3d12_frame_graph_barriers",
     {
       "name": "duct_test_d3d12_forward_pipeline",
-      "artifactsOnFailure": true
+      "failureEvidence": {
+        "producer": "forward-transparency-capture-v1",
+        "readyStage": "evidence-ready",
+        "requiredFiles": [
+          "actual/viewport.ppm",
+          "metadata/comparison.json",
+          "metadata/adapter.json",
+          "metadata/validation.txt"
+        ]
+      }
     },
     {
       "name": "duct_test_d3d12_real_model_e2e",
-      "artifactsOnFailure": true
+      "failureEvidence": {
+        "producer": "forward-real-model-capture-v1",
+        "readyStage": "evidence-ready",
+        "requiredFiles": [
+          "actual/viewport.ppm",
+          "metadata/comparison.json",
+          "metadata/adapter.json",
+          "metadata/validation.txt"
+        ]
+      }
     },
     "duct_test_d3d12_ray_tracing_unsupported_or_smoke"
   ]

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/rendering/rhi/rhi_device.h"
+#include "tests/shared/rendering/gpu_failure_evidence.h"
 
 #include <gtest/gtest.h>
 
@@ -114,6 +115,12 @@ class RequiredValidationDiagnosticsGuard final {
 
         try {
             const auto report = diagnostics_->CaptureReport();
+            auto evidence = WriteCurrentGpuGateEvidenceText(
+                "metadata/validation.txt", FormatValidationDiagnosticsReport(report) + "\n");
+            if (evidence.IsErr()) {
+                ADD_FAILURE() << "Failed to write required validation diagnostics evidence: "
+                              << evidence.GetError().Message();
+            }
             if (report.backend != backend_ || !report.finalized ||
                 report.requestedPolicy != rhi::RHIValidationPolicy::Required ||
                 !HasRequiredValidationFacilities(report, backend_) || !report.IsClean()) {

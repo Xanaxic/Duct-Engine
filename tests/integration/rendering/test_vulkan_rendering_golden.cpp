@@ -30,6 +30,7 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
+#include "tests/shared/rendering/gpu_failure_evidence.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
@@ -38,7 +39,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -94,6 +97,11 @@ constexpr float kClearA = static_cast<float>(kExpectedA) / 255.0F;
 } // namespace
 
 TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
+    auto evidenceResult =
+        duct::tests::rendering::GpuFailureEvidence::Create("vulkan-clear-readback-v1");
+    ASSERT_TRUE(evidenceResult.IsOk()) << evidenceResult.GetError().Message();
+    auto evidence = std::move(evidenceResult).Unwrap();
+
     LogScope logScope;
     auto logResult = duct::log::Init();
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
@@ -296,6 +304,9 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     readbackRegion.height = kRegionHeight;
     readbackRegion.depth = 1;
 
+    auto captureStarted = evidence.MarkCaptureStarted();
+    ASSERT_TRUE(captureStarted.IsOk()) << captureStarted.GetError().Message();
+
     auto copyToBufferResult =
         device->CopyTextureToBuffer(offscreen, readbackBuffer, readbackRegion);
     ASSERT_TRUE(copyToBufferResult.IsOk()) << copyToBufferResult.GetError().Message();
@@ -312,10 +323,56 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
         expectedPixels[i] = std::byte{expectedPixel[i % kBytesPerPixel]};
     }
 
+    std::vector<std::byte> diffPixels(kReadbackBytes, std::byte{0});
+    for (std::size_t offset = 0; offset < readbackPixels.size(); offset += kBytesPerPixel) {
+        for (std::size_t channel = 0; channel < kBytesPerPixel; ++channel) {
+            const auto actual = std::to_integer<int>(readbackPixels[offset + channel]);
+            const auto expected = std::to_integer<int>(expectedPixels[offset + channel]);
+            diffPixels[offset + channel] =
+                std::byte{static_cast<std::uint8_t>(std::abs(actual - expected))};
+        }
+        diffPixels[offset + 3U] = std::byte{0xFF};
+    }
+
+    auto actualEvidence =
+        evidence.WriteRgba8Ppm("actual/clear.ppm", kRegionWidth, kRegionHeight, readbackPixels);
+    ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
+    auto expectedEvidence =
+        evidence.WriteRgba8Ppm("expected/clear.ppm", kRegionWidth, kRegionHeight, expectedPixels);
+    ASSERT_TRUE(expectedEvidence.IsOk()) << expectedEvidence.GetError().Message();
+    auto diffEvidence =
+        evidence.WriteRgba8Ppm("diff/clear.ppm", kRegionWidth, kRegionHeight, diffPixels);
+    ASSERT_TRUE(diffEvidence.IsOk()) << diffEvidence.GetError().Message();
+    const std::string comparisonMetadata = "{\n"
+                                           "  \"schemaVersion\": 1,\n"
+                                           "  \"comparison\": \"exact-rgba8\",\n"
+                                           "  \"width\": " +
+                                           std::to_string(kRegionWidth) +
+                                           ",\n"
+                                           "  \"height\": " +
+                                           std::to_string(kRegionHeight) +
+                                           ",\n"
+                                           "  \"sourceOffsetX\": " +
+                                           std::to_string(kRegionOffsetX) +
+                                           ",\n"
+                                           "  \"sourceOffsetY\": " +
+                                           std::to_string(kRegionOffsetY) +
+                                           ",\n"
+                                           "  \"expectedRgba\": [64, 128, 192, 255]\n"
+                                           "}\n";
+    auto comparisonEvidence = evidence.WriteText("metadata/comparison.json", comparisonMetadata);
+    ASSERT_TRUE(comparisonEvidence.IsOk()) << comparisonEvidence.GetError().Message();
+    auto adapterEvidence = evidence.WriteAdapterMetadata(selectedAdapterResult.Unwrap());
+    ASSERT_TRUE(adapterEvidence.IsOk()) << adapterEvidence.GetError().Message();
+    auto evidenceReady = evidence.MarkEvidenceReady();
+    ASSERT_TRUE(evidenceReady.IsOk()) << evidenceReady.GetError().Message();
+
     // Exact byte comparison — the chosen clear channels quantize unambiguously to these bytes.
     EXPECT_EQ(readbackPixels, expectedPixels);
 
     device->WaitIdle();
     device->DestroyBuffer(readbackBuffer);
     device->DestroyTexture(offscreen);
+    auto evidenceCompleted = evidence.MarkCompleted();
+    EXPECT_TRUE(evidenceCompleted.IsOk()) << evidenceCompleted.GetError().Message();
 }

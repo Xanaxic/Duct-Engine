@@ -37,6 +37,7 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/shared/rendering/gpu_failure_evidence.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
@@ -124,7 +125,20 @@ struct LogScope {
     rhiConfig.preferredBackend = duct::rhi::Backend::D3D12;
     rhiConfig.validationPolicy = desc.validationPolicy;
     rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
+
+    auto adapterSelection =
+        duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, *result.context.window);
+    if (adapterSelection.status != duct::tests::rendering::GpuWindowSetupStatus::Ready) {
+        result.status = adapterSelection.status;
+        result.error = adapterSelection.error;
+        result.step = adapterSelection.step;
+        result.message = std::move(adapterSelection.message);
+        return result;
+    }
+    result.context.adapter = *adapterSelection.adapter;
+
+    auto deviceResult =
+        duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, *result.context.window);
     if (deviceResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
         result.error = deviceResult.GetError().Code();
@@ -772,6 +786,11 @@ TEST(D3D12ForwardPipeline, SortedBlendAndDepthReadReachViewportReadback) {
 #else
 TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 #endif
+    auto evidenceResult =
+        duct::tests::rendering::GpuFailureEvidence::Create("forward-transparency-capture-v1");
+    ASSERT_TRUE(evidenceResult.IsOk()) << evidenceResult.GetError().Message();
+    auto evidence = std::move(evidenceResult).Unwrap();
+
     duct::tests::rendering::InstallGpuTestCrashHandler();
     auto logResult = duct::log::Init();
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
@@ -804,6 +823,9 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     }
     ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready)
         << setup.step << ": " << setup.message;
+    ASSERT_TRUE(setup.context.adapter.has_value());
+    auto adapterEvidence = evidence.WriteAdapterMetadata(*setup.context.adapter);
+    ASSERT_TRUE(adapterEvidence.IsOk()) << adapterEvidence.GetError().Message();
 
     auto& platform = *setup.context.platform;
     auto& window = *setup.context.window;
@@ -891,6 +913,8 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 
     auto cameraView = MakeExternalCameraView();
     ASSERT_TRUE(cameraView.IsOk()) << cameraView.GetError().Message();
+    auto captureStarted = evidence.MarkCaptureStarted();
+    ASSERT_TRUE(captureStarted.IsOk()) << captureStarted.GetError().Message();
     auto image = RenderAndReadViewport(platform, device, setup.context.primaryPresentationTarget,
                                        *runtime, cameraView.Unwrap());
     ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
@@ -902,6 +926,44 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 
     const Rgba8 transparentOnly = ReadPixel(viewport, 32, 64);
     const Rgba8 depthBlocked = ReadPixel(viewport, 96, 64);
+
+    auto actualEvidence = evidence.WriteRgba8Ppm("actual/viewport.ppm", viewport.width,
+                                                 viewport.height, viewport.pixels);
+    ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
+    const std::string comparisonMetadata =
+        "{\n"
+        "  \"schemaVersion\": 1,\n"
+        "  \"comparison\": \"semantic-sampled-rgba8\",\n"
+        "  \"width\": " +
+        std::to_string(viewport.width) +
+        ",\n"
+        "  \"height\": " +
+        std::to_string(viewport.height) +
+        ",\n"
+        "  \"samples\": {\n"
+        "    \"transparentOnly\": {\"x\": 32, \"y\": 64, \"rgba\": [" +
+        std::to_string(transparentOnly.r) + ", " + std::to_string(transparentOnly.g) + ", " +
+        std::to_string(transparentOnly.b) + ", " + std::to_string(transparentOnly.a) +
+        "]},\n"
+        "    \"depthBlocked\": {\"x\": 96, \"y\": 64, \"rgba\": [" +
+        std::to_string(depthBlocked.r) + ", " + std::to_string(depthBlocked.g) + ", " +
+        std::to_string(depthBlocked.b) + ", " + std::to_string(depthBlocked.a) +
+        "]}\n"
+        "  },\n"
+        "  \"predicates\": [\n"
+        "    \"transparentOnly.g > transparentOnly.r + 25\",\n"
+        "    \"transparentOnly.r > 35\",\n"
+        "    \"transparentOnly.g > transparentOnly.b + 40\",\n"
+        "    \"transparentOnly.a == 255\",\n"
+        "    \"depthBlocked.b > depthBlocked.g + 40\",\n"
+        "    \"depthBlocked.b > depthBlocked.r + 40\",\n"
+        "    \"depthBlocked.a == 255\"\n"
+        "  ]\n"
+        "}\n";
+    auto comparisonEvidence = evidence.WriteText("metadata/comparison.json", comparisonMetadata);
+    ASSERT_TRUE(comparisonEvidence.IsOk()) << comparisonEvidence.GetError().Message();
+    auto evidenceReady = evidence.MarkEvidenceReady();
+    ASSERT_TRUE(evidenceReady.IsOk()) << evidenceReady.GetError().Message();
 
     EXPECT_GT(transparentOnly.g, transparentOnly.r + 25)
         << "near green transparent layer must blend over far red after depth sort";
@@ -920,4 +982,6 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     runtime->Shutdown();
     auto shutdown = jobSystem.Shutdown();
     EXPECT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
+    auto evidenceCompleted = evidence.MarkCompleted();
+    EXPECT_TRUE(evidenceCompleted.IsOk()) << evidenceCompleted.GetError().Message();
 }

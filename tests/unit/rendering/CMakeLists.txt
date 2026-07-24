@@ -556,6 +556,15 @@ duct_add_gtest(duct_test_render_residency_unit
     LABELS "unit;render_residency"
 )
 
+duct_add_gtest(duct_test_gpu_failure_evidence
+    SOURCES test_gpu_failure_evidence.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_test_shared
+    LABELS unit
+)
+
 add_custom_target(duct_test_render_residency
     DEPENDS
         duct_test_gpu_runtime

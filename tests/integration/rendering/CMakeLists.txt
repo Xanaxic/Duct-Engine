@@ -187,6 +187,7 @@ duct_add_gtest(duct_test_vulkan_rendering_golden
     duct_rhi
     duct_rhi_dispatch
     duct_frame_graph
+    duct_test_shared
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}

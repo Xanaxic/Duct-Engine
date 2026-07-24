@@ -22,6 +22,7 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
+#include "engine/core/memory/checked_math.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/platform.h"
@@ -64,6 +65,7 @@
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/shared/rendering/gpu_failure_evidence.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
@@ -93,7 +95,11 @@
 
 #include <fstream>
 
+#include <limits>
+
 #include <memory>
+
+#include <optional>
 
 #include <string>
 
@@ -428,6 +434,61 @@ auto FindForwardPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::
 }
 
 [[nodiscard]] auto
+AppendForwardGoldenPresentationPass(duct::frame_graph::FrameGraph& graph,
+                                    const duct::rhi::PresentationBatchActive& active)
+    -> duct::Result<void> {
+    if (active.acquired.size() != 1U) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidState,
+            "forward golden presentation pass requires exactly one acquired target",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const auto acquired = active.acquired.front();
+    auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
+        "forward_golden.primary_presentation_target", acquired.target, acquired.info, active.frame);
+    if (presentationResource.IsErr()) {
+        return duct::Result<void>::Err(std::move(presentationResource).TakeError());
+    }
+    const auto backbuffer = presentationResource.Unwrap();
+
+    auto presentationPass = graph.GetBuilder().BeginPass(
+        "forward_golden.presentation", duct::frame_graph::PassType::Graphics,
+        [backbuffer, acquiredInfo = acquired.info](
+            duct::frame_graph::ExecuteContext& context) -> duct::Result<void> {
+            auto target = context.ResolvePresentationTarget(
+                backbuffer, duct::frame_graph::FrameAccessIntent::Write);
+            if (target.IsErr()) {
+                return duct::PropagateError(std::move(target).TakeError(),
+                                            "ResolvePresentationTarget");
+            }
+
+            duct::rhi::RenderingInfo renderingInfo{};
+            renderingInfo.colorAttachment.target.kind =
+                duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+            renderingInfo.colorAttachment.target.presentationTarget = target.Unwrap();
+            renderingInfo.colorAttachment.format = acquiredInfo.colorFormat;
+            renderingInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
+            renderingInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
+            renderingInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
+            renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
+            renderingInfo.renderWidth = acquiredInfo.width;
+            renderingInfo.renderHeight = acquiredInfo.height;
+            renderingInfo.transitionPolicy = duct::rhi::RenderingTransitionPolicy::External;
+
+            auto begin = context.commandList.BeginRendering(renderingInfo);
+            if (begin.IsErr()) {
+                return begin;
+            }
+            return context.commandList.EndRendering();
+        });
+    if (presentationPass.IsErr()) {
+        return duct::Result<void>::Err(std::move(presentationPass).TakeError());
+    }
+    return graph.GetBuilder().SetColorAttachment(backbuffer, duct::rhi::LoadOp::Clear,
+                                                 duct::rhi::StoreOp::Store);
+}
+
+[[nodiscard]] auto
 ValidateForwardGoldenCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan)
     -> duct::Result<void> {
     const auto* sceneColor = FindForwardPass(plan, "scene_color");
@@ -441,6 +502,12 @@ ValidateForwardGoldenCompilePlan(const duct::frame_graph::FrameGraphCompilePlan&
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "forward golden compile plan missing tonemap pass",
                                        duct::ErrorSubsystem::Rendering);
+    }
+    if (FindForwardPass(plan, "forward_golden.presentation") == nullptr) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "forward golden compile plan missing primary-target presentation pass",
+            duct::ErrorSubsystem::Rendering);
     }
     const auto sceneColorAttachments = duct::frame_graph::GetColorAttachments(*sceneColor);
     const auto sceneDepthAttachments = duct::frame_graph::GetDepthAttachments(*sceneColor);
@@ -1959,6 +2026,100 @@ auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
     return duct::Result<RealModelCaptureImage>::Ok(std::move(image));
 }
 
+[[maybe_unused]] auto
+ReadForwardViewportCapture(duct::rhi::RHIDevice& device,
+                           const duct::render_runtime::RenderRuntimeInstance& runtime)
+    -> duct::Result<RealModelCaptureImage> {
+    const auto viewport = runtime.GetViewportColor();
+    const auto width = runtime.GetViewportColorWidth();
+    const auto height = runtime.GetViewportColorHeight();
+    if (!viewport.IsValid() || width != kRealModelCaptureWidth ||
+        height != kRealModelCaptureHeight ||
+        runtime.GetViewportColorFormat() != duct::rhi::Format::R8G8B8A8_UNorm) {
+        return duct::Result<RealModelCaptureImage>::Err(
+            ErrorCode::InvalidData,
+            "Forward real-model viewport output does not expose the required RGBA8 capture",
+            duct::ErrorSubsystem::Rendering);
+    }
+
+    const std::size_t tightRowPitch =
+        static_cast<std::size_t>(width) * kRealModelCaptureBytesPerPixel;
+    const std::uint64_t rowAlignmentValue =
+        device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
+    if (rowAlignmentValue == 0 ||
+        rowAlignmentValue > static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)())) {
+        return duct::Result<RealModelCaptureImage>::Err(
+            ErrorCode::InvalidData, "Forward real-model readback reported an invalid row alignment",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const auto rowAlignment = static_cast<std::size_t>(rowAlignmentValue);
+    std::size_t copyRowPitch = 0;
+    if (!duct::memory::CheckedAlignUp(tightRowPitch, rowAlignment, copyRowPitch) ||
+        copyRowPitch % kRealModelCaptureBytesPerPixel != 0) {
+        return duct::Result<RealModelCaptureImage>::Err(
+            ErrorCode::InvalidData,
+            "Forward real-model readback cannot represent the required aligned row pitch",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const std::size_t bufferRowLength = copyRowPitch / kRealModelCaptureBytesPerPixel;
+    if (bufferRowLength > (std::numeric_limits<std::uint32_t>::max)()) {
+        return duct::Result<RealModelCaptureImage>::Err(
+            ErrorCode::InvalidData, "Forward real-model readback row length exceeds RHI limits",
+            duct::ErrorSubsystem::Rendering);
+    }
+    std::size_t readbackByteCount = 0;
+    if (!duct::memory::CheckedMul(copyRowPitch, static_cast<std::size_t>(height),
+                                  readbackByteCount)) {
+        return duct::Result<RealModelCaptureImage>::Err(
+            ErrorCode::InvalidData, "Forward real-model readback buffer size overflow",
+            duct::ErrorSubsystem::Rendering);
+    }
+
+    duct::rhi::BufferDesc readbackDesc;
+    readbackDesc.size = readbackByteCount;
+    readbackDesc.usage = duct::rhi::BufferUsage::TransferDst;
+    readbackDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
+    readbackDesc.debugName = "forward_real_model_viewport_readback";
+    auto bufferResult = device.CreateBuffer(readbackDesc);
+    if (bufferResult.IsErr()) {
+        return duct::Result<RealModelCaptureImage>::Err(std::move(bufferResult).TakeError());
+    }
+    const auto readback = bufferResult.Unwrap();
+
+    duct::rhi::BufferTextureCopyRegion region;
+    region.bufferOffset = 0;
+    region.bufferRowLength =
+        copyRowPitch == tightRowPitch ? 0U : static_cast<std::uint32_t>(bufferRowLength);
+    region.bufferImageHeight = 0;
+    region.subresource.mipLevel = 0;
+    region.subresource.arrayLayer = 0;
+    region.width = width;
+    region.height = height;
+    region.depth = 1;
+    auto copy = device.CopyTextureToBuffer(viewport, readback, region);
+    if (copy.IsErr()) {
+        device.DestroyBuffer(readback);
+        return duct::Result<RealModelCaptureImage>::Err(std::move(copy).TakeError());
+    }
+
+    RealModelCaptureImage image;
+    image.width = width;
+    image.height = height;
+    image.pixels.assign(kRealModelCaptureByteCount, std::byte{0});
+    std::vector<std::byte> paddedPixels(readbackByteCount);
+    auto read = device.ReadBuffer(readback, 0, std::span<std::byte>(paddedPixels));
+    device.DestroyBuffer(readback);
+    if (read.IsErr()) {
+        return duct::Result<RealModelCaptureImage>::Err(std::move(read).TakeError());
+    }
+    for (std::size_t row = 0; row < height; ++row) {
+        std::copy_n(paddedPixels.begin() + static_cast<std::ptrdiff_t>(row * copyRowPitch),
+                    tightRowPitch,
+                    image.pixels.begin() + static_cast<std::ptrdiff_t>(row * tightRowPitch));
+    }
+    return duct::Result<RealModelCaptureImage>::Ok(std::move(image));
+}
+
 [[maybe_unused]] auto RenderRealModelCaptureFrame(
     duct::rhi::RHIDevice& device, duct::rhi::PresentationTargetHandle primaryTarget,
     duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
@@ -2067,8 +2228,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     duct::gpu_runtime::GpuRuntime& gpuRuntime, duct::io::VFS& vfs,
     duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,
     duct::ecs::World& world, duct::scene::ComputeWorldTransforms& computeWorldTransforms,
-    duct::camera::CameraSystem& cameraSystem, std::uint32_t expectedVisibleEntities)
-    -> duct::Result<void> {
+    duct::camera::CameraSystem& cameraSystem, std::uint32_t expectedVisibleEntities,
+    RealModelCaptureImage& capturedImage) -> duct::Result<void> {
     duct::scene::SceneWorld sceneWorld(world);
     duct::jobs::JobSystem jobSystem;
     auto jobInit = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
@@ -2092,7 +2253,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
         .jobSystem = &jobSystem,
     };
     duct::render_runtime::RenderRuntimeCreateOptions options;
-    options.output = duct::render_runtime::RuntimeViewportOutput::Swapchain;
+    options.output = duct::render_runtime::RuntimeViewportOutput::ViewportTexture;
     options.bootstrapSampleScene = false;
     options.cameraSource = duct::render_runtime::RuntimeCameraSource::EcsWorldCamera;
 
@@ -2130,6 +2291,15 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
                                     "Forward golden RenderRuntimeInstance::Create failed");
     }
     auto runtime = std::move(runtimeResult).Unwrap();
+    auto viewportSize =
+        runtime->SetViewportRenderSize(kRealModelCaptureWidth, kRealModelCaptureHeight);
+    if (viewportSize.IsErr()) {
+        runtime->Shutdown();
+        auto shutdown = jobSystem.Shutdown();
+        (void)shutdown;
+        return duct::PropagateError(std::move(viewportSize).TakeError(),
+                                    "Forward golden viewport size failed");
+    }
 
     std::vector<ForwardGoldenRuntimeFrame> submittedFrames;
     submittedFrames.reserve(2);
@@ -2255,6 +2425,16 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             return duct::PropagateError(
                 std::move(buildGraph).TakeError(),
                 "Forward golden RenderRuntimeInstance::BuildFrameGraph failed");
+        }
+
+        auto presentationPass = AppendForwardGoldenPresentationPass(graph, active);
+        if (presentationPass.IsErr()) {
+            abortRhiAndRuntimeFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::PropagateError(std::move(presentationPass).TakeError(),
+                                        "Forward golden presentation pass failed");
         }
 
         auto compile = graph.Compile();
@@ -2391,6 +2571,15 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     }
 
     device.WaitIdle();
+    auto capture = ReadForwardViewportCapture(device, *runtime);
+    if (capture.IsErr()) {
+        runtime->Shutdown();
+        auto shutdown = jobSystem.Shutdown();
+        (void)shutdown;
+        return duct::PropagateError(std::move(capture).TakeError(),
+                                    "Forward golden viewport capture failed");
+    }
+    capturedImage = std::move(capture).Unwrap();
     for (auto& submittedFrame : submittedFrames) {
         auto retired = MarkForwardGoldenFrameGpuRetired(submittedFrame);
         if (retired.IsErr()) {
@@ -2416,9 +2605,11 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
                              duct::rhi::RHIDevice& device,
                              duct::rhi::PresentationTargetHandle primaryTarget,
                              duct::gpu_runtime::GpuRuntime& gpuRuntime,
-                             const std::filesystem::path& modelPath) {
+                             const std::filesystem::path& modelPath,
+                             duct::tests::rendering::GpuFailureEvidence* failureEvidence) {
 #if !defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
     (void)window;
+    (void)failureEvidence;
 #endif
     auto tempDirResult = duct::tests::TempDir::Create("gpu_real_model_e2e");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
@@ -2725,10 +2916,96 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     ASSERT_TRUE(environmentStatusResult.IsOk()) << environmentStatusResult.GetError().Message();
 
 #if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
-    auto forwardRuntimeResult =
-        RenderForwardRealModelGoldenFrames(platform, window, device, primaryTarget, gpuRuntime, vfs,
-                                           assetRegistry, registry, world, cwt, camSys, 1);
+    ASSERT_NE(failureEvidence, nullptr);
+    auto captureStarted = failureEvidence->MarkCaptureStarted();
+    ASSERT_TRUE(captureStarted.IsOk()) << captureStarted.GetError().Message();
+    RealModelCaptureImage forwardCapture;
+    auto forwardRuntimeResult = RenderForwardRealModelGoldenFrames(
+        platform, window, device, primaryTarget, gpuRuntime, vfs, assetRegistry, registry, world,
+        cwt, camSys, 1, forwardCapture);
     ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
+
+    ASSERT_EQ(forwardCapture.width, kRealModelCaptureWidth);
+    ASSERT_EQ(forwardCapture.height, kRealModelCaptureHeight);
+    ASSERT_EQ(forwardCapture.pixels.size(), kRealModelCaptureByteCount);
+    auto actualEvidence = failureEvidence->WriteRgba8Ppm(
+        "actual/viewport.ppm", forwardCapture.width, forwardCapture.height, forwardCapture.pixels);
+    ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
+
+    const std::array<Rgba8Pixel, 8> borderSamples{{
+        ReadRgba8Pixel(forwardCapture, 8, 8),
+        ReadRgba8Pixel(forwardCapture, forwardCapture.width / 2U, 8),
+        ReadRgba8Pixel(forwardCapture, forwardCapture.width - 9U, 8),
+        ReadRgba8Pixel(forwardCapture, 8, forwardCapture.height / 2U),
+        ReadRgba8Pixel(forwardCapture, forwardCapture.width - 9U, forwardCapture.height / 2U),
+        ReadRgba8Pixel(forwardCapture, 8, forwardCapture.height - 9U),
+        ReadRgba8Pixel(forwardCapture, forwardCapture.width / 2U, forwardCapture.height - 9U),
+        ReadRgba8Pixel(forwardCapture, forwardCapture.width - 9U, forwardCapture.height - 9U),
+    }};
+    int maxBorderRange = 0;
+    std::uint8_t minimumBorderAlpha = 255U;
+    for (std::size_t i = 0; i < borderSamples.size(); ++i) {
+        minimumBorderAlpha = (std::min)(minimumBorderAlpha, borderSamples[i].a);
+        for (std::size_t j = i + 1; j < borderSamples.size(); ++j) {
+            maxBorderRange =
+                (std::max)(maxBorderRange, PixelDistance(borderSamples[i], borderSamples[j]));
+        }
+    }
+    const auto centerRegionX = forwardCapture.width / 4U;
+    const auto centerRegionY = forwardCapture.height / 4U;
+    const auto centerAverage = AverageRegion(forwardCapture, centerRegionX, centerRegionY,
+                                             forwardCapture.width / 2U, forwardCapture.height / 2U);
+    const auto topBorderAverage = AverageRegion(forwardCapture, 0, 0, forwardCapture.width, 12);
+    const double centerVsSkybox = AverageDistance(centerAverage, topBorderAverage);
+    const double centerLuma = PixelLuma(
+        ReadRgba8Pixel(forwardCapture, forwardCapture.width / 2U, forwardCapture.height / 2U));
+
+    const std::string comparisonMetadata = "{\n"
+                                           "  \"schemaVersion\": 1,\n"
+                                           "  \"comparison\": \"semantic-real-model-rgba8\",\n"
+                                           "  \"width\": " +
+                                           std::to_string(forwardCapture.width) +
+                                           ",\n"
+                                           "  \"height\": " +
+                                           std::to_string(forwardCapture.height) +
+                                           ",\n"
+                                           "  \"observed\": {\n"
+                                           "    \"minimumBorderAlpha\": " +
+                                           std::to_string(minimumBorderAlpha) +
+                                           ",\n"
+                                           "    \"maxBorderRange\": " +
+                                           std::to_string(maxBorderRange) +
+                                           ",\n"
+                                           "    \"centerVsSkybox\": " +
+                                           std::to_string(centerVsSkybox) +
+                                           ",\n"
+                                           "    \"centerLuma\": " +
+                                           std::to_string(centerLuma) +
+                                           "\n"
+                                           "  },\n"
+                                           "  \"thresholds\": {\n"
+                                           "    \"minimumBorderAlpha\": 250,\n"
+                                           "    \"minimumSkyboxBorderRange\": " +
+                                           std::to_string(kMinimumSkyboxBorderRange) +
+                                           ",\n"
+                                           "    \"minimumHelmetCenterDelta\": " +
+                                           std::to_string(kMinimumHelmetCenterDelta) +
+                                           ",\n"
+                                           "    \"minimumCenterLumaExclusive\": 8.0\n"
+                                           "  }\n"
+                                           "}\n";
+    auto comparisonEvidence =
+        failureEvidence->WriteText("metadata/comparison.json", comparisonMetadata);
+    ASSERT_TRUE(comparisonEvidence.IsOk()) << comparisonEvidence.GetError().Message();
+    auto evidenceReady = failureEvidence->MarkEvidenceReady();
+    ASSERT_TRUE(evidenceReady.IsOk()) << evidenceReady.GetError().Message();
+
+    EXPECT_GE(minimumBorderAlpha, 250U);
+    EXPECT_GE(maxBorderRange, kMinimumSkyboxBorderRange);
+    EXPECT_GE(centerVsSkybox, kMinimumHelmetCenterDelta);
+    EXPECT_GT(centerLuma, 8.0);
+    auto evidenceCompleted = failureEvidence->MarkCompleted();
+    EXPECT_TRUE(evidenceCompleted.IsOk()) << evidenceCompleted.GetError().Message();
     if (!::testing::Test::HasFailure()) {
         std::printf("[PASS] Forward runtime rendered imported model (%u indices)\n",
                     importedIndices);
@@ -2946,6 +3223,17 @@ auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     duct::tests::rendering::InstallGpuTestCrashHandler();
 
     std::printf("[INFO] test_gpu_real_model_e2e starting.\n");
+    std::optional<duct::tests::rendering::GpuFailureEvidence> failureEvidence;
+#if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
+    auto evidenceResult =
+        duct::tests::rendering::GpuFailureEvidence::Create("forward-real-model-capture-v1");
+    if (evidenceResult.IsErr()) {
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            std::string("GPU failure evidence setup failed: ") +
+            std::string(evidenceResult.GetError().Message()));
+    }
+    failureEvidence.emplace(std::move(evidenceResult).Unwrap());
+#endif
 
     auto modelPath = FindSampleModel();
     if (modelPath.empty()) {
@@ -2995,12 +3283,31 @@ auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     auto& window = *gpuSetup.context.window;
     auto& device = *gpuSetup.context.device;
     auto& gpuRuntime = *gpuSetup.context.gpuRuntime;
+#if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
+    if (!gpuSetup.context.adapter.has_value()) {
+        gpuSetup.context.gpuRuntime.reset();
+        gpuSetup.context.device.reset();
+        (void)duct::log::Shutdown();
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "GPU setup did not preserve selected adapter evidence");
+    }
+    auto adapterEvidence = failureEvidence->WriteAdapterMetadata(*gpuSetup.context.adapter);
+    if (adapterEvidence.IsErr()) {
+        gpuSetup.context.gpuRuntime.reset();
+        gpuSetup.context.device.reset();
+        (void)duct::log::Shutdown();
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            std::string("GPU adapter evidence failed: ") +
+            std::string(adapterEvidence.GetError().Message()));
+    }
+#endif
 #if defined(DUCT_D3D12_REAL_MODEL_E2E)
     validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
 #endif
 
     TestRenderImportedModel(platform, window, device, gpuSetup.context.primaryPresentationTarget,
-                            gpuRuntime, modelPath);
+                            gpuRuntime, modelPath,
+                            failureEvidence.has_value() ? &*failureEvidence : nullptr);
     if (::testing::Test::HasFailure()) {
         std::printf("[FAIL] Real model E2E helper reported a test failure.\n");
         device.WaitIdle();
