@@ -56,9 +56,9 @@
 | 6 | resize/recreate 使用 device-wide idle | P1 | 明确属实 | 已修复 | 提交 `c98adb76`；自动与双 backend 人工验证通过 |
 | 7 | strict GPU gate 漏掉核心测试 | P1 | 明确属实 | 已修复待验证 | 新鲜 GitHub strict GPU run 待执行 |
 | 8 | Hidden/Minimized auxiliary 仍参与 present | P1 | 明确属实 | 已修复 | 提交 `a95d55f6` |
-| 9 | Editor 不支持 aux-only active batch | P1 | 明确属实 | 已修复（范围收缩，待提交） | 本批只声明 foundation/lab；Editor 产品路径明确延期 |
-| 10 | 验收证据与当前 head/产品层级未完全对齐 | P1 | 部分属实 | 已修复（待提交） | runbook 已按 H0--H3 分层并锚定当前审查基线 |
-| 11 | recovered startup diagnostics 只写不读 | P2 | 明确属实 | 待修复 | 建议本 PR 修复 |
+| 9 | Editor 不支持 aux-only active batch | P1 | 明确属实 | 已修复（范围收缩） | 本批只声明 foundation/lab；Editor 产品路径明确延期 |
+| 10 | 验收证据与当前 head/产品层级未完全对齐 | P1 | 部分属实 | 已修复 | runbook 已按 H0--H3 分层并锚定当前审查基线 |
+| 11 | recovered startup diagnostics 只写不读 | P2 | 明确属实 | 已修复 | 提交 `5b0845e4`；针对性自动验证通过 |
 | 12 | 三个 presentation/viewport god-file | P2 | 风险属实 | 待修复 | 至少先确定拆分计划与边界 |
 
 ## 本轮 P0 执行与验证记录
@@ -398,19 +398,22 @@
   - 获得当前修复 head 的新鲜 GitHub GPU run；本地结果不能替代远程 gate。
 - **修复收益**：CI 结论真正覆盖 PR 的核心 GPU 契约，减少“gate 绿但关键路径未执行”。
 - **关联原则**：证据必须覆盖声明、CI manifest 是强合同
-- **修复提交**：待提交
+- **修复提交**：`a2b5b74`
 - **验证记录**：
   - checked-in manifest 已加入 startup handoff 与 Vulkan/D3D12 hidden multi-target 三个 target；
     checker test 以子集断言锁定这三个 PR #1 核心契约，不复制完整 roster。
+  - 本地 checker：通过（2026-07-24，由维护者执行并确认）。
   - `git diff --check`：通过。
-  - `python -m pytest tools/tests/test_ci_gpu_rendering_gate.py -q`：**Not run**；当前会话的命令
-    安全分类服务临时不可用，执行未启动，不能记为通过。
   - GitHub strict GPU run：**Not run / pending**；必须针对本次修复提交的新鲜 head 执行，
     本地或历史 GPU 结果不能替代。
+  - 修复 #7 时发现的 legacy false-pass、Vulkan/D3D12 validation、failure artifact 与正式 Editor
+    产品 GPU E2E 缺口，已独立建账于 `docs/plans/strict-gpu-gate-hardening-plan.md`；它们不改变
+    原 #7 的 roster 修复边界，也不得被当前状态误解为已经修复。
 - **处理历史**：
   - 2026-07-23：确认 manifest 漏项；远程 CI 实时状态标记为未复核。
   - 2026-07-24：三个现有 GPU target 已加入 strict manifest，并增加 checked-in manifest
-    防漂移测试；等待本地 checker 与新鲜远程 strict GPU run。
+    防漂移测试；本地 checker 通过，修复提交为 `a2b5b74`，等待新鲜远程 strict GPU run。
+  - 2026-07-24：将后续 strict GPU 可信度与产品 E2E 缺口拆分为独立延期计划，避免扩大原 #7。
 
 ### 8. auxiliary presentation eligibility 没有排除普通 Hidden/Minimized 状态
 
@@ -457,7 +460,7 @@
 
 - **严重级别**：P1
 - **核实结果**：明确属实
-- **当前状态**：已修复（范围收缩，待提交）
+- **当前状态**：已修复（范围收缩）
 - **位置**：
   - 产品开关：`editor-app/app/render/editor_product_ui_backend.cpp:77-83`
   - Application request set：
@@ -494,7 +497,7 @@
     Editor frame graph、panel/layout、持久化或产品错误 UX；这些能力属于后续独立 Editor UI/布局任务。
 - **修复收益**：产品声明与真实接线一致，避免以 lab 成功冒充 Editor 产品能力。
 - **关联原则**：真实产品入口优先、存在模块不等于架构闭环
-- **修复提交**：本批纯文档提交（待创建）
+- **修复提交**：`3c26f147`
 - **验证记录**：
   - `editor-app.md` 明确 `EditorRenderPath` 仍要求 acquired primary target，正式 Editor
     multi-viewport/aux-only/panel-layout 产品路径延期。
@@ -512,7 +515,7 @@
 
 - **严重级别**：P1
 - **核实结果**：部分属实
-- **当前状态**：已修复（待提交）
+- **当前状态**：已修复
 - **位置**：
   - 当前 runbook：
     `docs/engineering/editor-startup-multi-window-manual-test-runbook.md:183-213,480-608`
@@ -538,7 +541,7 @@
   - 继续保留所有硬件/时序 Not run，不伪造 Accepted。
 - **修复收益**：验收结论可追溯到精确代码和证据层级，跨机器继续工作时不会重复或误判。
 - **关联原则**：证据可追溯、历史 baseline 不冒充当前产品验证
-- **修复提交**：本批纯文档提交（待创建）
+- **修复提交**：`3c26f147`
 - **验证记录**：
   - runbook 新增 H0 历史 probe、H1 自动 contract、H2 engine-only lab、H3 Editor product 四层
     证据表，逐层规定可证明和不可证明的范围。
@@ -555,7 +558,7 @@
 
 - **严重级别**：P2
 - **核实结果**：明确属实
-- **当前状态**：待修复
+- **当前状态**：已修复，针对性验证通过
 - **位置**：
   - storage：`engine/application/startup_transaction.cpp:28-44`
   - write：`engine/application/startup_transaction.cpp:377-409`
@@ -575,10 +578,22 @@
   - 明确错误复制/所有权和 report 生命周期，不暴露可变 transaction internals。
 - **修复收益**：恢复性启动问题可追踪，减少“启动成功但环境已降级”的隐性故障。
 - **关联原则**：可观察失败、结构化 completion evidence
-- **修复提交**：—
-- **验证记录**：—
+- **修复提交**：`5b0845e4`
+- **验证记录**：
+  - `StartupRecoveredDiagnostic` 现在同时保存稳定 gate ID 与完整 owned `Error`，恢复发生时输出
+    的事实由冻结的 terminal report 统一输出 gate-aware structured warning。
+  - Ready/Failed/Aborted 在 observer 回调前冻结同一份 `StartupCompletionReport`；报告包含 final
+    progress、ordered recovered diagnostics、terminal failure 或 abort facts。
+  - `StartupTransaction::GetCompletionReport()` 在终态后返回 owned copy，终态前返回
+    `InvalidState`；null/detached/failing observer 不影响报告保留。
+  - `duct_test_startup_transaction` 与 `duct_test_editor_startup_session` 共 41 个测试，
+    `duct_test_editor_bootstrap` 23 个测试，均于 2026-07-24 通过。
+  - 未引入伪 timing：当前 transaction 没有可信的时钟/阶段耗时模型；本修复只关闭已核实的
+    diagnostics 消费缺口，真实 timing contract 需另行设计。
 - **处理历史**：
   - 2026-07-23：在 `6232a303` 确认字段只写不读，未修改代码。
+  - 2026-07-24：建立 gate-aware completion report、终态 observer contract 与结构化日志，完成
+    targeted build/test。
 
 ### 12. presentation 与 viewport 实现文件已形成高风险责任集中
 
@@ -647,10 +662,9 @@
 
 ### 建议修复优先级
 
-1. **已完成已提交**：#1、#2、#3、#4、#5、#6、#8。
-2. **当前纯文档批已完成待提交**：#9、#10。
-3. **剩余 P1 验证门**：#7 的新鲜 GitHub strict GPU run。
-4. **剩余 P2**：#11、#12。
+1. **已完成已提交**：#1、#2、#3、#4、#5、#6、#8、#9、#10、#11。
+2. **剩余 P1 验证门**：#7 的新鲜 GitHub strict GPU run。
+3. **剩余 P2**：#12。
 
 ### 变更影响
 
