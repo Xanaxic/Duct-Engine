@@ -7,7 +7,9 @@ add_library(duct_rhi_vulkan STATIC
     vk_copy_service.h
     vk_copy_service.cpp
     vk_device.h
+    vk_device_internal.h
     vk_device.cpp
+    vk_device_presentation.cpp
     vk_debug.h
     vk_debug.cpp
     vk_descriptor.h
@@ -69,7 +71,9 @@ duct_set_target_warnings(duct_rhi_vulkan)
 duct_target_precompiled_headers(duct_rhi_vulkan)
 
 duct_sources_depend_on_headers(
-    SOURCES vk_device.cpp
+    SOURCES
+        vk_device.cpp
+        vk_device_presentation.cpp
     HEADERS ${DUCT_PLATFORM_ABI_HEADERS}
 )
 
@@ -82,7 +86,9 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_copy_service.h
     vk_copy_service.cpp
     vk_device.h
+    vk_device_internal.h
     vk_device.cpp
+    vk_device_presentation.cpp
     vk_debug.h
     vk_debug.cpp
     vk_descriptor.h
