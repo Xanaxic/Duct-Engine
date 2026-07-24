@@ -3,6 +3,7 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 
@@ -107,23 +108,14 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         targets_.clear();
         device_.reset();
 
-        if constexpr (kBackend == duct::rhi::Backend::Vulkan) {
-            ASSERT_NE(validationDiagnostics_, nullptr);
-            const auto report = validationDiagnostics_->CaptureReport();
-            EXPECT_TRUE(report.finalized);
-            EXPECT_EQ(report.requestedPolicy, duct::rhi::RHIValidationPolicy::Required);
-            EXPECT_TRUE(
-                report.HasFacility(duct::rhi::RhiValidationFacility::VulkanValidationLayer));
-            EXPECT_TRUE(report.HasFacility(duct::rhi::RhiValidationFacility::VulkanDebugUtils));
-            EXPECT_TRUE(report.HasFacility(duct::rhi::RhiValidationFacility::VulkanDebugMessenger));
-            EXPECT_EQ(report.warningCount, 0U);
-            EXPECT_EQ(report.errorCount, 0U);
-            EXPECT_EQ(report.corruptionCount, 0U);
-            EXPECT_EQ(report.droppedMessageCount, 0U);
-            EXPECT_FALSE(report.overflowed);
-            EXPECT_TRUE(report.IsClean());
-            validationDiagnostics_.reset();
-        }
+        ASSERT_NE(validationDiagnostics_, nullptr);
+        const auto report = validationDiagnostics_->CaptureReport();
+        EXPECT_TRUE(report.finalized);
+        EXPECT_EQ(report.requestedPolicy, duct::rhi::RHIValidationPolicy::Required);
+        EXPECT_TRUE(duct::tests::rendering::HasRequiredValidationFacilities(report, kBackend));
+        EXPECT_TRUE(report.IsClean())
+            << duct::tests::rendering::FormatValidationDiagnosticsReport(report);
+        validationDiagnostics_.reset();
 
         windows_.clear();
         platform_.reset();
@@ -247,21 +239,18 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
                 MakeCertificationError("RHI factory returned the wrong backend"));
         }
 
-        if constexpr (kBackend == duct::rhi::Backend::Vulkan) {
-            validationDiagnostics_ = device_->GetValidationDiagnostics();
-            if (validationDiagnostics_ == nullptr) {
-                return duct::Result<void>::Err(
-                    MakeCertificationError("Vulkan device did not expose validation diagnostics"));
-            }
-            const auto report = validationDiagnostics_->CaptureReport();
-            if (report.finalized ||
-                report.requestedPolicy != duct::rhi::RHIValidationPolicy::Required ||
-                !report.HasFacility(duct::rhi::RhiValidationFacility::VulkanValidationLayer) ||
-                !report.HasFacility(duct::rhi::RhiValidationFacility::VulkanDebugUtils) ||
-                !report.HasFacility(duct::rhi::RhiValidationFacility::VulkanDebugMessenger)) {
-                return duct::Result<void>::Err(MakeCertificationError(
-                    "Vulkan Required validation facilities were not fully activated"));
-            }
+        validationDiagnostics_ = device_->GetValidationDiagnostics();
+        if (validationDiagnostics_ == nullptr) {
+            return duct::Result<void>::Err(MakeCertificationError(
+                std::string(kBackendName) + " device did not expose validation diagnostics"));
+        }
+        const auto validationReport = validationDiagnostics_->CaptureReport();
+        if (validationReport.finalized ||
+            validationReport.requestedPolicy != duct::rhi::RHIValidationPolicy::Required ||
+            !duct::tests::rendering::HasRequiredValidationFacilities(validationReport, kBackend)) {
+            return duct::Result<void>::Err(
+                MakeCertificationError(std::string(kBackendName) +
+                                       " Required validation facilities were not fully activated"));
         }
 
         for (std::uint32_t index = 1; index < targetCount; ++index) {

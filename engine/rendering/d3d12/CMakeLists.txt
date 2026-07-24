@@ -33,6 +33,8 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_root_signature.cpp
     d3d12_shader.h
     d3d12_shader.cpp
+    d3d12_validation_diagnostics.h
+    d3d12_validation_diagnostics.cpp
     d3d12_window.h
     d3d12_window.cpp
 )
@@ -110,6 +112,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_root_signature.cpp
     d3d12_shader.h
     d3d12_shader.cpp
+    d3d12_validation_diagnostics.h
+    d3d12_validation_diagnostics.cpp
     d3d12_window.h
     d3d12_window.cpp
 )

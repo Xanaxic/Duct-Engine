@@ -6,6 +6,8 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
+#include "tests/shared/rendering/recording_command_list.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 
@@ -37,6 +39,7 @@ template <typename ResultT> void PrintResultError(const char* operation, const R
 struct LiveD3D12Device {
     duct::platform::Platform platform;
     duct::platform::Window window;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     std::unique_ptr<duct::rhi::RHIDevice> device;
     duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
@@ -90,8 +93,8 @@ class PresentationBatchAbortGuard final {
 
     duct::rhi::RHIConfig config{};
     config.preferredBackend = duct::rhi::Backend::D3D12;
-    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
-    config.enableDebugLabels = false;
+    config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
+    config.enableDebugLabels = true;
     config.maxFramesInFlight = 1;
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
@@ -100,9 +103,12 @@ class PresentationBatchAbortGuard final {
     }
 
     auto created = std::move(deviceResult).Unwrap();
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
+    validationDiagnostics.Arm(*created.device, duct::rhi::Backend::D3D12);
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
         .platform = std::move(platform),
         .window = std::move(window),
+        .validationDiagnostics = std::move(validationDiagnostics),
         .device = std::move(created.device),
         .primaryPresentationTarget = created.primaryPresentationTarget,
     });
@@ -450,49 +456,52 @@ TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsNonExecutableCommandList) 
     EXPECT_NE(submit.GetError().Message().find("executable"), std::string_view::npos);
 }
 
-TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsMissingOrForeignActiveFrameState) {
-    auto sourceSetup = CreateLiveD3D12Device();
-    if (sourceSetup.IsErr()) {
-        PrintResultError("CreateLiveD3D12Device(source)", sourceSetup);
-        GTEST_SKIP() << sourceSetup.GetError().Message();
+TEST(D3D12ResourceDrawIntegration, PublicSubmitRejectsMissingStaleOrForeignFrameState) {
+    auto setup = CreateLiveD3D12Device();
+    if (setup.IsErr()) {
+        PrintResultError("CreateLiveD3D12Device", setup);
+        GTEST_SKIP() << setup.GetError().Message();
     }
-    auto& sourceLive = sourceSetup.Unwrap();
-    auto& sourceDevice = *sourceLive.device;
-    auto sourceBegin = duct::tests::rendering::BeginPresentationFrame(
-        sourceDevice, sourceLive.primaryPresentationTarget);
-    ASSERT_TRUE(sourceBegin.IsOk()) << sourceBegin.GetError().Message();
-    auto sourceActive = std::move(sourceBegin).Unwrap();
-    auto sourceCommandList = sourceDevice.BeginCommandList();
-    ASSERT_TRUE(sourceCommandList.IsOk()) << sourceCommandList.GetError().Message();
+    auto& live = setup.Unwrap();
+    auto& device = *live.device;
 
-    auto targetSetup = CreateLiveD3D12Device();
-    if (targetSetup.IsErr()) {
-        ASSERT_TRUE(sourceDevice.AbortPresentationBatch(std::move(sourceActive.batch)).IsOk());
-        PrintResultError("CreateLiveD3D12Device(target)", targetSetup);
-        GTEST_SKIP() << targetSetup.GetError().Message();
-    }
-    auto& targetLive = targetSetup.Unwrap();
-    auto& targetDevice = *targetLive.device;
+    auto staleBegin =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
+    ASSERT_TRUE(staleBegin.IsOk()) << staleBegin.GetError().Message();
+    auto staleActive = std::move(staleBegin).Unwrap();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(staleActive.batch)).IsOk());
 
-    auto noActiveFrame =
-        targetDevice.SubmitAndPresent(std::move(sourceActive.batch), *sourceCommandList.Unwrap());
+    duct::tests::rendering::RecordingCommandList foreignCommandList;
+    auto noActiveFrame = device.SubmitAndPresent(std::move(staleActive.batch), foreignCommandList);
     ASSERT_TRUE(noActiveFrame.IsErr());
     EXPECT_EQ(noActiveFrame.GetError().Code(), duct::ErrorCode::InvalidState);
 
-    auto targetBegin = duct::tests::rendering::BeginPresentationFrame(
-        targetDevice, targetLive.primaryPresentationTarget);
-    ASSERT_TRUE(targetBegin.IsOk()) << targetBegin.GetError().Message();
-    auto targetActive = std::move(targetBegin).Unwrap();
-    auto targetCommandList = targetDevice.BeginCommandList();
-    ASSERT_TRUE(targetCommandList.IsOk()) << targetCommandList.GetError().Message();
+    auto currentBegin =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
+    ASSERT_TRUE(currentBegin.IsOk()) << currentBegin.GetError().Message();
+    auto currentActive = std::move(currentBegin).Unwrap();
+    auto currentCommandList = device.BeginCommandList();
+    ASSERT_TRUE(currentCommandList.IsOk()) << currentCommandList.GetError().Message();
 
-    auto foreignCommandList =
-        targetDevice.SubmitAndPresent(std::move(sourceActive.batch), *sourceCommandList.Unwrap());
-    ASSERT_TRUE(foreignCommandList.IsErr());
-    EXPECT_EQ(foreignCommandList.GetError().Code(), duct::ErrorCode::InvalidData);
+    auto staleBatch =
+        device.SubmitAndPresent(std::move(staleActive.batch), *currentCommandList.Unwrap());
+    ASSERT_TRUE(staleBatch.IsErr());
+    EXPECT_EQ(staleBatch.GetError().Code(), duct::ErrorCode::InvalidData);
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(currentActive.batch)).IsOk());
 
-    ASSERT_TRUE(targetDevice.AbortPresentationBatch(std::move(targetActive.batch)).IsOk());
-    ASSERT_TRUE(sourceDevice.AbortPresentationBatch(std::move(sourceActive.batch)).IsOk());
+    auto foreignBegin =
+        duct::tests::rendering::BeginPresentationFrame(device, live.primaryPresentationTarget);
+    ASSERT_TRUE(foreignBegin.IsOk()) << foreignBegin.GetError().Message();
+    auto foreignActive = std::move(foreignBegin).Unwrap();
+    auto nativeCommandList = device.BeginCommandList();
+    ASSERT_TRUE(nativeCommandList.IsOk()) << nativeCommandList.GetError().Message();
+
+    auto foreignCommand =
+        device.SubmitAndPresent(std::move(foreignActive.batch), foreignCommandList);
+    ASSERT_TRUE(foreignCommand.IsErr());
+    EXPECT_EQ(foreignCommand.GetError().Code(), duct::ErrorCode::InvalidState);
+    EXPECT_NE(foreignCommand.GetError().Message().find("not from the active frame"),
+              std::string_view::npos);
 }
 
 TEST(D3D12ResourceDrawIntegration, PublicSetBindGroupRejectsUnwrittenDescriptor) {

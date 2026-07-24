@@ -1,6 +1,7 @@
 #include "rhi_validation_diagnostics_internal.h"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace duct::rhi::detail {
@@ -77,6 +78,26 @@ void RhiValidationDiagnosticsCollector::RecordMessage(RhiValidationMessageSeveri
         try {
             std::scoped_lock lock(mutex_);
             ++report_.droppedMessageCount;
+            report_.overflowed = true;
+        } catch (...) {
+        }
+    }
+}
+
+void RhiValidationDiagnosticsCollector::RecordDroppedMessages(std::uint64_t count) noexcept {
+    if (count == 0) {
+        return;
+    }
+    try {
+        std::scoped_lock lock(mutex_);
+        const std::uint64_t remaining =
+            std::numeric_limits<std::uint64_t>::max() - report_.droppedMessageCount;
+        report_.droppedMessageCount += std::min(count, remaining);
+        report_.overflowed = true;
+    } catch (...) {
+        try {
+            std::scoped_lock lock(mutex_);
+            report_.droppedMessageCount = std::max<std::uint64_t>(report_.droppedMessageCount, 1);
             report_.overflowed = true;
         } catch (...) {
         }

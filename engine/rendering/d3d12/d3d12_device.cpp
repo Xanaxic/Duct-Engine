@@ -11,6 +11,7 @@
 #include "d3d12_presentation_target.h"
 #include "d3d12_resource_registry.h"
 #include "d3d12_resource_state.h"
+#include "d3d12_validation_diagnostics.h"
 #include "d3d12_window.h"
 #include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"
@@ -900,6 +901,10 @@ struct D3D12Device::Impl {
             auto waitResult = WaitForGpu();
             if (waitResult.IsErr()) {
                 DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, waitResult.GetError());
+                if (validationDiagnostics_.has_value()) {
+                    validationDiagnostics_->RecordInfrastructureFailure(
+                        waitResult.GetError().Message());
+                }
             }
         }
 
@@ -911,10 +916,21 @@ struct D3D12Device::Impl {
         auto allocatorReset = gpuAllocator_.Reset();
         if (allocatorReset.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, allocatorReset.GetError());
+            if (validationDiagnostics_.has_value()) {
+                validationDiagnostics_->RecordInfrastructureFailure(
+                    allocatorReset.GetError().Message());
+            }
+        }
+        descriptorStorage_ = D3D12DescriptorStorage{};
+        if (validationDiagnostics_.has_value()) {
+            validationDiagnostics_->DrainAndReleaseDeviceMessages();
         }
         device_.Reset();
         adapter_.Reset();
         factory_.Reset();
+        if (validationDiagnostics_.has_value()) {
+            validationDiagnostics_->FinalizeAfterDeviceTeardown();
+        }
     }
 
     void ReleaseAllRegisteredResources() noexcept {
@@ -1267,6 +1283,7 @@ struct D3D12Device::Impl {
     D3D12GpuAllocator gpuAllocator_{};
     D3D12ResourceRegistries registries_{};
     D3D12DescriptorStorage descriptorStorage_{};
+    std::optional<D3D12ValidationDiagnosticsSession> validationDiagnostics_{};
 
     bool enableDebugLabels_ = true;
 
@@ -1674,6 +1691,17 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
     }
     if (!barriers.empty()) {
         commandList_.ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
+    }
+
+    // D3D12's legacy render-target API has no load-op parameter. Explicitly discard attachment
+    // contents after entering the renderable state so LoadOp::DontCare has the same observable
+    // contract as Vulkan dynamic rendering and so CREATE_NOT_ZEROED resources become valid inputs
+    // to a subsequent full render-pass overwrite.
+    if (info.colorAttachment.loadOp == LoadOp::DontCare) {
+        commandList_.DiscardResource(colorResource, nullptr);
+    }
+    if (depthTextureRecord != nullptr && info.depthAttachment.loadOp == LoadOp::DontCare) {
+        commandList_.DiscardResource(depthTextureRecord->resource.Get(), nullptr);
     }
 
     if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
@@ -2608,16 +2636,6 @@ auto D3D12Device::Impl::D3D12CommandList::PushConstants(PipelineHandle pipelineL
 
 namespace {
 
-[[nodiscard]] auto CreateFactory(bool enableValidation) -> Result<ComPtr<IDXGIFactory6>> {
-    ComPtr<IDXGIFactory6> factory;
-    const UINT flags = enableValidation ? DXGI_CREATE_FACTORY_DEBUG : 0;
-    const HRESULT result = CreateDXGIFactory2(flags, IID_PPV_ARGS(factory.GetAddressOf()));
-    if (FAILED(result)) {
-        return Result<ComPtr<IDXGIFactory6>>::Err(MakeD3D12Error("CreateDXGIFactory2", result));
-    }
-    return Result<ComPtr<IDXGIFactory6>>::Ok(std::move(factory));
-}
-
 [[nodiscard]] auto ToD3D12DescriptorStorageBudget(const RHIDescriptorHeapBudget& budget) noexcept
     -> D3D12DescriptorStorageBudget {
     return D3D12DescriptorStorageBudget{
@@ -2642,17 +2660,28 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         return Result<RHIDeviceCreateResult>::Err(std::move(diagnostics).TakeError());
     }
 
+    auto validationSessionResult = D3D12ValidationDiagnosticsSession::Create(config);
+    if (validationSessionResult.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(std::move(validationSessionResult).TakeError());
+    }
+    auto validationSession = std::move(validationSessionResult).Unwrap();
+
     auto adapterResult = FindAdapter(adapter);
     if (adapterResult.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(adapterResult).TakeError());
     }
 
-    auto factoryResult = CreateFactory(config.validationPolicy != RHIValidationPolicy::Disabled);
+    auto factoryResult = CreateD3D12DxgiFactory();
     if (factoryResult.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(factoryResult).TakeError());
     }
+    auto dxgiDiagnostics = validationSession.ActivateDxgiMessageCollection();
+    if (dxgiDiagnostics.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(std::move(dxgiDiagnostics).TakeError());
+    }
 
     auto impl = std::make_unique<Impl>();
+    impl->validationDiagnostics_.emplace(std::move(validationSession));
     impl->factory_ = std::move(factoryResult).Unwrap();
     impl->adapter_ = std::move(adapterResult).Unwrap();
     auto frameSlotCountResult = ResolveD3D12FrameSlotCount(config.maxFramesInFlight);
@@ -2669,7 +2698,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         return Result<RHIDeviceCreateResult>::Err(MakeD3D12Error("D3D12CreateDevice", result));
     }
 
-    auto infoQueueResult = ConfigureD3D12InfoQueue(*impl->device_.Get(), config);
+    auto infoQueueResult = impl->validationDiagnostics_->AttachDevice(*impl->device_.Get());
     if (infoQueueResult.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(infoQueueResult).TakeError());
     }
@@ -2769,10 +2798,9 @@ auto D3D12Device::GetFeatureProfile() const noexcept -> const RHIFeatureProfile&
 }
 
 auto D3D12Device::GetValidationDiagnostics() const noexcept -> RhiValidationDiagnosticsHandle {
-    // D3D12 structured collection and teardown finalization are introduced by SGG-3. Returning an
-    // empty handle makes the missing proof explicit; callers must never infer activation from the
-    // requested policy.
-    return {};
+    return impl_ != nullptr && impl_->validationDiagnostics_.has_value()
+               ? impl_->validationDiagnostics_->GetHandle()
+               : RhiValidationDiagnosticsHandle{};
 }
 
 bool D3D12Device::IsDeviceLost() const noexcept {
@@ -3603,14 +3631,20 @@ auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Resul
     if (resourceDesc.IsErr()) {
         return Result<TextureHandle>::Err(std::move(resourceDesc).TakeError());
     }
+    auto optimizedClearValue = MakeD3D12OptimizedClearValue(desc.texture);
+    if (optimizedClearValue.IsErr()) {
+        return Result<TextureHandle>::Err(std::move(optimizedClearValue).TakeError());
+    }
     auto nativeInitialState = ToD3D12TextureState(desc.initialState);
     if (nativeInitialState.IsErr()) {
         return Result<TextureHandle>::Err(std::move(nativeInitialState).TakeError());
     }
     const D3D12_RESOURCE_STATES nativeState = nativeInitialState.Unwrap();
 
+    const auto& clearValue = optimizedClearValue.Unwrap();
     auto placed = impl_->gpuAllocator_.CreatePlacedResource(
-        backing.allocation, desc.offset, resourceDesc.Unwrap(), nativeState, nullptr);
+        backing.allocation, desc.offset, resourceDesc.Unwrap(), nativeState,
+        clearValue.has_value() ? &*clearValue : nullptr);
     if (placed.IsErr()) {
         return Result<TextureHandle>::Err(std::move(placed).TakeError());
     }
@@ -3695,10 +3729,13 @@ auto D3D12Device::WriteBuffer(BufferHandle handle, std::uint64_t offset,
 
     auto* mappedBytes = static_cast<std::byte*>(mapped) + offset;
     std::memcpy(mappedBytes, data.data(), data.size());
-    const D3D12_RANGE writtenRange{
-        static_cast<SIZE_T>(offset),
-        static_cast<SIZE_T>(offset + static_cast<std::uint64_t>(data.size())),
-    };
+    D3D12_RANGE writtenRange{0, 0};
+    if (record.desc.memoryUsage == MemoryUsage::CpuToGpu) {
+        writtenRange = D3D12_RANGE{
+            static_cast<SIZE_T>(offset),
+            static_cast<SIZE_T>(offset + static_cast<std::uint64_t>(data.size())),
+        };
+    }
     record.resource->Unmap(0, &writtenRange);
     return Result<void>::Ok();
 }
@@ -4372,10 +4409,16 @@ auto D3D12Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle
     if (resourceDesc.IsErr()) {
         return Result<TextureHandle>::Err(std::move(resourceDesc).TakeError());
     }
+    auto optimizedClearValue = MakeD3D12OptimizedClearValue(desc);
+    if (optimizedClearValue.IsErr()) {
+        return Result<TextureHandle>::Err(std::move(optimizedClearValue).TakeError());
+    }
 
     constexpr D3D12_RESOURCE_STATES kNativeInitialState = D3D12_RESOURCE_STATE_COMMON;
+    const auto& clearValue = optimizedClearValue.Unwrap();
     auto resource = impl_->gpuAllocator_.CreateCommittedResource(
-        createInfo.Unwrap(), resourceDesc.Unwrap(), kNativeInitialState, nullptr);
+        createInfo.Unwrap(), resourceDesc.Unwrap(), kNativeInitialState,
+        clearValue.has_value() ? &*clearValue : nullptr);
     if (resource.IsErr()) {
         return Result<TextureHandle>::Err(std::move(resource).TakeError());
     }

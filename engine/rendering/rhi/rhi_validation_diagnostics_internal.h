@@ -19,6 +19,7 @@ class RhiValidationDiagnosticsCollector final : public RhiValidationDiagnostics 
 
     void SetFacilityActive(RhiValidationFacility facility);
     void RecordMessage(RhiValidationMessageSeverity severity, std::string_view message) noexcept;
+    void RecordDroppedMessages(std::uint64_t count) noexcept;
     void Finalize() noexcept;
 
   private:

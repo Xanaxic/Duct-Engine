@@ -9,7 +9,7 @@ high_dpi = true
 mode = "scene"
 backend = "d3d12"
 shader_dir = "shaders"
-validation = true
+validation = "optional"
 vsync = "on"
 
 [simulation]

@@ -96,6 +96,19 @@ void Application::Impl::RequestQuit() {
 
 namespace {
 
+[[nodiscard]] auto ToRhiValidationPolicy(config::RenderingValidationPolicy policy) noexcept
+    -> rhi::RHIValidationPolicy {
+    switch (policy) {
+    case config::RenderingValidationPolicy::Disabled:
+        return rhi::RHIValidationPolicy::Disabled;
+    case config::RenderingValidationPolicy::Optional:
+        return rhi::RHIValidationPolicy::Optional;
+    case config::RenderingValidationPolicy::Required:
+        return rhi::RHIValidationPolicy::Required;
+    }
+    return rhi::RHIValidationPolicy::Disabled;
+}
+
 [[nodiscard]] auto ToPlatformVsync(std::string_view value) -> platform::VsyncMode {
     if (value == "off")
         return platform::VsyncMode::Off;
@@ -580,9 +593,9 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     rhi::PresentationTargetHandle primaryPresentationTarget{};
     if (desc.enableRendering) {
         rhi::RHIConfig rhiConfig{
-            .validationPolicy = config.rendering.validation ? rhi::RHIValidationPolicy::Optional
-                                                            : rhi::RHIValidationPolicy::Disabled,
-            .enableDebugLabels = config.rendering.validation,
+            .validationPolicy = ToRhiValidationPolicy(config.rendering.validationPolicy),
+            .enableDebugLabels = config.rendering.validationPolicy !=
+                                 ::duct::config::RenderingValidationPolicy::Disabled,
             .maxFramesInFlight = 2,
             .preferredPresentMode = ToRhiPresentMode(config.rendering.vsync),
             .preferredBackend = backendSelection.rhiBackend,

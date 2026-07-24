@@ -7,6 +7,7 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 
@@ -81,8 +82,9 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     }
     auto window = std::move(windowResult).Unwrap();
 
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     duct::rhi::RHIConfig config;
-    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
+    config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
     config.enableDebugLabels = true;
     config.maxFramesInFlight = 2;
     config.preferredBackend = duct::rhi::Backend::D3D12;
@@ -96,6 +98,7 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     auto created = std::move(deviceResult).Unwrap();
     auto device = std::move(created.device);
     const auto primaryTarget = created.primaryPresentationTarget;
+    validationDiagnostics.Arm(*device, duct::rhi::Backend::D3D12);
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::D3D12);
     const duct::rhi::RHIFeatureProfile& featureProfile = device->GetFeatureProfile();
     EXPECT_EQ(featureProfile.backend, duct::rhi::Backend::D3D12);

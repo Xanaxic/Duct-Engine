@@ -14,6 +14,10 @@ namespace duct::render_pipeline_forward {
 
 namespace {
 
+[[nodiscard]] auto SameClearColor(rhi::ClearColor lhs, rhi::ClearColor rhs) noexcept -> bool {
+    return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
+}
+
 [[nodiscard]] auto IsDefinedFormat(rhi::Format format) noexcept -> bool {
     return format != rhi::Format::Undefined;
 }
@@ -125,6 +129,7 @@ auto ForwardFrameTargetManager::Configure(const ForwardFrameTargetManagerConfig&
     sceneColorFormat_ = config.sceneColorFormat;
     sceneDepthFormat_ = config.sceneDepthFormat;
     viewportColorFormat_ = config.viewportColorFormat;
+    sceneColorClearValue_ = config.sceneColorClearValue;
     tonemapVertexShaderFormat_ = config.tonemapVertexShaderFormat;
     tonemapFragmentShaderFormat_ = config.tonemapFragmentShaderFormat;
     tonemapVertexShaderBytecode_.assign(config.tonemapVertexShaderBytecode.begin(),
@@ -181,6 +186,10 @@ void ForwardFrameTargetManager::SetExtentsForResize(std::uint32_t offscreenWidth
     swapchainHeight_ = swapchainHeight;
 }
 
+void ForwardFrameTargetManager::SetSceneColorClearValue(rhi::ClearColor clearValue) noexcept {
+    sceneColorClearValue_ = clearValue;
+}
+
 auto ForwardFrameTargetManager::EnsureSceneColor() -> Result<void> {
     if (offscreenWidth_ == 0 || offscreenHeight_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -188,7 +197,8 @@ auto ForwardFrameTargetManager::EnsureSceneColor() -> Result<void> {
                                  duct::ErrorSubsystem::Rendering);
     }
     if (sceneColor_.IsValid() && sceneColorWidth_ == offscreenWidth_ &&
-        sceneColorHeight_ == offscreenHeight_) {
+        sceneColorHeight_ == offscreenHeight_ &&
+        SameClearColor(createdSceneColorClearValue_, sceneColorClearValue_)) {
         return Result<void>::Ok();
     }
 
@@ -204,6 +214,7 @@ auto ForwardFrameTargetManager::EnsureSceneColor() -> Result<void> {
     desc.dimension = rhi::TextureDimension::Texture2D;
     desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled |
                  rhi::TextureUsage::TransferSrc;
+    desc.optimizedClearValue = rhi::TextureOptimizedClearValue{.color = sceneColorClearValue_};
     desc.debugName = "forward_scene_color";
 
     auto textureResult = gpuRuntime_->CreateTexture(desc);
@@ -213,6 +224,7 @@ auto ForwardFrameTargetManager::EnsureSceneColor() -> Result<void> {
     sceneColor_ = textureResult.Unwrap();
     sceneColorWidth_ = offscreenWidth_;
     sceneColorHeight_ = offscreenHeight_;
+    createdSceneColorClearValue_ = sceneColorClearValue_;
     sceneColorState_ = rhi::ResourceState::Common;
     sceneColorResource_ = frame_graph::kInvalidResourceHandle;
     return Result<void>::Ok();
@@ -240,6 +252,7 @@ auto ForwardFrameTargetManager::EnsureSceneDepth() -> Result<void> {
     desc.format = sceneDepthFormat_;
     desc.dimension = rhi::TextureDimension::Texture2D;
     desc.usage = rhi::TextureUsage::DepthStencilAttachment;
+    desc.optimizedClearValue = rhi::TextureOptimizedClearValue{.depth = 1.0F};
     desc.debugName = "forward_scene_depth";
 
     auto textureResult = gpuRuntime_->CreateTexture(desc);

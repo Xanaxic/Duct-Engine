@@ -9,7 +9,7 @@ high_dpi = true
 mode = "scene"
 backend = "vulkan"
 shader_dir = "shaders"
-validation = true
+validation = "optional"
 vsync = "on"
 
 [simulation]

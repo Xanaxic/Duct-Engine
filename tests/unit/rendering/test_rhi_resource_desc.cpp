@@ -197,6 +197,52 @@ TEST(RhiResourceDesc, HdrSceneColorTextureDescIsValid) {
     EXPECT_TRUE(result.IsOk());
 }
 
+TEST(RhiResourceDesc, OptimizedColorClearRequiresColorAttachmentUsage) {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 64;
+    desc.height = 64;
+    desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    desc.usage = duct::rhi::TextureUsage::Sampled;
+    desc.optimizedClearValue = duct::rhi::TextureOptimizedClearValue{
+        .color = {0.1F, 0.2F, 0.3F, 1.0F},
+    };
+
+    const auto result = duct::rhi::Validate(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError().Message().find("ColorAttachment") != std::string_view::npos);
+}
+
+TEST(RhiResourceDesc, OptimizedColorClearRejectsNonFiniteComponents) {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 64;
+    desc.height = 64;
+    desc.format = duct::rhi::Format::R16G16B16A16_SFloat;
+    desc.usage = duct::rhi::TextureUsage::ColorAttachment;
+    desc.optimizedClearValue = duct::rhi::TextureOptimizedClearValue{
+        .color = {0.1F, std::nanf(""), 0.3F, 1.0F},
+    };
+
+    const auto result = duct::rhi::Validate(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError().Message().find("finite") != std::string_view::npos);
+}
+
+TEST(RhiResourceDesc, OptimizedDepthClearRejectsOutOfRangeValue) {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 64;
+    desc.height = 64;
+    desc.format = duct::rhi::Format::D32_SFloat;
+    desc.usage = duct::rhi::TextureUsage::DepthStencilAttachment;
+    desc.optimizedClearValue = duct::rhi::TextureOptimizedClearValue{.depth = 1.1F};
+
+    const auto result = duct::rhi::Validate(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError().Message().find("[0, 1]") != std::string_view::npos);
+}
+
 TEST(RhiResourceDesc, R16G16SFloatTextureDescIsValid) {
     const duct::rhi::TextureDesc desc{
         .width = 256,
@@ -541,11 +587,11 @@ TEST(RhiResourceDesc, CopyRegionRowLengthSmallerThanWidthFails) {
 // ── Aliasing barrier validation ───────────────────────────────────────────
 
 using duct::rhi::BufferHandle;
-using duct::rhi::RhiAliasedResourceKind;
-using duct::rhi::RhiAliasedResourceRef;
 using duct::rhi::ResourceAliasingBarrierDesc;
 using duct::rhi::ResourceBarrierDesc;
 using duct::rhi::ResourceBarrierKind;
+using duct::rhi::RhiAliasedResourceKind;
+using duct::rhi::RhiAliasedResourceRef;
 using duct::rhi::RhiBackingBlockHandle;
 using duct::rhi::TextureHandle;
 

@@ -43,6 +43,7 @@ struct ForwardFrameTargetManagerConfig {
     rhi::Format sceneColorFormat = kForwardSceneColorFormat;
     rhi::Format sceneDepthFormat = rhi::Format::Undefined;
     rhi::Format viewportColorFormat = kForwardViewportColorFormat;
+    rhi::ClearColor sceneColorClearValue{};
     rhi::ShaderBytecodeFormat tonemapVertexShaderFormat = rhi::ShaderBytecodeFormat::Undefined;
     rhi::ShaderBytecodeFormat tonemapFragmentShaderFormat = rhi::ShaderBytecodeFormat::Undefined;
     std::span<const std::byte> tonemapVertexShaderBytecode{};
@@ -62,6 +63,7 @@ class ForwardFrameTargetManager final {
                                            rhi::Format swapchainFormat) -> Result<void>;
     void SetExtentsForResize(std::uint32_t offscreenWidth, std::uint32_t offscreenHeight,
                              std::uint32_t swapchainWidth, std::uint32_t swapchainHeight) noexcept;
+    void SetSceneColorClearValue(rhi::ClearColor clearValue) noexcept;
 
     [[nodiscard]] auto EnsureFrameTargetsAndTonemap() -> Result<void>;
     [[nodiscard]] auto ImportSceneTargets(frame_graph::FrameGraphBuilder& builder,
@@ -126,6 +128,8 @@ class ForwardFrameTargetManager final {
     rhi::Format sceneColorFormat_ = kForwardSceneColorFormat;
     rhi::Format sceneDepthFormat_ = rhi::Format::Undefined;
     rhi::Format viewportColorFormat_ = kForwardViewportColorFormat;
+    rhi::ClearColor sceneColorClearValue_{};
+    rhi::ClearColor createdSceneColorClearValue_{};
 
     std::uint32_t sceneColorWidth_ = 0;
     std::uint32_t sceneColorHeight_ = 0;

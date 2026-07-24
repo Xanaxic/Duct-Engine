@@ -156,6 +156,36 @@ TEST(RhiValidationDiagnostics, RequiredVulkanPolicyNeedsCompleteBaselineFaciliti
     EXPECT_TRUE(complete->CaptureReport().IsClean());
 }
 
+TEST(RhiValidationDiagnostics, RequiredD3D12PolicyNeedsInfoQueueAndDxgiTeardownFacilities) {
+    auto incomplete = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::D3D12, duct::rhi::RHIValidationPolicy::Required);
+    incomplete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12DebugLayer);
+    incomplete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12InfoQueue);
+    incomplete->Finalize();
+    EXPECT_FALSE(incomplete->CaptureReport().IsClean());
+
+    auto complete = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::D3D12, duct::rhi::RHIValidationPolicy::Required);
+    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12DebugLayer);
+    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12InfoQueue);
+    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::DxgiDebug);
+    complete->Finalize();
+    EXPECT_TRUE(complete->CaptureReport().IsClean());
+}
+
+TEST(RhiValidationDiagnostics, ExplicitNativeQueueDropsInvalidateCleanEvidence) {
+    auto collector = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::D3D12, duct::rhi::RHIValidationPolicy::Optional);
+
+    collector->RecordDroppedMessages(3);
+    collector->Finalize();
+
+    const auto report = collector->CaptureReport();
+    EXPECT_EQ(report.droppedMessageCount, 3U);
+    EXPECT_TRUE(report.overflowed);
+    EXPECT_FALSE(report.IsClean());
+}
+
 // --- RHI Handle tests ---
 
 template <typename Handle> void TestHandleType() {

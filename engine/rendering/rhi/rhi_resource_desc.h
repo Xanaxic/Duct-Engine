@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 
 namespace duct::rhi {
@@ -411,6 +412,14 @@ enum class TextureUsage : std::uint32_t {
 // Texture descriptor
 // ---------------------------------------------------------------------------
 
+// Creation-time clear-value metadata for attachment textures. This does not clear the resource.
+// Backends may use it to optimize later attachment clears, so an owner that changes its
+// LoadOp::Clear value must recreate the texture with matching metadata before the next clear.
+struct TextureOptimizedClearValue {
+    ClearColor color{};
+    float depth = 1.0F;
+};
+
 struct TextureDesc {
     std::uint32_t width = 1;
     std::uint32_t height = 1;
@@ -421,6 +430,7 @@ struct TextureDesc {
     TextureDimension dimension = TextureDimension::Texture2D;
     TextureUsage usage = TextureUsage::Sampled;
     std::uint32_t samples = 1;
+    std::optional<TextureOptimizedClearValue> optimizedClearValue = std::nullopt;
     const char* debugName = nullptr;
 };
 
@@ -881,6 +891,32 @@ MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& re
                 ErrorCode::InvalidData,
                 "TextureDesc: color format must not use DepthStencilAttachment usage",
                 duct::ErrorSubsystem::Rendering);
+        }
+    }
+    if (desc.optimizedClearValue.has_value()) {
+        const auto& clearValue = *desc.optimizedClearValue;
+        if (IsDepthFormat(desc.format)) {
+            if (!std::isfinite(clearValue.depth) || clearValue.depth < 0.0F ||
+                clearValue.depth > 1.0F) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "TextureDesc: optimized depth clear value must be finite and within [0, 1]",
+                    duct::ErrorSubsystem::Rendering);
+            }
+        } else {
+            if (!HasAnyFlag(desc.usage, TextureUsage::ColorAttachment)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "TextureDesc: optimized color clear value requires ColorAttachment usage",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            if (!std::isfinite(clearValue.color.r) || !std::isfinite(clearValue.color.g) ||
+                !std::isfinite(clearValue.color.b) || !std::isfinite(clearValue.color.a)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "TextureDesc: optimized color clear value components must be finite",
+                    duct::ErrorSubsystem::Rendering);
+            }
         }
     }
     return Result<void>::Ok();

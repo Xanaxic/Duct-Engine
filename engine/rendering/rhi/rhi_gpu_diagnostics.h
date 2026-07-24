@@ -72,7 +72,8 @@ struct RhiValidationDiagnosticsReport {
                        HasFacility(RhiValidationFacility::VulkanDebugMessenger);
             }
             return HasFacility(RhiValidationFacility::D3D12DebugLayer) &&
-                   HasFacility(RhiValidationFacility::D3D12InfoQueue);
+                   HasFacility(RhiValidationFacility::D3D12InfoQueue) &&
+                   HasFacility(RhiValidationFacility::DxgiDebug);
         }
         return false;
     }

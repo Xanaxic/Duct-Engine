@@ -39,6 +39,7 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 
@@ -573,6 +574,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
             renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
             renderingInfo.renderWidth = acquiredInfo.width;
             renderingInfo.renderHeight = acquiredInfo.height;
+            renderingInfo.transitionPolicy = duct::rhi::RenderingTransitionPolicy::External;
 
             auto begin = context.commandList.BeginRendering(renderingInfo);
             if (begin.IsErr()) {
@@ -775,6 +777,7 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
     LogScope logScope{.active = true};
 
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     auto setup =
         CreateForwardPipelineGpuWindowTestContext(duct::tests::rendering::GpuWindowTestContextDesc{
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
@@ -790,9 +793,7 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
             .height = 240,
             .resizable = false,
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
-            // D3D12 validation availability is a separate explicit diagnostic gate; this target
-            // verifies the production Forward path on machines without DXGI debug components.
-            .validationPolicy = duct::rhi::RHIValidationPolicy::Disabled,
+            .validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy,
 #else
             .validationPolicy = duct::rhi::RHIValidationPolicy::Optional,
 #endif
@@ -808,6 +809,9 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     auto& window = *setup.context.window;
     auto& device = *setup.context.device;
     auto& gpuRuntime = *setup.context.gpuRuntime;
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+    validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
+#endif
 
     duct::io::VFS vfs;
     duct::resource::AssetRegistry assetRegistry;

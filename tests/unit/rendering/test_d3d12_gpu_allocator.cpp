@@ -35,6 +35,7 @@ using duct::rhi::d3d12::DomainForGpuMemoryDomain;
 using duct::rhi::d3d12::DomainForMemoryUsage;
 using duct::rhi::d3d12::MakeD3D12BackingAllocationCreateInfo;
 using duct::rhi::d3d12::MakeD3D12BufferResourceDesc;
+using duct::rhi::d3d12::MakeD3D12OptimizedClearValue;
 using duct::rhi::d3d12::MakeD3D12TextureResourceDesc;
 using duct::rhi::d3d12::RequiresD3D12GpuVirtualAddress;
 
@@ -169,6 +170,44 @@ TEST(D3D12GpuAllocator, PlacedCompatibilityMaskSeparatesDomainAndResourceFamily)
     EXPECT_TRUE(invalidKind.IsErr());
 }
 
+TEST(D3D12GpuAllocator, ConvertsBackendNeutralOptimizedClearValues) {
+    TextureDesc colorTexture{
+        .width = 16,
+        .height = 16,
+        .format = Format::R16G16B16A16_SFloat,
+        .usage = TextureUsage::ColorAttachment,
+        .optimizedClearValue =
+            duct::rhi::TextureOptimizedClearValue{
+                .color = {0.2F, 0.4F, 0.6F, 1.0F},
+            },
+    };
+    auto colorResult = MakeD3D12OptimizedClearValue(colorTexture);
+    ASSERT_TRUE(colorResult.IsOk()) << colorResult.GetError().Message();
+    ASSERT_TRUE(colorResult.Unwrap().has_value());
+    EXPECT_EQ(colorResult.Unwrap()->Format, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    EXPECT_FLOAT_EQ(colorResult.Unwrap()->Color[0], 0.2F);
+    EXPECT_FLOAT_EQ(colorResult.Unwrap()->Color[3], 1.0F);
+
+    TextureDesc depthTexture{
+        .width = 16,
+        .height = 16,
+        .format = Format::D32_SFloat,
+        .usage = TextureUsage::DepthStencilAttachment,
+        .optimizedClearValue = duct::rhi::TextureOptimizedClearValue{.depth = 0.75F},
+    };
+    auto depthResult = MakeD3D12OptimizedClearValue(depthTexture);
+    ASSERT_TRUE(depthResult.IsOk()) << depthResult.GetError().Message();
+    ASSERT_TRUE(depthResult.Unwrap().has_value());
+    EXPECT_EQ(depthResult.Unwrap()->Format, DXGI_FORMAT_D32_FLOAT);
+    EXPECT_FLOAT_EQ(depthResult.Unwrap()->DepthStencil.Depth, 0.75F);
+    EXPECT_EQ(depthResult.Unwrap()->DepthStencil.Stencil, 0U);
+
+    colorTexture.optimizedClearValue.reset();
+    auto absentResult = MakeD3D12OptimizedClearValue(colorTexture);
+    ASSERT_TRUE(absentResult.IsOk()) << absentResult.GetError().Message();
+    EXPECT_FALSE(absentResult.Unwrap().has_value());
+}
+
 TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
     D3D12GpuAllocator allocator;
     const RhiBackingBlockDesc desc{
@@ -276,8 +315,9 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPlacedRequirementQueries) {
     ASSERT_TRUE(textureResult.IsErr());
     EXPECT_EQ(textureResult.GetError().Code(), duct::ErrorCode::NotInitialized);
     EXPECT_EQ(textureResult.GetError().Subsystem(), duct::ErrorSubsystem::Rendering);
-    EXPECT_NE(std::string(textureResult.GetError().Message()).find("requires an initialized device"),
-              std::string::npos);
+    EXPECT_NE(
+        std::string(textureResult.GetError().Message()).find("requires an initialized device"),
+        std::string::npos);
 }
 
 TEST(D3D12Device, DefaultConstructedDeviceRejectsCreateBindGroupLayout) {

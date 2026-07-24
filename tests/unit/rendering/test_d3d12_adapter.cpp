@@ -1,5 +1,5 @@
 #include "engine/rendering/d3d12/d3d12_adapter.h"
-#include "engine/rendering/d3d12/d3d12_debug.h"
+#include "engine/rendering/d3d12/d3d12_validation_diagnostics.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <gtest/gtest.h>

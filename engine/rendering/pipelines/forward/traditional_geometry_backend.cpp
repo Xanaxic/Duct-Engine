@@ -1350,6 +1350,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
         .sceneColorFormat = kForwardSceneColorFormat,
         .sceneDepthFormat = sceneDepthFormat,
         .viewportColorFormat = kForwardViewportColorFormat,
+        .sceneColorClearValue = impl->clearColor,
         .tonemapVertexShaderFormat = tonemapVertPackage.Unwrap().bytecode.format,
         .tonemapFragmentShaderFormat = tonemapFragPackage.Unwrap().bytecode.format,
         .tonemapVertexShaderBytecode =
@@ -2336,6 +2337,7 @@ auto TraditionalGeometryBackend::SetClearColor(rhi::ClearColor clearColor) -> Re
                                  duct::ErrorSubsystem::Rendering);
     }
     impl_->clearColor = clearColor;
+    impl_->frameTargets.SetSceneColorClearValue(clearColor);
     return Result<void>::Ok();
 }
 

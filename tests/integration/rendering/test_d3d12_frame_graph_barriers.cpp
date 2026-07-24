@@ -5,6 +5,7 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 
@@ -30,6 +31,7 @@ template <typename ResultT> void PrintResultError(const char* operation, const R
 struct LiveD3D12Device {
     duct::platform::Platform platform;
     duct::platform::Window window;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     std::unique_ptr<duct::rhi::RHIDevice> device;
     duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
@@ -58,8 +60,8 @@ struct LiveD3D12Device {
 
     duct::rhi::RHIConfig config{};
     config.preferredBackend = duct::rhi::Backend::D3D12;
-    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
-    config.enableDebugLabels = false;
+    config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
+    config.enableDebugLabels = true;
     config.maxFramesInFlight = 1;
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
@@ -68,9 +70,12 @@ struct LiveD3D12Device {
     }
 
     auto created = std::move(deviceResult).Unwrap();
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
+    validationDiagnostics.Arm(*created.device, duct::rhi::Backend::D3D12);
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
         .platform = std::move(platform),
         .window = std::move(window),
+        .validationDiagnostics = std::move(validationDiagnostics),
         .device = std::move(created.device),
         .primaryPresentationTarget = created.primaryPresentationTarget,
     });

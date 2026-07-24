@@ -28,7 +28,7 @@ TEST(EngineConfig, DefaultConfig) {
     EXPECT_TRUE(config.window.resizable == true);
     EXPECT_TRUE(config.window.highDpi == true);
     EXPECT_EQ(config.rendering.backend, RenderingBackend::Vulkan);
-    EXPECT_TRUE(config.rendering.validation == true);
+    EXPECT_EQ(config.rendering.validationPolicy, RenderingValidationPolicy::Optional);
     EXPECT_TRUE(config.rendering.vsync == "mailbox");
     EXPECT_TRUE(config.rendering.mode == "scene");
     EXPECT_TRUE(config.rendering.shaderDir == "shaders");
@@ -63,7 +63,7 @@ TEST(EngineConfig, LoadValidConfig) {
     EXPECT_TRUE(config.window.resizable == false);
     EXPECT_TRUE(config.window.highDpi == false);
     EXPECT_EQ(config.rendering.backend, RenderingBackend::D3D12);
-    EXPECT_TRUE(config.rendering.validation == false);
+    EXPECT_EQ(config.rendering.validationPolicy, RenderingValidationPolicy::Disabled);
     EXPECT_TRUE(config.rendering.vsync == "off");
     EXPECT_TRUE(config.rendering.mode == "scene");
     EXPECT_TRUE(config.rendering.clearColor.x == 0.2F);
@@ -135,6 +135,45 @@ TEST(EngineConfig, RenderingBackendParsingIsAdditiveAndCaseNormalized) {
 TEST(EngineConfig, UnknownRenderingBackendFailsClosed) {
     const auto path = MakeTempPath("duct_engine_config_unknown_backend.toml");
     WriteFile(path, "[rendering]\nbackend = \"metal\"\n");
+
+    auto result = LoadEngineConfig(path);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted);
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, RenderingValidationPolicySupportsCanonicalAndLegacyForms) {
+    const auto path = MakeTempPath("duct_engine_config_validation_policy.toml");
+
+    WriteFile(path, "[rendering]\nvalidation = \"required\"\n");
+    auto required = LoadEngineConfig(path);
+    ASSERT_TRUE(required.IsOk()) << required.GetError().Message();
+    EXPECT_EQ(required.Unwrap().rendering.validationPolicy, RenderingValidationPolicy::Required);
+
+    WriteFile(path, "[rendering]\nvalidation = \"OPTIONAL\"\n");
+    auto optional = LoadEngineConfig(path);
+    ASSERT_TRUE(optional.IsOk()) << optional.GetError().Message();
+    EXPECT_EQ(optional.Unwrap().rendering.validationPolicy, RenderingValidationPolicy::Optional);
+
+    WriteFile(path, "[rendering]\nvalidation = true\n");
+    auto legacyEnabled = LoadEngineConfig(path);
+    ASSERT_TRUE(legacyEnabled.IsOk()) << legacyEnabled.GetError().Message();
+    EXPECT_EQ(legacyEnabled.Unwrap().rendering.validationPolicy,
+              RenderingValidationPolicy::Optional);
+
+    WriteFile(path, "[rendering]\nvalidation = false\n");
+    auto legacyDisabled = LoadEngineConfig(path);
+    ASSERT_TRUE(legacyDisabled.IsOk()) << legacyDisabled.GetError().Message();
+    EXPECT_EQ(legacyDisabled.Unwrap().rendering.validationPolicy,
+              RenderingValidationPolicy::Disabled);
+
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, UnknownRenderingValidationPolicyFailsClosed) {
+    const auto path = MakeTempPath("duct_engine_config_unknown_validation_policy.toml");
+    WriteFile(path, "[rendering]\nvalidation = \"sometimes\"\n");
 
     auto result = LoadEngineConfig(path);
 

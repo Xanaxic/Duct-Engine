@@ -11,6 +11,7 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 #include "tests/shared/temp_dir.h"
 
 #include <SDL3/SDL_video.h>
@@ -33,6 +34,7 @@ namespace {
 struct StartupHandoffObservation final {
     bool factoryCalled = false;
     duct::rhi::Backend actualBackend = duct::rhi::Backend::Vulkan;
+    duct::rhi::RhiValidationDiagnosticsHandle validationDiagnostics;
     bool sdlWindowDeclaresVulkan = false;
     bool initialWindowVisible = true;
     std::optional<bool> firstTickVisible;
@@ -303,6 +305,8 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
 
         observation.factoryCalled = true;
         observation.actualBackend = createContext.engine.rhiDevice->GetBackend();
+        observation.validationDiagnostics =
+            createContext.engine.rhiDevice->GetValidationDiagnostics();
         observation.sdlWindowDeclaresVulkan =
             (SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_VULKAN) != 0;
         observation.initialWindowVisible = visible.Unwrap();
@@ -339,7 +343,7 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
               "backend = \""
            << backend
            << "\"\n"
-              "validation = false\n"
+              "validation = \"required\"\n"
               "vsync = \"off\"\n"
               "mode = \"scene\"\n";
     output.close();
@@ -438,6 +442,7 @@ struct StartupHandoffFixture final {
 void VerifyStartupHandoff(std::string_view backend, duct::rhi::Backend expectedBackend,
                           bool expectsVulkanWindow, StartupHandoffScenario scenario = {}) {
     StartupHandoffObservation observation;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     auto fixtureResult = CreateStartupHandoffFixture(backend, observation, scenario);
     ASSERT_TRUE(fixtureResult.IsOk()) << fixtureResult.GetError().Message();
     auto fixture = std::move(fixtureResult).Unwrap();
@@ -458,6 +463,7 @@ void VerifyStartupHandoff(std::string_view backend, duct::rhi::Backend expectedB
     ASSERT_TRUE(observation.terminalState.has_value());
     EXPECT_EQ(*observation.terminalState, duct::app::StartupTransactionState::Ready);
     EXPECT_EQ(fixture.transaction->State(), duct::app::StartupTransactionState::Ready);
+    validationDiagnostics.Arm(observation.validationDiagnostics, expectedBackend);
 
     if (scenario.injectNativeRevealBeforeFirstPresentedFrame) {
         EXPECT_TRUE(observation.nativeRevealInjected);

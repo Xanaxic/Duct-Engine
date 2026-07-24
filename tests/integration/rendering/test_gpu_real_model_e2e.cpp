@@ -66,6 +66,7 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 #include "tests/shared/scene/transform_dirty_test_helpers.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
@@ -2967,14 +2968,13 @@ auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     gpuDesc.windowTitle = "D3D12 Real Model E2E Test";
     gpuDesc.preferredBackend = duct::rhi::Backend::D3D12;
     gpuDesc.surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
-    // D3D12 validation availability is covered by diagnostics gates; this target validates the
-    // production real-content Forward path on machines without DXGI debug components.
-    gpuDesc.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
+    gpuDesc.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
 #else
     gpuDesc.appName = "Duct Test - Real Model E2E";
     gpuDesc.probeAppName = "Duct Test - Real Model E2E GPU Probe";
     gpuDesc.windowTitle = "Real Model E2E Test";
 #endif
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     auto gpuSetup = duct::tests::rendering::CreateGpuWindowTestContext(gpuDesc);
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
         PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
@@ -2995,6 +2995,9 @@ auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     auto& window = *gpuSetup.context.window;
     auto& device = *gpuSetup.context.device;
     auto& gpuRuntime = *gpuSetup.context.gpuRuntime;
+#if defined(DUCT_D3D12_REAL_MODEL_E2E)
+    validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
+#endif
 
     TestRenderImportedModel(platform, window, device, gpuSetup.context.primaryPresentationTarget,
                             gpuRuntime, modelPath);
