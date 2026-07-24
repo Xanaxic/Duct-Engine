@@ -1,0 +1,1442 @@
+#include "d3d12_device_internal.h"
+#include "d3d12_device_util.h"
+#include "d3d12_resource_state.h"
+
+#include "engine/core/error/assert.h"
+
+#include <algorithm>
+#include <limits>
+#include <string>
+#include <utility>
+
+namespace duct::rhi::d3d12 {
+
+namespace {
+
+[[nodiscard]] auto ToD3D12PrimitiveTopology(PrimitiveTopology topology) noexcept
+    -> D3D_PRIMITIVE_TOPOLOGY {
+    switch (topology) {
+    case PrimitiveTopology::TriangleList:
+        return D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+    case PrimitiveTopology::LineList:
+        return D3D_PRIMITIVE_TOPOLOGY_LINELIST;
+    }
+    return D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+}
+
+[[nodiscard]] auto StagesCoveredByRange(ShaderStageMask requested,
+                                        ShaderStageMask available) noexcept -> bool {
+    const auto requestedBits = static_cast<std::uint32_t>(requested);
+    const auto availableBits = static_cast<std::uint32_t>(available);
+    return (requestedBits & ~availableBits) == 0;
+}
+
+[[nodiscard]] auto ValidateD3D12RenderingInfo(const RenderingInfo& info) -> Result<void> {
+    if (info.colorAttachment.format == Format::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: color attachment format is undefined",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (IsDepthFormat(info.colorAttachment.format)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: color attachment format must be a color format",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (info.renderWidth == 0 || info.renderHeight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: render extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget &&
+        (!info.colorAttachment.target.presentationTarget.IsValid() ||
+         info.colorAttachment.target.texture.IsValid())) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BeginRendering: presentation attachment requires only a valid target handle",
+            ErrorSubsystem::Rendering);
+    }
+    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture &&
+        (!info.colorAttachment.target.texture.IsValid() ||
+         info.colorAttachment.target.presentationTarget.IsValid())) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BeginRendering: texture attachment requires only a valid texture handle",
+            ErrorSubsystem::Rendering);
+    }
+    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture &&
+        info.colorAttachment.finalState == ResourceState::Present) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: texture target finalState must not be Present",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (info.colorAttachment.finalState == ResourceState::DepthWrite ||
+        info.colorAttachment.finalState == ResourceState::DepthRead) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: color attachment finalState must not be a depth "
+                                 "state",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateD3D12DepthAttachment(const RenderingInfo& info,
+                                                const TextureInfo& depthTextureInfo)
+    -> Result<void> {
+    if (info.depthAttachment.target.kind != RenderingAttachmentTargetKind::Texture) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: depth attachment target must be Texture",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!IsDepthFormat(info.depthAttachment.format)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: depth attachment format must be a depth format",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (depthTextureInfo.usage != TextureUsage::DepthStencilAttachment) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BeginRendering: depth texture usage must be exactly DepthStencilAttachment",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (depthTextureInfo.format != info.depthAttachment.format) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BeginRendering: depth texture format does not match depth attachment format",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (info.renderWidth > depthTextureInfo.width || info.renderHeight > depthTextureInfo.height) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: render extent exceeds depth texture extent",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!std::isfinite(info.depthAttachment.clearDepth)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: clearDepth must be finite",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (info.depthAttachment.clearDepth < 0.0f || info.depthAttachment.clearDepth > 1.0f) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: clearDepth must be in [0.0, 1.0]",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (info.depthAttachment.finalState != ResourceState::DepthWrite &&
+        info.depthAttachment.finalState != ResourceState::DepthRead) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BeginRendering: depth attachment finalState must be DepthWrite or DepthRead",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (info.depthAttachment.finalState == ResourceState::DepthRead &&
+        info.depthAttachment.loadOp == LoadOp::Clear) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: read-only depth attachment cannot clear depth",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (info.depthAttachment.finalState == ResourceState::DepthRead &&
+        info.depthAttachment.storeOp == StoreOp::Store) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: read-only depth attachment cannot store depth",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto
+ValidateD3D12RenderingPipelineCompatibility(Format renderingColorFormat, bool renderingHasDepth,
+                                            Format renderingDepthFormat, Format pipelineColorFormat,
+                                            Format pipelineDepthFormat) -> Result<void> {
+    if (renderingColorFormat != pipelineColorFormat) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetPipeline: pipeline color attachment format does not match active rendering",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (renderingHasDepth) {
+        if (pipelineDepthFormat == Format::Undefined) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "SetPipeline: active rendering has depth but pipeline has no depth format",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (renderingDepthFormat != pipelineDepthFormat) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "SetPipeline: pipeline depth attachment format does not match active rendering",
+                duct::ErrorSubsystem::Rendering);
+        }
+    } else if (pipelineDepthFormat != Format::Undefined) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetPipeline: pipeline declares depth but active rendering has no depth attachment",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateTextureBarrierRange(const TextureSubresourceRange& range,
+                                               const TextureInfo& texture, const char* operation)
+    -> Result<void> {
+    const bool defaultAll = range.baseMipLevel == 0 && range.mipLevelCount == 0 &&
+                            range.baseArrayLayer == 0 && range.arrayLayerCount == 0;
+    if (defaultAll) {
+        return Result<void>::Ok();
+    }
+    const bool explicitAll = range.baseMipLevel == 0 && range.mipLevelCount == texture.mipLevels &&
+                             range.baseArrayLayer == 0 &&
+                             range.arrayLayerCount == texture.arrayLayers;
+    if (explicitAll) {
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(
+        ErrorCode::InvalidData,
+        std::string(operation) +
+            ": D3D12 texture barriers currently require all subresources; partial ranges need an "
+            "explicit subresource state contract",
+        duct::ErrorSubsystem::Rendering);
+}
+
+[[nodiscard]] auto ValidatePushConstantRangeCoverage(const D3D12RootSignaturePlan& plan,
+                                                     ShaderStageMask stages, std::uint32_t offset,
+                                                     std::span<const std::byte> data)
+    -> Result<const D3D12RootConstantRange*> {
+    const auto end = static_cast<std::uint64_t>(offset) + static_cast<std::uint64_t>(data.size());
+    for (const D3D12RootConstantRange& range : plan.rootConstants) {
+        const auto rangeEnd = static_cast<std::uint64_t>(range.offsetBytes) + range.sizeBytes;
+        if (offset >= range.offsetBytes && end <= rangeEnd &&
+            StagesCoveredByRange(stages, range.stages)) {
+            return Result<const D3D12RootConstantRange*>::Ok(&range);
+        }
+    }
+    return Result<const D3D12RootConstantRange*>::Err(
+        ErrorCode::InvalidData,
+        "PushConstants: stages/offset/size are not covered by pipeline layout ranges",
+        duct::ErrorSubsystem::Rendering);
+}
+
+[[nodiscard]] auto ValidateD3D12DescriptorTableSlot(D3D12RootDescriptorTableKind tableKind,
+                                                    BindingType slotType) -> Result<void> {
+    switch (tableKind) {
+    case D3D12RootDescriptorTableKind::Cbv:
+        if (slotType == BindingType::UniformBuffer) {
+            return Result<void>::Ok();
+        }
+        break;
+    case D3D12RootDescriptorTableKind::Srv:
+    case D3D12RootDescriptorTableKind::Sampler:
+        if (slotType == BindingType::CombinedImageSampler) {
+            return Result<void>::Ok();
+        }
+        break;
+    }
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "SetBindGroup: descriptor type does not match root table kind",
+                             duct::ErrorSubsystem::Rendering);
+}
+
+} // namespace
+
+using namespace device_detail;
+
+auto D3D12Device::Impl::D3D12CommandList::RequireRecording(const char* operation) const
+    -> Result<void> {
+    if (state_ == State::Recording || state_ == State::InRendering) {
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidState,
+                             std::string(operation) + ": command list not recording",
+                             duct::ErrorSubsystem::Rendering);
+}
+
+auto D3D12Device::Impl::D3D12CommandList::RequireRendering(const char* operation) const
+    -> Result<void> {
+    if (state_ == State::InRendering) {
+        return Result<void>::Ok();
+    }
+    if (state_ != State::Recording) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(operation) + ": command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             std::string(operation) + " requires an active rendering pass",
+                             duct::ErrorSubsystem::Rendering);
+}
+
+auto D3D12Device::Impl::D3D12CommandList::ValidateBoundPipelineForActiveRendering(
+    const char* operation) const -> Result<void> {
+    if (!hasBoundGraphicsPipeline_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) + " requires a graphics pipeline bound",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    return ValidateD3D12RenderingPipelineCompatibility(
+        activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
+        boundPipelineColorAttachmentFormat_, boundPipelineDepthAttachmentFormat_);
+}
+
+void D3D12Device::Impl::D3D12CommandList::TrackBindGroupUse(BindGroupHandle bindGroup) {
+    if (std::find(usedBindGroups_.begin(), usedBindGroups_.end(), bindGroup) ==
+        usedBindGroups_.end()) {
+        usedBindGroups_.push_back(bindGroup);
+    }
+}
+
+void D3D12Device::Impl::D3D12CommandList::TrackBufferUse(BufferHandle buffer) {
+    if (std::find(usedBuffers_.begin(), usedBuffers_.end(), buffer) == usedBuffers_.end()) {
+        usedBuffers_.push_back(buffer);
+    }
+}
+
+void D3D12Device::Impl::D3D12CommandList::TrackTextureUse(TextureHandle texture) {
+    if (std::find(usedTextures_.begin(), usedTextures_.end(), texture) == usedTextures_.end()) {
+        usedTextures_.push_back(texture);
+    }
+}
+
+void D3D12Device::Impl::D3D12CommandList::TrackPipelineLayoutUse(PipelineHandle pipelineLayout) {
+    if (std::find(usedPipelineLayouts_.begin(), usedPipelineLayouts_.end(), pipelineLayout) ==
+        usedPipelineLayouts_.end()) {
+        usedPipelineLayouts_.push_back(pipelineLayout);
+    }
+}
+
+void D3D12Device::Impl::D3D12CommandList::TrackGraphicsPipelineUse(PipelineHandle pipeline) {
+    if (std::find(usedGraphicsPipelines_.begin(), usedGraphicsPipelines_.end(), pipeline) ==
+        usedGraphicsPipelines_.end()) {
+        usedGraphicsPipelines_.push_back(pipeline);
+    }
+}
+
+auto D3D12Device::Impl::D3D12CommandList::Begin() -> Result<void> {
+    if (state_ != State::Initial) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list already begun",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+
+    activeColorAttachmentFormat_ = Format::Undefined;
+    activeDepthAttachmentFormat_ = Format::Undefined;
+    activeHasDepth_ = false;
+    activeExternalTransitions_ = false;
+    activeColorTarget_ = {};
+    activeDepthTarget_ = {};
+    activeColorFinalState_ = ResourceState::Present;
+    activeDepthFinalState_ = ResourceState::DepthWrite;
+    hasBoundGraphicsPipeline_ = false;
+    boundPipeline_.Reset();
+    boundPipelineLayout_.Reset();
+    boundPipelineColorAttachmentFormat_ = Format::Undefined;
+    boundPipelineDepthAttachmentFormat_ = Format::Undefined;
+    boundVertexStride_ = 0;
+    hasBoundVertexBuffer_ = false;
+    hasBoundIndexBuffer_ = false;
+    usedBindGroups_.clear();
+    usedBuffers_.clear();
+    usedTextures_.clear();
+    usedPipelineLayouts_.clear();
+    usedGraphicsPipelines_.clear();
+    state_ = State::Recording;
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::End() -> Result<void> {
+    if (state_ == State::InRendering) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Must call EndRendering before End",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (state_ != State::Recording) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    state_ = State::Executable;
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& info)
+    -> Result<void> {
+    if (state_ != State::Recording) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 state_ == State::InRendering ? "Already in rendering pass"
+                                                              : "Command list not recording",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    auto validation = ValidateD3D12RenderingInfo(info);
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    ID3D12Resource* colorResource = nullptr;
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
+    D3D12_RESOURCE_STATES colorFinalNative = D3D12_RESOURCE_STATE_PRESENT;
+    D3D12TextureRecord* colorTextureRecord = nullptr;
+
+    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+        auto targetRecord = owner_.ResolveActivePresentationRecord(
+            info.colorAttachment.target.presentationTarget, "BeginRendering");
+        if (targetRecord.IsErr()) {
+            return Result<void>::Err(std::move(targetRecord).TakeError());
+        }
+        const D3D12PresentationTarget* target = targetRecord.Unwrap().get().target.get();
+        if (info.colorAttachment.finalState != ResourceState::Present) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: presentation target must end in Present",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        if (info.colorAttachment.format != target->GetFormat()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "BeginRendering: presentation target format does not match attachment format",
+                ErrorSubsystem::Rendering);
+        }
+        if (info.renderWidth > target->GetWidth() || info.renderHeight > target->GetHeight()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: render extent exceeds presentation extent",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        colorResource = target->GetCurrentBackBuffer();
+        if (colorResource == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: presentation back buffer is not available",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        rtv = target->GetCurrentRtv();
+        if (rtv.ptr == 0) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "BeginRendering: presentation target RTV is unavailable",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+    } else {
+        auto textureResult = owner_.registries_.textures.Lookup(info.colorAttachment.target.texture,
+                                                                "BeginRendering color texture");
+        if (textureResult.IsErr()) {
+            return duct::PropagateError(std::move(textureResult).TakeError(), "BeginRendering");
+        }
+        D3D12TextureRecord& texture = textureResult.Unwrap().get();
+        if (!HasAnyFlag(texture.info.usage, TextureUsage::ColorAttachment)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "BeginRendering: texture target must have ColorAttachment usage",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (texture.info.format != info.colorAttachment.format) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "BeginRendering: texture target format does not match attachment format",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (info.renderWidth > texture.info.width || info.renderHeight > texture.info.height) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: render extent exceeds texture extent",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        if (!texture.hasRtv) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: texture target has no D3D12 RTV owner",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        auto finalNative = ToD3D12TextureState(info.colorAttachment.finalState);
+        if (finalNative.IsErr()) {
+            return duct::PropagateError(std::move(finalNative).TakeError(), "BeginRendering");
+        }
+        colorFinalNative = finalNative.Unwrap();
+        colorResource = texture.resource.Get();
+        rtv = texture.rtv;
+        colorTextureRecord = &texture;
+        TrackTextureUse(info.colorAttachment.target.texture);
+    }
+
+    D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
+    D3D12_CPU_DESCRIPTOR_HANDLE* dsvPtr = nullptr;
+    D3D12TextureRecord* depthTextureRecord = nullptr;
+    D3D12_RESOURCE_STATES depthRenderingNative = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    D3D12_RESOURCE_STATES depthFinalNative = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    if (info.hasDepth) {
+        auto depthResult = owner_.registries_.textures.Lookup(info.depthAttachment.target.texture,
+                                                              "BeginRendering depth texture");
+        if (depthResult.IsErr()) {
+            return duct::PropagateError(std::move(depthResult).TakeError(), "BeginRendering");
+        }
+        D3D12TextureRecord& depthTexture = depthResult.Unwrap().get();
+        auto depthValidation = ValidateD3D12DepthAttachment(info, depthTexture.info);
+        if (depthValidation.IsErr()) {
+            return depthValidation;
+        }
+        if (!depthTexture.hasDsv) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: depth texture has no D3D12 DSV owner",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        auto finalNative = ToD3D12TextureState(info.depthAttachment.finalState);
+        if (finalNative.IsErr()) {
+            return duct::PropagateError(std::move(finalNative).TakeError(), "BeginRendering");
+        }
+        depthFinalNative = finalNative.Unwrap();
+        depthRenderingNative = info.depthAttachment.finalState == ResourceState::DepthRead
+                                   ? D3D12_RESOURCE_STATE_DEPTH_READ
+                                   : D3D12_RESOURCE_STATE_DEPTH_WRITE;
+        dsv = info.depthAttachment.finalState == ResourceState::DepthRead ? depthTexture.readOnlyDsv
+                                                                          : depthTexture.dsv;
+        dsvPtr = &dsv;
+        depthTextureRecord = &depthTexture;
+        TrackTextureUse(info.depthAttachment.target.texture);
+    }
+
+    std::vector<D3D12_RESOURCE_BARRIER> barriers;
+    if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
+        if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+            AddTransitionBarrier(barriers, colorResource, D3D12_RESOURCE_STATE_PRESENT,
+                                 D3D12_RESOURCE_STATE_RENDER_TARGET);
+        } else {
+            AddTransitionBarrier(barriers, colorResource, colorTextureRecord->nativeState,
+                                 D3D12_RESOURCE_STATE_RENDER_TARGET);
+        }
+        if (depthTextureRecord != nullptr) {
+            AddTransitionBarrier(barriers, depthTextureRecord->resource.Get(),
+                                 depthTextureRecord->nativeState, depthRenderingNative);
+        }
+    }
+    if (!barriers.empty()) {
+        commandList_.ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
+    }
+
+    // D3D12's legacy render-target API has no load-op parameter. Explicitly discard attachment
+    // contents after entering the renderable state so LoadOp::DontCare has the same observable
+    // contract as Vulkan dynamic rendering and so CREATE_NOT_ZEROED resources become valid inputs
+    // to a subsequent full render-pass overwrite.
+    if (info.colorAttachment.loadOp == LoadOp::DontCare) {
+        commandList_.DiscardResource(colorResource, nullptr);
+    }
+    if (depthTextureRecord != nullptr && info.depthAttachment.loadOp == LoadOp::DontCare) {
+        commandList_.DiscardResource(depthTextureRecord->resource.Get(), nullptr);
+    }
+
+    if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
+        if (colorTextureRecord != nullptr) {
+            colorTextureRecord->currentState = ResourceState::ColorAttachment;
+            colorTextureRecord->nativeState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        }
+        if (depthTextureRecord != nullptr) {
+            depthTextureRecord->currentState = info.depthAttachment.finalState;
+            depthTextureRecord->nativeState = depthRenderingNative;
+        }
+    }
+
+    commandList_.OMSetRenderTargets(1, &rtv, FALSE, dsvPtr);
+    if (info.colorAttachment.loadOp == LoadOp::Clear) {
+        const std::array<float, 4> clearColor{
+            info.colorAttachment.clearColor.r,
+            info.colorAttachment.clearColor.g,
+            info.colorAttachment.clearColor.b,
+            info.colorAttachment.clearColor.a,
+        };
+        commandList_.ClearRenderTargetView(rtv, clearColor.data(), 0, nullptr);
+    }
+    if (info.hasDepth && info.depthAttachment.loadOp == LoadOp::Clear) {
+        commandList_.ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH,
+                                           info.depthAttachment.clearDepth, 0, 0, nullptr);
+    }
+
+    activeColorAttachmentFormat_ = info.colorAttachment.format;
+    activeDepthAttachmentFormat_ = info.hasDepth ? info.depthAttachment.format : Format::Undefined;
+    activeHasDepth_ = info.hasDepth;
+    activeExternalTransitions_ = info.transitionPolicy == RenderingTransitionPolicy::External;
+    activeColorTarget_ = info.colorAttachment.target;
+    activeDepthTarget_ = info.depthAttachment.target;
+    activeColorFinalState_ = info.colorAttachment.finalState;
+    activeDepthFinalState_ = info.depthAttachment.finalState;
+    state_ = State::InRendering;
+    (void)colorFinalNative;
+    (void)depthFinalNative;
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::EndRendering() -> Result<void> {
+    if (state_ != State::InRendering) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Not in rendering pass",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+
+    std::vector<D3D12_RESOURCE_BARRIER> barriers;
+    if (!activeExternalTransitions_) {
+        if (activeColorTarget_.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+            auto targetRecord = owner_.ResolveActivePresentationRecord(
+                activeColorTarget_.presentationTarget, "EndRendering");
+            if (targetRecord.IsErr()) {
+                return Result<void>::Err(std::move(targetRecord).TakeError());
+            }
+            ID3D12Resource* backBuffer = targetRecord.Unwrap().get().target->GetCurrentBackBuffer();
+            DUCT_ASSERT(backBuffer != nullptr,
+                        "Active D3D12 presentation target must retain its back buffer");
+            AddTransitionBarrier(barriers, backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                                 D3D12_RESOURCE_STATE_PRESENT);
+        } else {
+            auto colorRecordResult = owner_.registries_.textures.Lookup(
+                activeColorTarget_.texture, "EndRendering color texture");
+            if (colorRecordResult.IsErr()) {
+                return duct::PropagateError(std::move(colorRecordResult).TakeError(),
+                                            "EndRendering");
+            }
+            D3D12TextureRecord& colorRecord = colorRecordResult.Unwrap().get();
+            auto finalNative = ToD3D12TextureState(activeColorFinalState_);
+            if (finalNative.IsErr()) {
+                return duct::PropagateError(std::move(finalNative).TakeError(), "EndRendering");
+            }
+            AddTransitionBarrier(barriers, colorRecord.resource.Get(), colorRecord.nativeState,
+                                 finalNative.Unwrap());
+            colorRecord.currentState = activeColorFinalState_;
+            colorRecord.nativeState = finalNative.Unwrap();
+        }
+        if (activeHasDepth_) {
+            auto depthRecordResult = owner_.registries_.textures.Lookup(
+                activeDepthTarget_.texture, "EndRendering depth texture");
+            if (depthRecordResult.IsErr()) {
+                return duct::PropagateError(std::move(depthRecordResult).TakeError(),
+                                            "EndRendering");
+            }
+            D3D12TextureRecord& depthRecord = depthRecordResult.Unwrap().get();
+            auto finalNative = ToD3D12TextureState(activeDepthFinalState_);
+            if (finalNative.IsErr()) {
+                return duct::PropagateError(std::move(finalNative).TakeError(), "EndRendering");
+            }
+            AddTransitionBarrier(barriers, depthRecord.resource.Get(), depthRecord.nativeState,
+                                 finalNative.Unwrap());
+            depthRecord.currentState = activeDepthFinalState_;
+            depthRecord.nativeState = finalNative.Unwrap();
+        }
+    }
+    if (!barriers.empty()) {
+        commandList_.ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
+    }
+
+    activeColorAttachmentFormat_ = Format::Undefined;
+    activeDepthAttachmentFormat_ = Format::Undefined;
+    activeHasDepth_ = false;
+    activeExternalTransitions_ = false;
+    activeColorTarget_ = {};
+    activeDepthTarget_ = {};
+    activeColorFinalState_ = ResourceState::Present;
+    activeDepthFinalState_ = ResourceState::DepthWrite;
+    state_ = State::Recording;
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
+    std::span<const ResourceBarrierDesc> barriers) -> Result<void> {
+    auto recording = RequireRecording("TransitionResources");
+    if (recording.IsErr()) {
+        return recording;
+    }
+    if (state_ == State::InRendering) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransitionResources: cannot transition inside rendering pass",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    auto validation = ValidateResourceBarrierBatch(barriers);
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    struct TextureUpdate {
+        D3D12TextureRecord* record = nullptr;
+        TextureHandle handle{};
+        ResourceState state = ResourceState::Undefined;
+        D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
+    };
+    struct BufferUpdate {
+        D3D12BufferRecord* record = nullptr;
+        BufferHandle handle{};
+        ResourceState state = ResourceState::Undefined;
+        D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
+    };
+
+    std::vector<D3D12_RESOURCE_BARRIER> nativeBarriers;
+    nativeBarriers.reserve(barriers.size());
+    std::vector<TextureUpdate> textureUpdates;
+    std::vector<BufferUpdate> bufferUpdates;
+
+    auto latestTextureState = [&](TextureHandle handle, const D3D12TextureRecord& record) {
+        for (auto it = textureUpdates.rbegin(); it != textureUpdates.rend(); ++it) {
+            if (it->handle == handle) {
+                return std::pair<ResourceState, D3D12_RESOURCE_STATES>{it->state, it->nativeState};
+            }
+        }
+        return std::pair<ResourceState, D3D12_RESOURCE_STATES>{record.currentState,
+                                                               record.nativeState};
+    };
+    auto latestBufferState = [&](BufferHandle handle, const D3D12BufferRecord& record) {
+        for (auto it = bufferUpdates.rbegin(); it != bufferUpdates.rend(); ++it) {
+            if (it->handle == handle) {
+                return std::pair<ResourceState, D3D12_RESOURCE_STATES>{it->state, it->nativeState};
+            }
+        }
+        return std::pair<ResourceState, D3D12_RESOURCE_STATES>{record.currentState,
+                                                               record.nativeState};
+    };
+
+    for (const ResourceBarrierDesc& barrier : barriers) {
+        switch (barrier.kind) {
+        case ResourceBarrierKind::Texture: {
+            auto beforeNative = ToD3D12TextureState(barrier.before);
+            if (beforeNative.IsErr()) {
+                return duct::PropagateError(std::move(beforeNative).TakeError(),
+                                            "TransitionResources");
+            }
+            auto afterNative = ToD3D12TextureState(barrier.after);
+            if (afterNative.IsErr()) {
+                return duct::PropagateError(std::move(afterNative).TakeError(),
+                                            "TransitionResources");
+            }
+            ID3D12Resource* resource = nullptr;
+            if (barrier.texture.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+                if (barrier.textureRange.baseMipLevel != 0 ||
+                    barrier.textureRange.mipLevelCount != 0 ||
+                    barrier.textureRange.baseArrayLayer != 0 ||
+                    barrier.textureRange.arrayLayerCount != 0) {
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "TransitionResources: presentation barrier must not specify a texture "
+                        "range",
+                        duct::ErrorSubsystem::Rendering);
+                }
+                auto targetRecord = owner_.ResolveActivePresentationRecord(
+                    barrier.texture.presentationTarget, "TransitionResources");
+                if (targetRecord.IsErr()) {
+                    return Result<void>::Err(std::move(targetRecord).TakeError());
+                }
+                resource = targetRecord.Unwrap().get().target->GetCurrentBackBuffer();
+                if (resource == nullptr) {
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "TransitionResources: presentation back buffer is not available",
+                        duct::ErrorSubsystem::Rendering);
+                }
+            } else {
+                auto textureResult = owner_.registries_.textures.Lookup(
+                    barrier.texture.texture, "TransitionResources texture");
+                if (textureResult.IsErr()) {
+                    return duct::PropagateError(std::move(textureResult).TakeError(),
+                                                "TransitionResources");
+                }
+                D3D12TextureRecord& texture = textureResult.Unwrap().get();
+                auto rangeValidation = ValidateTextureBarrierRange(
+                    barrier.textureRange, texture.info, "TransitionResources");
+                if (rangeValidation.IsErr()) {
+                    return rangeValidation;
+                }
+                const auto [trackedState, trackedNative] =
+                    latestTextureState(barrier.texture.texture, texture);
+                if (trackedState != barrier.before || trackedNative != beforeNative.Unwrap()) {
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "TransitionResources: texture before state does not match tracked state",
+                        duct::ErrorSubsystem::Rendering);
+                }
+                resource = texture.resource.Get();
+                TrackTextureUse(barrier.texture.texture);
+                textureUpdates.push_back(TextureUpdate{
+                    .record = &texture,
+                    .handle = barrier.texture.texture,
+                    .state = barrier.after,
+                    .nativeState = afterNative.Unwrap(),
+                });
+            }
+            if (barrier.before == barrier.after && barrier.after == ResourceState::ShaderWrite) {
+                D3D12_RESOURCE_BARRIER uav{};
+                uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+                uav.UAV.pResource = resource;
+                nativeBarriers.push_back(uav);
+            } else {
+                AddTransitionBarrier(nativeBarriers, resource, beforeNative.Unwrap(),
+                                     afterNative.Unwrap());
+            }
+            break;
+        }
+        case ResourceBarrierKind::Buffer: {
+            auto beforeNative = ToD3D12BufferState(barrier.before);
+            if (beforeNative.IsErr()) {
+                return duct::PropagateError(std::move(beforeNative).TakeError(),
+                                            "TransitionResources");
+            }
+            auto afterNative = ToD3D12BufferState(barrier.after);
+            if (afterNative.IsErr()) {
+                return duct::PropagateError(std::move(afterNative).TakeError(),
+                                            "TransitionResources");
+            }
+            auto bufferResult =
+                owner_.registries_.buffers.Lookup(barrier.buffer, "TransitionResources buffer");
+            if (bufferResult.IsErr()) {
+                return duct::PropagateError(std::move(bufferResult).TakeError(),
+                                            "TransitionResources");
+            }
+            D3D12BufferRecord& buffer = bufferResult.Unwrap().get();
+            TrackBufferUse(barrier.buffer);
+            const auto [trackedState, trackedNative] = latestBufferState(barrier.buffer, buffer);
+            if (trackedState != barrier.before || trackedNative != beforeNative.Unwrap()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "TransitionResources: buffer before state does not match tracked state",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            if ((barrier.before == barrier.after && barrier.after == ResourceState::ShaderWrite) ||
+                (barrier.before == barrier.after &&
+                 barrier.after == ResourceState::AccelerationStructureScratch)) {
+                D3D12_RESOURCE_BARRIER uav{};
+                uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+                uav.UAV.pResource = buffer.resource.Get();
+                nativeBarriers.push_back(uav);
+            } else {
+                AddTransitionBarrier(nativeBarriers, buffer.resource.Get(), beforeNative.Unwrap(),
+                                     afterNative.Unwrap());
+            }
+            bufferUpdates.push_back(BufferUpdate{
+                .record = &buffer,
+                .handle = barrier.buffer,
+                .state = barrier.after,
+                .nativeState = afterNative.Unwrap(),
+            });
+            break;
+        }
+        case ResourceBarrierKind::AccelerationStructure:
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "TransitionResources: D3D12 acceleration structure barriers require native AS "
+                "resource ownership, which is not available",
+                duct::ErrorSubsystem::Rendering);
+        case ResourceBarrierKind::Aliasing: {
+            // D3D12_RESOURCE_BARRIER_TYPE_ALIASING declares a memory-reuse hazard between two
+            // placed resources sharing one heap range. pResourceBefore may be nullptr when the
+            // slot is fresh. This barrier does NOT update tracked resource state — the
+            // after-resource's state is established by a subsequent TransitionResources call or
+            // by the initialization policy (Discard/Clear/FullOverwrite).
+            const auto& a = barrier.aliasing;
+            ID3D12Resource* resourceBefore = nullptr;
+            if (a.before.IsValid()) {
+                if (a.before.kind == RhiAliasedResourceKind::Texture) {
+                    auto beforeResult = owner_.registries_.textures.Lookup(
+                        a.before.texture, "TransitionResources aliasing before texture");
+                    if (beforeResult.IsErr()) {
+                        return duct::PropagateError(std::move(beforeResult).TakeError(),
+                                                    "TransitionResources");
+                    }
+                    resourceBefore = beforeResult.Unwrap().get().resource.Get();
+                } else if (a.before.kind == RhiAliasedResourceKind::Buffer) {
+                    auto beforeResult = owner_.registries_.buffers.Lookup(
+                        a.before.buffer, "TransitionResources aliasing before buffer");
+                    if (beforeResult.IsErr()) {
+                        return duct::PropagateError(std::move(beforeResult).TakeError(),
+                                                    "TransitionResources");
+                    }
+                    resourceBefore = beforeResult.Unwrap().get().resource.Get();
+                }
+            }
+
+            ID3D12Resource* resourceAfter = nullptr;
+            if (a.after.kind == RhiAliasedResourceKind::Texture) {
+                auto afterResult = owner_.registries_.textures.Lookup(
+                    a.after.texture, "TransitionResources aliasing after texture");
+                if (afterResult.IsErr()) {
+                    return duct::PropagateError(std::move(afterResult).TakeError(),
+                                                "TransitionResources");
+                }
+                resourceAfter = afterResult.Unwrap().get().resource.Get();
+            } else if (a.after.kind == RhiAliasedResourceKind::Buffer) {
+                auto afterResult = owner_.registries_.buffers.Lookup(
+                    a.after.buffer, "TransitionResources aliasing after buffer");
+                if (afterResult.IsErr()) {
+                    return duct::PropagateError(std::move(afterResult).TakeError(),
+                                                "TransitionResources");
+                }
+                resourceAfter = afterResult.Unwrap().get().resource.Get();
+            }
+
+            D3D12_RESOURCE_BARRIER aliasingBarrier{};
+            aliasingBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+            aliasingBarrier.Aliasing.pResourceBefore = resourceBefore;
+            aliasingBarrier.Aliasing.pResourceAfter = resourceAfter;
+            nativeBarriers.push_back(aliasingBarrier);
+            break;
+        }
+        }
+    }
+
+    if (!nativeBarriers.empty()) {
+        commandList_.ResourceBarrier(static_cast<UINT>(nativeBarriers.size()),
+                                     nativeBarriers.data());
+    }
+    for (const TextureUpdate& update : textureUpdates) {
+        update.record->currentState = update.state;
+        update.record->nativeState = update.nativeState;
+    }
+    for (const BufferUpdate& update : bufferUpdates) {
+        update.record->currentState = update.state;
+        update.record->nativeState = update.nativeState;
+    }
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
+                                                            TextureHandle destination,
+                                                            const TextureCopyRegion& region)
+    -> Result<void> {
+    auto recording = RequireRecording("CopyTextureRegion");
+    if (recording.IsErr()) {
+        return recording;
+    }
+    auto validation = ValidateTextureCopyRegion(source, destination, region);
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    auto destinationResult =
+        owner_.registries_.textures.Lookup(destination, "CopyTextureRegion destination");
+    if (destinationResult.IsErr()) {
+        return Result<void>::Err(std::move(destinationResult).TakeError());
+    }
+    D3D12TextureRecord& destinationRecord = destinationResult.Unwrap().get();
+    if (!HasAnyFlag(destinationRecord.info.usage, TextureUsage::TransferDst) ||
+        destinationRecord.currentState != ResourceState::CopyDst) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: destination requires TransferDst usage and CopyDst state",
+            duct::ErrorSubsystem::Rendering);
+    }
+
+    ID3D12Resource* sourceResource = nullptr;
+    TextureInfo sourceInfo{};
+    D3D12TextureRecord* sourceRecord = nullptr;
+    if (source.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+        auto targetRecord =
+            owner_.ResolveActivePresentationRecord(source.presentationTarget, "CopyTextureRegion");
+        if (targetRecord.IsErr()) {
+            return Result<void>::Err(std::move(targetRecord).TakeError());
+        }
+        auto& presentationRecord = targetRecord.Unwrap().get();
+        const D3D12PresentationTarget* target = presentationRecord.target.get();
+        sourceResource = target->GetCurrentBackBuffer();
+        if (!target->IsInitialized() || sourceResource == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "CopyTextureRegion: presentation image is unavailable",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        if (!presentationRecord.transferSource) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "CopyTextureRegion: presentation target was not created for transfer source use",
+                ErrorSubsystem::Rendering);
+        }
+        sourceInfo = TextureInfo{
+            .width = target->GetWidth(),
+            .height = target->GetHeight(),
+            .depth = 1,
+            .mipLevels = 1,
+            .arrayLayers = 1,
+            .format = target->GetFormat(),
+            .dimension = TextureDimension::Texture2D,
+            .usage = TextureUsage::TransferSrc,
+            .samples = 1,
+        };
+    } else {
+        auto sourceResult =
+            owner_.registries_.textures.Lookup(source.texture, "CopyTextureRegion source");
+        if (sourceResult.IsErr()) {
+            return Result<void>::Err(std::move(sourceResult).TakeError());
+        }
+        sourceRecord = &sourceResult.Unwrap().get();
+        sourceResource = sourceRecord->resource.Get();
+        sourceInfo = sourceRecord->info;
+        if (!HasAnyFlag(sourceInfo.usage, TextureUsage::TransferSrc) ||
+            sourceRecord->currentState != ResourceState::CopySrc) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "CopyTextureRegion: source requires TransferSrc usage and CopySrc state",
+                duct::ErrorSubsystem::Rendering);
+        }
+    }
+
+    if (sourceInfo.format != destinationRecord.info.format || sourceInfo.samples != 1 ||
+        destinationRecord.info.samples != 1 ||
+        sourceInfo.dimension != TextureDimension::Texture2D ||
+        destinationRecord.info.dimension != TextureDimension::Texture2D) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: textures must be matching single-sample 2D formats",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const bool invalidSubresource =
+        region.sourceSubresource.mipLevel >= sourceInfo.mipLevels ||
+        region.sourceSubresource.arrayLayer >= sourceInfo.arrayLayers ||
+        region.destinationSubresource.mipLevel >= destinationRecord.info.mipLevels ||
+        region.destinationSubresource.arrayLayer >= destinationRecord.info.arrayLayers;
+    if (invalidSubresource) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: subresource is out of range",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    const auto sourceWidth = MipExtent(sourceInfo.width, region.sourceSubresource.mipLevel);
+    const auto sourceHeight = MipExtent(sourceInfo.height, region.sourceSubresource.mipLevel);
+    const auto destinationWidth =
+        MipExtent(destinationRecord.info.width, region.destinationSubresource.mipLevel);
+    const auto destinationHeight =
+        MipExtent(destinationRecord.info.height, region.destinationSubresource.mipLevel);
+    const bool outOfBounds = region.sourceOffsetX > sourceWidth ||
+                             region.width > sourceWidth - region.sourceOffsetX ||
+                             region.sourceOffsetY > sourceHeight ||
+                             region.height > sourceHeight - region.sourceOffsetY ||
+                             region.destinationOffsetX > destinationWidth ||
+                             region.width > destinationWidth - region.destinationOffsetX ||
+                             region.destinationOffsetY > destinationHeight ||
+                             region.height > destinationHeight - region.destinationOffsetY;
+    if (outOfBounds || region.depth != 1 || region.sourceOffsetZ != 0 ||
+        region.destinationOffsetZ != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureRegion: region exceeds a 2D texture subresource",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+
+    D3D12_TEXTURE_COPY_LOCATION sourceLocation{};
+    sourceLocation.pResource = sourceResource;
+    sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    sourceLocation.SubresourceIndex =
+        source.kind == RenderingAttachmentTargetKind::PresentationTarget
+            ? 0
+            : SubresourceIndex(sourceRecord->desc, region.sourceSubresource);
+    D3D12_TEXTURE_COPY_LOCATION destinationLocation{};
+    destinationLocation.pResource = destinationRecord.resource.Get();
+    destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    destinationLocation.SubresourceIndex =
+        SubresourceIndex(destinationRecord.desc, region.destinationSubresource);
+    const D3D12_BOX sourceBox{
+        .left = region.sourceOffsetX,
+        .top = region.sourceOffsetY,
+        .front = 0,
+        .right = region.sourceOffsetX + region.width,
+        .bottom = region.sourceOffsetY + region.height,
+        .back = 1,
+    };
+    commandList_.CopyTextureRegion(&destinationLocation, region.destinationOffsetX,
+                                   region.destinationOffsetY, 0, &sourceLocation, &sourceBox);
+    TrackTextureUse(destination);
+    if (source.kind == RenderingAttachmentTargetKind::Texture) {
+        TrackTextureUse(source.texture);
+    }
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
+    auto recording = RequireRecording("SetPipeline");
+    if (recording.IsErr()) {
+        return recording;
+    }
+
+    auto pipelineResult =
+        owner_.registries_.graphicsPipelines.Lookup(pipeline, "SetPipeline graphics pipeline");
+    if (pipelineResult.IsErr()) {
+        return Result<void>::Err(std::move(pipelineResult).TakeError());
+    }
+    D3D12GraphicsPipelineRecord& pipelineRecord = pipelineResult.Unwrap().get();
+    auto layoutResult = owner_.registries_.pipelineLayouts.Lookup(pipelineRecord.pipelineLayout,
+                                                                  "SetPipeline pipeline layout");
+    if (layoutResult.IsErr()) {
+        return Result<void>::Err(std::move(layoutResult).TakeError());
+    }
+    D3D12PipelineLayoutRecord& layoutRecord = layoutResult.Unwrap().get();
+    if (!pipelineRecord.pipeline.IsValid() || !layoutRecord.rootSignature.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetPipeline: D3D12 pipeline or root signature is not live",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (state_ == State::InRendering) {
+        auto compatibility = ValidateD3D12RenderingPipelineCompatibility(
+            activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
+            pipelineRecord.colorAttachmentFormat, pipelineRecord.depthAttachmentFormat);
+        if (compatibility.IsErr()) {
+            return compatibility;
+        }
+    }
+    const D3D_PRIMITIVE_TOPOLOGY topology = ToD3D12PrimitiveTopology(pipelineRecord.topology);
+    if (topology == D3D_PRIMITIVE_TOPOLOGY_UNDEFINED) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetPipeline: primitive topology is unsupported",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+
+    commandList_.SetGraphicsRootSignature(layoutRecord.rootSignature.Native());
+    commandList_.SetPipelineState(pipelineRecord.pipeline.Native());
+    commandList_.IASetPrimitiveTopology(topology);
+    TrackGraphicsPipelineUse(pipeline);
+    TrackPipelineLayoutUse(pipelineRecord.pipelineLayout);
+    hasBoundGraphicsPipeline_ = true;
+    boundPipeline_ = pipeline;
+    boundPipelineLayout_ = pipelineRecord.pipelineLayout;
+    boundPipelineColorAttachmentFormat_ = pipelineRecord.colorAttachmentFormat;
+    boundPipelineDepthAttachmentFormat_ = pipelineRecord.depthAttachmentFormat;
+    boundVertexStride_ = pipelineRecord.vertexStride;
+    hasBoundVertexBuffer_ = false;
+    hasBoundIndexBuffer_ = false;
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::SetViewport(const Viewport& viewport) -> Result<void> {
+    auto recording = RequireRecording("SetViewport");
+    if (recording.IsErr()) {
+        return recording;
+    }
+    if (!std::isfinite(viewport.x) || !std::isfinite(viewport.y) ||
+        !std::isfinite(viewport.width) || !std::isfinite(viewport.height) ||
+        !std::isfinite(viewport.minDepth) || !std::isfinite(viewport.maxDepth) ||
+        viewport.width <= 0.0f || viewport.height <= 0.0f) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetViewport: viewport values must be finite and non-zero",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+
+    D3D12_VIEWPORT native{};
+    native.TopLeftX = viewport.x;
+    native.TopLeftY = viewport.y;
+    native.Width = viewport.width;
+    native.Height = viewport.height;
+    native.MinDepth = viewport.minDepth;
+    native.MaxDepth = viewport.maxDepth;
+    commandList_.RSSetViewports(1, &native);
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::SetScissor(const ScissorRect& rect) -> Result<void> {
+    auto recording = RequireRecording("SetScissor");
+    if (recording.IsErr()) {
+        return recording;
+    }
+    const auto right = static_cast<std::int64_t>(rect.x) + rect.width;
+    const auto bottom = static_cast<std::int64_t>(rect.y) + rect.height;
+    if (right > (std::numeric_limits<LONG>::max)() || bottom > (std::numeric_limits<LONG>::max)()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetScissor: rectangle exceeds D3D12 LONG range",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    D3D12_RECT native{};
+    native.left = static_cast<LONG>(rect.x);
+    native.top = static_cast<LONG>(rect.y);
+    native.right = static_cast<LONG>(right);
+    native.bottom = static_cast<LONG>(bottom);
+    commandList_.RSSetScissorRects(1, &native);
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offset)
+    -> Result<void> {
+    auto recording = RequireRecording("SetVertexBuffer");
+    if (recording.IsErr()) {
+        return recording;
+    }
+    if (!hasBoundGraphicsPipeline_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetVertexBuffer requires a graphics pipeline bound",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (boundVertexStride_ == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetVertexBuffer: bound pipeline has no vertex buffer layout",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    auto bufferResult = owner_.registries_.buffers.Lookup(buffer, "SetVertexBuffer");
+    if (bufferResult.IsErr()) {
+        return Result<void>::Err(std::move(bufferResult).TakeError());
+    }
+    D3D12BufferRecord& record = bufferResult.Unwrap().get();
+    if (!HasAnyFlag(record.info.usage, BufferUsage::Vertex)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetVertexBuffer: buffer must have Vertex usage",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (record.info.memoryUsage == MemoryUsage::GpuToCpu) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetVertexBuffer: readback buffers cannot be vertex buffers",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (offset >= record.info.size) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetVertexBuffer: offset exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    const std::uint64_t byteSize = record.info.size - offset;
+    if (byteSize > (std::numeric_limits<UINT>::max)()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetVertexBuffer: D3D12 view size exceeds UINT range",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    D3D12_VERTEX_BUFFER_VIEW view{};
+    view.BufferLocation = record.resource->GetGPUVirtualAddress() + offset;
+    view.SizeInBytes = static_cast<UINT>(byteSize);
+    view.StrideInBytes = boundVertexStride_;
+    commandList_.IASetVertexBuffers(0, 1, &view);
+    TrackBufferUse(buffer);
+    hasBoundVertexBuffer_ = true;
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_t offset)
+    -> Result<void> {
+    auto recording = RequireRecording("SetIndexBuffer");
+    if (recording.IsErr()) {
+        return recording;
+    }
+    auto indexValidation = ValidateIndexBufferBinding(buffer, offset);
+    if (indexValidation.IsErr()) {
+        return indexValidation;
+    }
+    auto bufferResult = owner_.registries_.buffers.Lookup(buffer, "SetIndexBuffer");
+    if (bufferResult.IsErr()) {
+        return Result<void>::Err(std::move(bufferResult).TakeError());
+    }
+    D3D12BufferRecord& record = bufferResult.Unwrap().get();
+    if (!HasAnyFlag(record.info.usage, BufferUsage::Index)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetIndexBuffer: buffer must have Index usage",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (record.info.memoryUsage == MemoryUsage::GpuToCpu) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetIndexBuffer: readback buffers cannot be index buffers",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (offset >= record.info.size) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetIndexBuffer: offset exceeds buffer size",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    const std::uint64_t byteSize = record.info.size - offset;
+    if (byteSize > (std::numeric_limits<UINT>::max)()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetIndexBuffer: D3D12 view size exceeds UINT range",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    D3D12_INDEX_BUFFER_VIEW view{};
+    view.BufferLocation = record.resource->GetGPUVirtualAddress() + offset;
+    view.SizeInBytes = static_cast<UINT>(byteSize);
+    view.Format = DXGI_FORMAT_R32_UINT;
+    commandList_.IASetIndexBuffer(&view);
+    TrackBufferUse(buffer);
+    hasBoundIndexBuffer_ = true;
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::SetBindGroup(std::uint32_t groupIndex,
+                                                       PipelineHandle pipelineLayout,
+                                                       BindGroupHandle bindGroup) -> Result<void> {
+    auto recording = RequireRecording("SetBindGroup");
+    if (recording.IsErr()) {
+        return recording;
+    }
+    auto layoutResult =
+        owner_.registries_.pipelineLayouts.Lookup(pipelineLayout, "SetBindGroup pipeline layout");
+    if (layoutResult.IsErr()) {
+        return Result<void>::Err(std::move(layoutResult).TakeError());
+    }
+    D3D12PipelineLayoutRecord& layout = layoutResult.Unwrap().get();
+    if (groupIndex >= layout.bindGroupLayouts.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetBindGroup: group index is outside pipeline layout",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    auto bindGroupResult = owner_.registries_.bindGroups.Lookup(bindGroup, "SetBindGroup");
+    if (bindGroupResult.IsErr()) {
+        return Result<void>::Err(std::move(bindGroupResult).TakeError());
+    }
+    D3D12BindGroupRecord& group = bindGroupResult.Unwrap().get();
+    if (group.layout != layout.bindGroupLayouts[groupIndex]) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetBindGroup: bind group layout does not match pipeline slot",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!layout.rootSignature.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetBindGroup: pipeline layout root signature is not live",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (hasBoundGraphicsPipeline_ && pipelineLayout != boundPipelineLayout_) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetBindGroup: pipeline layout does not match the bound graphics pipeline",
+            duct::ErrorSubsystem::Rendering);
+    }
+
+    ID3D12DescriptorHeap* heaps[] = {
+        owner_.descriptorStorage_.ViewHeap(),
+        owner_.descriptorStorage_.SamplerHeap(),
+    };
+    commandList_.SetDescriptorHeaps(2, heaps);
+    commandList_.SetGraphicsRootSignature(layout.rootSignature.Native());
+    TrackPipelineLayoutUse(pipelineLayout);
+
+    for (const D3D12RootDescriptorTable& table : layout.rootSignaturePlan.tables) {
+        if (table.groupIndex != groupIndex) {
+            continue;
+        }
+        const D3D12BindGroupRecord::DescriptorSlot* slot = nullptr;
+        for (const auto& candidate : group.descriptors) {
+            if (candidate.binding == table.binding) {
+                slot = &candidate;
+                break;
+            }
+        }
+        if (slot == nullptr) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "SetBindGroup: bind group descriptor slot is missing for root table",
+                duct::ErrorSubsystem::Rendering);
+        }
+        auto slotValidation = ValidateD3D12DescriptorTableSlot(table.kind, slot->type);
+        if (slotValidation.IsErr()) {
+            return slotValidation;
+        }
+        switch (table.kind) {
+        case D3D12RootDescriptorTableKind::Cbv:
+            if (!slot->hasView) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "SetBindGroup: root table requires a live CBV descriptor",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            if (!slot->bufferHandle.IsValid()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "SetBindGroup: CBV descriptor has not been written with a buffer",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            TrackBufferUse(slot->bufferHandle);
+            commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
+            break;
+        case D3D12RootDescriptorTableKind::Srv:
+            if (!slot->hasView) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "SetBindGroup: root table requires a live SRV descriptor",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            if (!slot->textureHandle.IsValid()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "SetBindGroup: SRV descriptor has not been written with a texture",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            TrackTextureUse(slot->textureHandle);
+            commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
+            break;
+        case D3D12RootDescriptorTableKind::Sampler:
+            if (!slot->hasSampler) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "SetBindGroup: root table requires a live sampler descriptor",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            if (!slot->samplerHandle.IsValid()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "SetBindGroup: sampler descriptor has not been written with a sampler",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex,
+                                                        slot->sampler.gpu);
+            break;
+        }
+    }
+    TrackBindGroupUse(bindGroup);
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::Draw(std::uint32_t vertexCount,
+                                               std::uint32_t instanceCount,
+                                               std::uint32_t firstVertex,
+                                               std::uint32_t firstInstance) -> Result<void> {
+    auto rendering = RequireRendering("Draw");
+    if (rendering.IsErr()) {
+        return rendering;
+    }
+    if (vertexCount == 0 || instanceCount == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Draw: vertexCount and instanceCount must be > 0",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    auto pipelineValidation = ValidateBoundPipelineForActiveRendering("Draw");
+    if (pipelineValidation.IsErr()) {
+        return pipelineValidation;
+    }
+    if (boundVertexStride_ != 0 && !hasBoundVertexBuffer_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Draw: vertex buffer must be bound for this pipeline",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    commandList_.DrawInstanced(vertexCount, instanceCount, firstVertex, firstInstance);
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::DrawIndexed(std::uint32_t indexCount,
+                                                      std::uint32_t instanceCount,
+                                                      std::uint32_t firstIndex,
+                                                      std::int32_t vertexOffset,
+                                                      std::uint32_t firstInstance) -> Result<void> {
+    auto rendering = RequireRendering("DrawIndexed");
+    if (rendering.IsErr()) {
+        return rendering;
+    }
+    auto validation = ValidateDrawIndexedArgs(indexCount, instanceCount);
+    if (validation.IsErr()) {
+        return validation;
+    }
+    auto pipelineValidation = ValidateBoundPipelineForActiveRendering("DrawIndexed");
+    if (pipelineValidation.IsErr()) {
+        return pipelineValidation;
+    }
+    if (boundVertexStride_ != 0 && !hasBoundVertexBuffer_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DrawIndexed: vertex buffer must be bound for this pipeline",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!hasBoundIndexBuffer_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DrawIndexed: index buffer must be bound",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    commandList_.DrawIndexedInstanced(indexCount, instanceCount, firstIndex, vertexOffset,
+                                      firstInstance);
+    return Result<void>::Ok();
+}
+
+auto D3D12Device::Impl::D3D12CommandList::PushConstants(PipelineHandle pipelineLayout,
+                                                        ShaderStageMask stages,
+                                                        std::uint32_t offset,
+                                                        std::span<const std::byte> data)
+    -> Result<void> {
+    auto recording = RequireRecording("PushConstants");
+    if (recording.IsErr()) {
+        return recording;
+    }
+    auto validation = ValidatePushConstantsArgs(pipelineLayout, stages, offset, data,
+                                                owner_.featureProfile_.maxPushConstantBytes);
+    if (validation.IsErr()) {
+        return validation;
+    }
+    auto layoutResult =
+        owner_.registries_.pipelineLayouts.Lookup(pipelineLayout, "PushConstants pipeline layout");
+    if (layoutResult.IsErr()) {
+        return Result<void>::Err(std::move(layoutResult).TakeError());
+    }
+    D3D12PipelineLayoutRecord& layout = layoutResult.Unwrap().get();
+    if (hasBoundGraphicsPipeline_ && pipelineLayout != boundPipelineLayout_) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "PushConstants: pipeline layout does not match the bound graphics pipeline",
+            duct::ErrorSubsystem::Rendering);
+    }
+    auto coverage =
+        ValidatePushConstantRangeCoverage(layout.rootSignaturePlan, stages, offset, data);
+    if (coverage.IsErr()) {
+        return Result<void>::Err(std::move(coverage).TakeError());
+    }
+    const D3D12RootConstantRange* range = coverage.Unwrap();
+    const std::uint32_t dwordOffset = (offset - range->offsetBytes) / 4;
+    const std::uint32_t dwordCount = static_cast<std::uint32_t>(data.size() / 4);
+    commandList_.SetGraphicsRootSignature(layout.rootSignature.Native());
+    commandList_.SetGraphicsRoot32BitConstants(range->rootParameterIndex, dwordCount, data.data(),
+                                               dwordOffset);
+    TrackPipelineLayoutUse(pipelineLayout);
+    return Result<void>::Ok();
+}
+
+} // namespace duct::rhi::d3d12

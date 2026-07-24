@@ -7,7 +7,14 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_descriptor_storage.h
     d3d12_descriptor_storage.cpp
     d3d12_device.h
+    d3d12_device_internal.h
+    d3d12_device_util.h
+    d3d12_device_resource_util.h
     d3d12_device.cpp
+    d3d12_command_list.cpp
+    d3d12_device_binding.cpp
+    d3d12_device_memory.cpp
+    d3d12_device_presentation.cpp
     d3d12_device_lost.h
     d3d12_device_lost.cpp
     d3d12_dxc_blob.h
@@ -86,7 +93,14 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_descriptor_storage.h
     d3d12_descriptor_storage.cpp
     d3d12_device.h
+    d3d12_device_internal.h
+    d3d12_device_util.h
+    d3d12_device_resource_util.h
     d3d12_device.cpp
+    d3d12_command_list.cpp
+    d3d12_device_binding.cpp
+    d3d12_device_memory.cpp
+    d3d12_device_presentation.cpp
     d3d12_device_lost.h
     d3d12_device_lost.cpp
     d3d12_dxc_blob.h
