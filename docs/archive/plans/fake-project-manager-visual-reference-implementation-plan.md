@@ -1,5 +1,11 @@
 # Fake Project Manager Visual Reference Implementation Plan
 
+> Status: completed and archived (2026-07-26)
+>
+> The unchecked boxes below are preserved as the original execution template. They are not the
+> completion authority: the implemented reference surface, approved shared chrome, generated icon
+> assets, product integration, and archived PM4 closure evidence supersede this stale checklist.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
 > (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.

@@ -45,7 +45,7 @@
 | **P2** | **GPU 上传全同步**，每次上传独立 command buffer + submit + 等 fence，阻塞渲染线程 | `engine/rendering/gpu_runtime/gpu_runtime_upload.cpp:259` 调 `state_->device->CopyBuffer(...)` 后在 `:268` 立刻 `MarkUploadResident(ticket, {.synchronousCopyComplete = true})`（texture 路径同构，见 `:430`）；`engine/rendering/vulkan/vk_copy_service.cpp:729` `SubmitAndWait` 定义，被 `:204`（CopyBuffer）/`:375`（CopyBufferToTexture）/`:623`（CopyTextureToBuffer）调用；`BeginUploadBatch` 全仓 **0** |
 | **P3** | **产品 UI 仍无法创建/删除实体**；CV-2 已闭合 Create/Reparent 模型命令，Delete 等待通用子树快照前置 | `editor-app/**` 仍未消费实体生命周期命令，`hierarchy_panel.h:8` 仍显式声明 "Read-only Scene Hierarchy panel"；`editor_documents` 已有稳定 `SceneEntityId` 的 `CreateEntityCommand` / `ReparentEntityCommand`，但没有 `DeleteEntityCommand`，原因与停止证据见 §5 |
 | **P4** | **God file 集中在少数文件**，维护风险。**注意：初稿点名的头号目标已在本分支消失**，当前 Top 5 已换人，详见 §1.4-A | `engine/rendering/pipelines/forward/traditional_geometry_backend.cpp` **2,371 行**；`engine/ui/imgui_backend/imgui_viewport_owner_internal.cpp` **1,854 行**；`engine/ui/dgui/dgui_controls.cpp` **1,680 行**；`engine/rendering/vulkan/vk_presentation_owner.cpp` **1,671 行**；`engine/rendering/render_residency/render_residency_manager.cpp` **1,448 行**。参照：`d3d12_device.cpp` 已从 main 的 4,827 行降到 **587 行**；`vk_device.cpp` 1,199 → **1,091 行** |
-| **P5** | **文档体量偏大**：256 个 md / **139,077 行**，对 281,929 行 C++（1,290 个 `.cpp/.h`）。`docs/plans/` 有 **22 份**活跃计划，其中多份已完成但未归档 | `docs/plans/` 目录枚举（§7.3 A 有逐份判定表）；`docs/README.md` 生命周期规则要求完成后移入 `archive/` |
+| **P5** | **文档体量偏大**：审计时 256 个 md / **139,077 行**，对 281,929 行 C++（1,290 个 `.cpp/.h`）。当时 `docs/plans/` 有 **22 份**文档，其中多份已完成但未归档；CV-4 已将活跃集合收敛到 17 份 | `docs/plans/` 当前枚举与 §7 完成记录；`docs/README.md` 生命周期规则要求完成后移入 `archive/` |
 | **P6** | **启动闪屏投入与产出错配**：`startup_presentation` **4,700 行 / 20 文件**（Win32 独占 + 独立线程 + D2D/DirectWrite + 多 DPI tier；Linux 仅 50 行 typed-unavailable stub）用于"启动时显示 logo 与进度" | `engine/platform/startup_presentation/**`；`linux/startup_window_linux.cpp:13-14`（`MakeLinuxUnavailableDiagnostic`）、`:31`、`:36` |
 | **P7** | **DGUI 对 ImGui 的依赖未被点名收口，且样式系统有两个真相源**——不是抽象层次错误（见 1.3 更正），而是依赖边界模糊 + 重复 | 样式栈调用共 **41** 处与 DGUI 自有 theme 并存；`DockBuilderSplitNode`×3；`InputTextWithHint`×3；`imgui_internal.h` 被 **4 个**文件 include，其中 **3 个不在 `internal/` 下**——`dgui_controls.cpp:10`、`dgui_dock_layout_service.cpp:7`、`dgui_frame.cpp:9`，仅 `internal/dgui_native_window.h:4` 在预期位置。**这直接影响 CV-5 步骤 6 的可行性，见 §8.5** |
 | **P8** | **同一仓库并存两种 UI 构建模式**：`editor_surfaces` 用 canvas + hit-target，`editor_panels` 用 widget 级 desc API | `editor_surfaces` 高频用 `DguiVec`(665)/`DguiCanvas`(13)/`DguiHitTargetDesc`(19)；`editor_panels` 用 `DguiFloatEditDesc`/`DguiBoolEditDesc`/`DguiTreeNodeDesc` |
@@ -153,7 +153,7 @@
 | **CV-1** | Forward SceneColor/SceneDepth 迁移为 transient | P1 | 中 | CV-0 |
 | **CV-2** | 编辑器实体命令层闭环（**UI 重写的前置**） | P3 | 小（已重切，见 §5） | CV-0 |
 | **CV-3** | GPU 上传批处理合并 | P2 | 中大 | CV-1 |
-| **CV-4** | 计划归档与文档债务收敛（**god file 部分已由分支完成，见 §1.4-A**） | P5（P4 已闭合） | 小（已缩小） | 其余全部 |
+| **CV-4** | 计划归档与文档债务收敛（**已完成；god file 部分已由分支完成，见 §1.4-A**） | P5（P4 已闭合） | 小（已缩小） | 其余全部 |
 | **CV-5** | DGUI → ImGui 依赖收口 | P7, P8 | 中小 | CV-0；**须早于编辑器 UI 重写** |
 
 > **背景变更（2026-07-25）**：用户已决定**重写编辑器 UI**。这改变了两个批次的定位——CV-2 从"顺带补功能"变成**重写的前置条件**（模型层必须先完整，否则新 UI 会建在不完整模型上），CV-5 从"可选清理"变成**重写前必须定调的方向**（决定新 UI 建在哪一层）。UI 重写方案本身不在本计划范围，待用户另行提出。
@@ -628,99 +628,80 @@ blocking copy batch、move-only `GpuUploadBatch` 和单活动 `RenderResidencyUp
 
 ## 7. CV-4 — 计划归档与文档债务收敛
 
-> **本批次已于 2026-07-25 按分支实际状态缩小。** 初稿的 C 小节（拆 `d3d12_device.cpp`）与 B 小节
-> （压缩 `CODEBASE_REALITY.md` 到 400 行）**都已经由本分支的其他批次完成**，详见 §1.4-A / §1.4-B。
-> **本批次现在实质上只剩 A 小节：把已完成的计划文档归档。**
+> **Status: completed (2026-07-26).** 本批次按当前仓库事实归档 5 份已闭合文档，
+> `docs/plans/` 从 22 份收敛到 17 份。初稿的 C 小节（拆 `d3d12_device.cpp`）与 B 小节
+> （压缩 `CODEBASE_REALITY.md` 到 400 行）均已由其他批次完成，本批次未重做。
 
-### 7.1 目标
+### 7.1 完成结果
 
-把 `docs/plans/` 恢复成"只含活跃计划"的状态，让 22 份里已完成的部分按 `docs/README.md` 生命周期规则进入 `archive/`。
+`docs/plans/` 已恢复为“只含活跃计划”的状态。归档动作分为三个不可拆散的闭合组：
 
-### 7.2 非目标
+1. M1 Diagnostics docking 单份规格：代码、双 backend 人工验收和资源归零证据均已存在。
+2. PM1 visual reference 规格与 implementation plan：正式 reference surface、shared chrome 和
+   后续 PM4 closure 已证明完成。
+3. Import/Restore icon 规格与 implementation plan：批准的源 SVG 几何已落地，生成物一致，
+   语义角色继续由真实产品路径消费。
+
+归档前已为五份文档补充诚实的 closure header。旧 implementation plan 中未维护的 checkbox
+作为历史执行模板保留，不被改写成伪造的逐步执行证据。
+
+### 7.2 保持不变的非目标
 
 - **不做**任何 god file 拆分。P4 的头号目标已闭合，新出现的两个大文件已决策为"观察，不拆"（§1.4-A）。
 - **不重写也不再压缩** `CODEBASE_REALITY.md`——它已是 395 行，达标。仅当 CV-1/CV-2/CV-3 改变了事实时按各批次自己的文档步骤更新。
 - 不删除 `archive/` 中任何内容。
-- **不归档本分支当期活跃的台账**（见 §7.3 A 判定表中标 `活跃` 的项）。
+- **不归档**仍等待人工验收、远程证据、UI 重写决策或尚未执行的计划。
 
-### 7.3 实施步骤
+### 7.3 剩余活跃计划
 
-**A. 计划归档（按 `docs/README.md` 生命周期规则）— 本批次的唯一实质工作**
+归档后的 17 份活跃文档由以下四组构成：
 
-`docs/plans/` 现有 **22 份**文档。判定依据：该计划的验收标准是否已由代码 / `CODEBASE_REALITY.md` 证实，**以及它是否仍被活跃文档引用**。归档目标为 `docs/archive/` 对应子目录（现有子目录：`culling`、`editor-e6`、`foundation-batches`、`jobs`、`legacy`、`phase-2`、`plans`、`rendering-infrastructure`）。
+| 组 | 数量 | 保持活跃的理由 |
+|---|---:|---|
+| RF-12 ~ RF-19 | 8 | 未执行的前瞻 rendering 规格 |
+| Convergence macro plan | 1 | CV-5 尚未完成 |
+| Startup / multi-window / presentation 台账与规格 | 6 | 仍有人工验收或新鲜远程 GPU 证据边界；已完成的 presentation owner 子计划随父台账保留 |
+| UI0 / UI industrial remediation | 2 | 处置依赖尚未确定的编辑器 UI 重写方案 |
 
-下表是复核时逐份读取 header 与引用关系后的**初判**。执行时仍须逐份确认——header 自述的 Status 不是最终依据，代码与验收材料才是。
+UI0 与 UI industrial remediation 描述旧 UI 地基路线，可能整体废弃而非完成。CV-4 没有权限
+替用户决定新 UI 合同，因此继续保持活跃；未来一旦方向确定，废弃文档也必须归档而不是删除。
 
-| 文档 | header 自述状态 | 被活跃文档引用 | 初判 |
-|------|------|------|------|
-| `batch-rf-12` ~ `batch-rf-19`（8 份） | active executable spec | 相互链式引用 | **保持活跃**（未执行的前瞻计划） |
-| `convergence-remediation-plan.md`（本文件） | active macro plan | — | **保持活跃**（CV 全部完成后归档，见 §11.4） |
-| `editor-startup-multi-window-pr1-remediation-plan.md` | 仅余 #7 的新鲜 GitHub 证据 | 被 `strict-gpu-gate`、`presentation-owner` 引用 | **保持活跃**（未收尾） |
-| `strict-gpu-gate-hardening-plan.md` | SGG-1~5 完成，SGG-5 待远程 run 绑定，SGG-6 延期 | 被 `presentation-owner` 引用 | **保持活跃**（未收尾） |
-| `presentation-owner-decomposition-plan.md` | P12-A~E 完成，等待父台账随 PR 归档 | 被父台账 `:647` 引用 | **随父台账一并归档**（不单独移） |
-| `batch-m1-platform-multi-window-foundation-spec.md` | 自动化认证通过；人工矩阵与用户签收未完成 | 被 `s1`、`workspace-v2` 引用 | **保持活跃**（人工验收未闭合） |
-| `batch-s1-editor-startup-loading-spec.md` | S1-D/E 通过；人工/产品验收 gate 未完成 | 被 `m1`、`workspace-v2` 引用 | **保持活跃**（同上） |
-| `editor-startup-and-workspace-v2-plan.md` | 工程验证通过；人工验收未完成；Track W 撤回 | 被 `m1`、`s1` 引用 | **保持活跃**（同上） |
-| `batch-m1-multi-window-diagnostics-docking-spec.md` | 无 Status 字段（28 行小 spec） | 被 runbook `:536`/`:550` 引用 | **需确认**：若诊断窗口修正已落地则归档，但须先把 runbook 的两处引用改指向 archive 路径 |
-| `batch-ui0-editor-ui-foundation-reconstruction-spec.md` | in progress；多项 gate 未闭合 | 被 `ui-refactor-industrial` `:2624` 引用 | **保持活跃**，但**须与 UI 重写决策合并判断**（见下方注） |
-| `ui-refactor-industrial-remediation-implementation.md` | Active / Blocking Remediation | 自引用 | **同上，与 UI 重写决策合并判断** |
-| `batch-pm1-fake-project-manager-visual-reference-spec.md` | implemented; 视觉细化已批准 | 被 `fake-pm-*-implementation-plan` `:331` 引用 | **可归档**（连同其 implementation plan 一起移，保持引用闭合） |
-| `fake-project-manager-visual-reference-implementation-plan.md` | 逐任务 checkbox 计划 | 自引用 | **可归档**（须先确认 checkbox 全勾） |
-| `batch-pm1-import-restore-icon-refinement-spec.md` | Approved design; 实现待用户审阅 | 无 | **需确认**：若图标已替换则连同 implementation plan 归档，否则保持活跃 |
-| `import-restore-icon-refinement-plan.md` | 逐任务 checkbox 计划 | 无 | **同上，与其 spec 成对处理** |
+### 7.4 引用与生命周期闭合
 
-> **注（UI0 与 ui-refactor 两份的特殊处置）**：用户已决定重写编辑器 UI（见 §2 背景变更）。这两份文档描述的是**旧 UI 地基重建**路线，可能整体作废而非"完成"。**处置须等 UI 重写方案确定后再定**，本批次**不动这两份**——按 `docs/README.md`，废弃也要走归档而非删除，但"是否废弃"不是 CV-4 能自行判断的。
+执行前发现旧计划要求把 active runbook 的引用改向 archive 路径，这与 `docs/README.md`
+“活跃文档不得引用 archive 文档”的生命周期规则冲突。实际处置是：
 
-移动后**必须全仓 grep 重接引用**（`docs/README.md` 第 57 行要求），并确认 `archive/` 内文档不被活跃文档引用。注意 `batch-m1-multi-window-diagnostics-docking-spec` 与 PM1 两组文档都存在跨文档引用，**成对/成组移动**，不要拆散。
+1. runbook 保留当时“尚未实现”的历史现场记录；
+2. 删除对已归档规格的路径依赖；
+3. 改为指向 runbook 自身 §10 的后续闭合记录；
+4. 再执行归档。
 
-**B. `CODEBASE_REALITY.md` — 已达标，本批次不做**
-
-该文件当前 **395 行**，初稿的"≤ 400 行"目标已满足（详见 §1.4-B）。本批次不再对它做压缩动作。CV-1 / CV-2 / CV-3 各自的文档步骤会更新它的事实内容，那属于各批次自己的验收项。
-
-**C. god file — 已由本分支其他批次完成，本批次不做**
-
-初稿的唯一目标 `d3d12_device.cpp` 已从 4,827 行降到 **587 行**，且拆法正是初稿建议的"对称于 Vulkan 后端"（详见 §1.4-A）。
-
-维持初稿的"明确不拆"清单（理由不变，行数按原始口径更新）：
-- `traditional_geometry_backend.cpp`（**2,371 行**，全仓最大）—— RF 后续批次的**删除** gate，拆分等于给将死代码投资。
-- `vk_device.cpp`（**1,091 行**）—— 已经过多轮拆分，收益递减。
-- `dgui_controls.cpp`（**1,680 行**）—— 在 CV-0 的 OVR-004 冻结区内。
-- `vk_presentation_owner.cpp`（**1,671 行**）—— **结构已复核，不拆**，见 §1.4-A-1。
-
-**唯一的例外**：`imgui_viewport_owner_internal.cpp`（**1,854 行**）已判定为**待拆**，但**不在 CV 计划内执行**——绑定到 UI 重写批次，拆法见 §1.4-A-2，并已记入 `CODEBASE_REALITY.md` 第四部分承重缺口表。
-
-### 7.4 边界情况与停止条件
-
-- 归档某份计划前，若它被任何活跃文档引用 → 要么该文档其实还活跃**不该归档**，要么须同批修正引用指向 archive 路径。§7.3 A 已标出三组已知的跨文档引用（M1-diagnostics↔runbook、PM1 spec↔implementation plan、icon spec↔implementation plan）。
-- **成对文档不得拆散归档**：spec 与其 implementation plan 必须同批移动。
-- **停止条件 1**：`batch-ui0-*` 与 `ui-refactor-industrial-*` 的处置依赖尚未确定的 UI 重写方案 → **本批次不动这两份**，等方案确定。若执行者认为该归档，**停止并报告**，不要自行判定"旧 UI 计划已废弃"。
-- **停止条件 2**：若某份文档的 header 自述"已完成"但代码或验收材料无法证实 → **停止并报告**，不要按自述归档（这正是 `CODEBASE_REALITY.md` 存在的理由：不采信文档自述）。
+因此当前没有 active 文档依赖本批次归档的五份文档，spec / implementation plan 也没有被拆散。
 
 ### 7.5 验证
 
-本批次现在是**纯文档变更**，不需要构建或 GPU gate（god file 部分已移出范围）。
+本批次是纯文档变更，不需要构建或 GPU gate。
 
 ```powershell
-# 文档结构与 archmap
+python tools\ui_icon_atlas\build_editor_icon_atlas.py --check
+python -m pytest tools\tests\test_ui_icon_atlas.py -q
 python -m archmap.cli check
 python -m archmap.cli generate
 python -m archmap.cli check --generated
-pytest tools/archmap/tests
+python -m pytest tools\archmap\tests -q
 git diff --check
 ```
 
 **验收标准**：
-- [ ] `docs/plans/` 只剩真正活跃的计划（RF-12~19、本文件、未收尾的台账、以及待 UI 决策的两份）
-- [ ] `archive/` 内文档不被任何活跃文档引用；被移动文档的入向引用已全部重接
-- [ ] 成对文档未被拆散
-- [ ] **仓库内零代码文件被修改**（`git diff --stat` 只应出现 `.md` 文件）
+- [x] `docs/plans/` 恰好剩 17 份真正活跃的计划
+- [x] 本批次归档文档没有 active 入向引用
+- [x] 成对文档未被拆散
+- [x] 仓库内零代码文件被修改
 
 ### 7.6 提交切分
 
-1. `docs(plans): archive completed pm1 visual reference specs`
-2. `docs(plans): archive completed multi-window diagnostics spec`（含 runbook 引用重接）
-
-> 初稿的第 2、3 个 commit（压缩 `CODEBASE_REALITY.md`、拆 `d3d12_device.cpp`）已删除——对应工作已完成或已移出范围。
+本批次按一个原子提交组织：`docs(plans): archive completed convergence plans`。分组提交会在中间
+状态制造 active→archive 引用或成对文档半归档，不符合生命周期不变量。
 
 ---
 
@@ -896,7 +877,7 @@ python -m pytest tools\tests -q
 | **`vk_presentation_owner.cpp`（1,671 行）是否拆** | **不拆，结论已定。** 49 个平坦方法、无嵌套巨块、职责分组连续；与 D3D12 版（708 行）的差距来自 Vulkan 显式同步而非代码质量。后续仅以行数为由重提拆分应引用 §1.4-A-1 驳回 | §1.4-A-1 |
 | **`imgui_viewport_owner_internal.cpp`（1,854 行）是否拆** | **待拆，但绑定到 UI 重写批次。** 846 行单结构体 + `ViewportRecord` 20 字段含无效状态组合（`borrowed`/`borrowedWindow`/`ownedWindow`）+ 14 个回调样板。拆法已写明；本期不动，因它在 OVR-004 冻结区内且 UI 重写会重定 viewport 所有权模型 | §1.4-A-2；`CODEBASE_REALITY.md` 第四部分 |
 | **CV-4 的 `CODEBASE_REALITY.md` 压缩** | **已达标（395 行 ≤ 400），本批次不做。** 事实内容更新归各批次自己的文档步骤 | §1.4-B；§7.3 B |
-| **CV-4 归档范围** | 按 22 份逐份初判（§7.3 A 表）。`batch-ui0-*` 与 `ui-refactor-industrial-*` **挂起**，等 UI 重写方案确定后再定废弃与否——CV-4 无权判定旧 UI 计划作废 | §7.3 A；§7.4 停止条件 1 |
+| **CV-4 归档范围** | 已按代码、生成物、人工验收与引用图证据归档 5 份闭合文档，`docs/plans/` 由 22 份收敛到 17 份。UI0 与 UI industrial remediation 两份继续挂起，等 UI 重写方案确定后再定废弃与否 | §7.1；§7.3；§7.4 |
 | **CV-5 include 边界规则的形状** | **边界设为 `dgui/**` 而非 `dgui/internal/**`。** 初稿形状会在自己仓库上立刻失败（3 处 `imgui_internal.h` 在 dgui 顶层）。收紧到 `internal/**` 记为未排期项，不得在本批次顺手做 | §8.3 分布表；§8.5 步骤 6 |
 
 ### 9.3 仍然开放的问题
@@ -918,7 +899,7 @@ python -m pytest tools\tests -q
 - [x] CV-2：Create + Reparent 命令就位，headless 测试证明 `SceneEntityId` 跨
       undo/redo 稳定、父子关系与会话内兄弟序位完整恢复；Delete 通用快照前置缺口已明确登记
 - [x] CV-3：单次上传批次单次提交（或已按 §6.7 正式否决并记录理由与测量数据）
-- [ ] CV-4：`docs/plans/` 只含活跃计划（UI0/ui-refactor 两份可合法挂起）
+- [x] CV-4：`docs/plans/` 只含 17 份活跃计划（UI0/ui-refactor 两份合法挂起）
 - [x] ~~CV-4：`CODEBASE_REALITY.md` ≤ 400 行~~ — **已达标（395 行），见 §1.4-B**
 - [x] ~~CV-4：`d3d12_device.cpp` 已对称拆分~~ — **已由本分支 d3d12 拆分批次完成（4,827 → 587 行），非 CV 成果，见 §1.4-A**
 - [ ] CV-5：ImGui 依赖表已落架构文档且每类有处置标注，DGUI 内 ImGui 样式调用数为 0，`dgui/**` 与 `imgui_backend/**` 之外的越界 include 被机器拒绝，视觉零变化

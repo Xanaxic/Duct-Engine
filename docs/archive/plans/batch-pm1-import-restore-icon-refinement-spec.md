@@ -2,7 +2,8 @@
 
 ## Status
 
-Approved design; implementation pending user review of this written spec.
+Completed and archived (2026-07-26). The approved SVG geometry is present in both source assets,
+the generated atlas is current, and the existing semantic roles remain on the product path.
 
 ## Objective
 

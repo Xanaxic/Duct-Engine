@@ -1,5 +1,11 @@
 # Import / Restore Icon Refinement Implementation Plan
 
+> Status: completed and archived (2026-07-26)
+>
+> The unchecked boxes below are preserved as the original execution template. Current repository
+> evidence is authoritative: both approved source geometries are present, generated outputs pass
+> the deterministic atlas check, and the semantic roles remain consumed by the product UI.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
 > (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.

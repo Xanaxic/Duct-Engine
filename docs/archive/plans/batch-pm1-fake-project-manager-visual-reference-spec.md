@@ -1,6 +1,7 @@
 # Batch PM1 — Fake Project Manager Visual Reference Spec
 
-Status: implemented; shared chrome visual refinement approved
+Status: completed and archived (2026-07-26); implementation and shared chrome visual refinement
+approved
 
 Scope: `duct_editor --pm-visual-preview`, plus the approved shared custom-window chrome refinement
 

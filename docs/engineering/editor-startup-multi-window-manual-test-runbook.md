@@ -533,7 +533,7 @@ M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
   明日需在诊断面板改造后重跑。
 - `Multi-Window Diagnostics` 当前以强制左上角浮层覆盖 dockspace 并拦截后方输入，严重妨碍人工测试。
   已选定“作为第四个普通 dockable 工具窗口、默认与 `Synthetic Hierarchy` 共用左侧标签组”的方案，
-  设计规格见 `docs/plans/batch-m1-multi-window-diagnostics-docking-spec.md`；尚未实现。
+  此处记录的是当时尚未实现的现场状态；后续实现与双 backend 人工签收见 §10。
 
 ### 本提交最新验证边界
 
@@ -547,7 +547,7 @@ M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
 
 ### 明日唯一续接顺序
 
-1. 实现并验证 `batch-m1-multi-window-diagnostics-docking-spec.md`。
+1. 实现并验证 Diagnostics 普通 dockable 工具窗口改造（后续已在 §10 闭合）。
 2. Vulkan/D3D12 各跑一次 scripted 1-cycle，确认仍只操作三个 synthetic tools 且最终资源归零。
 3. 重跑 D3D12 M1-F3，明确检查首次 present 前没有空白/黑白窗口闪现；通过后执行 M1-F4。
 4. 执行 Vulkan M1-F1--M1-F4。
