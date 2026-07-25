@@ -11,6 +11,11 @@
 
 **Tech Stack:** C++20、Dear ImGui docking、ImGuizmo、Duct RHI、Duct FrameGraph、SDL3、CMake、GoogleTest、Python architecture checkers。
 
+**CV-6 activation note（2026-07-26）：** 本计划 R9 只处理既有 Hierarchy draw/select migration
+residue，不授权独立建设 Delete 地基。若本计划或后继 Editor 重写增加可编辑 Hierarchy /
+Delete，必须激活 `docs/plans/batch-cv-6-delete-subtree-snapshot-spec.md`，并把 ECS/Scene
+snapshot transaction、`DeleteEntityCommand` 与默认产品 consumer 同批交付。
+
 ---
 
 # 1. Global Constraints

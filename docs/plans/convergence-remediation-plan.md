@@ -1,6 +1,6 @@
 # Duct Engine 收敛整改计划（Convergence Remediation Plan）
 
-> Status: active macro plan
+> Status: active macro plan；CV-0 ~ CV-5 执行窗口已关闭，CV-6 已提取并延后到 Editor 重写激活门（2026-07-26）
 > 立项日期：2026-07-25
 > 事实基线：`codex/worktree@5c3b05e3`（2026-07-25 复核；初稿基线是 `main`，差异见 §1.4）
 > Batch 前缀：`CV`（Convergence）
@@ -43,9 +43,9 @@
 |------|------|----------|
 | **P1** | **Forward 产品路径零 transient 资源**，frame graph 的 lifetime/aliasing/physicalization 在生产路径上没有消费者 | `engine/rendering/pipelines/forward/forward_frame_target_manager.cpp:387`（SceneColor）、`:402`（SceneDepth）、`:441`（ViewportColor）全部 `builder.ImportTexture` + `FrameResourceLifetime::ImportedPersistent`（`:396`/`:411`/`:450`）；纹理本体由 `gpuRuntime_->CreateTexture` 在 `:220`/`:258`/`:294` 自行创建并跨帧持有；`engine/rendering/pipelines/forward/**` 内 `builder.CreateTexture` / `builder.CreateBuffer` 调用数为 **0**；`forward_render_pipeline.cpp:403` 在 `plan.aliasGroups.empty() && plan.allocations.empty()` 时直接短路返回空 physicalization |
 | **P2** | **GPU 上传全同步**，每次上传独立 command buffer + submit + 等 fence，阻塞渲染线程 | `engine/rendering/gpu_runtime/gpu_runtime_upload.cpp:259` 调 `state_->device->CopyBuffer(...)` 后在 `:268` 立刻 `MarkUploadResident(ticket, {.synchronousCopyComplete = true})`（texture 路径同构，见 `:430`）；`engine/rendering/vulkan/vk_copy_service.cpp:729` `SubmitAndWait` 定义，被 `:204`（CopyBuffer）/`:375`（CopyBufferToTexture）/`:623`（CopyTextureToBuffer）调用；`BeginUploadBatch` 全仓 **0** |
-| **P3** | **产品 UI 仍无法创建/删除实体**；CV-2 已闭合 Create/Reparent 模型命令，Delete 等待通用子树快照前置 | `editor-app/**` 仍未消费实体生命周期命令，`hierarchy_panel.h:8` 仍显式声明 "Read-only Scene Hierarchy panel"；`editor_documents` 已有稳定 `SceneEntityId` 的 `CreateEntityCommand` / `ReparentEntityCommand`，但没有 `DeleteEntityCommand`，原因与停止证据见 §5 |
+| **P3** | **产品 UI 仍无法创建/删除实体**；CV-2 已闭合 Create/Reparent 模型命令，Delete 已提取为 Editor 重写激活式 Phase 0 | `editor-app/**` 仍未消费实体生命周期命令，`hierarchy_panel.h:8` 仍显式声明 "Read-only Scene Hierarchy panel"；`editor_documents` 已有稳定 `SceneEntityId` 的 `CreateEntityCommand` / `ReparentEntityCommand`，但没有 `DeleteEntityCommand`；正式规格见 `batch-cv-6-delete-subtree-snapshot-spec.md` |
 | **P4** | **God file 集中在少数文件**，维护风险。**注意：初稿点名的头号目标已在本分支消失**，当前 Top 5 已换人，详见 §1.4-A | `engine/rendering/pipelines/forward/traditional_geometry_backend.cpp` **2,371 行**；`engine/ui/imgui_backend/imgui_viewport_owner_internal.cpp` **1,854 行**；`engine/ui/dgui/dgui_controls.cpp` **1,680 行**；`engine/rendering/vulkan/vk_presentation_owner.cpp` **1,671 行**；`engine/rendering/render_residency/render_residency_manager.cpp` **1,448 行**。参照：`d3d12_device.cpp` 已从 main 的 4,827 行降到 **587 行**；`vk_device.cpp` 1,199 → **1,091 行** |
-| **P5** | **文档体量偏大**：审计时 256 个 md / **139,077 行**，对 281,929 行 C++（1,290 个 `.cpp/.h`）。当时 `docs/plans/` 有 **22 份**文档，其中多份已完成但未归档；CV-4 已将活跃集合收敛到 17 份 | `docs/plans/` 当前枚举与 §7 完成记录；`docs/README.md` 生命周期规则要求完成后移入 `archive/` |
+| **P5** | **文档体量偏大**：审计时 256 个 md / **139,077 行**，对 281,929 行 C++（1,290 个 `.cpp/.h`）。当时 `docs/plans/` 有 **22 份**文档，其中多份已完成但未归档；CV-4 将活跃集合收敛到 17 份，本次新增一份正式 CV-6 deferred spec 后当前为 18 份 | `docs/plans/` 当前枚举与 §7 完成记录；`docs/README.md` 生命周期规则要求完成后移入 `archive/` |
 | **P6** | **启动闪屏投入与产出错配**：`startup_presentation` **4,700 行 / 20 文件**（Win32 独占 + 独立线程 + D2D/DirectWrite + 多 DPI tier；Linux 仅 50 行 typed-unavailable stub）用于"启动时显示 logo 与进度" | `engine/platform/startup_presentation/**`；`linux/startup_window_linux.cpp:13-14`（`MakeLinuxUnavailableDiagnostic`）、`:31`、`:36` |
 | **P7** | ✅ **CV-5 已闭合 DGUI → ImGui 点名边界与样式单一真相源**——不是替换 host，而是集中 translation/interaction seam 并默认拒绝越权 owner | 六类依赖账已落 `docs/architecture/04-editor/dgui.md`；raw style stack 只在 `internal/dgui_native_style.cpp`，raw item state 只在 `internal/dgui_native_interaction.cpp`；`GetStyle` 仅余 scrollbar host geometry 观测；public Result 合同不变；生产树 native owner 与认证 lab/test 例外由 checker 锁定。开工基线与完成快照见 §8.3 |
 | **P8** | **同一仓库并存两种 UI 构建模式**：`editor_surfaces` 用 canvas + hit-target，`editor_panels` 用 widget 级 desc API | `editor_surfaces` 高频用 `DguiVec`(665)/`DguiCanvas`(13)/`DguiHitTargetDesc`(19)；`editor_panels` 用 `DguiFloatEditDesc`/`DguiBoolEditDesc`/`DguiTreeNodeDesc` |
@@ -159,14 +159,21 @@
 | **CV-3** | GPU 上传批处理合并 | P2 | 中大 | CV-1 |
 | **CV-4** | 计划归档与文档债务收敛（**已完成；god file 部分已由分支完成，见 §1.4-A**） | P5（P4 已闭合） | 小（已缩小） | 其余全部 |
 | **CV-5** | DGUI → ImGui 依赖收口（**已完成**） | P7, P8 | 中小 | CV-0；**须早于编辑器 UI 重写** |
-| **CV-6** | Delete 通用子树快照/恢复地基（**待独立规划与执行**） | P3 剩余项 | 中大 | CV-2；**须早于编辑器 UI 重写** |
+| **CV-6** | Delete 通用子树快照/事务恢复/产品闭环（**已提取为 deferred spec**） | P3 剩余项 | 中大 | CV-2；仅在 Editor 重写进入可编辑 Hierarchy 时激活，且必须与真实 Delete consumer 同批交付 |
 
-> **背景变更（2026-07-25）**：用户已决定**重写编辑器 UI**。这改变了两个批次的定位——CV-2 从"顺带补功能"变成**重写的前置条件**（模型层必须先完整，否则新 UI 会建在不完整模型上），CV-5 从"可选清理"变成**重写前必须定调的方向**（决定新 UI 建在哪一层）。UI 重写方案本身不在本计划范围，待用户另行提出。
+> **背景变更（2026-07-25 / 2026-07-26）**：用户已决定**重写编辑器 UI**。CV-2
+> 的 Create/Reparent 模型层与 CV-5 的 DGUI 边界已经提前闭合；但用户进一步裁决：
+> Editor 尚未重做时单独建设 Delete 快照地基没有产品价值。CV-6 因此不再作为 UI 重写前的
+> 独立前置，而是保存为 `batch-cv-6-delete-subtree-snapshot-spec.md`，只在重写进入可编辑
+> Hierarchy 时作为激活式 Phase 0，与默认产品路径的 Delete consumer 在同一 merge group
+> 内交付。UI 重写方案本身仍不在本计划范围。
 
-**执行方式已决策：严格顺序执行 CV-0 → CV-1 → CV-2 → CV-3 → CV-4 → CV-5 → CV-6。**
+**本轮执行方式已决策：严格顺序执行 CV-0 → CV-1 → CV-2 → CV-3 → CV-4 → CV-5，
+并在 CV-5 后关闭当前实现窗口。**
 CV-1 与 CV-2 文件集虽不重叠、技术上可并行，但仍要求串行，理由是回归定位成本优先于
-吞吐——收敛期出现问题时必须能立刻归因到单一批次。CV-6 尚无获批实施规格，不得从本宏计划
-概括性条目直接开工。
+吞吐——收敛期出现问题时必须能立刻归因到单一批次。CV-6 已有正式 deferred spec，但其
+激活门要求获批 Editor 重写、真实 Hierarchy Delete 入口和同批产品消费；不得把计划存在误读为
+当前开工授权。
 
 ---
 
@@ -402,15 +409,18 @@ document dirty。**验证完全通过 headless 单测，不依赖任何 UI。**
 > **能力闸门结论（2026-07-25）**：§5.5 步骤 1 已按源码完成核验，结果为**不通过**。
 > `SceneSerializer::Load` 要求空 `World`，格式只覆盖固定组件集合且不保存兄弟序位；
 > `ecs::World` 也没有可枚举、fail-closed 的 type-erased component snapshot/restore contract。
-> 因此按本计划既定停止条件，Delete 从 CV-2 移出，拆为独立前置批次；禁止用固定组件白名单
-> 伪装“完整子树快照”。该前置批次仍阻塞编辑器 UI 重写，但不阻塞 CV-2 的 Create + Reparent
-> 命令层交付。
+> 因此按本计划既定停止条件，Delete 从 CV-2 移出；禁止用固定组件白名单伪装“完整子树
+> 快照”。2026-07-26 的后续裁决又把它从“独立前置批次”改为 Editor 重写的激活式 Phase 0：
+> 它不阻塞 Editor 重写开工，但可编辑 Hierarchy / Delete 产品面不得在 CV-6 与真实 consumer
+> 同批闭合前毕业。
 
 **为什么在 UI 重写之前做，而不是之后或一起做：**
 
 1. 新 UI 必须建在一个**边界真实的模型层**上。CV-2 先交付可正确闭合的 Create + Reparent；
-   Delete 的通用快照地基作为独立前置批次继续阻塞 UI 重写，不能为了表面完整而接受有损撤销。
-2. §5.5 步骤 1 的前置校验（现有反射/序列化能否完整快照一棵实体子树）是**纯地基问题**，与 UI 无关。若答案为否，它会**同样阻塞新编辑器**。现在用很小的代价问出这个答案，优于重写中途撞上它。
+   Delete 不能为了表面完整而接受有损撤销。
+2. §5.5 步骤 1 的前置校验已经证明通用快照能力缺失。缺口本身与 UI 无关，但按收敛期
+   OVR-005，不能在没有当前产品消费者时提前合并新地基；因此把正式实现绑定到 Editor 重写
+   首次需要可编辑 Hierarchy 的同一执行链。
 3. 命令层只依赖 `scene::SceneWorld` + `core::SceneEntityId` + `IEditorCommandContext`，这三者都不在 UI 重写范围内 → **零返工风险**。
 
 ### 5.2 非目标
@@ -443,14 +453,16 @@ document dirty。**验证完全通过 headless 单测，不依赖任何 UI。**
 
 **Delete 命令的能力闸门已触发**：删除语义仍锁定为**递归删除整棵子树**，Revert
 仍必须恢复每个实体的 `SceneEntityId`、全部组件数据、父子关系和兄弟序位；但当前仓库
-不具备满足该合同的通用快照能力。因此 CV-2 不实现 `DeleteEntityCommand`，独立前置批次
-必须先补 fail-closed component 枚举/快照/恢复与事务回滚，再消费 `SceneWorld::DestroyEntity`。
-不得退化成只恢复 SceneSerializer v5 固定组件。
+不具备满足该合同的通用快照能力。因此 CV-2 不实现 `DeleteEntityCommand`；CV-6 激活后
+必须补 fail-closed component 枚举/快照/恢复与事务回滚，再消费
+`SceneWorld::DestroyEntity`，并在同一 merge group 接入重做后的 Hierarchy。不得退化成只
+恢复 SceneSerializer v5 固定组件。
 
 ### 5.5 实施步骤
 
 1. **能力前置校验（已完成，不通过）**：现有能力不能对一棵实体子树做完整快照与
-   原位还原；本批次已按停止条件缩减为 Create + Reparent，Delete 拆为独立前置批次。
+   原位还原；本批次已按停止条件缩减为 Create + Reparent，Delete 进入
+   `batch-cv-6-delete-subtree-snapshot-spec.md` 的激活式实施路径。
 2. 在 `engine/ui/editor_documents/` 新增：
    - `create_entity_command.h/.cpp` — `CreateEntityCommand`，字段：
      `core::SceneEntityId entityId_`（命令构造时分配并固定）、可选
@@ -467,9 +479,9 @@ document dirty。**验证完全通过 headless 单测，不依赖任何 UI。**
 6. **不做**命令注册与 UI 接线（见 §5.2）。命令类型本身是本批次的交付物；把它们接进 action/binding/menu/panel 是 UI 重写批次的工作。
 
 > **给 UI 重写批次的交接说明**（执行 CV-2 时写入 PR 描述，勿写入代码注释）：
-> 本批次交付 Create + Reparent 两个可直接消费的命令类型；Delete 必须等待通用子树快照
-> 前置批次。新 UI 只需在交互层构造命令并交给 `EditorCommandStack::Execute`。命令不假设
-> 任何 UI 形态，不持有 selection、不触发重绘。
+> 本批次交付 Create + Reparent 两个可直接消费的命令类型。Editor 重写进入可编辑 Hierarchy
+> 时必须激活 CV-6，在同一实施链交付通用子树快照、`DeleteEntityCommand` 和真实 Delete
+> consumer。Create/Reparent 命令不假设任何 UI 形态，不持有 selection、不触发重绘。
 
 ### 5.6 数据模型 / 身份 / 所有权 / 版本
 
@@ -483,8 +495,8 @@ document dirty。**验证完全通过 headless 单测，不依赖任何 UI。**
 ### 5.7 错误处理
 
 - 所有命令的 `Apply` / `Revert` 返回 `Result<void>`，失败向上传播至 `EditorCommandStack`。
-- Delete 的递归整棵子树语义保持不变，但实现已移至独立前置批次；CV-2 不提供部分
-  恢复、子实体提升或其它降级行为。
+- Delete 的递归整棵子树语义保持不变，但实现已移至 CV-6 激活式实施计划；CV-2 不提供
+  部分恢复、子实体提升或其它降级行为。
 - 目标实体已不存在（stale id）：返回 `ErrorCode::EntityNotFound`，不静默成功。
 - 命令合并：Create/Reparent **不参与合并**，不设置 `EditorCommandMergeKey`
   （每次操作独立一步 undo）。
@@ -521,12 +533,13 @@ document dirty。**验证完全通过 headless 单测，不依赖任何 UI。**
 原语、dirty/save-load 集成与 headless 测试均已落地。MSVC 默认全量构建通过；
 默认 no-benchmark CTest 3,007 项 0 failed（3 个需要外部 real-model 资产的用例按既有策略
 skip）；新增命令测试随后扩充为 14 项，并在 MSVC、Linux GCC、Linux Clang 三套编译路径
-全部通过。Delete 的通用子树快照前置缺口已按能力闸门保留，未落有损实现。
+全部通过。Delete 的通用子树快照缺口已按能力闸门保留，并在
+`batch-cv-6-delete-subtree-snapshot-spec.md` 固化为 Editor 重写激活式 Phase 0，未落有损实现。
 
 ### 5.10 文档更新
 
 - `docs/architecture/CODEBASE_REALITY.md`：更新 editor-documents 行；第四部分"Editor 写回与保存"
-  缺口条目需注明 **Create/Reparent 命令层已闭合、Delete 前置缺口已登记、UI 接线待 UI
+  缺口条目需注明 **Create/Reparent 命令层已闭合、Delete 已有激活式计划、UI 接线待 Editor
   重写批次**——不得写成"实体增删已可用"，因为用户仍然点不到且 Delete 尚未实现。
 - `docs/architecture/04-editor/11-editor.md`：若其中描述了 document/command 契约，同步并走 archmap 流程。
 
@@ -662,12 +675,14 @@ blocking copy batch、move-only `GpuUploadBatch` 和单活动 `RenderResidencyUp
 
 ### 7.3 剩余活跃计划
 
-归档后的 17 份活跃文档由以下四组构成：
+CV-4 归档完成时有 17 份活跃文档；本次把 CV-6 从宏计划概括项提取为一份正式 deferred
+spec，当前共有 18 份，由以下五组构成：
 
 | 组 | 数量 | 保持活跃的理由 |
 |---|---:|---|
 | RF-12 ~ RF-19 | 8 | 未执行的前瞻 rendering 规格 |
-| Convergence macro plan | 1 | CV-5 已完成；CV-6 通用子树快照/恢复地基尚待独立规划与执行 |
+| Convergence macro plan | 1 | CV-0 ~ CV-5 执行窗口已关闭，保留事实与完成证据 |
+| CV-6 deferred spec | 1 | 已规划但受 Editor 重写真实 Hierarchy Delete consumer 激活门约束 |
 | Startup / multi-window / presentation 台账与规格 | 6 | 仍有人工验收或新鲜远程 GPU 证据边界；已完成的 presentation owner 子计划随父台账保留 |
 | UI0 / UI industrial remediation | 2 | 处置依赖尚未确定的编辑器 UI 重写方案 |
 
@@ -861,7 +876,7 @@ implementation、owner tests 与认证 lab 外的越界 native include 被机器
 |------|------|------|
 | CV-1 迁移引入不可见的像素回归 | 高 | 严格 GPU gate 零 skip + 逐字节回读比对；两个后端都必须过 |
 | CV-1 发现 SceneColor 有未知的跨帧消费者 | 中 | 步骤 1 强制"先盘点后动手"；命中即停止报告 |
-| CV-2 实体快照能力不足导致 Delete 丢数据 | 高 | 前置校验已确认不通过；Delete 已移出 CV-2，禁止固定组件白名单恢复 |
+| CV-2 实体快照能力不足导致 Delete 丢数据 | 高 | 前置校验已确认不通过；Delete 已移出 CV-2，并由 CV-6 的 fail-closed/transaction/consumer 激活门约束，禁止固定组件白名单恢复 |
 | CV-3 范围蔓延成异步队列重构 | 高 | 非目标写死；6.7 设自我否决条件；不改 public ticket 语义 |
 | CV-3 优化了不存在的问题 | 中 | 强制先测量基线，无数字不动代码 |
 | CV-4 归档误伤活跃计划 | 中 | §7.3 A 已给出逐份初判表 + 引用关系；成对文档不拆散；UI0/ui-refactor 两份挂起等 UI 决策 |
@@ -911,13 +926,22 @@ implementation、owner tests 与认证 lab 外的越界 native include 被机器
 | **CV-4 归档范围** | 已按代码、生成物、人工验收与引用图证据归档 5 份闭合文档，`docs/plans/` 由 22 份收敛到 17 份。UI0 与 UI industrial remediation 两份继续挂起，等 UI 重写方案确定后再定废弃与否 | §7.1；§7.3；§7.4 |
 | **CV-5 include 边界规则的形状** | 生产树默认拒绝；native module owner 是 `dgui/**` 与 `imgui_backend/**`，另有 3 个认证 lab 文件和点名 owner tests。DGUI 内部再把 raw style/item-state 分别锁到两个 `internal/` adapter；3 处顶层 `imgui_internal.h` 仍是 docking/frame private implementation，不伪装成已物理迁移 | §8.3 分布表；§8.5 步骤 6 |
 
+**第五轮（CV-6 与 Editor 重写的顺序裁决，2026-07-26）：**
+
+| 决策 | 结论 | 落点 |
+|------|------|------|
+| **CV-6 是否在 Editor 重写前独立实施** | **否。** 当前 Hierarchy 没有真实 Delete consumer，提前合并 foundation 违反收敛期 OVR-005，且会在 Editor 所有权尚未定型时制造返工 | §2；`batch-cv-6-delete-subtree-snapshot-spec.md` §1 |
+| **CV-6 如何交付** | 保存为 deferred / activation-gated 正式规格；仅在获批 Editor 重写进入可编辑 Hierarchy 时作为 Phase 0 激活，ECS + Scene + Documents + 默认产品 consumer 属于同一 merge group | `batch-cv-6-delete-subtree-snapshot-spec.md` 全文 |
+| **当前 CV 执行窗口何时结束** | CV-5 完成后结束；本次只做计划与文档收口，不实施 CV-6 | 文件头；§2；§10 |
+
 ### 9.3 仍然开放的问题
 
-一项，且**不阻塞 CV-0 ~ CV-3 的执行**：
+一项，且**不阻塞已关闭的 CV-0 ~ CV-5 执行窗口**：
 
 - **`batch-ui0-editor-ui-foundation-reconstruction-spec.md` 与 `ui-refactor-industrial-remediation-implementation.md` 的处置**，取决于尚未提出的 UI 重写方案——这两份描述的是旧 UI 地基路线，可能整体废弃而非完成。CV-4 执行到该项时若方案仍未定，**保持这两份活跃并跳过**，不要判定作废。
 
-其余问题已关闭。执行过程中若触发任何"停止并报告"条件，届时再向用户提出。
+CV-6 的技术合同与激活门已写入正式规格，不再是“缺计划”的开放项。其余问题已关闭。
+未来执行过程中若触发任何“停止并报告”条件，届时再向用户提出。
 
 ---
 
@@ -934,14 +958,17 @@ implementation、owner tests 与认证 lab 外的越界 native include 被机器
 - [x] ~~CV-4：`CODEBASE_REALITY.md` ≤ 400 行~~ — **已达标（395 行），见 §1.4-B**
 - [x] ~~CV-4：`d3d12_device.cpp` 已对称拆分~~ — **已由本分支 d3d12 拆分批次完成（4,827 → 587 行），非 CV 成果，见 §1.4-A**
 - [x] CV-5：ImGui 依赖表已落架构文档且每类有处置标注，native style/interaction 调用已集中到 private adapter，public Result 错误合同保持，点名 owner 之外的越界 include 被机器拒绝；100% DPI fresh capture 的 29 个场景逐像素不变，4 个 maximized template 场景按用户裁决更新批准基线
-- [ ] CV-6：Delete 通用子树快照/恢复地基完成，并由任意组件与递归子树 round-trip 证据验证
+- [x] CV-6 本轮处置：正式规格已保存并绑定 Editor 重写激活门；**实现明确不属于本次 CV
+      执行窗口**，只有地基、命令与默认 Hierarchy Delete consumer 同批交付后才可把 CV-6
+      implementation 标记完成
 - [x] `CODEBASE_REALITY.md` 已反映 CV-0 ~ CV-5 的事实变更
 - [ ] 全量非 GPU 测试 + 严格 GPU gate 全绿
 
 **两个下游动作的解锁条件：**
 
-- **编辑器 UI 重写**：需 CV-2（Create + Reparent 命令层）、CV-6 Delete 通用子树快照前置批次
-  与 CV-5（方向已定）完成。
+- **编辑器 UI 重写**：CV-2（Create + Reparent 命令层）与 CV-5（DGUI 方向）已允许重写开工；
+  当重写进入可编辑 Hierarchy / Delete 时，必须激活 CV-6，并把快照地基、Delete command 和
+  默认产品 consumer 在同一 merge group 闭合后才能毕业。
 - **`batch-rf-12` 及之后的渲染能力扩张**：需 CV-1 + CV-3 + CV-4 完成。
 
 ---

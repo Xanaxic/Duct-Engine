@@ -14,6 +14,12 @@ Scope: 全编辑器 DGUI 单一绘制边界、preview-derived 主题、旧 UI �
 Historical note: 原 PM2 计划于 2026-07-14 归档，后继 PM3 Project Manager UI cutover 已于
 2026-07-15 完成并归档；当前实现与架构文档是产品事实来源。
 
+CV-6 activation note（2026-07-26）：本规格或其后继 Editor 重写计划若进入**可编辑
+Hierarchy / Delete**，必须先满足
+`docs/plans/batch-cv-6-delete-subtree-snapshot-spec.md` 的激活门，并把 ECS 通用组件快照、
+Scene 事务恢复、`DeleteEntityCommand` 与默认产品 Delete consumer 作为同一 merge group
+交付。本规格中“Hierarchy 可用”或 R9 draw/select 清理不构成独立实施 CV-6 的授权。
+
 ## 1. 执行结论
 
 本批次不对现有 UI 架构做增量修补，而是按以下最终方向重建：
