@@ -4,6 +4,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 
@@ -216,17 +217,19 @@ struct ButtonRoles {
     };
 }
 
-[[nodiscard]] auto ResolveInteraction(const DguiButtonDesc& desc) -> DguiButtonInteractionState {
+[[nodiscard]] auto ResolveInteraction(const DguiButtonDesc& desc,
+                                      const DguiInteractionResult& interaction)
+    -> DguiButtonInteractionState {
     if (desc.disabled) {
         return DguiButtonInteractionState::Disabled;
     }
     if (desc.forcedState != DguiButtonInteractionState::Idle) {
         return desc.forcedState;
     }
-    if (ImGui::IsItemActive()) {
+    if (interaction.active) {
         return DguiButtonInteractionState::Pressed;
     }
-    if (ImGui::IsItemHovered()) {
+    if (interaction.hovered) {
         return DguiButtonInteractionState::Hovered;
     }
     if (desc.selected) {
@@ -313,17 +316,9 @@ struct ButtonRoles {
         return Result<DguiButtonResult>::Err(std::move(idScope).TakeError());
     }
     auto scope = std::move(idScope).Unwrap();
-    const bool clicked = ImGui::InvisibleButton("##dgui.button", size);
-    const DguiButtonInteractionState interaction = ResolveInteraction(desc);
-    const DguiInteractionResult item{
-        .pressed = !desc.disabled && clicked,
-        .doublePressed = !desc.disabled && ImGui::IsItemHovered() &&
-                         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
-        .hovered = !desc.disabled && ImGui::IsItemHovered(),
-        .active = !desc.disabled && ImGui::IsItemActive(),
-        .focused = !desc.disabled && ImGui::IsItemFocused(),
-        .edited = !desc.disabled && ImGui::IsItemEdited(),
-    };
+    const DguiInteractionResult item =
+        detail::SubmitNativeInvisibleButton("##dgui.button", size.x, size.y, desc.disabled);
+    const DguiButtonInteractionState interaction = ResolveInteraction(desc, item);
     auto closed = scope.End();
     if (closed.IsErr()) {
         return Result<DguiButtonResult>::Err(std::move(closed).TakeError());
@@ -437,17 +432,8 @@ struct ButtonRoles {
         return Result<DguiShellResult>::Err(std::move(idScope).TakeError());
     }
     auto scope = std::move(idScope).Unwrap();
-    const bool clicked = ImGui::InvisibleButton("##dgui.shell", size);
-    const bool hovered = ImGui::IsItemHovered();
-    const bool active = ImGui::IsItemActive();
-    const DguiInteractionResult item{
-        .pressed = !disabled && clicked,
-        .doublePressed = !disabled && hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
-        .hovered = !disabled && hovered,
-        .active = !disabled && active,
-        .focused = !disabled && ImGui::IsItemFocused(),
-        .edited = !disabled && ImGui::IsItemEdited(),
-    };
+    const DguiInteractionResult item =
+        detail::SubmitNativeInvisibleButton("##dgui.shell", size.x, size.y, disabled);
     auto closed = scope.End();
     if (closed.IsErr()) {
         return Result<DguiShellResult>::Err(std::move(closed).TakeError());
@@ -463,7 +449,7 @@ struct ButtonRoles {
     auto surface = DrawSurface(
         ctx, DguiSurfaceDesc{
                  .rect = rect,
-                 .surface = hovered ? DguiSurfaceRole::CardHover : DguiSurfaceRole::Card,
+                 .surface = item.hovered ? DguiSurfaceRole::CardHover : DguiSurfaceRole::Card,
                  .stroke = selected ? DguiStrokeRole::Accent : DguiStrokeRole::Subtle,
                  .radius = ctx.Style().metrics.radiusSm,
                  .selected = selected,
@@ -637,6 +623,7 @@ auto SidebarItem(const DguiContext& ctx, const DguiSidebarItemDesc& desc)
 
 auto SearchBox(const DguiContext& ctx, const DguiSearchBoxDesc& desc)
     -> Result<DguiSearchBoxResult> {
+    // Known ImGui host lock: selection, clipboard, IME, and cursor state stay native; see dgui.md.
     auto validLabel = ValidateLabel(desc.label, "DGUI search box");
     if (validLabel.IsErr()) {
         return Result<DguiSearchBoxResult>::Err(std::move(validLabel).TakeError());
@@ -670,15 +657,7 @@ auto SearchBox(const DguiContext& ctx, const DguiSearchBoxDesc& desc)
     auto scope = std::move(idScope).Unwrap();
     const bool changed =
         ImGui::InputTextWithHint("##dgui.search_box", hint, desc.buffer, desc.bufferSize);
-    const DguiInteractionResult interaction{
-        .pressed = ImGui::IsItemActivated(),
-        .doublePressed =
-            ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
-        .hovered = ImGui::IsItemHovered(),
-        .active = ImGui::IsItemActive(),
-        .focused = ImGui::IsItemFocused(),
-        .edited = changed || ImGui::IsItemEdited(),
-    };
+    const DguiInteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
     auto closed = scope.End();
     if (closed.IsErr()) {
         return Result<DguiSearchBoxResult>::Err(std::move(closed).TakeError());

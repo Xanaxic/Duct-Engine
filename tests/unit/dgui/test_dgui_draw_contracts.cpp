@@ -1276,6 +1276,48 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenSemanticScope) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, StyleScopeRejectsInvalidDescriptionWithoutPushingNativeState) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    const int initialColorStackSize = GImGui->ColorStack.Size;
+    const int initialStyleVarStackSize = GImGui->StyleVarStack.Size;
+    auto invalidPreset = duct::dgui::DguiStyleScope::Begin(
+        frame.Context(), duct::dgui::DguiStyleScopeDesc{
+                             .preset = static_cast<duct::dgui::DguiStylePreset>(0xFFU),
+                         });
+    EXPECT_TRUE(invalidPreset.IsErr());
+    auto invalidPadding = duct::dgui::DguiStyleScope::Begin(
+        frame.Context(), duct::dgui::DguiStyleScopeDesc{
+                             .padding =
+                                 duct::dgui::DguiVec2{
+                                     std::numeric_limits<float>::quiet_NaN(),
+                                     0.0F,
+                                 },
+                         });
+    EXPECT_TRUE(invalidPadding.IsErr());
+    auto invalidScrollbar =
+        duct::dgui::DguiStyleScope::Begin(frame.Context(), duct::dgui::DguiStyleScopeDesc{
+                                                               .scrollbarSize = -1.0F,
+                                                           });
+    EXPECT_TRUE(invalidScrollbar.IsErr());
+    EXPECT_EQ(GImGui->ColorStack.Size, initialColorStackSize);
+    EXPECT_EQ(GImGui->StyleVarStack.Size, initialStyleVarStackSize);
+
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, FrameAbortUnwindsSemanticScopes) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;

@@ -47,7 +47,7 @@
 | **P4** | **God file 集中在少数文件**，维护风险。**注意：初稿点名的头号目标已在本分支消失**，当前 Top 5 已换人，详见 §1.4-A | `engine/rendering/pipelines/forward/traditional_geometry_backend.cpp` **2,371 行**；`engine/ui/imgui_backend/imgui_viewport_owner_internal.cpp` **1,854 行**；`engine/ui/dgui/dgui_controls.cpp` **1,680 行**；`engine/rendering/vulkan/vk_presentation_owner.cpp` **1,671 行**；`engine/rendering/render_residency/render_residency_manager.cpp` **1,448 行**。参照：`d3d12_device.cpp` 已从 main 的 4,827 行降到 **587 行**；`vk_device.cpp` 1,199 → **1,091 行** |
 | **P5** | **文档体量偏大**：审计时 256 个 md / **139,077 行**，对 281,929 行 C++（1,290 个 `.cpp/.h`）。当时 `docs/plans/` 有 **22 份**文档，其中多份已完成但未归档；CV-4 已将活跃集合收敛到 17 份 | `docs/plans/` 当前枚举与 §7 完成记录；`docs/README.md` 生命周期规则要求完成后移入 `archive/` |
 | **P6** | **启动闪屏投入与产出错配**：`startup_presentation` **4,700 行 / 20 文件**（Win32 独占 + 独立线程 + D2D/DirectWrite + 多 DPI tier；Linux 仅 50 行 typed-unavailable stub）用于"启动时显示 logo 与进度" | `engine/platform/startup_presentation/**`；`linux/startup_window_linux.cpp:13-14`（`MakeLinuxUnavailableDiagnostic`）、`:31`、`:36` |
-| **P7** | **DGUI 对 ImGui 的依赖未被点名收口，且样式系统有两个真相源**——不是抽象层次错误（见 1.3 更正），而是依赖边界模糊 + 重复 | 样式栈调用共 **41** 处与 DGUI 自有 theme 并存；`DockBuilderSplitNode`×3；`InputTextWithHint`×3；`imgui_internal.h` 被 **4 个**文件 include，其中 **3 个不在 `internal/` 下**——`dgui_controls.cpp:10`、`dgui_dock_layout_service.cpp:7`、`dgui_frame.cpp:9`，仅 `internal/dgui_native_window.h:4` 在预期位置。**这直接影响 CV-5 步骤 6 的可行性，见 §8.5** |
+| **P7** | ✅ **CV-5 已闭合 DGUI → ImGui 点名边界与样式单一真相源**——不是替换 host，而是集中 translation/interaction seam 并默认拒绝越权 owner | 六类依赖账已落 `docs/architecture/04-editor/dgui.md`；raw style stack 只在 `internal/dgui_native_style.cpp`，raw item state 只在 `internal/dgui_native_interaction.cpp`；`GetStyle` 仅余 scrollbar host geometry 观测；public Result 合同不变；生产树 native owner 与认证 lab/test 例外由 checker 锁定。开工基线与完成快照见 §8.3 |
 | **P8** | **同一仓库并存两种 UI 构建模式**：`editor_surfaces` 用 canvas + hit-target，`editor_panels` 用 widget 级 desc API | `editor_surfaces` 高频用 `DguiVec`(665)/`DguiCanvas`(13)/`DguiHitTargetDesc`(19)；`editor_panels` 用 `DguiFloatEditDesc`/`DguiBoolEditDesc`/`DguiTreeNodeDesc` |
 | **P9** | **数学测试的断言不可诊断**：断言内容是真实数学性质（非同义反复），但**全部用 `EXPECT_TRUE` / `ASSERT_TRUE` 包装布尔表达式**，失败时只打印 `Actual: false`，不打印实际值；且每文件仅 1 个 TEST，失败粒度丢失 | `tests/unit/math/` 39 文件 / 3,248 行，**每文件恰好 1 个 `TEST`**（`^TEST\(` 计数 = 39）；`EXPECT_TRUE`×**1011** + `ASSERT_TRUE`×**14**（合计 **1025**），`EXPECT_EQ` / `EXPECT_FLOAT_EQ` / `EXPECT_NEAR` / `EXPECT_DOUBLE_EQ` 出现次数 **0**；**22/39** 文件各自手写 `AlmostEqual`（硬编码绝对误差 `1.0e-5F`，如 `test_vec3.cpp:5`，用法见 `:73`/`:103`），在大数值下语义错误，而仓库存在 `test_large_world.cpp` 与 `fast_math.h`/`simd_math.h` 近似路径。已确认**无** `-ffast-math` / `/fp:fast`，故当前非活跃故障，属潜在风险 |
 
@@ -68,16 +68,20 @@
 | 事实 | 证据 |
 |------|------|
 | **widget 层已经是 Duct 自有的**，不是 ImGui widget 的转发 | `engine/ui/editor_surfaces/**` 共 6,500 行真实产品 UI（完整 Project Manager），对 imgui 的引用文件数为 **0**；`engine/ui/editor_widgets/**` 同样为 **0** |
-| **DGUI 里真正的 ImGui 控件调用只有 6 处** | `InvisibleButton`×3、`InputTextWithHint`×3。其余 ImGui 调用是 draw list、style stack、item 交互状态、window/popup 作用域、docking |
+| **CV-5 开工前真正的 ImGui 控件调用只有 6 处** | 开工基线为 `InvisibleButton`×3、`InputTextWithHint`×3；完成后 hit target 路径共用 adapter，只余 owner 内 `InvisibleButton`×1，`InputTextWithHint`×3 的已知 host 锁定保持 |
 | **抽象层次是对的**：建在 primitive 层（rect/text/icon/clip/hit-test），而非 widget 层 | `editor_surfaces` 高频消费 `DguiVec`(665)、`DguiCanvas`(13)、`DguiRect`(19)、`DguiHitTargetDesc`(19)、`DguiStyleScope`(17) |
 
 **正确的定性**：ImGui 在本仓库扮演的是 **host**（窗口管理、输入路由、docking、draw 提交），不是 widget 库。这是可替换边界的**正确形状**——widget 建在 primitive 上，替换 host 时 widget 不需要重写。
 
-因此 **CV-5 的目标不是替换或重写 DGUI，而是把 ImGui 依赖点名、收口、并停止增长**（见 §8）。任何"重写 DGUI""替换 ImGui"的动作都不在本计划范围内，且在 CV-5 完成前不具备决策依据。
+因此 CV-5 没有替换或重写 DGUI，而是把 ImGui 依赖点名、收口、并停止增长（见 §8）。
+任何"重写 DGUI""替换 ImGui"的动作仍不在本计划范围；后续若要评估，必须从 §8 的六类账出发。
 
 ### 1.4 分支漂移复核（2026-07-25，基线从 main 改为 codex/worktree）
 
-本计划初稿的事实基线采自 `main`，但执行分支 `codex/worktree` 当时已领先 main **100 个 commit**（S1 启动链路、M1 多窗口、strict GPU gate、presentation owner 拆分）。复核后，**P1/P2/P3/P6/P7/P9 全部仍然成立**（仅行号与个别计数需修正，已在 §1.1 更新），**P4/P5 需要实质性改写**。
+本计划初稿的事实基线采自 `main`，但执行分支 `codex/worktree` 当时已领先 main **100 个 commit**
+（S1 启动链路、M1 多窗口、strict GPU gate、presentation owner 拆分）。复核时
+**P1/P2/P3/P6/P7/P9 全部仍然成立**（仅行号与个别计数需修正），**P4/P5 需要实质性改写**；
+此后 P7 已由 CV-5 闭合，§1.1 保留当前裁决。
 
 **A. P4 的头号目标已经消失（影响 CV-4 C 小节）**
 
@@ -154,11 +158,15 @@
 | **CV-2** | 编辑器实体命令层闭环（**UI 重写的前置**） | P3 | 小（已重切，见 §5） | CV-0 |
 | **CV-3** | GPU 上传批处理合并 | P2 | 中大 | CV-1 |
 | **CV-4** | 计划归档与文档债务收敛（**已完成；god file 部分已由分支完成，见 §1.4-A**） | P5（P4 已闭合） | 小（已缩小） | 其余全部 |
-| **CV-5** | DGUI → ImGui 依赖收口 | P7, P8 | 中小 | CV-0；**须早于编辑器 UI 重写** |
+| **CV-5** | DGUI → ImGui 依赖收口（**已完成**） | P7, P8 | 中小 | CV-0；**须早于编辑器 UI 重写** |
+| **CV-6** | Delete 通用子树快照/恢复地基（**待独立规划与执行**） | P3 剩余项 | 中大 | CV-2；**须早于编辑器 UI 重写** |
 
 > **背景变更（2026-07-25）**：用户已决定**重写编辑器 UI**。这改变了两个批次的定位——CV-2 从"顺带补功能"变成**重写的前置条件**（模型层必须先完整，否则新 UI 会建在不完整模型上），CV-5 从"可选清理"变成**重写前必须定调的方向**（决定新 UI 建在哪一层）。UI 重写方案本身不在本计划范围，待用户另行提出。
 
-**执行方式已决策：严格顺序执行 CV-0 → CV-1 → CV-2 → CV-3 → CV-4。** CV-1 与 CV-2 文件集虽不重叠、技术上可并行，但仍要求串行，理由是回归定位成本优先于吞吐——收敛期出现问题时必须能立刻归因到单一批次。
+**执行方式已决策：严格顺序执行 CV-0 → CV-1 → CV-2 → CV-3 → CV-4 → CV-5 → CV-6。**
+CV-1 与 CV-2 文件集虽不重叠、技术上可并行，但仍要求串行，理由是回归定位成本优先于
+吞吐——收敛期出现问题时必须能立刻归因到单一批次。CV-6 尚无获批实施规格，不得从本宏计划
+概括性条目直接开工。
 
 ---
 
@@ -659,7 +667,7 @@ blocking copy batch、move-only `GpuUploadBatch` 和单活动 `RenderResidencyUp
 | 组 | 数量 | 保持活跃的理由 |
 |---|---:|---|
 | RF-12 ~ RF-19 | 8 | 未执行的前瞻 rendering 规格 |
-| Convergence macro plan | 1 | CV-5 尚未完成 |
+| Convergence macro plan | 1 | CV-5 已完成；CV-6 通用子树快照/恢复地基尚待独立规划与执行 |
 | Startup / multi-window / presentation 台账与规格 | 6 | 仍有人工验收或新鲜远程 GPU 证据边界；已完成的 presentation owner 子计划随父台账保留 |
 | UI0 / UI industrial remediation | 2 | 处置依赖尚未确定的编辑器 UI 重写方案 |
 
@@ -711,7 +719,7 @@ git diff --check
 
 ### 8.1 目标
 
-把 DGUI 对 ImGui 的依赖从"模糊的整体依赖"变成**四条点名、可估算、不再增长的账**，并消除样式系统的双真相源。
+把 DGUI 对 ImGui 的依赖从"模糊的整体依赖"变成**六类点名、可估算、不再增长的账**，并消除样式系统的双真相源。
 
 **明确不是**"替换 ImGui"，**也不是**"重写 DGUI"。依据 §1.3，DGUI 的 primitive 层抽象形状是**正确的**；问题在依赖未收口与一处重复。
 
@@ -723,17 +731,18 @@ git diff --check
 - 不自己实现文本输入 / IME。
 - 不改 `editor_surfaces` / `editor_widgets` 的现有绘制代码（它们已经是目标形态）。
 
-### 8.3 当前仓库事实
+### 8.3 开工基线与完成快照
 
-DGUI 对 ImGui 的调用按性质分为六类（`rg -o "ImGui::[A-Za-z]+" engine/ui/dgui` 统计）：
+以下是 CV-5 开工前的基线。DGUI 对 ImGui 的调用按性质分为六类
+（`rg -o "ImGui::[A-Za-z]+" engine/ui/dgui` 统计）：
 
 统计范围：`engine/ui/dgui/**` 递归 30 个 `.cpp/.h`，`ImGui::` 调用合计 **264** 次。
 
 | 类别 | 调用 | 次数 | 性质 |
 |------|------|-----:|------|
 | Draw primitive | `GetWindowDrawList` | 17 | **必要**，是 canvas 的底座 |
-| **样式栈** | `PushStyleColor` / `PushStyleVar` / `PopStyleColor` / `PopStyleVar` / `GetStyle` | 41 | **重复**——DGUI 已有自己的 theme token 系统 |
-| 交互状态 | `IsItemHovered` / `IsItemActive` / `IsItemActivated` / `IsItemEdited` / `IsItemFocused` / `IsMouseDoubleClicked` / `IsKeyPressed` / `GetIO` | 53 | 可迁移到 Duct 自有 hit target |
+| **样式栈** | `PushStyleColor` / `PushStyleVar` / `PopStyleColor` / `PopStyleVar` / `GetStyle` | 41 | 开工前分散，DGUI 已有自己的 theme token 系统 |
+| 交互状态 | `IsItemHovered` / `IsItemActive` / `IsItemActivated` / `IsItemEdited` / `IsItemFocused` / `IsMouseDoubleClicked` / `IsKeyPressed` / `GetIO` | 53 | item-state 映射可集中，但不能脱离 host 状态机 |
 | 布局/度量 | `GetCursorScreenPos` / `GetContentRegionAvail` / `SetNextItemWidth` / `CalcTextSize` / `GetItemRectMin` / `GetItemRectMax` | 25 | 部分可迁移，文本度量需字体系统支持 |
 | **Docking** | `DockBuilderSplitNode` | 3 | **最硬的锁定**，需要 `imgui_internal.h` |
 | **文本输入** | `InputTextWithHint` | 3 | **最难自实现**（选区/光标/剪贴板/IME） |
@@ -745,11 +754,20 @@ DGUI 对 ImGui 的调用按性质分为六类（`rg -o "ImGui::[A-Za-z]+" engine
 | 文件 | 行 | 是否在 `internal/` |
 |------|---:|------|
 | `engine/ui/dgui/internal/dgui_native_window.h` | 4 | ✅ 是（`ImGui::GetCurrentContext()` 在 `:9`） |
-| `engine/ui/dgui/dgui_controls.cpp` | 10 | ❌ **越界** |
-| `engine/ui/dgui/dgui_dock_layout_service.cpp` | 7 | ❌ **越界** |
-| `engine/ui/dgui/dgui_frame.cpp` | 9 | ❌ **越界** |
+| `engine/ui/dgui/dgui_controls.cpp` | 10 | DGUI 顶层 private implementation |
+| `engine/ui/dgui/dgui_dock_layout_service.cpp` | 7 | DGUI 顶层 private implementation |
+| `engine/ui/dgui/dgui_frame.cpp` | 9 | DGUI 顶层 private implementation |
 
-另有 12 个 dgui 文件 include 普通 `imgui.h`。这三处越界直接决定 CV-5 步骤 6 的边界规则怎么写——见 §8.5 步骤 6。
+另有 12 个 dgui 文件 include 普通 `imgui.h`。这三处顶层 private implementation 依赖直接决定
+CV-5 步骤 6 的边界规则不能伪装成 `internal/**` 已经是唯一 native owner。
+
+**CV-5 完成快照（2026-07-26）**：统计范围变为 34 个 `.cpp/.h`、6,245 行、221 次
+`ImGui::` 调用。新增两个 private adapter 后有 14 个文件 include 普通 `imgui.h`；
+`imgui_internal.h` 的上述四处分布不变。15 次 `PushStyleColor`、14 次 `PushStyleVar` 与配对
+`PopStyle*` 全部只在 `internal/dgui_native_style.cpp`；item hover/active/focus/edited/activated、
+double-click、item ID 与唯一一次 `InvisibleButton` 全部只在
+`internal/dgui_native_interaction.cpp`。`GetStyle` 只剩 scrollbar 实际几何观测一处。public
+draw/result 签名未改变。
 
 ### 8.4 架构决策与"这不是捷径"的论证
 
@@ -766,11 +784,14 @@ DGUI 对 ImGui 的调用按性质分为六类（`rg -o "ImGui::[A-Za-z]+" engine
 ### 8.5 实施步骤
 
 1. **点名清单落文档（先做，最有价值的一步）**：在 `docs/architecture/04-editor/` 对应模块文档中写入 §8.3 的六类依赖表，并对每类标注处置：`必要保留` / `本批次消除` / `本批次迁移` / `已知锁定`。这份表是后续所有 UI 决策的依据。
-2. **消除样式双真相源**：删除 DGUI 内的 ImGui `PushStyleColor` / `PushStyleVar` / `GetStyle` 使用，让 DGUI theme token 成为唯一样式来源。视觉必须保持不变——这是纯内部重构。
-3. **交互状态迁移到 Duct hit target**：把 `IsItemHovered` / `IsItemActive` 等替换为基于 `DguiHitTargetDesc` 的自有状态（该路径已被 `editor_surfaces` 使用 19 次，是成熟路径）。逐控件迁移，每步保持行为不变。
-4. **去掉不可失败调用上的 `Result<void>`**：画矩形、画文本这类不会失败的调用应返回普通值或 void。这是 `dgui_controls.cpp`（**1,680 行**）体积的主要来源之一。**只改真正不可失败的**——凡涉及字体/纹理句柄解析、越界 role、未初始化 context 的调用**必须保留 `Result`**（那些是真实失败）。
+2. **消除样式双真相源，但不追求 native 调用数归零**：ImGui style stack 是 DGUI 把 Duct-owned style descriptor / theme token 翻译给 host 的必要机制，不是第二真相源。把 `PushStyleColor` / `PushStyleVar` / `PopStyleColor` / `PopStyleVar` 集中到 DGUI private native-style adapter，删除 semantic code 中的 raw native style 操作、native magic value 与跨文件 preset→pop-count 表；产品样式值只来自 Duct-owned descriptor / theme token。`GetStyle` 仅允许保留在“观测当前 host 实际几何”这类点名锁定中，不得作为产品布局或视觉决策来源。视觉必须保持不变。
+3. **交互状态收口到单一 native interaction adapter**：`DguiHitTargetDesc` 当前仍由 `InvisibleButton` + ImGui item state 实现，因此不得虚构一套平行 active/focus 状态机。将 `IsItemHovered` / `IsItemActive` / `IsItemActivated` / `IsItemEdited` / `IsItemFocused` 的 native→`DguiInteractionResult` 映射集中到一个 DGUI private adapter；canvas hit target、自绘 widget 和 native text input/tree/menu 复用该映射，逐控件保持行为不变。
+4. **审计错误合同，只瘦身 private infallible helper**：`DguiCanvas` public draw API 会因 inactive frame/window、stale font/texture handle、invalid geometry 等真实条件失败，必须保留 `Result`。只有在 public 入口已经完成校验后的 private native draw helper 才允许返回 `void`；不得以减少样板或文件行数为理由移除真实失败语义。本批次不做 public `Result<void>` → `void` 破坏性迁移。
 5. **标注两处已知锁定**：docking（`dgui_dock_layout_service.cpp`、`dgui_frame.cpp`）与文本输入在代码中以简短注释标明"ImGui host 依赖，见架构文档依赖表"，不做消除尝试。
-6. **收紧边界检查**：在 `tools/check_include_boundaries.py` 中确认（或补充）规则：除 `engine/ui/dgui/**` 与 `engine/ui/imgui_backend/**` 外，全仓禁止 include `imgui.h` / `imgui_internal.h`。
+6. **收紧边界检查**：由专用 `tools/check_ui_architecture_boundaries.py` 执法：生产树默认禁止
+   native UI，只有 `engine/ui/dgui/**`、`engine/ui/imgui_backend/**` 和三份点名认证 lab
+   render-path 文件可以直接持有；测试例外仅限 owner tests 与点名 GPU integration test。
+   `tools/check_include_boundaries.py` 继续负责通用层依赖，二者都必须通过。
 
    **⚠️ 初稿的规则形状不可直接落地。** 初稿写的是"除 `dgui/internal/**` 与 `imgui_backend/**` 外禁止"，但 §8.3 已证实 `imgui_internal.h` 有 **3 处在 `dgui/` 顶层而非 `internal/`**（`dgui_controls.cpp:10`、`dgui_dock_layout_service.cpp:7`、`dgui_frame.cpp:9`），普通 `imgui.h` 更是散布在 12 个 dgui 文件里。**按初稿规则跑，检查会立刻在自己仓库上失败。**
 
@@ -785,22 +806,28 @@ DGUI 对 ImGui 的调用按性质分为六类（`rg -o "ImGui::[A-Za-z]+" engine
 
 - `docs/architecture/04-editor/**`（依赖表，走 archmap 流程）
 - `engine/ui/dgui/**`（样式、交互状态、`Result` 瘦身）
-- `tools/check_include_boundaries.py`（边界规则）
+- `tools/check_ui_architecture_boundaries.py`、`tools/check_include_boundaries.py`（边界规则）
 - `tests/unit/dgui/**`（行为不变的回归锁）
 
-**公共契约变更**：步骤 4 会改变部分 DGUI public 函数签名（`Result<void>` → void/值）。这是**公共 API 破坏性变更**，但消费者全在仓库内（`editor_surfaces` / `editor_widgets` / `editor_framework` / `editor_panels`），可一次改齐。**必须在同一 PR 内改完所有调用点**，不得留过渡期双签名。
+**公共契约变更**：本批次默认不改变 DGUI public draw/result 签名。若实现中发现必须改变 public contract，立即停止并先更新本节；不得以 consumer 全在仓库内为理由静默扩大破坏面。
 
 ### 8.7 边界情况与停止条件
 
-- 步骤 2/3 造成**任何视觉变化** → 是 bug，不是可接受结果。DGUI 单测 + Project Manager 视觉基线（`tools/tests/test_project_manager_visual_baselines.py`）是保护。
+- 步骤 2/3 造成**任何未经审查的视觉变化** → 是 bug。DGUI 单测 + Project Manager 视觉基线
+  （`tools/tests/test_project_manager_visual_baselines.py`）是保护。CV-5 fresh capture 发现 4 个
+  maximized template 场景的旧批准图仍是过大的三列缩略图；用户明确裁决当前紧凑五列为正确，
+  因此只重批这 4 个 100% DPI 文件，其余 29 个 fresh 100% DPI 场景逐像素不变。
 - 若步骤 3 发现某个交互状态无法脱离 ImGui item 状态机（例如依赖 ImGui 内部的 active id 传播）→ **停止并把该项标为"已知锁定"**，不要为它自建一套并行状态机。
-- 若步骤 4 发现某个"看起来不可失败"的调用实际会失败 → 保留 `Result`，并在依赖表中记录原因。
+- 若步骤 4 发现某个"看起来不可失败"的调用仍承担 frame/window/font/texture/geometry 校验 → 保留 `Result`，不得降级为 assertion、silent no-op 或默认值。
 - **停止条件**：若步骤 1 的点名过程发现 ImGui 依赖数量或性质与 §8.3 显著不符（代码已变化）→ 停止，重新统计后更新本节再继续。
 
 ### 8.8 测试与验证
 
-1. DGUI 现有单测全绿，**行为与视觉不变**。
-2. Project Manager 视觉基线不变（`pytest tools/tests/test_project_manager_visual_baselines.py`）。
+1. DGUI 现有单测全绿，行为合同不变。
+2. Project Manager 批准 corpus 通过
+   `pytest tools/tests/test_project_manager_visual_baselines.py`；100% DPI fresh capture 中 29 个
+   场景 exact RGBA 不变，4 个 maximized template 场景按用户视觉裁决更新。当前物理显示器为
+   100% DPI，150% capture 被脚本 fail-closed 拒绝，不以软件缩放伪造证据。
 3. 边界检查能拒绝一个新增的越界 `#include <imgui.h>`（在 `tools/tests/` 中加合成违规用例，仓库已有此模式）。
 
 ```powershell
@@ -810,15 +837,19 @@ python tools\check_include_boundaries.py
 python -m pytest tools\tests -q
 ```
 
-**验收标准**：依赖表已落架构文档且每类有处置标注（含 `imgui_internal.h` 的 4 处分布与"边界收紧未排期"说明）；DGUI 内 ImGui 样式调用数为 0（当前 41）；`engine/ui/dgui/**` 与 `engine/ui/imgui_backend/**` **之外**的越界 include 被机器拒绝；视觉零变化。
+**验收标准**：依赖表已落架构文档且每类有处置标注（含 `imgui_internal.h` 的 4 处分布与
+"边界收紧未排期"说明）；raw ImGui style push/pop 只存在于 DGUI private native-style adapter，
+native item state → `DguiInteractionResult` 只存在于 DGUI private native-interaction adapter；
+Duct-owned theme/descriptor 是产品样式唯一真相源；public draw/result 错误合同保持；除点名 owner
+implementation、owner tests 与认证 lab 外的越界 native include 被机器拒绝；视觉与用户批准 corpus
+一致，100% DPI 的 4 个 template baseline 更新有明确批准记录。
 
 ### 8.9 提交切分
 
 1. `docs(architecture): inventory dgui imgui host dependencies`
-2. `refactor(dgui): make theme tokens the single style source`
-3. `refactor(dgui): route interaction state through duct hit targets`
-4. `refactor(dgui): drop result wrapper from infallible canvas calls`
-5. `build(tools): enforce imgui include boundary outside dgui internals`
+2. `refactor(dgui): centralize native style translation`
+3. `refactor(dgui): centralize native interaction capture`
+4. `build(tools): enforce native ui owner boundaries`
 
 ---
 
@@ -878,7 +909,7 @@ python -m pytest tools\tests -q
 | **`imgui_viewport_owner_internal.cpp`（1,854 行）是否拆** | **待拆，但绑定到 UI 重写批次。** 846 行单结构体 + `ViewportRecord` 20 字段含无效状态组合（`borrowed`/`borrowedWindow`/`ownedWindow`）+ 14 个回调样板。拆法已写明；本期不动，因它在 OVR-004 冻结区内且 UI 重写会重定 viewport 所有权模型 | §1.4-A-2；`CODEBASE_REALITY.md` 第四部分 |
 | **CV-4 的 `CODEBASE_REALITY.md` 压缩** | **已达标（395 行 ≤ 400），本批次不做。** 事实内容更新归各批次自己的文档步骤 | §1.4-B；§7.3 B |
 | **CV-4 归档范围** | 已按代码、生成物、人工验收与引用图证据归档 5 份闭合文档，`docs/plans/` 由 22 份收敛到 17 份。UI0 与 UI industrial remediation 两份继续挂起，等 UI 重写方案确定后再定废弃与否 | §7.1；§7.3；§7.4 |
-| **CV-5 include 边界规则的形状** | **边界设为 `dgui/**` 而非 `dgui/internal/**`。** 初稿形状会在自己仓库上立刻失败（3 处 `imgui_internal.h` 在 dgui 顶层）。收紧到 `internal/**` 记为未排期项，不得在本批次顺手做 | §8.3 分布表；§8.5 步骤 6 |
+| **CV-5 include 边界规则的形状** | 生产树默认拒绝；native module owner 是 `dgui/**` 与 `imgui_backend/**`，另有 3 个认证 lab 文件和点名 owner tests。DGUI 内部再把 raw style/item-state 分别锁到两个 `internal/` adapter；3 处顶层 `imgui_internal.h` 仍是 docking/frame private implementation，不伪装成已物理迁移 | §8.3 分布表；§8.5 步骤 6 |
 
 ### 9.3 仍然开放的问题
 
@@ -902,13 +933,14 @@ python -m pytest tools\tests -q
 - [x] CV-4：`docs/plans/` 只含 17 份活跃计划（UI0/ui-refactor 两份合法挂起）
 - [x] ~~CV-4：`CODEBASE_REALITY.md` ≤ 400 行~~ — **已达标（395 行），见 §1.4-B**
 - [x] ~~CV-4：`d3d12_device.cpp` 已对称拆分~~ — **已由本分支 d3d12 拆分批次完成（4,827 → 587 行），非 CV 成果，见 §1.4-A**
-- [ ] CV-5：ImGui 依赖表已落架构文档且每类有处置标注，DGUI 内 ImGui 样式调用数为 0，`dgui/**` 与 `imgui_backend/**` 之外的越界 include 被机器拒绝，视觉零变化
-- [ ] `CODEBASE_REALITY.md` 已反映以上全部事实变更
+- [x] CV-5：ImGui 依赖表已落架构文档且每类有处置标注，native style/interaction 调用已集中到 private adapter，public Result 错误合同保持，点名 owner 之外的越界 include 被机器拒绝；100% DPI fresh capture 的 29 个场景逐像素不变，4 个 maximized template 场景按用户裁决更新批准基线
+- [ ] CV-6：Delete 通用子树快照/恢复地基完成，并由任意组件与递归子树 round-trip 证据验证
+- [x] `CODEBASE_REALITY.md` 已反映 CV-0 ~ CV-5 的事实变更
 - [ ] 全量非 GPU 测试 + 严格 GPU gate 全绿
 
 **两个下游动作的解锁条件：**
 
-- **编辑器 UI 重写**：需 CV-2（Create + Reparent 命令层）、Delete 通用子树快照前置批次
+- **编辑器 UI 重写**：需 CV-2（Create + Reparent 命令层）、CV-6 Delete 通用子树快照前置批次
   与 CV-5（方向已定）完成。
 - **`batch-rf-12` 及之后的渲染能力扩张**：需 CV-1 + CV-3 + CV-4 完成。
 

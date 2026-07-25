@@ -254,6 +254,70 @@ def test_dgui_native_implementation_is_explicitly_allowed(tmp_path: Path) -> Non
     assert module.check_root(tmp_path) == []
 
 
+def test_uncertified_lab_native_ui_access_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "labs/uncertified_lab/render_path.cpp",
+        "#include <imgui.h>\nvoid Draw() { ImGui::Button(\"x\"); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("must not include Dear ImGui" in violation.description for violation in violations)
+
+
+def test_certified_lab_native_ui_access_is_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "labs/native_chrome_lab/native_chrome_lab_render_path.cpp",
+        "#include <imgui.h>\nvoid Draw() { ImGui::Button(\"x\"); }\n",
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
+def test_dgui_native_style_stack_has_one_owner(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_controls.cpp",
+        "void Draw() { ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, 0.0F); }\n",
+    )
+    _write(
+        tmp_path / "engine/ui/dgui/internal/dgui_native_style.cpp",
+        "void Draw() { ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, 0.0F); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("style stack operations" in violation.description for violation in violations) == 1
+
+
+def test_dgui_native_item_interaction_has_one_owner(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_widgets.cpp",
+        "bool Hovered() { return ImGui::IsItemHovered(); }\n",
+    )
+    _write(
+        tmp_path / "engine/ui/dgui/internal/dgui_native_interaction.cpp",
+        "bool Hovered() { return ImGui::IsItemHovered(); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("item interaction queries" in violation.description for violation in violations) == 1
+
+
+def test_dgui_public_header_must_not_include_native_ui(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(tmp_path / "engine/ui/dgui/dgui_controls.h", "#include <imgui.h>\n")
+    _write(tmp_path / "engine/ui/dgui/internal/dgui_native_window.h", "#include <imgui.h>\n")
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("public headers" in violation.description for violation in violations) == 1
+
+
 def test_high_level_imgui_cmake_dependency_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(tmp_path / "engine/ui/editor_widgets/CMakeLists.txt", "find_package(imgui CONFIG REQUIRED)\n")

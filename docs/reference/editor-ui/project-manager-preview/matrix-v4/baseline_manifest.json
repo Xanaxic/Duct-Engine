@@ -4,11 +4,11 @@
     "version": 4,
     "sha256": "acc289eb0d8eb84fdb7ebcfc2d9dba8b1a0ce6397421d2d62f531178a55e4fd2"
   },
-  "sourceRevision": "96114103ded97caf3c2eb88615c47b01f29eaf8e",
+  "sourceRevision": "eb10d8380609bba6b98ab7de1482c7efa6e4c085",
   "approval": {
     "status": "approved",
-    "approvedAtUtc": "2026-07-17T18:08:20Z",
-    "record": "User approved promotion of the 65-case window-owned C4 corpus in the Codex task on 2026-07-18."
+    "approvedAtUtc": "2026-07-25T21:01:02Z",
+    "record": "User approved the compact maximized template layout for four DPI-100 cases during CV-5 on 2026-07-26; the other 61 approved cases are retained."
   },
   "environment": {
     "os": {
@@ -65,7 +65,7 @@
       "windowState": "maximized",
       "interaction": "none",
       "file": "delete-template-confirmation-dpi100-maximized-none-client.png",
-      "sha256": "e168561cca6b1050ad50bea3a000996f0cb683b34de8e6e0bd4a07ceb1f4d46c"
+      "sha256": "b524a006dfde15abf39f21c2c8619e471c01446df16e70db58dd8ef0a23c76f0"
     },
     {
       "scenario": "delete-template-confirmation",
@@ -489,7 +489,7 @@
       "windowState": "maximized",
       "interaction": "none",
       "file": "templates-all-dpi100-maximized-none-client.png",
-      "sha256": "b52659c258ce5b36e50f2aa7f4fc50af9d48354f3529f3431c38556eb03fb7f4"
+      "sha256": "599ea81c21068ead52e806ee9db1577ebc03fb42dbb9c297a0d94abbfc1109a2"
     },
     {
       "scenario": "templates-all",
@@ -521,7 +521,7 @@
       "windowState": "maximized",
       "interaction": "none",
       "file": "templates-built-in-dpi100-maximized-none-client.png",
-      "sha256": "59825926b85491aed4783311d99a6915d4c64862082756901e7a3cc5ae572a88"
+      "sha256": "4a274c6dce8eb0fdb06c2f8a87aedc6f80e078a8842075a7b0f3fd603f3d0de1"
     },
     {
       "scenario": "templates-built-in",
@@ -553,7 +553,7 @@
       "windowState": "maximized",
       "interaction": "none",
       "file": "templates-custom-dpi100-maximized-none-client.png",
-      "sha256": "ec0fc2cf0bd7f51ec9a94865c240c88101e17f59935c13f9bf453650422d2cbc"
+      "sha256": "43bca9b553c0bc06e48a1bcb80447902a14bf650c5041c7f83ed5af4e5dbee4d"
     },
     {
       "scenario": "templates-custom",

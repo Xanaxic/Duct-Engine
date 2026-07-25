@@ -111,6 +111,9 @@ struct DguiStyleScopeDesc {
     std::uint32_t secondColor = 0;
     std::uint32_t thirdColor = 0;
     std::uint32_t fourthColor = 0;
+    float popupRounding = 4.0F;
+    float scrollbarSize = 10.0F;
+    float scrollbarRounding = 6.0F;
 };
 
 struct DguiPopupDesc {
@@ -233,7 +236,7 @@ class DguiStyleScope final {
 
   private:
     const DguiContext* context_ = nullptr;
-    DguiStylePreset preset_ = DguiStylePreset::TransparentInput;
+    std::uint8_t nativeStyleToken_ = 0;
     std::uint64_t scopeId_ = 0;
     bool active_ = false;
 };

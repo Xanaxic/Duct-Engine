@@ -1,0 +1,51 @@
+#include "engine/ui/dgui/internal/dgui_native_interaction.h"
+
+#include <imgui.h>
+
+namespace duct::dgui::detail {
+
+auto CaptureNativeInteraction(bool pressed, bool edited, bool disabled) noexcept
+    -> DguiInteractionResult {
+    const bool hovered = !disabled && ImGui::IsItemHovered();
+    return DguiInteractionResult{
+        .pressed = !disabled && pressed,
+        .doublePressed = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
+        .hovered = hovered,
+        .active = !disabled && ImGui::IsItemActive(),
+        .focused = !disabled && ImGui::IsItemFocused(),
+        .edited = !disabled && (edited || ImGui::IsItemEdited()),
+    };
+}
+
+auto CaptureActivatedNativeInteraction(bool edited, bool disabled) noexcept
+    -> DguiInteractionResult {
+    return CaptureNativeInteraction(ImGui::IsItemActivated(), edited, disabled);
+}
+
+auto SubmitNativeInvisibleButton(const char* nativeId, float width, float height,
+                                 bool disabled) noexcept -> DguiInteractionResult {
+    const bool pressed = ImGui::InvisibleButton(nativeId, ImVec2{width, height});
+    return CaptureNativeInteraction(pressed, false, disabled);
+}
+
+auto NativeItemHovered() noexcept -> bool {
+    return ImGui::IsItemHovered();
+}
+
+auto NativeItemActive() noexcept -> bool {
+    return ImGui::IsItemActive();
+}
+
+auto NativeItemActivated() noexcept -> bool {
+    return ImGui::IsItemActivated();
+}
+
+auto NativeItemEdited() noexcept -> bool {
+    return ImGui::IsItemEdited();
+}
+
+auto NativeItemId() noexcept -> std::uint32_t {
+    return static_cast<std::uint32_t>(ImGui::GetItemID());
+}
+
+} // namespace duct::dgui::detail

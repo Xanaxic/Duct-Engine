@@ -64,19 +64,33 @@ NATIVE_UI_ALLOWED_PREFIXES = (
 )
 
 NATIVE_UI_ALLOWED_PATHS = {
+    "labs/multi_window_lab/multi_window_lab_render_path.cpp",
+    "labs/multi_window_lab/scripted_detach_redock.cpp",
+    "labs/native_chrome_lab/native_chrome_lab_render_path.cpp",
     "tests/integration/rendering/test_imgui_backend_gpu.cpp",
 }
 
 NATIVE_UI_PRODUCTION_PREFIXES = (
-    "engine/ui/editor_widgets/",
-    "engine/ui/editor_surfaces/",
-    "engine/ui/editor_framework/",
-    "engine/ui/editor_panels/",
-    "engine/ui/editor_tools/",
+    "engine/",
     "editor-app/",
+    "runtime-app/",
+    "labs/",
 )
 
-NATIVE_UI_TEST_PREFIXES = ("tests/", "tests/integration/")
+NATIVE_UI_TEST_PREFIXES = ("tests/",)
+
+DGUI_NATIVE_STYLE_OWNER = "engine/ui/dgui/internal/dgui_native_style.cpp"
+DGUI_NATIVE_INTERACTION_OWNER = "engine/ui/dgui/internal/dgui_native_interaction.cpp"
+DGUI_NATIVE_STYLE_PATTERN = re.compile(
+    r"\bImGui::(?:PushStyleColor|PopStyleColor|PushStyleVar|PopStyleVar)\s*\("
+)
+DGUI_NATIVE_INTERACTION_PATTERN = re.compile(
+    r"\bImGui::(?:InvisibleButton|IsItemHovered|IsItemActive|IsItemFocused|"
+    r"IsItemActivated|IsItemEdited|GetItemID|IsMouseDoubleClicked)\s*\("
+)
+DGUI_NATIVE_HEADER_PATTERN = re.compile(
+    r'^\s*#\s*include\s*[<"](?:imgui(?:_internal)?|ImGuizmo)\.h'
+)
 
 UI_DRAW_CONTEXT_PUBLIC_PREFIXES = (
     "engine/ui/editor_widgets/",
@@ -386,6 +400,52 @@ def _check_native_ui_source(path: Path, root: Path) -> list[Violation]:
         for pattern, description in NATIVE_UI_PATTERNS:
             if pattern.search(line):
                 violations.append(Violation(rel, line_no, line.strip(), description))
+    return violations
+
+
+def _check_dgui_native_seams(path: Path, root: Path) -> list[Violation]:
+    rel = path.relative_to(root).as_posix()
+    if path.suffix not in NATIVE_SOURCE_SUFFIXES or not rel.startswith("engine/ui/dgui/"):
+        return []
+
+    violations: list[Violation] = []
+    is_public_header = (
+        path.suffix in {".h", ".hpp", ".inl"}
+        and not rel.startswith("engine/ui/dgui/internal/")
+    )
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if _is_comment_only(line):
+            continue
+        if is_public_header and DGUI_NATIVE_HEADER_PATTERN.search(line):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "DGUI public headers must not expose native UI headers",
+                )
+            )
+        if rel != DGUI_NATIVE_STYLE_OWNER and DGUI_NATIVE_STYLE_PATTERN.search(line):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "raw native style stack operations belong only to dgui_native_style.cpp",
+                )
+            )
+        if (
+            rel != DGUI_NATIVE_INTERACTION_OWNER
+            and DGUI_NATIVE_INTERACTION_PATTERN.search(line)
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "raw native item interaction queries belong only to dgui_native_interaction.cpp",
+                )
+            )
     return violations
 
 
@@ -741,6 +801,7 @@ def check_root(root: Path) -> list[Violation]:
     for path in _repo_files(root):
         violations.extend(_check_product_lab_includes(path, root))
         violations.extend(_check_native_ui_source(path, root))
+        violations.extend(_check_dgui_native_seams(path, root))
         violations.extend(_check_native_ui_cmake(path, root))
         violations.extend(_check_public_ui_draw_context(path, root))
         violations.extend(_check_dgui_internal_includes(path, root))

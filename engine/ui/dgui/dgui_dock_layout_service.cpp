@@ -150,6 +150,7 @@ struct PendingDockLayout {
         return false;
     };
 
+    // Known ImGui host lock: native docking topology stays behind DGUI; see dgui.md.
     if (hasPlacement(DguiDockPlacement::Left)) {
         ImGui::DockBuilderSplitNode(centerId, ImGuiDir_Left, 0.22F, &leftId, &centerId);
     }

@@ -6,6 +6,10 @@ add_library(duct_dgui STATIC
     internal/dgui_context_internal.h
     internal/dgui_native_font.h
     internal/dgui_native_font.cpp
+    internal/dgui_native_interaction.h
+    internal/dgui_native_interaction.cpp
+    internal/dgui_native_style.h
+    internal/dgui_native_style.cpp
     dgui_id.h
     dgui_id.cpp
     dgui_frame.h
@@ -64,6 +68,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     internal/dgui_context_internal.h
     internal/dgui_native_font.h
     internal/dgui_native_font.cpp
+    internal/dgui_native_interaction.h
+    internal/dgui_native_interaction.cpp
+    internal/dgui_native_style.h
+    internal/dgui_native_style.cpp
     dgui_id.h
     dgui_id.cpp
     dgui_frame.h
