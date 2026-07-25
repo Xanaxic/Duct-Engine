@@ -65,7 +65,6 @@ namespace {
 } // namespace
 
 using Microsoft::WRL::ComPtr;
-using namespace device_detail;
 
 D3D12Device::Impl::~Impl() {
     Destroy();
@@ -85,7 +84,7 @@ void D3D12Device::Impl::Destroy() noexcept {
 
     currentCommandList_.reset();
     frameExecutor_.Shutdown();
-    presentationTargets_.clear();
+    presentationOwner_.reset();
     commandQueue_.Reset();
     ReleaseAllRegisteredResources();
     auto allocatorReset = gpuAllocator_.Reset();
@@ -213,7 +212,9 @@ void D3D12Device::Impl::AbortCurrentFrame() noexcept {
 void D3D12Device::Impl::CompleteSubmittedFrame() noexcept {
     currentCommandList_.reset();
     frameExecutor_.CompleteSubmittedFrame();
-    ClearActivePresentationBatch();
+    if (presentationOwner_ != nullptr) {
+        presentationOwner_->ClearActiveBatch();
+    }
 }
 
 [[nodiscard]] auto D3D12Device::Impl::BeginInternalCopyCommandList(const char* operation)
@@ -344,31 +345,26 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     if (frameExecutorInit.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(frameExecutorInit).TakeError());
     }
-    impl->presentationBufferCount_ = ResolveD3D12PresentationBufferCount(framesInFlight);
-    auto retirementTracker =
-        ::duct::rhi::detail::BackendPresentationResourceRetirementTracker::Create(
-            kMaxOutstandingPresentationRetirements);
-    if (retirementTracker.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(retirementTracker).TakeError());
+    auto presentationOwner = D3D12PresentationOwner::Create(D3D12PresentationOwnerCreateInfo{
+        .factory = *impl->factory_.Get(),
+        .device = *impl->device_.Get(),
+        .commandQueue = *impl->commandQueue_.Get(),
+        .deviceLostTracker = impl->deviceLostTracker_,
+        .bufferCount = ResolveD3D12PresentationBufferCount(framesInFlight),
+        .enableDebugLabels = config.enableDebugLabels,
+    });
+    if (presentationOwner.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(std::move(presentationOwner).TakeError());
     }
-    try {
-        impl->presentationRetirementRecords_.reserve(kMaxOutstandingPresentationRetirements);
-    } catch (const std::bad_alloc&) {
-        return Result<RHIDeviceCreateResult>::Err(
-            ErrorCode::PoolExhausted, "D3D12 retirement payload storage allocation failed",
-            ErrorSubsystem::Rendering);
-    }
-    impl->presentationRetirementTracker_.emplace(std::move(retirementTracker).Unwrap());
+    impl->presentationOwner_ = std::move(presentationOwner).Unwrap();
 
-    auto primaryTarget = impl->CreatePresentationTargetRecord(
-        window,
-        PresentationTargetDesc{
-            .preferredPresentMode = config.preferredPresentMode,
-            .pacingRole = PresentationPacingRole::PrimaryFramePacer,
-            .transferSource = config.requireSwapchainTransferSrc,
-            .debugName = "primary",
-        },
-        true);
+    auto primaryTarget = impl->presentationOwner_->CreatePrimaryTarget(
+        window, PresentationTargetDesc{
+                    .preferredPresentMode = config.preferredPresentMode,
+                    .pacingRole = PresentationPacingRole::PrimaryFramePacer,
+                    .transferSource = config.requireSwapchainTransferSrc,
+                    .debugName = "primary",
+                });
     if (primaryTarget.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(primaryTarget).TakeError());
     }
@@ -566,7 +562,8 @@ auto D3D12Device::BeginCommandList() -> Result<RHICommandList*> {
                                             impl_->DeviceLostMessage("BeginCommandList"),
                                             duct::ErrorSubsystem::Rendering);
     }
-    if (!impl_->IsFrameInProgress() || impl_->activePresentationBatchSerial_ == 0) {
+    if (!impl_->IsFrameInProgress() || impl_->presentationOwner_ == nullptr ||
+        !impl_->presentationOwner_->HasActiveBatch()) {
         return Result<RHICommandList*>::Err(
             ErrorCode::InvalidState, "D3D12 BeginCommandList requires an active presentation batch",
             duct::ErrorSubsystem::Rendering);

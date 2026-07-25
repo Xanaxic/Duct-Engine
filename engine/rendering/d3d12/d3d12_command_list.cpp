@@ -1,5 +1,6 @@
 #include "d3d12_device_internal.h"
 #include "d3d12_device_util.h"
+#include "d3d12_presentation_target.h"
 #include "d3d12_resource_state.h"
 
 #include "engine/core/error/assert.h"
@@ -370,12 +371,12 @@ auto D3D12Device::Impl::D3D12CommandList::BeginRendering(const RenderingInfo& in
     D3D12TextureRecord* colorTextureRecord = nullptr;
 
     if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget) {
-        auto targetRecord = owner_.ResolveActivePresentationRecord(
+        auto targetRecord = owner_.ResolveActivePresentationTarget(
             info.colorAttachment.target.presentationTarget, "BeginRendering");
         if (targetRecord.IsErr()) {
             return Result<void>::Err(std::move(targetRecord).TakeError());
         }
-        const D3D12PresentationTarget* target = targetRecord.Unwrap().get().target.get();
+        const D3D12PresentationTarget* target = targetRecord.Unwrap().target;
         if (info.colorAttachment.finalState != ResourceState::Present) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "BeginRendering: presentation target must end in Present",
@@ -558,12 +559,12 @@ auto D3D12Device::Impl::D3D12CommandList::EndRendering() -> Result<void> {
     std::vector<D3D12_RESOURCE_BARRIER> barriers;
     if (!activeExternalTransitions_) {
         if (activeColorTarget_.kind == RenderingAttachmentTargetKind::PresentationTarget) {
-            auto targetRecord = owner_.ResolveActivePresentationRecord(
+            auto targetRecord = owner_.ResolveActivePresentationTarget(
                 activeColorTarget_.presentationTarget, "EndRendering");
             if (targetRecord.IsErr()) {
                 return Result<void>::Err(std::move(targetRecord).TakeError());
             }
-            ID3D12Resource* backBuffer = targetRecord.Unwrap().get().target->GetCurrentBackBuffer();
+            ID3D12Resource* backBuffer = targetRecord.Unwrap().target->GetCurrentBackBuffer();
             DUCT_ASSERT(backBuffer != nullptr,
                         "Active D3D12 presentation target must retain its back buffer");
             AddTransitionBarrier(barriers, backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -697,12 +698,12 @@ auto D3D12Device::Impl::D3D12CommandList::TransitionResources(
                         "range",
                         duct::ErrorSubsystem::Rendering);
                 }
-                auto targetRecord = owner_.ResolveActivePresentationRecord(
+                auto targetRecord = owner_.ResolveActivePresentationTarget(
                     barrier.texture.presentationTarget, "TransitionResources");
                 if (targetRecord.IsErr()) {
                     return Result<void>::Err(std::move(targetRecord).TakeError());
                 }
-                resource = targetRecord.Unwrap().get().target->GetCurrentBackBuffer();
+                resource = targetRecord.Unwrap().target->GetCurrentBackBuffer();
                 if (resource == nullptr) {
                     return Result<void>::Err(
                         ErrorCode::InvalidData,
@@ -905,12 +906,12 @@ auto D3D12Device::Impl::D3D12CommandList::CopyTextureRegion(const RenderingAttac
     D3D12TextureRecord* sourceRecord = nullptr;
     if (source.kind == RenderingAttachmentTargetKind::PresentationTarget) {
         auto targetRecord =
-            owner_.ResolveActivePresentationRecord(source.presentationTarget, "CopyTextureRegion");
+            owner_.ResolveActivePresentationTarget(source.presentationTarget, "CopyTextureRegion");
         if (targetRecord.IsErr()) {
             return Result<void>::Err(std::move(targetRecord).TakeError());
         }
-        auto& presentationRecord = targetRecord.Unwrap().get();
-        const D3D12PresentationTarget* target = presentationRecord.target.get();
+        const auto presentationRecord = targetRecord.Unwrap();
+        const D3D12PresentationTarget* target = presentationRecord.target;
         sourceResource = target->GetCurrentBackBuffer();
         if (!target->IsInitialized() || sourceResource == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,

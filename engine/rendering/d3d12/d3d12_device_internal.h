@@ -6,13 +6,9 @@
 #include "d3d12_device_lost.h"
 #include "d3d12_frame_executor.h"
 #include "d3d12_gpu_allocator.h"
-#include "d3d12_present_status.h"
-#include "d3d12_presentation_target.h"
+#include "d3d12_presentation_owner.h"
 #include "d3d12_resource_registry.h"
 #include "d3d12_validation_diagnostics.h"
-
-#include "engine/rendering/rhi/presentation_target_registry_internal.h"
-#include "engine/rendering/rhi/presentation_target_retirement_internal.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -35,25 +31,6 @@
 #include <vector>
 
 namespace duct::rhi::d3d12 {
-
-namespace device_detail {
-
-inline constexpr std::uint32_t kMaxOutstandingPresentationRetirements = 64;
-
-struct D3D12PresentationRecord {
-    std::unique_ptr<D3D12PresentationTarget> target;
-    GpuProgressValue lastGpuProgress{};
-    detail::D3D12PresentationRetirementState retirementState;
-    bool transferSource = false;
-};
-
-struct D3D12PresentationRetirementRecord {
-    ::duct::rhi::detail::BackendPresentationTargetRetirementKey key{};
-    ::duct::rhi::detail::BackendPresentationRetirementId retirementId{};
-    bool retired = false;
-};
-
-} // namespace device_detail
 
 struct D3D12Device::Impl {
     class D3D12CommandList final : public RHICommandList {
@@ -160,22 +137,9 @@ struct D3D12Device::Impl {
 
     ~Impl();
 
-    [[nodiscard]] auto CreatePresentationTargetRecord(const platform::Window& window,
-                                                      const PresentationTargetDesc& desc,
-                                                      bool allowPrimary)
-        -> Result<PresentationTargetHandle>;
-    [[nodiscard]] auto ResolvePresentationRecord(PresentationTargetHandle handle,
-                                                 const char* operation)
-        -> Result<std::reference_wrapper<device_detail::D3D12PresentationRecord>>;
-    [[nodiscard]] auto ResolvePresentationRecord(PresentationTargetHandle handle,
-                                                 const char* operation) const
-        -> Result<std::reference_wrapper<const device_detail::D3D12PresentationRecord>>;
-    [[nodiscard]] auto ResolveActivePresentationRecord(PresentationTargetHandle handle,
+    [[nodiscard]] auto ResolveActivePresentationTarget(PresentationTargetHandle handle,
                                                        const char* operation)
-        -> Result<std::reference_wrapper<device_detail::D3D12PresentationRecord>>;
-    [[nodiscard]] auto IsAcquiredInActiveBatch(PresentationTargetHandle handle) const noexcept
-        -> bool;
-    void ClearActivePresentationBatch() noexcept;
+        -> Result<D3D12ActivePresentationTargetView>;
 
     void Destroy() noexcept;
     void ReleaseAllRegisteredResources() noexcept;
@@ -212,16 +176,8 @@ struct D3D12Device::Impl {
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter_;
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> commandQueue_;
-    std::vector<device_detail::D3D12PresentationRecord> presentationTargets_;
-    ::duct::rhi::detail::BackendPresentationTargetRegistry presentationTargetRegistry_;
-    std::optional<::duct::rhi::detail::BackendPresentationResourceRetirementTracker>
-        presentationRetirementTracker_;
-    std::vector<device_detail::D3D12PresentationRetirementRecord> presentationRetirementRecords_;
-    PresentationTargetHandle primaryPresentationTarget_{};
-    std::vector<PresentationTargetHandle> activePresentationTargets_;
-    std::uint64_t activePresentationBatchSerial_ = 0;
-    std::uint64_t nextPresentationBatchSerial_ = 1;
-    std::uint32_t presentationBufferCount_ = 0;
+    D3D12DeviceLostTracker deviceLostTracker_;
+    std::unique_ptr<D3D12PresentationOwner> presentationOwner_;
     D3D12FrameExecutor frameExecutor_;
     std::unique_ptr<D3D12CommandList> currentCommandList_;
 
@@ -234,7 +190,6 @@ struct D3D12Device::Impl {
 
     RHIFeatureProfile featureProfile_{};
     D3D12BackendCapabilitySnapshot capabilities_{};
-    D3D12DeviceLostTracker deviceLostTracker_;
 };
 
 } // namespace duct::rhi::d3d12
