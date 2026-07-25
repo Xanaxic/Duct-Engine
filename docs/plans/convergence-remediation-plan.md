@@ -49,7 +49,7 @@
 | **P6** | **启动闪屏投入与产出错配**：`startup_presentation` **4,700 行 / 20 文件**（Win32 独占 + 独立线程 + D2D/DirectWrite + 多 DPI tier；Linux 仅 50 行 typed-unavailable stub）用于"启动时显示 logo 与进度" | `engine/platform/startup_presentation/**`；`linux/startup_window_linux.cpp:13-14`（`MakeLinuxUnavailableDiagnostic`）、`:31`、`:36` |
 | **P7** | **DGUI 对 ImGui 的依赖未被点名收口，且样式系统有两个真相源**——不是抽象层次错误（见 1.3 更正），而是依赖边界模糊 + 重复 | 样式栈调用共 **41** 处与 DGUI 自有 theme 并存；`DockBuilderSplitNode`×3；`InputTextWithHint`×3；`imgui_internal.h` 被 **4 个**文件 include，其中 **3 个不在 `internal/` 下**——`dgui_controls.cpp:10`、`dgui_dock_layout_service.cpp:7`、`dgui_frame.cpp:9`，仅 `internal/dgui_native_window.h:4` 在预期位置。**这直接影响 CV-5 步骤 6 的可行性，见 §8.5** |
 | **P8** | **同一仓库并存两种 UI 构建模式**：`editor_surfaces` 用 canvas + hit-target，`editor_panels` 用 widget 级 desc API | `editor_surfaces` 高频用 `DguiVec`(665)/`DguiCanvas`(13)/`DguiHitTargetDesc`(19)；`editor_panels` 用 `DguiFloatEditDesc`/`DguiBoolEditDesc`/`DguiTreeNodeDesc` |
-| **P9** | **数学测试的断言不可诊断**：断言内容是真实数学性质（非同义反复），但**全部用 `EXPECT_TRUE(<布尔表达式>)`**，失败时只打印 `Actual: false`，不打印实际值；且每文件仅 1 个 TEST，失败粒度丢失 | `tests/unit/math/` 39 文件 / 3,248 行，**每文件恰好 1 个 `TEST`**（`^TEST\(` 计数 = 39）；`EXPECT_TRUE`×**1011**，`EXPECT_EQ` / `EXPECT_FLOAT_EQ` / `EXPECT_NEAR` / `EXPECT_DOUBLE_EQ` 出现次数 **0**；**22/39** 文件各自手写 `AlmostEqual`（硬编码绝对误差 `1.0e-5F`，如 `test_vec3.cpp:5`，用法见 `:73`/`:103`），在大数值下语义错误，而仓库存在 `test_large_world.cpp` 与 `fast_math.h`/`simd_math.h` 近似路径。已确认**无** `-ffast-math` / `/fp:fast`，故当前非活跃故障，属潜在风险 |
+| **P9** | **数学测试的断言不可诊断**：断言内容是真实数学性质（非同义反复），但**全部用 `EXPECT_TRUE` / `ASSERT_TRUE` 包装布尔表达式**，失败时只打印 `Actual: false`，不打印实际值；且每文件仅 1 个 TEST，失败粒度丢失 | `tests/unit/math/` 39 文件 / 3,248 行，**每文件恰好 1 个 `TEST`**（`^TEST\(` 计数 = 39）；`EXPECT_TRUE`×**1011** + `ASSERT_TRUE`×**14**（合计 **1025**），`EXPECT_EQ` / `EXPECT_FLOAT_EQ` / `EXPECT_NEAR` / `EXPECT_DOUBLE_EQ` 出现次数 **0**；**22/39** 文件各自手写 `AlmostEqual`（硬编码绝对误差 `1.0e-5F`，如 `test_vec3.cpp:5`，用法见 `:73`/`:103`），在大数值下语义错误，而仓库存在 `test_large_world.cpp` 与 `fast_math.h`/`simd_math.h` 近似路径。已确认**无** `-ffast-math` / `/fp:fast`，故当前非活跃故障，属潜在风险 |
 
 ### 1.2 审计中被**证伪**的怀疑（重要：不要按错误前提整改）
 
@@ -179,7 +179,7 @@
 - 不重构 `engine/ui/dgui/**` 或 `engine/ui/imgui_backend/**`。
 - 不阻止对冻结区的 **bug 修复**和**安全修复**。
 - **不批量重写现有的 1,025 个数学断言。** 见 §3.9 的显式论证。
-- **不收敛 24 份重复的 `AlmostEqual`。** 那是真实代码工作，会破坏本批次"零代码变更"的性质；见 §3.9。
+- **不收敛 22 份重复的 `AlmostEqual`。** 那是真实代码工作，会破坏本批次"零代码变更"的性质；见 §3.9。
 
 ### 3.3 架构决策与"这不是捷径"的论证
 
@@ -258,7 +258,7 @@ git diff --check
 3. **覆盖是真的，不需要重建。** 断言内容是手算的真实数学性质（`Cross` 正交性、`Reflect`、全内反射负向路径、`AngleBetween == kHalfPi`），不是同义反复。重写会有引入新错误的风险，而收益只是失败信息更好看。
 4. **OVR-006 的机会性转换条款已经提供了偿还路径。** 债务会随真实改动自然消化，不需要一次性偿还。
 
-**因此：24 份重复 `AlmostEqual` 的收敛、以及既有断言的批量转换，均不在任何 CV 批次内，属于"已记录、未排期"。** 若日后确实要做，应作为独立的 test-hygiene 批次并单独论证收益，不得夹带进功能批次。
+**因此：22 份重复 `AlmostEqual` 的收敛、以及既有断言的批量转换，均不在任何 CV 批次内，属于"已记录、未排期"。** 若日后确实要做，应作为独立的 test-hygiene 批次并单独论证收益，不得夹带进功能批次。
 
 ---
 
@@ -828,7 +828,7 @@ python -m pytest tools\tests -q
 
 | 决策 | 结论 | 落点 |
 |------|------|------|
-| **P9 不可诊断断言的处置** | **只加规则止扩散（OVR-006），不批量返工。** 现有 1,025 个断言与 24 份重复 `AlmostEqual` 记录为"已记录、未排期"，靠机会性转换自然消化 | §3.4 OVR-006、§3.9 |
+| **P9 不可诊断断言的处置** | **只加规则止扩散（OVR-006），不批量返工。** 现有 1,025 个断言与 22 份重复 `AlmostEqual` 记录为"已记录、未排期"，靠机会性转换自然消化 | §3.4 OVR-006、§3.9 |
 | **P9 的定性** | 覆盖是真的（手算数学性质，非同义反复），差的是**诊断能力**。不得描述为"数学库有问题"或"数学测试无价值" | §1.1 P9 |
 
 **第四轮（分支漂移复核，基线 main → `codex/worktree@5c3b05e3`）：**
@@ -857,7 +857,7 @@ python -m pytest tools\tests -q
 
 全部满足才算收敛完成：
 
-- [ ] CV-0：四条 OVR 就位（OVR-004 已按 widget/primitive 区分；OVR-006 断言规则含机会性转换条款），`AGENTS.md` 指向本计划，且**零代码文件被修改**
+- [x] CV-0：四条 OVR 就位（OVR-004 已按 widget/primitive 区分；OVR-006 断言规则含机会性转换条款），`AGENTS.md` 指向本计划，且**零代码文件被修改**
 - [ ] CV-1：Forward 产品路径真实物理化 transient 资源，两后端 GPU gate 全绿零 skip，像素无变化
 - [ ] CV-2：三个实体命令就位，headless 测试证明 `SceneEntityId` 跨 undo/redo 稳定、子树快照完整恢复
 - [ ] CV-3：单次上传批次单次提交（或已按 §6.7 正式否决并记录理由与测量数据）

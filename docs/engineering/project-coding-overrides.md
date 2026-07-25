@@ -79,6 +79,15 @@
 - Risk: 前瞻性 foundation 可能需要拆成先接消费者再抽模块的不同批次，短期吞吐降低。
 - Verification: Review 新增 engine target 时必须沿默认产品入口追到该 target 的运行时调用路径，并记录用户操作或帧阶段、owner、失败行为和自动化证据；无法追到真实消费者时拒绝合入。
 
+### OVR-006: 测试断言必须可诊断
+
+- Base Rule: Base 第 8 章 构建与测试门槛；Base 第 11 章 Definition of Done 第 3 项（可验证证据）
+- Override: 全仓新增或修改的测试断言必须满足三条规则，且无例外条款。第一，禁止用 `EXPECT_TRUE(a == b)`、`EXPECT_TRUE(a < b)` 等布尔表达式隐藏比较值；整数和精确值使用 `EXPECT_EQ`，浮点使用 `EXPECT_FLOAT_EQ`、`EXPECT_DOUBLE_EQ` 或带显式容差的 `EXPECT_NEAR`，`EXPECT_TRUE` 只用于本身返回 bool 的谓词。第二，禁止新增测试私有的 `AlmostEqual`、`NearlyEqual`、`ApproxEq` 等浮点近似 helper；使用 `EXPECT_NEAR` 或 `tests/shared/` 中的共享 helper。第三，一个 `TEST` 只覆盖一个可命名行为，禁止新增 `TEST(X, CoversBehavior)` 式整 API 面巨测。因修 bug、修改行为或增加用例而触及既有违规测试文件时，应机会性把该文件转换到本规则；不得只为转换发起独立批量重写。
+- Scope: 全仓 `tests/**` 中新增或修改的断言、测试 helper 和测试用例组织
+- Reason: `tests/unit/math/` 已有 39 个单 TEST 文件和 1,025 个 TRUE 类断言，失败时主要只报告 `Actual: false`；这些测试有覆盖价值，但诊断能力不足。该模式已批量复制，必须阻止它扩散到 rendering、editor 等新测试，而不是返工现有覆盖。
+- Risk: 自定义类型可能需要逐字段断言或提供可打印表达，单个测试会比布尔比较更啰嗦；这是为了换取失败时可定位证据而接受的成本。
+- Verification: Review 新增或修改断言时检查比较宏、容差来源、私有近似 helper 与测试命名；出现 `EXPECT_TRUE(` 或 `ASSERT_TRUE(` 且表达式内包含 `==`、`!=`、`<`、`>` 时必须质询。当前不增加脚本强制；若后续出现规则漂移，再在 `tools/` 增加轻量检查。
+
 ## 典型示例（按需删除）
 
 ### OVR-EXAMPLE-001: 允许临时跳过非关键路径测试（仅原型分支）
