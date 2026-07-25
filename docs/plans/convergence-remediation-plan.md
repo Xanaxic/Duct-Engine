@@ -43,7 +43,7 @@
 |------|------|----------|
 | **P1** | **Forward 产品路径零 transient 资源**，frame graph 的 lifetime/aliasing/physicalization 在生产路径上没有消费者 | `engine/rendering/pipelines/forward/forward_frame_target_manager.cpp:387`（SceneColor）、`:402`（SceneDepth）、`:441`（ViewportColor）全部 `builder.ImportTexture` + `FrameResourceLifetime::ImportedPersistent`（`:396`/`:411`/`:450`）；纹理本体由 `gpuRuntime_->CreateTexture` 在 `:220`/`:258`/`:294` 自行创建并跨帧持有；`engine/rendering/pipelines/forward/**` 内 `builder.CreateTexture` / `builder.CreateBuffer` 调用数为 **0**；`forward_render_pipeline.cpp:403` 在 `plan.aliasGroups.empty() && plan.allocations.empty()` 时直接短路返回空 physicalization |
 | **P2** | **GPU 上传全同步**，每次上传独立 command buffer + submit + 等 fence，阻塞渲染线程 | `engine/rendering/gpu_runtime/gpu_runtime_upload.cpp:259` 调 `state_->device->CopyBuffer(...)` 后在 `:268` 立刻 `MarkUploadResident(ticket, {.synchronousCopyComplete = true})`（texture 路径同构，见 `:430`）；`engine/rendering/vulkan/vk_copy_service.cpp:729` `SubmitAndWait` 定义，被 `:204`（CopyBuffer）/`:375`（CopyBufferToTexture）/`:623`（CopyTextureToBuffer）调用；`BeginUploadBatch` 全仓 **0** |
-| **P3** | **编辑器无法创建/删除实体**，产品面缺最小闭环 | `editor-app/**` 中 `CreateEntity` 调用数为 **0**；`engine/ui/editor_documents/` 只有 `set_transform_command` 与 `set_trivial_reflected_property_command`；`hierarchy_panel.h:8` 显式声明 "Read-only Scene Hierarchy panel"；而 `engine/scene/scene_world.h:33/37/40/45/52` 已提供 `CreateEntity()` / `CreateEntityWithId(SceneEntityId)` / `DestroyEntity()` / `FindBySceneId()` / `SetParent()` |
+| **P3** | **产品 UI 仍无法创建/删除实体**；CV-2 已闭合 Create/Reparent 模型命令，Delete 等待通用子树快照前置 | `editor-app/**` 仍未消费实体生命周期命令，`hierarchy_panel.h:8` 仍显式声明 "Read-only Scene Hierarchy panel"；`editor_documents` 已有稳定 `SceneEntityId` 的 `CreateEntityCommand` / `ReparentEntityCommand`，但没有 `DeleteEntityCommand`，原因与停止证据见 §5 |
 | **P4** | **God file 集中在少数文件**，维护风险。**注意：初稿点名的头号目标已在本分支消失**，当前 Top 5 已换人，详见 §1.4-A | `engine/rendering/pipelines/forward/traditional_geometry_backend.cpp` **2,371 行**；`engine/ui/imgui_backend/imgui_viewport_owner_internal.cpp` **1,854 行**；`engine/ui/dgui/dgui_controls.cpp` **1,680 行**；`engine/rendering/vulkan/vk_presentation_owner.cpp` **1,671 行**；`engine/rendering/render_residency/render_residency_manager.cpp` **1,448 行**。参照：`d3d12_device.cpp` 已从 main 的 4,827 行降到 **587 行**；`vk_device.cpp` 1,199 → **1,091 行** |
 | **P5** | **文档体量偏大**：256 个 md / **139,077 行**，对 281,929 行 C++（1,290 个 `.cpp/.h`）。`docs/plans/` 有 **22 份**活跃计划，其中多份已完成但未归档 | `docs/plans/` 目录枚举（§7.3 A 有逐份判定表）；`docs/README.md` 生命周期规则要求完成后移入 `archive/` |
 | **P6** | **启动闪屏投入与产出错配**：`startup_presentation` **4,700 行 / 20 文件**（Win32 独占 + 独立线程 + D2D/DirectWrite + 多 DPI tier；Linux 仅 50 行 typed-unavailable stub）用于"启动时显示 logo 与进度" | `engine/platform/startup_presentation/**`；`linux/startup_window_linux.cpp:13-14`（`MakeLinuxUnavailableDiagnostic`）、`:31`、`:36` |
@@ -387,11 +387,21 @@ creation-time optimized clear metadata 透传到 physicalization 与 pool reuse 
 
 ### 5.1 目标
 
-在 `editor_documents` 层补齐**实体生命周期命令**：创建、删除、改父级。全部经 `EditorCommandStack`（可撤销/重做）、以 `SceneEntityId` 持久身份寻址、正确置 document dirty。**验证完全通过 headless 单测，不依赖任何 UI。**
+在 `editor_documents` 层补齐当前地基允许安全交付的**实体生命周期命令**：创建、改父级。
+全部经 `EditorCommandStack`（可撤销/重做）、以 `SceneEntityId` 持久身份寻址、正确置
+document dirty。**验证完全通过 headless 单测，不依赖任何 UI。**
+
+> **能力闸门结论（2026-07-25）**：§5.5 步骤 1 已按源码完成核验，结果为**不通过**。
+> `SceneSerializer::Load` 要求空 `World`，格式只覆盖固定组件集合且不保存兄弟序位；
+> `ecs::World` 也没有可枚举、fail-closed 的 type-erased component snapshot/restore contract。
+> 因此按本计划既定停止条件，Delete 从 CV-2 移出，拆为独立前置批次；禁止用固定组件白名单
+> 伪装“完整子树快照”。该前置批次仍阻塞编辑器 UI 重写，但不阻塞 CV-2 的 Create + Reparent
+> 命令层交付。
 
 **为什么在 UI 重写之前做，而不是之后或一起做：**
 
-1. 新 UI 必须建在一个**完整的模型层**上。如果模型层还不能创建/删除实体，新 UI 会被设计在一个不完整的模型上，等画到一半才发现"这里需要一个可撤销的删除命令但它不存在"，返工代价远高于现在。
+1. 新 UI 必须建在一个**边界真实的模型层**上。CV-2 先交付可正确闭合的 Create + Reparent；
+   Delete 的通用快照地基作为独立前置批次继续阻塞 UI 重写，不能为了表面完整而接受有损撤销。
 2. §5.5 步骤 1 的前置校验（现有反射/序列化能否完整快照一棵实体子树）是**纯地基问题**，与 UI 无关。若答案为否，它会**同样阻塞新编辑器**。现在用很小的代价问出这个答案，优于重写中途撞上它。
 3. 命令层只依赖 `scene::SceneWorld` + `core::SceneEntityId` + `IEditorCommandContext`，这三者都不在 UI 重写范围内 → **零返工风险**。
 
@@ -423,41 +433,63 @@ creation-time optimized clear metadata 透传到 physicalization 与 pool reuse 
 
 `CreateEntityWithId` **已经存在**，说明这条正规路径是仓库既定设计，本批次只是消费它，不需要新建身份基础设施。
 
-**Delete 命令的对称要求**：删除语义已决策为**递归删除整棵子树**，因此 Revert 必须恢复**整棵子树的完整状态**——每个实体的 `SceneEntityId`、全部组件数据、父子关系、在兄弟中的顺序。Delete 命令必须在 Apply 时对整棵子树做一次完整快照。**若发现现有反射/序列化能力不足以完整快照一棵子树 → 停止并报告**，不得只恢复部分组件或部分层级（那是 silent data loss，违反规则 3）。
+**Delete 命令的能力闸门已触发**：删除语义仍锁定为**递归删除整棵子树**，Revert
+仍必须恢复每个实体的 `SceneEntityId`、全部组件数据、父子关系和兄弟序位；但当前仓库
+不具备满足该合同的通用快照能力。因此 CV-2 不实现 `DeleteEntityCommand`，独立前置批次
+必须先补 fail-closed component 枚举/快照/恢复与事务回滚，再消费 `SceneWorld::DestroyEntity`。
+不得退化成只恢复 SceneSerializer v5 固定组件。
 
 ### 5.5 实施步骤
 
-1. **能力前置校验（先做，做完再决定继续与否）**：确认能否用现有反射/序列化对**一棵实体子树**做完整快照与还原（含每个实体的 id、组件数据、层级与兄弟顺序）。若不能 → **停止，报告缺口，本批次改为只做 Create + Reparent**，Delete 拆为独立前置批次。
+1. **能力前置校验（已完成，不通过）**：现有能力不能对一棵实体子树做完整快照与
+   原位还原；本批次已按停止条件缩减为 Create + Reparent，Delete 拆为独立前置批次。
 2. 在 `engine/ui/editor_documents/` 新增：
-   - `create_entity_command.h/.cpp` — `CreateEntityCommand`，字段：`core::SceneEntityId entityId_`（首次 Apply 分配后固定）、可选 `std::optional<core::SceneEntityId> parentId_`、初始名称。
-   - `delete_entity_command.h/.cpp` — `DeleteEntityCommand`，字段：`core::SceneEntityId entityId_` + 完整实体快照 + 父 id + 兄弟序位。
-   - `reparent_entity_command.h/.cpp` — `ReparentEntityCommand`，字段：child id、before parent id、after parent id。
-3. 在 `SceneCommandContext` 中补齐这些命令所需的 world 访问（若现有接口已足够则不改）。
-4. **Dirty 与持久化验证**：确认这些命令执行后 `SceneDocument::IsDirty()` 为真，且 Save → Load round-trip 后实体集合与层级一致（SceneSerializer v5 已支持实体增删）。**通过单测验证，不经 UI。**
-5. **不做**命令注册与 UI 接线（见 §5.2）。命令类型本身是本批次的交付物；把它们接进 action/binding/menu/panel 是 UI 重写批次的工作。
+   - `create_entity_command.h/.cpp` — `CreateEntityCommand`，字段：
+     `core::SceneEntityId entityId_`（命令构造时分配并固定）、可选
+     `std::optional<core::SceneEntityId> parentId_`、初始名称。首次 Apply 与 Redo 都通过
+     `CreateEntityWithId`，并向未来 UI 暴露只读 `EntityId()`。
+   - `reparent_entity_command.h/.cpp` — `ReparentEntityCommand`，字段：child id、
+     before parent id、after parent id，以及有父节点时的 before/after 兄弟序位。
+3. 在 `SceneWorld` 增加按兄弟序位重挂的正式原语；命令不得绕过 owner 直接修改
+   `Parent` / `Children` 组件。普通 `SetParent` 继续保持 append 语义。
+4. `SceneCommandContext` 已提供所需的可写 `SceneWorld`，本批次不扩大该上下文接口。
+5. **Dirty 与持久化验证**：确认这些命令执行后 `SceneDocument::IsDirty()` 为真，且
+   Save → Load round-trip 后实体集合与父子关系一致。Scene v5 不承诺 sibling order
+   持久化，兄弟序位只在当前命令会话的 undo/redo 中精确恢复。**通过单测验证，不经 UI。**
+6. **不做**命令注册与 UI 接线（见 §5.2）。命令类型本身是本批次的交付物；把它们接进 action/binding/menu/panel 是 UI 重写批次的工作。
 
-> **给 UI 重写批次的交接说明**（执行 CV-2 时写入 PR 描述，勿写入代码注释）：本批次交付三个可直接消费的命令类型，新 UI 只需在自己的交互层构造并交给 `EditorCommandStack::Execute`。命令不假设任何 UI 形态，不持有 selection、不触发重绘。
+> **给 UI 重写批次的交接说明**（执行 CV-2 时写入 PR 描述，勿写入代码注释）：
+> 本批次交付 Create + Reparent 两个可直接消费的命令类型；Delete 必须等待通用子树快照
+> 前置批次。新 UI 只需在交互层构造命令并交给 `EditorCommandStack::Execute`。命令不假设
+> 任何 UI 形态，不持有 selection、不触发重绘。
 
 ### 5.6 数据模型 / 身份 / 所有权 / 版本
 
 - **身份**：`core::SceneEntityId`，持久、跨 save/load 稳定。命令中**禁止**存储 `ecs::EntityHandle`。
 - **所有权**：实体由 `scene::SceneWorld` 拥有；命令只持有 id 与快照数据，不持有实体。
-- **持久格式**：**无变更**。SceneSerializer v5 已能序列化任意实体集合，增删实体不改变格式版本。**若实现中发现需要改 schema → 停止并报告**（那意味着范围判断错误）。
+- **持久格式**：**无变更**。SceneSerializer v5 能保存/加载整个 SceneWorld 中受 v5
+  格式支持的实体与固定组件集合；它不是任意子树或任意组件快照 API。Create/Reparent
+  不改变格式版本。**若实现中发现需要改 schema → 停止并报告**。
 - **父子关系**：复用 `SceneWorld::SetParent` 的既有循环/自引用校验，不在命令层重复实现。
 
 ### 5.7 错误处理
 
 - 所有命令的 `Apply` / `Revert` 返回 `Result<void>`，失败向上传播至 `EditorCommandStack`。
-- 删除一个带子实体的实体：**语义已决策 —— 递归删除整棵子树，Apply 时快照整棵子树，Revert 时整棵恢复**（与主流编辑器一致）。命令 `Label()` 必须体现这是递归删除（供 undo 历史显示）。**禁止**把子实体悄悄提升到父级或根（silent 行为变更）。此决策直接影响 5.4 节的快照要求：快照必须覆盖整棵子树，而非单个实体。
-- 目标实体已不存在（stale id）：返回 `ErrorCode::NotFound` 类错误，不静默成功。
-- 命令合并：实体增删**不参与合并**，不设置 `EditorCommandMergeKey`（每次操作独立一步 undo）。
+- Delete 的递归整棵子树语义保持不变，但实现已移至独立前置批次；CV-2 不提供部分
+  恢复、子实体提升或其它降级行为。
+- 目标实体已不存在（stale id）：返回 `ErrorCode::EntityNotFound`，不静默成功。
+- 命令合并：Create/Reparent **不参与合并**，不设置 `EditorCommandMergeKey`
+  （每次操作独立一步 undo）。
 
 ### 5.8 边界情况与停止条件
 
 - Reparent 造成循环或自引用 → 由 `SceneWorld::SetParent` 拒绝，命令透传错误，**不改变任何状态**（部分应用后失败是不可接受的）。
-- 目标 / 父实体不存在 → `NotFound` 类错误，不静默成功。
-- **selection 与命令启用态不在本批次范围**：命令不持有 selection，删除后如何清理选中、undo 后是否恢复选中、无 document 时命令是否 disabled，全部由 UI 重写批次决定并实现。本批次只保证命令本身在实体不存在时返回明确错误，不 crash。
-- **停止条件**：步骤 1 的子树快照能力校验不通过；或发现 `SceneCommandContext` 无法提供所需 world 写访问而需要突破层边界（后者说明层设计有问题，必须报告而非绕过）。
+- 目标 / 父实体不存在 → `ErrorCode::EntityNotFound`，不静默成功。
+- **selection 与命令启用态不在本批次范围**：命令不持有 selection，Create 后是否选中
+  新实体、无 document 时命令是否 disabled，均由 UI 重写批次决定并实现。本批次只保证
+  命令本身在实体不存在时返回明确错误，不 crash。
+- **已处理的停止条件**：子树快照能力校验不通过，Delete 已移出；`SceneCommandContext`
+  的现有 world 写访问足够，不需要突破层边界。
 
 ### 5.9 测试与验证
 
@@ -465,10 +497,10 @@ creation-time optimized clear metadata 透传到 physicalization 与 pool reuse 
 
 1. Create → Revert → Redo，断言 **`SceneEntityId` 三次完全一致**。**这是本批次最关键的断言**，它锁定的正是 §5.4 的核心架构决策。
 2. Create 后再 `SetTransformCommand`，undo 两次、redo 两次，断言变换值与 id 均正确 —— 证明 undo 栈跨命令类型自洽。
-3. Delete 带两层子树 → Revert，断言全部实体的 id、组件数据、父子关系、兄弟顺序完整恢复。
+3. Reparent → Revert → Redo，断言父级关系与有父节点时的兄弟序位精确恢复。
 4. Reparent 循环被拒绝，且世界状态与调用前逐字段一致（无部分应用）。
-5. 对不存在的实体执行三种命令，均返回错误而非静默成功。
-6. 增删实体后 document dirty；Save → Load round-trip 后实体集合与层级一致。
+5. 对不存在的实体执行两种命令，均返回错误而非静默成功。
+6. 创建/改父级后 document dirty；Save → Load round-trip 后实体集合与父子关系一致。
 
 ```powershell
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
@@ -477,15 +509,23 @@ creation-time optimized clear metadata 透传到 physicalization 与 pool reuse 
 
 **无需 GPU gate**（本批次不触碰 `engine/rendering/**`、`engine/application/**`、`engine/platform/**`，路径分类器不会要求 GPU；见 §1.2）。
 
+**执行结果（2026-07-25）**：Create + Reparent 命令层、`SceneWorld::SetParentAt` 顺序
+原语、dirty/save-load 集成与 headless 测试均已落地。MSVC 默认全量构建通过；
+默认 no-benchmark CTest 3,007 项 0 failed（3 个需要外部 real-model 资产的用例按既有策略
+skip）；新增命令测试随后扩充为 14 项，并在 MSVC、Linux GCC、Linux Clang 三套编译路径
+全部通过。Delete 的通用子树快照前置缺口已按能力闸门保留，未落有损实现。
+
 ### 5.10 文档更新
 
-- `docs/architecture/CODEBASE_REALITY.md`：更新 editor-documents 行；第四部分"Editor 写回与保存"缺口条目需注明**命令层已闭合、UI 接线待 UI 重写批次**——不得写成"实体增删已可用"，因为用户仍然点不到。
+- `docs/architecture/CODEBASE_REALITY.md`：更新 editor-documents 行；第四部分"Editor 写回与保存"
+  缺口条目需注明 **Create/Reparent 命令层已闭合、Delete 前置缺口已登记、UI 接线待 UI
+  重写批次**——不得写成"实体增删已可用"，因为用户仍然点不到且 Delete 尚未实现。
 - `docs/architecture/04-editor/11-editor.md`：若其中描述了 document/command 契约，同步并走 archmap 流程。
 
 ### 5.11 提交切分
 
 1. `feat(editor): add create entity command with stable scene entity id`
-2. `feat(editor): add delete entity command with full subtree snapshot`
+2. `feat(scene): preserve sibling order during reparent undo`
 3. `feat(editor): add reparent entity command`
 4. `test(editor): cover entity lifecycle undo redo identity stability`
 5. `docs(architecture): record editor entity command layer closure`
@@ -800,7 +840,7 @@ python -m pytest tools\tests -q
 |------|------|------|
 | CV-1 迁移引入不可见的像素回归 | 高 | 严格 GPU gate 零 skip + 逐字节回读比对；两个后端都必须过 |
 | CV-1 发现 SceneColor 有未知的跨帧消费者 | 中 | 步骤 1 强制"先盘点后动手"；命中即停止报告 |
-| CV-2 实体快照能力不足导致 Delete 丢数据 | 高 | 步骤 1 设为前置校验闸门，不通过就砍掉 Delete |
+| CV-2 实体快照能力不足导致 Delete 丢数据 | 高 | 前置校验已确认不通过；Delete 已移出 CV-2，禁止固定组件白名单恢复 |
 | CV-3 范围蔓延成异步队列重构 | 高 | 非目标写死；6.7 设自我否决条件；不改 public ticket 语义 |
 | CV-3 优化了不存在的问题 | 中 | 强制先测量基线，无数字不动代码 |
 | CV-4 归档误伤活跃计划 | 中 | §7.3 A 已给出逐份初判表 + 引用关系；成对文档不拆散；UI0/ui-refactor 两份挂起等 UI 决策 |
@@ -816,7 +856,7 @@ python -m pytest tools\tests -q
 
 | 决策 | 结论 | 落点 |
 |------|------|------|
-| **删除带子实体的实体的语义** | **递归删除整棵子树**，快照与恢复覆盖整棵子树（与主流编辑器一致）。禁止把子实体提升到父级 | §5.4、§5.5 步骤 1、§5.7、§5.9 测试 3 |
+| **删除带子实体的实体的语义** | **递归删除整棵子树**，快照与恢复覆盖整棵子树。当前能力闸门不通过，已移出 CV-2；禁止固定组件白名单或把子实体提升到父级 | §5.4、§5.5 步骤 1、§5.7 |
 | **批次是否并行** | **严格顺序执行**，回归可归因性优先于吞吐 | §2 |
 | **CV-3 自我否决权触发后的处置** | **推迟本批次**，接缝设计并入 RF 后续异步传输队列批次；测量数据与否决结论需写入该 RF 批次的前置事实 | §6.7 |
 | **`CODEBASE_REALITY.md` 压缩目标** | **接受 400 行以内**。该文件的职责是事实快照，不是设计文档；细节归 `docs/architecture/**` | §7.3 B |
@@ -866,7 +906,8 @@ python -m pytest tools\tests -q
 
 - [x] CV-0：四条 OVR 就位（OVR-004 已按 widget/primitive 区分；OVR-006 断言规则含机会性转换条款），`AGENTS.md` 指向本计划，且**零代码文件被修改**
 - [x] CV-1：Forward 产品路径真实物理化 transient 资源，两后端 GPU gate 全绿零 skip，像素无变化
-- [ ] CV-2：三个实体命令就位，headless 测试证明 `SceneEntityId` 跨 undo/redo 稳定、子树快照完整恢复
+- [x] CV-2：Create + Reparent 命令就位，headless 测试证明 `SceneEntityId` 跨
+      undo/redo 稳定、父子关系与会话内兄弟序位完整恢复；Delete 通用快照前置缺口已明确登记
 - [ ] CV-3：单次上传批次单次提交（或已按 §6.7 正式否决并记录理由与测量数据）
 - [ ] CV-4：`docs/plans/` 只含活跃计划（UI0/ui-refactor 两份可合法挂起）
 - [x] ~~CV-4：`CODEBASE_REALITY.md` ≤ 400 行~~ — **已达标（395 行），见 §1.4-B**
@@ -877,7 +918,8 @@ python -m pytest tools\tests -q
 
 **两个下游动作的解锁条件：**
 
-- **编辑器 UI 重写**：需 CV-2（模型层完整）+ CV-5（方向已定）完成。
+- **编辑器 UI 重写**：需 CV-2（Create + Reparent 命令层）、Delete 通用子树快照前置批次
+  与 CV-5（方向已定）完成。
 - **`batch-rf-12` 及之后的渲染能力扩张**：需 CV-1 + CV-3 + CV-4 完成。
 
 ---

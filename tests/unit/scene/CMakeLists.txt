@@ -33,6 +33,13 @@ duct_add_gtest(duct_test_scene_world
     LABELS unit
 )
 
+duct_add_gtest(duct_test_scene_hierarchy_order
+    SOURCES test_scene_hierarchy_order.cpp
+    LIBS
+    duct_scene
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_scene_serializer
     SOURCES test_scene_serializer.cpp
     LIBS

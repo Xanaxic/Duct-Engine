@@ -289,6 +289,21 @@ auto SceneWorld::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<v
 
 auto SceneWorld::SetParent(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent)
     -> duct::Result<void> {
+    return SetParentInternal(child, parent, std::nullopt);
+}
+
+auto SceneWorld::SetParentAt(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent,
+                             std::size_t siblingIndex) -> duct::Result<void> {
+    if (parent.IsNull()) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "SetParentAt requires a non-null parent",
+                                       duct::ErrorSubsystem::Application);
+    }
+    return SetParentInternal(child, parent, siblingIndex);
+}
+
+auto SceneWorld::SetParentInternal(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent,
+                                   std::optional<std::size_t> siblingIndex) -> duct::Result<void> {
     if (!world_->IsEntityValid(child)) {
         return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Child entity not found",
                                        duct::ErrorSubsystem::Application);
@@ -316,40 +331,94 @@ auto SceneWorld::SetParent(duct::ecs::EntityHandle child, duct::ecs::EntityHandl
                                        duct::ErrorSubsystem::Application);
     }
 
-    auto dirtyResult = RequireTransformDirty(*world_, child);
+    auto dirtyResult = ValidateTransformDirtyTarget(*world_, child);
     if (dirtyResult.IsErr()) {
         return dirtyResult;
     }
 
-    // Remove child from old parent
     auto* oldParentComp = world_->TryGetComponent<Parent>(child);
-    if (oldParentComp != nullptr && !oldParentComp->entity.IsNull()) {
-        auto* oldChildren = world_->TryGetComponent<Children>(oldParentComp->entity);
-        if (oldChildren != nullptr) {
-            RemoveChildReference(*oldChildren, child);
+    const auto oldParent =
+        oldParentComp != nullptr ? oldParentComp->entity : duct::ecs::EntityHandle::Null();
+    Children* oldChildren = nullptr;
+    if (!oldParent.IsNull()) {
+        if (!world_->IsEntityValid(oldParent)) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Child references an invalid parent",
+                                           duct::ErrorSubsystem::Application);
+        }
+        oldChildren = world_->TryGetComponent<Children>(oldParent);
+        if (oldChildren == nullptr ||
+            std::count(oldChildren->entities.begin(), oldChildren->entities.end(), child) != 1) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Parent/Children hierarchy is inconsistent for child",
+                                           duct::ErrorSubsystem::Application);
         }
     }
 
-    // Set/replace Parent on child
-    if (oldParentComp != nullptr) {
-        oldParentComp->entity = parent;
-    } else {
-        (void)world_->AddComponent<Parent>(child, parent);
+    auto* destinationChildren = world_->TryGetComponent<Children>(parent);
+    const auto destinationChildCount = destinationChildren != nullptr
+                                           ? std::count(destinationChildren->entities.begin(),
+                                                        destinationChildren->entities.end(), child)
+                                           : 0;
+    if (destinationChildCount > 1) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "Destination Children list contains duplicate child references",
+            duct::ErrorSubsystem::Application);
+    }
+    const bool childAlreadyInDestination = destinationChildCount == 1;
+    if (childAlreadyInDestination != (oldParent == parent)) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "Destination Children list disagrees with the child's Parent component",
+            duct::ErrorSubsystem::Application);
     }
 
-    // Add Children to parent if missing
-    auto* parentChildren = world_->TryGetComponent<Children>(parent);
-    if (parentChildren == nullptr) {
-        (void)world_->AddComponent<Children>(parent);
-        parentChildren = world_->TryGetComponent<Children>(parent);
+    const std::size_t destinationSizeAfterRemoval =
+        destinationChildren != nullptr
+            ? destinationChildren->entities.size() - (childAlreadyInDestination ? 1U : 0U)
+            : 0U;
+    const std::size_t insertionIndex = siblingIndex.value_or(destinationSizeAfterRemoval);
+    if (insertionIndex > destinationSizeAfterRemoval) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Sibling insertion index is out of range",
+                                       duct::ErrorSubsystem::Application);
     }
 
-    // Append child only if not already present
-    if (parentChildren != nullptr &&
-        std::find(parentChildren->entities.begin(), parentChildren->entities.end(), child) ==
-            parentChildren->entities.end()) {
-        parentChildren->entities.push_back(child);
+    bool addedParentComponent = false;
+    if (oldParentComp == nullptr) {
+        auto addParent =
+            world_->AddComponent<Parent>(child, Parent{.entity = duct::ecs::EntityHandle::Null()});
+        if (addParent.IsErr()) {
+            return duct::Result<void>::Err(std::move(addParent).TakeError());
+        }
+        addedParentComponent = true;
     }
+
+    if (destinationChildren == nullptr) {
+        auto addChildren = world_->AddComponent<Children>(parent);
+        if (addChildren.IsErr()) {
+            auto error = std::move(addChildren).TakeError();
+            if (addedParentComponent) {
+                auto rollback = world_->RemoveComponent<Parent>(child);
+                if (rollback.IsErr()) {
+                    error = std::move(error).WithRelated(std::move(rollback).TakeError());
+                }
+            }
+            return duct::Result<void>::Err(std::move(error));
+        }
+    }
+
+    oldParentComp = world_->TryGetComponent<Parent>(child);
+    oldChildren = !oldParent.IsNull() ? world_->TryGetComponent<Children>(oldParent) : nullptr;
+    destinationChildren = world_->TryGetComponent<Children>(parent);
+
+    if (oldChildren != nullptr) {
+        RemoveChildReference(*oldChildren, child);
+    }
+    destinationChildren->entities.insert(
+        destinationChildren->entities.begin() + static_cast<std::ptrdiff_t>(insertionIndex), child);
+    oldParentComp->entity = parent;
 
     return MarkTransformDirty(child);
 }
@@ -362,7 +431,7 @@ auto SceneWorld::ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void
 
     auto* parentComp = world_->TryGetComponent<Parent>(child);
     if (parentComp != nullptr && !parentComp->entity.IsNull()) {
-        auto dirtyResult = RequireTransformDirty(*world_, child);
+        auto dirtyResult = ValidateTransformDirtyTarget(*world_, child);
         if (dirtyResult.IsErr()) {
             return dirtyResult;
         }
@@ -419,7 +488,10 @@ auto SceneWorld::SetName(duct::ecs::EntityHandle entity, std::string name) -> du
     if (existing != nullptr) {
         existing->value = std::move(name);
     } else {
-        (void)world_->AddComponent<Name>(entity, std::move(name));
+        auto added = world_->AddComponent<Name>(entity, std::move(name));
+        if (added.IsErr()) {
+            return duct::Result<void>::Err(std::move(added).TakeError());
+        }
     }
     return duct::Result<void>::Ok();
 }
