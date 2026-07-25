@@ -34,6 +34,8 @@ add_library(duct_rhi_vulkan STATIC
     vk_pipeline_manager.cpp
     vk_physical_device.h
     vk_physical_device.cpp
+    vk_presentation_owner.h
+    vk_presentation_owner.cpp
     vk_resource_manager.h
     vk_resource_manager.cpp
     vk_resource_state.h
@@ -74,6 +76,7 @@ duct_sources_depend_on_headers(
     SOURCES
         vk_device.cpp
         vk_device_presentation.cpp
+        vk_presentation_owner.cpp
     HEADERS ${DUCT_PLATFORM_ABI_HEADERS}
 )
 
@@ -113,6 +116,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_pipeline_manager.cpp
     vk_physical_device.h
     vk_physical_device.cpp
+    vk_presentation_owner.h
+    vk_presentation_owner.cpp
     vk_resource_manager.h
     vk_resource_manager.cpp
     vk_resource_state.h

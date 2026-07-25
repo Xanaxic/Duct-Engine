@@ -18,23 +18,13 @@
 
 #include "engine/core/log/log.h"
 #include "engine/platform/vulkan_surface.h"
-#include "engine/rendering/rhi/presentation_target_registry_internal.h"
-#include "engine/rendering/rhi/presentation_target_retirement_internal.h"
-
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstring>
-#include <functional>
-#include <limits>
-#include <new>
-#include <optional>
 #include <set>
 #include <string>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -63,24 +53,7 @@ void VulkanDevice::Impl::Destroy() noexcept {
     descriptorBinder_.Shutdown();
     resourceManager_.Shutdown();
 
-    for (auto& record : presentationTargets_) {
-        if (record.activeGeneration != nullptr) {
-            DestroyPresentFences(*record.activeGeneration);
-            record.activeGeneration.reset();
-        }
-        if (record.surface != VK_NULL_HANDLE && instance_.Get() != VK_NULL_HANDLE) {
-            vkDestroySurfaceKHR(instance_.Get(), record.surface, nullptr);
-            record.surface = VK_NULL_HANDLE;
-        }
-    }
-    for (auto& record : retiredGenerationRecords_) {
-        if (record.generation != nullptr) {
-            DestroyPresentFences(*record.generation);
-            record.generation.reset();
-        }
-    }
-    retiredGenerationRecords_.clear();
-    presentationTargets_.clear();
+    presentationOwner_.reset();
 
     if (device_ != VK_NULL_HANDLE) {
         vkDestroyDevice(device_, nullptr);
@@ -193,7 +166,6 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     if (requestedFramesInFlight == 0) {
         requestedFramesInFlight = 1;
     }
-    impl->maxFramesInFlight_ = requestedFramesInFlight;
 
     // ── Get surface extensions from platform ────────────────────
     auto surfaceExtensions = platform::GetRequiredVulkanInstanceExtensions(window);
@@ -286,7 +258,6 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     supportsPresentFences = surfaceMaintenanceEnabled && presentMaintenanceSupport.Unwrap() &&
                             supportedPresentMaintenance.swapchainMaintenance1 == VK_TRUE;
 #endif
-    impl->presentFenceEnabled_ = supportsPresentFences;
     const bool supportsBufferDeviceAddress = physicalInfo.features12.bufferDeviceAddress == VK_TRUE;
     const VulkanBindlessFeatureSupport bindlessSupport = BuildBindlessFeatureSupport(physicalInfo);
     const bool supportsBindlessBaseline = SupportsVulkanBindlessBaseline(bindlessSupport);
@@ -597,25 +568,32 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         return Result<RHIDeviceCreateResult>::Err(std::move(frameExecutorInit).TakeError());
     }
 
-    auto retirementTracker =
-        ::duct::rhi::detail::BackendPresentationResourceRetirementTracker::Create(
-            kMaxOutstandingPresentationRetirements);
-    if (retirementTracker.IsErr()) {
-        return Result<RHIDeviceCreateResult>::Err(std::move(retirementTracker).TakeError());
+    auto presentationOwner = VulkanPresentationOwner::Create(VulkanPresentationOwnerCreateInfo{
+        .instance = impl->instance_.Get(),
+        .physicalDevice = impl->physicalDevice_,
+        .device = impl->device_,
+        .presentQueue = impl->presentQueue_,
+        .graphicsQueueFamily = impl->graphicsQueueFamily_,
+        .presentQueueFamily = impl->presentQueueFamily_,
+        .maxFramesInFlight = requestedFramesInFlight,
+        .presentFenceEnabled = supportsPresentFences,
+        .callbacks = VulkanPresentationOwnerCallbacks{
+            .recordDeviceLost =
+                [implRaw](std::string message) { implRaw->RecordDeviceLost(std::move(message)); },
+            .recordVkFailure =
+                [implRaw](const char* operation, VkResult result) {
+                    implRaw->RecordVkFailure(operation, result);
+                },
+        },
+    });
+    if (presentationOwner.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(std::move(presentationOwner).TakeError());
     }
-    try {
-        impl->presentationRetirementRecords_.reserve(kMaxOutstandingPresentationRetirements);
-        impl->retiredGenerationRecords_.reserve(kMaxOutstandingPresentationRetirements);
-    } catch (const std::bad_alloc&) {
-        return Result<RHIDeviceCreateResult>::Err(
-            ErrorCode::PoolExhausted, "Vulkan retirement payload storage allocation failed",
-            ErrorSubsystem::Rendering);
-    }
-    impl->presentationRetirementTracker_.emplace(std::move(retirementTracker).Unwrap());
+    impl->presentationOwner_ = std::move(presentationOwner).Unwrap();
 
     const VkSurfaceKHR primarySurface = impl->bootstrapSurface_;
     impl->bootstrapSurface_ = VK_NULL_HANDLE;
-    auto primaryTarget = impl->CreatePresentationTargetRecord(
+    auto primaryTarget = impl->presentationOwner_->CreatePrimaryTarget(
         window,
         PresentationTargetDesc{
             .preferredPresentMode = config.preferredPresentMode,
@@ -623,7 +601,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
             .transferSource = config.requireSwapchainTransferSrc,
             .debugName = "PrimaryPresentationTarget",
         },
-        true, primarySurface);
+        primarySurface);
     if (primaryTarget.IsErr()) {
         return Result<RHIDeviceCreateResult>::Err(std::move(primaryTarget).TakeError());
     }
