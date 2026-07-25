@@ -192,6 +192,13 @@ doubt, build the real thing.
    enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
    duplication.
 
+## Convergence Period (CV batches)
+
+The repository is in the convergence period defined by `docs/plans/convergence-remediation-plan.md`.
+New facilities must have a current consumer on the default product path; modules, tests, or docs
+alone do not prove closure. Detailed freezes and admission rules live in
+`docs/engineering/project-coding-overrides.md`; do not duplicate them here.
+
 ## labs/ Sandbox Rules
 
 `labs/` is a top-level directory for **isolated experimental executables** (each one an `add_executable` with its own `main()`/window/frame loop), used to get a subsystem right and tested before it enters the product surface. Conceptually it is a sibling of `editor-app`/`runtime-app` (both are apps), but its purpose is experimentation, not shipping. See `labs/README.md` for the full description.

@@ -1,6 +1,6 @@
 # 项目级代码准则覆盖（Template）
 
-更新时间：2026-05-13
+更新时间：2026-07-25
 适用范围：仅覆盖 `docs/engineering/agent-coding-guidelines.md` 中不适合本项目的差异项。
 
 ## 使用原则
@@ -51,6 +51,33 @@
 - Reason: 渲染地基正在从当前 preview/Vulkan-forward 路径迁移到长期工业化 contract；如果继续扩大 app render path、Vulkan-only 假定、局部 barrier、runtime 双读旧 schema 或 callback 插件，会把后续 RF 批次锁进短期架构。
 - Risk: 某些短期 demo 或迁移批次需要更多前置工作；但这是有意取舍，优先保证 renderer public contract 不被临时路径污染。
 - Verification: Review 时必须检查真实产品入口、owner、状态机、D3D12 parity 信号、FrameGraph ownership、schema migration 路径和 plugin lifecycle。出现 fallback、unsupported、compatibility、callback、RenderPath、barrier、schema、D3D12、FrameGraph 等词时，必须确认它们没有形成 RF-00 禁止的 public contract。
+
+### OVR-003: 启动呈现层功能冻结
+
+- Base Rule: `AGENTS.md` Non-Negotiable Rules 第 1、4、5 条；Base 第 5 章 架构与设计约束；Base 第 7 章 变更策略
+- Override: 收敛期内仅允许修复 `startup_presentation` 的 bug、安全问题、Linux typed-unavailable 契约，以及满足既有 gate 所必需的问题。禁止新增视觉特性、DPI tier、动画类型或平台后端；任何功能扩张必须先提交带明确产品理由和默认产品路径消费者的独立计划。
+- Scope: `engine/platform/startup_presentation/**` 及其架构文档、测试和产品接线
+- Reason: 当前启动呈现层已经闭合 Editor 启动消费路径，但其实现规模与产品收益不匹配；收敛期应维持既有契约与正确性，不继续扩大非核心表面积。
+- Risk: 新的启动视觉需求或平台实现会被推迟；这是有意取舍，避免在核心产品闭环完成前继续增加独立 native presentation 成本。
+- Verification: Review 时区分 bug、安全、typed-unavailable/gate 修复与功能扩张；出现新的视觉状态、DPI 分级、动画种类或平台实现时，必须有独立计划及真实默认产品路径证据。
+
+### OVR-004: DGUI widget 级表面积冻结
+
+- Base Rule: `AGENTS.md` Non-Negotiable Rules 第 1、4、5、10 条；Base 第 5 章 架构与设计约束；Base 第 7 章 变更策略
+- Override: 收敛期内冻结 widget 级 public API 的增长，不得新增 `Dgui*EditDesc`、`Dgui*NodeDesc` 等“一个控件一个入口”的 API。canvas primitive 层不冻结：rect、line、text、icon、image、clip、hit-test、style scope 等 primitive 在编辑器 UI 重写确有需要时可以新增，但 PR 必须说明为何不能由现有 primitive 组合实现。允许 bug 修复、安全修复和既有契约收敛。
+- Scope: `engine/ui/dgui/**`、`engine/ui/imgui_backend/**` 及其直接测试和架构文档
+- Reason: DGUI primitive 层是正确的 Duct-owned 可替换边界；继续扩大 widget 级 API 会加深仓库内两种 UI 构建模式，而冻结整个 DGUI 又会阻断建立在 primitive 上的编辑器 UI 重写。
+- Risk: 个别语义控件需要在调用侧组合更多 primitive；若误把真实 primitive 缺口当作 widget 需求，可能产生重复代码。
+- Verification: Review 新增 DGUI public API 时必须先分类为 primitive、widget 或 host seam；widget 增长应被拒绝，primitive 增长必须附带不可由现有 primitive 组合的证据，bug 修复不得被误判为功能扩张。
+
+### OVR-005: 收敛期新模块准入
+
+- Base Rule: `AGENTS.md` Non-Negotiable Rules 第 4、5 条；Base 第 5 章 架构与设计约束第 4 条
+- Override: 收敛期内新增 engine 静态库 target 时，PR 必须指出当期默认产品路径中的真实消费者，包括执行它的用户操作或帧阶段。只有模块、CMake target、单元测试、lab 或未来文档，不构成产品消费者；没有当期消费者的新库不得合入。
+- Scope: 全仓 `engine/**` 中新增的 `add_library` target，以及对应产品接线、测试和架构文档
+- Reason: 仓库已有“设施已建、无人消费”的系统性问题；新模块准入必须从源头证明真实产品承重，而不是继续积累待接线基础设施。
+- Risk: 前瞻性 foundation 可能需要拆成先接消费者再抽模块的不同批次，短期吞吐降低。
+- Verification: Review 新增 engine target 时必须沿默认产品入口追到该 target 的运行时调用路径，并记录用户操作或帧阶段、owner、失败行为和自动化证据；无法追到真实消费者时拒绝合入。
 
 ## 典型示例（按需删除）
 
