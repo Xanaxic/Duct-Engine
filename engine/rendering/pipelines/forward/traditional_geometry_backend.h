@@ -30,6 +30,7 @@ class World;
 
 namespace duct::frame_graph {
 class FrameGraph;
+struct FrameGraphPhysicalization;
 } // namespace duct::frame_graph
 
 namespace duct::gpu_runtime {
@@ -149,6 +150,8 @@ class TraditionalGeometryBackend final {
     [[nodiscard]] auto Name() const noexcept -> std::string_view;
     auto Tick(ForwardSceneRuntimeContext& runtime) -> Result<void>;
     auto BuildFrameGraph(ForwardFrameGraphContext& context) -> Result<void>;
+    auto PreparePhysicalizedFrame(const frame_graph::FrameGraphPhysicalization& physicalization)
+        -> Result<void>;
     void EndFrame(bool submitted) noexcept;
     void OnFramebufferResized(ForwardSceneRuntimeContext& runtime, std::uint32_t width,
                               std::uint32_t height);

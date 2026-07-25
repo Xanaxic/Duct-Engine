@@ -39,6 +39,7 @@
 #include <cstdio>
 
 #include <memory>
+#include <optional>
 
 #include <string>
 
@@ -784,6 +785,17 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
                 "AllowNoEnvironment policy use was not recorded");
         }
 
+        auto rollbackToken =
+            device->IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+                duct::rhi::GpuQueueClass::Graphics, "scene_renderer_physicalization_rollback");
+        if (rollbackToken.IsErr()) {
+            PrintResultError("IssueAlreadyCompletedGpuRetirementToken", rollbackToken);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Transient physicalization rollback token creation failed");
+        }
+
         auto beginResult = duct::tests::rendering::BeginPresentationFrame(
             *device, gpuSetup.context.primaryPresentationTarget);
         if (beginResult.IsErr()) {
@@ -794,6 +806,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
                 "Presentation frame could not begin after GPU setup");
         }
         auto active = std::move(beginResult).Unwrap();
+        std::optional<duct::frame_graph::FrameGraphPhysicalization> physicalization;
 
         auto commandListResult = device->BeginCommandList();
         if (commandListResult.IsErr()) {
@@ -870,9 +883,30 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
                 "Scene preview compile plan validation failed");
         }
 
-        auto executeResult = graph.Execute(*device, *commandList, {});
+        auto physicalize =
+            scenePath->PhysicalizeFrameGraph(graph, active.frame, rollbackToken.Unwrap());
+        if (physicalize.IsErr()) {
+            PrintResultError("RenderRuntimeInstance::PhysicalizeFrameGraph", physicalize);
+            (void)device->AbortPresentationBatch(std::move(active.batch));
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview transient physicalization failed");
+        }
+        physicalization = std::move(physicalize).Unwrap();
+        if (physicalization->IsEmpty()) {
+            (void)device->AbortPresentationBatch(std::move(active.batch));
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview product graph returned an empty physicalization");
+        }
+
+        auto executeResult = graph.Execute(*device, *commandList, *physicalization);
         if (executeResult.IsErr()) {
             PrintResultError("FrameGraph::Execute", executeResult);
+            (void)scenePath->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
@@ -882,6 +916,8 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
         auto recordEnd = commandList->End();
         if (recordEnd.IsErr()) {
             PrintResultError("RHICommandList::End", recordEnd);
+            (void)scenePath->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
@@ -892,6 +928,8 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
         auto pipelineSubmit = SubmitTestRuntimeFrame(*scenePath, runtimeFrame);
         if (pipelineSubmit.IsErr()) {
             PrintResultError("SubmitTestRuntimeFrame", pipelineSubmit);
+            (void)scenePath->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
             (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
@@ -899,13 +937,45 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
                 "Render runtime frame submission failed");
         }
 
-        auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
-            device->SubmitAndPresent(std::move(active.batch), *commandList));
+        auto submitResult = device->SubmitAndPresent(std::move(active.batch), *commandList);
         if (submitResult.IsErr()) {
             PrintResultError("RHIDevice::SubmitAndPresent", submitResult);
+            (void)scenePath->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
             scenePath.reset();
             (void)duct::log::Shutdown();
             return duct::tests::rendering::GpuTestOutcome::Failed("RHI submit and present failed");
+        }
+        auto& submitOutcome = submitResult.Unwrap();
+        const auto* submitted = std::get_if<duct::rhi::SubmittedPresentationBatch>(&submitOutcome);
+        if (submitted == nullptr) {
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "RHI submission became untrackable");
+        }
+        auto physicalizedSubmit = scenePath->SubmitPhysicalizedFrame(
+            active.frame, duct::rhi::GpuRetirementToken{
+                              .queue = duct::rhi::GpuQueueClass::Graphics,
+                              .progress = submitted->Progress(),
+                              .frameSerial = active.frame.frameSerial,
+                          });
+        if (physicalizedSubmit.IsErr()) {
+            PrintResultError("RenderRuntimeInstance::SubmitPhysicalizedFrame", physicalizedSubmit);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Physicalized frame submission tracking failed");
+        }
+        physicalization.reset();
+        auto consumedSubmit =
+            duct::tests::rendering::ConsumeSubmitAndPresentOutcome(std::move(submitResult));
+        if (consumedSubmit.IsErr()) {
+            PrintResultError("ConsumeSubmitAndPresentOutcome", consumedSubmit);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "RHI submit outcome validation failed");
         }
 
         auto lifecyclePresented = PresentAndRetireSubmittedTestRuntimeFrame(runtimeFrame);

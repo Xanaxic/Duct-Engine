@@ -1207,6 +1207,7 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             .textureUsage = resource.desc.usage,
             .samples = resource.desc.samples,
             .format = resource.desc.format,
+            .optimizedClearValue = resource.desc.optimizedClearValue,
             .presentationTarget = resource.presentationTarget,
             .texture = resource.texture,
             .buffer = resource.buffer,

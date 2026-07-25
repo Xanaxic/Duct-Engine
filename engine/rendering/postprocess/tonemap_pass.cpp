@@ -66,9 +66,10 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateTonemapInput(const TonemapPassDesc& desc) -> Result<void> {
-    if (!desc.hdrInput.texture.IsValid()) {
+    if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle &&
+        !desc.hdrInput.texture.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AddTonemapPass: hdrInput texture is invalid",
+                                 "AddTonemapPass: hdrInput requires a declared resource or texture",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.hdrInput.width == 0 || desc.hdrInput.height == 0) {
@@ -416,7 +417,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                                              "AddTonemapPass: tonemap resources are invalid",
                                              duct::ErrorSubsystem::Rendering);
     }
-    if (resources.boundSceneColor != desc.hdrInput.texture) {
+    if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle &&
+        resources.boundSceneColor != desc.hdrInput.texture) {
         return Result<PostProcessImage>::Err(ErrorCode::InvalidData,
                                              "AddTonemapPass: hdrInput texture is not bound",
                                              duct::ErrorSubsystem::Rendering);
@@ -454,6 +456,12 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             if (hdrTexture.IsErr()) {
                 return duct::PropagateError(std::move(hdrTexture).TakeError(),
                                             "Tonemap pass HDR input resolve failed");
+            }
+            if (resources.boundSceneColor != hdrTexture.Unwrap()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Tonemap pass resolved HDR input is not bound to the tonemap bind group",
+                    duct::ErrorSubsystem::Rendering);
             }
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.format = desc.ldrOutput.format;

@@ -12,6 +12,20 @@ namespace {
 
 constexpr log::Category kLogCategory{"TransientResourcePool"};
 
+[[nodiscard]] auto
+OptimizedClearValuesEqual(const std::optional<rhi::TextureOptimizedClearValue>& a,
+                          const std::optional<rhi::TextureOptimizedClearValue>& b) noexcept
+    -> bool {
+    if (a.has_value() != b.has_value()) {
+        return false;
+    }
+    if (!a.has_value()) {
+        return true;
+    }
+    return a->color.r == b->color.r && a->color.g == b->color.g && a->color.b == b->color.b &&
+           a->color.a == b->color.a && a->depth == b->depth;
+}
+
 } // namespace
 
 auto TransientPlanKey::operator==(const TransientPlanKey& other) const noexcept -> bool {
@@ -41,6 +55,7 @@ auto TransientPlanKey::operator==(const TransientPlanKey& other) const noexcept 
             a.height != b.height || a.depth != b.depth || a.mipLevels != b.mipLevels ||
             a.arrayLayers != b.arrayLayers || a.dimension != b.dimension ||
             a.textureUsage != b.textureUsage || a.samples != b.samples || a.format != b.format ||
+            !OptimizedClearValuesEqual(a.optimizedClearValue, b.optimizedClearValue) ||
             a.bufferSize != b.bufferSize || a.bufferUsage != b.bufferUsage ||
             a.memoryUsage != b.memoryUsage) {
             return false;

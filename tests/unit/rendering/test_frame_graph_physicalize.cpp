@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -135,9 +136,10 @@ struct BuiltGraph {
     ResourceHandle transient = duct::frame_graph::kInvalidResourceHandle;
 };
 
-[[nodiscard]] auto
-BuildSingleTransientTexturePhysPlan(MockDevice& device, std::uint32_t width, std::uint32_t height,
-                                    duct::rhi::Format format = duct::rhi::Format::B8G8R8A8_SRGB)
+[[nodiscard]] auto BuildSingleTransientTexturePhysPlan(
+    MockDevice& device, std::uint32_t width, std::uint32_t height,
+    duct::rhi::Format format = duct::rhi::Format::B8G8R8A8_SRGB,
+    std::optional<duct::rhi::TextureOptimizedClearValue> optimizedClearValue = std::nullopt)
     -> BuiltGraph {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
@@ -147,6 +149,7 @@ BuildSingleTransientTexturePhysPlan(MockDevice& device, std::uint32_t width, std
                                    .height = height,
                                    .usage = duct::rhi::TextureUsage::ColorAttachment,
                                    .format = format,
+                                   .optimizedClearValue = optimizedClearValue,
                                    .debugName = "transient_color",
                                })
                                .Unwrap();
@@ -640,6 +643,67 @@ TEST(FrameGraphPhysicalization, SameFootprintDifferentTextureFormatDoesNotReuseP
     }
 
     (void)pool->Destroy(*device, sink, CompletedToken());
+}
+
+TEST(FrameGraphPhysicalization, OptimizedClearValueFlowsIntoPlacedTextureDesc) {
+    MockDevice device;
+    const duct::rhi::TextureOptimizedClearValue clearValue{
+        .color = {0.125F, 0.25F, 0.5F, 1.0F},
+    };
+    auto built = BuildSingleTransientTexturePhysPlan(device, 64, 64,
+                                                     duct::rhi::Format::B8G8R8A8_SRGB, clearValue);
+
+    const auto* resource =
+        duct::frame_graph::FindResourceRecord(built.compilePlan, built.transient);
+    ASSERT_NE(resource, nullptr);
+    ASSERT_TRUE(resource->optimizedClearValue.has_value());
+    EXPECT_FLOAT_EQ(resource->optimizedClearValue->color.r, clearValue.color.r);
+    EXPECT_FLOAT_EQ(resource->optimizedClearValue->color.g, clearValue.color.g);
+    EXPECT_FLOAT_EQ(resource->optimizedClearValue->color.b, clearValue.color.b);
+    EXPECT_FLOAT_EQ(resource->optimizedClearValue->color.a, clearValue.color.a);
+
+    auto pool = MakePool(2);
+    FakeLedgerSink sink;
+    auto physicalized = Physicalize(built.compilePlan, built.physPlan, *pool, device, sink,
+                                    RenderFrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
+    ASSERT_TRUE(physicalized.IsOk()) << physicalized.GetError().Message();
+
+    const auto& placedDescs = device.GetPlacedTextureDescs();
+    ASSERT_EQ(placedDescs.size(), 1U);
+    ASSERT_TRUE(placedDescs[0].texture.optimizedClearValue.has_value());
+    EXPECT_FLOAT_EQ(placedDescs[0].texture.optimizedClearValue->color.r, clearValue.color.r);
+    EXPECT_FLOAT_EQ(placedDescs[0].texture.optimizedClearValue->color.g, clearValue.color.g);
+    EXPECT_FLOAT_EQ(placedDescs[0].texture.optimizedClearValue->color.b, clearValue.color.b);
+    EXPECT_FLOAT_EQ(placedDescs[0].texture.optimizedClearValue->color.a, clearValue.color.a);
+
+    (void)pool->Destroy(device, sink, CompletedToken());
+}
+
+TEST(FrameGraphPhysicalization, SameTextureWithDifferentOptimizedClearDoesNotReusePoolEntry) {
+    MockDevice device;
+    device.SetPlacedResourceCompatibilityMask(0x1);
+    FakeLedgerSink sink;
+    auto pool = MakePool(2);
+
+    auto black = BuildSingleTransientTexturePhysPlan(
+        device, 64, 64, duct::rhi::Format::B8G8R8A8_SRGB,
+        duct::rhi::TextureOptimizedClearValue{.color = {0.0F, 0.0F, 0.0F, 1.0F}});
+    auto blue = BuildSingleTransientTexturePhysPlan(
+        device, 64, 64, duct::rhi::Format::B8G8R8A8_SRGB,
+        duct::rhi::TextureOptimizedClearValue{.color = {0.0F, 0.0F, 1.0F, 1.0F}});
+
+    auto first = Physicalize(black.compilePlan, black.physPlan, *pool, device, sink,
+                             RenderFrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    RetirePoolSlot(*pool, RenderFrameSlot{0}, sink);
+
+    auto second = Physicalize(blue.compilePlan, blue.physPlan, *pool, device, sink,
+                              RenderFrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
+    ASSERT_TRUE(second.IsErr())
+        << "Creation-time optimized clear metadata must be part of the transient pool reuse key";
+    EXPECT_NE(std::string(second.GetError().Message()).find("incompatible"), std::string::npos);
+
+    (void)pool->Destroy(device, sink, CompletedToken());
 }
 
 TEST(FrameGraphPhysicalization, SameFootprintDifferentBufferUsageDoesNotReusePoolEntry) {

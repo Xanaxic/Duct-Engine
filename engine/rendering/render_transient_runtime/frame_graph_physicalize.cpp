@@ -91,6 +91,7 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
             signature.textureUsage = requirement->textureDesc.usage;
             signature.samples = requirement->textureDesc.samples;
             signature.format = requirement->textureDesc.format;
+            signature.optimizedClearValue = requirement->textureDesc.optimizedClearValue;
         } else if (requirement->kind == FrameGraphResourceKind::TransientBuffer) {
             signature.bufferSize = requirement->bufferDesc.size;
             signature.bufferUsage = requirement->bufferDesc.usage;

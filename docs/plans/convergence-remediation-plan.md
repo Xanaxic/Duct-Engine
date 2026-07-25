@@ -275,7 +275,7 @@ git diff --check
 - **`ViewportColor` 不迁移，必须保持 imported/persistent。** 见 4.4 硬约束。
 - 不迁移 presentation target（`ImportPresentationTarget` 语义正确，保持不变）。
 - 不引入新的 pass、不改变渲染输出的任何像素结果。
-- 不改 `TransientResourcePool` 的实现（它已存在且已接线，本批次只是给它第一个真实消费者）。
+- 不重构 `TransientResourcePool` 的状态机、生命周期或分配策略（它已存在且已接线，本批次只是给它第一个真实消费者）。若真实后端验证暴露 placed-resource 描述符没有完整进入 reuse key，允许只补对应兼容性字段并用回归测试锁定。
 
 ### 4.3 当前仓库事实
 
@@ -353,11 +353,18 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 
 **验收标准（全部满足才算完成）：**
 
-- [ ] Forward 产品路径 `plan.allocations` 非空，短路分支不再命中（由单测锁定）
-- [ ] 严格 GPU gate 全绿，**零 skip**
-- [ ] 像素输出与迁移前逐字节一致（回读测试证明）
-- [ ] `sceneColorState_` 等跨帧状态成员已删除，全仓无残留引用
-- [ ] Vulkan 与 D3D12 **两个后端**都通过
+- [x] Forward 产品路径 `plan.allocations` 非空，短路分支不再命中（由单测锁定）
+- [x] 严格 GPU gate 全绿，**零 skip**
+- [x] 像素输出与迁移前逐字节一致（回读测试证明）
+- [x] `sceneColorState_` 等跨帧状态成员已删除，全仓无残留引用
+- [x] Vulkan 与 D3D12 **两个后端**都通过
+
+**实施补记（2026-07-25）：** D3D12 严格验证首次让 Forward transient placed texture
+进入产品像素路径后，暴露了两个既有基础契约缺口：逻辑 `ResourceState::Undefined` 没有映射到
+D3D12 创建资源所需的 concrete native `COMMON` 状态；`FrameGraphTextureDesc` 也没有把
+creation-time optimized clear metadata 透传到 physicalization 与 pool reuse key。两处均已以
+最小改动补齐，并由 D3D12 resource-state、FrameGraph physicalization、pool incompatibility 与
+双后端 GPU 回读测试锁定；没有改动 transient pool 状态机、生命周期或分配策略。
 
 ### 4.10 文档更新
 
@@ -858,7 +865,7 @@ python -m pytest tools\tests -q
 全部满足才算收敛完成：
 
 - [x] CV-0：四条 OVR 就位（OVR-004 已按 widget/primitive 区分；OVR-006 断言规则含机会性转换条款），`AGENTS.md` 指向本计划，且**零代码文件被修改**
-- [ ] CV-1：Forward 产品路径真实物理化 transient 资源，两后端 GPU gate 全绿零 skip，像素无变化
+- [x] CV-1：Forward 产品路径真实物理化 transient 资源，两后端 GPU gate 全绿零 skip，像素无变化
 - [ ] CV-2：三个实体命令就位，headless 测试证明 `SceneEntityId` 跨 undo/redo 稳定、子树快照完整恢复
 - [ ] CV-3：单次上传批次单次提交（或已按 §6.7 正式否决并记录理由与测量数据）
 - [ ] CV-4：`docs/plans/` 只含活跃计划（UI0/ui-refactor 两份可合法挂起）

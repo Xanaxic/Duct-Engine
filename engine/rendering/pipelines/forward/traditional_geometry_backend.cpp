@@ -1480,7 +1480,7 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     if (targetDesc.IsErr()) {
         return failError(std::move(targetDesc).TakeError());
     }
-    auto targetResult = impl->frameTargets.EnsureFrameTargetsAndTonemap();
+    auto targetResult = impl->frameTargets.EnsurePersistentTargetsAndTonemap();
     if (targetResult.IsErr()) {
         return failError(std::move(targetResult).TakeError());
     }
@@ -1748,7 +1748,7 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
             "Forward traditional geometry backend presentation target query failed");
     }
 
-    auto targetResult = impl_->frameTargets.EnsureFrameTargetsAndTonemap();
+    auto targetResult = impl_->frameTargets.EnsurePersistentTargetsAndTonemap();
     if (targetResult.IsErr()) {
         return targetResult;
     }
@@ -1886,7 +1886,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         return duct::PropagateError(std::move(targetDesc).TakeError(),
                                     "Forward acquired presentation target update failed");
     }
-    auto targetResources = impl_->frameTargets.EnsureFrameTargetsAndTonemap();
+    auto targetResources = impl_->frameTargets.EnsurePersistentTargetsAndTonemap();
     if (targetResources.IsErr()) {
         return duct::PropagateError(std::move(targetResources).TakeError(),
                                     "Forward acquired presentation target resources failed");
@@ -1894,9 +1894,9 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
 
     auto& builder = context.frameGraph.GetBuilder();
     const auto frameResource = *context.frameResource;
-    auto importResult = impl_->frameTargets.ImportSceneTargets(builder, frameResource);
-    if (importResult.IsErr()) {
-        return importResult;
+    auto declarationResult = impl_->frameTargets.DeclareSceneTargets(builder);
+    if (declarationResult.IsErr()) {
+        return declarationResult;
     }
     const bool hasTransparentPass = !impl_->transparentDrawCommands.empty();
     const bool hasOverlayPasses = !impl_->overlayPasses.empty();
@@ -2198,12 +2198,37 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         }
     }
 
-    auto tonemapResult = impl_->frameTargets.AddTonemapPass(
-        context.frameGraph, frameResource, primaryTarget, hasTransparentPass || hasOverlayPasses);
+    auto tonemapResult =
+        impl_->frameTargets.AddTonemapPass(context.frameGraph, frameResource, primaryTarget);
     if (tonemapResult.IsErr()) {
         return Result<void>::Err(std::move(tonemapResult).TakeError());
     }
     return Result<void>::Ok();
+}
+
+auto TraditionalGeometryBackend::PreparePhysicalizedFrame(
+    const frame_graph::FrameGraphPhysicalization& physicalization) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Forward traditional geometry backend is not initialized for physicalized frame",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const auto sceneColorResource = impl_->frameTargets.SceneColorResource();
+    if (sceneColorResource == frame_graph::kInvalidResourceHandle) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Forward physicalized frame has no declared SceneColor resource",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    const auto physicalSceneColor = physicalization.textureHandles.find(sceneColorResource);
+    if (physicalSceneColor == physicalization.textureHandles.end() ||
+        !physicalSceneColor->second.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Forward physicalized frame did not produce a valid SceneColor texture",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return impl_->frameTargets.BindTonemapInput(physicalSceneColor->second);
 }
 
 void TraditionalGeometryBackend::EndFrame(bool submitted) noexcept {
@@ -2283,7 +2308,7 @@ auto TraditionalGeometryBackend::SetViewportRenderSize(std::uint32_t width, std:
     impl_->hasRequestedSize = true;
     impl_->requestedWidth = width;
     impl_->requestedHeight = height;
-    auto targetResult = impl_->frameTargets.EnsureFrameTargetsAndTonemap();
+    auto targetResult = impl_->frameTargets.EnsurePersistentTargetsAndTonemap();
     if (targetResult.IsErr()) {
         return duct::PropagateError(std::move(targetResult).TakeError(), "SetViewportRenderSize");
     }

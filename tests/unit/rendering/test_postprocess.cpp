@@ -327,6 +327,61 @@ TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
     EXPECT_EQ(compiledPlan.resources[1].firstWriterPassIndex, 0U);
 }
 
+TEST(Postprocess, DeclaredHdrInputBindsAfterGraphBuildAndBeforeExecution) {
+    MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    const auto shaderBytes = MakeTestSpirvBytes();
+    auto resourceResult = CreateTonemapPassResources(runtime, MakeTonemapCreateDesc(shaderBytes));
+    ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetError().Message();
+    auto resources = resourceResult.Unwrap();
+
+    FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto desc = MakeDesc();
+    desc.hdrInput.texture.Reset();
+    auto hdrResource = builder.CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+        .width = desc.hdrInput.width,
+        .height = desc.hdrInput.height,
+        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = desc.hdrInput.format,
+        .debugName = "declared_tonemap_hdr_input",
+    });
+    ASSERT_TRUE(hdrResource.IsOk()) << hdrResource.GetError().Message();
+    desc.hdrInput.resource = hdrResource.Unwrap();
+    auto producer = builder.BeginPass(
+        "declared_hdr_producer", duct::frame_graph::PassType::Graphics,
+        [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); });
+    ASSERT_TRUE(producer.IsOk()) << producer.GetError().Message();
+    auto producerAttachment = builder.SetColorAttachment(
+        desc.hdrInput.resource, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
+    ASSERT_TRUE(producerAttachment.IsOk()) << producerAttachment.GetError().Message();
+    DeclarePresentationOutput(graph, desc);
+
+    auto addResult = AddTonemapPass(graph, resources, desc);
+    ASSERT_TRUE(addResult.IsOk()) << addResult.GetError().Message();
+    auto compileResult = graph.Compile();
+    ASSERT_TRUE(compileResult.IsOk()) << compileResult.GetError().Message();
+
+    const auto physicalHdr = CreateMockSampledTexture(device);
+    duct::frame_graph::FrameGraphPhysicalization physicalization;
+    physicalization.textureHandles.emplace(desc.hdrInput.resource, physicalHdr);
+    RecordingCommandList commandList;
+    auto unboundExecute = graph.Execute(device, commandList, physicalization);
+    ASSERT_TRUE(unboundExecute.IsErr())
+        << "Tonemap execution accepted a declared HDR input without a physical binding";
+    EXPECT_EQ(unboundExecute.GetError().Code(), ErrorCode::InvalidState);
+
+    auto bindResult = BindTonemapPassInput(runtime, resources, physicalHdr);
+    ASSERT_TRUE(bindResult.IsOk()) << bindResult.GetError().Message();
+    auto boundExecute = graph.Execute(device, commandList, physicalization);
+    ASSERT_TRUE(boundExecute.IsOk()) << boundExecute.GetError().Message();
+    EXPECT_EQ(device.GetUpdateBindGroupCount(), 1U);
+
+    DestroyResourcesForTest(runtime, resources);
+}
+
 TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);

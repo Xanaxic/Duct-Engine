@@ -426,8 +426,21 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
         return duct::PropagateError(std::move(result).TakeError(),
                                     "ForwardRenderPipeline Physicalize failed");
     }
-    return Result<frame_graph::FrameGraphPhysicalization>::Ok(
-        std::move(result.Unwrap().physicalization));
+    auto physicalization = std::move(result).Unwrap().physicalization;
+    auto prepare = backend_->PreparePhysicalizedFrame(physicalization);
+    if (prepare.IsErr()) {
+        auto error = std::move(prepare).TakeError().WithContext(
+            "ForwardRenderPipeline physicalized frame preparation failed");
+        auto abort = transientPool_->AbortSlotResources(
+            render::RenderFrameSlot{.value = frameResource.frameSlot}, *runtime_.rhiDevice,
+            *ledgerSink_, rollbackToken);
+        if (abort.IsErr()) {
+            error = std::move(error).WithRelated(std::move(abort).TakeError().WithContext(
+                "ForwardRenderPipeline physicalized frame rollback failed"));
+        }
+        return Result<frame_graph::FrameGraphPhysicalization>::Err(std::move(error));
+    }
+    return Result<frame_graph::FrameGraphPhysicalization>::Ok(std::move(physicalization));
 }
 
 auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,

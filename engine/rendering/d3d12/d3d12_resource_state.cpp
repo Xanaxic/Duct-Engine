@@ -71,7 +71,7 @@ namespace {
 auto ToD3D12BufferState(ResourceState state) -> Result<D3D12_RESOURCE_STATES> {
     switch (state) {
     case ResourceState::Undefined:
-        return InvalidState(state, "buffer", "D3D12 has no undefined buffer resource state");
+        return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_COMMON);
     case ResourceState::Common:
         return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_COMMON);
     case ResourceState::Present:
@@ -113,7 +113,7 @@ auto ToD3D12BufferState(ResourceState state) -> Result<D3D12_RESOURCE_STATES> {
 auto ToD3D12TextureState(ResourceState state) -> Result<D3D12_RESOURCE_STATES> {
     switch (state) {
     case ResourceState::Undefined:
-        return InvalidState(state, "texture", "D3D12 has no undefined texture resource state");
+        return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_COMMON);
     case ResourceState::Common:
         return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_COMMON);
     case ResourceState::Present:

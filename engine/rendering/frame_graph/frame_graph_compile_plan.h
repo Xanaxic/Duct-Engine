@@ -7,6 +7,7 @@
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -128,6 +129,9 @@ struct FrameGraphTextureDesc {
     rhi::TextureUsage usage = rhi::TextureUsage::None;
     std::uint32_t samples = 1;
     rhi::Format format = rhi::Format::Undefined;
+    // Creation-time attachment clear metadata is part of the physical resource contract. It must
+    // survive compilation and participate in transient-pool reuse compatibility.
+    std::optional<rhi::TextureOptimizedClearValue> optimizedClearValue = std::nullopt;
     rhi::ResourceState initialState = rhi::ResourceState::Undefined;
     // Explicit proof that a newly-created imported texture has no readable contents and its
     // first use fully overwrites it. This permits the first barrier to start at Undefined.
@@ -279,6 +283,7 @@ struct FrameGraphResourceRecord {
     rhi::TextureUsage textureUsage = rhi::TextureUsage::None;
     std::uint32_t samples = 1;
     rhi::Format format = rhi::Format::Undefined;
+    std::optional<rhi::TextureOptimizedClearValue> optimizedClearValue = std::nullopt;
     rhi::PresentationTargetHandle presentationTarget{};
     rhi::TextureHandle texture{};
     rhi::BufferHandle buffer{};

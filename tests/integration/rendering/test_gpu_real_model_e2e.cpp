@@ -2361,6 +2361,18 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
                 duct::ErrorSubsystem::Rendering);
         }
 
+        auto rollbackToken = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+            duct::rhi::GpuQueueClass::Graphics, "forward_golden_physicalization_rollback");
+        if (rollbackToken.IsErr()) {
+            abortRuntimeFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::PropagateError(
+                std::move(rollbackToken).TakeError(),
+                "Forward golden physicalization rollback token creation failed");
+        }
+
         auto beginRhiFrame = duct::tests::rendering::BeginPresentationFrame(device, primaryTarget);
         if (beginRhiFrame.IsErr()) {
             abortRuntimeFrame();
@@ -2372,7 +2384,13 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
         }
         auto active = std::move(beginRhiFrame).Unwrap();
 
-        auto abortRhiAndRuntimeFrame = [&device, &active, &abortRuntimeFrame]() {
+        std::optional<duct::frame_graph::FrameGraphPhysicalization> physicalization;
+        auto abortRhiAndRuntimeFrame = [&device, &active, &abortRuntimeFrame, &runtime,
+                                        &rollbackToken, &physicalization]() {
+            if (physicalization.has_value() && !physicalization->IsEmpty()) {
+                (void)runtime->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+                physicalization.reset();
+            }
             (void)device.AbortPresentationBatch(std::move(active.batch));
             abortRuntimeFrame();
         };
@@ -2464,7 +2482,30 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
             return planValidation;
         }
 
-        auto execute = graph.Execute(device, *commandList, {});
+        auto physicalize =
+            runtime->PhysicalizeFrameGraph(graph, active.frame, rollbackToken.Unwrap());
+        if (physicalize.IsErr()) {
+            abortRhiAndRuntimeFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::PropagateError(
+                std::move(physicalize).TakeError(),
+                "Forward golden RenderRuntimeInstance::PhysicalizeFrameGraph failed");
+        }
+        physicalization = std::move(physicalize).Unwrap();
+        if (physicalization->IsEmpty()) {
+            abortRhiAndRuntimeFrame();
+            runtime->Shutdown();
+            auto shutdown = jobSystem.Shutdown();
+            (void)shutdown;
+            return duct::Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Forward golden product graph returned an empty transient physicalization",
+                duct::ErrorSubsystem::Rendering);
+        }
+
+        auto execute = graph.Execute(device, *commandList, *physicalization);
         if (execute.IsErr()) {
             abortRhiAndRuntimeFrame();
             runtime->Shutdown();
@@ -2495,6 +2536,10 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
 
         auto submitRhi = device.SubmitAndPresent(std::move(active.batch), *commandList);
         if (submitRhi.IsErr()) {
+            if (physicalization.has_value() && !physicalization->IsEmpty()) {
+                (void)runtime->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+                physicalization.reset();
+            }
             abortRuntimeFrame();
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
@@ -2526,6 +2571,26 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
         }
 
         auto submitted = std::get<duct::rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
+        if (physicalization.has_value() && !physicalization->IsEmpty()) {
+            auto physicalizedSubmit = runtime->SubmitPhysicalizedFrame(
+                active.frame, duct::rhi::GpuRetirementToken{
+                                  .queue = duct::rhi::GpuQueueClass::Graphics,
+                                  .progress = submitted.Progress(),
+                                  .frameSerial = active.frame.frameSerial,
+                              });
+            if (physicalizedSubmit.IsErr()) {
+                auto error = std::move(physicalizedSubmit)
+                                 .TakeError()
+                                 .WithContext("Forward golden SubmitPhysicalizedFrame failed");
+                (void)runtimeFrame.lifecycle->NotifyDeviceLost(
+                    "Forward golden physicalized frame submit tracking failed");
+                runtime->Shutdown();
+                auto shutdown = jobSystem.Shutdown();
+                (void)shutdown;
+                return duct::Result<void>::Err(std::move(error));
+            }
+            physicalization.reset();
+        }
         auto targetOutcomes = std::move(submitted).TakeTargetOutcomes();
         if (targetOutcomes.size() != 1U || std::visit([](const auto& fact) { return fact.target; },
                                                       targetOutcomes.front()) != primaryTarget) {

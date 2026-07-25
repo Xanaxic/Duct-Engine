@@ -221,13 +221,16 @@ duct_add_gtest(duct_test_render_core
 )
 
 duct_add_gtest(duct_test_forward_pipeline
-    SOURCES test_forward_pipeline.cpp
+    SOURCES
+        test_forward_pipeline.cpp
+        test_forward_frame_targets.cpp
     LIBS
         duct_core
         duct_rhi
         duct_frame_graph
         duct_render_core
         duct_render_pipeline_forward
+        duct_render_transient_runtime
         duct_shader_system
         duct_gpu_runtime
         duct_resource
