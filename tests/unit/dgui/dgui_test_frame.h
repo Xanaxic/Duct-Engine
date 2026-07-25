@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,13 +33,27 @@ inline void AddLogicalTestFont(float sizePixels = 0.0F, const char* fontPath = n
     const std::string key =
         ui_theme::UiFontHandleKey(ui_theme::UiFontHandle{.slot = 1, .generation = 1});
     const int written = std::snprintf(config.Name, sizeof(config.Name), "%s", key.c_str());
-    IM_ASSERT(written >= 0 && static_cast<std::size_t>(written) < sizeof(config.Name));
+    const bool nameWritten =
+        written >= 0 && static_cast<std::size_t>(written) < sizeof(config.Name);
+    if (!nameWritten) {
+        IM_ASSERT(nameWritten);
+        std::fprintf(stderr, "Failed to write the logical DGUI test font name\n");
+        std::abort();
+    }
     if (fontPath == nullptr) {
         ImGui::GetIO().Fonts->AddFontDefault(&config);
     } else {
-        IM_ASSERT(sizePixels > 0.0F);
+        if (sizePixels <= 0.0F) {
+            IM_ASSERT(sizePixels > 0.0F);
+            std::fprintf(stderr, "DGUI test font size must be positive\n");
+            std::abort();
+        }
         ImFont* font = ImGui::GetIO().Fonts->AddFontFromFileTTF(fontPath, sizePixels, &config);
-        IM_ASSERT(font != nullptr);
+        if (font == nullptr) {
+            IM_ASSERT(font != nullptr);
+            std::fprintf(stderr, "Failed to load the DGUI test font\n");
+            std::abort();
+        }
     }
 }
 
