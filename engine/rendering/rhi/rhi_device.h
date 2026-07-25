@@ -4,6 +4,7 @@
 #include "rhi_bind_group.h"
 #include "rhi_command_list.h"
 #include "rhi_config.h"
+#include "rhi_copy.h"
 #include "rhi_device_lost.h"
 #include "rhi_gpu_diagnostics.h"
 #include "rhi_pipeline.h"
@@ -27,7 +28,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kRhiApiVersion = 4;
+inline constexpr std::uint32_t kRhiApiVersion = 5;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -204,6 +205,14 @@ class RHIDevice {
     [[nodiscard]] virtual auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                                    const BufferTextureCopyRegion& region)
         -> Result<void> = 0;
+
+    // Execute a validated group of blocking setup/tooling copies with one native queue
+    // submission and one completion wait. Backends preflight every command before recording, so
+    // validation failure leaves every destination unchanged. An empty batch is a successful no-op
+    // and performs no native submission.
+    [[nodiscard]] virtual auto
+    ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+        -> Result<BlockingCopyBatchCompletion> = 0;
 
     // Read bytes back from a CPU-visible buffer into a caller-owned span.
     // The buffer must be MemoryUsage::GpuToCpu; GPU-only buffer read returns an error.

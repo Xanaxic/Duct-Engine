@@ -899,6 +899,15 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     return impl_->copyService_.CopyBufferToTexture(src, dst, region);
 }
 
+auto VulkanDevice::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+    -> Result<BlockingCopyBatchCompletion> {
+    if (!impl_) {
+        return Result<BlockingCopyBatchCompletion>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
+    }
+    return impl_->copyService_.ExecuteBlockingCopyBatch(commands);
+}
+
 // ── ReadBuffer / CopyTextureToBuffer ───────────────────────────────
 
 auto VulkanDevice::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)

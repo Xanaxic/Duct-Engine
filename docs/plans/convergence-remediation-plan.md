@@ -606,6 +606,15 @@ skip）；新增命令测试随后扩充为 14 项，并在 MSVC、Linux GCC、L
 
 验证命令同 CV-1 的三组命令（含严格 GPU gate，两个后端）。
 
+**实施补记（2026-07-26）：** 停止条件未触发。DamagedHelmet 基线中 Vulkan 为 131 次
+blocking submit / 89,275,776 bytes / 125,992,900 ns，D3D12 为 135 次 /
+89,340,304 bytes / 76,350,000~90,530,000 ns，均明显超过 50 ms。CV-3 落地 RHI v5
+blocking copy batch、move-only `GpuUploadBatch` 和单活动 `RenderResidencyUploadTransaction`；
+优化后真实 Forward 路径两后端均为 **135 staging copies → 1 blocking submission**。一次 clean
+实测 Vulkan 为 89,275,792 bytes / 56,085,200 ns，D3D12 为 89,340,304 bytes /
+4,378,500 ns；提交次数分别下降 99.24% 与 99.26%。真实模型 gate 已断言
+`blockingSubmissionCount == 1` 且全部 staging copies 聚合到该提交，Vulkan/D3D12 连续三轮通过。
+
 ### 6.9 提交切分
 
 1. `feat(rendering): add upload submission diagnostics to gpu runtime`（仅测量）
@@ -908,7 +917,7 @@ python -m pytest tools\tests -q
 - [x] CV-1：Forward 产品路径真实物理化 transient 资源，两后端 GPU gate 全绿零 skip，像素无变化
 - [x] CV-2：Create + Reparent 命令就位，headless 测试证明 `SceneEntityId` 跨
       undo/redo 稳定、父子关系与会话内兄弟序位完整恢复；Delete 通用快照前置缺口已明确登记
-- [ ] CV-3：单次上传批次单次提交（或已按 §6.7 正式否决并记录理由与测量数据）
+- [x] CV-3：单次上传批次单次提交（或已按 §6.7 正式否决并记录理由与测量数据）
 - [ ] CV-4：`docs/plans/` 只含活跃计划（UI0/ui-refactor 两份可合法挂起）
 - [x] ~~CV-4：`CODEBASE_REALITY.md` ≤ 400 行~~ — **已达标（395 行），见 §1.4-B**
 - [x] ~~CV-4：`d3d12_device.cpp` 已对称拆分~~ — **已由本分支 d3d12 拆分批次完成（4,827 → 587 行），非 CV 成果，见 §1.4-A**

@@ -1,6 +1,7 @@
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <span>
@@ -48,9 +49,9 @@ TEST(MockCopyBufferToTexture, Rgba16fCopySizeUsesEightBpp) {
     const auto& storage = device.GetTextureStorage(texture);
     ASSERT_GE(storage.size(), 512u);
     const auto layerOffset = 3u * 128u;
-    EXPECT_EQ(std::vector<std::byte>(storage.begin() + layerOffset,
-                                     storage.begin() + layerOffset + 128u),
-              pixels);
+    EXPECT_EQ(
+        std::vector<std::byte>(storage.begin() + layerOffset, storage.begin() + layerOffset + 128u),
+        pixels);
 }
 
 TEST(MockCopyBufferToTexture, BufferRowLengthSkipsSourcePadding) {
@@ -108,8 +109,7 @@ TEST(MockCopyBufferToTexture, BufferRowLengthSkipsSourcePadding) {
 
     const auto& storage = device.GetTextureStorage(texture);
     ASSERT_GE(storage.size(), expected.size());
-    EXPECT_EQ(std::vector<std::byte>(storage.begin(), storage.begin() + expected.size()),
-              expected);
+    EXPECT_EQ(std::vector<std::byte>(storage.begin(), storage.begin() + expected.size()), expected);
 }
 
 TEST(MockCopyBufferToTexture, BoundsCheckIncludesPaddedBufferRowLength) {
@@ -212,6 +212,107 @@ TEST(MockCopyBufferToTexture, RejectsMissingTransferDstUsage) {
     EXPECT_TRUE(copyResult.IsErr());
 }
 
+TEST(MockBlockingCopyBatch, EmptyBatchDoesNotSubmit) {
+    MockDevice device;
+
+    auto result = device.ExecuteBlockingCopyBatch({});
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().copyOperationCount, 0u);
+    EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 0u);
+}
+
+TEST(MockBlockingCopyBatch, MultipleCopiesUseOneSubmission) {
+    MockDevice device;
+    const std::array<std::byte, 8> source{
+        std::byte{0x01}, std::byte{0x02}, std::byte{0x03}, std::byte{0x04},
+        std::byte{0x11}, std::byte{0x12}, std::byte{0x13}, std::byte{0x14},
+    };
+
+    duct::rhi::BufferDesc srcDesc{};
+    srcDesc.size = source.size();
+    srcDesc.usage = duct::rhi::BufferUsage::TransferSrc;
+    srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
+    auto srcResult = device.CreateBuffer(srcDesc);
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetError().Message();
+    const auto src = std::move(srcResult).Unwrap();
+    ASSERT_TRUE(device.WriteBuffer(src, 0, source).IsOk());
+
+    duct::rhi::BufferDesc dstDesc{};
+    dstDesc.size = source.size();
+    dstDesc.usage = duct::rhi::BufferUsage::TransferDst;
+    dstDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
+    auto dstResult = device.CreateBuffer(dstDesc);
+    ASSERT_TRUE(dstResult.IsOk()) << dstResult.GetError().Message();
+    const auto dst = std::move(dstResult).Unwrap();
+
+    const std::array<duct::rhi::BlockingCopyCommand, 2> commands{
+        duct::rhi::BlockingBufferCopy{
+            .src = src,
+            .dst = dst,
+            .srcOffset = 0,
+            .dstOffset = 0,
+            .size = 4,
+        },
+        duct::rhi::BlockingBufferCopy{
+            .src = src,
+            .dst = dst,
+            .srcOffset = 4,
+            .dstOffset = 4,
+            .size = 4,
+        },
+    };
+    auto copyResult = device.ExecuteBlockingCopyBatch(commands);
+    ASSERT_TRUE(copyResult.IsOk()) << copyResult.GetError().Message();
+
+    std::array<std::byte, 8> actual{};
+    ASSERT_TRUE(device.ReadBuffer(dst, 0, actual).IsOk());
+    EXPECT_EQ(actual, source);
+    EXPECT_EQ(copyResult.Unwrap().copyOperationCount, 2u);
+    EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 1u);
+}
+
+TEST(MockBlockingCopyBatch, ValidationFailureRollsBackEarlierCopies) {
+    MockDevice device;
+    const std::array<std::byte, 4> source{std::byte{0x21}, std::byte{0x22}, std::byte{0x23},
+                                          std::byte{0x24}};
+
+    duct::rhi::BufferDesc srcDesc{};
+    srcDesc.size = source.size();
+    srcDesc.usage = duct::rhi::BufferUsage::TransferSrc;
+    srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
+    auto srcResult = device.CreateBuffer(srcDesc);
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetError().Message();
+    const auto src = std::move(srcResult).Unwrap();
+    ASSERT_TRUE(device.WriteBuffer(src, 0, source).IsOk());
+
+    duct::rhi::BufferDesc dstDesc{};
+    dstDesc.size = source.size();
+    dstDesc.usage = duct::rhi::BufferUsage::TransferDst;
+    dstDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
+    auto dstResult = device.CreateBuffer(dstDesc);
+    ASSERT_TRUE(dstResult.IsOk()) << dstResult.GetError().Message();
+    const auto dst = std::move(dstResult).Unwrap();
+
+    const std::array<duct::rhi::BlockingCopyCommand, 2> commands{
+        duct::rhi::BlockingBufferCopy{.src = src, .dst = dst, .size = 4},
+        duct::rhi::BlockingBufferCopy{
+            .src = src,
+            .dst = dst,
+            .srcOffset = 3,
+            .dstOffset = 0,
+            .size = 4,
+        },
+    };
+    auto copyResult = device.ExecuteBlockingCopyBatch(commands);
+    EXPECT_TRUE(copyResult.IsErr());
+
+    std::array<std::byte, 4> actual{};
+    ASSERT_TRUE(device.ReadBuffer(dst, 0, actual).IsOk());
+    EXPECT_EQ(actual, (std::array<std::byte, 4>{}));
+    EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 1u);
+}
+
 // Helper: create a 2x2 RGBA8 texture (TransferSrc|TransferDst) with deterministic uploaded bytes.
 struct ReadbackFixture {
     duct::rhi::TextureHandle texture{};
@@ -224,8 +325,7 @@ struct ReadbackFixture {
     constexpr std::uint32_t kWidth = 2;
     constexpr std::uint32_t kHeight = 2;
     constexpr std::size_t kBytesPerPixel = 4; // R8G8B8A8_UNorm
-    const std::size_t imageBytes =
-        static_cast<std::size_t>(kWidth) * kHeight * kBytesPerPixel;
+    const std::size_t imageBytes = static_cast<std::size_t>(kWidth) * kHeight * kBytesPerPixel;
 
     ReadbackFixture fixture;
     fixture.imageBytes = imageBytes;

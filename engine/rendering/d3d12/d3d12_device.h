@@ -84,6 +84,8 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                            const BufferTextureCopyRegion& region)
         -> Result<void> override;
+    [[nodiscard]] auto ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+        -> Result<BlockingCopyBatchCompletion> override;
     [[nodiscard]] auto ReadBuffer(BufferHandle handle, std::uint64_t offset,
                                   std::span<std::byte> dst) -> Result<void> override;
     [[nodiscard]] auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst,

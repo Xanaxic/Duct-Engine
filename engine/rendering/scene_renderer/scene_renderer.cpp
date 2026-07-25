@@ -49,7 +49,8 @@ SceneRenderer::SceneRenderer(duct::ecs::World& world,
     : world_(&world), resourceRegistry_(&resourceRegistry), assetRegistry_(&assetRegistry),
       residency_(&residency) {}
 
-auto SceneRenderer::OnUpdate() -> duct::Result<void> {
+auto SceneRenderer::OnUpdate(duct::render_residency::RenderResidencyUploadTransaction* transaction)
+    -> duct::Result<void> {
     renderItemBatch_.Clear();
     renderItemBatch_.SetFrameSerial(++extractionFrameSerial_);
     metrics_.Reset();
@@ -102,7 +103,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
     auto fallbackAlbedoResult = residency_->CreateExplicitTextureEntry(
         fallbackAlbedoResource.Unwrap(), "standard_pbr_policy_fallback_base_color",
-        duct::resource::MaterialTextureSlot::BaseColor);
+        duct::resource::MaterialTextureSlot::BaseColor, transaction);
     if (fallbackAlbedoResult.IsErr()) {
         return failGpu(std::move(fallbackAlbedoResult).TakeError());
     }
@@ -110,7 +111,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
     auto fallbackNormalResult = residency_->CreateExplicitTextureEntry(
         fallbackNormalResource.Unwrap(), "standard_pbr_policy_fallback_normal",
-        duct::resource::MaterialTextureSlot::Normal);
+        duct::resource::MaterialTextureSlot::Normal, transaction);
     if (fallbackNormalResult.IsErr()) {
         return failGpu(std::move(fallbackNormalResult).TakeError());
     }
@@ -118,7 +119,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
     auto fallbackMrResult = residency_->CreateExplicitTextureEntry(
         fallbackMrResource.Unwrap(), "standard_pbr_policy_fallback_metallic_roughness",
-        duct::resource::MaterialTextureSlot::MetallicRoughness);
+        duct::resource::MaterialTextureSlot::MetallicRoughness, transaction);
     if (fallbackMrResult.IsErr()) {
         return failGpu(std::move(fallbackMrResult).TakeError());
     }
@@ -126,7 +127,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
     auto fallbackEmissiveResult = residency_->CreateExplicitTextureEntry(
         fallbackEmissiveResource.Unwrap(), "standard_pbr_policy_fallback_emissive",
-        duct::resource::MaterialTextureSlot::Emissive);
+        duct::resource::MaterialTextureSlot::Emissive, transaction);
     if (fallbackEmissiveResult.IsErr()) {
         return failGpu(std::move(fallbackEmissiveResult).TakeError());
     }
@@ -194,7 +195,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                                            duct::render_residency::TextureResidencyPolicy{
                                                .slot = slot,
                                                .colorSpace = colorSpaceResult.Unwrap(),
-                                           });
+                                           },
+                                           transaction);
         if (uploadResult.IsErr()) {
             ++metrics_.hardGpuErrorCount;
             gpuError = duct::Result<void>::Err(std::move(uploadResult).TakeError());
@@ -302,7 +304,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             }
             auto& mesh = meshGetResult.Unwrap().get();
 
-            auto buffersResult = residency_->GetOrUploadMesh(meshHandle, mesh);
+            auto buffersResult = residency_->GetOrUploadMesh(meshHandle, mesh, transaction);
             if (buffersResult.IsErr()) {
                 ++metrics_.hardGpuErrorCount;
                 gpuError = duct::Result<void>::Err(std::move(buffersResult).TakeError());
@@ -372,8 +374,9 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
 
             // ── Build material GPU entry ───────────
 
-            auto matUploadResult = residency_->GetOrUploadMaterial(
-                matHandle, *material, *albedoEntry, *normalEntry, *mrEntry, *emissiveEntry);
+            auto matUploadResult =
+                residency_->GetOrUploadMaterial(matHandle, *material, *albedoEntry, *normalEntry,
+                                                *mrEntry, *emissiveEntry, transaction);
             if (matUploadResult.IsErr()) {
                 ++metrics_.hardGpuErrorCount;
                 gpuError = duct::Result<void>::Err(std::move(matUploadResult).TakeError());

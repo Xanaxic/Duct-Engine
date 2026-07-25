@@ -247,6 +247,41 @@ struct GpuTextureUploadRequest {
     const char* debugName = nullptr;
 };
 
+enum class GpuUploadBatchState : std::uint8_t {
+    Invalid,
+    Open,
+    Submitted,
+    Aborted,
+    Failed,
+};
+
+struct GpuUploadBatchCompletion {
+    std::uint64_t copyOperationCount = 0;
+    std::uint64_t uploadedBytes = 0;
+    std::vector<GpuUploadTicket> tickets{};
+};
+
+class GpuUploadBatch {
+  public:
+    ~GpuUploadBatch();
+
+    GpuUploadBatch(GpuUploadBatch&&) noexcept;
+    auto operator=(GpuUploadBatch&&) noexcept -> GpuUploadBatch&;
+    GpuUploadBatch(const GpuUploadBatch&) = delete;
+    auto operator=(const GpuUploadBatch&) -> GpuUploadBatch& = delete;
+
+    [[nodiscard]] auto GetState() const noexcept -> GpuUploadBatchState;
+    [[nodiscard]] auto GetTickets() const noexcept -> std::span<const GpuUploadTicket>;
+
+  private:
+    friend class GpuRuntime;
+    struct Impl;
+
+    explicit GpuUploadBatch(std::unique_ptr<Impl> impl) noexcept;
+
+    std::unique_ptr<Impl> impl_;
+};
+
 struct GpuUploadVisibilityProof {
     bool gpuRetirementComplete = false;
     bool synchronousCopyComplete = false;
@@ -386,6 +421,16 @@ struct GpuRuntimeLedgerSnapshot {
     GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
 };
 
+struct GpuUploadSubmissionDiagnostics {
+    std::uint64_t directWriteOperationCount = 0;
+    std::uint64_t directWriteBytes = 0;
+    std::uint64_t stagingCopyOperationCount = 0;
+    std::uint64_t stagingCopyBytes = 0;
+    std::uint64_t blockingSubmissionCount = 0;
+    std::uint64_t blockingSubmissionNanoseconds = 0;
+    std::uint64_t maxCopyOperationsPerSubmission = 0;
+};
+
 struct GpuRuntimeLiveRecord {
     std::string owner{};
     std::string handleKind{};
@@ -487,6 +532,14 @@ class GpuRuntime {
         -> Result<GpuUploadTicket>;
     [[nodiscard]] auto UploadTexture2D(const GpuTextureUploadRequest& request)
         -> Result<GpuUploadTicket>;
+    [[nodiscard]] auto BeginUploadBatch(const char* debugName = nullptr) -> Result<GpuUploadBatch>;
+    [[nodiscard]] auto QueueUpload(GpuUploadBatch& batch, const GpuBufferUploadRequest& request)
+        -> Result<void>;
+    [[nodiscard]] auto QueueUpload(GpuUploadBatch& batch, const GpuTextureUploadRequest& request)
+        -> Result<void>;
+    [[nodiscard]] auto SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBatchCompletion>;
+    [[nodiscard]] auto ConsumeUploadBatch(GpuUploadBatch& batch) -> Result<void>;
+    [[nodiscard]] auto AbortUploadBatch(GpuUploadBatch& batch) -> Result<void>;
     [[nodiscard]] auto AdvanceUploadSubmittedFromWorker(GpuUploadTicket ticket,
                                                         rhi::GpuRetirementToken token)
         -> Result<void>;
@@ -515,6 +568,7 @@ class GpuRuntime {
     void CollectRetired();
 
     [[nodiscard]] auto CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot;
+    [[nodiscard]] auto CaptureUploadSubmissionDiagnostics() const -> GpuUploadSubmissionDiagnostics;
     [[nodiscard]] auto CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot;
     [[nodiscard]] auto CapturePressureDiagnostics() const -> GpuRuntimePressureDiagnostics;
     [[nodiscard]] auto CaptureLeakReport() const -> GpuRuntimeLeakReport;
@@ -524,6 +578,10 @@ class GpuRuntime {
     struct State;
 
     explicit GpuRuntime(const GpuRuntimeCreateDesc& desc);
+    [[nodiscard]] auto StageBatchUpload(const GpuUploadDesc& desc) -> Result<GpuUploadTicket>;
+    [[nodiscard]] auto MarkBatchUploadsResident(std::span<const GpuUploadTicket> tickets)
+        -> Result<void>;
+    [[nodiscard]] auto FailBatchUploads(std::span<const GpuUploadTicket> tickets) -> Result<void>;
 
     std::shared_ptr<State> state_;
 };

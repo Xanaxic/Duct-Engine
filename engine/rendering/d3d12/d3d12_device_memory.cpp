@@ -9,7 +9,10 @@
 #include <algorithm>
 #include <limits>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace duct::rhi::d3d12 {
 
@@ -878,6 +881,291 @@ auto D3D12Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                              afterBarriers.data());
     }
     return impl_->SubmitAndWaitInternalCopy(command, "CopyBufferToTexture");
+}
+
+auto D3D12Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+    -> Result<BlockingCopyBatchCompletion> {
+    if (!impl_ || !impl_->device_) {
+        return Result<BlockingCopyBatchCompletion>::Err(
+            ErrorCode::NotInitialized,
+            "D3D12 ExecuteBlockingCopyBatch requires an initialized device",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<BlockingCopyBatchCompletion>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("ExecuteBlockingCopyBatch"),
+            duct::ErrorSubsystem::Rendering);
+    }
+    auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "ExecuteBlockingCopyBatch");
+    if (frameGuard.IsErr()) {
+        return Result<BlockingCopyBatchCompletion>::Err(std::move(frameGuard).TakeError());
+    }
+    if (commands.empty()) {
+        return Result<BlockingCopyBatchCompletion>::Ok({});
+    }
+
+    struct PreparedBufferCopy {
+        D3D12BufferRecord* src = nullptr;
+        D3D12BufferRecord* dst = nullptr;
+        std::uint64_t srcOffset = 0;
+        std::uint64_t dstOffset = 0;
+        std::uint64_t size = 0;
+    };
+    struct PreparedTextureCopy {
+        D3D12BufferRecord* src = nullptr;
+        D3D12TextureRecord* dst = nullptr;
+        D3D12CopyFootprint footprint{};
+        BufferTextureCopyRegion region{};
+    };
+    struct BufferUse {
+        BufferHandle handle{};
+        D3D12BufferRecord* record = nullptr;
+    };
+    struct TextureUse {
+        TextureHandle handle{};
+        D3D12TextureRecord* record = nullptr;
+    };
+    using PreparedCopy = std::variant<PreparedBufferCopy, PreparedTextureCopy>;
+
+    std::vector<PreparedCopy> prepared;
+    prepared.reserve(commands.size());
+    std::vector<BufferUse> sourceBuffers;
+    std::vector<BufferUse> destinationBuffers;
+    std::vector<TextureUse> destinationTextures;
+
+    auto addUniqueBuffer = [](std::vector<BufferUse>& uses, BufferHandle handle,
+                              D3D12BufferRecord& record) {
+        const auto found = std::find_if(uses.begin(), uses.end(), [&](const BufferUse& use) {
+            return use.handle.index == handle.index && use.handle.generation == handle.generation;
+        });
+        if (found == uses.end()) {
+            uses.push_back(BufferUse{.handle = handle, .record = &record});
+        }
+    };
+    auto addUniqueTexture = [](std::vector<TextureUse>& uses, TextureHandle handle,
+                               D3D12TextureRecord& record) {
+        const auto found = std::find_if(uses.begin(), uses.end(), [&](const TextureUse& use) {
+            return use.handle.index == handle.index && use.handle.generation == handle.generation;
+        });
+        if (found == uses.end()) {
+            uses.push_back(TextureUse{.handle = handle, .record = &record});
+        }
+    };
+
+    auto prepareBuffer = [&](const BlockingBufferCopy& copy) -> Result<void> {
+        auto srcRecordResult =
+            impl_->registries_.buffers.Lookup(copy.src, "ExecuteBlockingCopyBatch buffer src");
+        if (srcRecordResult.IsErr()) {
+            return duct::PropagateError(std::move(srcRecordResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch");
+        }
+        auto dstRecordResult =
+            impl_->registries_.buffers.Lookup(copy.dst, "ExecuteBlockingCopyBatch buffer dst");
+        if (dstRecordResult.IsErr()) {
+            return duct::PropagateError(std::move(dstRecordResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch");
+        }
+        auto& srcRecord = srcRecordResult.Unwrap().get();
+        auto& dstRecord = dstRecordResult.Unwrap().get();
+        if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc) ||
+            !HasAnyFlag(dstRecord.desc.usage, BufferUsage::TransferDst)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ExecuteBlockingCopyBatch: buffer usage must include TransferSrc/TransferDst",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (srcRecord.desc.memoryUsage == MemoryUsage::GpuToCpu ||
+            dstRecord.desc.memoryUsage == MemoryUsage::CpuToGpu) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: invalid D3D12 buffer memory role",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        auto srcRange = CheckedRange(copy.srcOffset, copy.size, srcRecord.desc.size,
+                                     "ExecuteBlockingCopyBatch", "buffer src");
+        if (srcRange.IsErr()) {
+            return srcRange;
+        }
+        auto dstRange = CheckedRange(copy.dstOffset, copy.size, dstRecord.desc.size,
+                                     "ExecuteBlockingCopyBatch", "buffer dst");
+        if (dstRange.IsErr()) {
+            return dstRange;
+        }
+        if (copy.src.index == copy.dst.index && copy.src.generation == copy.dst.generation) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: same-buffer copies are unsupported",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        addUniqueBuffer(sourceBuffers, copy.src, srcRecord);
+        addUniqueBuffer(destinationBuffers, copy.dst, dstRecord);
+        prepared.emplace_back(PreparedBufferCopy{
+            .src = &srcRecord,
+            .dst = &dstRecord,
+            .srcOffset = copy.srcOffset,
+            .dstOffset = copy.dstOffset,
+            .size = copy.size,
+        });
+        return Result<void>::Ok();
+    };
+
+    auto prepareTexture = [&](const BlockingBufferToTextureCopy& copy) -> Result<void> {
+        auto srcRecordResult =
+            impl_->registries_.buffers.Lookup(copy.src, "ExecuteBlockingCopyBatch texture src");
+        if (srcRecordResult.IsErr()) {
+            return duct::PropagateError(std::move(srcRecordResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch");
+        }
+        auto dstRecordResult =
+            impl_->registries_.textures.Lookup(copy.dst, "ExecuteBlockingCopyBatch texture dst");
+        if (dstRecordResult.IsErr()) {
+            return duct::PropagateError(std::move(dstRecordResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch");
+        }
+        auto& srcRecord = srcRecordResult.Unwrap().get();
+        auto& dstRecord = dstRecordResult.Unwrap().get();
+        if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc) ||
+            srcRecord.desc.memoryUsage == MemoryUsage::GpuToCpu) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: texture source must be a "
+                                     "non-readback TransferSrc buffer",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        if (!HasAnyFlag(dstRecord.desc.usage, TextureUsage::TransferDst)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ExecuteBlockingCopyBatch: texture destination must include TransferDst",
+                duct::ErrorSubsystem::Rendering);
+        }
+        auto bppResult =
+            ValidateTextureCopyRegion(dstRecord.desc, copy.region, "ExecuteBlockingCopyBatch");
+        if (bppResult.IsErr()) {
+            return Result<void>::Err(std::move(bppResult).TakeError());
+        }
+        auto footprintResult =
+            BuildD3D12CopyFootprint(dstRecord.desc.format, copy.region.width, copy.region.height,
+                                    copy.region.bufferRowLength, copy.region.bufferOffset,
+                                    bppResult.Unwrap(), "ExecuteBlockingCopyBatch");
+        if (footprintResult.IsErr()) {
+            return Result<void>::Err(std::move(footprintResult).TakeError());
+        }
+        const auto footprint = footprintResult.Unwrap();
+        auto srcRange =
+            CheckedRange(copy.region.bufferOffset, footprint.requiredBytes, srcRecord.desc.size,
+                         "ExecuteBlockingCopyBatch", "texture source");
+        if (srcRange.IsErr()) {
+            return srcRange;
+        }
+        addUniqueBuffer(sourceBuffers, copy.src, srcRecord);
+        addUniqueTexture(destinationTextures, copy.dst, dstRecord);
+        prepared.emplace_back(PreparedTextureCopy{
+            .src = &srcRecord,
+            .dst = &dstRecord,
+            .footprint = footprint,
+            .region = copy.region,
+        });
+        return Result<void>::Ok();
+    };
+
+    for (const auto& command : commands) {
+        auto result = std::visit(
+            [&](const auto& typed) -> Result<void> {
+                using T = std::decay_t<decltype(typed)>;
+                if constexpr (std::is_same_v<T, BlockingBufferCopy>) {
+                    return prepareBuffer(typed);
+                } else {
+                    return prepareTexture(typed);
+                }
+            },
+            command);
+        if (result.IsErr()) {
+            return Result<BlockingCopyBatchCompletion>::Err(std::move(result).TakeError());
+        }
+    }
+
+    for (const auto& source : sourceBuffers) {
+        const auto conflict =
+            std::find_if(destinationBuffers.begin(), destinationBuffers.end(),
+                         [&](const BufferUse& destination) {
+                             return source.handle.index == destination.handle.index &&
+                                    source.handle.generation == destination.handle.generation;
+                         });
+        if (conflict != destinationBuffers.end()) {
+            return Result<BlockingCopyBatchCompletion>::Err(
+                ErrorCode::InvalidData,
+                "ExecuteBlockingCopyBatch: a buffer cannot be both source and destination",
+                duct::ErrorSubsystem::Rendering);
+        }
+    }
+
+    auto commandResult = impl_->BeginInternalCopyCommandList("ExecuteBlockingCopyBatch");
+    if (commandResult.IsErr()) {
+        return Result<BlockingCopyBatchCompletion>::Err(std::move(commandResult).TakeError());
+    }
+    auto command = std::move(commandResult).Unwrap();
+
+    std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
+    std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
+    for (const auto& source : sourceBuffers) {
+        if (source.record->desc.memoryUsage == MemoryUsage::GpuOnly) {
+            AddTransitionBarrier(beforeBarriers, source.record->resource.Get(),
+                                 source.record->nativeState, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            AddTransitionBarrier(afterBarriers, source.record->resource.Get(),
+                                 D3D12_RESOURCE_STATE_COPY_SOURCE, source.record->nativeState);
+        }
+    }
+    for (const auto& destination : destinationBuffers) {
+        if (destination.record->desc.memoryUsage == MemoryUsage::GpuOnly) {
+            AddTransitionBarrier(beforeBarriers, destination.record->resource.Get(),
+                                 destination.record->nativeState, D3D12_RESOURCE_STATE_COPY_DEST);
+            AddTransitionBarrier(afterBarriers, destination.record->resource.Get(),
+                                 D3D12_RESOURCE_STATE_COPY_DEST, destination.record->nativeState);
+        }
+    }
+    for (const auto& destination : destinationTextures) {
+        AddTransitionBarrier(beforeBarriers, destination.record->resource.Get(),
+                             destination.record->nativeState, D3D12_RESOURCE_STATE_COPY_DEST);
+        AddTransitionBarrier(afterBarriers, destination.record->resource.Get(),
+                             D3D12_RESOURCE_STATE_COPY_DEST, destination.record->nativeState);
+    }
+    if (!beforeBarriers.empty()) {
+        command.commandList->ResourceBarrier(static_cast<UINT>(beforeBarriers.size()),
+                                             beforeBarriers.data());
+    }
+
+    for (const auto& copy : prepared) {
+        std::visit(
+            [&](const auto& typed) {
+                using T = std::decay_t<decltype(typed)>;
+                if constexpr (std::is_same_v<T, PreparedBufferCopy>) {
+                    command.commandList->CopyBufferRegion(
+                        typed.dst->resource.Get(), typed.dstOffset, typed.src->resource.Get(),
+                        typed.srcOffset, typed.size);
+                } else {
+                    D3D12_TEXTURE_COPY_LOCATION srcLocation{};
+                    srcLocation.pResource = typed.src->resource.Get();
+                    srcLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                    srcLocation.PlacedFootprint = typed.footprint.footprint;
+                    D3D12_TEXTURE_COPY_LOCATION dstLocation{};
+                    dstLocation.pResource = typed.dst->resource.Get();
+                    dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                    dstLocation.SubresourceIndex =
+                        SubresourceIndex(typed.dst->desc, typed.region.subresource);
+                    command.commandList->CopyTextureRegion(
+                        &dstLocation, typed.region.offsetX, typed.region.offsetY,
+                        typed.region.offsetZ, &srcLocation, nullptr);
+                }
+            },
+            copy);
+    }
+    if (!afterBarriers.empty()) {
+        command.commandList->ResourceBarrier(static_cast<UINT>(afterBarriers.size()),
+                                             afterBarriers.data());
+    }
+    auto submit = impl_->SubmitAndWaitInternalCopy(command, "ExecuteBlockingCopyBatch");
+    if (submit.IsErr()) {
+        return Result<BlockingCopyBatchCompletion>::Err(std::move(submit).TakeError());
+    }
+    return Result<BlockingCopyBatchCompletion>::Ok(
+        {.copyOperationCount = static_cast<std::uint64_t>(commands.size())});
 }
 
 auto D3D12Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)

@@ -481,6 +481,7 @@ struct GpuRuntime::State {
     std::uint64_t readbackQueueCapacityBytes = 0;
     GpuMemoryPressureLevel pressureLevel = GpuMemoryPressureLevel::Normal;
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
+    GpuUploadSubmissionDiagnostics uploadSubmissionDiagnostics{};
 
     mutable std::mutex mutex;
     std::vector<BufferRecord> buffers;

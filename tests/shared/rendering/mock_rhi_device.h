@@ -23,6 +23,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -1251,6 +1252,48 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return duct::Result<void>::Ok();
     }
 
+    [[nodiscard]] auto
+    ExecuteBlockingCopyBatch(std::span<const duct::rhi::BlockingCopyCommand> commands)
+        -> duct::Result<duct::rhi::BlockingCopyBatchCompletion> override {
+        if (commands.empty()) {
+            return duct::Result<duct::rhi::BlockingCopyBatchCompletion>::Ok({});
+        }
+
+        ++copyBatchSubmissionCount_;
+        if (failNextCopyBatch_) {
+            failNextCopyBatch_ = false;
+            return duct::Result<duct::rhi::BlockingCopyBatchCompletion>::Err(
+                duct::ErrorCode::BackendFailure, "mock: blocking copy batch submission failure",
+                duct::ErrorSubsystem::Rendering);
+        }
+
+        // Mock copy helpers mutate CPU storage directly. Snapshot only resource storage so the
+        // public batch keeps the same validation-failure atomicity as native backends.
+        const auto bufferSnapshot = buffers_;
+        const auto textureSnapshot = textures_;
+        for (const auto& command : commands) {
+            auto copy = std::visit(
+                [this](const auto& typed) -> duct::Result<void> {
+                    using T = std::decay_t<decltype(typed)>;
+                    if constexpr (std::is_same_v<T, duct::rhi::BlockingBufferCopy>) {
+                        return CopyBuffer(typed.src, typed.dst, typed.srcOffset, typed.dstOffset,
+                                          typed.size);
+                    } else {
+                        return CopyBufferToTexture(typed.src, typed.dst, typed.region);
+                    }
+                },
+                command);
+            if (copy.IsErr()) {
+                buffers_ = bufferSnapshot;
+                textures_ = textureSnapshot;
+                return duct::Result<duct::rhi::BlockingCopyBatchCompletion>::Err(
+                    std::move(copy).TakeError().WithContext("mock blocking copy batch preflight"));
+            }
+        }
+        return duct::Result<duct::rhi::BlockingCopyBatchCompletion>::Ok(
+            {.copyOperationCount = static_cast<std::uint64_t>(commands.size())});
+    }
+
     [[nodiscard]] auto ReadBuffer(duct::rhi::BufferHandle handle, std::uint64_t offset,
                                   std::span<std::byte> dst) -> duct::Result<void> override {
         ++readCount_;
@@ -1876,6 +1919,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto GetCopyToTexCount() const -> std::size_t { return copyToTextureCount_; }
 
+    [[nodiscard]] auto GetCopyBatchSubmissionCount() const noexcept -> std::size_t {
+        return copyBatchSubmissionCount_;
+    }
+
     [[nodiscard]] auto GetWriteBufferCount() const noexcept -> std::size_t { return writeCount_; }
 
     [[nodiscard]] auto GetGraphicsPipelineFormats() const noexcept
@@ -1970,6 +2017,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailNextCreateTexture(bool value) { failNextCreateTexture_ = value; }
     void SetFailNextCreateSampler(bool value) { failNextCreateSampler_ = value; }
     void SetFailNextCopyBufferToTexture(bool value) { failNextCopyBufferToTexture_ = value; }
+    void SetFailNextCopyBatch(bool value) noexcept { failNextCopyBatch_ = value; }
     void SetFailNextReadBuffer(bool value) { failNextReadBuffer_ = value; }
     void SetFailNextCopyTextureToBuffer(bool value) { failNextCopyTextureToBuffer_ = value; }
     void SetFailNextWaitForFrameCompletion(bool value) { failNextWaitForFrameCompletion_ = value; }
@@ -2181,6 +2229,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextCreateTexture_ = false;
     bool failNextCreateSampler_ = false;
     bool failNextCopyBufferToTexture_ = false;
+    bool failNextCopyBatch_ = false;
     bool failNextReadBuffer_ = false;
     bool failNextCopyTextureToBuffer_ = false;
     bool failNextWaitForFrameCompletion_ = false;
@@ -2244,6 +2293,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t textureCreateCount_ = 0;
     std::size_t samplerCreateCount_ = 0;
     std::size_t copyToTextureCount_ = 0;
+    std::size_t copyBatchSubmissionCount_ = 0;
     std::size_t readCount_ = 0;
     std::size_t copyTextureToBufferCount_ = 0;
     std::size_t updateBindGroupCount_ = 0;

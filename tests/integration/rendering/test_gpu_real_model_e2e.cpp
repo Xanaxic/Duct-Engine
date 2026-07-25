@@ -2664,6 +2664,20 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
     return duct::Result<void>::Ok();
 }
 
+void PrintUploadSubmissionDiagnostics(const duct::gpu_runtime::GpuRuntime& gpuRuntime) {
+    const auto diagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
+    std::printf("[UPLOAD_DIAGNOSTICS] directWrites=%llu directWriteBytes=%llu stagingCopies=%llu "
+                "stagingBytes=%llu blockingSubmissions=%llu blockingSubmissionNs=%llu "
+                "maxCopiesPerSubmission=%llu\n",
+                static_cast<unsigned long long>(diagnostics.directWriteOperationCount),
+                static_cast<unsigned long long>(diagnostics.directWriteBytes),
+                static_cast<unsigned long long>(diagnostics.stagingCopyOperationCount),
+                static_cast<unsigned long long>(diagnostics.stagingCopyBytes),
+                static_cast<unsigned long long>(diagnostics.blockingSubmissionCount),
+                static_cast<unsigned long long>(diagnostics.blockingSubmissionNanoseconds),
+                static_cast<unsigned long long>(diagnostics.maxCopyOperationsPerSubmission));
+}
+
 // ── Test: render a real imported model ─────────────────────────────
 
 void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform::Window& window,
@@ -2989,6 +3003,14 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         platform, window, device, primaryTarget, gpuRuntime, vfs, assetRegistry, registry, world,
         cwt, camSys, 1, forwardCapture);
     ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
+    PrintUploadSubmissionDiagnostics(gpuRuntime);
+    const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
+    EXPECT_EQ(uploadDiagnostics.blockingSubmissionCount, 1U)
+        << "real-model startup uploads must remain one explicit blocking batch";
+    EXPECT_GT(uploadDiagnostics.stagingCopyOperationCount, 1U);
+    EXPECT_EQ(uploadDiagnostics.maxCopyOperationsPerSubmission,
+              uploadDiagnostics.stagingCopyOperationCount)
+        << "all real-model startup copies must remain consolidated in one submission";
 
     ASSERT_EQ(forwardCapture.width, kRealModelCaptureWidth);
     ASSERT_EQ(forwardCapture.height, kRealModelCaptureHeight);
@@ -3268,6 +3290,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         platform, device, primaryTarget, world, camSys, renderCamSys, renderLightingSys,
         renderEnvironmentSys, sceneRenderer, drawPayloads, renderResources);
     ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetError().Message();
+
+    PrintUploadSubmissionDiagnostics(gpuRuntime);
 
     device.WaitIdle();
     lowRoughnessOverride.Destroy();
