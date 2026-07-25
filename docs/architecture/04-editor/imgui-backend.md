@@ -32,8 +32,8 @@ capture state、typed supplemental-presentation facts/diagnostics 以及
 ImGui flags 和 RHI binding 细节都留在 `.cpp`/private helpers。实验室的一次性 failure injection
 通过单独的 `imgui_backend_fault_injection_internal.h` 暴露，不是产品 API。PlatformIO/Renderer
 native callbacks 由 private `imgui_viewport_callbacks_internal.*` 安装；adapter 只从当前 ImGui
-context 解析唯一 callback owner 并转发，viewport state、Window/RHI 操作和 fault policy 不进入
-callback 文件。
+context 解析唯一 callback owner 并转发。`ImGuiViewportOwner` 是唯一 viewport state owner；
+Window/RHI 操作、fault policy 和 retirement state 均不进入 callback 文件或 public facade。
 
 核心顺序是：
 
@@ -53,8 +53,9 @@ callback 文件。
 | 组件 | 所有权 |
 | --- | --- |
 | `ImGuiPlatformInput` | platform event → input capture/native IO |
-| `ImGuiViewportBackend` | Required policy facade、主窗口 borrow、aux Window/target/retirement ownership、typed fault mailbox |
-| `ImGuiViewportCallbackOwner` | private callback seam；native callback adapter 只转发，owner 执行状态转换、错误政策和 Window/RHI 操作 |
+| `ImGuiViewportBackend` | public lifecycle、input/IME/monitor、supplemental frame contract facade；通过 `unique_ptr` 独占唯一 viewport owner |
+| `ImGuiViewportOwner` | 主窗口 borrow、aux Window/target/retirement ownership、viewport records、typed fault mailbox 和状态转换 |
+| `detail::ImGuiViewportCallbackOwner` | private callback interface seam；18 个 native callback 只做 current-owner lookup 和一次转发 |
 | `ImGuiFontRegistry` | asset-backed fonts，实现 `ui_theme::IUiFontResolver`；`UiFontAssetDesc` 显式声明 legacy atlas 的 glyph coverage，禁止把动态 glyph 查询误当成已上传字形 |
 | `ImGuiTextureRegistry` | opaque texture handle、跨 backend rebuild 单调 generation、per-frame binding 和显式 budget |
 | `ImGuiRhiRenderer` | native draw data 的 RHI translation/submission |

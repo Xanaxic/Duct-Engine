@@ -67,15 +67,19 @@ standards:
 > Layers 恰好版本匹配。DXGI diagnostics 仍从系统 `dxgi.dll` 解析 `DXGIGetDebugInterface1`，不误把仅
 > 导出旧入口的 `dxgidebug.dll` 当作 runtime owner。
 >
-> Backend 实现按私有职责域拆分，公共 RHI、具名 factory 与 CMake target 均未改变。Vulkan 的
-> `vk_device.cpp` 负责 device bootstrap/lifecycle/frame/resource delegation，
-> `vk_device_presentation.cpp` 负责 target/batch/present/retirement，共享 native state 只存在于
-> backend-private `vk_device_internal.h`。D3D12 的 `d3d12_device.cpp` 负责 bootstrap/lifecycle/frame，
-> command recording、memory/resource/copy、binding/pipeline/descriptor 与
-> presentation/retirement 分别由 `d3d12_command_list.cpp`、`d3d12_device_memory.cpp`、
-> `d3d12_device_binding.cpp`、`d3d12_device_presentation.cpp` 实现；两个 private helper header
-> 只保存本 backend 的共享状态和纯工具。上层不得 include 这些 internal header，也不得按源文件边界
-> 推导新的 public subsystem。
+> Backend 实现按私有 owner 和职责域拆分，公共 RHI、具名 factory 与 CMake target 均未改变。
+> Vulkan 的 `vk_device.cpp` 负责 device bootstrap/lifecycle/frame/resource delegation，
+> `vk_device_presentation.cpp` 只保留 Device frame/public batch token 的窄编排；
+> `VulkanPresentationOwner` 独占 surface/swapchain generations、active target facts、
+> present-fence pool、registry 和 retirement state。D3D12 的 `d3d12_device.cpp` 负责
+> bootstrap/lifecycle/frame，command recording、memory/resource/copy、binding/pipeline/descriptor
+> 分别由 `d3d12_command_list.cpp`、`d3d12_device_memory.cpp` 和
+> `d3d12_device_binding.cpp` 实现；`d3d12_device_presentation.cpp` 只保留 Device 与 frame
+> execution 的窄编排，`D3D12PresentationOwner` 独占 DXGI target/native payload、active batch、
+> registry 和 retirement state。两个 owner 只接收具名 native dependencies，不接收整个 Device
+> Impl；backend-private `*_device_internal.h` 只借由 `unique_ptr` 持有 owner，不再重复拥有
+> presentation containers。上层不得 include 这些 internal header，也不得按源文件边界推导新的
+> public subsystem。
 >
 > `WriteBuffer()` 只直接写 CPU-visible mapped memory，不提交 GPU work，也不等待 fence，因此允许在 active
 > presentation batch 内为已经退休并重新取得的 frame-slot resource 写入本帧数据。range/frame-slot 同步由

@@ -5,7 +5,7 @@
 > 审核范围：`main@b2c430e0` → `codex/worktree@6232a303`，原始 `REQUEST CHANGES`
 > 核实依据：原始审查记录、当前仓库代码、测试、CI manifest 与验收材料
 > 文档性质：活跃 remediation 台账；完成或废弃后移入 `docs/archive/`
-> 当前阶段：仅核实并建账，尚未执行本文件中的任何代码修复
+> 当前阶段：#1--#6、#8--#12 已完成；仅余 #7 的新鲜 GitHub strict GPU 成功证据
 
 ## 使用规则
 
@@ -33,14 +33,14 @@
 ## 审核结论
 
 - **原始结论**：不通过；PR 保持 `REQUEST CHANGES`。
-- **当前分支状态**：#1--#8 已实现修复；#9 通过范围收缩关闭，#10 通过证据分层关闭。
+- **当前分支状态**：#1--#6、#8--#12 已实现修复；#9 通过范围收缩关闭，#10 通过证据分层关闭。
   #7 已补齐 manifest 与防漂移测试，但新鲜 GitHub strict GPU run 尚未执行，因此当前仍不能
   改为通过。
 - **汇总**：P0: 3，P1: 7，P2: 2，P3: 0，待证据补充: 0。
 - **核实裁决**：
   - 明确属实：#1、#2、#3、#5、#6、#7、#8、#9、#11。
   - 部分属实、原审查表述需收窄：#4、#10。
-  - 结构风险属实，但是否作为当前 PR merge blocker 取决于 PR 范围裁决：#12。
+  - 结构风险属实且已完成 owner 物理拆分：#12。
 - **建议修复顺序**：#1 → #2 → #3 → #4 → #5 → #8 → #9 → #6 → #7 → #10 →
   #11 → #12。
 
@@ -59,7 +59,7 @@
 | 9 | Editor 不支持 aux-only active batch | P1 | 明确属实 | 已修复（范围收缩） | 本批只声明 foundation/lab；Editor 产品路径明确延期 |
 | 10 | 验收证据与当前 head/产品层级未完全对齐 | P1 | 部分属实 | 已修复 | runbook 已按 H0--H3 分层并锚定当前审查基线 |
 | 11 | recovered startup diagnostics 只写不读 | P2 | 明确属实 | 已修复 | 提交 `5b0845e4`；针对性自动验证通过 |
-| 12 | 三个 presentation/viewport god-file | P2 | 风险属实 | 待修复 | 至少先确定拆分计划与边界 |
+| 12 | 三个 presentation/viewport god-file | P2 | 风险属实 | 已修复 | P12-A--P12-E owner 拆分与 closure 验证完成 |
 
 ## 本轮 P0 执行与验证记录
 
@@ -599,11 +599,11 @@
 
 - **严重级别**：P2
 - **核实结果**：结构风险属实；仅凭文件大小不能单独证明必须阻断 foundation PR
-- **当前状态**：修复中（P12-A 拆分边界已落盘，物理拆分未完成）
+- **当前状态**：已修复
 - **位置**：
-  - `engine/rendering/d3d12/d3d12_device.cpp`：5294 行 / 253675 bytes
-  - `engine/rendering/vulkan/vk_device.cpp`：2740 行 / 133388 bytes
-  - `engine/ui/imgui_backend/imgui_viewport_backend.cpp`：1706 行 / 77793 bytes
+  - 原始审查基线 `engine/rendering/d3d12/d3d12_device.cpp`：5294 行 / 253675 bytes
+  - 原始审查基线 `engine/rendering/vulkan/vk_device.cpp`：2740 行 / 133388 bytes
+  - 原始审查基线 `engine/ui/imgui_backend/imgui_viewport_backend.cpp`：1706 行 / 77793 bytes
 - **证据**：
   - backend device 文件同时包含资源 API、presentation registry、batch acquire、
     submit/present、resize/recreate、retirement 和 backend diagnostics。
@@ -620,8 +620,28 @@
     multi-window 前完成。
 - **修复收益**：缩小生命周期修复的 blast radius，使 owner 和错误政策能够独立测试。
 - **关联原则**：单一职责、owner 边界优先于机械拆文件
-- **修复提交**：—
-- **验证记录**：—
+- **修复提交**：
+  - `393353bb refactor(imgui): separate viewport callback adapter`
+  - `021d5e18 refactor(imgui): separate viewport state owner`
+  - `f2d3bc0b refactor(d3d12): extract presentation owner`
+  - `5e453a13 refactor(vulkan): extract presentation owner`
+  - 本次 closure 文档提交
+- **验证记录**：
+  - ImGui viewport backend/callback adapter 定向测试 27/27。
+  - D3D12 registry/retirement/status 定向测试 26/26；真实 hidden multi-target GPU 4/4。
+  - Vulkan swapchain/fence、command-list、registry/retirement 定向测试 80/80；真实 hidden
+    multi-target GPU 4/4、clear-resize GPU 1/1。
+  - 最终 HEAD 的 Windows MSVC + Ninja 全量 build 通过；非 benchmark CPU tests 2988/2988，
+    0 failed/not-run；GPU tests 按 preset 设计单独执行，不计入该 CPU 数字。
+  - 最终 HEAD 的 D3D12 hidden multi-target 4/4、Vulkan hidden multi-target 4/4 和 Vulkan
+    clear-resize 1/1 再次真实运行通过；D3D12 debug layer/GPU validation 与 Vulkan validation
+    layer 均启用。
+  - Linux GCC 全量 build、shader validation、include boundary 和 build-graph audit 通过；
+    unit tests 2756/2757。唯一失败是 `duct_py_tools_tests` 中 DrvFS `/mnt/d` 时间戳导致刚写出的
+    GTest XML 被判为 `xml_fresh=False`，不涉及本次 owner 代码；因脚本 fail-fast，integration
+    suite 未继续执行。Linux clang 的 #12 相关目标构建通过，定向 tests 107/107。
+  - include boundary clean；ArchMap check/generate/generated clean，ArchMap tests 9/9；
+    `git diff --check` 通过。
 - **处理历史**：
   - 2026-07-23：确认责任集中和文件规模；merge-blocking 时点需随 PR 范围裁决。
   - 2026-07-24：新增 `presentation-owner-decomposition-plan.md`，锁定 Device/frame submission、
@@ -629,6 +649,11 @@
   - 2026-07-24：P12-B 首步已将 18 个 ImGui PlatformIO/Renderer callbacks 抽成只转发的
     private adapter seam，并新增 2 个无窗口依赖的 callback contract tests；viewport state owner、
     D3D12/Vulkan presentation owner 尚未物理拆分。
+  - 2026-07-24：P12-B 继续迁入 `ImGuiViewportOwner`，viewport records、fault policy、Window/RHI
+    operations 与 retirement state 不再由 public facade 或 callback adapter 持有。
+  - 2026-07-25：P12-C/P12-D 分别新增 D3D12/Vulkan presentation owner；两个 Device 均只保留
+    frame/submission/public-token 编排，presentation containers 不再留在 Device Impl。
+  - 2026-07-25：P12-E 同步架构文档和本台账，完成上述最终 HEAD 验证并关闭 #12。
 
 ## 已核对但无需推翻的架构方向
 
@@ -648,11 +673,9 @@
 
 - [ ] **通过** — 无 P0/P1 问题
 - [ ] **有条件通过** — 需先修复少量前置条件
-- [x] **不通过** — 当前工作区已清除三个 P0，但以下条件仍未闭合：
+- [x] **不通过** — 当前工作区已清除 P0/P2，仍有以下 P1 证据门未闭合：
   1. strict GPU gate #7 已纳入核心 startup/multi-target 测试，但仍缺当前修复 head 的新鲜
      GitHub strict GPU 成功证据。
-  2. #9/#10 的范围与证据文档仍是未提交工作区修改；GitHub PR body 合并前必须同步本文件的
-     “PR 对外范围声明”。
 
 ### 汇总统计
 
@@ -667,9 +690,9 @@
 
 ### 建议修复优先级
 
-1. **已完成已提交**：#1、#2、#3、#4、#5、#6、#8、#9、#10、#11。
+1. **已完成已提交**：#1、#2、#3、#4、#5、#6、#8、#9、#10、#11、#12。
 2. **剩余 P1 验证门**：#7 的新鲜 GitHub strict GPU run。
-3. **剩余 P2**：#12。
+3. **剩余 P2**：无。
 
 ### 变更影响
 

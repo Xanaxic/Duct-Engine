@@ -2,7 +2,7 @@
 
 > 日期：2026-07-24
 >
-> 状态：活跃，#12 修复中；P12-A、P12-B 完成，P12-C 待实施
+> 状态：P12-A--P12-E 已完成；等待父 remediation 台账随 PR 一并归档
 >
 > 关联台账：`docs/plans/editor-startup-multi-window-pr1-remediation-plan.md` #12
 
@@ -175,7 +175,7 @@ callback adapter 不得直接读取或写入 `ViewportRecord` 字段。需要的
   `duct_imgui_backend`、`duct_test_imgui_viewport_callbacks`、
   `duct_test_imgui_viewport_backend` 构建通过。
 - 定向 CTest 共 27/27 通过：viewport backend 25 个、callback adapter 2 个；无 skip 或 failure。
-- P12-B 完成；#12 仍保持“修复中”，下一步实施 P12-C D3D12 native presentation owner。
+- P12-B 完成；后续 P12-C--P12-E 的闭环记录见本节末尾。
 
 ### P12-C：D3D12 native presentation owner
 
@@ -245,6 +245,25 @@ callback adapter 不得直接读取或写入 `ViewportRecord` 字段。需要的
 - 更新 remediation 台账 #12 的提交和验证记录。
 - 运行 include boundary、双 backend build、CPU tests；真实 GPU 测试结果必须按实际运行记录。
 - 只有 P12-B、P12-C、P12-D 都完成，且没有遗留 broad Impl dependency，#12 才能标记已修复。
+
+### Closure 记录（2026-07-25）
+
+- **P12-C / `f2d3bc0b`**：新增 `D3D12PresentationOwner`，迁入 DXGI target/native payload、
+  active batch、registry 和 retirement state。Device 继续拥有 frame executor、command
+  validation、Execute/Signal、resource progress tracking 和 public batch token；owner 只接收具名
+  native dependencies，不依赖整个 Device Impl。定向验证为 registry/retirement/D3D12 status
+  26/26、真实 hidden multi-target D3D12 4/4。
+- **P12-D / `5e453a13`**：新增 `VulkanPresentationOwner`，迁入 surface/swapchain generations、
+  active target facts、acquire/present sync、64-fence pool、registry 和 retirement state。Device
+  保留 frame preparation/activation、AbortFrame、queue Submit、public batch token 与 GPU progress
+  polling；`oldSwapchain`、逐 swapchain `pResults`、native error/device-lost 和双 completion gate
+  语义保持。定向验证为 swapchain/fence、command-list、registry/retirement 80/80，真实 Vulkan
+  hidden multi-target 4/4 与 clear-resize 1/1。
+- **P12-E / 本次 closure 提交**：架构文档与 remediation 台账改为反映实际 owner 边界；最终
+  HEAD 的构建、CPU、GPU、include boundary、ArchMap、Linux 和 diff 验证结果以台账 #12 的
+  验证记录为准。
+- 三个 owner 均由独立类型和 private state 表达；没有 broad Device Impl dependency，没有公共
+  RHI、ImGui public API、产品 multi-viewport policy 或 Editor UI 行为漂移。#12 已满足关闭条件。
 
 ## 6. 错误和清理合同
 
