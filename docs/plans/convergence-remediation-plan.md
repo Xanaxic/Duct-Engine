@@ -2,9 +2,14 @@
 
 > Status: active macro plan
 > 立项日期：2026-07-25
+> 事实基线：`codex/worktree@5c3b05e3`（2026-07-25 复核；初稿基线是 `main`，差异见 §1.4）
 > Batch 前缀：`CV`（Convergence）
 > 语言：中文
 > 关系：**先于** `batch-rf-12` ~ `batch-rf-19` 执行。RF 系列是能力扩张，CV 系列是让已建设施承重并补齐产品面最小闭环。
+>
+> **行数口径约定**：本文件所有"行"均为**原始行数**（`wc -l` / PowerShell `@(Get-Content).Count` 语义，含空行）。
+> **不要**用 `Measure-Object -Line` 复核——它跳过空行，系统性低估 10~15%。本计划初稿的 P4/P5/P6
+> 数字就是这样偏低的，复核时已按原始行数全部重算。
 
 ---
 
@@ -36,21 +41,21 @@
 
 | 编号 | 问题 | 一手证据 |
 |------|------|----------|
-| **P1** | **Forward 产品路径零 transient 资源**，frame graph 的 lifetime/aliasing/physicalization 在生产路径上没有消费者 | `engine/rendering/pipelines/forward/forward_frame_target_manager.cpp:374`（SceneColor）、`:389`（SceneDepth）、`:428`（ViewportColor）全部 `ImportTexture` + `FrameResourceLifetime::ImportedPersistent`；`engine/rendering/pipelines/forward/**` 内 `FrameGraphBuilder::CreateTexture` / `CreateBuffer` 调用数为 **0**；`forward_render_pipeline.cpp:403-405` 在 `plan.aliasGroups.empty() && plan.allocations.empty()` 时直接短路返回空 physicalization |
-| **P2** | **GPU 上传全同步**，每次上传独立 command buffer + submit + 等 fence，阻塞渲染线程 | `engine/rendering/gpu_runtime/gpu_runtime_upload.cpp:258-268` 调 `device->CopyBuffer(...)` 后立刻 `MarkUploadResident(ticket, {.synchronousCopyComplete = true})`；`engine/rendering/vulkan/vk_copy_service.cpp:729-760` `SubmitAndWait` |
-| **P3** | **编辑器无法创建/删除实体**，产品面缺最小闭环 | `editor-app/**` 与 `engine/ui/editor_panels/**` 中无 `CreateEntity` 调用；`hierarchy_panel.h:8-10` 显式声明只读；而 `engine/scene/scene_world.h:33/37/40` 已提供 `CreateEntity()` / `CreateEntityWithId(SceneEntityId)` / `DestroyEntity()` |
-| **P4** | **God file 集中在少数文件**，维护风险 | `engine/rendering/d3d12/d3d12_device.cpp` **5031 行**；`engine/rendering/vulkan/vk_device.cpp` **2722 行**；`engine/rendering/pipelines/forward/traditional_geometry_backend.cpp` **2163 行**；`engine/ui/imgui_backend/imgui_viewport_backend.cpp` **1761 行**；`engine/ui/dgui/dgui_controls.cpp` **1596 行** |
-| **P5** | **文档体量失控**：253 个 md / **108,507 行**，对 250,100 行 C++。`docs/plans/` 有 19 份活跃计划，其中多份已完成但未归档 | `docs/plans/` 目录枚举；`docs/README.md` 生命周期规则要求完成后移入 `archive/` |
-| **P6** | **启动闪屏投入与产出错配**：`startup_presentation` 4,052 行（Win32 独占 + 独立线程 + D2D/DirectWrite + 多 DPI tier；Linux 仅 33 行 typed-unavailable stub）用于"启动时显示 logo 与进度" | `engine/platform/startup_presentation/**`；`linux/startup_window_linux.cpp:30-36` |
-| **P7** | **DGUI 对 ImGui 的依赖未被点名收口，且样式系统有两个真相源**——不是抽象层次错误（见 1.3 更正），而是依赖边界模糊 + 重复 | `PushStyleColor`×13 / `PushStyleVar`×12 / `GetStyle`×3 与 DGUI 自有 theme 并存；`DockBuilderSplitNode`×3 + `internal/dgui_native_window.h:3-9` include `imgui_internal.h`；`InputTextWithHint`×3 |
+| **P1** | **Forward 产品路径零 transient 资源**，frame graph 的 lifetime/aliasing/physicalization 在生产路径上没有消费者 | `engine/rendering/pipelines/forward/forward_frame_target_manager.cpp:387`（SceneColor）、`:402`（SceneDepth）、`:441`（ViewportColor）全部 `builder.ImportTexture` + `FrameResourceLifetime::ImportedPersistent`（`:396`/`:411`/`:450`）；纹理本体由 `gpuRuntime_->CreateTexture` 在 `:220`/`:258`/`:294` 自行创建并跨帧持有；`engine/rendering/pipelines/forward/**` 内 `builder.CreateTexture` / `builder.CreateBuffer` 调用数为 **0**；`forward_render_pipeline.cpp:403` 在 `plan.aliasGroups.empty() && plan.allocations.empty()` 时直接短路返回空 physicalization |
+| **P2** | **GPU 上传全同步**，每次上传独立 command buffer + submit + 等 fence，阻塞渲染线程 | `engine/rendering/gpu_runtime/gpu_runtime_upload.cpp:259` 调 `state_->device->CopyBuffer(...)` 后在 `:268` 立刻 `MarkUploadResident(ticket, {.synchronousCopyComplete = true})`（texture 路径同构，见 `:430`）；`engine/rendering/vulkan/vk_copy_service.cpp:729` `SubmitAndWait` 定义，被 `:204`（CopyBuffer）/`:375`（CopyBufferToTexture）/`:623`（CopyTextureToBuffer）调用；`BeginUploadBatch` 全仓 **0** |
+| **P3** | **编辑器无法创建/删除实体**，产品面缺最小闭环 | `editor-app/**` 中 `CreateEntity` 调用数为 **0**；`engine/ui/editor_documents/` 只有 `set_transform_command` 与 `set_trivial_reflected_property_command`；`hierarchy_panel.h:8` 显式声明 "Read-only Scene Hierarchy panel"；而 `engine/scene/scene_world.h:33/37/40/45/52` 已提供 `CreateEntity()` / `CreateEntityWithId(SceneEntityId)` / `DestroyEntity()` / `FindBySceneId()` / `SetParent()` |
+| **P4** | **God file 集中在少数文件**，维护风险。**注意：初稿点名的头号目标已在本分支消失**，当前 Top 5 已换人，详见 §1.4-A | `engine/rendering/pipelines/forward/traditional_geometry_backend.cpp` **2,371 行**；`engine/ui/imgui_backend/imgui_viewport_owner_internal.cpp` **1,854 行**；`engine/ui/dgui/dgui_controls.cpp` **1,680 行**；`engine/rendering/vulkan/vk_presentation_owner.cpp` **1,671 行**；`engine/rendering/render_residency/render_residency_manager.cpp` **1,448 行**。参照：`d3d12_device.cpp` 已从 main 的 4,827 行降到 **587 行**；`vk_device.cpp` 1,199 → **1,091 行** |
+| **P5** | **文档体量偏大**：256 个 md / **139,077 行**，对 281,929 行 C++（1,290 个 `.cpp/.h`）。`docs/plans/` 有 **22 份**活跃计划，其中多份已完成但未归档 | `docs/plans/` 目录枚举（§7.3 A 有逐份判定表）；`docs/README.md` 生命周期规则要求完成后移入 `archive/` |
+| **P6** | **启动闪屏投入与产出错配**：`startup_presentation` **4,700 行 / 20 文件**（Win32 独占 + 独立线程 + D2D/DirectWrite + 多 DPI tier；Linux 仅 50 行 typed-unavailable stub）用于"启动时显示 logo 与进度" | `engine/platform/startup_presentation/**`；`linux/startup_window_linux.cpp:13-14`（`MakeLinuxUnavailableDiagnostic`）、`:31`、`:36` |
+| **P7** | **DGUI 对 ImGui 的依赖未被点名收口，且样式系统有两个真相源**——不是抽象层次错误（见 1.3 更正），而是依赖边界模糊 + 重复 | 样式栈调用共 **41** 处与 DGUI 自有 theme 并存；`DockBuilderSplitNode`×3；`InputTextWithHint`×3；`imgui_internal.h` 被 **4 个**文件 include，其中 **3 个不在 `internal/` 下**——`dgui_controls.cpp:10`、`dgui_dock_layout_service.cpp:7`、`dgui_frame.cpp:9`，仅 `internal/dgui_native_window.h:4` 在预期位置。**这直接影响 CV-5 步骤 6 的可行性，见 §8.5** |
 | **P8** | **同一仓库并存两种 UI 构建模式**：`editor_surfaces` 用 canvas + hit-target，`editor_panels` 用 widget 级 desc API | `editor_surfaces` 高频用 `DguiVec`(665)/`DguiCanvas`(13)/`DguiHitTargetDesc`(19)；`editor_panels` 用 `DguiFloatEditDesc`/`DguiBoolEditDesc`/`DguiTreeNodeDesc` |
-| **P9** | **数学测试的断言不可诊断**：断言内容是真实数学性质（非同义反复），但**全部用 `EXPECT_TRUE(<布尔表达式>)`**，失败时只打印 `Actual: false`，不打印实际值；且每文件仅 1 个 TEST，失败粒度丢失 | `tests/unit/math/` 39 文件 / 3,248 行，**每文件恰好 1 个 `TEST`**；`EXPECT_TRUE`×1011 + `ASSERT_TRUE`×14，`EXPECT_EQ` / `EXPECT_FLOAT_EQ` / `EXPECT_NEAR` / `EXPECT_DOUBLE_EQ` 出现次数 **0**；24/39 文件各自手写 `AlmostEqual`（硬编码绝对误差 `1.0e-5F`，如 `test_vec3.cpp:5-7`），在大数值下语义错误，而仓库存在 `test_large_world.cpp` 与 `fast_math.h`/`simd_math.h` 近似路径。已确认**无** `-ffast-math` / `/fp:fast`，故当前非活跃故障，属潜在风险 |
+| **P9** | **数学测试的断言不可诊断**：断言内容是真实数学性质（非同义反复），但**全部用 `EXPECT_TRUE(<布尔表达式>)`**，失败时只打印 `Actual: false`，不打印实际值；且每文件仅 1 个 TEST，失败粒度丢失 | `tests/unit/math/` 39 文件 / 3,248 行，**每文件恰好 1 个 `TEST`**（`^TEST\(` 计数 = 39）；`EXPECT_TRUE`×**1011**，`EXPECT_EQ` / `EXPECT_FLOAT_EQ` / `EXPECT_NEAR` / `EXPECT_DOUBLE_EQ` 出现次数 **0**；**22/39** 文件各自手写 `AlmostEqual`（硬编码绝对误差 `1.0e-5F`，如 `test_vec3.cpp:5`，用法见 `:73`/`:103`），在大数值下语义错误，而仓库存在 `test_large_world.cpp` 与 `fast_math.h`/`simd_math.h` 近似路径。已确认**无** `-ffast-math` / `/fp:fast`，故当前非活跃故障，属潜在风险 |
 
 ### 1.2 审计中被**证伪**的怀疑（重要：不要按错误前提整改）
 
 | 怀疑 | 实际情况 | 证据 |
 |------|----------|------|
-| "CI 抓不到渲染回归" | **错误。GPU gate 是强制阻断的。** `gpu-gate-required` 以 `if: always()` 运行，当 `requires_gpu == true` 且 `gpu-rendering` 非 success 时 `exit 1`。路径分类器覆盖 `engine/rendering/**`、`engine/application/**`、`engine/platform/**`、`shaders/**` | `.github/workflows/ci.yml:301-319`；`tools/ci/classify_changed_paths.py:14-34` |
+| "CI 抓不到渲染回归" | **错误。GPU gate 是强制阻断的。** `gpu-gate-required` 以 `if: always()` 运行，当 `requires_gpu == true` 且 `gpu-rendering` 非 success 时 `exit 1`。路径分类器覆盖 `engine/rendering/**`、`engine/application/**`、`engine/platform/**`、`shaders/**` | `.github/workflows/ci.yml:301`（`gpu-gate-required:`）、`:304`（`if: always()`）；`tools/ci/classify_changed_paths.py:18-21`。本分支另有 `strict-gpu-gate-hardening-plan` 的 SGG-1~SGG-5 加固已落地（`14da6df7`、`a2b5b74f`、`a372bf4a`） |
 | "测试是凑数的" | **部分错误。** 90,236 行 / 361 文件属实，GTest + `gtest_discover_tests` 真实注册；存在真实像素回读 gate（`tests/integration/rendering/test_vulkan_rendering_golden.cpp:315-316`、`test_forward_transparency.cpp:902-914`）。真实短板是**低价值覆盖测试占比偏高**（math 3248 行多为单个 `CoversBehavior` 巨测） | `cmake/DuctTests.cmake:26-87` |
 | "Python 工具是装饰" | **错误。真实执法。** `check_include_boundaries.py`、`audit_build_graph.py`、`check_error_policy.py`、archmap 均在 CI Linux job 中运行并阻断 | `.github/workflows/ci.yml:91-98` |
 
@@ -68,7 +73,73 @@
 
 **正确的定性**：ImGui 在本仓库扮演的是 **host**（窗口管理、输入路由、docking、draw 提交），不是 widget 库。这是可替换边界的**正确形状**——widget 建在 primitive 上，替换 host 时 widget 不需要重写。
 
-因此 **CV-5 的目标不是替换或重写 DGUI，而是把 4 个 ImGui 依赖点名、收口、并停止增长**（见 §8）。任何"重写 DGUI""替换 ImGui"的动作都不在本计划范围内，且在 CV-5 完成前不具备决策依据。
+因此 **CV-5 的目标不是替换或重写 DGUI，而是把 ImGui 依赖点名、收口、并停止增长**（见 §8）。任何"重写 DGUI""替换 ImGui"的动作都不在本计划范围内，且在 CV-5 完成前不具备决策依据。
+
+### 1.4 分支漂移复核（2026-07-25，基线从 main 改为 codex/worktree）
+
+本计划初稿的事实基线采自 `main`，但执行分支 `codex/worktree` 当时已领先 main **100 个 commit**（S1 启动链路、M1 多窗口、strict GPU gate、presentation owner 拆分）。复核后，**P1/P2/P3/P6/P7/P9 全部仍然成立**（仅行号与个别计数需修正，已在 §1.1 更新），**P4/P5 需要实质性改写**。
+
+**A. P4 的头号目标已经消失（影响 CV-4 C 小节）**
+
+初稿点名"唯一目标 `d3d12_device.cpp`（5,031 行）"，但该文件在本分支上是 **587 行**（main 上 4,827 行）。`refactor(d3d12): separate device implementation domains`（`2d119452`）与 `refactor(d3d12): extract presentation owner`（`f2d3bc0b`）已经完成了这项拆分，且**正好是初稿建议的"对称于 Vulkan 后端"的拆法**——现在 d3d12 目录里有 `d3d12_frame_executor`、`d3d12_device_memory`、`d3d12_device_binding`、`d3d12_presentation_owner`、`d3d12_device_lost` 等独立单元，最大文件是 `d3d12_command_list.cpp`（1,443 行）。
+
+**因此 CV-4 的 god file 部分已经由本分支的其他批次完成，不需要在 CV 计划内再做。** 处置见 §7.3 C。
+
+但同一轮重构产生了两个新的大文件，它们在 main 上**不存在**：
+
+| 文件 | 行数 | 来源 | 处置 |
+|------|-----:|------|------|
+| `engine/rendering/vulkan/vk_presentation_owner.cpp` | 1,671 | `5e453a13` presentation owner 拆分 | **不拆**（结论已定，见 A-1） |
+| `engine/ui/imgui_backend/imgui_viewport_owner_internal.cpp` | 1,854 | `021d5e18` viewport state owner 拆分 | **待拆，绑定到 UI 重写批次**（见 A-2） |
+
+**两个文件行数相近但结构完全不同，因此处置不同。** 复核时逐个读了内部结构，不是按行数判断的。
+
+**A-1. `vk_presentation_owner.cpp` — 不拆，且不要再按行数重提**
+
+结构是 **49 个平坦的成员方法**，无嵌套巨块，单个方法都短。职责分组清晰且连续：record 解析（`ResolveOwnerRecord` / `ResolveRecord` / `ResolveActiveRecord` 六个 const/非 const 重载，`:340`-`:428`）、present fence 生命周期（`:466`-`:595`）、batch preflight/acquire/activate（`:742`-`:989`）、submit/abort 同步构建与 layout 提交（`:1003`-`:1105`）、present（`:1106`）、retirement 轮询与终结（`:1378`-`:1660`）。
+
+它对称的 `d3d12_presentation_owner.cpp` 只有 **708 行**，但这个差距**不是代码质量差异**——Vulkan 需要显式 present fence 选择、`ValidateActiveFinalLayouts`、`DrainPresentQueue` / `CompleteSharedPresentQueueDrain` 这些 D3D12 由驱动隐式处理的机制。拆开只会得到一堆互相调用的私有 helper 文件，可读性不升反降。
+
+**这是一个已定结论，不是观察项。** 后续审计若仅以"1,671 行 > 阈值"为由重提拆分，应引用本节驳回。
+
+**A-2. `imgui_viewport_owner_internal.cpp` — 待拆，但绑定到 UI 重写批次执行**
+
+形状与 A-1 相反，问题是真实的：
+
+```
+ 99 -  944   struct ImGuiViewportOwner::Impl      846 行（占全文件 46%）
+945 - 1854   public 方法                          910 行
+```
+
+那 846 行是**单个结构体定义**，内部嵌套 `ViewportRecord`（`:100`）、`RetiringWindow`（`:142`）、`RendererRoot`（`:150`），成员函数实现直接写在结构体作用域里（如 `WindowRef()` `:123`/`:127`、`RequestAuxiliaryRetirement()` `:133`）。这不是"平坦方法列表恰好很长"，是一个类的全部状态与行为挤在一个结构体字面量内。
+
+`ViewportRecord` 有 **20 个字段**，混合四类互不相关的关注点：窗口所有权（`borrowedWindow` / `ownedWindow` / `borrowed` 三者组合**存在无效状态**，`WindowRef()` 每次调用都要重新推导）、presentation target 与 retirement ticket、last-known 几何量（position / width / height / dpiScale / 两个 framebufferScale）、四个独立布尔状态（`presentationState` / `textInputEnabled` / `lastFocused` / `resizeFailureCloseRequested`）。按 `AGENTS.md` 规则 5（不让无效状态存活）与 `OVR-001`（多个独立布尔的表达），这个结构体本身就是待整理项。
+
+另有 `:1184`-`:1255` 共 **14 个 ImGui 平台/渲染回调转发器**，每个 4 行纯样板，天然可独立成文件。
+
+**拆法（供 UI 重写批次消费，不在本期执行）**：
+1. `ViewportRecord` 提取为独立类型，把 `borrowed` / `borrowedWindow` / `ownedWindow` 的三元组合收敛成不能表达无效状态的形式。
+2. 14 个回调转发器移入独立 TU。
+3. `Impl` 内的成员函数实现移出结构体定义。
+
+**为什么本期不做**：(a) 该文件在 CV-0 的 OVR-004 冻结区内；(b) UI 重写会重新决定 viewport 所有权模型，现在拆 `ViewportRecord` 有直接返工风险。**处置已从"观察"升级为"待拆 + 已写明拆法 + 已绑定执行批次"**，并同步记入 `CODEBASE_REALITY.md` 第四部分（承重缺口表），避免只存在于本计划里而随本文件归档一起失踪。
+
+**B. P5 的两个子目标一个已达标、一个方向反了（影响 CV-4 A/B 小节）**
+
+- `CODEBASE_REALITY.md` 当前 **395 行**（main 384 行），初稿的压缩目标是"≤ 400 行"——**已经达标，B 小节无事可做**。初稿写"单个单元格长达数百字"是 main 上更早版本的状态，`cab2e86b`、`1d78d99b` 等 docs 同步提交已顺带压过。
+- 文档总量**不是在降而是在涨**：main 247 文件 / HEAD 256 文件。新增的是本分支自己产出的 runbook 与三份台账（`editor-startup-multi-window-manual-test-runbook.md` 683 行、`editor-startup-multi-window-pr1-remediation-plan.md` 683 行、`presentation-owner-decomposition-plan.md`、`strict-gpu-gate-hardening-plan.md`）加上本文件。这些是**当期活跃文档，不该被压缩**，但它们收尾后必须按 `docs/README.md` 规则归档——这恰好是 A 小节要做的事，且候选名单需按 22 份重新判定。
+
+**C. 复核中修正的计数**
+
+| 项 | 初稿 | 实际（HEAD） |
+|------|------|------|
+| DGUI 交互状态调用 | 60 | **53** |
+| 手写 `AlmostEqual` 的 math 测试文件 | 24/39 | **22/39** |
+| `docs/plans/` 活跃计划 | 19 | **22** |
+| `imgui_internal.h` 越界 include | 1（仅 `internal/`） | **4（3 处越界）** |
+| C++ 总行数 | 250,100 | **281,929**（1,290 文件，原始行数口径） |
+
+其余 §1.2、§1.3 的结论（GPU gate 强制阻断、Python 工具真实执法、`editor_surfaces`/`editor_widgets` 对 imgui 引用为 0、DGUI primitive 抽象层次正确）在 HEAD 上**逐条复验通过**。
 
 ---
 
@@ -82,7 +153,7 @@
 | **CV-1** | Forward SceneColor/SceneDepth 迁移为 transient | P1 | 中 | CV-0 |
 | **CV-2** | 编辑器实体命令层闭环（**UI 重写的前置**） | P3 | 小（已重切，见 §5） | CV-0 |
 | **CV-3** | GPU 上传批处理合并 | P2 | 中大 | CV-1 |
-| **CV-4** | 文档与 god file 债务收敛 | P4, P5 | 小（分散） | 其余全部 |
+| **CV-4** | 计划归档与文档债务收敛（**god file 部分已由分支完成，见 §1.4-A**） | P5（P4 已闭合） | 小（已缩小） | 其余全部 |
 | **CV-5** | DGUI → ImGui 依赖收口 | P7, P8 | 中小 | CV-0；**须早于编辑器 UI 重写** |
 
 > **背景变更（2026-07-25）**：用户已决定**重写编辑器 UI**。这改变了两个批次的定位——CV-2 从"顺带补功能"变成**重写的前置条件**（模型层必须先完整，否则新 UI 会建在不完整模型上），CV-5 从"可选清理"变成**重写前必须定调的方向**（决定新 UI 建在哪一层）。UI 重写方案本身不在本计划范围，待用户另行提出。
@@ -197,7 +268,7 @@ git diff --check
 
 让 `SceneColor` 与 `SceneDepth` 由 **FrameGraph 声明并物理化**，而不是由 `ForwardFrameTargetManager` 持有的跨帧持久纹理。完成后 frame graph 的 lifetime 分析、alias 规划、physicalization、aliasing barrier 在**产品默认路径上真实执行**。
 
-这是整个收敛计划中**架构价值最高**的一项：它把约 4,876 行已建设施（`frame_graph` 3,556 + `render_transient_runtime` 1,320）从"薛定谔的能力"变成承重结构。
+这是整个收敛计划中**架构价值最高**的一项：它把约 5,344 行已建设施（`frame_graph` 3,860 + `render_transient_runtime` 1,484，原始行数口径）从"薛定谔的能力"变成承重结构。
 
 ### 4.2 非目标
 
@@ -208,10 +279,12 @@ git diff --check
 
 ### 4.3 当前仓库事实
 
-- `ForwardFrameTargetManager` 自己创建并持有 `sceneColor_` / `sceneDepth_` / `viewportColor_` 纹理句柄，并跨帧维护 `sceneColorState_` / `pendingSceneColorState_` 等资源状态（`forward_frame_target_manager.cpp:364-406`、`:492-494`）。
-- `FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc&) -> Result<ResourceHandle>` 已存在（`engine/rendering/frame_graph/frame_graph.h:98`），`FrameGraphTextureDesc::lifetime` **默认即为** `FrameResourceLifetime::Transient`（`frame_graph_compile_plan.h:137`）。
-- `ForwardRenderPipelineInstance` 已拥有 `TransientResourcePool` 并已接线 `BuildPhysicalizationPlan` → `Physicalize` → `Execute` → `Submit/Abort`；当前因无 transient 资源而短路（`forward_render_pipeline.cpp:403-405`）。
-- Tonemap 输入 bind group 由 `RecreateTonemapResources()` / `BindTonemapInput()` 绑定到**持久的** `sceneColor_` 句柄。
+- `ForwardFrameTargetManager` 自己创建并持有 `sceneColor_` / `sceneDepth_` / `viewportColor_` 纹理句柄（`.h:116-118`），创建点在 `EnsureSceneColor()`（`.cpp:193`，`CreateTexture` 在 `:220`）、`EnsureSceneDepth()`（`:233`，`:258`）、`EnsureViewportColor()`（`:270`，`:294`），销毁点为 `DestroySceneColor/Depth/ViewportColor`（`.h:108-110`）。
+- 跨帧资源状态成员：`sceneColorState_` / `sceneDepthState_` / `viewportColorState_`（`.h:140-142`）与 `pendingSceneColorState_` / `pendingSceneDepthState_` / `pendingViewportColorState_`（`.h:146-148`）；写入点 `.cpp:228`、`:265`、`:505-506`、`:519-520`、`:534`、`:543`，并作为 `initialState` 喂给 import（`:393`、`:408`）。
+- `ImportSceneTargets` 在 `.cpp:377`；`FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc&) -> Result<ResourceHandle>` 已存在（`engine/rendering/frame_graph/frame_graph.h:98`），`FrameGraphTextureDesc::lifetime` **默认即为** `FrameResourceLifetime::Transient`（`frame_graph_compile_plan.h:137`，buffer/其它 desc 同默认见 `:156`、`:289`）。
+- `ForwardRenderPipelineInstance` 已拥有 `TransientResourcePool` 并已接线 `BuildPhysicalizationPlan` → `Physicalize` → `Execute` → `Submit/Abort`；当前因无 transient 资源而短路（`forward_render_pipeline.cpp:403`）。
+- Tonemap 输入 bind group 由 `RecreateTonemapResources()`（`.cpp:306`）/ `BindTonemapInput()`（`.cpp:346`）绑定到**持久的** `sceneColor_` 句柄；`EnsureFrameTargetsAndTonemap()` 在 `:355`。
+- 设施规模（原始行数口径）：`frame_graph` **3,860 行**、`render_transient_runtime` **1,484 行**，合计约 5,344 行等待第一个产品消费者。
 
 ### 4.4 硬约束（违反即架构错误）
 
@@ -228,11 +301,11 @@ git diff --check
 
 ### 4.6 实施步骤
 
-1. **只读盘点**：列出 `sceneColor_` / `sceneDepth_` / `sceneColorResource_` / `sceneDepthResource_` / `sceneColorState_` / `pendingSceneColorState_` / `sceneColorWidth_` 等成员的全部读写点（`rg` 全仓，含 tests）。产出一份改动清单再动手。**不要边查边改。**
+1. **只读盘点**：列出 `sceneColor_` / `sceneDepth_` / `sceneColorResource_` / `sceneDepthResource_` / `sceneColorState_` / `pendingSceneColorState_` / `sceneColorWidth_` 等成员的全部读写点（`rg` 全仓，含 tests）。产出一份改动清单再动手。**不要边查边改。**注意公共访问器 `SceneColor()`（`.cpp:601`）、`SceneColorWidth/Height()`（`:605`/`:609`）、`SceneColorResource()`（`:613`）、`SceneDepthResource()`（`:617`）都可能有外部调用方——盘点必须覆盖它们，命中 pipeline 外的跨帧持有即触发 §4.8 的停止条件。
 2. **改 `ImportSceneTargets` 为 `DeclareSceneTargets`**：用 `builder.CreateTexture(FrameGraphTextureDesc{...})` 声明 SceneColor / SceneDepth，保留 width/height/format/debugName，**移除** `initialState`、`importedOwnership`、`lifetime`（用默认 Transient）、`outputPolicy` 中与 imported 语义绑定的字段。函数返回 `Result<void>`，声明失败直接透传错误。
 3. **删除 SceneColor/SceneDepth 的持久纹理创建与销毁路径**，以及跨帧状态成员（约束 3）。保留 `viewportColor_` 的全部现有逻辑不动。
 4. **改造 tonemap 输入绑定**：把 `BindTonemapInput()` 从"创建时一次性绑定"改为"每帧在 physicalize 之后用物理化得到的 SceneColor 句柄更新 bind group"。绑定失败返回错误并 abort 帧。
-5. **验证 physicalization 真实发生**：确认 `forward_render_pipeline.cpp:403-405` 的短路分支在产品路径上**不再命中**（`plan.allocations` 非空）。
+5. **验证 physicalization 真实发生**：确认 `forward_render_pipeline.cpp:403` 的短路分支在产品路径上**不再命中**（`plan.allocations` 非空）。
 6. **更新 resize 路径**：SceneColor/SceneDepth 不再需要 resize 时重建纹理（FrameGraph 每帧按当前 extent 声明）；`ViewportColor` 的 resize 逻辑保持不变。
 
 ### 4.7 文件目标
@@ -324,10 +397,11 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 ### 5.3 当前仓库事实
 
 - `scene::SceneWorld` 已提供全部所需原语：`CreateEntity()`（`scene_world.h:33`）、`CreateEntityWithId(core::SceneEntityId)`（`:37`）、`DestroyEntity(EntityHandle)`（`:40`）、`FindBySceneId(SceneEntityId)`（`:45`）、`SetParent(child, parent)`（`:52`），**全部返回 `Result`**。
-- 命令基类 `editor_framework::IEditorCommand`（`engine/ui/editor_framework/editor_command.h`），上下文基类 `IEditorCommandContext`（`editor_command_context.h:13-18`），Scene 实现为 `editor_documents::SceneCommandContext`。
-- 现成范本：`editor_documents::SetTransformCommand`（`set_transform_command.h:12-29`）——**以 `core::SceneEntityId` 寻址，注释明确"Runtime EntityHandle values are intentionally not stored in the command"**。新命令必须遵循同一模式。
+- 命令基类 `editor_framework::IEditorCommand`（`engine/ui/editor_framework/editor_command.h`），上下文基类 `IEditorCommandContext`（`editor_command_context.h:13`，纯虚 `DocumentType()` 在 `:17`），Scene 实现为 `editor_documents::SceneCommandContext`（`scene_command_context.h`）。
+- 现成范本：`editor_documents::SetTransformCommand`（`set_transform_command.h:14` 构造签名、`:26` 成员 `core::SceneEntityId entityId_`）——**以 `core::SceneEntityId` 寻址，头部注释 `:3-4` 明确 "Runtime EntityHandle values are intentionally not stored in the command"**。新命令必须遵循同一模式。
+- `editor_documents/` 当前只有两个命令：`set_transform_command` 与 `set_trivial_reflected_property_command`。实体生命周期命令**一个都没有**。
 - `EditorSelection` 已支持多选与 primary（`edit_context.h`）。
-- Hierarchy 面板当前显式只读（`hierarchy_panel.h:8-10`、`hierarchy_panel.cpp:54-55`）。
+- Hierarchy 面板当前显式只读（`hierarchy_panel.h:8` "Read-only Scene Hierarchy panel"）。
 - Inspector 已能处理 stale selection（删除实体后不报错）。
 
 ### 5.4 架构决策与"这不是捷径"的论证
@@ -428,9 +502,10 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 
 ### 6.3 当前仓库事实
 
-- `GpuRuntime::UploadBuffer` / `UploadTexture2D` → `RHIDevice::CopyBuffer` / `CopyBufferToTexture` → 后端独立 command buffer → submit → 等 fence（`gpu_runtime_upload.cpp:258-268`；`vk_copy_service.cpp:729-760` `SubmitAndWait`）。
-- `GpuRuntime` 已有 upload ticket 与 residency proof 模型：`MarkUploadResident(ticket, GpuUploadVisibilityProof{...})`，且已区分 `synchronousCopyComplete`、staging-copy GPU-retirement proof、direct-write visibility proof、non-coherent flush range proof。**这套 proof 模型正是批处理所需的抽象**，不需要新建。
-- `RHIDevice::CopyBuffer` / `CopyBufferToTexture` 在文档中已标注为 setup-only blocking helper（`rhi_device.h:191-204`），并且在 active frame 内会显式拒绝（D3D12 侧已实现该检查）。
+- `GpuRuntime::UploadBuffer` / `UploadTexture2D` → `RHIDevice::CopyBuffer` / `CopyBufferToTexture` → 后端独立 command buffer → submit → 等 fence（`gpu_runtime_upload.cpp:259` 调用、`:268` 立即标记 resident；texture 路径 `:430`）。Vulkan 侧 `SubmitAndWait` 定义在 `vk_copy_service.cpp:729`，被三条路径调用：`:204` CopyBuffer、`:375` CopyBufferToTexture、`:623` CopyTextureToBuffer。
+- `GpuRuntime` 已有 upload ticket 与 residency proof 模型：`MarkUploadResident(ticket, GpuUploadVisibilityProof{...})`（定义 `gpu_runtime_upload.cpp:484`，`synchronousCopyComplete` 校验在 `:518`），且已区分 `synchronousCopyComplete`、staging-copy GPU-retirement proof、direct-write visibility proof（`:211`）、non-coherent flush range proof。**这套 proof 模型正是批处理所需的抽象**，不需要新建。
+- `RHIDevice` 的四个 copy/readback 入口均已在头文件标注为 blocking setup/tooling/offline helper（`rhi_device.h:194`、`:202`、`:210`、`:218`），并且在 active frame 内会显式拒绝（D3D12 侧已实现该检查）。
+- **`BeginUploadBatch` / `SubmitUploadBatch` 全仓不存在**（grep 计数 0）——本批次是从零建立该接缝。
 
 ### 6.4 架构决策与"这不是捷径"的论证
 
@@ -495,56 +570,79 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 
 ---
 
-## 7. CV-4 — 文档与 god file 债务收敛
+## 7. CV-4 — 计划归档与文档债务收敛
+
+> **本批次已于 2026-07-25 按分支实际状态缩小。** 初稿的 C 小节（拆 `d3d12_device.cpp`）与 B 小节
+> （压缩 `CODEBASE_REALITY.md` 到 400 行）**都已经由本分支的其他批次完成**，详见 §1.4-A / §1.4-B。
+> **本批次现在实质上只剩 A 小节：把已完成的计划文档归档。**
 
 ### 7.1 目标
 
-把 108,507 行文档降到可维护规模，并把最危险的 god file 拆分**限定在有明确收益的一个目标上**。
+把 `docs/plans/` 恢复成"只含活跃计划"的状态，让 22 份里已完成的部分按 `docs/README.md` 生命周期规则进入 `archive/`。
 
 ### 7.2 非目标
 
-- **不做**全仓 god file 拆分运动。只处理下述唯一目标。
-- **不重写** `CODEBASE_REALITY.md` 的事实内容，只压缩其表达。
+- **不做**任何 god file 拆分。P4 的头号目标已闭合，新出现的两个大文件已决策为"观察，不拆"（§1.4-A）。
+- **不重写也不再压缩** `CODEBASE_REALITY.md`——它已是 395 行，达标。仅当 CV-1/CV-2/CV-3 改变了事实时按各批次自己的文档步骤更新。
 - 不删除 `archive/` 中任何内容。
+- **不归档本分支当期活跃的台账**（见 §7.3 A 判定表中标 `活跃` 的项）。
 
 ### 7.3 实施步骤
 
-**A. 计划归档（按 `docs/README.md` 生命周期规则）**
+**A. 计划归档（按 `docs/README.md` 生命周期规则）— 本批次的唯一实质工作**
 
-`docs/plans/` 现有 19 份活跃文档。逐份判定状态，把**已完成或已废弃**的移入 `docs/archive/` 对应子目录（现有子目录：`culling`、`editor-e6`、`foundation-batches`、`jobs`、`legacy`、`phase-2`、`plans`、`rendering-infrastructure`）。
+`docs/plans/` 现有 **22 份**文档。判定依据：该计划的验收标准是否已由代码 / `CODEBASE_REALITY.md` 证实，**以及它是否仍被活跃文档引用**。归档目标为 `docs/archive/` 对应子目录（现有子目录：`culling`、`editor-e6`、`foundation-batches`、`jobs`、`legacy`、`phase-2`、`plans`、`rendering-infrastructure`）。
 
-判定依据：该计划的验收标准是否已由 `CODEBASE_REALITY.md` 或代码证实。**候选**（需逐份确认，不要盲移）：`batch-m1-*`、`batch-pm1-*`、`batch-s1-*`、`batch-ui0-*`、`fake-project-manager-visual-reference-implementation-plan.md`、`import-restore-icon-refinement-plan.md`、`ui-refactor-industrial-remediation-implementation.md`。
+下表是复核时逐份读取 header 与引用关系后的**初判**。执行时仍须逐份确认——header 自述的 Status 不是最终依据，代码与验收材料才是。
 
-**RF-12~RF-19 全部保持活跃**（未执行的前瞻计划）。
+| 文档 | header 自述状态 | 被活跃文档引用 | 初判 |
+|------|------|------|------|
+| `batch-rf-12` ~ `batch-rf-19`（8 份） | active executable spec | 相互链式引用 | **保持活跃**（未执行的前瞻计划） |
+| `convergence-remediation-plan.md`（本文件） | active macro plan | — | **保持活跃**（CV 全部完成后归档，见 §11.4） |
+| `editor-startup-multi-window-pr1-remediation-plan.md` | 仅余 #7 的新鲜 GitHub 证据 | 被 `strict-gpu-gate`、`presentation-owner` 引用 | **保持活跃**（未收尾） |
+| `strict-gpu-gate-hardening-plan.md` | SGG-1~5 完成，SGG-5 待远程 run 绑定，SGG-6 延期 | 被 `presentation-owner` 引用 | **保持活跃**（未收尾） |
+| `presentation-owner-decomposition-plan.md` | P12-A~E 完成，等待父台账随 PR 归档 | 被父台账 `:647` 引用 | **随父台账一并归档**（不单独移） |
+| `batch-m1-platform-multi-window-foundation-spec.md` | 自动化认证通过；人工矩阵与用户签收未完成 | 被 `s1`、`workspace-v2` 引用 | **保持活跃**（人工验收未闭合） |
+| `batch-s1-editor-startup-loading-spec.md` | S1-D/E 通过；人工/产品验收 gate 未完成 | 被 `m1`、`workspace-v2` 引用 | **保持活跃**（同上） |
+| `editor-startup-and-workspace-v2-plan.md` | 工程验证通过；人工验收未完成；Track W 撤回 | 被 `m1`、`s1` 引用 | **保持活跃**（同上） |
+| `batch-m1-multi-window-diagnostics-docking-spec.md` | 无 Status 字段（28 行小 spec） | 被 runbook `:536`/`:550` 引用 | **需确认**：若诊断窗口修正已落地则归档，但须先把 runbook 的两处引用改指向 archive 路径 |
+| `batch-ui0-editor-ui-foundation-reconstruction-spec.md` | in progress；多项 gate 未闭合 | 被 `ui-refactor-industrial` `:2624` 引用 | **保持活跃**，但**须与 UI 重写决策合并判断**（见下方注） |
+| `ui-refactor-industrial-remediation-implementation.md` | Active / Blocking Remediation | 自引用 | **同上，与 UI 重写决策合并判断** |
+| `batch-pm1-fake-project-manager-visual-reference-spec.md` | implemented; 视觉细化已批准 | 被 `fake-pm-*-implementation-plan` `:331` 引用 | **可归档**（连同其 implementation plan 一起移，保持引用闭合） |
+| `fake-project-manager-visual-reference-implementation-plan.md` | 逐任务 checkbox 计划 | 自引用 | **可归档**（须先确认 checkbox 全勾） |
+| `batch-pm1-import-restore-icon-refinement-spec.md` | Approved design; 实现待用户审阅 | 无 | **需确认**：若图标已替换则连同 implementation plan 归档，否则保持活跃 |
+| `import-restore-icon-refinement-plan.md` | 逐任务 checkbox 计划 | 无 | **同上，与其 spec 成对处理** |
 
-移动后**必须全仓 grep 重接引用**（`docs/README.md` 第 57 行要求），并确认 `archive/` 内文档不被活跃文档引用。
+> **注（UI0 与 ui-refactor 两份的特殊处置）**：用户已决定重写编辑器 UI（见 §2 背景变更）。这两份文档描述的是**旧 UI 地基重建**路线，可能整体作废而非"完成"。**处置须等 UI 重写方案确定后再定**，本批次**不动这两份**——按 `docs/README.md`，废弃也要走归档而非删除，但"是否废弃"不是 CV-4 能自行判断的。
 
-**B. 压缩 `CODEBASE_REALITY.md`**
+移动后**必须全仓 grep 重接引用**（`docs/README.md` 第 57 行要求），并确认 `archive/` 内文档不被活跃文档引用。注意 `batch-m1-multi-window-diagnostics-docking-spec` 与 PM1 两组文档都存在跨文档引用，**成对/成组移动**，不要拆散。
 
-当前该文件的模块表格中，单个单元格长达数百字（例如 platform 行、rhi-d3d12 行）。这类内容已经超出"事实快照"的职责，实质是设计文档。
+**B. `CODEBASE_REALITY.md` — 已达标，本批次不做**
 
-- 保留：模块名、状态标记、LOC、测试入口、**一句话**职责、**要点式**已知简化。
-- 迁出：单元格内的详细设计叙述 → 移入对应 `docs/architecture/**` 模块文档（那里才是它的家）。
-- 目标：该文件从当前规模压缩到 **400 行以内**，恢复"一眼看清现状"的原始用途。
+该文件当前 **395 行**，初稿的"≤ 400 行"目标已满足（详见 §1.4-B）。本批次不再对它做压缩动作。CV-1 / CV-2 / CV-3 各自的文档步骤会更新它的事实内容，那属于各批次自己的验收项。
 
-**C. god file：只拆一个**
+**C. god file — 已由本分支其他批次完成，本批次不做**
 
-唯一目标：**`engine/rendering/d3d12/d3d12_device.cpp`（5,031 行）**。
+初稿的唯一目标 `d3d12_device.cpp` 已从 4,827 行降到 **587 行**，且拆法正是初稿建议的"对称于 Vulkan 后端"（详见 §1.4-A）。
 
-选它的理由：它是全仓最大文件，且 D3D12 后端仍在活跃演进（RF-11 slice 刚落地），维护成本是现在进行时。按已有的 Vulkan 后端拆分模式（`vk_frame_executor`、`vk_resource_manager`、`vk_descriptor_binder`、`vk_pipeline_manager`、`vk_copy_service`）做**对称拆分**——这不是发明新结构，是让两个后端结构一致。
+维持初稿的"明确不拆"清单（理由不变，行数按原始口径更新）：
+- `traditional_geometry_backend.cpp`（**2,371 行**，全仓最大）—— RF 后续批次的**删除** gate，拆分等于给将死代码投资。
+- `vk_device.cpp`（**1,091 行**）—— 已经过多轮拆分，收益递减。
+- `dgui_controls.cpp`（**1,680 行**）—— 在 CV-0 的 OVR-004 冻结区内。
+- `vk_presentation_owner.cpp`（**1,671 行**）—— **结构已复核，不拆**，见 §1.4-A-1。
 
-**明确不拆**：
-- `traditional_geometry_backend.cpp`（2,163 行）—— 它是 RF 后续批次的**删除** gate，拆分等于给将死代码投资。
-- `vk_device.cpp`（2,722 行）—— 已经过一轮拆分，收益递减。
-- `dgui_controls.cpp`（1,596 行）、`imgui_viewport_backend.cpp`（1,761 行）—— 在 CV-0 冻结区内。
+**唯一的例外**：`imgui_viewport_owner_internal.cpp`（**1,854 行**）已判定为**待拆**，但**不在 CV 计划内执行**——绑定到 UI 重写批次，拆法见 §1.4-A-2，并已记入 `CODEBASE_REALITY.md` 第四部分承重缺口表。
 
 ### 7.4 边界情况与停止条件
 
-- 归档某份计划前，若它被任何活跃文档引用 → 按 `docs/README.md` 规则，**说明它其实还活跃，不该归档**。
-- `d3d12_device.cpp` 拆分**必须是纯机械移动**：不改任何逻辑、不改任何签名。若拆分过程中发现必须改逻辑才能拆开 → **停止并报告**，说明耦合点。
-- **停止条件**：若 `CODEBASE_REALITY.md` 压缩过程中发现某段叙述在 `docs/architecture/**` 中无对应归宿文档 → 停止并询问，不要新建文档（`docs/README.md` 白名单只有七个顶层目录）。
+- 归档某份计划前，若它被任何活跃文档引用 → 要么该文档其实还活跃**不该归档**，要么须同批修正引用指向 archive 路径。§7.3 A 已标出三组已知的跨文档引用（M1-diagnostics↔runbook、PM1 spec↔implementation plan、icon spec↔implementation plan）。
+- **成对文档不得拆散归档**：spec 与其 implementation plan 必须同批移动。
+- **停止条件 1**：`batch-ui0-*` 与 `ui-refactor-industrial-*` 的处置依赖尚未确定的 UI 重写方案 → **本批次不动这两份**，等方案确定。若执行者认为该归档，**停止并报告**，不要自行判定"旧 UI 计划已废弃"。
+- **停止条件 2**：若某份文档的 header 自述"已完成"但代码或验收材料无法证实 → **停止并报告**，不要按自述归档（这正是 `CODEBASE_REALITY.md` 存在的理由：不采信文档自述）。
 
 ### 7.5 验证
+
+本批次现在是**纯文档变更**，不需要构建或 GPU gate（god file 部分已移出范围）。
 
 ```powershell
 # 文档结构与 archmap
@@ -553,20 +651,20 @@ python -m archmap.cli generate
 python -m archmap.cli check --generated
 pytest tools/archmap/tests
 git diff --check
-
-# god file 拆分后必须全量构建 + 测试（含 D3D12 GPU gate）
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-.\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
-python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
 ```
 
-**验收标准**：`docs/plans/` 只剩真正活跃的计划；`archive/` 不被活跃文档引用；`CODEBASE_REALITY.md` ≤ 400 行且事实无损失；`d3d12_device.cpp` 拆分后行为逐字节等价（GPU gate 证明）。
+**验收标准**：
+- [ ] `docs/plans/` 只剩真正活跃的计划（RF-12~19、本文件、未收尾的台账、以及待 UI 决策的两份）
+- [ ] `archive/` 内文档不被任何活跃文档引用；被移动文档的入向引用已全部重接
+- [ ] 成对文档未被拆散
+- [ ] **仓库内零代码文件被修改**（`git diff --stat` 只应出现 `.md` 文件）
 
 ### 7.6 提交切分
 
-1. `docs(plans): archive completed batch specs`
-2. `docs(architecture): compress codebase reality to a factual snapshot`
-3. `refactor(rendering): split d3d12 device into frame executor and resource manager`（可按拆出的每个单元再切分）
+1. `docs(plans): archive completed pm1 visual reference specs`
+2. `docs(plans): archive completed multi-window diagnostics spec`（含 runbook 引用重接）
+
+> 初稿的第 2、3 个 commit（压缩 `CODEBASE_REALITY.md`、拆 `d3d12_device.cpp`）已删除——对应工作已完成或已移出范围。
 
 ---
 
@@ -592,16 +690,29 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 
 DGUI 对 ImGui 的调用按性质分为六类（`rg -o "ImGui::[A-Za-z]+" engine/ui/dgui` 统计）：
 
+统计范围：`engine/ui/dgui/**` 递归 30 个 `.cpp/.h`，`ImGui::` 调用合计 **264** 次。
+
 | 类别 | 调用 | 次数 | 性质 |
 |------|------|-----:|------|
 | Draw primitive | `GetWindowDrawList` | 17 | **必要**，是 canvas 的底座 |
 | **样式栈** | `PushStyleColor` / `PushStyleVar` / `PopStyleColor` / `PopStyleVar` / `GetStyle` | 41 | **重复**——DGUI 已有自己的 theme token 系统 |
-| 交互状态 | `IsItemHovered` / `IsItemActive` / `IsItemActivated` / `IsItemEdited` / `IsItemFocused` / `IsMouseDoubleClicked` / `IsKeyPressed` / `GetIO` | 60 | 可迁移到 Duct 自有 hit target |
+| 交互状态 | `IsItemHovered` / `IsItemActive` / `IsItemActivated` / `IsItemEdited` / `IsItemFocused` / `IsMouseDoubleClicked` / `IsKeyPressed` / `GetIO` | 53 | 可迁移到 Duct 自有 hit target |
 | 布局/度量 | `GetCursorScreenPos` / `GetContentRegionAvail` / `SetNextItemWidth` / `CalcTextSize` / `GetItemRectMin` / `GetItemRectMax` | 25 | 部分可迁移，文本度量需字体系统支持 |
-| **Docking** | `DockBuilderSplitNode` | 3 | **最硬的锁定**，是 `internal/dgui_native_window.h:3-9` include `imgui_internal.h` 的唯一原因 |
+| **Docking** | `DockBuilderSplitNode` | 3 | **最硬的锁定**，需要 `imgui_internal.h` |
 | **文本输入** | `InputTextWithHint` | 3 | **最难自实现**（选区/光标/剪贴板/IME） |
 
-关键事实：**真正的 ImGui 控件调用只有 6 次**（`InvisibleButton`×3 + `InputTextWithHint`×3）。widget 层已是 Duct 自有（`editor_surfaces` / `editor_widgets` 对 imgui 引用为 0）。
+关键事实：**真正的 ImGui 控件调用只有 6 次**（`InvisibleButton`×3 + `InputTextWithHint`×3）。widget 层已是 Duct 自有——`editor_surfaces`（**7,161 行**）与 `editor_widgets` 对 `ImGui::` / `imgui` 的引用数**均为 0**，已复验。DGUI 自身 **6,950 行**。
+
+**`imgui_internal.h` 的实际分布（初稿此处不准确，务必按本表执行）**：被 **4 个**文件 include，其中只有 1 个在 `internal/` 下：
+
+| 文件 | 行 | 是否在 `internal/` |
+|------|---:|------|
+| `engine/ui/dgui/internal/dgui_native_window.h` | 4 | ✅ 是（`ImGui::GetCurrentContext()` 在 `:9`） |
+| `engine/ui/dgui/dgui_controls.cpp` | 10 | ❌ **越界** |
+| `engine/ui/dgui/dgui_dock_layout_service.cpp` | 7 | ❌ **越界** |
+| `engine/ui/dgui/dgui_frame.cpp` | 9 | ❌ **越界** |
+
+另有 12 个 dgui 文件 include 普通 `imgui.h`。这三处越界直接决定 CV-5 步骤 6 的边界规则怎么写——见 §8.5 步骤 6。
 
 ### 8.4 架构决策与"这不是捷径"的论证
 
@@ -620,9 +731,18 @@ DGUI 对 ImGui 的调用按性质分为六类（`rg -o "ImGui::[A-Za-z]+" engine
 1. **点名清单落文档（先做，最有价值的一步）**：在 `docs/architecture/04-editor/` 对应模块文档中写入 §8.3 的六类依赖表，并对每类标注处置：`必要保留` / `本批次消除` / `本批次迁移` / `已知锁定`。这份表是后续所有 UI 决策的依据。
 2. **消除样式双真相源**：删除 DGUI 内的 ImGui `PushStyleColor` / `PushStyleVar` / `GetStyle` 使用，让 DGUI theme token 成为唯一样式来源。视觉必须保持不变——这是纯内部重构。
 3. **交互状态迁移到 Duct hit target**：把 `IsItemHovered` / `IsItemActive` 等替换为基于 `DguiHitTargetDesc` 的自有状态（该路径已被 `editor_surfaces` 使用 19 次，是成熟路径）。逐控件迁移，每步保持行为不变。
-4. **去掉不可失败调用上的 `Result<void>`**：画矩形、画文本这类不会失败的调用应返回普通值或 void。这是 `dgui_controls.cpp`（1,596 行）体积的主要来源之一。**只改真正不可失败的**——凡涉及字体/纹理句柄解析、越界 role、未初始化 context 的调用**必须保留 `Result`**（那些是真实失败）。
-5. **标注两处已知锁定**：docking 与文本输入在代码中以简短注释标明"ImGui host 依赖，见架构文档依赖表"，不做消除尝试。
-6. **收紧边界检查**：在 `tools/check_include_boundaries.py` 中确认（或补充）规则：除 `engine/ui/dgui/internal/**` 与 `engine/ui/imgui_backend/**` 外，全仓禁止 include `imgui.h` / `imgui_internal.h`。当前事实上已成立（`editor_surfaces` / `editor_widgets` 为 0），本步骤是把事实变成机器约束，防止 UI 重写期间回退。
+4. **去掉不可失败调用上的 `Result<void>`**：画矩形、画文本这类不会失败的调用应返回普通值或 void。这是 `dgui_controls.cpp`（**1,680 行**）体积的主要来源之一。**只改真正不可失败的**——凡涉及字体/纹理句柄解析、越界 role、未初始化 context 的调用**必须保留 `Result`**（那些是真实失败）。
+5. **标注两处已知锁定**：docking（`dgui_dock_layout_service.cpp`、`dgui_frame.cpp`）与文本输入在代码中以简短注释标明"ImGui host 依赖，见架构文档依赖表"，不做消除尝试。
+6. **收紧边界检查**：在 `tools/check_include_boundaries.py` 中确认（或补充）规则：除 `engine/ui/dgui/**` 与 `engine/ui/imgui_backend/**` 外，全仓禁止 include `imgui.h` / `imgui_internal.h`。
+
+   **⚠️ 初稿的规则形状不可直接落地。** 初稿写的是"除 `dgui/internal/**` 与 `imgui_backend/**` 外禁止"，但 §8.3 已证实 `imgui_internal.h` 有 **3 处在 `dgui/` 顶层而非 `internal/`**（`dgui_controls.cpp:10`、`dgui_dock_layout_service.cpp:7`、`dgui_frame.cpp:9`），普通 `imgui.h` 更是散布在 12 个 dgui 文件里。**按初稿规则跑，检查会立刻在自己仓库上失败。**
+
+   处置分两级，**本批次只做 (a)**：
+
+   - **(a) 本批次落地**：规则边界设为 `engine/ui/dgui/**` + `engine/ui/imgui_backend/**`（而非 `dgui/internal/**`）。这是**当前事实**，能立刻通过，且已经锁住了真正要防的东西——`editor_surfaces` / `editor_widgets` / `editor_framework` / `editor_panels` / 以及 UI 重写产生的任何新代码都不许碰 imgui。这才是防回退的目标面。
+   - **(b) 记录为后续项，不在本批次做**：把 dgui 内部的 imgui 依赖进一步收敛到 `dgui/internal/**`，从而允许把规则收紧到初稿的形状。这需要移动 3 处 `imgui_internal.h` 依赖（docking 与 frame 作用域），属于真实代码重构，且 docking 已被 §8.4 定为"已知锁定"。**不得为了让规则更好看而在本批次做这件事。**
+
+   在依赖表中把这一层差异写明：当前边界是 `dgui/**`，收紧到 `dgui/internal/**` 是未排期项。
 
 ### 8.6 文件目标
 
@@ -653,7 +773,7 @@ python tools\check_include_boundaries.py
 python -m pytest tools\tests -q
 ```
 
-**验收标准**：依赖表已落架构文档且每类有处置标注；DGUI 内 ImGui 样式调用数为 0；越界 include 被机器拒绝；视觉零变化。
+**验收标准**：依赖表已落架构文档且每类有处置标注（含 `imgui_internal.h` 的 4 处分布与"边界收紧未排期"说明）；DGUI 内 ImGui 样式调用数为 0（当前 41）；`engine/ui/dgui/**` 与 `engine/ui/imgui_backend/**` **之外**的越界 include 被机器拒绝；视觉零变化。
 
 ### 8.9 提交切分
 
@@ -676,8 +796,10 @@ python -m pytest tools\tests -q
 | CV-2 实体快照能力不足导致 Delete 丢数据 | 高 | 步骤 1 设为前置校验闸门，不通过就砍掉 Delete |
 | CV-3 范围蔓延成异步队列重构 | 高 | 非目标写死；6.7 设自我否决条件；不改 public ticket 语义 |
 | CV-3 优化了不存在的问题 | 中 | 强制先测量基线，无数字不动代码 |
-| CV-4 归档误伤活跃计划 | 中 | 逐份确认 + grep 引用检查 |
+| CV-4 归档误伤活跃计划 | 中 | §7.3 A 已给出逐份初判表 + 引用关系；成对文档不拆散；UI0/ui-refactor 两份挂起等 UI 决策 |
 | 冻结策略被当成"这些代码有问题"而引发删除冲动 | 中 | CV-0 文案明确"冻结≠废弃"，且非目标写死不删除 |
+| **执行者按初稿的过期事实行动**（拆已经拆完的 `d3d12_device.cpp`、压缩已达标的 `CODEBASE_REALITY.md`、落一条会自我失败的 include 规则） | 中 | §1.4 集中记录全部漂移；§7.3 B/C 与 §8.5 步骤 6 就地标注"已完成/不可直接落地"；§11.1 要求执行前重新核对 |
+| **用 `Measure-Object -Line` 复核行数导致数字对不上** | 低 | 文件头已写明原始行数口径与该陷阱 |
 
 ### 9.2 已决策项（2026-07-25，用户确认）
 
@@ -709,9 +831,25 @@ python -m pytest tools\tests -q
 | **P9 不可诊断断言的处置** | **只加规则止扩散（OVR-006），不批量返工。** 现有 1,025 个断言与 24 份重复 `AlmostEqual` 记录为"已记录、未排期"，靠机会性转换自然消化 | §3.4 OVR-006、§3.9 |
 | **P9 的定性** | 覆盖是真的（手算数学性质，非同义反复），差的是**诊断能力**。不得描述为"数学库有问题"或"数学测试无价值" | §1.1 P9 |
 
+**第四轮（分支漂移复核，基线 main → `codex/worktree@5c3b05e3`）：**
+
+| 决策 | 结论 | 落点 |
+|------|------|------|
+| **行数口径** | 统一为**原始行数**（`wc -l` 语义，含空行），并在文件头写明禁用 `Measure-Object -Line`。P4/P5/P6 全部数字已重算 | 文件头；§1.1；§1.4-C |
+| **CV-4 的 god file 部分** | **已由本分支的 d3d12 拆分批次完成，移出 CV 范围。** 不在 CV 内重做，也不追认为 CV 成果 | §1.4-A；§7.2；§7.3 C；§10 |
+| **`vk_presentation_owner.cpp`（1,671 行）是否拆** | **不拆，结论已定。** 49 个平坦方法、无嵌套巨块、职责分组连续；与 D3D12 版（708 行）的差距来自 Vulkan 显式同步而非代码质量。后续仅以行数为由重提拆分应引用 §1.4-A-1 驳回 | §1.4-A-1 |
+| **`imgui_viewport_owner_internal.cpp`（1,854 行）是否拆** | **待拆，但绑定到 UI 重写批次。** 846 行单结构体 + `ViewportRecord` 20 字段含无效状态组合（`borrowed`/`borrowedWindow`/`ownedWindow`）+ 14 个回调样板。拆法已写明；本期不动，因它在 OVR-004 冻结区内且 UI 重写会重定 viewport 所有权模型 | §1.4-A-2；`CODEBASE_REALITY.md` 第四部分 |
+| **CV-4 的 `CODEBASE_REALITY.md` 压缩** | **已达标（395 行 ≤ 400），本批次不做。** 事实内容更新归各批次自己的文档步骤 | §1.4-B；§7.3 B |
+| **CV-4 归档范围** | 按 22 份逐份初判（§7.3 A 表）。`batch-ui0-*` 与 `ui-refactor-industrial-*` **挂起**，等 UI 重写方案确定后再定废弃与否——CV-4 无权判定旧 UI 计划作废 | §7.3 A；§7.4 停止条件 1 |
+| **CV-5 include 边界规则的形状** | **边界设为 `dgui/**` 而非 `dgui/internal/**`。** 初稿形状会在自己仓库上立刻失败（3 处 `imgui_internal.h` 在 dgui 顶层）。收紧到 `internal/**` 记为未排期项，不得在本批次顺手做 | §8.3 分布表；§8.5 步骤 6 |
+
 ### 9.3 仍然开放的问题
 
-无。本计划可直接进入执行。执行过程中若触发任何"停止并报告"条件，届时再向用户提出。
+一项，且**不阻塞 CV-0 ~ CV-3 的执行**：
+
+- **`batch-ui0-editor-ui-foundation-reconstruction-spec.md` 与 `ui-refactor-industrial-remediation-implementation.md` 的处置**，取决于尚未提出的 UI 重写方案——这两份描述的是旧 UI 地基路线，可能整体废弃而非完成。CV-4 执行到该项时若方案仍未定，**保持这两份活跃并跳过**，不要判定作废。
+
+其余问题已关闭。执行过程中若触发任何"停止并报告"条件，届时再向用户提出。
 
 ---
 
@@ -723,8 +861,10 @@ python -m pytest tools\tests -q
 - [ ] CV-1：Forward 产品路径真实物理化 transient 资源，两后端 GPU gate 全绿零 skip，像素无变化
 - [ ] CV-2：三个实体命令就位，headless 测试证明 `SceneEntityId` 跨 undo/redo 稳定、子树快照完整恢复
 - [ ] CV-3：单次上传批次单次提交（或已按 §6.7 正式否决并记录理由与测量数据）
-- [ ] CV-4：`docs/plans/` 只含活跃计划，`CODEBASE_REALITY.md` ≤ 400 行，`d3d12_device.cpp` 已对称拆分
-- [ ] CV-5：ImGui 依赖表已落架构文档且每类有处置标注，DGUI 内 ImGui 样式调用数为 0，越界 include 被机器拒绝，视觉零变化
+- [ ] CV-4：`docs/plans/` 只含活跃计划（UI0/ui-refactor 两份可合法挂起）
+- [x] ~~CV-4：`CODEBASE_REALITY.md` ≤ 400 行~~ — **已达标（395 行），见 §1.4-B**
+- [x] ~~CV-4：`d3d12_device.cpp` 已对称拆分~~ — **已由本分支 d3d12 拆分批次完成（4,827 → 587 行），非 CV 成果，见 §1.4-A**
+- [ ] CV-5：ImGui 依赖表已落架构文档且每类有处置标注，DGUI 内 ImGui 样式调用数为 0，`dgui/**` 与 `imgui_backend/**` 之外的越界 include 被机器拒绝，视觉零变化
 - [ ] `CODEBASE_REALITY.md` 已反映以上全部事实变更
 - [ ] 全量非 GPU 测试 + 严格 GPU gate 全绿
 
@@ -737,7 +877,9 @@ python -m pytest tools\tests -q
 
 ## 11. 给执行者的提醒
 
-1. **每个 batch 开始前重读 `AGENTS.md` 的必读清单**，并用本文件第 1 节的事实基线核对当前代码——本计划写于 2026-07-25，代码变了就以代码为准。
-2. **停止条件是硬性的，不是建议。** 本计划中每处 "停止并报告" 都对应一个已识别的架构陷阱。触发即停，不要自行判断"应该问题不大"。
-3. **不要借题重构。** 每个 batch 的文件目标是封闭的。遇到顺眼的坏代码，记下来，不要改。
-4. **本计划自身也受文档纪律约束**：CV 全部完成后，本文件移入 `docs/archive/`。
+1. **每个 batch 开始前重读 `AGENTS.md` 的必读清单**，并用本文件第 1 节的事实基线核对当前代码——本计划写于 2026-07-25，**§1.4 已经记录了一次基线漂移（初稿采自 main，实际执行分支领先 100 个 commit）**。同类漂移会再次发生：代码变了就以代码为准，并把新的漂移追加到 §1.4，不要默默按过期事实执行。
+2. **行数一律按原始行数复核**（见文件头约定）。用 `Measure-Object -Line` 会系统性低估约 10~15%，初稿的 P4/P5/P6 就是这么偏低的。
+3. **停止条件是硬性的，不是建议。** 本计划中每处 "停止并报告" 都对应一个已识别的架构陷阱。触发即停，不要自行判断"应该问题不大"。
+4. **不要借题重构。** 每个 batch 的文件目标是封闭的。遇到顺眼的坏代码，记下来，不要改。§1.4-A 的两个新大文件就是"记下来不改"的范例。
+5. **已被移出范围的事不要"顺手补上"**：`d3d12_device.cpp` 拆分与 `CODEBASE_REALITY.md` 压缩都已完成或达标，重做它们不会被视为成果。
+6. **本计划自身也受文档纪律约束**：CV 全部完成后，本文件移入 `docs/archive/`。
