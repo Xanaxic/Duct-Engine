@@ -44,7 +44,7 @@ for pinned test assets.
 | Python tools/resource artifact tests | `tests/CMakeLists.txt`, `tools/tests`, `tools/build_test/tests` | `duct_py_tools_tests` is registered with CTest labels `unit;tools`, so the existing unit CTest gate validates generator behavior, build/test diagnostics, and checked-in engine resource metadata |
 | Non-GPU integration | `.github/workflows/ci.yml` | `ctest -L integration -LE "gpu|window|vulkan" --output-on-failure` |
 | GPU gate planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | classifies changed paths and marks rendering/RHI/shader/resource residency/GPU upload/window/application GPU integration/shared rendering helper/CI gate changes as requiring the strict GPU gate |
-| Strict GPU rendering | `.github/workflows/ci.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | required for rendering-related PRs; configures `debug-vcpkg-gpu-assets`, fetches real-content assets, builds `debug-vcpkg-gpu`, and runs every manifest target through the exact CTest executable recorded by that build tree, with zero-test/disabled/skipped failures treated as gate failures |
+| Strict GPU rendering | `.github/workflows/ci.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | required for rendering-related PRs; configures `debug-msvc-vcpkg-ninja-gpu-assets`, fetches real-content assets, builds `debug-msvc-vcpkg-ninja-gpu`, and runs every manifest target through the exact CTest executable recorded by that build tree, with zero-test/disabled/skipped failures treated as gate failures |
 | Required GPU status | `.github/workflows/ci.yml` | always runs and fails if `gpu-gate-plan` required GPU but the self-hosted GPU job did not succeed |
 | Fixed-runner performance gate | `.github/workflows/ci.yml`, `tools/benchmark/*` | workflow-dispatch only on a fixed baseline runner; runs `release-benchmark`, aggregates results, and compares with `compare_results.py --gate` |
 | Project Manager baseline integrity | `tools/ui_visual/project_manager_visual_baselines.py`, `tools/tests/test_project_manager_visual_baselines.py` | the normal Python tools/unit gate validates corpus completeness, hashes, provenance and fail-closed approval behavior; it does not capture windows or approve new images |
@@ -61,7 +61,7 @@ the 100%/150% manual interaction gate are PM4 C4 work, not part of the hosted Ub
 
 Windows local verification uses the following fallback order: MSVC + Ninja first, clang-cl + Ninja
 second, and serial NMake only after the Ninja paths actually fail or stall in the current session.
-The default MSVC/NMake gates exclude benchmarks. The existing `debug-clangcl` preset currently runs
+The default MSVC/Ninja gate excludes benchmarks. The existing `debug-clangcl` preset currently runs
 all registered labels, including benchmarks and locally available GPU integration tests; do not
 describe that preset as the non-benchmark gate (see §Benchmark Gates below).
 
@@ -112,13 +112,17 @@ GPU/window rendering tests have two modes:
 - Local exploratory mode: opt-in through the GPU presets below.
 - Rendering PR gate mode: mandatory when `gpu-gate-plan` marks a change as rendering-related.
 
-- Configure with `DUCT_ENABLE_GPU_TESTS=ON` through `debug-vcpkg-gpu` or `debug-clangcl-vcpkg-gpu`.
+- Configure with `DUCT_ENABLE_GPU_TESTS=ON` through `debug-msvc-vcpkg-ninja-gpu` or
+  `debug-clangcl-vcpkg-gpu`.
 - Run with `ctest --preset debug-gpu --output-on-failure` or
   `ctest --preset debug-clangcl-gpu --output-on-failure`.
 - These tests require a GPU-capable backend or equivalent adapter plus a window/display environment.
 
-Strict CI uses `debug-vcpkg-gpu-assets`, builds `duct_fetch_gltf_samples`, then runs
+Strict CI uses `debug-msvc-vcpkg-ninja-gpu-assets`, builds `duct_fetch_gltf_samples` through
+`debug-msvc-vcpkg-ninja-gpu`, then runs
 `tools/ci/run_gpu_rendering_gate.py --preset debug-gpu --manifest tools/ci/rendering_gpu_gate_manifest.json --strict-no-skips`.
+The old `debug-vcpkg-gpu*` NMake presets are deprecated compatibility fallbacks and are not accepted
+as the canonical strict gate.
 In this mode:
 
 - manifest schema v2 names the exact `buildDirectory`; the runner reads that tree's
@@ -151,14 +155,15 @@ with an explicit tolerance policy.
 
 ## Benchmark Gates
 
-Benchmarks are excluded from the default local test flow (`debug-no-benchmark` / `debug-nmake-no-benchmark`).
-They are an explicit opt-in gate, analogous to GPU tests. The four benchmark presets are:
+Benchmarks are excluded from the default local test flow (`debug-no-benchmark` /
+`debug-msvc-ninja-no-benchmark`).
+They are an explicit opt-in gate, analogous to GPU tests. The five benchmark-related presets are:
 
 | Preset | configurePreset | Purpose |
 |---|---|---|
 | `debug-no-benchmark` | `debug` | Default general test flow — excludes benchmark label |
-| `debug-nmake-no-benchmark` | `debug-vcpkg-nmake` | Default Windows local agent gate — excludes benchmark label |
-| `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Opt-in Windows fast path — excludes benchmark label |
+| `debug-nmake-no-benchmark` | `debug-vcpkg-nmake` | Deprecated serial fallback — excludes benchmark label |
+| `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Canonical Windows local gate — excludes benchmark label |
 | `debug-benchmark` | `debug-vcpkg-nmake` | Opt-in: run benchmarks in Debug (developer diagnostics) |
 | `release-benchmark` | `release-vcpkg-nmake` | Opt-in: local performance gate (Release, baseline machine) |
 
@@ -193,9 +198,10 @@ Skipping a GPU/window test is not a rendering correctness pass.
 
 Status: A 主线推进中 (A0 已落地隔离; JSON 输出 / baseline 快照 / --gate 门禁在 A1/A2)。
 
-Benchmark isolation from the default test flow is complete (A0): the four benchmark presets
-(`debug-no-benchmark`, `debug-nmake-no-benchmark`, `debug-benchmark`, `release-benchmark`) are
-declared in `CMakePresets.json` and the default local gate uses `debug-nmake-no-benchmark`.
+Benchmark isolation from the default test flow is complete (A0): the five benchmark-related presets
+(`debug-no-benchmark`, `debug-msvc-ninja-no-benchmark`, `debug-nmake-no-benchmark`,
+`debug-benchmark`, `release-benchmark`) are declared in `CMakePresets.json`; the default local gate
+uses `debug-msvc-ninja-no-benchmark`, while NMake remains deprecated compatibility only.
 
 Hosted CI benchmark comparison remains trend-only. Hard performance gating is allowed only on the
 fixed baseline runner through the workflow-dispatch `benchmark-performance-gate` job. Full

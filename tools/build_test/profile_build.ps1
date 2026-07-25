@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Preset = 'debug-vcpkg-nmake',
+    [string]$Preset = 'debug-msvc-vcpkg-ninja',
     [string]$BuildPreset = '',
     [string]$TestPreset = '',
     [string]$BuildTarget = '',
@@ -104,10 +104,11 @@ function Get-DefaultTestPreset {
     switch ($ConfigurePreset) {
         'debug-vcpkg-nmake' { return 'debug-nmake-no-benchmark' }
         'debug-msvc-vcpkg-ninja' { return 'debug-msvc-ninja-no-benchmark' }
+        'debug-msvc-vcpkg-ninja-gpu' { return 'debug-gpu' }
         'debug-vcpkg' { return 'debug-no-benchmark' }
         'debug' { return 'debug-no-benchmark' }
         'debug-clangcl-vcpkg' { return 'debug-clangcl' }
-        'debug-vcpkg-gpu' { return 'debug-gpu' }
+        'debug-vcpkg-gpu' { return 'debug-nmake-gpu' }
         'debug-clangcl-vcpkg-gpu' { return 'debug-clangcl-gpu' }
         'release-vcpkg-nmake' { return 'release-benchmark' }
         default { return $ConfigurePreset }

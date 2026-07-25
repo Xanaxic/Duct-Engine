@@ -128,13 +128,19 @@ ctest --test-dir build/debug -L unit --output-on-failure
 # Linux portability check from Windows via WSL
 .\tools\run_wsl_linux_verification.ps1 -Compiler both
 
+# Strict GPU rendering gate (MSVC + Ninja, real assets, zero skips)
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
+.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
+python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
+
 # Benchmark (opt-in, excluded from default test flow)
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-benchmark --output-on-failure
 # Performance gate (local baseline machine, Release-preferred)
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
 
 # Build/test diagnostics and tool tests
-.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -PlanOnly
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -PlanOnly
 python tools\build_test\audit_build_graph.py --root .
 python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
 python -m pytest tools\tests tools\build_test\tests -q

@@ -168,7 +168,8 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 
 - GPU/window 集成测试（Vulkan clear / triangle / textured quad / cube texture / real model，
   以及 D3D12 clear / resource / command-list / Forward / real model gates）需要本机 GPU + 显示环境。默认 local flow
-  仍 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。
+  仍 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或
+  `debug-msvc-vcpkg-ninja-gpu` preset 启用。
   渲染相关 PR 由 self-hosted Windows GPU runner 跑 strict gate；该 runner 缺 GPU、窗口、driver、
   fetched assets 或出现 GTest skip 都是门禁失败。
 - GPU 集成测试通过 public RHI/dispatch 入口验证后端行为；backend-private 单元测试仍可直接链接具体后端 target。
@@ -237,7 +238,8 @@ clang-cl fallback 使用同一个本地 vcpkg installed tree，适合在 MSVC+Ni
 .\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
 ```
 
-NMake 是最后兜底路径，串行且明显更慢，只在两个 Ninja preset 真实失败或本会话静默停滞时使用。
+NMake 已进入淘汰期：它是串行且明显更慢的临时兼容路径，只能在两个 Ninja preset
+真实失败或 watchdog 证明本会话停滞时使用。
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
@@ -250,7 +252,7 @@ NMake 是最后兜底路径，串行且明显更慢，只在两个 Ninja preset 
 构建/测试诊断工具集中放在 [tools/build_test](tools/build_test)。常用入口：
 
 ```powershell
-.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -PlanOnly
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -PlanOnly
 python tools\build_test\audit_build_graph.py --root .
 python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
 python -m pytest tools\tests tools\build_test\tests -q
@@ -293,17 +295,17 @@ Linux/GCC/Clang 可移植性由 CI 的 Ubuntu matrix 覆盖；Windows 本机可�
 GPU/window 集成测试（需要 Vulkan/D3D12 GPU + 显示环境）：
 
 ```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure
 ```
 
 渲染相关 PR 的 strict GPU gate 使用 fetched real-content assets：
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu-assets
-.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
+.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
 ```
 

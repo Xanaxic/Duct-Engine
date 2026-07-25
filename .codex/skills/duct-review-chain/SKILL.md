@@ -81,7 +81,9 @@ Choose verification proportional to the touched surface:
 .\tools\run_wsl_linux_verification.ps1 -Compiler both -Distro Ubuntu-Duct
 ```
 
-- For Windows-local runtime/build-sensitive changes, prefer watchdog-wrapped NMake commands from `AGENTS.md`.
+- For Windows-local runtime/build-sensitive changes, use the watchdog-wrapped MSVC + Ninja commands
+  from `AGENTS.md`. NMake is deprecated and is only a last-resort compatibility fallback after both
+  Ninja paths have actually failed or stalled.
 - If verification cannot run, state exactly why and keep the residual risk explicit.
 
 ## Timeout Policy

@@ -751,8 +751,8 @@ duct_headless (planned) → duct_core + duct_platform (event loop only, no windo
 ## CMake Preset System
 
 Most presets use the **Ninja** generator for fast, parallel builds. `debug-msvc-vcpkg-ninja` is the
-explicit Windows MSVC+Ninja fast path. `debug-vcpkg-nmake` intentionally uses NMake for Windows local
-agent verification when Ninja command execution is not reliable. Presets are defined in
+canonical Windows MSVC path, and `debug-msvc-vcpkg-ninja-gpu` is the canonical strict GPU path.
+NMake presets are deprecated serial compatibility fallbacks pending removal. Presets are defined in
 `CMakePresets.json` (version 3).
 
 ### Configure Presets
@@ -767,8 +767,8 @@ agent verification when Ninja command execution is not reliable. Presets are def
     ┌─────┴──────────────┐
     │  debug-vcpkg       │  legacy local vcpkg Debug alias (NMake)
     │  debug-vcpkg-env   │  external vcpkg via VCPKG_ROOT env var
-    │  debug-vcpkg-nmake │  local Windows agent verification via NMake
-    │  debug-msvc-vcpkg-ninja │ opt-in MSVC + Ninja fast path (build/debug-msvc-ninja)
+    │  debug-vcpkg-nmake │  deprecated serial compatibility fallback
+    │  debug-msvc-vcpkg-ninja │ canonical MSVC + Ninja path (build/debug-msvc-ninja)
     │  debug-clangcl-vcpkg │ clang-cl + lld-link + llvm-rc (build/debug-clangcl)
     │  clangd            │  Debug + local vcpkg, for IDE IntelliSense (build/clangd)
     │  linux-gcc-vcpkg-env │ Linux GCC + external VCPKG_ROOT (build/linux-gcc)
@@ -777,7 +777,8 @@ agent verification when Ninja command execution is not reliable. Presets are def
           │ inherits
     ┌─────┴──────────────┐
     │  ci                │  inherits debug-vcpkg-env, build/ci
-    │  debug-vcpkg-gpu   │  inherits debug-vcpkg + DUCT_ENABLE_GPU_TESTS=ON
+    │  debug-msvc-vcpkg-ninja-gpu │ canonical MSVC + Ninja GPU path
+    │  debug-vcpkg-gpu   │  deprecated NMake GPU compatibility path
     │  debug-clangcl-vcpkg-gpu │ inherits debug-clangcl-vcpkg + DUCT_ENABLE_GPU_TESTS=ON
     └────────────────────┘
 ```
@@ -793,6 +794,7 @@ agent verification when Ninja command execution is not reliable. Presets are def
 | `debug-vcpkg-env` | `debug-vcpkg-env` | Debug |
 | `debug-vcpkg-nmake` | `debug-vcpkg-nmake` | Debug |
 | `debug-msvc-vcpkg-ninja` | `debug-msvc-vcpkg-ninja` | Debug |
+| `debug-msvc-vcpkg-ninja-gpu` | `debug-msvc-vcpkg-ninja-gpu` | Debug |
 | `debug-clangcl-vcpkg` | `debug-clangcl-vcpkg` | Debug |
 | `linux-gcc-vcpkg-env` | `linux-gcc-vcpkg-env` | Debug |
 | `linux-clang-vcpkg-env` | `linux-clang-vcpkg-env` | Debug |
@@ -807,11 +809,12 @@ agent verification when Ninja command execution is not reliable. Presets are def
 | `debug` | `debug` | All unit + benchmark tests, `--output-on-failure` |
 | `ci` | `ci` | CI test run, `--output-on-failure` |
 | `debug-clangcl` | `debug-clangcl-vcpkg` | All unit + benchmark tests with clang-cl, `--output-on-failure` |
-| `debug-nmake` | `debug-vcpkg-nmake` | Windows local agent tests using NMake, `--output-on-failure` |
-| `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Opt-in Windows fast-path tests excluding benchmarks, `--output-on-failure` |
+| `debug-nmake` | `debug-vcpkg-nmake` | Deprecated serial fallback, `--output-on-failure` |
+| `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Canonical Windows tests excluding benchmarks, `--output-on-failure` |
 | `linux-gcc` | `linux-gcc-vcpkg-env` | Linux GCC portability tests, `--output-on-failure` |
 | `linux-clang` | `linux-clang-vcpkg-env` | Linux Clang portability tests, `--output-on-failure` |
-| `debug-gpu` | `debug-vcpkg-gpu` | GPU tests only (label filter: `gpu`), `--output-on-failure` |
+| `debug-gpu` | `debug-msvc-vcpkg-ninja-gpu` | Canonical MSVC+Ninja GPU tests (label filter: `gpu`), `--output-on-failure` |
+| `debug-nmake-gpu` | `debug-vcpkg-gpu` | Deprecated serial GPU fallback, `--output-on-failure` |
 | `debug-clangcl-gpu` | `debug-clangcl-vcpkg-gpu` | GPU tests only with clang-cl, `--output-on-failure` |
 
 ### Daily Usage
@@ -824,14 +827,7 @@ agent verification when Ninja command execution is not reliable. Presets are def
 # Daily dependency check after extern/vcpkg is already valid
 .\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows
 
-# Windows local agent verification: local vcpkg + NMake.
-# Use this for local validation; debug-vcpkg remains a legacy NMake alias.
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
-
-# Optional Windows fast path: MSVC cl + Ninja.
-# Use NMake above as fallback if local AV/process locks make Ninja unreliable.
+# Canonical Windows local verification: MSVC cl + Ninja.
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
@@ -855,8 +851,8 @@ ctest --preset debug-clangcl --output-on-failure
 ctest --preset debug --output-on-failure
 
 # Run GPU integration tests (requires D3D12/Vulkan-capable backend + display)
-cmake --preset debug-vcpkg-gpu
-cmake --build --preset debug-vcpkg-gpu
+cmake --preset debug-msvc-vcpkg-ninja-gpu
+cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 ctest --preset debug-gpu
 
 # IDE intellisense (build/clangd with compile_commands.json)
@@ -866,9 +862,8 @@ cmake --preset clangd
 ### Watchdog for Local Long-Running Commands
 
 Windows local builds can fail in ways that leave `cmake`, `ninja`, `cl`, or `ctest` silent for
-minutes. `debug-msvc-vcpkg-ninja` is available as an opt-in fast path, but the Windows agent
-verification path still uses `debug-vcpkg-nmake` until repeated clean profiles prove Ninja
-reliability on the local machine.
+minutes. `debug-msvc-vcpkg-ninja` is the canonical Windows path; use the watchdog to distinguish a
+real stall from a long compile. NMake is deprecated and must not be selected preemptively.
 
 On localized MSVC installations, NMake/CMake `/showIncludes` depfiles may fail to persist header
 dependencies even though `cl` prints the include lines. Layout-sensitive Platform public headers are
@@ -881,13 +876,13 @@ under `build/watchdog-logs/`, and stops the process tree when the command exceed
 timeout or the no-output timeout.
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 
 # Prefer targeted verification while iterating.
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_mesh_import_core
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure -R duct_test_mesh_import_core
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_mesh_import_core
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R duct_test_mesh_import_core
 ```
 
 Default limits are `TimeoutSeconds=900`, `IdleTimeoutSeconds=90`, and `HeartbeatSeconds=15`.
@@ -1181,8 +1176,8 @@ This ensures CI without a GPU can still run all unit tests. Enable GPU tests onl
 D3D12/Vulkan-capable GPU or WARP-equivalent path and a display available:
 
 ```bash
-cmake --preset debug-vcpkg-gpu
-cmake --build --preset debug-vcpkg-gpu
+cmake --preset debug-msvc-vcpkg-ninja-gpu
+cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 ctest --preset debug-gpu
 ```
 
@@ -1384,7 +1379,7 @@ For each matrix entry:
 
 GPU tests require a GPU-capable backend or equivalent adapter plus a window system/display server.
 CI runners are headless. GPU tests run on demand on developer machines with
-`--preset debug-vcpkg-gpu`.
+`--preset debug-msvc-vcpkg-ninja-gpu`.
 
 ---
 
@@ -1448,7 +1443,7 @@ Each public header MUST be self-contained (no implicit includes).
 | Modular static targets (not one monolith) | Fast incremental builds, explicit dependencies, test isolation |
 | Separate engine and game repositories | Engine versioned independently, games do not pollute engine code |
 | Flat directory structure (no deep nesting) | Fast file location, IDE-friendly |
-| Ninja generator by default, NMake for Windows agent fallback | Ninja remains the standard fast generator; `debug-vcpkg-nmake` is the stable no-silent-hang fallback for local agent verification |
+| Ninja generator for canonical Windows CPU/GPU gates; NMake pending removal | `debug-msvc-vcpkg-ninja` and `debug-msvc-vcpkg-ninja-gpu` are the standard parallel paths; NMake presets remain deprecated compatibility only |
 | Explicit Platform header object dependencies under CMake | Localized MSVC `/showIncludes` output can leave NMake depfiles empty; Platform ABI headers are explicit object prerequisites for Platform consumers to avoid stale object ABI mismatches |
 | Configure-time try-compile uses static libraries | Avoids silent MSVC executable-link probes during CMake compiler detection; real executable links are still verified by normal build targets |
 | MSVC Debug info uses embedded `/Z7` under Ninja | Avoids `mspdbsrv.exe` hangs in local Debug/RelWithDebInfo builds while preserving debuggable symbols; older CMake versions get an explicit `/Z7` fallback |

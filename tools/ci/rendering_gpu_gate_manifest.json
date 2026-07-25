@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "buildDirectory": "build/debug-vcpkg-gpu",
-  "artifactDirectory": "build/debug-vcpkg-gpu/gpu-rendering-artifacts",
+  "buildDirectory": "build/debug-msvc-ninja-gpu",
+  "artifactDirectory": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts",
   "requiredTargets": [
     "duct_test_vulkan_clear",
     "duct_test_vulkan_hidden_multi_target_presentation",

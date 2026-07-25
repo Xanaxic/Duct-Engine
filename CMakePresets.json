@@ -34,7 +34,7 @@
     {
       "name": "debug-vcpkg",
       "displayName": "Debug with local vcpkg (legacy NMake alias)",
-      "description": "Legacy local-vcpkg debug preset kept for existing workflows. Prefer debug-vcpkg-nmake for Windows local validation.",
+      "description": "Deprecated legacy NMake alias kept only for existing workflows. New Windows validation must use debug-msvc-vcpkg-ninja.",
       "inherits": "debug",
       "generator": "NMake Makefiles",
       "cacheVariables": {
@@ -55,8 +55,8 @@
     },
     {
       "name": "debug-vcpkg-nmake",
-      "displayName": "Debug with local vcpkg using NMake",
-      "description": "Canonical Windows local validation preset. Uses the repo-local vcpkg installed tree shared by local debug presets.",
+      "displayName": "Debug with local vcpkg using NMake (deprecated fallback)",
+      "description": "Deprecated serial fallback kept for temporary compatibility. New Windows validation must use debug-msvc-vcpkg-ninja.",
       "generator": "NMake Makefiles",
       "binaryDir": "${sourceDir}/build/debug-nmake",
       "cacheVariables": {
@@ -72,7 +72,7 @@
     {
       "name": "debug-msvc-vcpkg-ninja",
       "displayName": "Debug with MSVC + local vcpkg using Ninja",
-      "description": "Opt-in Windows fast path. Uses MSVC cl with Ninja and the repo-local vcpkg installed tree; keep debug-vcpkg-nmake as the stable fallback.",
+      "description": "Canonical Windows validation path. Uses MSVC cl with Ninja and the repo-local vcpkg installed tree.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/debug-msvc-ninja",
       "condition": {
@@ -193,8 +193,28 @@
       "binaryDir": "${sourceDir}/build/ci"
     },
     {
+      "name": "debug-msvc-vcpkg-ninja-gpu",
+      "displayName": "Debug with MSVC + local vcpkg using Ninja + GPU tests",
+      "description": "Canonical Windows GPU validation preset. Uses the parallel MSVC + Ninja build path.",
+      "inherits": "debug-msvc-vcpkg-ninja",
+      "binaryDir": "${sourceDir}/build/debug-msvc-ninja-gpu",
+      "cacheVariables": {
+        "DUCT_ENABLE_GPU_TESTS": "ON"
+      }
+    },
+    {
+      "name": "debug-msvc-vcpkg-ninja-gpu-assets",
+      "displayName": "Debug with MSVC + local vcpkg using Ninja + GPU tests + fetched assets",
+      "description": "Canonical strict GPU rendering gate configure preset. Uses the Ninja GPU build tree and enables optional real-content test assets.",
+      "inherits": "debug-msvc-vcpkg-ninja-gpu",
+      "cacheVariables": {
+        "DUCT_FETCH_TEST_ASSETS": "ON"
+      }
+    },
+    {
       "name": "debug-vcpkg-gpu",
-      "displayName": "Debug with local vcpkg + GPU tests",
+      "displayName": "Debug with local vcpkg + GPU tests using NMake (deprecated)",
+      "description": "Deprecated serial GPU fallback kept only for compatibility. Use debug-msvc-vcpkg-ninja-gpu.",
       "inherits": "debug-vcpkg",
       "binaryDir": "${sourceDir}/build/debug-vcpkg-gpu",
       "cacheVariables": {
@@ -203,8 +223,8 @@
     },
     {
       "name": "debug-vcpkg-gpu-assets",
-      "displayName": "Debug with local vcpkg + GPU tests + fetched test assets",
-      "description": "Strict GPU rendering gate configure preset. Uses the same binaryDir as debug-vcpkg-gpu and enables optional real-content test assets.",
+      "displayName": "Debug with local vcpkg + GPU tests + fetched test assets using NMake (deprecated)",
+      "description": "Deprecated serial strict-GPU configure preset kept only for compatibility. Use debug-msvc-vcpkg-ninja-gpu-assets.",
       "inherits": "debug-vcpkg-gpu",
       "cacheVariables": {
         "DUCT_FETCH_TEST_ASSETS": "ON"
@@ -269,6 +289,16 @@
     {
       "name": "debug-msvc-vcpkg-ninja",
       "configurePreset": "debug-msvc-vcpkg-ninja",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "debug-msvc-vcpkg-ninja-gpu",
+      "configurePreset": "debug-msvc-vcpkg-ninja-gpu",
       "configuration": "Debug",
       "condition": {
         "type": "equals",
@@ -437,6 +467,19 @@
     },
     {
       "name": "debug-gpu",
+      "configurePreset": "debug-msvc-vcpkg-ninja-gpu",
+      "configuration": "Debug",
+      "filter": {
+        "include": {
+          "label": "gpu"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-nmake-gpu",
       "configurePreset": "debug-vcpkg-gpu",
       "configuration": "Debug",
       "filter": {

@@ -19,7 +19,7 @@ python -m pytest tools\tests tools\build_test\tests -q
 Common diagnostics:
 
 ```powershell
-.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -PlanOnly
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -PlanOnly
 python tools\build_test\audit_build_graph.py --root .
 python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
 ```

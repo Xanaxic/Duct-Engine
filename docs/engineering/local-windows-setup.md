@@ -22,10 +22,10 @@ Run this on a fresh machine or when `extern/vcpkg` is empty:
 git pull
 .\tools\print_env_report.ps1
 .\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows -AllowClone
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
-.\build\debug-nmake\tools\asset_importer\duct_asset_importer.exe --help
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
+.\build\debug-msvc-ninja\tools\asset_importer\duct_asset_importer.exe --help
 ```
 
 `-AllowClone` is the explicit approval for the script to clone vcpkg into `extern/vcpkg`.
@@ -38,21 +38,21 @@ After `extern/vcpkg` is already valid:
 git pull
 .\tools\print_env_report.ps1
 .\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 ```
 
 The direct importer smoke is useful after dependency or CMake changes:
 
 ```powershell
-.\build\debug-nmake\tools\asset_importer\duct_asset_importer.exe --help
+.\build\debug-msvc-ninja\tools\asset_importer\duct_asset_importer.exe --help
 ```
 
-## Optional Fast MSVC Ninja Path
+## Canonical MSVC Ninja Path
 
-`debug-msvc-vcpkg-ninja` is the opt-in Windows fast path. It uses MSVC `cl`, Ninja, and the same
-repo-local vcpkg installed tree as `debug-vcpkg-nmake`:
+`debug-msvc-vcpkg-ninja` is the canonical Windows path. It uses MSVC `cl`, Ninja, and the shared
+repo-local vcpkg installed tree:
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
@@ -60,8 +60,8 @@ repo-local vcpkg installed tree as `debug-vcpkg-nmake`:
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 ```
 
-Use `debug-vcpkg-nmake` as the stable fallback if local antivirus or process-lock behavior makes
-Ninja unreliable. Do not delete the NMake build tree while comparing; profile both paths separately.
+NMake presets are deprecated and pending removal. Use them only as temporary compatibility
+fallbacks after MSVC+Ninja and clang-cl+Ninja both actually fail or the watchdog proves a stall.
 
 ## Optional Build Profiling
 
@@ -70,26 +70,26 @@ changing CMake, test topology, PCH, compiler cache, or generator presets. `-Plan
 planned phase JSON without running configure/build/CTest:
 
 ```powershell
-.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -PlanOnly
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -PlanOnly
 ```
 
 Run a normal no-clean baseline:
 
 ```powershell
-.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -NoClean
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -NoClean
 ```
 
 Run a targeted target baseline when investigating one expensive or stale target:
 
 ```powershell
-.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -BuildTarget duct_test_vec3 -NoClean
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -BuildTarget duct_test_vec3 -NoClean
 ```
 
 Run a clean build-tree baseline only when you intentionally want to remove the preset binary
 directory under `build/`:
 
 ```powershell
-.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -CleanBuildTree
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -CleanBuildTree
 ```
 
 Profiles are written under `build\build-profile\` by default. They are generated diagnostics and
@@ -105,7 +105,7 @@ uses a launcher that prepends the test output directory and the active vcpkg run
 Run tests through CTest:
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure -R "^duct_test_vec3"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R "^duct_test_vec3"
 ```
 
 Only configure with `-DDUCT_COPY_TEST_RUNTIME_DLLS=ON` when a local workflow must run test
@@ -142,9 +142,9 @@ Record:
 - Changed files since the last known-good build.
 - Failing command, exit code, crash dialog text, and the first failing test name.
 - Whether `ctest -N` can discover the test before the failure.
-- Whether `.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -BuildTarget <target> -NoClean`
+- Whether `.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -BuildTarget <target> -NoClean`
   reproduces the failure.
-- Whether `.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -BuildTarget <target> -CleanBuildTree`
+- Whether `.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -BuildTarget <target> -CleanBuildTree`
   clears it.
 
 Run the build graph audit before adding dependency workarounds:
@@ -194,16 +194,17 @@ binary once with `./bootstrap-vcpkg.sh`.
 |------|---------|
 | `extern/vcpkg/` | Script-managed vcpkg checkout pinned by `cmake/vcpkg-version.txt`. |
 | `build/debug/vcpkg_installed/` | Manifest dependency install root shared by local debug presets. |
-| `build/debug-nmake/` | Recommended Windows local build tree. |
-| `build/debug-msvc-ninja/` | Opt-in Windows MSVC+Ninja fast-path build tree. |
+| `build/debug-msvc-ninja/` | Canonical Windows MSVC+Ninja build tree. |
+| `build/debug-msvc-ninja-gpu/` | Canonical Windows strict GPU build tree. |
+| `build/debug-nmake/` | Deprecated serial compatibility build tree. |
 
 Generated dependencies and copied DLLs are build artifacts and must not be committed.
 
 ## Presets
 
-- `debug-vcpkg-nmake` is the canonical Windows local validation preset.
-- `debug-msvc-vcpkg-ninja` is the opt-in Windows MSVC+Ninja fast path.
-- `debug-vcpkg` is kept as a legacy local-vcpkg debug preset for existing workflows.
+- `debug-msvc-vcpkg-ninja` is the canonical Windows local validation preset.
+- `debug-msvc-vcpkg-ninja-gpu` is the canonical Windows GPU validation preset.
+- `debug-vcpkg-nmake` and `debug-vcpkg` are deprecated serial compatibility presets pending removal.
 - `debug-vcpkg-env` uses an externally provided `VCPKG_ROOT` and is primarily useful for CI or
   explicitly managed external environments.
 - `linux-gcc-vcpkg-env` and `linux-clang-vcpkg-env` are WSL/Linux portability presets using
