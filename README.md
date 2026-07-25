@@ -127,8 +127,8 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 
 | 指标 | 状态 |
 | ------ | ------ |
-| 编译 | Windows 本地优先使用 `debug-msvc-vcpkg-ninja`；失败或静默停滞时依次回退 `debug-clangcl-vcpkg`、`debug-vcpkg-nmake` |
-| CTest | 默认非 GPU 测试走 `debug-msvc-ninja-no-benchmark`；fallback 对应 `debug-clangcl` 或 `debug-nmake-no-benchmark` |
+| 编译 | Windows 本地使用 `debug-msvc-vcpkg-ninja`；失败或静默停滞时回退 `debug-clangcl-vcpkg` |
+| CTest | 默认非 GPU 测试走 `debug-msvc-ninja-no-benchmark`；compiler fallback 对应 `debug-clangcl` |
 | CI | `.github/workflows/ci.yml` 覆盖 hosted Ubuntu CPU/tooling 门禁；渲染相关 PR 额外要求 self-hosted Windows GPU 门禁 |
 | 代码格式 | `.clang-format` 规范 |
 | Include Boundary | `python tools/check_include_boundaries.py` |
@@ -209,7 +209,9 @@ Windows 普通 PowerShell 环境下，推荐先通过 [tools/with_msvc_env.ps1](
 
 如果构建或测试可能长时间运行，使用 [tools/run_with_watchdog.ps1](tools/run_with_watchdog.ps1) 包裹命令。它会打印 heartbeat，超过 no-output timeout 会终止进程树并输出日志尾部，避免静默构建长时间空等。
 
-Windows 本地验证默认先使用 `debug-msvc-vcpkg-ninja`。它是 MSVC `cl` + Ninja + repo-local vcpkg 的并行快速路径；只有当前 Ninja 调用真实失败或无输出停滞时，才依次回退到 `debug-clangcl-vcpkg`、`debug-vcpkg-nmake`。
+Windows 本地验证使用 `debug-msvc-vcpkg-ninja`。它是 MSVC `cl` + Ninja + repo-local vcpkg
+的并行路径；只有当前 MSVC 路径真实失败或无输出停滞时，才回退到
+`debug-clangcl-vcpkg`。仓库不再提供 NMake preset。
 
 首次在一台 Windows 机器上配置仓库，或发现 `extern/vcpkg` 为空时，先执行本地依赖 bootstrap。完整说明见 [docs/engineering/local-windows-setup.md](docs/engineering/local-windows-setup.md)。
 
@@ -238,16 +240,7 @@ clang-cl fallback 使用同一个本地 vcpkg installed tree，适合在 MSVC+Ni
 .\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
 ```
 
-NMake 已进入淘汰期：它是串行且明显更慢的临时兼容路径，只能在两个 Ninja preset
-真实失败或 watchdog 证明本会话停滞时使用。
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
-```
-
-`debug-vcpkg` 仍保留为本地 vcpkg Debug 构建的 legacy NMake alias；新的 Windows 本地验证默认使用 `debug-msvc-vcpkg-ninja`。
+NMake preset 已移除。不要通过 `-G "NMake Makefiles"` 临时重建旁路。
 
 构建/测试诊断工具集中放在 [tools/build_test](tools/build_test)。常用入口：
 
@@ -256,12 +249,6 @@ NMake 已进入淘汰期：它是串行且明显更慢的临时兼容路径，�
 python tools\build_test\audit_build_graph.py --root .
 python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
 python -m pytest tools\tests tools\build_test\tests -q
-```
-
-```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
 ```
 
 可选：如果你想在 VS Code / Cursor 里改用 `clang-cl` 编译、`lld-link` 链接、`lldb` 调试，可以使用仓库新增的 `debug-clangcl-vcpkg` / `debug-clangcl` preset。

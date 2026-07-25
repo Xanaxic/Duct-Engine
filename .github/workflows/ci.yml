@@ -334,19 +334,19 @@ jobs:
           python-version: "3.11"
 
       - name: Configure Release benchmark preset
-        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset release-vcpkg-nmake
+        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset release-msvc-vcpkg-ninja
 
       - name: Build Release benchmark targets
-        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-vcpkg-nmake
+        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-msvc-vcpkg-ninja
 
       - name: Run Release benchmarks
         run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
 
       - name: Aggregate benchmark results
-        run: python tools\benchmark\collect_results.py --input-dir build\release-nmake\benchmark-results --output build\release-nmake\benchmark-results.json
+        run: python tools\benchmark\collect_results.py --input-dir build\release-msvc-ninja\benchmark-results --output build\release-msvc-ninja\benchmark-results.json
 
       - name: Compare against fixed-runner baseline
-        run: python tools\benchmark\compare_results.py --gate --results build\release-nmake\benchmark-results.json --baseline-dir docs\reference\benchmark\baselines --output build\release-nmake\compare-report.json
+        run: python tools\benchmark\compare_results.py --gate --results build\release-msvc-ninja\benchmark-results.json --baseline-dir docs\reference\benchmark\baselines --output build\release-msvc-ninja\compare-report.json
 
       - name: Upload benchmark gate artifacts
         if: always()
@@ -354,6 +354,6 @@ jobs:
         with:
           name: benchmark-performance-gate
           path: |
-            build/release-nmake/benchmark-results.json
-            build/release-nmake/compare-report.json
+            build/release-msvc-ninja/benchmark-results.json
+            build/release-msvc-ninja/compare-report.json
           if-no-files-found: warn

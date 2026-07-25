@@ -56,9 +56,8 @@ For Windows local verification, use the canonical watchdog-wrapped MSVC + Ninja 
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 ```
 
-For GPU work, use `debug-msvc-vcpkg-ninja-gpu` with the canonical `debug-gpu` test preset. NMake is
-deprecated and may only be used as a last-resort compatibility fallback after both Ninja paths have
-actually failed or stalled.
+For GPU work, use `debug-msvc-vcpkg-ninja-gpu` with the canonical `debug-gpu` test preset. NMake
+presets have been removed; do not reconstruct an ad-hoc NMake path.
 
 For Linux portability or compiler-sensitivity work from Windows, prefer:
 

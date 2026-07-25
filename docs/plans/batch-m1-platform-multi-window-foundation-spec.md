@@ -2059,7 +2059,7 @@ generation wrap/queue growth/driver timing 问题，不替代 deterministic unit
 ctest --preset debug --output-on-failure -R "duct_test_(platform|platform_sdl3|rhi_presentation|application|imgui_backend)"
 ```
 
-fallback 严格按仓库规则，只在前一 preset 实际失败/停滞后使用 clang-cl，再最后使用 NMake。
+fallback 严格按仓库规则，只在 MSVC+Ninja 实际失败/停滞后使用 clang-cl+Ninja；不得改用其他生成器。
 
 Linux portability：
 

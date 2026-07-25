@@ -864,7 +864,8 @@ git diff --check
 .\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure
 ```
 
-长时间命令按 `AGENTS.md` 使用 watchdog。Ninja 真正失败或无输出 stall 后才允许依次回退 clang-cl Ninja、NMake。
+长时间命令按 `AGENTS.md` 使用 watchdog。MSVC+Ninja 真正失败或无输出 stall 后才允许回退
+clang-cl+Ninja；不得改用其他生成器。
 
 ### 13.3 定向 targets
 

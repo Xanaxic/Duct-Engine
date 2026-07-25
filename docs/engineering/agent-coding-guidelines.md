@@ -114,8 +114,7 @@
 
 Agent 在 Windows 本地执行构建/测试时，必须优先使用 `debug-msvc-vcpkg-ninja` preset。GPU
 验证使用 `debug-msvc-vcpkg-ninja-gpu`；canonical `debug-gpu` test preset 绑定该 Ninja
-构建树。NMake preset 已进入淘汰期，只能在两个 Ninja 路径都真实失败或 watchdog 证明停滞后
-作为临时兼容 fallback，禁止作为默认或预防性选择。
+构建树。NMake preset 已从仓库移除；禁止通过命令行临时重建 NMake 路径。
 
 预计超过 30 秒的命令必须通过 `tools/run_with_watchdog.ps1` 包裹，避免静默构建让操作者长时间等待。
 该脚本会持续打印 heartbeat，超过 no-output timeout 会终止进程树并输出日志尾部。示例：

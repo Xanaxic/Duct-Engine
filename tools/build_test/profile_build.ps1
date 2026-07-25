@@ -102,15 +102,12 @@ function Get-DefaultTestPreset {
     param([Parameter(Mandatory = $true)][string]$ConfigurePreset)
 
     switch ($ConfigurePreset) {
-        'debug-vcpkg-nmake' { return 'debug-nmake-no-benchmark' }
         'debug-msvc-vcpkg-ninja' { return 'debug-msvc-ninja-no-benchmark' }
         'debug-msvc-vcpkg-ninja-gpu' { return 'debug-gpu' }
-        'debug-vcpkg' { return 'debug-no-benchmark' }
         'debug' { return 'debug-no-benchmark' }
         'debug-clangcl-vcpkg' { return 'debug-clangcl' }
-        'debug-vcpkg-gpu' { return 'debug-nmake-gpu' }
         'debug-clangcl-vcpkg-gpu' { return 'debug-clangcl-gpu' }
-        'release-vcpkg-nmake' { return 'release-benchmark' }
+        'release-msvc-vcpkg-ninja' { return 'release-benchmark' }
         default { return $ConfigurePreset }
     }
 }

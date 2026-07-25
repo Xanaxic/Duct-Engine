@@ -60,8 +60,8 @@ repo-local vcpkg installed tree:
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 ```
 
-NMake presets are deprecated and pending removal. Use them only as temporary compatibility
-fallbacks after MSVC+Ninja and clang-cl+Ninja both actually fail or the watchdog proves a stall.
+NMake presets have been removed. If MSVC+Ninja fails, diagnose that failure or use the existing
+clang-cl+Ninja compiler fallback; do not create an ad-hoc serial generator path.
 
 ## Optional Build Profiling
 
@@ -196,7 +196,6 @@ binary once with `./bootstrap-vcpkg.sh`.
 | `build/debug/vcpkg_installed/` | Manifest dependency install root shared by local debug presets. |
 | `build/debug-msvc-ninja/` | Canonical Windows MSVC+Ninja build tree. |
 | `build/debug-msvc-ninja-gpu/` | Canonical Windows strict GPU build tree. |
-| `build/debug-nmake/` | Deprecated serial compatibility build tree. |
 
 Generated dependencies and copied DLLs are build artifacts and must not be committed.
 
@@ -204,7 +203,6 @@ Generated dependencies and copied DLLs are build artifacts and must not be commi
 
 - `debug-msvc-vcpkg-ninja` is the canonical Windows local validation preset.
 - `debug-msvc-vcpkg-ninja-gpu` is the canonical Windows GPU validation preset.
-- `debug-vcpkg-nmake` and `debug-vcpkg` are deprecated serial compatibility presets pending removal.
 - `debug-vcpkg-env` uses an externally provided `VCPKG_ROOT` and is primarily useful for CI or
   explicitly managed external environments.
 - `linux-gcc-vcpkg-env` and `linux-clang-vcpkg-env` are WSL/Linux portability presets using
@@ -229,7 +227,6 @@ Generated dependencies and copied DLLs are build artifacts and must not be commi
 Safe cleanup targets are build outputs and installed dependencies:
 
 ```powershell
-Remove-Item -Recurse -Force .\build\debug-nmake
 Remove-Item -Recurse -Force .\build\debug\vcpkg_installed
 ```
 

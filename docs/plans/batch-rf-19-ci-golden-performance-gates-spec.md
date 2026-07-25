@@ -21,8 +21,8 @@
 
 - `.github/workflows/ci.yml` exists and ordinary hosted Linux jobs still exclude GPU/window/vulkan labels.
 - Rendering-related PRs must be routed through `gpu-gate-plan` -> self-hosted `gpu-rendering` -> always-on `gpu-gate-required`.
-- `CMakePresets.json` contains `debug-vcpkg-gpu` and `debug-gpu`.
-- Existing GPU integration tests live under `tests/integration/rendering/**` and are gated by `DUCT_ENABLE_GPU_TESTS`; strict CI must configure `debug-vcpkg-gpu-assets` and treat zero-test, disabled, skipped, asset-missing, driver/display preflight failure as hard failures.
+- `CMakePresets.json` contains `debug-msvc-vcpkg-ninja-gpu` and `debug-gpu`.
+- Existing GPU integration tests live under `tests/integration/rendering/**` and are gated by `DUCT_ENABLE_GPU_TESTS`; strict CI must configure `debug-msvc-vcpkg-ninja-gpu-assets` and treat zero-test, disabled, skipped, asset-missing, driver/display preflight failure as hard failures.
 - `tools/check_include_boundaries.py`, ArchMap, and benchmark directories exist.
 
 ## 4. Gate model
@@ -127,8 +127,8 @@ The authoritative required target roster is macro plan §7.0. RF-19 must generat
 ## 9. Verification
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
 $requiredCpuRenderingTargets = @(
   @{ Target = "duct_test_render_core"; Pattern = "^duct_test_render_core::" },
   @{ Target = "duct_test_application_render_path"; Pattern = "^duct_test_application_render_path::" },
@@ -179,16 +179,16 @@ $requiredCpuRenderingTargets = @(
   @{ Target = "duct_test_render_residency_pressure"; Pattern = "^duct_test_render_residency_pressure::" }
 )
 foreach ($entry in $requiredCpuRenderingTargets) {
-  .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target $entry.Target
+  .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target $entry.Target
   if ($entry.Kind -eq "Aggregate") {
     continue
   }
-  .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-nmake-no-benchmark -R $entry.Pattern
+  .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-msvc-ninja-no-benchmark -R $entry.Pattern
 }
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure --no-tests=error
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu-assets
-.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
+.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 $requiredGpuRenderingTargets = @(
   @{ Target = "duct_test_scene_renderer"; Kind = "Aggregate" },
   @{ Target = "duct_test_gpu_real_model_e2e"; Pattern = "^duct_test_gpu_real_model_e2e::" },
@@ -224,7 +224,7 @@ $requiredGpuRenderingTargets = @(
   @{ Target = "duct_test_mesh_shader"; Pattern = "^duct_test_mesh_shader::" }
 )
 foreach ($entry in $requiredGpuRenderingTargets) {
-  .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target $entry.Target
+  .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target $entry.Target
   if ($entry.Kind -eq "Aggregate") {
     continue
   }

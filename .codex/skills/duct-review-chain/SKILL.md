@@ -82,8 +82,7 @@ Choose verification proportional to the touched surface:
 ```
 
 - For Windows-local runtime/build-sensitive changes, use the watchdog-wrapped MSVC + Ninja commands
-  from `AGENTS.md`. NMake is deprecated and is only a last-resort compatibility fallback after both
-  Ninja paths have actually failed or stalled.
+  from `AGENTS.md`. NMake presets have been removed; do not reconstruct an ad-hoc NMake path.
 - If verification cannot run, state exactly why and keep the residual risk explicit.
 
 ## Timeout Policy

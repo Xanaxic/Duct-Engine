@@ -2122,7 +2122,7 @@ Linux contract/portability：
 ```
 
 若 console script 不可用，按仓库规则改用 `python -m archmap.cli`。Ninja 只有实际失败或在本 session
-中无输出卡死时才按 AGENTS 规定回退 clang-cl Ninja，再回退 NMake。
+中无输出卡死时才按 AGENTS 规定回退 clang-cl+Ninja；不得改用其他生成器。
 
 ## 18. 手工验收 gate
 

@@ -2464,24 +2464,6 @@ duct_require_direct_public_dependency(duct_editor_framework duct_dgui)
     --output-on-failure
 ```
 
-Ninja失败或实际无输出stall后使用NMake：
-
-```powershell id="wgdjj3"
-.\tools\run_with_watchdog.ps1 -- `
-  .\tools\with_msvc_env.ps1 cmake `
-    --preset debug-vcpkg-nmake
-
-.\tools\run_with_watchdog.ps1 -- `
-  .\tools\with_msvc_env.ps1 cmake `
-    --build `
-    --preset debug-vcpkg-nmake
-
-.\tools\run_with_watchdog.ps1 -- `
-  .\tools\with_msvc_env.ps1 ctest `
-    --preset debug-nmake-no-benchmark `
-    --output-on-failure
-```
-
 Python：
 
 ```powershell id="v70hhk"
@@ -2516,7 +2498,7 @@ Configure：
 ```powershell id="l6u8kx"
 .\tools\run_with_watchdog.ps1 -- `
   .\tools\with_msvc_env.ps1 cmake `
-    --preset debug-vcpkg-gpu
+    --preset debug-msvc-vcpkg-ninja-gpu
 ```
 
 Build：
@@ -2525,7 +2507,7 @@ Build：
 .\tools\run_with_watchdog.ps1 -- `
   .\tools\with_msvc_env.ps1 cmake `
     --build `
-    --preset debug-vcpkg-gpu
+    --preset debug-msvc-vcpkg-ninja-gpu
 ```
 
 All GPU tests：
@@ -2570,12 +2552,12 @@ Strict GPU manifest gate：
 ```powershell id="j3swoo"
 .\tools\run_with_watchdog.ps1 -- `
   .\tools\with_msvc_env.ps1 cmake `
-    --preset debug-vcpkg-gpu-assets
+    --preset debug-msvc-vcpkg-ninja-gpu-assets
 
 .\tools\run_with_watchdog.ps1 -- `
   .\tools\with_msvc_env.ps1 cmake `
     --build `
-    --preset debug-vcpkg-gpu
+    --preset debug-msvc-vcpkg-ninja-gpu
 
 python tools\ci\run_gpu_rendering_gate.py `
   --preset debug-gpu `

@@ -346,8 +346,8 @@ git diff --check
 .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 
 # 3) GPU gate（本批次必须本地跑通，不能只靠 CI）
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu-assets
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
 ```
 

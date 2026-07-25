@@ -90,17 +90,11 @@ training.
 
 ## Build & Test Commands
 
-Preset priority for local Windows builds (fastest first): try each in order, only fall back to the
-next when the current one fails or the tool-call actually stalls with no output in this session —
-do not preemptively skip to NMake "just in case".
+Preset priority for local Windows builds: use MSVC + Ninja first, then clang-cl + Ninja only when
+the MSVC path fails or the tool-call actually stalls with no output in this session.
 
 1. **`debug-msvc-vcpkg-ninja`** (MSVC + Ninja, parallel) — default first choice.
 2. **`debug-clangcl-vcpkg`** (clang-cl + Ninja, parallel) — fallback if MSVC+Ninja fails to configure/build.
-3. **`debug-vcpkg-nmake`** (NMake, single-threaded/no `-j`) — last-resort fallback only, kept
-   specifically because Ninja has been observed to stall silently under some agent tool wrappers.
-   Never choose this as the default for speed-sensitive work (e.g. clean builds); it is far slower
-   than the two Ninja-based presets above because NMake does not parallelize compilation.
-
 ```powershell
 # 1) Default — MSVC + Ninja (parallel, fastest)
 .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
@@ -109,11 +103,6 @@ do not preemptively skip to NMake "just in case".
 # 2) Fallback — clang-cl + Ninja (parallel), if MSVC+Ninja doesn't work
 .\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
-
-# 3) Last resort — NMake (single-threaded), watchdog-wrapped, only if Ninja actually stalls
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
 
 # Run all tests for the default MSVC+Ninja tree (benchmark excluded; use debug-benchmark /
 # release-benchmark to opt in — see §Benchmark below)
@@ -136,7 +125,9 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 
 # Benchmark (opt-in, excluded from default test flow)
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-benchmark --output-on-failure
-# Performance gate (local baseline machine, Release-preferred)
+# Performance gate (local baseline machine, Release MSVC+Ninja)
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset release-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-msvc-vcpkg-ninja
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
 
 # Build/test diagnostics and tool tests

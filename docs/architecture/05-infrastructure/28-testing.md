@@ -116,7 +116,7 @@ Default Windows agent route:
 ```
 
 GPU validation uses the dedicated `debug-msvc-vcpkg-ninja-gpu` build tree and canonical
-`debug-gpu` test preset. NMake routes are deprecated serial compatibility fallbacks.
+`debug-gpu` test preset. NMake presets have been removed.
 
 Docs/tooling-only architecture changes usually require:
 

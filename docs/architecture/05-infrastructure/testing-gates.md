@@ -59,8 +59,8 @@ the 100%/150% manual interaction gate are PM4 C4 work, not part of the hosted Ub
 
 ## Current Local Gates
 
-Windows local verification uses the following fallback order: MSVC + Ninja first, clang-cl + Ninja
-second, and serial NMake only after the Ninja paths actually fail or stall in the current session.
+Windows local verification uses MSVC + Ninja first and clang-cl + Ninja only as the
+compiler-sensitivity fallback after the MSVC path actually fails or stalls in the current session.
 The default MSVC/Ninja gate excludes benchmarks. The existing `debug-clangcl` preset currently runs
 all registered labels, including benchmarks and locally available GPU integration tests; do not
 describe that preset as the non-benchmark gate (see §Benchmark Gates below).
@@ -79,14 +79,8 @@ If MSVC + Ninja fails, use clang-cl + Ninja as the compiler-sensitivity and port
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
 ```
 
-Use NMake only as the last-resort serial fallback when both Ninja paths have actually failed or a
-watchdog has proven a no-output stall:
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
-```
+NMake presets have been removed. A local MSVC/Ninja issue must be diagnosed or cross-checked with
+clang-cl/Ninja; it must not be bypassed with an ad-hoc serial generator.
 
 Linux portability from Windows uses:
 
@@ -121,8 +115,6 @@ GPU/window rendering tests have two modes:
 Strict CI uses `debug-msvc-vcpkg-ninja-gpu-assets`, builds `duct_fetch_gltf_samples` through
 `debug-msvc-vcpkg-ninja-gpu`, then runs
 `tools/ci/run_gpu_rendering_gate.py --preset debug-gpu --manifest tools/ci/rendering_gpu_gate_manifest.json --strict-no-skips`.
-The old `debug-vcpkg-gpu*` NMake presets are deprecated compatibility fallbacks and are not accepted
-as the canonical strict gate.
 In this mode:
 
 - manifest schema v2 names the exact `buildDirectory`; the runner reads that tree's
@@ -156,16 +148,15 @@ with an explicit tolerance policy.
 ## Benchmark Gates
 
 Benchmarks are excluded from the default local test flow (`debug-no-benchmark` /
-`debug-msvc-ninja-no-benchmark`).
-They are an explicit opt-in gate, analogous to GPU tests. The five benchmark-related presets are:
+`debug-msvc-ninja-no-benchmark`). They are an explicit opt-in gate, analogous to GPU tests. The
+four benchmark-related presets are:
 
 | Preset | configurePreset | Purpose |
 |---|---|---|
 | `debug-no-benchmark` | `debug` | Default general test flow — excludes benchmark label |
-| `debug-nmake-no-benchmark` | `debug-vcpkg-nmake` | Deprecated serial fallback — excludes benchmark label |
 | `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Canonical Windows local gate — excludes benchmark label |
-| `debug-benchmark` | `debug-vcpkg-nmake` | Opt-in: run benchmarks in Debug (developer diagnostics) |
-| `release-benchmark` | `release-vcpkg-nmake` | Opt-in: local performance gate (Release, baseline machine) |
+| `debug-benchmark` | `debug-msvc-vcpkg-ninja` | Opt-in: run benchmarks in Debug (developer diagnostics) |
+| `release-benchmark` | `release-msvc-vcpkg-ninja` | Opt-in: local performance gate (Release, baseline machine) |
 
 Running benchmarks (opt-in):
 
@@ -176,8 +167,9 @@ Running benchmarks (opt-in):
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
 ```
 
-The `release-vcpkg-nmake` configurePreset and buildPreset reuse the local vcpkg tree at
-`build/debug/vcpkg_installed` (same triplet `x64-windows`). binaryDir is `build/release-nmake`.
+The `release-msvc-vcpkg-ninja` configurePreset and buildPreset reuse the local vcpkg tree at
+`build/debug/vcpkg_installed` (same triplet `x64-windows`). binaryDir is
+`build/release-msvc-ninja`.
 
 ## Golden Image Gates
 
@@ -198,10 +190,10 @@ Skipping a GPU/window test is not a rendering correctness pass.
 
 Status: A 主线推进中 (A0 已落地隔离; JSON 输出 / baseline 快照 / --gate 门禁在 A1/A2)。
 
-Benchmark isolation from the default test flow is complete (A0): the five benchmark-related presets
-(`debug-no-benchmark`, `debug-msvc-ninja-no-benchmark`, `debug-nmake-no-benchmark`,
-`debug-benchmark`, `release-benchmark`) are declared in `CMakePresets.json`; the default local gate
-uses `debug-msvc-ninja-no-benchmark`, while NMake remains deprecated compatibility only.
+Benchmark isolation from the default test flow is complete (A0): the four benchmark-related presets
+(`debug-no-benchmark`, `debug-msvc-ninja-no-benchmark`, `debug-benchmark`,
+`release-benchmark`) are declared in `CMakePresets.json`; the default local gate uses
+`debug-msvc-ninja-no-benchmark`.
 
 Hosted CI benchmark comparison remains trend-only. Hard performance gating is allowed only on the
 fixed baseline runner through the workflow-dispatch `benchmark-performance-gate` job. Full

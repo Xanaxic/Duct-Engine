@@ -752,8 +752,8 @@ duct_headless (planned) → duct_core + duct_platform (event loop only, no windo
 
 Most presets use the **Ninja** generator for fast, parallel builds. `debug-msvc-vcpkg-ninja` is the
 canonical Windows MSVC path, and `debug-msvc-vcpkg-ninja-gpu` is the canonical strict GPU path.
-NMake presets are deprecated serial compatibility fallbacks pending removal. Presets are defined in
-`CMakePresets.json` (version 3).
+`release-msvc-vcpkg-ninja` owns the fixed-runner performance gate. NMake presets have been removed.
+Presets are defined in `CMakePresets.json` (version 3).
 
 ### Configure Presets
 
@@ -765,10 +765,9 @@ NMake presets are deprecated serial compatibility fallbacks pending removal. Pre
 └─────────┬───────────┘
           │ inherits
     ┌─────┴──────────────┐
-    │  debug-vcpkg       │  legacy local vcpkg Debug alias (NMake)
     │  debug-vcpkg-env   │  external vcpkg via VCPKG_ROOT env var
-    │  debug-vcpkg-nmake │  deprecated serial compatibility fallback
     │  debug-msvc-vcpkg-ninja │ canonical MSVC + Ninja path (build/debug-msvc-ninja)
+    │  release-msvc-vcpkg-ninja │ canonical Release benchmark path
     │  debug-clangcl-vcpkg │ clang-cl + lld-link + llvm-rc (build/debug-clangcl)
     │  clangd            │  Debug + local vcpkg, for IDE IntelliSense (build/clangd)
     │  linux-gcc-vcpkg-env │ Linux GCC + external VCPKG_ROOT (build/linux-gcc)
@@ -778,7 +777,6 @@ NMake presets are deprecated serial compatibility fallbacks pending removal. Pre
     ┌─────┴──────────────┐
     │  ci                │  inherits debug-vcpkg-env, build/ci
     │  debug-msvc-vcpkg-ninja-gpu │ canonical MSVC + Ninja GPU path
-    │  debug-vcpkg-gpu   │  deprecated NMake GPU compatibility path
     │  debug-clangcl-vcpkg-gpu │ inherits debug-clangcl-vcpkg + DUCT_ENABLE_GPU_TESTS=ON
     └────────────────────┘
 ```
@@ -790,16 +788,14 @@ NMake presets are deprecated serial compatibility fallbacks pending removal. Pre
 | `debug` | `debug` | Debug |
 | `development` | `development` | RelWithDebInfo |
 | `release` | `release` | Release |
-| `debug-vcpkg` | `debug-vcpkg` | Debug |
 | `debug-vcpkg-env` | `debug-vcpkg-env` | Debug |
-| `debug-vcpkg-nmake` | `debug-vcpkg-nmake` | Debug |
 | `debug-msvc-vcpkg-ninja` | `debug-msvc-vcpkg-ninja` | Debug |
+| `release-msvc-vcpkg-ninja` | `release-msvc-vcpkg-ninja` | Release |
 | `debug-msvc-vcpkg-ninja-gpu` | `debug-msvc-vcpkg-ninja-gpu` | Debug |
 | `debug-clangcl-vcpkg` | `debug-clangcl-vcpkg` | Debug |
 | `linux-gcc-vcpkg-env` | `linux-gcc-vcpkg-env` | Debug |
 | `linux-clang-vcpkg-env` | `linux-clang-vcpkg-env` | Debug |
 | `ci` | `ci` | (inherited) |
-| `debug-vcpkg-gpu` | `debug-vcpkg-gpu` | Debug |
 | `debug-clangcl-vcpkg-gpu` | `debug-clangcl-vcpkg-gpu` | Debug |
 
 ### Test Presets
@@ -809,12 +805,10 @@ NMake presets are deprecated serial compatibility fallbacks pending removal. Pre
 | `debug` | `debug` | All unit + benchmark tests, `--output-on-failure` |
 | `ci` | `ci` | CI test run, `--output-on-failure` |
 | `debug-clangcl` | `debug-clangcl-vcpkg` | All unit + benchmark tests with clang-cl, `--output-on-failure` |
-| `debug-nmake` | `debug-vcpkg-nmake` | Deprecated serial fallback, `--output-on-failure` |
 | `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Canonical Windows tests excluding benchmarks, `--output-on-failure` |
 | `linux-gcc` | `linux-gcc-vcpkg-env` | Linux GCC portability tests, `--output-on-failure` |
 | `linux-clang` | `linux-clang-vcpkg-env` | Linux Clang portability tests, `--output-on-failure` |
 | `debug-gpu` | `debug-msvc-vcpkg-ninja-gpu` | Canonical MSVC+Ninja GPU tests (label filter: `gpu`), `--output-on-failure` |
-| `debug-nmake-gpu` | `debug-vcpkg-gpu` | Deprecated serial GPU fallback, `--output-on-failure` |
 | `debug-clangcl-gpu` | `debug-clangcl-vcpkg-gpu` | GPU tests only with clang-cl, `--output-on-failure` |
 
 ### Daily Usage
@@ -863,11 +857,10 @@ cmake --preset clangd
 
 Windows local builds can fail in ways that leave `cmake`, `ninja`, `cl`, or `ctest` silent for
 minutes. `debug-msvc-vcpkg-ninja` is the canonical Windows path; use the watchdog to distinguish a
-real stall from a long compile. NMake is deprecated and must not be selected preemptively.
+real stall from a long compile. NMake presets have been removed and must not be reconstructed.
 
-On localized MSVC installations, NMake/CMake `/showIncludes` depfiles may fail to persist header
-dependencies even though `cl` prints the include lines. Layout-sensitive Platform public headers are
-therefore also wired into relevant object rules through `DuctHeaderDependencies.cmake`; this prevents
+Historical localized MSVC `/showIncludes` depfile failures motivated explicit object dependencies
+for layout-sensitive Platform public headers through `DuctHeaderDependencies.cmake`; this prevents
 stale-object ABI mismatches when `engine/platform/event.h` or related Platform headers change.
 
 Use `tools/run_with_watchdog.ps1` for agent-driven verification and for any local command where
@@ -1443,8 +1436,8 @@ Each public header MUST be self-contained (no implicit includes).
 | Modular static targets (not one monolith) | Fast incremental builds, explicit dependencies, test isolation |
 | Separate engine and game repositories | Engine versioned independently, games do not pollute engine code |
 | Flat directory structure (no deep nesting) | Fast file location, IDE-friendly |
-| Ninja generator for canonical Windows CPU/GPU gates; NMake pending removal | `debug-msvc-vcpkg-ninja` and `debug-msvc-vcpkg-ninja-gpu` are the standard parallel paths; NMake presets remain deprecated compatibility only |
-| Explicit Platform header object dependencies under CMake | Localized MSVC `/showIncludes` output can leave NMake depfiles empty; Platform ABI headers are explicit object prerequisites for Platform consumers to avoid stale object ABI mismatches |
+| Ninja generator for all canonical Windows CPU/GPU/benchmark gates | `debug-msvc-vcpkg-ninja`, `debug-msvc-vcpkg-ninja-gpu`, and `release-msvc-vcpkg-ninja` are the standard parallel paths; no NMake preset remains |
+| Explicit Platform header object dependencies under CMake | Historical localized MSVC `/showIncludes` output could leave depfiles incomplete; Platform ABI headers are explicit object prerequisites for Platform consumers to avoid stale object ABI mismatches |
 | Configure-time try-compile uses static libraries | Avoids silent MSVC executable-link probes during CMake compiler detection; real executable links are still verified by normal build targets |
 | MSVC Debug info uses embedded `/Z7` under Ninja | Avoids `mspdbsrv.exe` hangs in local Debug/RelWithDebInfo builds while preserving debuggable symbols; older CMake versions get an explicit `/Z7` fallback |
 | C++20 module scanning disabled | The project uses C++20 language features but not C++20 modules; disabling scanner avoids unnecessary MSVC/Ninja dependency-scan steps and silent local build stalls |
@@ -1475,9 +1468,9 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 1460 GoogleTest cases are registered through CTest in the current
-`debug-nmake-no-benchmark` configuration; 1450 are enabled by default and 10 GPU/window integration
-tests are disabled unless GPU presets are used.
+**Test status:** GoogleTest cases are registered through CTest in the canonical
+`debug-msvc-ninja-no-benchmark` configuration. GPU/window integration tests are disabled unless the
+dedicated GPU presets are used; obtain fresh counts with `ctest -N` instead of hardcoding them here.
 
 **Next implementation targets (Phase 2+):**
 - `duct_resource` -- L4 resource management
