@@ -1,5 +1,5 @@
 name: Setup Linux build
-description: Install Duct Linux build dependencies and restore the compiler cache.
+description: Install Duct Linux build dependencies and restore vcpkg and compiler caches.
 
 inputs:
   cache-key:
@@ -24,10 +24,49 @@ runs:
       shell: bash
       run: |
         echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
+        echo "VCPKG_DEFAULT_BINARY_CACHE=${{ runner.temp }}/vcpkg-archives" >> "$GITHUB_ENV"
+        echo "VCPKG_DOWNLOADS=${{ runner.temp }}/vcpkg-downloads" >> "$GITHUB_ENV"
         echo "CCACHE_DIR=${{ github.workspace }}/.ccache" >> "$GITHUB_ENV"
         echo "CCACHE_BASEDIR=${{ github.workspace }}" >> "$GITHUB_ENV"
         echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
         echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+        mkdir -p \
+          "${{ runner.temp }}/vcpkg-archives" \
+          "${{ runner.temp }}/vcpkg-downloads"
+
+    - name: Resolve vcpkg cache identity
+      id: vcpkg-cache
+      shell: bash
+      run: |
+        manifest_hash="$(
+          {
+            cat "${{ github.workspace }}/vcpkg.json"
+            printf '\0'
+            cat "${{ github.workspace }}/vcpkg-configuration.json"
+          } |
+            sha256sum |
+            cut -d ' ' -f 1
+        )"
+        vcpkg_revision="$(git -C "$VCPKG_ROOT" rev-parse HEAD)"
+        echo "identity=${vcpkg_revision}-${manifest_hash}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore vcpkg source downloads
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/vcpkg-downloads
+        key: >-
+          duct-vcpkg-downloads-${{ runner.os }}-${{ steps.vcpkg-cache.outputs.identity }}
+        restore-keys: |
+          duct-vcpkg-downloads-${{ runner.os }}-
+
+    - name: Restore vcpkg binary cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/vcpkg-archives
+        key: >-
+          duct-vcpkg-binaries-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-key }}-${{ steps.vcpkg-cache.outputs.identity }}
+        restore-keys: |
+          duct-vcpkg-binaries-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-key }}-
 
     - name: Restore compiler cache
       uses: actions/cache@v4

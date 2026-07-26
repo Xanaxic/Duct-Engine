@@ -58,7 +58,8 @@ Hosted Ubuntu CI does not run Windows MSVC, Windows clang-cl, GPU/window tests, 
 or performance thresholds. GPU correctness is a local certification result unless a compatible
 self-hosted runner is deliberately registered; hard performance gates remain fixed-runner-only.
 Superseded runs for the same pull request are cancelled, hosted compiler caches are isolated by
-compiler/configuration, and each expensive job has an explicit timeout.
+compiler/configuration, vcpkg source downloads are shared by dependency identity, vcpkg binary
+caches are isolated by compiler/configuration, and each expensive job has an explicit timeout.
 
 Project Manager exact-RGBA comparison is a Windows reference-environment gate. Its checked-in corpus
 is versioned under `docs/reference/editor-ui/project-manager-preview/matrix-v4/`; the matrix runner
