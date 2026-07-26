@@ -24,6 +24,7 @@ CMakeUserPresets.json
 # Compiler outputs
 __pycache__/
 .pytest_cache/
+.pytest-managed/
 .tmp_test/
 .tmp_pytest/
 *.pyc
