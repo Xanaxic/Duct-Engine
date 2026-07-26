@@ -16,6 +16,10 @@
 #include <string_view>
 #include <utility>
 
+#ifndef DUCT_REPO_ROOT
+#error "DUCT_REPO_ROOT must identify the source checkout used by this repo-run test"
+#endif
+
 namespace {
 
 constexpr auto MakeGeneratedTestAtlases() {
@@ -36,11 +40,7 @@ constexpr auto MakeGeneratedTestAtlases() {
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
 [[nodiscard]] auto InterRegularFontPath() -> std::string {
-    return (std::filesystem::path{__FILE__}
-                .parent_path()
-                .parent_path()
-                .parent_path()
-                .parent_path() /
+    return (std::filesystem::path{DUCT_REPO_ROOT} /
             "resources/engine/ui/fonts/Inter-Regular.ttf")
         .string();
 }

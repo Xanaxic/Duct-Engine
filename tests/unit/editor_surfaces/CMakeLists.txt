@@ -12,6 +12,9 @@ duct_add_gtest(duct_test_editor_surfaces
         duct_editor_surfaces
     LABELS "unit;editor_surfaces"
 )
+target_compile_definitions(duct_test_editor_surfaces
+    PRIVATE DUCT_REPO_ROOT="${PROJECT_SOURCE_DIR}"
+)
 
 duct_add_gtest(duct_test_project_manager_surface_layout
     SOURCES

@@ -20,6 +20,10 @@
 #include <span>
 #include <string_view>
 
+#ifndef DUCT_REPO_ROOT
+#error "DUCT_REPO_ROOT must identify the source checkout used by this repo-run test"
+#endif
+
 namespace {
 
 using duct::imgui_backend::ImGuiContextOwner;
@@ -31,7 +35,7 @@ using duct::imgui_backend::UiFontGlyphCoverage;
 using duct::tests::rendering::MockDevice;
 
 auto RepoRoot() -> std::filesystem::path {
-    return std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path().parent_path();
+    return std::filesystem::path{DUCT_REPO_ROOT};
 }
 
 auto RepoFontPath(std::string_view fileName) -> std::filesystem::path {

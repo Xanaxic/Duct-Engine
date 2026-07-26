@@ -15,6 +15,9 @@ duct_add_gtest(duct_test_imgui_font_atlas
         duct_imgui_backend
     LABELS unit
 )
+target_compile_definitions(duct_test_imgui_font_atlas
+    PRIVATE DUCT_REPO_ROOT="${PROJECT_SOURCE_DIR}"
+)
 
 duct_add_gtest(duct_test_imgui_platform_input
     SOURCES test_imgui_platform_input.cpp
