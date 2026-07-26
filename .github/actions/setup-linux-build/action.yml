@@ -6,6 +6,26 @@ inputs:
     description: Compiler and configuration identity for the ccache namespace.
     required: true
 
+outputs:
+  vcpkg-downloads-cache-primary-key:
+    description: Primary key used to restore the vcpkg source download cache.
+    value: ${{ steps.vcpkg-downloads-cache.outputs.cache-primary-key }}
+  vcpkg-downloads-cache-hit:
+    description: Whether the vcpkg source download cache had an exact key hit.
+    value: ${{ steps.vcpkg-downloads-cache.outputs.cache-hit }}
+  vcpkg-binaries-cache-primary-key:
+    description: Primary key used to restore the vcpkg binary cache.
+    value: ${{ steps.vcpkg-binaries-cache.outputs.cache-primary-key }}
+  vcpkg-binaries-cache-hit:
+    description: Whether the vcpkg binary cache had an exact key hit.
+    value: ${{ steps.vcpkg-binaries-cache.outputs.cache-hit }}
+  compiler-cache-primary-key:
+    description: Primary key used to restore ccache.
+    value: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+  compiler-cache-hit:
+    description: Whether ccache had an exact key hit.
+    value: ${{ steps.compiler-cache.outputs.cache-hit }}
+
 runs:
   using: composite
   steps:
@@ -32,7 +52,29 @@ runs:
         echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
         mkdir -p \
           "${{ runner.temp }}/vcpkg-archives" \
-          "${{ runner.temp }}/vcpkg-downloads"
+          "${{ runner.temp }}/vcpkg-downloads" \
+          "${{ github.workspace }}/.ccache"
+
+    - name: Select pinned vcpkg toolchain
+      shell: bash
+      run: |
+        pinned_commit="$(tr -d '[:space:]' < "${{ github.workspace }}/cmake/vcpkg-version.txt")"
+        if [[ ! "$pinned_commit" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "Invalid pinned vcpkg commit: '$pinned_commit'" >&2
+          exit 1
+        fi
+
+        if ! git -C "$VCPKG_ROOT" cat-file -e "${pinned_commit}^{commit}" 2>/dev/null; then
+          git -C "$VCPKG_ROOT" fetch --depth 1 origin "$pinned_commit"
+        fi
+        git -C "$VCPKG_ROOT" checkout --detach "$pinned_commit"
+        "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+        actual_commit="$(git -C "$VCPKG_ROOT" rev-parse HEAD)"
+        if [[ "$actual_commit" != "$pinned_commit" ]]; then
+          echo "Pinned vcpkg checkout mismatch: expected=$pinned_commit actual=$actual_commit" >&2
+          exit 1
+        fi
 
     - name: Resolve vcpkg cache identity
       id: vcpkg-cache
@@ -51,7 +93,8 @@ runs:
         echo "identity=${vcpkg_revision}-${manifest_hash}" >> "$GITHUB_OUTPUT"
 
     - name: Restore vcpkg source downloads
-      uses: actions/cache@v4
+      id: vcpkg-downloads-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/vcpkg-downloads
         key: >-
@@ -60,7 +103,8 @@ runs:
           duct-vcpkg-downloads-${{ runner.os }}-
 
     - name: Restore vcpkg binary cache
-      uses: actions/cache@v4
+      id: vcpkg-binaries-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/vcpkg-archives
         key: >-
@@ -69,9 +113,10 @@ runs:
           duct-vcpkg-binaries-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-key }}-
 
     - name: Restore compiler cache
-      uses: actions/cache@v4
+      id: compiler-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .ccache
+        path: ${{ github.workspace }}/.ccache
         key: >-
           duct-ccache-${{ runner.os }}-${{ inputs.cache-key }}-${{ github.sha }}
         restore-keys: |

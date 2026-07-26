@@ -1,6 +1,7 @@
 {
   "name": "duct-engine",
   "version": "0.1.0",
+  "builtin-baseline": "8cc2c328d01d27914329cfc097abace97310bf39",
   "dependencies": [
     {
       "name": "sdl3",

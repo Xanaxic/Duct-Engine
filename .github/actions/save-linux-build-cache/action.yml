@@ -1,0 +1,52 @@
+name: Save Linux build caches
+description: Persist completed vcpkg and compiler cache work even when a later build step fails.
+
+inputs:
+  vcpkg-downloads-cache-primary-key:
+    description: Primary key returned by the vcpkg source download cache restore.
+    required: true
+  vcpkg-downloads-cache-hit:
+    description: Exact-hit result returned by the vcpkg source download cache restore.
+    required: true
+  vcpkg-binaries-cache-primary-key:
+    description: Primary key returned by the vcpkg binary cache restore.
+    required: true
+  vcpkg-binaries-cache-hit:
+    description: Exact-hit result returned by the vcpkg binary cache restore.
+    required: true
+  compiler-cache-primary-key:
+    description: Primary key returned by the compiler cache restore.
+    required: true
+  compiler-cache-hit:
+    description: Exact-hit result returned by the compiler cache restore.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Save vcpkg source downloads
+      if: >-
+        inputs.vcpkg-downloads-cache-hit != 'true' &&
+        inputs.vcpkg-downloads-cache-primary-key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/vcpkg-downloads
+        key: ${{ inputs.vcpkg-downloads-cache-primary-key }}
+
+    - name: Save vcpkg binary cache
+      if: >-
+        inputs.vcpkg-binaries-cache-hit != 'true' &&
+        inputs.vcpkg-binaries-cache-primary-key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/vcpkg-archives
+        key: ${{ inputs.vcpkg-binaries-cache-primary-key }}
+
+    - name: Save compiler cache
+      if: >-
+        inputs.compiler-cache-hit != 'true' &&
+        inputs.compiler-cache-primary-key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: ${{ inputs.compiler-cache-primary-key }}

@@ -30,18 +30,23 @@ jobs:
   clang-debug:
     name: Linux Clang Debug
     if: inputs.run_clang_debug
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-linux-build
+        id: linux-build-cache
         with:
           cache-key: clang-debug
 
       - name: Configure
         run: >-
+          python3 tools/ci/run_cmake_configure_with_retry.py
+          --max-attempts 2
+          --initial-delay-seconds 30
+          --
           cmake --preset linux-clang-vcpkg-env
           -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
@@ -60,21 +65,43 @@ jobs:
         if: always()
         run: ccache --show-stats
 
+      - name: Save Linux build caches
+        if: always() && steps.linux-build-cache.outcome == 'success'
+        uses: ./.github/actions/save-linux-build-cache
+        with:
+          vcpkg-downloads-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-primary-key }}
+          vcpkg-downloads-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-hit }}
+          vcpkg-binaries-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-primary-key }}
+          vcpkg-binaries-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-hit }}
+          compiler-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-primary-key }}
+          compiler-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-hit }}
+
   tsan:
     name: Clang TSan
     if: inputs.run_tsan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-linux-build
+        id: linux-build-cache
         with:
           cache-key: clang-tsan
 
       - name: Configure
         run: >-
+          python3 tools/ci/run_cmake_configure_with_retry.py
+          --max-attempts 2
+          --initial-delay-seconds 30
+          --
           cmake --preset linux-clang-tsan
           -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
@@ -93,25 +120,47 @@ jobs:
         if: always()
         run: ccache --show-stats
 
+      - name: Save Linux build caches
+        if: always() && steps.linux-build-cache.outcome == 'success'
+        uses: ./.github/actions/save-linux-build-cache
+        with:
+          vcpkg-downloads-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-primary-key }}
+          vcpkg-downloads-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-hit }}
+          vcpkg-binaries-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-primary-key }}
+          vcpkg-binaries-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-hit }}
+          compiler-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-primary-key }}
+          compiler-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-hit }}
+
   benchmark-health:
     name: Benchmark health (Linux, RelWithDebInfo)
     if: inputs.run_benchmark_health
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.11"
 
       - uses: ./.github/actions/setup-linux-build
+        id: linux-build-cache
         with:
           cache-key: clang-relwithdebinfo-benchmark
 
       - name: Configure
         run: >-
+          python3 tools/ci/run_cmake_configure_with_retry.py
+          --max-attempts 2
+          --initial-delay-seconds 30
+          --
           cmake --preset linux-clang-release-vcpkg-env
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -144,9 +193,26 @@ jobs:
         if: always()
         run: ccache --show-stats
 
+      - name: Save Linux build caches
+        if: always() && steps.linux-build-cache.outcome == 'success'
+        uses: ./.github/actions/save-linux-build-cache
+        with:
+          vcpkg-downloads-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-primary-key }}
+          vcpkg-downloads-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-hit }}
+          vcpkg-binaries-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-primary-key }}
+          vcpkg-binaries-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-hit }}
+          compiler-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-primary-key }}
+          compiler-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-hit }}
+
       - name: Upload benchmark trend artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: benchmark-results-linux
           path: |

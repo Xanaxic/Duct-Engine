@@ -27,29 +27,42 @@ fresh count matters.
 
 ## Current CI Gates
 
-GitHub Actions separates the required pull-request path from explicitly dispatched deep audits and
-self-hosted certification. The required path runs cheap preflight checks first, then Linux GCC, then
-Clang ASan+UBSan only after GCC succeeds. A fail-closed path classifier skips C++ compilation only
-for explicit documentation-only changes; unknown or unavailable diffs require the C++ gates.
+GitHub Actions are manual-only for the current solo-maintainer private repository. `git push`,
+including a push to a branch with an open pull request, does not start a workflow. A deliberately
+dispatched `CI` run executes cheap preflight checks first, then Linux GCC, then Clang ASan+UBSan only
+after GCC succeeds. Manual `CI` dispatch is fail-closed and runs the C++ gates; it does not infer a
+documentation-only exemption from an unavailable pull-request diff.
+Hosted Linux jobs use the explicit `ubuntu-24.04` runner contract. Both the vcpkg tool checkout and
+the manifest builtin registry baseline use the commit in `cmake/vcpkg-version.txt`, and external
+GitHub Actions are pinned to immutable commit SHAs.
 
-This repository has no registered GitHub GPU runner. Rendering-related PRs therefore record that
-fresh local GPU evidence is needed, but they do not queue or fail on an unavailable runner. The
+Code batches may still use short-lived branches and pull requests for history and review, but remote
+validation runs only when the maintainer explicitly selects **Run workflow**. `CI / Required` is the
+aggregate result inside that manual run; it is neither an automatic merge gate nor a claim that the
+current GitHub plan enforces branch protection. Local gates are the normal pre-push evidence, while
+manual hosted CI is reserved for deliberate Linux/sanitizer verification. Automatic pull-request
+and `push: main` triggers can be restored later if the repository plan, budget, or collaboration
+model changes.
+
+This repository has no registered GitHub GPU runner. A manually dispatched CI run can therefore
+record that fresh local GPU evidence is needed, but it does not queue or fail on an unavailable
+runner. The
 strict Windows GPU and fixed-runner performance workflows are manual-only and become executable
 only when compatible self-hosted runners are explicitly registered.
 
 | Gate | Source | Current behavior |
 |---|---|---|
-| Required preflight | `.github/workflows/ci.yml` | installs `tools/archmap[test]`; validates ArchMap and fixtures; runs include/build-graph/error-policy checks plus `tools/tests` and `tools/build_test/tests` before any C++ runner is allocated |
-| Linux GCC | `.github/workflows/ci.yml`, `CMakePresets.json` | required for non-documentation changes; configure/build with `linux-gcc-vcpkg-env`, then unit + non-GPU integration tests |
-| ASan+UBSan | `.github/workflows/ci.yml`, `CMakePresets.json` | required for non-documentation changes after GCC succeeds; the Clang sanitizer build supplies the routine PR Clang compiler coverage |
+| Manual CI preflight | `.github/workflows/ci.yml` | installs `tools/archmap[test]`; validates ArchMap and fixtures; runs include/build-graph/error-policy checks plus `tools/tests` and `tools/build_test/tests` before any C++ runner is allocated |
+| Linux GCC | `.github/workflows/ci.yml`, `CMakePresets.json` | mandatory within a manual `CI` run; configures/builds with `linux-gcc-vcpkg-env`, then runs unit + non-GPU integration tests |
+| ASan+UBSan | `.github/workflows/ci.yml`, `CMakePresets.json` | mandatory within a manual `CI` run after GCC succeeds; supplies Clang compiler and sanitizer coverage |
 | Linux Clang Debug | `.github/workflows/ci-deep.yml`, `CMakePresets.json` | explicit deep-audit input; normal `linux-clang-vcpkg-env` build with unit + non-GPU integration tests |
-| TSan | `.github/workflows/ci-deep.yml`, `CMakePresets.json` | explicit deep-audit input running `linux-clang-tsan`; concurrency-sensitive changes are reported by the PR classifier but do not automatically spend a TSan runner |
+| TSan | `.github/workflows/ci-deep.yml`, `CMakePresets.json` | explicit deep-audit input running `linux-clang-tsan`; it never starts from a push |
 | Benchmark health | `.github/workflows/ci-deep.yml`, `tests/CMakeLists.txt`, `tests/benchmark/CMakeLists.txt` | benchmark targets are excluded from default builds; the explicit deep-audit input builds the `duct_benchmarks` aggregate target, runs the benchmark preset, and records trend-only artifacts |
 | Include/build-graph/error-policy boundaries | `.github/workflows/ci.yml`, `tools/*` | preflight failure before hosted C++ compilation |
 | Unit tests | `.github/workflows/ci.yml` | `ctest -L unit --output-on-failure` |
 | Python tools/resource artifact tests | `.github/workflows/ci.yml`, `tests/CMakeLists.txt`, `tools/tests`, `tools/build_test/tests` | run once directly in preflight for early failure; `duct_py_tools_tests` remains available to local CTest with labels `unit;tools`, while hosted compiler jobs exclude the `tools` label |
 | Non-GPU integration | `.github/workflows/ci.yml` | `ctest -L integration -LE "gpu|window|vulkan" --output-on-failure` |
-| GPU evidence planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | classifies changed paths and emits a non-blocking PR summary when rendering/RHI/shader/resource residency/GPU upload/window/application GPU integration/shared rendering helper/CI gate changes need fresh local GPU evidence |
+| GPU evidence planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | a manual `CI` run emits a non-blocking summary when fresh local GPU evidence is advised |
 | Strict GPU rendering | `.github/workflows/gpu-rendering.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | isolated workflow dispatch on a future registered Windows GPU runner; it does not fan out hosted Linux jobs |
 | Fixed-runner performance gate | `.github/workflows/benchmark-performance.yml`, `tools/benchmark/*` | isolated workflow dispatch on a fixed baseline runner; builds `duct_benchmarks`, runs `release-benchmark`, aggregates results, and compares with `compare_results.py --gate` |
 | Project Manager baseline integrity | `tools/ui_visual/project_manager_visual_baselines.py`, `tools/tests/test_project_manager_visual_baselines.py` | the normal Python tools/unit gate validates corpus completeness, hashes, provenance and fail-closed approval behavior; it does not capture windows or approve new images |
@@ -57,9 +70,25 @@ only when compatible self-hosted runners are explicitly registered.
 Hosted Ubuntu CI does not run Windows MSVC, Windows clang-cl, GPU/window tests, golden image tests,
 or performance thresholds. GPU correctness is a local certification result unless a compatible
 self-hosted runner is deliberately registered; hard performance gates remain fixed-runner-only.
-Superseded runs for the same pull request are cancelled, hosted compiler caches are isolated by
+Superseded manual runs for the same ref are cancelled, hosted compiler caches are isolated by
 compiler/configuration, vcpkg source downloads are shared by dependency identity, vcpkg binary
 caches are isolated by compiler/configuration, and each expensive job has an explicit timeout.
+
+Hosted Linux dependency provisioning follows an explicit lifecycle:
+
+1. `setup-linux-build` restores the vcpkg source-download cache, compiler/configuration-specific
+   vcpkg binary cache, and ccache.
+2. CMake configure runs through `tools/ci/run_cmake_configure_with_retry.py`. The wrapper retries
+   once on the same runner only when the captured vcpkg diagnostics prove a transient HTTP, DNS,
+   connection, or timeout failure. Deterministic CMake and dependency build failures are not retried.
+3. `save-linux-build-cache` runs with `always()` after compiler-cache reporting. A configure, build,
+   or test failure therefore preserves completed downloads, valid vcpkg binary archives, and
+   compiler outputs under their content/configuration keys instead of forcing the next run to start
+   cold. An exact cache hit is never overwritten.
+
+These caches are dependency/compiler acceleration state, not uploaded CMake build trees or product
+artifacts. GitHub cache eviction and job cancellation can still remove or prevent cache state, so a
+cache hit is an optimization rather than correctness evidence.
 
 Project Manager exact-RGBA comparison is a Windows reference-environment gate. Its checked-in corpus
 is versioned under `docs/reference/editor-ui/project-manager-preview/matrix-v4/`; the matrix runner
@@ -227,7 +256,7 @@ hard `--gate` mode only; they must not turn the default unit/GPU correctness gat
 |---|---|
 | Docs-only ArchMap/front-matter/status change | update front-matter/status markers, `archmap check`, `archmap generate`, `archmap check --generated`, `pytest tools/archmap/tests`, `git diff --check` |
 | Core/Platform/Resource/ECS source change | Windows local configure/build/ctest or equivalent CI/Linux gate, plus targeted tests |
-| Rendering RHI/Vulkan/GPU upload/window/shader/resource residency change | targeted rendering unit tests, non-GPU integration, and a fresh local strict GPU rendering result when rendering correctness is claimed; PR CI records this evidence requirement but cannot execute it |
+| Rendering RHI/Vulkan/GPU upload/window/shader/resource residency change | targeted rendering unit tests, non-GPU integration, and a fresh local strict GPU rendering result when rendering correctness is claimed; a manual hosted CI run can record this evidence requirement but cannot execute it |
 | Serialization/persistent format change | unit tests for binary reader/writer/schema evolution plus explicit migration/version review |
 | Asset importer/tooling or checked-in resource metadata change | `python -m pytest tools/tests tools/build_test/tests -q` locally, plus the CTest-registered `duct_py_tools_tests` gate in default unit suites |
 | Public module dependency change | `archmap check`, include-boundary check, CMake configure/build |

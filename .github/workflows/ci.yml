@@ -1,12 +1,10 @@
 name: CI
 
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -15,7 +13,7 @@ permissions:
 jobs:
   classify:
     name: Change classification
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       requires_cpp: ${{ steps.classify.outputs.requires_cpp }}
@@ -25,11 +23,11 @@ jobs:
       requires_gpu: ${{ steps.classify.outputs.requires_gpu }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.11"
 
@@ -37,19 +35,11 @@ jobs:
         id: classify
         shell: bash
         run: |
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            python tools/ci/classify_changed_paths.py \
-              --base-ref "${{ github.event.pull_request.base.sha }}" \
-              --head-ref "${{ github.event.pull_request.head.sha }}" \
-              --format github
-          else
-            python tools/ci/classify_changed_paths.py \
-              --path ".github/workflows/ci.yml" \
-              --format github
-          fi
+          python tools/ci/classify_changed_paths.py \
+            --path ".github/workflows/ci.yml" \
+            --format github
 
       - name: Report optional deep-audit evidence
-        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           {
@@ -60,8 +50,7 @@ jobs:
             echo "- Benchmark audit advised: \`${{ steps.classify.outputs.requires_benchmark }}\`"
             echo "- Local GPU evidence advised: \`${{ steps.classify.outputs.requires_gpu }}\`"
             echo
-            echo "TSan and benchmark health are explicit deep-audit jobs; hosted PR CI does not"
-            echo "spend runner minutes on them automatically."
+            echo "TSan and benchmark health are separate manual deep-audit workflows."
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [[ "${{ steps.classify.outputs.requires_gpu }}" == "true" ]]; then
@@ -71,13 +60,13 @@ jobs:
   preflight:
     name: Preflight
     needs: classify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.11"
 
@@ -115,18 +104,23 @@ jobs:
     name: Linux GCC
     needs: [classify, preflight]
     if: needs.classify.outputs.requires_cpp == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-linux-build
+        id: linux-build-cache
         with:
           cache-key: gcc-debug
 
       - name: Configure
         run: >-
+          python3 tools/ci/run_cmake_configure_with_retry.py
+          --max-attempts 2
+          --initial-delay-seconds 30
+          --
           cmake --preset linux-gcc-vcpkg-env
           -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
@@ -145,24 +139,46 @@ jobs:
         if: always()
         run: ccache --show-stats
 
+      - name: Save Linux build caches
+        if: always() && steps.linux-build-cache.outcome == 'success'
+        uses: ./.github/actions/save-linux-build-cache
+        with:
+          vcpkg-downloads-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-primary-key }}
+          vcpkg-downloads-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-hit }}
+          vcpkg-binaries-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-primary-key }}
+          vcpkg-binaries-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-hit }}
+          compiler-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-primary-key }}
+          compiler-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-hit }}
+
   asan_ubsan:
     name: Clang ASan+UBSan
     needs: [classify, linux_gcc]
     if: >-
       needs.classify.outputs.requires_sanitizers == 'true' &&
       needs.linux_gcc.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-linux-build
+        id: linux-build-cache
         with:
           cache-key: clang-asan-ubsan
 
       - name: Configure
         run: >-
+          python3 tools/ci/run_cmake_configure_with_retry.py
+          --max-attempts 2
+          --initial-delay-seconds 30
+          --
           cmake --preset linux-clang-asan-ubsan
           -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
@@ -181,11 +197,28 @@ jobs:
         if: always()
         run: ccache --show-stats
 
+      - name: Save Linux build caches
+        if: always() && steps.linux-build-cache.outcome == 'success'
+        uses: ./.github/actions/save-linux-build-cache
+        with:
+          vcpkg-downloads-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-primary-key }}
+          vcpkg-downloads-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-downloads-cache-hit }}
+          vcpkg-binaries-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-primary-key }}
+          vcpkg-binaries-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.vcpkg-binaries-cache-hit }}
+          compiler-cache-primary-key: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-primary-key }}
+          compiler-cache-hit: >-
+            ${{ steps.linux-build-cache.outputs.compiler-cache-hit }}
+
   required:
     name: Required
     needs: [classify, preflight, linux_gcc, asan_ubsan]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
 
     steps:
