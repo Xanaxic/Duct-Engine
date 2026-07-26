@@ -9,7 +9,6 @@ import platform
 import re
 import subprocess
 import sys
-import time
 import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -559,7 +558,6 @@ def run_test(
     xml_path = runner_directory / "gtest.xml"
     metadata_path = runner_directory / "case.json"
     started_at_utc = _utc_now()
-    started_at_ns = time.time_ns()
     base_metadata = {
         "schemaVersion": 1,
         "invocationId": invocation.invocation_id,
@@ -601,7 +599,10 @@ def run_test(
         xml_error = str(exc)
 
     completed_at_utc = _utc_now()
-    xml_fresh = xml_path.is_file() and xml_path.stat().st_mtime_ns >= started_at_ns
+    # Every case receives a newly created, collision-resistant directory. An XML file cannot be
+    # inherited from an earlier invocation, so existence here is stronger and more portable than
+    # comparing filesystem timestamps (whose resolution varies across host/mount combinations).
+    xml_fresh = xml_path.is_file()
     test_result = TestResult(
         name=test.name,
         target=target,

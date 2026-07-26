@@ -432,30 +432,12 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
     }
 
     std::vector<std::byte> stagingBytes(static_cast<std::size_t>(stagingSize), std::byte{0});
-    std::vector<rhi::BlockingCopyCommand> commands;
-    commands.reserve(batch.impl_->copies.size());
     for (std::size_t index = 0; index < batch.impl_->copies.size(); ++index) {
         const auto offset = offsets[index];
         std::visit(
             [&](const auto& typed) {
                 std::copy(typed.bytes.begin(), typed.bytes.end(),
                           stagingBytes.begin() + static_cast<std::size_t>(offset));
-                using T = std::decay_t<decltype(typed)>;
-                if constexpr (std::is_same_v<T, GpuUploadBatch::Impl::PendingBuffer>) {
-                    commands.emplace_back(rhi::BlockingBufferCopy{
-                        .dst = typed.dst,
-                        .srcOffset = offset,
-                        .dstOffset = typed.dstOffset,
-                        .size = static_cast<std::uint64_t>(typed.bytes.size()),
-                    });
-                } else {
-                    auto region = typed.region;
-                    region.bufferOffset = offset;
-                    commands.emplace_back(rhi::BlockingBufferToTextureCopy{
-                        .dst = typed.dst,
-                        .region = region,
-                    });
-                }
             },
             batch.impl_->copies[index]);
     }
@@ -494,8 +476,32 @@ auto GpuRuntime::SubmitUploadBatch(GpuUploadBatch& batch) -> Result<GpuUploadBat
                                     "GpuRuntime::SubmitUploadBatch: staging creation failed");
     }
     const auto staging = stagingResult.Unwrap();
-    for (auto& command : commands) {
-        std::visit([&](auto& typed) { typed.src = staging; }, command);
+    std::vector<rhi::BlockingCopyCommand> commands;
+    commands.reserve(batch.impl_->copies.size());
+    for (std::size_t index = 0; index < batch.impl_->copies.size(); ++index) {
+        const auto offset = offsets[index];
+        std::visit(
+            [&](const auto& typed) {
+                using T = std::decay_t<decltype(typed)>;
+                if constexpr (std::is_same_v<T, GpuUploadBatch::Impl::PendingBuffer>) {
+                    commands.emplace_back(rhi::BlockingBufferCopy{
+                        .src = staging,
+                        .dst = typed.dst,
+                        .srcOffset = offset,
+                        .dstOffset = typed.dstOffset,
+                        .size = static_cast<std::uint64_t>(typed.bytes.size()),
+                    });
+                } else {
+                    auto region = typed.region;
+                    region.bufferOffset = offset;
+                    commands.emplace_back(rhi::BlockingBufferToTextureCopy{
+                        .src = staging,
+                        .dst = typed.dst,
+                        .region = region,
+                    });
+                }
+            },
+            batch.impl_->copies[index]);
     }
     auto writeResult = state_->device->WriteBuffer(staging, 0, stagingBytes);
     if (writeResult.IsErr()) {

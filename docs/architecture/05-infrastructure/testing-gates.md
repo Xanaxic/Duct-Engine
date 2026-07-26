@@ -27,10 +27,11 @@ fresh count matters.
 
 ## Current CI Gates
 
-GitHub Actions runs the default CPU/tooling gates on hosted Ubuntu runners. Rendering-related PRs
-also require the strict self-hosted Windows GPU gate; the GPU runner is assumed to have a real GPU,
-display/window session, Vulkan driver, D3D12-capable adapter, MSVC environment, and network access
-for pinned test assets.
+GitHub Actions runs the default CPU/tooling gates on hosted Ubuntu runners. This repository has no
+registered GitHub GPU runner. Rendering-related PRs therefore record that fresh local GPU evidence
+is needed, but they do not queue or fail on an unavailable runner. The strict Windows GPU workflow
+is manual-only and becomes executable only when a compatible self-hosted runner is explicitly
+registered.
 
 | Gate | Source | Current behavior |
 |---|---|---|
@@ -43,14 +44,14 @@ for pinned test assets.
 | Unit tests | `.github/workflows/ci.yml` | `ctest -L unit --output-on-failure` |
 | Python tools/resource artifact tests | `tests/CMakeLists.txt`, `tools/tests`, `tools/build_test/tests` | `duct_py_tools_tests` is registered with CTest labels `unit;tools`, so the existing unit CTest gate validates generator behavior, build/test diagnostics, and checked-in engine resource metadata |
 | Non-GPU integration | `.github/workflows/ci.yml` | `ctest -L integration -LE "gpu|window|vulkan" --output-on-failure` |
-| GPU gate planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | classifies changed paths and marks rendering/RHI/shader/resource residency/GPU upload/window/application GPU integration/shared rendering helper/CI gate changes as requiring the strict GPU gate |
-| Strict GPU rendering | `.github/workflows/ci.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | required for rendering-related PRs; configures `debug-msvc-vcpkg-ninja-gpu-assets`, fetches real-content assets, builds `debug-msvc-vcpkg-ninja-gpu`, and runs every manifest target through the exact CTest executable recorded by that build tree, with zero-test/disabled/skipped failures treated as gate failures |
-| Required GPU status | `.github/workflows/ci.yml` | always runs and fails if `gpu-gate-plan` required GPU but the self-hosted GPU job did not succeed |
+| GPU evidence planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | classifies changed paths and emits a non-blocking PR summary when rendering/RHI/shader/resource residency/GPU upload/window/application GPU integration/shared rendering helper/CI gate changes need fresh local GPU evidence |
+| Strict GPU rendering | `.github/workflows/ci.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | local certification path plus explicit `workflow_dispatch(run_gpu_gate=true)` support for a future registered self-hosted runner; configures `debug-msvc-vcpkg-ninja-gpu-assets`, fetches real-content assets, builds `debug-msvc-vcpkg-ninja-gpu`, and treats zero-test/disabled/skipped results as failures |
 | Fixed-runner performance gate | `.github/workflows/ci.yml`, `tools/benchmark/*` | workflow-dispatch only on a fixed baseline runner; runs `release-benchmark`, aggregates results, and compares with `compare_results.py --gate` |
 | Project Manager baseline integrity | `tools/ui_visual/project_manager_visual_baselines.py`, `tools/tests/test_project_manager_visual_baselines.py` | the normal Python tools/unit gate validates corpus completeness, hashes, provenance and fail-closed approval behavior; it does not capture windows or approve new images |
 
 Hosted Ubuntu CI does not run Windows MSVC, Windows clang-cl, GPU/window tests, golden image tests,
-or performance thresholds. GPU correctness and hard performance gates are self-hosted runner gates.
+or performance thresholds. GPU correctness is a local certification result unless a compatible
+self-hosted runner is deliberately registered; hard performance gates remain fixed-runner-only.
 
 Project Manager exact-RGBA comparison is a Windows reference-environment gate. Its checked-in corpus
 is versioned under `docs/reference/editor-ui/project-manager-preview/matrix-v4/`; the matrix runner
@@ -104,7 +105,9 @@ an environment blocker, not a passing sanitizer result.
 GPU/window rendering tests have two modes:
 
 - Local exploratory mode: opt-in through the GPU presets below.
-- Rendering PR gate mode: mandatory when `gpu-gate-plan` marks a change as rendering-related.
+- Local strict certification mode: required evidence when rendering correctness is claimed.
+- Manual self-hosted mode: available only through explicit workflow dispatch after a compatible
+  runner has been registered.
 
 - Configure with `DUCT_ENABLE_GPU_TESTS=ON` through `debug-msvc-vcpkg-ninja-gpu` or
   `debug-clangcl-vcpkg-gpu`.
@@ -112,7 +115,7 @@ GPU/window rendering tests have two modes:
   `ctest --preset debug-clangcl-gpu --output-on-failure`.
 - These tests require a GPU-capable backend or equivalent adapter plus a window/display environment.
 
-Strict CI uses `debug-msvc-vcpkg-ninja-gpu-assets`, builds `duct_fetch_gltf_samples` through
+Strict certification uses `debug-msvc-vcpkg-ninja-gpu-assets`, builds `duct_fetch_gltf_samples` through
 `debug-msvc-vcpkg-ninja-gpu`, then runs
 `tools/ci/run_gpu_rendering_gate.py --preset debug-gpu --manifest tools/ci/rendering_gpu_gate_manifest.json --strict-no-skips`.
 In this mode:
@@ -216,7 +219,7 @@ hard `--gate` mode only; they must not turn the default unit/GPU correctness gat
 |---|---|
 | Docs-only ArchMap/front-matter/status change | update front-matter/status markers, `archmap check`, `archmap generate`, `archmap check --generated`, `pytest tools/archmap/tests`, `git diff --check` |
 | Core/Platform/Resource/ECS source change | Windows local configure/build/ctest or equivalent CI/Linux gate, plus targeted tests |
-| Rendering RHI/Vulkan/GPU upload/window/shader/resource residency change | targeted rendering unit tests, non-GPU integration, and strict GPU rendering gate on the self-hosted GPU runner |
+| Rendering RHI/Vulkan/GPU upload/window/shader/resource residency change | targeted rendering unit tests, non-GPU integration, and a fresh local strict GPU rendering result when rendering correctness is claimed; PR CI records this evidence requirement but cannot execute it |
 | Serialization/persistent format change | unit tests for binary reader/writer/schema evolution plus explicit migration/version review |
 | Asset importer/tooling or checked-in resource metadata change | `python -m pytest tools/tests tools/build_test/tests -q` locally, plus the CTest-registered `duct_py_tools_tests` gate in default unit suites |
 | Public module dependency change | `archmap check`, include-boundary check, CMake configure/build |
@@ -225,7 +228,8 @@ hard `--gate` mode only; they must not turn the default unit/GPU correctness gat
 
 - Do not cite stale hardcoded CTest totals as proof of coverage.
 - Do not treat skipped GPU/window tests as rendering correctness.
-- Do not treat a self-hosted GPU runner skip as an acceptable PR result; the runner is required to have GPU/window/Vulkan/D3D12 capability.
+- Do not treat the absence or skip of a remote GPU job as rendering correctness evidence.
+- If a self-hosted GPU workflow is explicitly dispatched, its runner must have GPU/window/Vulkan/D3D12 capability and the strict job must pass.
 - Do not treat benchmark output as a performance gate without a baseline and threshold.
 - Do not call Windows verification a CI gate until GitHub Actions actually runs it.
 - Do not hide flaky tests by removing labels or broadening skip conditions.

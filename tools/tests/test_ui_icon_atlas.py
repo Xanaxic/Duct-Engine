@@ -3,11 +3,13 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "ui_icon_atlas" / "build_editor_icon_atlas.py"
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("build_editor_icon_atlas", MODULE_PATH)
 assert SPEC is not None
 atlas = importlib.util.module_from_spec(SPEC)
@@ -542,6 +544,38 @@ def test_generator_rejects_resvg_binary_hash_mismatch(tmp_path: Path, monkeypatc
         assert "hash mismatch" in str(exc)
     else:
         raise AssertionError("resvg hash mismatch should fail")
+
+
+def test_generator_rejects_non_executable_linux_resvg(tmp_path: Path, monkeypatch) -> None:
+    binary = tmp_path / "resvg"
+    binary.write_bytes(b"not executable")
+    monkeypatch.setattr(atlas.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(atlas.os, "access", lambda path, mode: False)
+
+    try:
+        atlas.validate_resvg_binary(binary)
+    except RuntimeError as exc:
+        assert "must be tracked with Git mode 100755" in str(exc)
+    else:
+        raise AssertionError("non-executable Linux resvg should fail")
+
+
+def test_vendored_linux_resvg_is_tracked_executable() -> None:
+    result = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "--stage",
+            "--",
+            "tools/ui_icon_atlas/vendor/resvg/linux-x86_64/resvg",
+        ],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout.startswith("100755 ")
 
 
 def test_generator_rejects_source_rect(tmp_path: Path) -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 from pathlib import Path, PurePosixPath
 
@@ -392,6 +393,7 @@ def test_run_test_writes_exact_case_metadata_and_environment(tmp_path: Path, mon
         observed_env.update(env)
         xml_path = Path(env["GTEST_OUTPUT"].removeprefix("xml:"))
         _write_gtest_xml(xml_path)
+        os.utime(xml_path, ns=(1, 1))
         return subprocess.CompletedProcess(args=args, returncode=0, stdout="ok")
 
     monkeypatch.setattr(module, "_run", fake_run)

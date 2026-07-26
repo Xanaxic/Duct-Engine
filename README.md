@@ -129,7 +129,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 | ------ | ------ |
 | 编译 | Windows 本地使用 `debug-msvc-vcpkg-ninja`；失败或静默停滞时回退 `debug-clangcl-vcpkg` |
 | CTest | 默认非 GPU 测试走 `debug-msvc-ninja-no-benchmark`；compiler fallback 对应 `debug-clangcl` |
-| CI | `.github/workflows/ci.yml` 覆盖 hosted Ubuntu CPU/tooling 门禁；渲染相关 PR 额外要求 self-hosted Windows GPU 门禁 |
+| CI | `.github/workflows/ci.yml` 覆盖 hosted Ubuntu CPU/tooling 门禁；渲染相关 PR 记录本地 GPU 证据需求，但不调度仓库中不存在的 GPU runner |
 | 代码格式 | `.clang-format` 规范 |
 | Include Boundary | `python tools/check_include_boundaries.py` |
 
@@ -170,8 +170,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   以及 D3D12 clear / resource / command-list / Forward / real model gates）需要本机 GPU + 显示环境。默认 local flow
   仍 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或
   `debug-msvc-vcpkg-ninja-gpu` preset 启用。
-  渲染相关 PR 由 self-hosted Windows GPU runner 跑 strict gate；该 runner 缺 GPU、窗口、driver、
-  fetched assets 或出现 GTest skip 都是门禁失败。
+  GitHub-hosted PR CI 没有 GPU runner，只记录渲染相关改动需要本地 strict gate 证据；不得把
+  远程 skip 写成 GPU 通过。显式注册 self-hosted Windows GPU runner 后，仍可通过手动 workflow
+  dispatch 执行同一 strict gate；缺 GPU、窗口、driver、fetched assets 或出现 GTest skip 都会失败。
 - GPU 集成测试通过 public RHI/dispatch 入口验证后端行为；backend-private 单元测试仍可直接链接具体后端 target。
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符 / GPU memory scaling 仍是 v0+foundation：Vulkan descriptor pools 有上限增长和预算诊断，
@@ -287,7 +288,7 @@ GPU/window 集成测试（需要 Vulkan/D3D12 GPU + 显示环境）：
 .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure
 ```
 
-渲染相关 PR 的 strict GPU gate 使用 fetched real-content assets：
+渲染相关改动的本地 strict GPU gate 使用 fetched real-content assets：
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets

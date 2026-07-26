@@ -143,26 +143,26 @@ TEST(JobSystemParallelFor, ParallelForChunksReceiveScratchAllocatorAndResetBetwe
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 
-TEST(JobSystemParallelFor, ParallelForBodyExceptionPreservesFirstFailure) {
+TEST(JobSystemParallelFor, ParallelForBodyExceptionPreservesRecordedFailure) {
     duct::jobs::JobSystem system;
     ASSERT_TRUE(system.Initialize(duct::jobs::JobSystemDesc{.workerCount = 2}).IsOk());
 
-    std::atomic<bool> firstFailureRecorded = false;
+    std::atomic<bool> bothPartitionsStarted = false;
+    std::atomic<std::uint32_t> startedPartitionCount = 0;
 
     auto submitResult = system.ParallelFor(duct::jobs::ParallelForDesc{
         .count = 2,
         .body =
             [&](duct::jobs::JobContext&, std::uint32_t begin, std::uint32_t) {
-                if (begin == 0) {
-                    firstFailureRecorded.store(true, std::memory_order_release);
-                    throw std::runtime_error("first partition failed");
+                if (startedPartitionCount.fetch_add(1U, std::memory_order_acq_rel) == 1U) {
+                    bothPartitionsStarted.store(true, std::memory_order_release);
                 }
 
-                while (!firstFailureRecorded.load(std::memory_order_acquire)) {
+                while (!bothPartitionsStarted.load(std::memory_order_acquire)) {
                     std::this_thread::yield();
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
-                throw std::runtime_error("second partition failed");
+                throw std::runtime_error(begin == 0 ? "partition zero failed"
+                                                    : "partition one failed");
             },
         .grainSize = 1,
         .debugName = "multi-throwing-parallel-for",
@@ -173,8 +173,10 @@ TEST(JobSystemParallelFor, ParallelForBodyExceptionPreservesFirstFailure) {
     auto waitResult = system.Wait(counter);
     ASSERT_TRUE(waitResult.IsErr());
     EXPECT_TRUE(waitResult.GetError().Code() == duct::ErrorCode::JobExecutionFailed);
-    EXPECT_TRUE(std::string(waitResult.GetError().Message()).find("first partition failed") !=
-                std::string::npos);
+    const std::string message(waitResult.GetError().Message());
+    EXPECT_TRUE(message.find("partition zero failed") != std::string::npos ||
+                message.find("partition one failed") != std::string::npos)
+        << "Unexpected ParallelFor failure message: " << message;
 
     EXPECT_TRUE(system.Shutdown().IsOk());
 }

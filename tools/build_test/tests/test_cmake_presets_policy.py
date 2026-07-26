@@ -110,6 +110,11 @@ def test_windows_benchmark_gate_uses_msvc_ninja() -> None:
 def test_strict_gpu_workflow_uses_only_the_canonical_ninja_gpu_tree() -> None:
     workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
+    assert "default: false" in workflow
+    assert "if: github.event_name == 'workflow_dispatch' && inputs.run_gpu_gate == true" in workflow
+    assert "Report pull-request GPU evidence requirement" in workflow
+    assert "GitHub-hosted CI cannot provide GPU evidence" in workflow
+    assert "name: GPU gate required" not in workflow
     assert "cmake --preset debug-msvc-vcpkg-ninja-gpu-assets" in workflow
     assert "cmake --build --preset debug-msvc-vcpkg-ninja-gpu" in workflow
     assert "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts" in workflow

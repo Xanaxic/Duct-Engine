@@ -267,6 +267,11 @@ def validate_resvg_binary(binary: Path) -> None:
         raise RuntimeError(f"unsupported platform for resvg: {system}")
     if not binary.exists():
         raise RuntimeError(f"resvg binary not found at {binary}")
+    if system == "Linux" and not os.access(binary, os.X_OK):
+        raise RuntimeError(
+            f"resvg binary is not executable at {binary}; "
+            "the vendored Linux binary must be tracked with Git mode 100755"
+        )
     actual = hashlib.sha256(binary.read_bytes()).hexdigest()
     if actual != expected:
         raise RuntimeError(
