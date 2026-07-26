@@ -20,6 +20,10 @@
       "name": "d3d12-memory-allocator",
       "platform": "windows"
     },
+    {
+      "name": "directx12-agility",
+      "platform": "windows"
+    },
     "fmt",
     "gtest",
     "tracy",

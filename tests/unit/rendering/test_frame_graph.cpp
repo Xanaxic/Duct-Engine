@@ -2,7 +2,6 @@
 #include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
@@ -125,16 +124,35 @@ auto MakeImportedTextureDesc(
     return desc;
 }
 
-auto MakeSwapchainDesc() -> duct::frame_graph::FrameGraphTextureDesc {
-    auto desc = MakeTextureDesc();
-    desc.initialState = duct::rhi::ResourceState::Present;
-    desc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::Swapchain;
-    desc.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedCurrentFrame;
-    desc.outputKind = duct::frame_graph::FrameOutputKind::Swapchain;
-    desc.outputPolicy = duct::frame_graph::FrameOutputPolicy::DirectPresent;
-    desc.frameSerial = 3;
-    desc.frameSlot = 1;
-    return desc;
+auto MakePrimaryPresentationTarget() -> duct::rhi::PresentationTargetHandle {
+    return duct::rhi::PresentationTargetHandle{0, 1};
+}
+
+auto MakePrimaryPresentationTargetInfo() -> duct::rhi::PresentationTargetInfo {
+    return duct::rhi::PresentationTargetInfo{
+        .windowId = duct::platform::WindowId{0, 1},
+        .colorFormat = duct::rhi::Format::B8G8R8A8_SRGB,
+        .width = 1280,
+        .height = 720,
+        .actualPresentMode = duct::rhi::PresentMode::Fifo,
+        .pacingRole = duct::rhi::PresentationPacingRole::PrimaryFramePacer,
+    };
+}
+
+auto MakeFrameResourceContext() -> duct::rhi::FrameResourceContext {
+    return duct::rhi::FrameResourceContext{
+        .frameSlot = 1,
+        .framesInFlight = 2,
+        .frameSerial = 3,
+    };
+}
+
+auto ImportPrimaryPresentationTarget(duct::frame_graph::FrameGraphBuilder& builder,
+                                     const char* name = "primary_presentation_target")
+    -> duct::Result<duct::frame_graph::ResourceHandle> {
+    return builder.ImportPresentationTarget(name, MakePrimaryPresentationTarget(),
+                                            MakePrimaryPresentationTargetInfo(),
+                                            MakeFrameResourceContext());
 }
 
 auto MakeBufferDesc() -> duct::frame_graph::FrameGraphBufferDesc {
@@ -437,10 +455,10 @@ TEST(FrameGraph, BackbufferHandleRequiresExplicitImport) {
     EXPECT_NE(std::string(result.GetError().Message()).find("0"), std::string::npos);
 }
 
-TEST(FrameGraph, ImportedBackbufferCanBeReferencedByPlan) {
+TEST(FrameGraph, ImportedPresentationTargetCanBeReferencedByPlan) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
-    const auto backbuffer = builder.ImportBackbuffer("backbuffer", MakeSwapchainDesc());
+    const auto backbuffer = ImportPrimaryPresentationTarget(builder, "primary").Unwrap();
     ASSERT_EQ(backbuffer, 0U);
     ASSERT_TRUE(
         builder.BeginPass("present", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
@@ -455,7 +473,8 @@ TEST(FrameGraph, ImportedBackbufferCanBeReferencedByPlan) {
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].handle, backbuffer);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
-              duct::frame_graph::FrameGraphResourceKind::ImportedBackbuffer);
+              duct::frame_graph::FrameGraphResourceKind::ImportedPresentationTarget);
+    EXPECT_EQ(plan.Unwrap().get().resources[0].presentationTarget, MakePrimaryPresentationTarget());
     ASSERT_EQ(plan.Unwrap().get().passes.size(), 1U);
     EXPECT_EQ(duct::frame_graph::GetColorAttachments(plan.Unwrap().get().passes[0]).size(), 1U);
 }
@@ -487,24 +506,29 @@ TEST(FrameGraph, ImportedTextureCanBeReferencedByPlan) {
     EXPECT_EQ(plan.Unwrap().get().resources[0].lastReaderPassIndex, 0U);
 }
 
-TEST(FrameGraph, TransferPassClosesSwapchainSnapshotCopyStates) {
+TEST(FrameGraph, TransferPassClosesPresentationSnapshotCopyStates) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
-    const auto backbuffer = builder.ImportBackbuffer("swapchain", MakeSwapchainDesc());
+    const auto backbuffer = ImportPrimaryPresentationTarget(builder).Unwrap();
     auto snapshotDesc = MakeImportedTextureDesc();
     snapshotDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
     const duct::rhi::TextureHandle snapshot{51, 2};
     const auto snapshotResource = builder.ImportTexture("resize_snapshot", snapshot, snapshotDesc);
-    ASSERT_TRUE(builder
-                    .BeginPass("capture_resize_snapshot", duct::frame_graph::PassType::Copy,
-                               [snapshot](ExecuteContext& context) {
-                                   return context.commandList.CopyTextureRegion(
-                                       duct::rhi::RenderingAttachmentTarget{}, snapshot,
-                                       duct::rhi::TextureCopyRegion{
-                                           .width = 1280, .height = 720, .depth = 1});
-                               },
-                               {.hasSideEffects = true})
-                    .IsOk());
+    ASSERT_TRUE(
+        builder
+            .BeginPass(
+                "capture_resize_snapshot", duct::frame_graph::PassType::Copy,
+                [snapshot](ExecuteContext& context) {
+                    return context.commandList.CopyTextureRegion(
+                        duct::rhi::RenderingAttachmentTarget{
+                            .kind = duct::rhi::RenderingAttachmentTargetKind::PresentationTarget,
+                            .presentationTarget = MakePrimaryPresentationTarget(),
+                        },
+                        snapshot,
+                        duct::rhi::TextureCopyRegion{.width = 1280, .height = 720, .depth = 1});
+                },
+                {.hasSideEffects = true})
+            .IsOk());
     ASSERT_TRUE(builder
                     .Read(backbuffer, duct::rhi::ResourceState::CopySrc,
                           duct::frame_graph::FrameAccessStage::Transfer,
@@ -978,80 +1002,45 @@ TEST(FrameGraph, ReadRequiresExplicitStageAndQueueIntent) {
     EXPECT_NE(std::string(result.GetError().Message()).find("stage"), std::string::npos);
 }
 
-TEST(FrameGraph, ImportedSwapchainWithoutOwnershipOrExtentFailsCompile) {
+TEST(FrameGraph, ImportPresentationTargetValidatesIdentityExtentFrameAndUniqueness) {
     duct::frame_graph::FrameGraph graph;
-    auto invalid = MakeSwapchainDesc();
-    invalid.importedOwnership = duct::frame_graph::ImportedResourceOwnership::Unknown;
-    const auto backbuffer = graph.GetBuilder().ImportBackbuffer("swapchain", invalid);
-    ASSERT_TRUE(graph.GetBuilder()
-                    .BeginPass("present", duct::frame_graph::PassType::Graphics, OkCallback())
-                    .IsOk());
-    ASSERT_TRUE(
-        graph.GetBuilder()
-            .SetColorAttachment(backbuffer, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
-            .IsOk());
+    auto& builder = graph.GetBuilder();
 
-    auto result = graph.Compile();
+    auto invalidTarget = builder.ImportPresentationTarget(
+        "invalid_target", {}, MakePrimaryPresentationTargetInfo(), MakeFrameResourceContext());
+    ASSERT_TRUE(invalidTarget.IsErr());
+    EXPECT_EQ(invalidTarget.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetError().Message()).find("ownership"), std::string::npos);
+    auto zeroExtentInfo = MakePrimaryPresentationTargetInfo();
+    zeroExtentInfo.width = 0;
+    auto zeroExtent = builder.ImportPresentationTarget(
+        "zero_extent", MakePrimaryPresentationTarget(), zeroExtentInfo, MakeFrameResourceContext());
+    ASSERT_TRUE(zeroExtent.IsErr());
+    EXPECT_EQ(zeroExtent.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    duct::frame_graph::FrameGraph wrongInitialStateGraph;
-    auto wrongInitialState = MakeSwapchainDesc();
-    wrongInitialState.initialState = duct::rhi::ResourceState::Common;
-    const auto wrongInitialBackbuffer =
-        wrongInitialStateGraph.GetBuilder().ImportBackbuffer("swapchain", wrongInitialState);
-    ASSERT_TRUE(wrongInitialStateGraph.GetBuilder()
-                    .BeginPass("present", duct::frame_graph::PassType::Graphics, OkCallback())
-                    .IsOk());
-    ASSERT_TRUE(wrongInitialStateGraph.GetBuilder()
-                    .SetColorAttachment(wrongInitialBackbuffer, duct::rhi::LoadOp::Clear,
-                                        duct::rhi::StoreOp::Store)
-                    .IsOk());
+    auto invalidFrame = MakeFrameResourceContext();
+    invalidFrame.framesInFlight = 0;
+    auto missingFrame =
+        builder.ImportPresentationTarget("invalid_frame", MakePrimaryPresentationTarget(),
+                                         MakePrimaryPresentationTargetInfo(), invalidFrame);
+    ASSERT_TRUE(missingFrame.IsErr());
+    EXPECT_EQ(missingFrame.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    auto wrongInitialStateResult = wrongInitialStateGraph.Compile();
+    ASSERT_TRUE(ImportPrimaryPresentationTarget(builder).IsOk());
+    auto duplicate = ImportPrimaryPresentationTarget(builder, "duplicate_primary");
+    ASSERT_TRUE(duplicate.IsErr());
+    EXPECT_EQ(duplicate.GetError().Code(), duct::ErrorCode::AlreadyExists);
 
-    ASSERT_TRUE(wrongInitialStateResult.IsErr());
-    EXPECT_NE(std::string(wrongInitialStateResult.GetError().Message()).find("Present"),
-              std::string::npos);
-
-    duct::frame_graph::FrameGraph wrongLifetimeGraph;
-    auto wrongLifetime = MakeSwapchainDesc();
-    wrongLifetime.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent;
-    const auto wrongLifetimeBackbuffer =
-        wrongLifetimeGraph.GetBuilder().ImportBackbuffer("swapchain", wrongLifetime);
-    ASSERT_TRUE(wrongLifetimeGraph.GetBuilder()
-                    .BeginPass("present", duct::frame_graph::PassType::Graphics, OkCallback())
-                    .IsOk());
-    ASSERT_TRUE(wrongLifetimeGraph.GetBuilder()
-                    .SetColorAttachment(wrongLifetimeBackbuffer, duct::rhi::LoadOp::Clear,
-                                        duct::rhi::StoreOp::Store)
-                    .IsOk());
-
-    auto wrongLifetimeResult = wrongLifetimeGraph.Compile();
-
-    ASSERT_TRUE(wrongLifetimeResult.IsErr());
-    EXPECT_NE(std::string(wrongLifetimeResult.GetError().Message()).find("current-frame"),
-              std::string::npos);
-
-    duct::frame_graph::FrameGraph zeroExtentGraph;
-    auto zeroExtent = MakeSwapchainDesc();
-    zeroExtent.width = 0;
-    const auto zeroBackbuffer =
-        zeroExtentGraph.GetBuilder().ImportBackbuffer("swapchain", zeroExtent);
-    ASSERT_TRUE(zeroExtentGraph.GetBuilder()
-                    .BeginPass("present", duct::frame_graph::PassType::Graphics, OkCallback())
-                    .IsOk());
-    ASSERT_TRUE(
-        zeroExtentGraph.GetBuilder()
-            .SetColorAttachment(zeroBackbuffer, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
-            .IsOk());
-
-    auto zeroResult = zeroExtentGraph.Compile();
-
-    ASSERT_TRUE(zeroResult.IsErr());
-    EXPECT_NE(std::string(zeroResult.GetError().Message()).find("zero width"), std::string::npos);
+    auto followerInfo = MakePrimaryPresentationTargetInfo();
+    followerInfo.windowId = duct::platform::WindowId{1, 1};
+    followerInfo.width = 800;
+    followerInfo.height = 600;
+    followerInfo.pacingRole = duct::rhi::PresentationPacingRole::Follower;
+    auto follower =
+        builder.ImportPresentationTarget("follower", duct::rhi::PresentationTargetHandle{1, 1},
+                                         followerInfo, MakeFrameResourceContext());
+    ASSERT_TRUE(follower.IsOk());
+    EXPECT_NE(follower.Unwrap(), 0U);
 }
 
 TEST(FrameGraph, ViewportOneFrameLatencyPolicyOnlyValidForViewportOutput) {
@@ -1124,7 +1113,7 @@ TEST(FrameGraph, CompilePlanSynthesizesResourceLifetimeBarriersAndFinalState) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto sceneColor = builder.CreateTexture(MakeTextureDesc()).Unwrap();
-    const auto backbuffer = builder.ImportBackbuffer("swapchain", MakeSwapchainDesc());
+    const auto backbuffer = ImportPrimaryPresentationTarget(builder).Unwrap();
     ASSERT_TRUE(
         builder.BeginPass("scene", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
     ASSERT_TRUE(
@@ -1270,10 +1259,10 @@ TEST(FrameGraph, TransientBufferBarrierFailsExplicitlyWhenPhysicalBackingIsAbsen
     EXPECT_NE(graph.GetLastDebugDump().text.find("write_buffer"), std::string::npos);
 }
 
-TEST(FrameGraph, ExecuteAppliesBackbufferBarriersBeforePassAndFinalPresent) {
+TEST(FrameGraph, ExecuteAppliesPresentationBarriersBeforePassAndFinalPresent) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
-    const auto backbuffer = builder.ImportBackbuffer("swapchain", MakeSwapchainDesc());
+    const auto backbuffer = ImportPrimaryPresentationTarget(builder).Unwrap();
 
     ASSERT_TRUE(builder
                     .BeginPass("present", duct::frame_graph::PassType::Graphics,
@@ -1294,11 +1283,15 @@ TEST(FrameGraph, ExecuteAppliesBackbufferBarriersBeforePassAndFinalPresent) {
     ASSERT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
 
     ASSERT_EQ(cmdList.events.size(), 3U);
-    EXPECT_EQ(cmdList.events[0].target.kind, duct::rhi::RenderingAttachmentTargetKind::Swapchain);
+    EXPECT_EQ(cmdList.events[0].target.kind,
+              duct::rhi::RenderingAttachmentTargetKind::PresentationTarget);
+    EXPECT_EQ(cmdList.events[0].target.presentationTarget, MakePrimaryPresentationTarget());
     EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::Present);
     EXPECT_EQ(cmdList.events[0].after, duct::rhi::ResourceState::ColorAttachment);
     EXPECT_EQ(cmdList.events[1].name, "present");
-    EXPECT_EQ(cmdList.events[2].target.kind, duct::rhi::RenderingAttachmentTargetKind::Swapchain);
+    EXPECT_EQ(cmdList.events[2].target.kind,
+              duct::rhi::RenderingAttachmentTargetKind::PresentationTarget);
+    EXPECT_EQ(cmdList.events[2].target.presentationTarget, MakePrimaryPresentationTarget());
     EXPECT_EQ(cmdList.events[2].before, duct::rhi::ResourceState::ColorAttachment);
     EXPECT_EQ(cmdList.events[2].after, duct::rhi::ResourceState::Present);
 }
@@ -1472,7 +1465,7 @@ TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExec
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto unused = builder.CreateTexture(MakeTextureDesc()).Unwrap();
-    const auto backbuffer = builder.ImportBackbuffer("swapchain", MakeSwapchainDesc());
+    const auto backbuffer = ImportPrimaryPresentationTarget(builder).Unwrap();
     std::vector<std::string> executed;
     ASSERT_TRUE(builder
                     .BeginPass("unused_output", duct::frame_graph::PassType::Graphics,

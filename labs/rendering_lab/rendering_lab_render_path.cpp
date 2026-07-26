@@ -7,7 +7,6 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "labs/rendering_lab/screens/clear_screen.h"
 #include "labs/rendering_lab/screens/grid_line_pipeline.h"
 #include "labs/rendering_lab/screens/pbr_material_spheres.h"
@@ -107,46 +106,50 @@ auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& contex
                                  "RenderingLab requires a render frame resource context",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
-    if (swapchainResult.IsErr()) {
-        return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                    "RenderingLab swapchain declaration failed");
+    const auto* primaryTarget =
+        context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
+    if (primaryTarget == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "RenderingLab requires the explicitly acquired primary presentation target",
+            duct::ErrorSubsystem::Rendering);
     }
-    const auto& swapchain = swapchainResult.Unwrap().get();
-    const auto backbuffer = builder.ImportBackbuffer(
-        "swapchain", frame_graph::FrameGraphTextureDesc{
-                         .width = swapchain.GetWidth(),
-                         .height = swapchain.GetHeight(),
-                         .format = swapchain.GetFormat(),
-                         .debugName = "swapchain",
-                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
-                         .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
-                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
-                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
-                         .frameSerial = context.renderFrameResource->frameSerial,
-                         .frameSlot = context.renderFrameResource->frameSlot,
-                     });
+    const rhi::FrameResourceContext frameResource{
+        .frameSlot = context.renderFrameResource->frameSlot,
+        .framesInFlight = context.renderFrameResource->framesInFlight,
+        .frameSerial = context.renderFrameResource->frameSerial,
+    };
+    auto importedTarget =
+        builder.ImportPresentationTarget("rendering_lab.primary_presentation_target",
+                                         primaryTarget->target, primaryTarget->info, frameResource);
+    if (importedTarget.IsErr()) {
+        return Result<void>::Err(std::move(importedTarget).TakeError());
+    }
+    const auto backbuffer = importedTarget.Unwrap();
+    const auto acquiredInfo = primaryTarget->info;
 
     auto passResult = builder.BeginPass(
         "rendering_lab_swapchain", frame_graph::PassType::Graphics,
-        [active](frame_graph::ExecuteContext& ctx) -> Result<void> {
-            auto swapchainResult = ctx.device.GetSwapchain();
-            if (swapchainResult.IsErr()) {
-                return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                            "RenderingLab swapchain pass");
+        [active, backbuffer, acquiredInfo](frame_graph::ExecuteContext& ctx) -> Result<void> {
+            auto presentationTarget =
+                ctx.ResolvePresentationTarget(backbuffer, frame_graph::FrameAccessIntent::Write);
+            if (presentationTarget.IsErr()) {
+                return duct::PropagateError(std::move(presentationTarget).TakeError(),
+                                            "RenderingLab presentation target resolve failed");
             }
-            const auto& swapchain = swapchainResult.Unwrap().get();
 
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.target.kind =
-                rhi::RenderingAttachmentTargetKind::Swapchain;
-            renderingInfo.colorAttachment.format = swapchain.GetFormat();
+                rhi::RenderingAttachmentTargetKind::PresentationTarget;
+            renderingInfo.colorAttachment.target.presentationTarget = presentationTarget.Unwrap();
+            renderingInfo.colorAttachment.format = acquiredInfo.colorFormat;
             renderingInfo.colorAttachment.clearColor = active.clearColor;
             renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
-            renderingInfo.renderWidth = swapchain.GetWidth();
-            renderingInfo.renderHeight = swapchain.GetHeight();
+            renderingInfo.renderWidth = acquiredInfo.width;
+            renderingInfo.renderHeight = acquiredInfo.height;
+            renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto beginResult = ctx.commandList.BeginRendering(renderingInfo);
             if (beginResult.IsErr()) {
@@ -171,7 +174,7 @@ auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& contex
 void RenderingLabRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
                                                   std::uint32_t) {}
 
-void RenderingLabRenderPath::Shutdown(app::EngineContext&) {
+void RenderingLabRenderPath::Shutdown(app::RenderPathShutdownContext) {
     DUCT_LOG_INFO(kLogCategory, "Rendering Lab render path shut down");
 }
 

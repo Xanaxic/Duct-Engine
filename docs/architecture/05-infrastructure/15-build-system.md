@@ -152,7 +152,8 @@ duct_rhi_vulkan  (L2a: Vulkan RHI backend)
 duct_rhi_d3d12  (L2a: D3D12 RHI backend resource/draw slice, Windows-only)
   |-- duct_rhi
   |-- duct_platform
-  |-- SDL3::SDL3 (private, for future HWND extraction)
+  |-- SDL3::SDL3 (private HWND extraction)
+  |-- directx12-agility (vcpkg app-local Core + SDK Layers)
   |-- d3d12.lib / dxgi.lib (Windows SDK)
 
 duct_rhi_dispatch  (L2a: public backend factory/adapter dispatch)
@@ -401,6 +402,10 @@ availability explicitly:
 - Hand-written CTest compatibility entries for GoogleTest executables must use
   `duct_add_runtime_test(target name)` so they inherit the same launcher instead of starting the
   executable with a bare `$<TARGET_FILE:...>` command.
+- When `directx12-agility` targets are available, both runtime helpers stage the package-matched
+  `D3D12Core.dll` and `d3d12SDKLayers.dll` under executable-relative `D3D12/`. D3D12-linked final
+  executables export `D3D12SDKVersion` and `D3D12SDKPath=.\\D3D12\\`; the loader contract therefore
+  selects these files rather than a potentially mismatched host Core/SDK Layers pair.
 - `DUCT_COPY_TEST_RUNTIME_DLLS=ON` is the opt-in fallback when a specific local workflow must launch
   test executables directly outside CTest.
 
@@ -509,20 +514,24 @@ duct_set_target_warnings(duct_platform)
 
 ```cmake
 add_library(duct_rhi STATIC
+    presentation_target_registry_internal.h
+    presentation_target_registry_internal.cpp
     rhi/headers...
 )
 
 target_include_directories(duct_rhi PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_rhi PUBLIC cxx_std_20)
 target_link_libraries(duct_rhi PUBLIC duct_core)
+target_link_libraries(duct_rhi PRIVATE duct_platform)
 duct_set_target_warnings(duct_rhi)
 ```
 
 `duct_rhi` owns only backend-neutral contracts: handles, bind group descriptors, shader bytecode
 format, feature profile, resource states, adapter info/selection helpers, device-lost observer
-types, rendering structs, command-list interface, and swapchain interface. It declares public
-factory/adapter functions but does not define them. It must not link Vulkan, D3D12, SDL, or platform
-backend details.
+types, rendering structs, command-list interface, and swapchain interface. M1-B 另加入不公开的
+presentation-target identity/lifecycle registry policy；它只复用 Platform 的 typed `WindowId`，因此
+`duct_platform` 是 private abstraction dependency，不暴露 native Window 或 SDL。`duct_rhi` 声明 public
+factory/adapter functions 但不定义它们；不得链接 Vulkan、D3D12、SDL 或 platform backend details。
 
 #### duct_rhi_vulkan (L2a: Vulkan RHI Backend)
 
@@ -547,6 +556,7 @@ defined in this target. The Vulkan backend exposes backend-neutral named entry p
 
 ```cmake
 add_library(duct_rhi_d3d12 STATIC
+    d3d12_agility_exports.cpp
     d3d12_adapter.h d3d12_adapter.cpp
     d3d12_debug.h d3d12_debug.cpp
     d3d12_descriptor_storage.h d3d12_descriptor_storage.cpp
@@ -561,10 +571,13 @@ add_library(duct_rhi_d3d12 STATIC
 )
 
 find_package(SDL3 CONFIG REQUIRED)
+find_package(D3D12MemoryAllocator CONFIG REQUIRED)
+find_package(directx12-agility CONFIG REQUIRED)
 target_include_directories(duct_rhi_d3d12 PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_rhi_d3d12 PUBLIC cxx_std_20)
 target_link_libraries(duct_rhi_d3d12 PUBLIC duct_rhi duct_platform)
-target_link_libraries(duct_rhi_d3d12 PRIVATE SDL3::SDL3 d3d12.lib dxgi.lib dxguid.lib)
+target_link_libraries(duct_rhi_d3d12 PRIVATE
+    SDL3::SDL3 GPUOpen::D3D12MemoryAllocator d3d12.lib dxgi.lib dxguid.lib)
 duct_set_target_warnings(duct_rhi_d3d12)
 ```
 
@@ -582,6 +595,13 @@ table planning, public bind group update/bind support, and graphics PSO creation
 intentionally no `dxcompiler.lib` or `dxcapi.h` compile/link dependency: missing `dxcompiler.dll` is
 a runtime `Result` error on D3D12 shader module creation, not a configure-time fallback.
 
+The backend's `d3d12_agility_exports.cpp` takes `D3D12SDKVersion` directly from the
+`directx-headers` `D3D12_SDK_VERSION` macro supplied by the Agility dependency and exports the
+executable-relative `D3D12SDKPath`. The static-library link interface force-retains both exports in
+the final executable. `DuctRuntimeDlls.cmake` stages the matching Core and SDK Layers into that path;
+updating the vcpkg baseline therefore updates headers, export version and runtime payload as one
+dependency transaction.
+
 The public D3D12 `RHIDevice` is present-capable and executes the RF-11 resource/draw slice: it
 extracts the Win32 HWND from the SDL window inside backend-private code, creates the D3D12
 device/graphics queue/fence, DXGI swapchain, RTV heap/backbuffers, supports `BeginFrame`,
@@ -589,9 +609,14 @@ device/graphics queue/fence, DXGI swapchain, RTV heap/backbuffers, supports `Beg
 bind group binding, draw/DrawIndexed, push constants, `SubmitAndPresent`, resource last-use
 retirement, and framebuffer resize. `D3D12DeviceLostTracker` records D3D12/DXGI device-removed
 failures once through the public observer registry and is used by command-list close/reset, frame
-fence signal, present, lifetime tracking and copy helper paths. `enableValidation` maps to
-`ID3D12Debug` + DXGI/device `InfoQueue` break-on-error/corruption, and `enableDebugLabels` maps to
-`ID3D12Object::SetName()`. Full 03e global/frame/transient descriptor allocator, native AS
+fence signal/wait, present, lifetime tracking and copy helper paths. Fence completion classifies the
+documented device-removal sentinel before monotonic completion and bounded waits periodically query
+the device-removed reason. `enableValidation` is a process-global D3D12 policy: config-aware adapter
+enumeration and adapter-explicit creation both establish DRED, the debug layer and GPU-based
+validation before their first native device probe; a later conflicting policy fails closed. The
+device keeps a bounded `ID3D12InfoQueue` for diagnostics without forcing process breaks.
+`enableDebugLabels` maps to `ID3D12Object::SetName()`. Full 03e global/frame/transient descriptor
+allocator, native AS
 storage/build ownership, dedicated async transfer/readback queue and Forward product D3D12 golden
 parity remain follow-up work.
 
@@ -726,9 +751,9 @@ duct_headless (planned) → duct_core + duct_platform (event loop only, no windo
 ## CMake Preset System
 
 Most presets use the **Ninja** generator for fast, parallel builds. `debug-msvc-vcpkg-ninja` is the
-explicit Windows MSVC+Ninja fast path. `debug-vcpkg-nmake` intentionally uses NMake for Windows local
-agent verification when Ninja command execution is not reliable. Presets are defined in
-`CMakePresets.json` (version 3).
+canonical Windows MSVC path, and `debug-msvc-vcpkg-ninja-gpu` is the canonical strict GPU path.
+`release-msvc-vcpkg-ninja` owns the fixed-runner performance gate. NMake presets have been removed.
+Presets are defined in `CMakePresets.json` (version 3).
 
 ### Configure Presets
 
@@ -740,10 +765,9 @@ agent verification when Ninja command execution is not reliable. Presets are def
 └─────────┬───────────┘
           │ inherits
     ┌─────┴──────────────┐
-    │  debug-vcpkg       │  legacy local vcpkg Debug alias (NMake)
     │  debug-vcpkg-env   │  external vcpkg via VCPKG_ROOT env var
-    │  debug-vcpkg-nmake │  local Windows agent verification via NMake
-    │  debug-msvc-vcpkg-ninja │ opt-in MSVC + Ninja fast path (build/debug-msvc-ninja)
+    │  debug-msvc-vcpkg-ninja │ canonical MSVC + Ninja path (build/debug-msvc-ninja)
+    │  release-msvc-vcpkg-ninja │ canonical Release benchmark path
     │  debug-clangcl-vcpkg │ clang-cl + lld-link + llvm-rc (build/debug-clangcl)
     │  clangd            │  Debug + local vcpkg, for IDE IntelliSense (build/clangd)
     │  linux-gcc-vcpkg-env │ Linux GCC + external VCPKG_ROOT (build/linux-gcc)
@@ -752,7 +776,7 @@ agent verification when Ninja command execution is not reliable. Presets are def
           │ inherits
     ┌─────┴──────────────┐
     │  ci                │  inherits debug-vcpkg-env, build/ci
-    │  debug-vcpkg-gpu   │  inherits debug-vcpkg + DUCT_ENABLE_GPU_TESTS=ON
+    │  debug-msvc-vcpkg-ninja-gpu │ canonical MSVC + Ninja GPU path
     │  debug-clangcl-vcpkg-gpu │ inherits debug-clangcl-vcpkg + DUCT_ENABLE_GPU_TESTS=ON
     └────────────────────┘
 ```
@@ -764,15 +788,14 @@ agent verification when Ninja command execution is not reliable. Presets are def
 | `debug` | `debug` | Debug |
 | `development` | `development` | RelWithDebInfo |
 | `release` | `release` | Release |
-| `debug-vcpkg` | `debug-vcpkg` | Debug |
 | `debug-vcpkg-env` | `debug-vcpkg-env` | Debug |
-| `debug-vcpkg-nmake` | `debug-vcpkg-nmake` | Debug |
 | `debug-msvc-vcpkg-ninja` | `debug-msvc-vcpkg-ninja` | Debug |
+| `release-msvc-vcpkg-ninja` | `release-msvc-vcpkg-ninja` | Release |
+| `debug-msvc-vcpkg-ninja-gpu` | `debug-msvc-vcpkg-ninja-gpu` | Debug |
 | `debug-clangcl-vcpkg` | `debug-clangcl-vcpkg` | Debug |
 | `linux-gcc-vcpkg-env` | `linux-gcc-vcpkg-env` | Debug |
 | `linux-clang-vcpkg-env` | `linux-clang-vcpkg-env` | Debug |
 | `ci` | `ci` | (inherited) |
-| `debug-vcpkg-gpu` | `debug-vcpkg-gpu` | Debug |
 | `debug-clangcl-vcpkg-gpu` | `debug-clangcl-vcpkg-gpu` | Debug |
 
 ### Test Presets
@@ -782,11 +805,10 @@ agent verification when Ninja command execution is not reliable. Presets are def
 | `debug` | `debug` | All unit + benchmark tests, `--output-on-failure` |
 | `ci` | `ci` | CI test run, `--output-on-failure` |
 | `debug-clangcl` | `debug-clangcl-vcpkg` | All unit + benchmark tests with clang-cl, `--output-on-failure` |
-| `debug-nmake` | `debug-vcpkg-nmake` | Windows local agent tests using NMake, `--output-on-failure` |
-| `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Opt-in Windows fast-path tests excluding benchmarks, `--output-on-failure` |
+| `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Canonical Windows tests excluding benchmarks, `--output-on-failure` |
 | `linux-gcc` | `linux-gcc-vcpkg-env` | Linux GCC portability tests, `--output-on-failure` |
 | `linux-clang` | `linux-clang-vcpkg-env` | Linux Clang portability tests, `--output-on-failure` |
-| `debug-gpu` | `debug-vcpkg-gpu` | GPU tests only (label filter: `gpu`), `--output-on-failure` |
+| `debug-gpu` | `debug-msvc-vcpkg-ninja-gpu` | Canonical MSVC+Ninja GPU tests (label filter: `gpu`), `--output-on-failure` |
 | `debug-clangcl-gpu` | `debug-clangcl-vcpkg-gpu` | GPU tests only with clang-cl, `--output-on-failure` |
 
 ### Daily Usage
@@ -799,14 +821,7 @@ agent verification when Ninja command execution is not reliable. Presets are def
 # Daily dependency check after extern/vcpkg is already valid
 .\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows
 
-# Windows local agent verification: local vcpkg + NMake.
-# Use this for local validation; debug-vcpkg remains a legacy NMake alias.
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
-
-# Optional Windows fast path: MSVC cl + Ninja.
-# Use NMake above as fallback if local AV/process locks make Ninja unreliable.
+# Canonical Windows local verification: MSVC cl + Ninja.
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
@@ -830,8 +845,8 @@ ctest --preset debug-clangcl --output-on-failure
 ctest --preset debug --output-on-failure
 
 # Run GPU integration tests (requires D3D12/Vulkan-capable backend + display)
-cmake --preset debug-vcpkg-gpu
-cmake --build --preset debug-vcpkg-gpu
+cmake --preset debug-msvc-vcpkg-ninja-gpu
+cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 ctest --preset debug-gpu
 
 # IDE intellisense (build/clangd with compile_commands.json)
@@ -841,13 +856,11 @@ cmake --preset clangd
 ### Watchdog for Local Long-Running Commands
 
 Windows local builds can fail in ways that leave `cmake`, `ninja`, `cl`, or `ctest` silent for
-minutes. `debug-msvc-vcpkg-ninja` is available as an opt-in fast path, but the Windows agent
-verification path still uses `debug-vcpkg-nmake` until repeated clean profiles prove Ninja
-reliability on the local machine.
+minutes. `debug-msvc-vcpkg-ninja` is the canonical Windows path; use the watchdog to distinguish a
+real stall from a long compile. NMake presets have been removed and must not be reconstructed.
 
-On localized MSVC installations, NMake/CMake `/showIncludes` depfiles may fail to persist header
-dependencies even though `cl` prints the include lines. Layout-sensitive Platform public headers are
-therefore also wired into relevant object rules through `DuctHeaderDependencies.cmake`; this prevents
+Historical localized MSVC `/showIncludes` depfile failures motivated explicit object dependencies
+for layout-sensitive Platform public headers through `DuctHeaderDependencies.cmake`; this prevents
 stale-object ABI mismatches when `engine/platform/event.h` or related Platform headers change.
 
 Use `tools/run_with_watchdog.ps1` for agent-driven verification and for any local command where
@@ -856,13 +869,13 @@ under `build/watchdog-logs/`, and stops the process tree when the command exceed
 timeout or the no-output timeout.
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 
 # Prefer targeted verification while iterating.
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_mesh_import_core
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure -R duct_test_mesh_import_core
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_mesh_import_core
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R duct_test_mesh_import_core
 ```
 
 Default limits are `TimeoutSeconds=900`, `IdleTimeoutSeconds=90`, and `HeartbeatSeconds=15`.
@@ -902,11 +915,25 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
     },
     "vulkan-headers",
     "vulkan-memory-allocator",
+    {
+      "name": "d3d12-memory-allocator",
+      "platform": "windows"
+    },
+    {
+      "name": "directx12-agility",
+      "platform": "windows"
+    },
     "fmt",
     "gtest",
     "tracy",
     "zstd",
     "entt",
+    "enkits",
+    {
+      "name": "imgui",
+      "default-features": false,
+      "features": ["freetype", "docking-experimental", "wchar32"]
+    },
     "assimp",
     "stb",
     "nlohmann-json"
@@ -921,11 +948,15 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
 | `sdl3` + `[vulkan]` (Windows), `[vulkan,x11,wayland]` (Linux) | vcpkg baseline | `duct_platform`, `duct_rhi_vulkan` | Default features are disabled so Linux static SDL does not pull unused IME backends; Vulkan feature flag required for `SDL_Window` with `VkSurfaceKHR` |
 | `vulkan-headers` | vcpkg baseline | `duct_rhi_vulkan` | Header-only; Vulkan 1.3 required |
 | `vulkan-memory-allocator` | vcpkg baseline | planned / backend-private future | Header-only GPU memory allocation library; current Vulkan allocator remains raw allocation v0 |
+| `d3d12-memory-allocator` | vcpkg baseline, Windows-only | `duct_rhi_d3d12` | Backend-private committed/backing/placed allocation owner |
+| `directx12-agility` | vcpkg baseline, Windows-only | `duct_rhi_d3d12`, runtime staging | Version-matched app-local D3D12 Core + SDK Layers; final executables export the package header's SDK version and executable-relative path |
 | `fmt` | vcpkg baseline | `duct_core` | Compile-time format strings, used by logging + type system |
 | `gtest` | vcpkg baseline | New and migrated test targets | GoogleTest framework, registered through `duct_add_gtest()` and CTest |
 | `tracy` | vcpkg baseline | `duct_core` (optional) | Profiler client; off by default (`DUCT_ENABLE_PROFILING`) |
 | `zstd` | vcpkg baseline | `duct_core` | Compression for VFS and save system |
 | `entt` | vcpkg baseline | `duct_ecs` | Header-only ECS library |
+| `enkits` | vcpkg baseline | `duct_jobs` | Job-system implementation dependency |
+| `imgui` + `[freetype,docking-experimental,wchar32]` | vcpkg baseline | `duct_imgui_backend`, editor UI | Custom RHI/platform integration; wchar32 is part of the text ABI |
 | `assimp` | pinned local vcpkg source + manifest install | `duct_asset_importer_core` | Offline `.gltf/.glb` mesh/material import |
 | `stb` | pinned local vcpkg source + manifest install | `duct_asset_importer_core` | Importer-only image decode for texture sidecars |
 | `nlohmann-json` | pinned local vcpkg source + manifest install | `duct_asset_database`, `duct_asset_manifest_io` | Tooling JSON serialization |
@@ -1138,8 +1169,8 @@ This ensures CI without a GPU can still run all unit tests. Enable GPU tests onl
 D3D12/Vulkan-capable GPU or WARP-equivalent path and a display available:
 
 ```bash
-cmake --preset debug-vcpkg-gpu
-cmake --build --preset debug-vcpkg-gpu
+cmake --preset debug-msvc-vcpkg-ninja-gpu
+cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 ctest --preset debug-gpu
 ```
 
@@ -1341,7 +1372,7 @@ For each matrix entry:
 
 GPU tests require a GPU-capable backend or equivalent adapter plus a window system/display server.
 CI runners are headless. GPU tests run on demand on developer machines with
-`--preset debug-vcpkg-gpu`.
+`--preset debug-msvc-vcpkg-ninja-gpu`.
 
 ---
 
@@ -1405,8 +1436,8 @@ Each public header MUST be self-contained (no implicit includes).
 | Modular static targets (not one monolith) | Fast incremental builds, explicit dependencies, test isolation |
 | Separate engine and game repositories | Engine versioned independently, games do not pollute engine code |
 | Flat directory structure (no deep nesting) | Fast file location, IDE-friendly |
-| Ninja generator by default, NMake for Windows agent fallback | Ninja remains the standard fast generator; `debug-vcpkg-nmake` is the stable no-silent-hang fallback for local agent verification |
-| Explicit Platform header object dependencies under CMake | Localized MSVC `/showIncludes` output can leave NMake depfiles empty; Platform ABI headers are explicit object prerequisites for Platform consumers to avoid stale object ABI mismatches |
+| Ninja generator for all canonical Windows CPU/GPU/benchmark gates | `debug-msvc-vcpkg-ninja`, `debug-msvc-vcpkg-ninja-gpu`, and `release-msvc-vcpkg-ninja` are the standard parallel paths; no NMake preset remains |
+| Explicit Platform header object dependencies under CMake | Historical localized MSVC `/showIncludes` output could leave depfiles incomplete; Platform ABI headers are explicit object prerequisites for Platform consumers to avoid stale object ABI mismatches |
 | Configure-time try-compile uses static libraries | Avoids silent MSVC executable-link probes during CMake compiler detection; real executable links are still verified by normal build targets |
 | MSVC Debug info uses embedded `/Z7` under Ninja | Avoids `mspdbsrv.exe` hangs in local Debug/RelWithDebInfo builds while preserving debuggable symbols; older CMake versions get an explicit `/Z7` fallback |
 | C++20 module scanning disabled | The project uses C++20 language features but not C++20 modules; disabling scanner avoids unnecessary MSVC/Ninja dependency-scan steps and silent local build stalls |
@@ -1437,9 +1468,9 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 1460 GoogleTest cases are registered through CTest in the current
-`debug-nmake-no-benchmark` configuration; 1450 are enabled by default and 10 GPU/window integration
-tests are disabled unless GPU presets are used.
+**Test status:** GoogleTest cases are registered through CTest in the canonical
+`debug-msvc-ninja-no-benchmark` configuration. GPU/window integration tests are disabled unless the
+dedicated GPU presets are used; obtain fresh counts with `ctest -N` instead of hardcoding them here.
 
 **Next implementation targets (Phase 2+):**
 - `duct_resource` -- L4 resource management

@@ -5,8 +5,8 @@
 // Composes RenderRuntimeInstance (ViewportTexture mode) with ImGuiBackend.
 // The scene path builds two frame-graph passes (scene → SceneColor HDR,
 // tonemap → ViewportColor LDR ShaderRead). EditorRenderPath then adds a
-// single swapchain pass that clears the backbuffer and records the ImGui
-// draw data into it. There is no second swapchain pass anywhere in this path.
+// single primary-presentation-target pass that clears the output and records the ImGui draw data
+// into it. There is no second presentation pass anywhere in this path.
 //
 // ImGui is lazily initialised on the first Tick() call. Per-frame descriptor writes still use the
 // RHI frame slot supplied by the product frame driver during BuildFrameGraph.
@@ -16,7 +16,17 @@
 #include <memory>
 #include <string>
 
+namespace duct::app {
+struct RenderPathCreateContext;
+}
+
 namespace duct::editor {
+
+enum class EditorWorkbenchShutdownPolicy : std::uint8_t;
+
+[[nodiscard]] auto
+ResolveEditorWorkbenchShutdownPolicy(duct::app::RenderPathShutdownDisposition disposition)
+    -> duct::Result<EditorWorkbenchShutdownPolicy>;
 
 class EditorRenderPath final : public duct::app::IRenderPath,
                                public duct::app::IRenderFrameLifecyclePath,
@@ -25,8 +35,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     /// Factory. Validates the context, creates the inner RenderRuntimeInstance
     /// in ViewportTexture mode, and allocates the ImGuiBackend (not yet
     /// initialised). Returns Err on any failure.
-    [[nodiscard]] static auto Create(duct::app::EngineContext& context,
-                                     const std::string& shaderDir)
+    [[nodiscard]] static auto Create(duct::app::RenderPathCreateContext context)
         -> duct::Result<std::unique_ptr<EditorRenderPath>>;
 
     EditorRenderPath() noexcept;
@@ -41,7 +50,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> duct::Result<void> override;
     void OnFramebufferResized(duct::app::EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;
-    void Shutdown(duct::app::EngineContext& engine) override;
+    void Shutdown(duct::app::RenderPathShutdownContext context) override;
     auto OnCloseRequested(duct::app::EngineContext& engine)
         -> duct::Result<duct::app::CloseDecision> override;
     auto HandleEvent(duct::app::EngineContext& engine, const duct::platform::Event& event)

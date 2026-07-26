@@ -4,6 +4,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
+#include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
@@ -187,7 +188,7 @@ auto DguiCanvas::WindowSize() const noexcept -> DguiVec2 {
 }
 
 auto DguiCanvas::ItemSpacingX() const noexcept -> float {
-    return ImGui::GetStyle().ItemSpacing.x;
+    return frame_->Context().Style().metrics.gapSm;
 }
 
 auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult> {
@@ -222,17 +223,8 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
         return Result<DguiHitTargetResult>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
-    const bool pressed = ImGui::InvisibleButton(
-        "##dgui.hit_target", ToImVec2(DguiVec2{.x = desc.rect.Width(), .y = desc.rect.Height()}));
-    const DguiInteractionResult interaction{
-        .pressed = !desc.disabled && pressed,
-        .doublePressed = !desc.disabled && ImGui::IsItemHovered() &&
-                         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
-        .hovered = !desc.disabled && ImGui::IsItemHovered(),
-        .active = !desc.disabled && ImGui::IsItemActive(),
-        .focused = !desc.disabled && ImGui::IsItemFocused(),
-        .edited = !desc.disabled && ImGui::IsItemEdited(),
-    };
+    const DguiInteractionResult interaction = detail::SubmitNativeInvisibleButton(
+        "##dgui.hit_target", desc.rect.Width(), desc.rect.Height(), desc.disabled);
     auto closedId = activeIdScope.End();
     if (closedId.IsErr()) {
         return Result<DguiHitTargetResult>::Err(std::move(closedId).TakeError());

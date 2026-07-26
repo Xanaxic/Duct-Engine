@@ -8,6 +8,7 @@ import binascii
 import hashlib
 import json
 import math
+import os
 import platform
 import re
 import struct
@@ -22,6 +23,7 @@ from typing import Any
 
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+REPOSITORY_ROOT = Path(os.path.realpath(Path(__file__).resolve().parents[2]))
 ROLE_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 BRAND_FILENAME_RE = re.compile(r"^brand-[a-z0-9]+(?:-[a-z0-9]+)*-(\d+)\.svg$")
 ICON_FILENAME_RE = re.compile(r"^icon-[a-z0-9]+(?:-[a-z0-9]+)*-(\d+)-(regular|filled)\.svg$")
@@ -265,6 +267,11 @@ def validate_resvg_binary(binary: Path) -> None:
         raise RuntimeError(f"unsupported platform for resvg: {system}")
     if not binary.exists():
         raise RuntimeError(f"resvg binary not found at {binary}")
+    if system == "Linux" and not os.access(binary, os.X_OK):
+        raise RuntimeError(
+            f"resvg binary is not executable at {binary}; "
+            "the vendored Linux binary must be tracked with Git mode 100755"
+        )
     actual = hashlib.sha256(binary.read_bytes()).hexdigest()
     if actual != expected:
         raise RuntimeError(
@@ -896,10 +903,9 @@ def render_provenance(
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
-    root = Path.cwd()
     for icon in packed:
         try:
-            source = icon.source.source.relative_to(root).as_posix()
+            source = icon.source.source.relative_to(REPOSITORY_ROOT).as_posix()
         except ValueError:
             source = icon.source.source.as_posix()
         rect = icon.rect

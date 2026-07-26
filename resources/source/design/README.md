@@ -4,9 +4,11 @@
 > [`docs/engineering/ui-icon-asset-standards.md`](../../../docs/engineering/ui-icon-asset-standards.md).
 > This file only documents the mechanics of this directory.
 
-This directory is the source side of the editor icon pipeline. Source format is
-**SVG only**. Runtime files under `resources/engine/ui/icons/` are generated
-outputs and must not be hand-edited.
+This directory primarily owns the editor icon pipeline. Icon/brand source format is **SVG only**.
+The separate `startup/` subtree owns the Editor startup clean-plate raster master and is governed by
+`resources/engine/startup/editor/editor_startup_assets.json`, not the icon manifest. Runtime files
+under `resources/engine/ui/icons/` and `resources/engine/startup/editor/` are generated outputs and
+must not be hand-edited.
 
 ## Layout
 
@@ -21,12 +23,16 @@ resources/source/design/
     24/
     32/
     48/
+  startup/
+    editor_startup_background_master.png
 ```
 
 - `brand/`: Duct logo / mark / wordmark / lockup source assets. May use hardcoded
   brand color and a designed background.
 - `icons/<size>/`: functional UI icon sources, one folder per nominal pixel
   size. Transparent background, `regular`/`filled` style only.
+- `startup/`: opaque 3200 x 1800 sRGB clean-plate master for the independent native startup
+  presentation. It is not packed into the icon atlas.
 
 Only two `class` values exist in the manifest: `brand` and `icon`. There is no
 more per-consumer taxonomy (toolbar/status/asset/panels/etc.); that

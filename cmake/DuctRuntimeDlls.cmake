@@ -1,3 +1,22 @@
+function(duct_copy_d3d12_agility_runtime target)
+    if(NOT WIN32 OR
+       NOT TARGET Microsoft::DirectX12-Core OR
+       NOT TARGET Microsoft::DirectX12-Layers)
+        return()
+    endif()
+
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:${target}>/D3D12"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:Microsoft::DirectX12-Core>"
+            "$<TARGET_FILE:Microsoft::DirectX12-Layers>"
+            "$<TARGET_FILE_DIR:${target}>/D3D12"
+        COMMAND_EXPAND_LISTS
+        VERBATIM
+    )
+endfunction()
+
 function(duct_copy_runtime_dlls target)
     if(NOT WIN32)
         return()
@@ -33,6 +52,8 @@ function(duct_copy_runtime_dlls target)
                 -P "${PROJECT_SOURCE_DIR}/cmake/copy_vcpkg_runtime_dlls.cmake"
         )
     endif()
+
+    duct_copy_d3d12_agility_runtime(${target})
 endfunction()
 
 function(duct_configure_test_runtime_dlls target)
@@ -44,6 +65,8 @@ function(duct_configure_test_runtime_dlls target)
         duct_copy_runtime_dlls(${target})
         return()
     endif()
+
+    duct_copy_d3d12_agility_runtime(${target})
 
     set(_duct_test_launcher
         "${CMAKE_COMMAND}"

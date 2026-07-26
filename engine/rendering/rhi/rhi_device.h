@@ -4,9 +4,11 @@
 #include "rhi_bind_group.h"
 #include "rhi_command_list.h"
 #include "rhi_config.h"
+#include "rhi_copy.h"
 #include "rhi_device_lost.h"
 #include "rhi_gpu_diagnostics.h"
 #include "rhi_pipeline.h"
+#include "rhi_presentation.h"
 #include "rhi_resource_desc.h"
 #include "rhi_shader.h"
 #include "rhi_types.h"
@@ -26,9 +28,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kRhiApiVersion = 2;
-
-class RHISwapchain;
+inline constexpr std::uint32_t kRhiApiVersion = 5;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -65,128 +65,6 @@ struct RHIFeatureProfile {
     RHIDeviceLimits limits{};
 };
 
-// Frame-resource context: plain-value token valid only between a successful BeginFrame()
-// and the matching SubmitAndPresent() or AbortFrame() call.
-// Upper layers (e.g. imgui_backend) use this to index per-frame-slot resources without
-// reading backend-private Vulkan state.
-struct FrameResourceContext {
-    // Index into the frames-in-flight ring [0, framesInFlight).
-    // Identifies which per-frame slot's resources (buffers, bind groups, etc.) are
-    // safe to write for the current frame.
-    std::uint32_t frameSlot = 0;
-
-    // Total number of frames-in-flight slots (matches the value negotiated at device creation).
-    std::uint32_t framesInFlight = 0;
-
-    // Monotonically increasing counter incremented on each successful BeginFrame().
-    // Useful for detecting frame slot reuse and ordering per-frame work.
-    std::uint64_t frameSerial = 0;
-};
-
-struct GpuProgressValue {
-    std::uint64_t value = 0;
-
-    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0; }
-    [[nodiscard]] constexpr auto operator==(GpuProgressValue other) const noexcept -> bool {
-        return value == other.value;
-    }
-    [[nodiscard]] constexpr auto operator!=(GpuProgressValue other) const noexcept -> bool {
-        return !(*this == other);
-    }
-    [[nodiscard]] constexpr auto operator<(GpuProgressValue other) const noexcept -> bool {
-        return value < other.value;
-    }
-    [[nodiscard]] constexpr auto operator>(GpuProgressValue other) const noexcept -> bool {
-        return other < *this;
-    }
-    [[nodiscard]] constexpr auto operator<=(GpuProgressValue other) const noexcept -> bool {
-        return !(other < *this);
-    }
-    [[nodiscard]] constexpr auto operator>=(GpuProgressValue other) const noexcept -> bool {
-        return !(*this < other);
-    }
-};
-
-enum class GpuQueueClass : std::uint8_t {
-    Graphics,
-    Compute,
-    Copy,
-};
-
-struct GpuRetirementToken {
-    GpuQueueClass queue = GpuQueueClass::Graphics;
-    GpuProgressValue progress{};
-    std::uint64_t frameSerial = 0;
-
-    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return progress.IsValid(); }
-};
-
-class RhiPresentedSubmission {
-  public:
-    explicit RhiPresentedSubmission(GpuProgressValue progress) : progress_(progress) {
-        if (!progress_.IsValid()) {
-            Fatal("RHI", "Presented submission requires valid GPU progress");
-        }
-    }
-
-    [[nodiscard]] auto Progress() const noexcept -> GpuProgressValue { return progress_; }
-
-  private:
-    GpuProgressValue progress_{};
-};
-
-class RhiSwapchainOutOfDateSubmission {
-  public:
-    explicit RhiSwapchainOutOfDateSubmission(GpuProgressValue progress) : progress_(progress) {
-        if (!progress_.IsValid()) {
-            Fatal("RHI", "Out-of-date submission requires valid GPU progress");
-        }
-    }
-
-    [[nodiscard]] auto Progress() const noexcept -> GpuProgressValue { return progress_; }
-
-  private:
-    GpuProgressValue progress_{};
-};
-
-class RhiPresentFailedSubmission {
-  public:
-    RhiPresentFailedSubmission(GpuProgressValue progress, Error&& error)
-        : progress_(progress), error_(std::move(error)) {
-        if (!progress_.IsValid()) {
-            Fatal("RHI", "Tracked present failure requires valid GPU progress");
-        }
-    }
-
-    [[nodiscard]] auto Progress() const noexcept -> GpuProgressValue { return progress_; }
-    [[nodiscard]] auto GetError() const noexcept -> const Error& { return error_; }
-    [[nodiscard]] auto TakeError() && -> Error { return std::move(error_); }
-
-  private:
-    GpuProgressValue progress_{};
-    Error error_;
-};
-
-class RhiUntrackableSubmission {
-  public:
-    explicit RhiUntrackableSubmission(Error&& terminalError)
-        : terminalError_(std::move(terminalError)) {
-        if (terminalError_.Code() != ErrorCode::DeviceLost) {
-            Fatal("RHI", "Untrackable submission requires a terminal DeviceLost error");
-        }
-    }
-
-    [[nodiscard]] auto GetError() const noexcept -> const Error& { return terminalError_; }
-    [[nodiscard]] auto TakeError() && -> Error { return std::move(terminalError_); }
-
-  private:
-    Error terminalError_;
-};
-
-using RhiSubmitAndPresentOutcome =
-    std::variant<RhiPresentedSubmission, RhiSwapchainOutOfDateSubmission,
-                 RhiPresentFailedSubmission, RhiUntrackableSubmission>;
-
 // RHIDevice is owned by the render thread unless a backend explicitly documents stronger
 // guarantees. Frame lifecycle, command-list creation, resource creation/destruction, and transition
 // ownership must all be driven from that owner thread. Higher layers may move ownership by
@@ -198,6 +76,8 @@ class RHIDevice {
 
     [[nodiscard]] virtual Backend GetBackend() const noexcept = 0;
     [[nodiscard]] virtual auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& = 0;
+    [[nodiscard]] virtual auto GetValidationDiagnostics() const noexcept
+        -> RhiValidationDiagnosticsHandle = 0;
     [[nodiscard]] virtual bool IsDeviceLost() const noexcept = 0;
     [[nodiscard]] virtual auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
         -> Result<DeviceLostObserverId> = 0;
@@ -213,14 +93,19 @@ class RHIDevice {
     // Non-depth formats always return false.
     [[nodiscard]] virtual auto IsDepthFormatSupported(Format format) const noexcept -> bool = 0;
 
-    // Begin a new frame — acquire the next swapchain image.
-    virtual auto BeginFrame() -> Result<void> = 0;
-
-    // Abort the current frame after a successful BeginFrame().
-    // Must be called if BeginFrame() succeeded but SubmitAndPresent() will not happen.
-    // Ensures the frame slot is recovered and the next frame won't deadlock.
-    // Callers must NOT call both AbortFrame() and SubmitAndPresent() on the same frame.
-    virtual auto AbortFrame() noexcept -> void = 0;
+    [[nodiscard]] virtual auto CreatePresentationTarget(const platform::Window& window,
+                                                        const PresentationTargetDesc& desc)
+        -> Result<PresentationTargetHandle> = 0;
+    [[nodiscard]] virtual auto GetPresentationTargetInfo(PresentationTargetHandle target) const
+        -> Result<PresentationTargetInfo> = 0;
+    [[nodiscard]] virtual auto
+    NotifyPresentationTargetExtentChanged(PresentationTargetHandle target, std::uint32_t width,
+                                          std::uint32_t height) -> Result<void> = 0;
+    [[nodiscard]] virtual auto
+    BeginPresentationBatch(std::span<const PresentationTargetRequest> requests)
+        -> Result<BeginPresentationBatchOutcome> = 0;
+    [[nodiscard]] virtual auto AbortPresentationBatch(PresentationBatch&& batch)
+        -> Result<void> = 0;
 
     // Wait for all GPU work to complete.
     virtual void WaitIdle() noexcept = 0;
@@ -259,17 +144,8 @@ class RHIDevice {
     [[nodiscard]] virtual auto CaptureDescriptorHeapDiagnostics() const
         -> RhiDescriptorHeapDiagnostics = 0;
 
-    // Notify the device that the framebuffer has been resized.
-    // Triggers swapchain recreation on next frame.
-    virtual void OnFramebufferResize(std::uint32_t width, std::uint32_t height) = 0;
-
-    // Access the swapchain (for querying properties).
-    [[nodiscard]] virtual auto GetSwapchain() const
-        -> Result<std::reference_wrapper<const RHISwapchain>> = 0;
-
     // Query the current frame-resource context.
-    // Valid ONLY between a successful BeginFrame() and the matching SubmitAndPresent() or
-    // AbortFrame(). Returns Err if called outside that window.
+    // Valid ONLY while an active presentation batch owns the device frame.
     [[nodiscard]] virtual auto GetFrameResourceContext() const -> Result<FrameResourceContext> = 0;
 
     // Create a command list for the current frame.
@@ -308,7 +184,10 @@ class RHIDevice {
     // Query buffer info (size, usage, memory type).
     [[nodiscard]] virtual auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> = 0;
 
-    // Write data to a CPU-visible buffer. GPU-only buffer write returns an error.
+    // Write data directly to CPU-visible buffer memory. This performs no GPU submission or wait,
+    // so it may run during an active presentation batch. The caller owns range synchronization;
+    // per-frame writers must use a retired frame-slot resource before overwriting its bytes.
+    // GPU-only buffer writes return an error.
     [[nodiscard]] virtual auto WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                            std::span<const std::byte> data) -> Result<void> = 0;
 
@@ -326,6 +205,14 @@ class RHIDevice {
     [[nodiscard]] virtual auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                                    const BufferTextureCopyRegion& region)
         -> Result<void> = 0;
+
+    // Execute a validated group of blocking setup/tooling copies with one native queue
+    // submission and one completion wait. Backends preflight every command before recording, so
+    // validation failure leaves every destination unchanged. An empty batch is a successful no-op
+    // and performs no native submission.
+    [[nodiscard]] virtual auto
+    ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+        -> Result<BlockingCopyBatchCompletion> = 0;
 
     // Read bytes back from a CPU-visible buffer into a caller-owned span.
     // The buffer must be MemoryUsage::GpuToCpu; GPU-only buffer read returns an error.
@@ -385,23 +272,37 @@ class RHIDevice {
     [[nodiscard]] virtual auto UpdateBindGroup(std::span<const BindGroupWrite> writes)
         -> Result<void> = 0;
 
-    // Submit a recorded command list and present. Err means GPU submission definitely did not
-    // occur. Ok always carries an explicit submitted disposition; callers must never infer
-    // submission from progress queries. After this call, the frame is advanced and the command
-    // list is invalidated.
-    [[nodiscard]] virtual auto SubmitAndPresent(RHICommandList& cmdList)
-        -> Result<RhiSubmitAndPresentOutcome> = 0;
+    // Err means GPU submission definitely did not occur. Once native submission may have happened,
+    // Ok carries either common progress plus a complete per-target fact set or a terminal
+    // untrackable disposition.
+    [[nodiscard]] virtual auto SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cmdList)
+        -> Result<SubmitPresentationBatchOutcome> = 0;
+
+    [[nodiscard]] virtual auto ReleasePresentationTarget(PresentationTargetHandle target)
+        -> Result<PresentationTargetRetirementTicket> = 0;
+    [[nodiscard]] virtual auto
+    ServicePresentationTargetRetirements(PresentationRetirementServiceMode mode)
+        -> Result<PresentationRetirementServiceResult> = 0;
+    [[nodiscard]] virtual auto
+    IsPresentationTargetRetired(PresentationTargetRetirementTicket ticket) const
+        -> Result<bool> = 0;
+
+  protected:
+    [[nodiscard]] auto CreatePresentationBatchToken(std::uint64_t serial) -> PresentationBatch;
+    [[nodiscard]] auto ConsumePresentationBatchToken(PresentationBatch&& batch,
+                                                     std::uint64_t expectedSerial) -> Result<void>;
 };
 
 // Canonical present-capable factory. Adapter enumeration is window-independent;
 // presentation support is queried separately for the adapter/window pair.
 auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
-                     const platform::Window& window) -> Result<std::unique_ptr<RHIDevice>>;
+                     const platform::Window& window) -> Result<RHIDeviceCreateResult>;
 
-// Compatibility convenience: enumerate config.preferredBackend, select the default adapter for
-// this window, then delegate to the canonical adapter-explicit factory.
+// Convenience overload: enumerate with config, select the default adapter for this window, then
+// delegate to the canonical adapter-explicit factory. Backends establish pre-device diagnostics
+// during config-aware enumeration before any capability probe creates a native device.
 auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
-    -> Result<std::unique_ptr<RHIDevice>>;
+    -> Result<RHIDeviceCreateResult>;
 
 [[nodiscard]] const char* BackendName(Backend backend) noexcept;
 

@@ -90,17 +90,11 @@ training.
 
 ## Build & Test Commands
 
-Preset priority for local Windows builds (fastest first): try each in order, only fall back to the
-next when the current one fails or the tool-call actually stalls with no output in this session —
-do not preemptively skip to NMake "just in case".
+Preset priority for local Windows builds: use MSVC + Ninja first, then clang-cl + Ninja only when
+the MSVC path fails or the tool-call actually stalls with no output in this session.
 
 1. **`debug-msvc-vcpkg-ninja`** (MSVC + Ninja, parallel) — default first choice.
 2. **`debug-clangcl-vcpkg`** (clang-cl + Ninja, parallel) — fallback if MSVC+Ninja fails to configure/build.
-3. **`debug-vcpkg-nmake`** (NMake, single-threaded/no `-j`) — last-resort fallback only, kept
-   specifically because Ninja has been observed to stall silently under some agent tool wrappers.
-   Never choose this as the default for speed-sensitive work (e.g. clean builds); it is far slower
-   than the two Ninja-based presets above because NMake does not parallelize compilation.
-
 ```powershell
 # 1) Default — MSVC + Ninja (parallel, fastest)
 .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
@@ -110,13 +104,9 @@ do not preemptively skip to NMake "just in case".
 .\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
 
-# 3) Last resort — NMake (single-threaded), watchdog-wrapped, only if Ninja actually stalls
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
-
-# Run all tests (benchmark excluded from default flow; use debug-benchmark / release-benchmark to opt in — see §Benchmark below)
-.\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure
+# Run all tests for the default MSVC+Ninja tree (benchmark excluded; use debug-benchmark /
+# release-benchmark to opt in — see §Benchmark below)
+.\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 
 # Run a single CTest test by target/name filter
 ctest --preset debug --output-on-failure -R duct_test_vec3
@@ -127,13 +117,21 @@ ctest --test-dir build/debug -L unit --output-on-failure
 # Linux portability check from Windows via WSL
 .\tools\run_wsl_linux_verification.ps1 -Compiler both
 
+# Strict GPU rendering gate (MSVC + Ninja, real assets, zero skips)
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
+.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
+python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
+
 # Benchmark (opt-in, excluded from default test flow)
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-benchmark --output-on-failure
-# Performance gate (local baseline machine, Release-preferred)
+# Performance gate (local baseline machine, Release MSVC+Ninja)
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset release-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-msvc-vcpkg-ninja
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
 
 # Build/test diagnostics and tool tests
-.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -PlanOnly
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -PlanOnly
 python tools\build_test\audit_build_graph.py --root .
 python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
 python -m pytest tools\tests tools\build_test\tests -q
@@ -190,6 +188,13 @@ doubt, build the real thing.
 10. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
    enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
    duplication.
+
+## Convergence Period (CV batches)
+
+The repository is in the convergence period defined by `docs/plans/convergence-remediation-plan.md`.
+New facilities must have a current consumer on the default product path; modules, tests, or docs
+alone do not prove closure. Detailed freezes and admission rules live in
+`docs/engineering/project-coding-overrides.md`; do not duplicate them here.
 
 ## labs/ Sandbox Rules
 

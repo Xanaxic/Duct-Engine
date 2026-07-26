@@ -8,7 +8,11 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
+#include <ranges>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace duct::rhi::vulkan {
 
@@ -381,6 +385,352 @@ auto VulkanCopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     callbacks_.setTextureLayout(dst, kUploadFinalLayout);
     FreeTransientCommandBuffer(cmdBuf);
     return Result<void>::Ok();
+}
+
+auto VulkanCopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+    -> Result<BlockingCopyBatchCompletion> {
+    auto ready = ValidateReady("ExecuteBlockingCopyBatch");
+    if (ready.IsErr()) {
+        return Result<BlockingCopyBatchCompletion>::Err(std::move(ready).TakeError());
+    }
+    if (commands.empty()) {
+        return Result<BlockingCopyBatchCompletion>::Ok({});
+    }
+
+    struct PreparedBufferCopy {
+        VulkanBuffer* src = nullptr;
+        VulkanBuffer* dst = nullptr;
+        VkBufferCopy region{};
+    };
+    struct PreparedTextureCopy {
+        VulkanBuffer* src = nullptr;
+        std::size_t textureIndex = 0;
+        BufferTextureCopyRegion region{};
+    };
+    struct PreparedTexture {
+        TextureHandle handle{};
+        VulkanTexture* texture = nullptr;
+        TextureInfo info{};
+        VkImageLayout oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    };
+    using PreparedCopy = std::variant<PreparedBufferCopy, PreparedTextureCopy>;
+
+    std::vector<PreparedCopy> prepared;
+    prepared.reserve(commands.size());
+    std::vector<PreparedTexture> textures;
+    textures.reserve(commands.size());
+    std::vector<BufferHandle> sourceBuffers;
+    sourceBuffers.reserve(commands.size());
+    std::vector<BufferHandle> destinationBuffers;
+    destinationBuffers.reserve(commands.size());
+
+    const auto containsBuffer = [](std::span<const BufferHandle> handles, BufferHandle handle) {
+        return std::ranges::any_of(handles, [&](BufferHandle candidate) {
+            return candidate.index == handle.index && candidate.generation == handle.generation;
+        });
+    };
+    const auto addUniqueBuffer = [&](std::vector<BufferHandle>& handles, BufferHandle handle) {
+        if (!containsBuffer(handles, handle)) {
+            handles.push_back(handle);
+        }
+    };
+
+    auto prepareBuffer = [&](const BlockingBufferCopy& copy) -> Result<void> {
+        if (copy.size == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: buffer copy size must be > 0",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        auto srcResult = callbacks_.getBuffer(copy.src);
+        if (srcResult.IsErr()) {
+            return duct::PropagateError(std::move(srcResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch buffer src");
+        }
+        auto dstResult = callbacks_.getBuffer(copy.dst);
+        if (dstResult.IsErr()) {
+            return duct::PropagateError(std::move(dstResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch buffer dst");
+        }
+        auto srcInfoResult = callbacks_.getBufferInfo(copy.src);
+        if (srcInfoResult.IsErr()) {
+            return duct::PropagateError(std::move(srcInfoResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch buffer src info");
+        }
+        auto dstInfoResult = callbacks_.getBufferInfo(copy.dst);
+        if (dstInfoResult.IsErr()) {
+            return duct::PropagateError(std::move(dstInfoResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch buffer dst info");
+        }
+        const auto srcInfo = srcInfoResult.Unwrap();
+        const auto dstInfo = dstInfoResult.Unwrap();
+        if (!HasAnyFlag(srcInfo.usage, BufferUsage::TransferSrc) ||
+            !HasAnyFlag(dstInfo.usage, BufferUsage::TransferDst)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ExecuteBlockingCopyBatch: buffer usage must include TransferSrc/TransferDst",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (copy.srcOffset > srcInfo.size || copy.size > srcInfo.size - copy.srcOffset ||
+            copy.dstOffset > dstInfo.size || copy.size > dstInfo.size - copy.dstOffset) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: buffer copy range out of bounds",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        if (copy.src.index == copy.dst.index && copy.src.generation == copy.dst.generation) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: same-buffer copies are unsupported",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        if (containsBuffer(destinationBuffers, copy.src) ||
+            containsBuffer(sourceBuffers, copy.dst)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ExecuteBlockingCopyBatch: a buffer cannot be both source and destination",
+                duct::ErrorSubsystem::Rendering);
+        }
+        addUniqueBuffer(sourceBuffers, copy.src);
+        addUniqueBuffer(destinationBuffers, copy.dst);
+        prepared.emplace_back(PreparedBufferCopy{
+            .src = &srcResult.Unwrap().get(),
+            .dst = &dstResult.Unwrap().get(),
+            .region =
+                VkBufferCopy{
+                    .srcOffset = copy.srcOffset,
+                    .dstOffset = copy.dstOffset,
+                    .size = copy.size,
+                },
+        });
+        return Result<void>::Ok();
+    };
+
+    auto prepareTexture = [&](const BlockingBufferToTextureCopy& copy) -> Result<void> {
+        auto regionValidation = rhi::Validate(copy.region);
+        if (regionValidation.IsErr()) {
+            return duct::PropagateError(std::move(regionValidation).TakeError(),
+                                        "ExecuteBlockingCopyBatch texture region");
+        }
+        auto srcResult = callbacks_.getBuffer(copy.src);
+        if (srcResult.IsErr()) {
+            return duct::PropagateError(std::move(srcResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch texture src");
+        }
+        auto srcInfoResult = callbacks_.getBufferInfo(copy.src);
+        if (srcInfoResult.IsErr()) {
+            return duct::PropagateError(std::move(srcInfoResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch texture src info");
+        }
+        const auto srcInfo = srcInfoResult.Unwrap();
+        if (!HasAnyFlag(srcInfo.usage, BufferUsage::TransferSrc)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ExecuteBlockingCopyBatch: texture source must include TransferSrc",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (containsBuffer(destinationBuffers, copy.src)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ExecuteBlockingCopyBatch: a buffer cannot be both source and destination",
+                duct::ErrorSubsystem::Rendering);
+        }
+        addUniqueBuffer(sourceBuffers, copy.src);
+        auto dstResult = callbacks_.getTexture(copy.dst);
+        if (dstResult.IsErr()) {
+            return duct::PropagateError(std::move(dstResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch texture dst");
+        }
+        auto dstInfoResult = callbacks_.getTextureInfo(copy.dst);
+        if (dstInfoResult.IsErr()) {
+            return duct::PropagateError(std::move(dstInfoResult).TakeError(),
+                                        "ExecuteBlockingCopyBatch texture dst info");
+        }
+        const auto dstInfo = dstInfoResult.Unwrap();
+        if (!HasAnyFlag(dstInfo.usage, TextureUsage::TransferDst)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ExecuteBlockingCopyBatch: texture destination must include TransferDst",
+                duct::ErrorSubsystem::Rendering);
+        }
+        auto bppResult = TextureCopyBytesPerPixel(dstInfo.format);
+        if (bppResult.IsErr()) {
+            return Result<void>::Err(std::move(bppResult).TakeError());
+        }
+        const auto& region = copy.region;
+        if (region.subresource.mipLevel >= dstInfo.mipLevels ||
+            region.subresource.arrayLayer >= dstInfo.arrayLayers) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: texture subresource out of bounds",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        const std::uint32_t mipWidth = MipExtent(dstInfo.width, region.subresource.mipLevel);
+        const std::uint32_t mipHeight = MipExtent(dstInfo.height, region.subresource.mipLevel);
+        if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX ||
+            region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: texture region out of bounds",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        const std::uint64_t rowLength =
+            region.bufferRowLength == 0 ? region.width : region.bufferRowLength;
+        if (static_cast<std::uint64_t>(region.height) - 1U >
+            (std::numeric_limits<std::uint64_t>::max() - region.width) / rowLength) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: texture source range overflows",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        const std::uint64_t requiredTexels =
+            (static_cast<std::uint64_t>(region.height) - 1U) * rowLength + region.width;
+        if (requiredTexels > std::numeric_limits<std::uint64_t>::max() /
+                                 static_cast<std::uint64_t>(bppResult.Unwrap())) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: texture source size overflows",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        const std::uint64_t requiredSize =
+            requiredTexels * static_cast<std::uint64_t>(bppResult.Unwrap());
+        if (region.bufferOffset > srcInfo.size ||
+            requiredSize > srcInfo.size - region.bufferOffset) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "ExecuteBlockingCopyBatch: texture source range out of bounds",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+
+        auto textureIt = std::find_if(
+            textures.begin(), textures.end(), [&](const PreparedTexture& preparedTexture) {
+                return preparedTexture.handle.index == copy.dst.index &&
+                       preparedTexture.handle.generation == copy.dst.generation;
+            });
+        std::size_t textureIndex = 0;
+        if (textureIt == textures.end()) {
+            auto oldLayoutResult = callbacks_.getTextureLayout(copy.dst);
+            if (oldLayoutResult.IsErr()) {
+                return duct::PropagateError(std::move(oldLayoutResult).TakeError(),
+                                            "ExecuteBlockingCopyBatch texture layout");
+            }
+            textureIndex = textures.size();
+            textures.push_back(PreparedTexture{
+                .handle = copy.dst,
+                .texture = &dstResult.Unwrap().get(),
+                .info = dstInfo,
+                .oldLayout = oldLayoutResult.Unwrap(),
+            });
+        } else {
+            textureIndex = static_cast<std::size_t>(textureIt - textures.begin());
+        }
+        prepared.emplace_back(PreparedTextureCopy{
+            .src = &srcResult.Unwrap().get(),
+            .textureIndex = textureIndex,
+            .region = region,
+        });
+        return Result<void>::Ok();
+    };
+
+    for (const auto& command : commands) {
+        auto result = std::visit(
+            [&](const auto& typed) -> Result<void> {
+                using T = std::decay_t<decltype(typed)>;
+                if constexpr (std::is_same_v<T, BlockingBufferCopy>) {
+                    return prepareBuffer(typed);
+                } else {
+                    return prepareTexture(typed);
+                }
+            },
+            command);
+        if (result.IsErr()) {
+            return Result<BlockingCopyBatchCompletion>::Err(std::move(result).TakeError());
+        }
+    }
+
+    auto cmdResult = AllocateTransientCommandBuffer("ExecuteBlockingCopyBatch");
+    if (cmdResult.IsErr()) {
+        return Result<BlockingCopyBatchCompletion>::Err(std::move(cmdResult).TakeError());
+    }
+    VkCommandBuffer cmdBuf = cmdResult.Unwrap();
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    VkResult result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
+    if (result != VK_SUCCESS) {
+        RecordVkFailure("vkBeginCommandBuffer", result);
+        FreeTransientCommandBuffer(cmdBuf);
+        return Result<BlockingCopyBatchCompletion>::Err(
+            MakeVkError("vkBeginCommandBuffer (ExecuteBlockingCopyBatch)", result));
+    }
+
+    for (const auto& texture : textures) {
+        const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
+            VK_IMAGE_ASPECT_COLOR_BIT, 0, texture.info.mipLevels, 0, texture.info.arrayLayers);
+        const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
+            texture.texture->GetVkImage(), texture.oldLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            PipelineStageForLayout2(texture.oldLayout), AccessMaskForLayout2(texture.oldLayout),
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, allSubresources);
+        CmdImageBarrier2(cmdBuf, barrier);
+    }
+
+    for (const auto& copy : prepared) {
+        std::visit(
+            [&](const auto& typed) {
+                using T = std::decay_t<decltype(typed)>;
+                if constexpr (std::is_same_v<T, PreparedBufferCopy>) {
+                    vkCmdCopyBuffer(cmdBuf, typed.src->GetVkBuffer(), typed.dst->GetVkBuffer(), 1,
+                                    &typed.region);
+                } else {
+                    const auto& texture = textures[typed.textureIndex];
+                    VkBufferImageCopy region{};
+                    region.bufferOffset = typed.region.bufferOffset;
+                    region.bufferRowLength = typed.region.bufferRowLength;
+                    region.bufferImageHeight = typed.region.bufferImageHeight;
+                    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                    region.imageSubresource.mipLevel = typed.region.subresource.mipLevel;
+                    region.imageSubresource.baseArrayLayer = typed.region.subresource.arrayLayer;
+                    region.imageSubresource.layerCount = 1;
+                    region.imageOffset = {
+                        static_cast<std::int32_t>(typed.region.offsetX),
+                        static_cast<std::int32_t>(typed.region.offsetY),
+                        static_cast<std::int32_t>(typed.region.offsetZ),
+                    };
+                    region.imageExtent = {
+                        typed.region.width,
+                        typed.region.height,
+                        typed.region.depth,
+                    };
+                    vkCmdCopyBufferToImage(cmdBuf, typed.src->GetVkBuffer(),
+                                           texture.texture->GetVkImage(),
+                                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+                }
+            },
+            copy);
+    }
+
+    constexpr VkImageLayout kUploadFinalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    for (const auto& texture : textures) {
+        const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
+            VK_IMAGE_ASPECT_COLOR_BIT, 0, texture.info.mipLevels, 0, texture.info.arrayLayers);
+        const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
+            texture.texture->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, kUploadFinalLayout,
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            PipelineStageForLayout2(kUploadFinalLayout), AccessMaskForLayout2(kUploadFinalLayout),
+            allSubresources);
+        CmdImageBarrier2(cmdBuf, barrier);
+    }
+
+    result = vkEndCommandBuffer(cmdBuf);
+    if (result != VK_SUCCESS) {
+        RecordVkFailure("vkEndCommandBuffer", result);
+        FreeTransientCommandBuffer(cmdBuf);
+        return Result<BlockingCopyBatchCompletion>::Err(
+            MakeVkError("vkEndCommandBuffer (ExecuteBlockingCopyBatch)", result));
+    }
+    auto submit = SubmitAndWait(cmdBuf, "ExecuteBlockingCopyBatch");
+    if (submit.IsErr()) {
+        FreeTransientCommandBuffer(cmdBuf);
+        return Result<BlockingCopyBatchCompletion>::Err(std::move(submit).TakeError());
+    }
+    for (const auto& texture : textures) {
+        callbacks_.setTextureLayout(texture.handle, kUploadFinalLayout);
+    }
+    FreeTransientCommandBuffer(cmdBuf);
+    return Result<BlockingCopyBatchCompletion>::Ok(
+        {.copyOperationCount = static_cast<std::uint64_t>(commands.size())});
 }
 
 auto VulkanCopyService::ReadBuffer(BufferHandle handle, std::uint64_t offset,

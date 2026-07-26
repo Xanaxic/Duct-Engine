@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/application/render_path.h"
+#include "engine/application/supplemental_presentation_path.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 
@@ -41,8 +42,12 @@ class RenderPathRuntimeContract final {
                 ErrorCode::InvalidData, "Lab/test render path contract requires a valid path",
                 ErrorSubsystem::Application);
         }
+        ISupplementalPresentationPath* supplemental = nullptr;
+        if constexpr (std::derived_from<T, ISupplementalPresentationPath>) {
+            supplemental = static_cast<ISupplementalPresentationPath*>(path.get());
+        }
         return Result<RenderPathRuntimeContract>::Ok(RenderPathRuntimeContract(
-            std::unique_ptr<IRenderPath>(std::move(path)), LabOrTestFrameServices{}));
+            std::unique_ptr<IRenderPath>(std::move(path)), LabOrTestFrameServices{}, supplemental));
     }
 
     template <typename T>
@@ -57,9 +62,13 @@ class RenderPathRuntimeContract final {
                 ErrorSubsystem::Application);
         }
         auto& lifecycle = static_cast<IRenderFrameLifecyclePath&>(*path);
+        ISupplementalPresentationPath* supplemental = nullptr;
+        if constexpr (std::derived_from<T, ISupplementalPresentationPath>) {
+            supplemental = static_cast<ISupplementalPresentationPath*>(path.get());
+        }
         return Result<RenderPathRuntimeContract>::Ok(RenderPathRuntimeContract(
             std::unique_ptr<IRenderPath>(std::move(path)),
-            ManagedImportedFrameServices{.lifecycle = std::ref(lifecycle)}));
+            ManagedImportedFrameServices{.lifecycle = std::ref(lifecycle)}, supplemental));
     }
 
     template <typename T>
@@ -76,10 +85,15 @@ class RenderPathRuntimeContract final {
         }
         auto& lifecycle = static_cast<IRenderFrameLifecyclePath&>(*path);
         auto& physicalization = static_cast<IRenderFramePhysicalizationPath&>(*path);
+        ISupplementalPresentationPath* supplemental = nullptr;
+        if constexpr (std::derived_from<T, ISupplementalPresentationPath>) {
+            supplemental = static_cast<ISupplementalPresentationPath*>(path.get());
+        }
         return Result<RenderPathRuntimeContract>::Ok(RenderPathRuntimeContract(
             std::unique_ptr<IRenderPath>(std::move(path)),
             ManagedPhysicalizedFrameServices{.lifecycle = std::ref(lifecycle),
-                                             .physicalization = std::ref(physicalization)}));
+                                             .physicalization = std::ref(physicalization)},
+            supplemental));
     }
 
     RenderPathRuntimeContract(RenderPathRuntimeContract&&) noexcept = default;
@@ -92,12 +106,17 @@ class RenderPathRuntimeContract final {
     [[nodiscard]] auto Path() const noexcept -> const IRenderPath&;
     [[nodiscard]] auto Services() noexcept -> RenderFrameServices&;
     [[nodiscard]] auto Services() const noexcept -> const RenderFrameServices&;
+    [[nodiscard]] auto SupplementalPresentation() noexcept -> ISupplementalPresentationPath*;
+    [[nodiscard]] auto SupplementalPresentation() const noexcept
+        -> const ISupplementalPresentationPath*;
 
   private:
-    RenderPathRuntimeContract(std::unique_ptr<IRenderPath> path, RenderFrameServices services);
+    RenderPathRuntimeContract(std::unique_ptr<IRenderPath> path, RenderFrameServices services,
+                              ISupplementalPresentationPath* supplementalPresentation);
 
     std::unique_ptr<IRenderPath> path_;
     RenderFrameServices services_;
+    ISupplementalPresentationPath* supplementalPresentation_ = nullptr;
 };
 
 } // namespace duct::app

@@ -3,9 +3,11 @@
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_types.h"
+#include "engine/rendering/rhi/rhi_validation_diagnostics_internal.h"
 
 #include <cmath>
 #include <gtest/gtest.h>
+#include <memory>
 #include <string_view>
 
 namespace {
@@ -28,7 +30,7 @@ TEST(RhiTypes, ClearColorCustom) {
 
 TEST(RhiTypes, RHIConfigDefaults) {
     const duct::rhi::RHIConfig cfg;
-    EXPECT_TRUE(cfg.enableValidation);
+    EXPECT_EQ(cfg.validationPolicy, duct::rhi::RHIValidationPolicy::Optional);
     EXPECT_TRUE(cfg.enableDebugLabels);
     EXPECT_TRUE(cfg.maxFramesInFlight == 2);
     EXPECT_TRUE(cfg.preferredPresentMode == duct::rhi::PresentMode::Mailbox);
@@ -39,7 +41,7 @@ TEST(RhiTypes, RHIConfigDefaults) {
 
 TEST(RhiTypes, RHIConfigCustom) {
     const duct::rhi::RHIConfig cfg{
-        .enableValidation = false,
+        .validationPolicy = duct::rhi::RHIValidationPolicy::Disabled,
         .enableDebugLabels = false,
         .maxFramesInFlight = 3,
         .preferredPresentMode = duct::rhi::PresentMode::Immediate,
@@ -50,7 +52,7 @@ TEST(RhiTypes, RHIConfigCustom) {
                 .samplerDescriptors = 16,
             },
     };
-    EXPECT_TRUE(!cfg.enableValidation);
+    EXPECT_EQ(cfg.validationPolicy, duct::rhi::RHIValidationPolicy::Disabled);
     EXPECT_TRUE(!cfg.enableDebugLabels);
     EXPECT_TRUE(cfg.maxFramesInFlight == 3);
     EXPECT_TRUE(cfg.preferredPresentMode == duct::rhi::PresentMode::Immediate);
@@ -98,6 +100,90 @@ TEST(RhiTypes, PresentModeEnum) {
 TEST(RhiTypes, BackendName) {
     EXPECT_TRUE(std::string_view(duct::rhi::BackendName(duct::rhi::Backend::Vulkan)) == "Vulkan");
     EXPECT_TRUE(std::string_view(duct::rhi::BackendName(duct::rhi::Backend::D3D12)) == "D3D12");
+}
+
+TEST(RhiValidationDiagnostics, CollectorPreservesCountsAndRejectsOverflowAsClean) {
+    auto collector = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::Vulkan, duct::rhi::RHIValidationPolicy::Required, 1);
+    duct::rhi::RhiValidationDiagnosticsHandle readOnly = collector;
+
+    collector->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanValidationLayer);
+    collector->RecordMessage(duct::rhi::RhiValidationMessageSeverity::Warning, "first");
+    collector->RecordMessage(duct::rhi::RhiValidationMessageSeverity::Error, "second");
+
+    auto live = readOnly->CaptureReport();
+    EXPECT_FALSE(live.finalized);
+    EXPECT_EQ(live.warningCount, 1U);
+    EXPECT_EQ(live.errorCount, 1U);
+    EXPECT_EQ(live.droppedMessageCount, 1U);
+    EXPECT_TRUE(live.overflowed);
+    ASSERT_EQ(live.messages.size(), 1U);
+    EXPECT_EQ(live.messages.front().message, "first");
+    EXPECT_TRUE(live.HasFacility(duct::rhi::RhiValidationFacility::VulkanValidationLayer));
+    EXPECT_FALSE(live.IsClean());
+
+    collector->Finalize();
+    const auto finalized = readOnly->CaptureReport();
+    EXPECT_TRUE(finalized.finalized);
+    EXPECT_FALSE(finalized.IsClean());
+}
+
+TEST(RhiValidationDiagnostics, CleanRequiresFinalizedTeardownSnapshot) {
+    auto collector = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::Vulkan, duct::rhi::RHIValidationPolicy::Optional);
+    const duct::rhi::RhiValidationDiagnosticsHandle readOnly = collector;
+
+    EXPECT_FALSE(readOnly->CaptureReport().IsClean());
+    collector->Finalize();
+    EXPECT_TRUE(readOnly->CaptureReport().IsClean());
+}
+
+TEST(RhiValidationDiagnostics, RequiredVulkanPolicyNeedsCompleteBaselineFacilities) {
+    auto collector = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::Vulkan, duct::rhi::RHIValidationPolicy::Required);
+
+    collector->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanValidationLayer);
+    collector->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanDebugUtils);
+    collector->Finalize();
+    EXPECT_FALSE(collector->CaptureReport().IsClean());
+
+    auto complete = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::Vulkan, duct::rhi::RHIValidationPolicy::Required);
+    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanValidationLayer);
+    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanDebugUtils);
+    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::VulkanDebugMessenger);
+    complete->Finalize();
+    EXPECT_TRUE(complete->CaptureReport().IsClean());
+}
+
+TEST(RhiValidationDiagnostics, RequiredD3D12PolicyNeedsInfoQueueAndDxgiTeardownFacilities) {
+    auto incomplete = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::D3D12, duct::rhi::RHIValidationPolicy::Required);
+    incomplete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12DebugLayer);
+    incomplete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12InfoQueue);
+    incomplete->Finalize();
+    EXPECT_FALSE(incomplete->CaptureReport().IsClean());
+
+    auto complete = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::D3D12, duct::rhi::RHIValidationPolicy::Required);
+    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12DebugLayer);
+    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::D3D12InfoQueue);
+    complete->SetFacilityActive(duct::rhi::RhiValidationFacility::DxgiDebug);
+    complete->Finalize();
+    EXPECT_TRUE(complete->CaptureReport().IsClean());
+}
+
+TEST(RhiValidationDiagnostics, ExplicitNativeQueueDropsInvalidateCleanEvidence) {
+    auto collector = std::make_shared<duct::rhi::detail::RhiValidationDiagnosticsCollector>(
+        duct::rhi::Backend::D3D12, duct::rhi::RHIValidationPolicy::Optional);
+
+    collector->RecordDroppedMessages(3);
+    collector->Finalize();
+
+    const auto report = collector->CaptureReport();
+    EXPECT_EQ(report.droppedMessageCount, 3U);
+    EXPECT_TRUE(report.overflowed);
+    EXPECT_FALSE(report.IsClean());
 }
 
 // --- RHI Handle tests ---

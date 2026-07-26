@@ -8,6 +8,10 @@ namespace duct::platform {
 
 enum class WindowChromeMode : std::uint8_t {
     NativeDecorated = 0,
+    // Generic undecorated top-level window. This mode owns no editor hit-test
+    // policy and is suitable for engine integrations such as Dear ImGui
+    // secondary platform windows.
+    Borderless,
     CustomEditorChrome,
 };
 
@@ -92,6 +96,7 @@ struct WindowHitTestProvider {
 
 struct WindowChromeCapabilities {
     bool nativeDecorated = true;
+    bool borderless = false;
     bool customEditorChrome = false;
     bool nativeHandleAvailable = false;
     bool stylePreserved = false;

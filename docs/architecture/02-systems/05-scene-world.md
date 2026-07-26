@@ -163,6 +163,12 @@ Component Children:
   entities: Entity[]  // runtime 子 EntityHandle 列表；不落盘为持久身份
 ```
 
+`Children.entities` 的顺序是当前运行时会话内的显式 sibling order。`SceneWorld::SetParent`
+保持 append 语义；`SetParentAt(child, parent, siblingIndex)` 在移除 child 后的目标列表中
+按指定序位插入，并在任何结构修改前完成实体、循环、dirty queue、双向层级一致性与索引范围
+校验。Editor undo/redo 通过该 owner 原语恢复会话内顺序，不得直接改写 `Parent` / `Children`。
+SceneSerializer v5 只按持久 parent ID 重建层级，不承诺 sibling order 跨 save/load 稳定。
+
 **脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty.value = true`。
 `TransformDirty` 是稳定运行时状态组件，不通过 add/remove 表示每帧 dirty 状态。
 `SceneWorld` 同步维护 runtime-only `TransformDirtyQueue`（vector + sparse set 去重），
@@ -1235,6 +1241,9 @@ SceneWorld:
   MarkTransformDirty(entity: Entity) → Result<void>
   SetTransform(entity: Entity, transform: Transform) → Result<void>
   SetParent(child: Entity, parent: Entity?) → Result<void>
+  SetParentAt(child: Entity, parent: Entity, siblingIndex: size_t) → Result<void>
+    // siblingIndex 按 child 从旧位置移除后的目标 Children 列表解释；
+    // SetParent 仍是 append，SetParentAt 用于会话内精确顺序恢复。
   GetParent(entity: Entity) → Entity?
   GetChildren(entity: Entity) → Entity[]
   GetDescendants(entity: Entity, maxDepth: int = -1) → Entity[]

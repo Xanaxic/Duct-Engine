@@ -6,7 +6,7 @@ status: v1
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime]
+depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -40,8 +40,15 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 
 ## Product paths
 
-- 无参数启动进入 Project Manager；`--project` 先经 bootstrap 校验，成功才进入 workspace。
-  旧 `--dev-empty-workspace` 已删除。
+- Windows `duct_editor.exe` 通过 linker-embedded application manifest 在任何 Duct-owned HWND 前声明
+  process-wide Per-Monitor V2，并保留 legacy `true/pm` fallback；Platform、SDL glue 和 native
+  startup presentation 均不得调用 process DPI setter 争抢全局状态。集成专用
+  `--diagnose-process-dpi-awareness` 在 `wmain` 首段、进入 bootstrap/SDL 前无窗口早退，同时验证 manifest
+  resource ID 1 的两代 declaration 与 effective thread context，不能用独立 test executable 冒充真实
+  Editor 进程证据。
+- 无参数启动进入 Project Manager；`--project` 由 `ResolveEditorBootstrap()` 只路由为 owned
+  `EditorWorkspaceLaunchCandidate`，coordinator 真正进入 Workspace 状态后才加载并校验 manifest，成功才
+  创建 workspace。旧 `--dev-empty-workspace` 已删除。
 - Project Manager 的 window chrome policy 只在 `RunProjectManager()` 解析一次，并把同一 mode 传给
   `ApplicationDesc` 与 `ProjectManagerRenderPathDesc`：Windows/Linux 均使用
   `CustomEditorChrome`。Workspace Editor policy 保持独立，当前 Windows 使用 custom、Linux 仍使用
@@ -69,14 +76,46 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   执行前接收 route 构造的 validated workspace-transition port。成功 action 通过该 port 提交 owned typed
   request `{ProjectId, canonicalProjectPath, origin}`；coordinator 只有在 sink 接受 request 后才调用
   `IApplicationControl::RequestQuit()`；
-  `RunProjectManager()` 在 local Manager Application 完整析构后才返回该 request。bootstrap 随后重新
-  `LoadProject(path)`，并要求 manifest 中的 ProjectId 与 request identity 一致，校验成功才创建
-  Workspace Application。revalidation failure 携带原 ProjectId/error recovery context 回到新的
-  startup-error Manager；新 product session 在首次 content rebuild 前由 controller 将对应 recent entry
-  更新为 Missing/Corrupt。index save 失败作为原 handoff error 的 related error 保留，runtime fatal error
-  仍直接向上传播。旧 path-only request overload 仅保留为短期 source adapter，不代表正式产品合同。
+  `RunProjectManager()` 在 local Manager Application 完整析构后才返回该 request。bootstrap coordinator
+  随后加载 manifest，并要求其中的 ProjectId 与 request identity 一致；校验所得 canonical path 与
+  expected ProjectId 经 `EditorLaunchDesc` 进入 `ApplicationDesc`，Application 在自己的 manifest reload
+  后再次比较身份，才允许 Platform/Workspace 创建。bootstrap validation failure 携带原 ProjectId/error
+  recovery context 回到新的 startup-error Manager；direct CLI candidate 的失败也回 Manager，但不伪造
+  recent/create recovery。`RunEditor()` 与 coordinator test seam 已返回 typed
+  `EditorWorkspaceRunOutcome`：coordinator 消费 `EditorWorkspaceStartupFailed` 时把稳定 gate ID 与完整
+  formatted `Error` 交给新的 startup-error Manager，只有真实 PM request 才同时生成 workspace recovery；
+  repeated failure 每次替换 plan，不得泄漏旧 recovery。真实 Workspace route 现在为每次 launch 构造
+  冻结的 18-gate `StartupTransaction`：bootstrap 拥有 request-validation gate；Application 拥有创建段与
+  跨帧 handoff gate；`EditorRenderPath` 只在同步 factory call 内消费 move-only gates 13-17 writer。
+  `RunEditor()` 只在 transaction 仍有 active gate 时把 Application create/run failure 转成
+  `EditorWorkspaceStartupFailed`；Ready 后的 runtime error 仍保持 outer `Err`，不能猜成 startup failure。
+  `RunEditor()` 接受 unmanaged、`Ready`、显式 `Aborted`，以及携带 pending abort reason 的
+  `Planned` / `Running` 两阶段取消返回；没有 pending request 的 `Planned` / `Running` 和任何 `Failed`
+  transaction 都是 product invariant `Err`，不得伪装成普通 user exit。Splash 的 Alt+F4 通过 thread-safe
+  event sink 请求取消；Application 完整析构后 coordinator 才 `Abort`，terminal observer 最后 close/join
+  presentation。
+  pre-ready shutdown 使用 `StartupFailed` disposition，使 Workbench 丢弃 transient settings/layout；正常退出
+  与 post-ready runtime failure 保留既有 persist policy。Windows Workspace 在 transaction 存在时使用 deferred
+  primary visibility，经 hidden Presented -> `Show(NoActivate)` -> event/resize settle -> matching post-show
+  Presented 后才 Ready/activate；其他当前产品路径保持 Immediate。bootstrap coordinator 已在 manifest
+  validation 前为 CLI/Project Manager 两条路径创建 `EditorStartupSession`，从解析后的 physical engine
+  resource root 构造独立视觉规格并接入 native startup presentation；capability/update/close failure 显式记录
+  diagnostic 后只退为 headless，不改变真实 transaction。manifest 的 `Project.name` 由下一次 transaction
+  emission 发布，terminal completion report 负责 close/join presentation。产品 visual spec 单点冻结
+  800×450 DIP、
+  固定文字/进度 slots、独立 palette、120 ms reveal，以及 bootstrap loose bundle 的 1x/2x/4x JPEG、
+  JetBrains Mono/Inter 字体路径；它不读取 DGUI/Workbench/theme，也不假设 VFS 已挂载。新 product session 在首次 content rebuild
+  前由 controller 将对应 recent entry更新为 Missing/Corrupt。index save 失败作为原 handoff
+  error 的 related error 保留，runtime fatal error 仍直接向上传播。旧 path-only request overload 仅保留为
+  短期 source adapter，不代表正式产品合同。
+- Workspace startup 的 recoverable gate failure 使用 Application-owned
+  `StartupRecoveredDiagnostic { gateId, diagnostic }`；terminal observer 消费同一份冻结
+  `StartupCompletionReport` 完成 Splash close/join，而 transaction 在 observer 缺失、提前脱离或失败时仍
+  保留可读取报告。当前范围只提供结构化日志与 typed diagnostics contract，不新增或重设计 Editor
+  Diagnostics panel。
 - `EditorBootstrapDesc`、`EditorLaunchDesc`、`ApplicationDesc` 的 project/resource-root handoff 均拥有
-  `optional<filesystem::path>`。Windows executable 从 `wmain` 直接取得 native wide path；Linux argv
+  `optional<filesystem::path>`；Workspace launch 还拥有非空 expected ProjectId，Application 不借用
+  bootstrap 的 config snapshot。Windows executable 从 `wmain` 直接取得 native wide path；Linux argv
   按 UTF-8 经 Core codec 解码。Manager selection、bootstrap revalidation 和 Application creation 之间
   不再通过 `string()`/`const char*` 降级，也不进入 Workspace UI 才能验证该接口。
 - Project Manager 的默认/新项目位置使用动态 UTF-8 presentation state，不设 `MAX_PATH` 式 surface
@@ -98,6 +137,16 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   新扫描取消旧 worker 并仅保留最新请求，旧结果不得回写。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
+- 当前 `EditorProductUiBackend` 显式把 `MultiViewportPolicy` 固定为 `Disabled`，Application 也保留
+  `SingleWindowDefault` pointer routing。M1 已提供 future product opt-in 所需的 Application supplemental
+  contract 和 backend Required implementation，但 Editor/Project Manager 不能靠配置字段、默认值变化或
+  lab 成功自行开启；未来启用必须先在 Application 创建时选择 `CrossWindowDrag`，并在 S1 transaction
+  `Ready`、native Loading 已关闭且产品错误/布局策略明确后的安全边界接入。M1 不修改现有 panel、dock
+  layout、toolbar、custom chrome 或持久化格式。
+- 2026-07-24 范围裁决：正式 Editor UI/布局将由后续独立任务推翻重做；本批只交付 startup presentation、
+  engine/application multi-window foundation 与 `multi_window_lab` 证据。`EditorRenderPath` 仍要求
+  已 acquire 的 primary target，不支持 aux-only active batch；不得把 lab detach/redock 或 Application
+  supplemental contract 写成正式 Editor tool-window 产品能力。
 - `EditorInteractiveResizeController` 是 Product UI Host 的 resize state/presentation owner，状态机固定为
   `Idle -> InteractiveResize -> AwaitingFinalPresent -> Idle`。它从 platform capability 读取 presentation
   owner：Win32 custom chrome 由 Platform native overlay 呈现，Linux SDL custom chrome 才在
@@ -156,6 +205,17 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
     不是对外暴露的装饰性数字。DPI rebuild 继续执行 drain-before-destroy；texture stale-handle identity
     由 backend registry 单独拥有且跨 rebuild 单调，generation 耗尽必须显式失败，不能由 Host 维护第二份
     无消费方的 generation 计数器。
+16. `EditorRenderPath` 只把 Application-owned shutdown disposition 映射成 Workbench policy：
+    `NormalExit` / `RuntimeFailure` 保持 `PersistUserState`，`StartupFailed` 使用
+    `DiscardTransientState`；未知 disposition 显式失败。Workbench 不依赖 `StartupTransaction`，且
+    `editor_settings.toml` 的唯一 commit point 已收敛到 shutdown，启动中相机调速只更新内存状态。
+17. Workspace run outcome 是 closed variant：`EditorWorkspaceUserExit` 结束 coordinator；
+    `EditorWorkspaceStartupFailed` 必须携 typed gate ID 与原始 `Error` 并回到 Manager；外层 `Err` 保持 fatal。
+    direct CLI failure 不得生成虚假 recent/create recovery，连续失败不得复用上一轮 recovery。managed
+    Application 成功返回时 transaction 必须已经 `Ready` 或 `Aborted`；其他状态是 invariant failure。
+18. Editor startup gate IDs/text catalog 与 frozen plan 一一对应；render-path writer 必须在 factory 返回前
+    耗尽且不得存入 RenderPath/Workbench。只有 Application-owned handoff writer 可以跨帧；Ready/Failed/
+    Aborted 后 transaction 不再保活任何 Application、Window 或未来 startup-presentation resource。
 
 ## 验证
 
@@ -166,3 +226,17 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 候选只能生成在 `build/`，批准与提升是独立人工步骤。全量
 CMake/CTest、include-boundary checker、UI architecture checker 和 icon-role generator check
 必须通过。
+
+Startup 产品组合的自动证据包括：`duct_test_editor_startup_visual_spec` 3/3、
+`duct_test_editor_startup_session` 18/18、`duct_test_editor_bootstrap` 22/22、Windows-only
+`duct_test_editor_startup_native_product` 1/1、repo asset checker 7/7，以及真实 executable 的
+`duct_test_editor_process_dpi_awareness` 1/1。opt-in `duct_test_application_startup_handoff_gpu` 在 Vulkan/D3D12
+各覆盖基本 deferred handoff 与 reveal-adjacent extent drift，共 4/4；它证明 Application readiness，不替代
+正式 Editor + Splash 的可见视觉、focus、黑/白帧人工门。真实 150% Project Manager 视觉门与
+install/package asset staging 仍未完成，当前只宣称 repo-run Windows 产品接线；Linux presentation 保持
+typed-unavailable/headless。
+
+Multi-window 的真实交互证据由 opt-in `multi_window_lab` 单独产生；它只依赖 engine libraries。lab 的
+detach/redock 或双 backend 通过不能写成 Editor 产品已启用。未来 Editor UI/布局重做任务必须重新核实
+arbitrary acquired target set、aux-only graph、产品 multi-viewport 开关、错误 UX、布局持久化、启动后
+启用时机和正式人工验收；不得把本次 lab 证据直接当作产品验收。

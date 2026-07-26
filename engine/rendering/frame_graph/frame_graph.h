@@ -32,6 +32,9 @@ struct ExecuteContext {
 
     [[nodiscard]] auto ResolveTexture(ResourceHandle resource, FrameAccessIntent intent) const
         -> Result<rhi::TextureHandle>;
+    [[nodiscard]] auto ResolvePresentationTarget(ResourceHandle resource,
+                                                 FrameAccessIntent intent) const
+        -> Result<rhi::PresentationTargetHandle>;
     [[nodiscard]] auto ResolveBuffer(ResourceHandle resource, FrameAccessIntent intent) const
         -> Result<rhi::BufferHandle>;
     [[nodiscard]] auto ResolveAttachmentFinalState(ResourceHandle resource) const
@@ -98,8 +101,14 @@ class FrameGraphBuilder {
         -> Result<ResourceHandle>;
     auto CreateScratchBuffer(const ScratchBufferLifetime& desc) -> Result<ResourceHandle>;
 
-    // Import the swapchain backbuffer as an external resource.
-    auto ImportBackbuffer(const char* name, const FrameGraphTextureDesc& desc) -> ResourceHandle;
+    // Import one image acquired by the active presentation batch. The target identity, exact
+    // acquired extent/format, and current device frame are captured together so no implicit
+    // presentation image can enter the graph without an explicit target.
+    [[nodiscard]] auto ImportPresentationTarget(const char* name,
+                                                rhi::PresentationTargetHandle target,
+                                                const rhi::PresentationTargetInfo& acquiredInfo,
+                                                rhi::FrameResourceContext frameResource)
+        -> Result<ResourceHandle>;
 
     // Import an externally owned texture so the compile plan can see persistent RHI resources.
     auto ImportTexture(const char* name, rhi::TextureHandle texture,
@@ -153,6 +162,7 @@ class FrameGraphBuilder {
         AccelerationStructureResourceDesc accelerationStructureDesc{};
         ScratchBufferLifetime scratchDesc{};
         HistoryResourceDesc historyDesc{};
+        rhi::PresentationTargetHandle presentationTarget{};
         rhi::TextureHandle texture{};
         rhi::BufferHandle buffer{};
     };
@@ -177,8 +187,6 @@ class FrameGraphBuilder {
     auto GetResourceDeclarations() const -> const std::vector<ResourceDeclaration>& {
         return resources_;
     }
-    [[nodiscard]] bool HasImportedBackbuffer() const noexcept { return backbufferHandle_ == 0; }
-    [[nodiscard]] const std::string& GetBackbufferName() const noexcept { return backbufferName_; }
     [[nodiscard]] auto GetMutationGeneration() const noexcept -> std::uint64_t {
         return mutationGeneration_;
     }
@@ -202,8 +210,6 @@ class FrameGraphBuilder {
 
     std::vector<PassDeclaration> declarations_;
     std::vector<ResourceDeclaration> resources_;
-    ResourceHandle backbufferHandle_ = kInvalidResourceHandle;
-    std::string backbufferName_;
     std::uint64_t mutationGeneration_ = 0;
 };
 

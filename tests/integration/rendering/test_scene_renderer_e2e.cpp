@@ -3,10 +3,7 @@
 //
 // Requires a Vulkan-capable GPU and a display. Skips gracefully if none is available.
 //
-// Return semantics:
-//   0 + SKIP:  environment missing (no GPU, no display)
-//   0 + OK:    all passed
-//   1 + FAIL:  engine logic failure
+// Returns a structured GPU test outcome so GTest XML distinguishes environment skips from passes.
 
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
@@ -551,7 +548,7 @@ void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
 
 } // namespace
 
-auto RunSceneRendererE2EIntegration() -> int {
+auto RunSceneRendererE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     duct::tests::rendering::InstallGpuTestCrashHandler();
 
     std::printf("[INFO] test_scene_renderer_e2e starting.\n");
@@ -560,7 +557,7 @@ auto RunSceneRendererE2EIntegration() -> int {
     auto logInitResult = duct::log::Init();
     if (logInitResult.IsErr()) {
         PrintResultError("log::Init", logInitResult);
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("log::Init failed");
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
@@ -573,13 +570,15 @@ auto RunSceneRendererE2EIntegration() -> int {
         PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
         std::printf("[SKIP] GPU window setup skipped.\n");
         (void)duct::log::Shutdown();
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped(std::string(gpuSetup.step) + ": " +
+                                                               gpuSetup.message);
     }
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Fail) {
         PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
         std::printf("[FAIL] GPU window setup failed.\n");
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(std::string(gpuSetup.step) + ": " +
+                                                              gpuSetup.message);
     }
 
     auto& device = *gpuSetup.context.device;
@@ -597,7 +596,8 @@ auto RunSceneRendererE2EIntegration() -> int {
         gpuSetup.context.gpuRuntime.reset();
         gpuSetup.context.device.reset();
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Scene renderer E2E helper reported a test failure");
     }
 
     // ── Cleanup ─────────────────────────────────────────────────────
@@ -609,9 +609,14 @@ auto RunSceneRendererE2EIntegration() -> int {
     (void)duct::log::Shutdown();
 
     std::printf("[OK] All Scene Renderer E2E tests passed.\n");
-    return 0;
+    return duct::tests::rendering::GpuTestOutcome::Passed();
 }
 
 TEST(SceneRendererE2EIntegration, BuildsSceneRendererResources) {
-    EXPECT_EQ(RunSceneRendererE2EIntegration(), 0);
+    const auto outcome = RunSceneRendererE2EIntegration();
+    if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
 }

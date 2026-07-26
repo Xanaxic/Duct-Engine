@@ -42,6 +42,15 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _text_sha256(path: Path) -> str:
+    """Hash text with a checkout-independent newline representation."""
+    try:
+        contents = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise BaselineValidationError(f"cannot read UTF-8 text: {path}: {error}") from error
+    return hashlib.sha256(contents.encode("utf-8")).hexdigest()
+
+
 def _load_object(path: Path, label: str) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -232,7 +241,11 @@ def _expected_cases(matrix: dict[str, Any]) -> set[tuple[str, int, str, str]]:
 
 
 def _validate_environment_assets(
-    repo_root: Path, environment: dict[str, Any], group_name: str
+    repo_root: Path,
+    environment: dict[str, Any],
+    group_name: str,
+    *,
+    text_assets: bool = False,
 ) -> list[dict[str, str]]:
     assets = _require_list(environment.get(group_name), f"environment.{group_name}")
     if not assets:
@@ -257,7 +270,7 @@ def _validate_environment_assets(
         path = _resolve_inside(repo_root, relative, "environment asset path")
         if not path.is_file():
             raise BaselineValidationError(f"missing environment asset: {relative}")
-        actual_hash = _sha256(path)
+        actual_hash = _text_sha256(path) if text_assets else _sha256(path)
         if actual_hash != expected_hash:
             raise BaselineValidationError(
                 "environment asset SHA256 mismatch: "
@@ -267,7 +280,9 @@ def _validate_environment_assets(
     return records
 
 
-def _build_asset_records(repo_root: Path, relative_paths: list[str]) -> list[dict[str, str]]:
+def _build_asset_records(
+    repo_root: Path, relative_paths: list[str], *, text_assets: bool = False
+) -> list[dict[str, str]]:
     records: list[dict[str, str]] = []
     seen: set[str] = set()
     for relative in relative_paths:
@@ -277,7 +292,8 @@ def _build_asset_records(repo_root: Path, relative_paths: list[str]) -> list[dic
         path = _resolve_inside(repo_root, relative, "candidate environment asset")
         if not path.is_file():
             raise BaselineValidationError(f"missing candidate environment asset: {relative}")
-        records.append({"path": relative, "sha256": _sha256(path)})
+        asset_hash = _text_sha256(path) if text_assets else _sha256(path)
+        records.append({"path": relative, "sha256": asset_hash})
     if not records:
         raise BaselineValidationError("candidate environment asset group must not be empty")
     return records
@@ -349,7 +365,7 @@ def prepare_candidate(
             f"candidate capture has orphan case: {', '.join(sorted(orphan_files))}"
         )
 
-    theme_records = _build_asset_records(repo_root, theme_assets)
+    theme_records = _build_asset_records(repo_root, theme_assets, text_assets=True)
     font_records = _build_asset_records(repo_root, font_assets)
     icon_records = _build_asset_records(repo_root, icon_assets)
     output_root.mkdir(parents=True, exist_ok=True)
@@ -373,7 +389,7 @@ def prepare_candidate(
 
     manifest = {
         "version": 1,
-        "matrix": {"version": 4, "sha256": _sha256(matrix_path)},
+        "matrix": {"version": 4, "sha256": _text_sha256(matrix_path)},
         "sourceRevision": source_revision,
         "approval": {"status": "candidate"},
         "environment": {
@@ -423,7 +439,7 @@ def validate_baseline_corpus(repo_root: Path, matrix_path: Path, manifest_path: 
     declared_matrix_hash = _require_string(
         matrix_record.get("sha256"), "manifest.matrix.sha256"
     )
-    actual_matrix_hash = _sha256(matrix_path)
+    actual_matrix_hash = _text_sha256(matrix_path)
     if declared_matrix_hash != actual_matrix_hash:
         raise BaselineValidationError(
             "matrix SHA256 mismatch: "
@@ -464,7 +480,9 @@ def validate_baseline_corpus(repo_root: Path, matrix_path: Path, manifest_path: 
         theme_version.removeprefix("sha256:")
     ):
         raise BaselineValidationError("environment.theme.version must be a sha256 fingerprint")
-    theme_assets = _validate_environment_assets(repo_root, theme, "assets")
+    theme_assets = _validate_environment_assets(
+        repo_root, theme, "assets", text_assets=True
+    )
     expected_theme_version = f"sha256:{_asset_group_fingerprint(theme_assets)}"
     if theme_version != expected_theme_version:
         raise BaselineValidationError(

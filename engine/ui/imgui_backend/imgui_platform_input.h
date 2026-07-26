@@ -9,11 +9,11 @@
 //     text input events into ImGui IO.
 //   - Wire the three distinct size concepts every frame:
 //       * logical (window) size      -> io.DisplaySize
-//       * framebuffer (pixel) size    -> used with logical to derive
+//       * framebuffer (pixel) size   -> used with logical to derive
 //       * io.DisplayFramebufferScale  = framebuffer / logical
-//   - Drive IME: when ImGui requests a text-input position, convert the
-//     ImGui (framebuffer-pixel) caret rect back into logical window
-//     coordinates and call Window::SetTextInputArea; toggle
+//   - Drive IME: convert ImGui desktop-logical caret coordinates into the
+//     owning window's local-logical coordinates and call
+//     Window::SetTextInputArea; toggle
 //     Window::SetTextInputEnabled to match io.WantTextInput.
 //   - Expose WantCaptureMouse()/WantCaptureKeyboard() for input routing.
 //
@@ -24,6 +24,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/event.h"
+#include "engine/ui/imgui_backend/imgui_platform_backend_state.h"
 
 #include <cstdint>
 
@@ -47,7 +48,10 @@ class ImGuiPlatformInput {
 
     // Bind to the active ImGui context.  Sets backend platform flags and the
     // backend name.  `context` must be current.
-    [[nodiscard]] auto Initialize(ImGuiContext* context) -> Result<void>;
+    [[nodiscard]] auto
+    Initialize(ImGuiContext* context,
+               detail::ImGuiPlatformBackendUserData* sharedPlatformState = nullptr,
+               bool useDesktopMouseCoordinates = false) -> Result<void>;
 
     // Release the per-context IME state and detach from the context.  Must be
     // called while the ImGui context is still alive (before it is destroyed).
@@ -65,9 +69,8 @@ class ImGuiPlatformInput {
 
     // Reconcile IME state with ImGui: enable/disable text input on the window to
     // match io.WantTextInput, and forward the requested caret rectangle.
-    // Converts ImGui framebuffer-pixel coordinates to logical window coordinates
-    // using the most recent framebuffer/logical scale before calling
-    // Window::SetTextInputArea.
+    // Converts ImGui desktop-logical coordinates to window-local logical
+    // coordinates before calling Window::SetTextInputArea.
     [[nodiscard]] auto UpdateImeState(platform::Window& window) -> Result<void>;
 
     // Reconcile ImGui's frame-final mouse cursor request with the platform OS
@@ -75,17 +78,18 @@ class ImGuiPlatformInput {
     // and before ImGui::Render(); NewFrame intentionally does not read cursor.
     [[nodiscard]] auto UpdateMouseCursor(platform::Window& window) -> Result<void>;
 
-    // Convenience: convert an ImGui framebuffer-space rect to logical coords.
-    // Exposed for testing the high-DPI conversion in isolation.
+    // Convert ImGui desktop-logical IME coordinates to a window-local logical
+    // area. DPI/framebuffer scale is deliberately absent: ImGui's InputPos is
+    // already expressed in logical viewport coordinates.
     struct LogicalRect {
         std::int32_t x = 0;
         std::int32_t y = 0;
         std::int32_t w = 0;
         std::int32_t h = 0;
     };
-    [[nodiscard]] static auto FramebufferRectToLogical(float fbX, float fbY, float fbW, float fbH,
-                                                       float framebufferToLogicalScaleX,
-                                                       float framebufferToLogicalScaleY)
+    [[nodiscard]] static auto
+    DesktopImeRectToWindowLogical(float inputPosX, float inputPosY, float inputLineHeight,
+                                  float viewportPosX = 0.0F, float viewportPosY = 0.0F)
         -> LogicalRect;
 
     [[nodiscard]] bool WantCaptureMouse() const noexcept;
@@ -94,11 +98,10 @@ class ImGuiPlatformInput {
 
   private:
     bool initialized_ = false;
+    bool ownsPlatformState_ = false;
+    bool useDesktopMouseCoordinates_ = false;
     bool textInputActive_ = false;
-    // framebuffer/logical scale captured in the last NewFrame, used to map ImGui
-    // pixel-space IME coordinates back to logical window coordinates.
-    float framebufferToLogicalX_ = 1.0f;
-    float framebufferToLogicalY_ = 1.0f;
+    detail::ImGuiPlatformBackendUserData fallbackPlatformState_{};
 };
 
 } // namespace duct::imgui_backend

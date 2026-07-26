@@ -1,7 +1,11 @@
+#include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
+#include "editor-app/app/render/editor_render_path.h"
 #include "editor-app/app/workbench/editor_workbench.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/startup_gates.h"
+#include "engine/application/startup_transaction.h"
 #include "engine/core/error/error_code.h"
 #include "engine/ecs/world.h"
 #include "engine/platform/window.h"
@@ -10,12 +14,40 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <utility>
+
 namespace {
 
 template <typename T>
 concept HasPublicFontResolver = requires(T& host) { host.FontResolver(); };
 
 static_assert(!HasPublicFontResolver<duct::editor::EditorProductUiHost>);
+
+TEST(EditorRenderPathShutdownPolicy, StartupFailureDiscardsTransientUserState) {
+    auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(
+        duct::app::RenderPathShutdownDisposition::StartupFailed);
+
+    ASSERT_TRUE(policy.IsOk()) << policy.GetError().Message();
+    EXPECT_EQ(policy.Unwrap(), duct::editor::EditorWorkbenchShutdownPolicy::DiscardTransientState);
+}
+
+TEST(EditorRenderPathShutdownPolicy, ExistingNormalAndRuntimeFailurePersistenceIsPreserved) {
+    for (const auto disposition : {duct::app::RenderPathShutdownDisposition::NormalExit,
+                                   duct::app::RenderPathShutdownDisposition::RuntimeFailure}) {
+        auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(disposition);
+        ASSERT_TRUE(policy.IsOk()) << policy.GetError().Message();
+        EXPECT_EQ(policy.Unwrap(), duct::editor::EditorWorkbenchShutdownPolicy::PersistUserState);
+    }
+}
+
+TEST(EditorRenderPathShutdownPolicy, UnknownDispositionFailsClosed) {
+    auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(
+        static_cast<duct::app::RenderPathShutdownDisposition>(0xFF));
+
+    ASSERT_TRUE(policy.IsErr());
+    EXPECT_EQ(policy.GetError().Code(), duct::ErrorCode::InvalidData);
+}
 
 TEST(EditorProductUiHost, BeginFrameBeforeInitializeIsRejected) {
     duct::editor::EditorProductUiHost host;
@@ -117,7 +149,57 @@ TEST(EditorWorkbenchInitialization, DoesNotRequireFrameScopedTheme) {
     auto initialized = workbench.Initialize(engine, {});
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
-    workbench.Shutdown(engine);
+    workbench.Shutdown(engine, duct::editor::EditorWorkbenchShutdownPolicy::PersistUserState);
+}
+
+TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGatesInOrder) {
+    auto planResult = duct::editor::BuildEditorProductStartupPlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
+    auto plan = std::move(planResult).Unwrap();
+    auto transactionResult = duct::app::StartupTransaction::Create(plan, nullptr);
+    ASSERT_TRUE(transactionResult.IsOk()) << transactionResult.GetError().Message();
+    auto transaction = std::move(transactionResult).Unwrap();
+
+    const std::array bootstrapSegment{duct::editor::EditorBootstrapValidationGate()};
+    auto bootstrapWriterResult = transaction->CreateGateWriter(bootstrapSegment);
+    ASSERT_TRUE(bootstrapWriterResult.IsOk()) << bootstrapWriterResult.GetError().Message();
+    auto bootstrapWriter = std::move(bootstrapWriterResult).Unwrap();
+    ASSERT_TRUE(bootstrapWriter.BeginGate(bootstrapSegment[0].id).IsOk());
+    ASSERT_TRUE(bootstrapWriter.CompleteGate().IsOk());
+
+    auto applicationWriterResult =
+        transaction->CreateGateWriter(duct::app::ApplicationCreateStartupGates());
+    ASSERT_TRUE(applicationWriterResult.IsOk()) << applicationWriterResult.GetError().Message();
+    auto applicationWriter = std::move(applicationWriterResult).Unwrap();
+    for (const auto& gate : duct::app::ApplicationCreateStartupGates()) {
+        ASSERT_TRUE(applicationWriter.BeginGate(gate.id).IsOk());
+        ASSERT_TRUE(applicationWriter.CompleteGate().IsOk());
+    }
+
+    auto editorWriterResult =
+        transaction->CreateGateWriter(duct::editor::EditorRenderPathStartupGates());
+    ASSERT_TRUE(editorWriterResult.IsOk()) << editorWriterResult.GetError().Message();
+    auto editorWriter = std::move(editorWriterResult).Unwrap();
+    for (const auto& gate : duct::editor::EditorRenderPathStartupGates().first(2)) {
+        ASSERT_TRUE(editorWriter.BeginGate(gate.id).IsOk());
+        ASSERT_TRUE(editorWriter.CompleteGate().IsOk());
+    }
+
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::app::EngineContext engine{
+        .world = &world,
+        .sceneWorld = &sceneWorld,
+    };
+    duct::editor::EditorWorkbench workbench;
+
+    auto initialized = workbench.Initialize(engine, {}, &editorWriter);
+
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    EXPECT_TRUE(
+        transaction->ValidateGateSegmentCompleted(duct::editor::EditorRenderPathStartupGates())
+            .IsOk());
+    workbench.Shutdown(engine, duct::editor::EditorWorkbenchShutdownPolicy::DiscardTransientState);
 }
 
 } // namespace

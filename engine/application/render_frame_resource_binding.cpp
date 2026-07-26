@@ -38,15 +38,15 @@ auto ValidateRenderFrameResourceBinding(const RenderFrameResourceBindingDesc& de
             owner + " frame resource context framesInFlight does not match RenderSetup",
             duct::ErrorSubsystem::Application);
     }
-    auto frameSerial = desc.activeToken->GetFrameSerial();
-    if (frameSerial.IsErr()) {
-        return Result<void>::Err(std::move(frameSerial).TakeError());
-    }
-    if (desc.context.frameSerial != frameSerial.Unwrap().value) {
+    if (desc.context.frameSerial == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 owner + " RHI frame serial does not match lifecycle token serial",
+                                 owner + " RHI frame resource context has an invalid serial",
                                  duct::ErrorSubsystem::Application);
     }
+    // Lifecycle serials count every product-frame attempt, while RHI serials count only active
+    // device frames. PresentationBatchInactive intentionally advances neither the RHI serial nor
+    // its slot, so the two serial domains may diverge and are mapped explicitly by the retirement
+    // waiter after a submitted frame.
     auto frameSlot = desc.activeToken->GetFrameSlot();
     if (frameSlot.IsErr()) {
         return Result<void>::Err(std::move(frameSlot).TakeError());

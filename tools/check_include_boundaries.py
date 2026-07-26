@@ -4,6 +4,7 @@
 Verifies that layer dependencies flow in the correct direction:
   engine/core              -> (no SDL, Vulkan, EnTT)
   engine/platform/*.h      -> (no RHI, Vulkan)
+  engine/platform/startup_presentation -> (no Application/product/UI/rendering/SDL)
   engine/rendering/rhi/*.h -> (no SDL or Vulkan)
   engine/rendering/frame_graph -> (no Vulkan)
   engine/rendering/render_core -> (no application/editor/scene/backend implementation)
@@ -24,6 +25,8 @@ Verifies that layer dependencies flow in the correct direction:
   engine/platform/sdl3     -> SDL3 backend implementation and backend unit tests only
   engine/ui                -> no official Dear ImGui SDL/Vulkan backend headers;
                               native Dear ImGui headers are private to DGUI/backend
+
+CMake target/link boundaries are audited by tools/build_test/audit_build_graph.py.
 
 Usage:
     python tools/check_include_boundaries.py [--root DIR]
@@ -81,6 +84,26 @@ RULES: List[Rule] = [
             r'"vk_',
         ],
         "engine/platform public headers must not include RHI headers",
+    ),
+    # Startup presentation is a pre-Application native capability. Keep its implementation and
+    # public contract independent from product composition, editor UI, rendering, and SDL.
+    (
+        "engine/platform/startup_presentation/**",
+        [
+            r'"engine/application/',
+            r'"engine/ui/',
+            r'"engine/rendering/',
+            r'"engine/platform/sdl3/',
+            r'"editor-app/',
+            r'"runtime-app/',
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<SDL/",
+            r'"SDL/',
+            r"<imgui",
+            r'"imgui',
+        ],
+        "startup presentation must not include Application, product app, editor UI, rendering, or SDL headers",
     ),
     # engine/jobs public headers must stay facade-only: core + jobs + stdlib only.
     (

@@ -16,4 +16,8 @@ auto ResolveSdlVideoDriverHint(WindowSystemPreference preference)
         ErrorCode::InvalidData, "Unknown window-system preference", duct::ErrorSubsystem::Platform);
 }
 
+auto SdlVideoDriverSupportsAbsoluteWindowPosition(std::string_view driver) noexcept -> bool {
+    return driver == "windows" || driver == "x11";
+}
+
 } // namespace duct::platform::detail

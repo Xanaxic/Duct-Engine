@@ -1,6 +1,7 @@
 #include "engine/rendering/d3d12/d3d12_debug.h"
 #include "engine/rendering/d3d12/d3d12_device.h"
 #include "engine/rendering/d3d12/d3d12_device_lost.h"
+#include "engine/rendering/d3d12/d3d12_validation_diagnostics.h"
 
 #include <gtest/gtest.h>
 
@@ -16,6 +17,7 @@
 #undef GetMessage
 #endif
 
+#include <array>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -24,16 +26,17 @@ namespace {
 
 using duct::ErrorCode;
 using duct::rhi::DeviceLostInfo;
-using duct::rhi::RHIConfig;
 using duct::rhi::d3d12::ClassifyD3D12Failure;
 using duct::rhi::d3d12::D3D12Device;
 using duct::rhi::d3d12::D3D12DeviceLostTracker;
-using duct::rhi::d3d12::EnableD3D12DebugLayer;
+using duct::rhi::d3d12::FormatD3D12DredAutoBreadcrumbs;
+using duct::rhi::d3d12::FormatD3D12DredPageFault;
 using duct::rhi::d3d12::HandleD3D12CommandListCloseFailure;
 using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
 using duct::rhi::d3d12::MakeD3D12Error;
 using duct::rhi::d3d12::MakeD3D12Win32Error;
 using duct::rhi::d3d12::RecordSubmittedFrameFenceSignalFailure;
+using duct::rhi::d3d12::ToRhiValidationSeverity;
 
 TEST(D3D12Device, UninitializedDeviceFeatureProfileFailsLoudly) {
     ::testing::FLAGS_gtest_death_test_style = "threadsafe";
@@ -53,6 +56,46 @@ TEST(D3D12DeviceLost, ClassifiesDeviceRemovedHresults) {
     EXPECT_TRUE(IsD3D12DeviceRemovedResult(DXGI_ERROR_DRIVER_INTERNAL_ERROR));
     EXPECT_FALSE(IsD3D12DeviceRemovedResult(E_INVALIDARG));
     EXPECT_FALSE(IsD3D12DeviceRemovedResult(S_OK));
+}
+
+TEST(D3D12DeviceLost, FormatsBoundedDredBreadcrumbAndPageFaultEvidence) {
+    const std::array<D3D12_AUTO_BREADCRUMB_OP, 3> history{
+        D3D12_AUTO_BREADCRUMB_OP_RESOURCEBARRIER,
+        D3D12_AUTO_BREADCRUMB_OP_DRAWINDEXEDINSTANCED,
+        D3D12_AUTO_BREADCRUMB_OP_PRESENT,
+    };
+    const UINT32 completed = 2;
+    D3D12_AUTO_BREADCRUMB_NODE breadcrumb{};
+    breadcrumb.pCommandListDebugNameA = "Duct main graphics list";
+    breadcrumb.pCommandQueueDebugNameA = "Duct graphics queue";
+    breadcrumb.BreadcrumbCount = static_cast<UINT32>(history.size());
+    breadcrumb.pLastBreadcrumbValue = &completed;
+    breadcrumb.pCommandHistory = history.data();
+
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT breadcrumbs{};
+    breadcrumbs.pHeadAutoBreadcrumbNode = &breadcrumb;
+    const std::string breadcrumbReport = FormatD3D12DredAutoBreadcrumbs(breadcrumbs);
+    EXPECT_NE(breadcrumbReport.find("DRED breadcrumbs: 1"), std::string::npos);
+    EXPECT_NE(breadcrumbReport.find("list=Duct main graphics list"), std::string::npos);
+    EXPECT_NE(breadcrumbReport.find("queue=Duct graphics queue"), std::string::npos);
+    EXPECT_NE(breadcrumbReport.find("completed=2/3"), std::string::npos);
+    EXPECT_NE(breadcrumbReport.find("last=DrawIndexedInstanced"), std::string::npos);
+
+    D3D12_DRED_ALLOCATION_NODE activeAllocation{};
+    activeAllocation.ObjectNameA = "Duct active texture";
+    activeAllocation.AllocationType = D3D12_DRED_ALLOCATION_TYPE_RESOURCE;
+    D3D12_DRED_ALLOCATION_NODE retiredAllocation{};
+    retiredAllocation.ObjectNameA = "Duct retired heap";
+    retiredAllocation.AllocationType = D3D12_DRED_ALLOCATION_TYPE_HEAP;
+    D3D12_DRED_PAGE_FAULT_OUTPUT pageFault{};
+    pageFault.PageFaultVA = 0x1234ABCDULL;
+    pageFault.pHeadExistingAllocationNode = &activeAllocation;
+    pageFault.pHeadRecentFreedAllocationNode = &retiredAllocation;
+
+    const std::string pageFaultReport = FormatD3D12DredPageFault(pageFault);
+    EXPECT_NE(pageFaultReport.find("DRED page-fault VA=0x000000001234ABCD"), std::string::npos);
+    EXPECT_NE(pageFaultReport.find("existing[0]=Resource(Duct active texture)"), std::string::npos);
+    EXPECT_NE(pageFaultReport.find("recently-freed[0]=Heap(Duct retired heap)"), std::string::npos);
 }
 
 TEST(D3D12DeviceLost, RecordsRemovedResultOnceAndNotifiesObservers) {
@@ -250,27 +293,24 @@ TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailurePoisonsDevice) {
     EXPECT_EQ(notification, tracker.LostInfo().message);
 }
 
-TEST(D3D12Debug, ValidationDisabledDoesNotRequireDebugLayer) {
-    RHIConfig config;
-    config.enableValidation = false;
+TEST(D3D12Debug, MapsOnlyActionableD3D12AndDxgiSeverities) {
+    EXPECT_EQ(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_WARNING),
+              duct::rhi::RhiValidationMessageSeverity::Warning);
+    EXPECT_EQ(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_ERROR),
+              duct::rhi::RhiValidationMessageSeverity::Error);
+    EXPECT_EQ(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION),
+              duct::rhi::RhiValidationMessageSeverity::Corruption);
+    EXPECT_FALSE(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_INFO).has_value());
+    EXPECT_FALSE(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_MESSAGE).has_value());
 
-    auto result = EnableD3D12DebugLayer(config);
-    EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
-}
-
-TEST(D3D12Debug, ValidationEnabledReportsMissingDebugComponentsExplicitly) {
-    RHIConfig config;
-    config.enableValidation = true;
-
-    auto result = EnableD3D12DebugLayer(config);
-    if (result.IsErr()) {
-        EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
-        EXPECT_TRUE(
-            result.GetError().Message().find("D3D12GetDebugInterface") != std::string_view::npos ||
-            result.GetError().Message().find("dxgidebug.dll") != std::string_view::npos ||
-            result.GetError().Message().find("DXGIGetDebugInterface1") != std::string_view::npos ||
-            result.GetError().Message().find("InfoQueue") != std::string_view::npos);
-    }
+    EXPECT_EQ(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING),
+              duct::rhi::RhiValidationMessageSeverity::Warning);
+    EXPECT_EQ(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR),
+              duct::rhi::RhiValidationMessageSeverity::Error);
+    EXPECT_EQ(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION),
+              duct::rhi::RhiValidationMessageSeverity::Corruption);
+    EXPECT_FALSE(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO).has_value());
+    EXPECT_FALSE(ToRhiValidationSeverity(DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE).has_value());
 }
 
 } // namespace

@@ -2,6 +2,7 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_path_runtime_contract.h"
+#include "engine/application/supplemental_presentation_path.h"
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
@@ -15,6 +16,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace duct::app::product_render_runtime::detail {
 
@@ -40,7 +42,7 @@ constexpr log::Category kLogCategory{"RenderFrameTransaction"};
     if (!submittedProgress.IsValid()) {
         return Result<rhi::GpuRetirementToken>::Err(
             ErrorCode::InvalidData,
-            "RHI submitted outcome did not carry valid GPU progress for the physicalized frame",
+            "RHI submitted batch did not carry valid GPU progress for the physicalized frame",
             ErrorSubsystem::Application);
     }
     return Result<rhi::GpuRetirementToken>::Ok(rhi::GpuRetirementToken{
@@ -48,6 +50,22 @@ constexpr log::Category kLogCategory{"RenderFrameTransaction"};
         .progress = submittedProgress,
         .frameSerial = frameResource.frameSerial,
     });
+}
+
+[[nodiscard]] auto MapNotPresentedReason(rhi::NotPresentedReason reason) noexcept
+    -> FrameNotPresentedReason {
+    switch (reason) {
+    case rhi::NotPresentedReason::OutOfDate:
+        return FrameNotPresentedReason::PresentationOutOfDateAfterSubmission;
+    case rhi::NotPresentedReason::Occluded:
+        return FrameNotPresentedReason::PresentationOccludedAfterSubmission;
+    case rhi::NotPresentedReason::SurfaceLost:
+        return FrameNotPresentedReason::PresentationSurfaceLost;
+    case rhi::NotPresentedReason::StillDrawing:
+        return FrameNotPresentedReason::PresentationStillDrawing;
+    }
+    DUCT_ASSERT(false, "Unknown RHI not-present reason");
+    return FrameNotPresentedReason::PresentationSurfaceLost;
 }
 
 } // namespace
@@ -75,14 +93,15 @@ struct RenderFrameTransaction::Impl {
     };
 
     struct AbortPlan {
-        bool abortRhiFrame = false;
+        bool abortRhiBatch = false;
         bool abortPhysicalizedResources = false;
         LifecycleAbortKind lifecycle = LifecycleAbortKind::None;
     };
 
     Impl(rhi::RHIDevice& deviceRef, RenderPathRuntimeContract& runtimeRef,
          EngineContext& contextRef)
-        : device(deviceRef), runtime(runtimeRef), path(runtimeRef.Path()), context(contextRef) {
+        : device(deviceRef), runtime(runtimeRef), path(runtimeRef.Path()),
+          supplemental(runtimeRef.SupplementalPresentation()), context(contextRef) {
         std::visit(
             [&](auto& services) {
                 using Services = std::remove_cvref_t<decltype(services)>;
@@ -101,13 +120,261 @@ struct RenderFrameTransaction::Impl {
             return;
         }
         DUCT_LOG_FATAL(kLogCategory, "Render frame transaction destroyed before terminal state");
-        if (HasActiveRhiFrame()) {
-            device.AbortFrame();
+        if (activeBatch.has_value()) {
+            auto aborted = device.AbortPresentationBatch(std::move(*activeBatch));
+            activeBatch.reset();
+            if (aborted.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory, "Emergency presentation-batch abort failed: %s",
+                               std::string(aborted.GetError().Message()).c_str());
+            }
         }
         DUCT_ASSERT(false, "Render frame transaction must be explicitly terminalized");
     }
 
+    [[nodiscard]] auto CollectAndValidatePresentationTargets() -> Result<void> {
+        presentationRequests.clear();
+        supplementalTargets.clear();
+        presentationRequests.push_back(
+            rhi::PresentationTargetRequest{.target = context.primaryPresentationTarget});
+        if (supplemental == nullptr) {
+            return Result<void>::Ok();
+        }
+
+        auto collected = supplemental->CollectPresentationTargets(context);
+        if (collected.IsErr()) {
+            return Result<void>::Err(std::move(collected).TakeError());
+        }
+        supplementalTargets = std::move(collected).Unwrap();
+        for (std::size_t index = 0; index < supplementalTargets.size(); ++index) {
+            const auto target = supplementalTargets[index];
+            if (!target.IsValid()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Supplemental presentation owner returned an invalid target handle",
+                    ErrorSubsystem::Application);
+            }
+            if (target == context.primaryPresentationTarget) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Supplemental presentation owner attempted to collect the primary target",
+                    ErrorSubsystem::Application);
+            }
+            for (std::size_t previous = 0; previous < index; ++previous) {
+                if (supplementalTargets[previous] == target) {
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Supplemental presentation owner returned a duplicate target",
+                        ErrorSubsystem::Application);
+                }
+            }
+
+            auto infoResult = device.GetPresentationTargetInfo(target);
+            if (infoResult.IsErr()) {
+                return Result<void>::Err(
+                    std::move(infoResult)
+                        .TakeError()
+                        .WithContext("Supplemental presentation target is not live"));
+            }
+            const auto info = infoResult.Unwrap();
+            if (info.pacingRole != rhi::PresentationPacingRole::Follower) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Supplemental presentation target must use the Follower pacing role",
+                    ErrorSubsystem::Application);
+            }
+            if (!info.windowId.IsValid() || !supplemental->OwnsSupplementalWindow(info.windowId)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Supplemental presentation target WindowId is not owned by its path",
+                    ErrorSubsystem::Application);
+            }
+            presentationRequests.push_back(rhi::PresentationTargetRequest{.target = target});
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] bool WasRequested(rhi::PresentationTargetHandle target) const noexcept {
+        for (const auto& request : presentationRequests) {
+            if (request.target == target) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool IsSupplementalTarget(rhi::PresentationTargetHandle target) const noexcept {
+        for (const auto candidate : supplementalTargets) {
+            if (candidate == target) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] auto
+    ValidateTargetFactSet(std::span<const rhi::AcquiredPresentationTarget> acquired,
+                          std::span<const rhi::UnavailablePresentationTarget> unavailable,
+                          std::span<const rhi::FailedPresentationTargetAcquire> failed) const
+        -> Result<void> {
+        if (acquired.size() + unavailable.size() + failed.size() != presentationRequests.size()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Presentation batch fact count does not match the requested target count",
+                ErrorSubsystem::Application);
+        }
+
+        for (const auto& request : presentationRequests) {
+            std::size_t factCount = 0;
+            for (const auto& fact : acquired) {
+                factCount += fact.target == request.target ? 1U : 0U;
+            }
+            for (const auto& fact : unavailable) {
+                factCount += fact.target == request.target ? 1U : 0U;
+            }
+            for (const auto& fact : failed) {
+                factCount += fact.target == request.target ? 1U : 0U;
+            }
+            if (factCount != 1U) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Presentation batch did not return exactly one fact per requested target",
+                    ErrorSubsystem::Application);
+            }
+        }
+        for (const auto& fact : acquired) {
+            if (!WasRequested(fact.target)) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Presentation batch acquired an unrequested target",
+                                         ErrorSubsystem::Application);
+            }
+        }
+        for (const auto& fact : unavailable) {
+            if (!WasRequested(fact.target)) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Presentation batch reported an unrequested target",
+                                         ErrorSubsystem::Application);
+            }
+        }
+        for (const auto& fact : failed) {
+            if (!WasRequested(fact.target)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Presentation batch reported an unrequested acquire failure",
+                    ErrorSubsystem::Application);
+            }
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto
+    ValidateSubmittedOutcomes(std::span<const rhi::PresentationTargetSubmitOutcome> outcomes) const
+        -> Result<void> {
+        if (outcomes.size() != acquiredTargets.size()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Submitted target outcome count does not match the acquired target count",
+                ErrorSubsystem::Application);
+        }
+        for (const auto& acquired : acquiredTargets) {
+            std::size_t outcomeCount = 0;
+            for (const auto& outcome : outcomes) {
+                const auto target =
+                    std::visit([](const auto& fact) { return fact.target; }, outcome);
+                outcomeCount += target == acquired.target ? 1U : 0U;
+            }
+            if (outcomeCount != 1U) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Submitted batch did not return exactly one outcome per acquired target",
+                    ErrorSubsystem::Application);
+            }
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto DispatchInactiveSupplementalReport(
+        std::span<const rhi::UnavailablePresentationTarget> unavailable,
+        std::span<const rhi::FailedPresentationTargetAcquire> failed) -> Result<void> {
+        if (supplemental == nullptr) {
+            return Result<void>::Ok();
+        }
+        SupplementalPresentationInactiveResult report;
+        for (const auto& fact : unavailable) {
+            if (IsSupplementalTarget(fact.target)) {
+                report.unavailable.push_back(fact);
+            }
+        }
+        for (const auto& fact : failed) {
+            if (IsSupplementalTarget(fact.target)) {
+                report.failedAcquires.push_back(fact);
+            }
+        }
+        const SupplementalPresentationFrameResult result{std::move(report)};
+        return supplemental->OnSupplementalPresentationFrameResult(context, result);
+    }
+
+    [[nodiscard]] auto DispatchSubmittedSupplementalReport(
+        rhi::GpuProgressValue progress,
+        std::span<const rhi::PresentationTargetSubmitOutcome> outcomes) -> Result<void> {
+        if (supplemental == nullptr) {
+            return Result<void>::Ok();
+        }
+        SupplementalPresentationSubmittedResult report;
+        report.progress = progress;
+        for (const auto& fact : unavailableTargets) {
+            if (IsSupplementalTarget(fact.target)) {
+                report.unavailable.push_back(fact);
+            }
+        }
+        for (const auto& fact : failedAcquires) {
+            if (IsSupplementalTarget(fact.target)) {
+                report.failedAcquires.push_back(fact);
+            }
+        }
+        for (const auto& outcome : outcomes) {
+            const auto target = std::visit([](const auto& fact) { return fact.target; }, outcome);
+            if (IsSupplementalTarget(target)) {
+                report.outcomes.push_back(outcome);
+            }
+        }
+        const SupplementalPresentationFrameResult result{std::move(report)};
+        return supplemental->OnSupplementalPresentationFrameResult(context, result);
+    }
+
+    static void MergePostFrameFailure(std::optional<Error>& root, Error failure) {
+        if (root.has_value()) {
+            *root = std::move(*root).WithRelated(std::move(failure));
+        } else {
+            root = std::move(failure);
+        }
+    }
+
+    [[nodiscard]] auto ServiceRetirementsPollOnly() -> Result<void> {
+        auto serviced = device.ServicePresentationTargetRetirements(
+            rhi::PresentationRetirementServiceMode::PollOnly);
+        if (serviced.IsErr()) {
+            return Result<void>::Err(std::move(serviced).TakeError());
+        }
+        // DrainRequired is a device-frozen diagnostic, not permission to block inside a product
+        // frame. The supplemental owner retains its Window until an explicit safe drain point.
+        return Result<void>::Ok();
+    }
+
     [[nodiscard]] auto BeginPath() -> Result<void> {
+        if (!context.primaryPresentationTarget.IsValid()) {
+            phase = Phase::Aborted;
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Render frame transaction requires an explicit primary presentation target",
+                ErrorSubsystem::Application);
+        }
+        if (supplemental != nullptr && context.platform == nullptr) {
+            phase = Phase::Aborted;
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Supplemental presentation path requires the Application Platform owner",
+                ErrorSubsystem::Application);
+        }
         if (lifecycle != nullptr) {
             auto lifecycleBegin = lifecycle->BeginRenderFrame(context);
             if (lifecycleBegin.IsErr()) {
@@ -121,11 +388,11 @@ struct RenderFrameTransaction::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto Run() -> Result<void> {
+    [[nodiscard]] auto Run() -> Result<RenderFrameCompletion> {
         if (phase != Phase::PathActive) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Render frame transaction Run requires PathActive phase",
-                                     ErrorSubsystem::Application);
+            return Result<RenderFrameCompletion>::Err(
+                ErrorCode::InvalidState, "Render frame transaction Run requires PathActive phase",
+                ErrorSubsystem::Application);
         }
 
         auto tickResult = path.Tick(context);
@@ -138,41 +405,80 @@ struct RenderFrameTransaction::Impl {
                                     render::RenderFrameAbortReason::ValidationFailed);
         }
 
+        auto collectResult = CollectAndValidatePresentationTargets();
+        if (collectResult.IsErr()) {
+            return AbortUnsubmitted(
+                std::move(collectResult)
+                    .TakeError()
+                    .WithContext("Supplemental presentation target collection failed"),
+                render::RenderFrameAbortReason::ValidationFailed);
+        }
+
+        auto retirementService = ServiceRetirementsPollOnly();
+        if (retirementService.IsErr()) {
+            return AbortUnsubmitted(
+                std::move(retirementService)
+                    .TakeError()
+                    .WithContext("Pre-frame presentation retirement service failed"),
+                render::RenderFrameAbortReason::ValidationFailed);
+        }
+
         if (physicalizationService != nullptr) {
             auto rollbackToken = IssueAlreadyCompletedToken(device, "physicalized_frame_rollback");
             if (rollbackToken.IsErr()) {
                 auto error = std::move(rollbackToken)
                                  .TakeError()
                                  .WithContext("Physicalized frame rollback token creation failed "
-                                              "before RHI BeginFrame");
+                                              "before RHI presentation batch");
                 return AbortUnsubmitted(std::move(error),
                                         render::RenderFrameAbortReason::ValidationFailed);
             }
             physicalizeRollbackToken = rollbackToken.Unwrap();
         }
 
-        auto beginResult = device.BeginFrame();
+        auto beginResult = device.BeginPresentationBatch(presentationRequests);
         if (beginResult.IsErr()) {
-            auto error = std::move(beginResult).TakeError().WithContext("RHI BeginFrame failed");
-            return AbortUnsubmitted(std::move(error), render::RenderFrameAbortReason::DeviceLost);
-        }
-        phase = Phase::RhiActive;
-
-        auto rhiFrameContext = device.GetFrameResourceContext();
-        if (rhiFrameContext.IsErr()) {
-            const auto abortReason = rhiFrameContext.GetError().Code() == ErrorCode::DeviceLost
+            auto error =
+                std::move(beginResult).TakeError().WithContext("RHI BeginPresentationBatch failed");
+            const auto abortReason = error.Code() == ErrorCode::DeviceLost
                                          ? render::RenderFrameAbortReason::DeviceLost
                                          : render::RenderFrameAbortReason::ValidationFailed;
-            auto error = std::move(rhiFrameContext)
-                             .TakeError()
-                             .WithContext("RHI frame resource context query failed");
             return AbortUnsubmitted(std::move(error), abortReason);
         }
-        const auto rhiFrame = rhiFrameContext.Unwrap();
+
+        auto beginOutcome = std::move(beginResult).Unwrap();
+        if (auto* inactive = std::get_if<rhi::PresentationBatchInactive>(&beginOutcome)) {
+            return CompleteInactiveBatch(std::move(*inactive));
+        }
+
+        auto active = std::get<rhi::PresentationBatchActive>(std::move(beginOutcome));
+        activeBatch.emplace(std::move(active.batch));
+        acquiredTargets = std::move(active.acquired);
+        unavailableTargets = std::move(active.unavailable);
+        failedAcquires = std::move(active.failed);
+        phase = Phase::RhiActive;
+
+        auto factsValid =
+            ValidateTargetFactSet(acquiredTargets, unavailableTargets, failedAcquires);
+        if (factsValid.IsErr()) {
+            return AbortUnsubmitted(
+                std::move(factsValid)
+                    .TakeError()
+                    .WithContext("Active presentation batch returned an invalid target fact set"),
+                render::RenderFrameAbortReason::ValidationFailed);
+        }
+        if (active.frame.framesInFlight == 0 || active.frame.frameSerial == 0 ||
+            active.frame.frameSlot >= active.frame.framesInFlight) {
+            return AbortUnsubmitted(
+                Error(ErrorCode::InvalidState,
+                      "Active presentation batch returned an invalid frame-resource context",
+                      ErrorSubsystem::Application),
+                render::RenderFrameAbortReason::ValidationFailed);
+        }
         frameResource = RenderFrameResourceContext{
-            .frameSlot = rhiFrame.frameSlot,
-            .framesInFlight = rhiFrame.framesInFlight,
-            .frameSerial = rhiFrame.frameSerial,
+            .frameSlot = active.frame.frameSlot,
+            .framesInFlight = active.frame.framesInFlight,
+            .frameSerial = active.frame.frameSerial,
         };
 
         if (lifecycle != nullptr) {
@@ -202,7 +508,6 @@ struct RenderFrameTransaction::Impl {
                                     render::RenderFrameAbortReason::ValidationFailed);
         }
         auto* cmdList = cmdListResult.Unwrap();
-
         auto recBegin = cmdList->Begin();
         if (recBegin.IsErr()) {
             auto error = std::move(recBegin).TakeError().WithContext("CommandList::Begin failed");
@@ -225,6 +530,9 @@ struct RenderFrameTransaction::Impl {
             .engine = context,
             .frameGraph = graph,
             .renderFrameResource = frameResource,
+            .acquiredPresentationTargets = acquiredTargets,
+            .unavailablePresentationTargets = unavailableTargets,
+            .failedPresentationTargets = failedAcquires,
         };
         auto graphBuildResult = path.BuildFrameGraph(frameContext);
         if (graphBuildResult.IsErr()) {
@@ -259,19 +567,18 @@ struct RenderFrameTransaction::Impl {
                     ? "Managed imported render path built a FrameGraph that requires "
                       "physicalization"
                     : "Lab/test render path built a FrameGraph that requires physicalization";
-            auto error = Error{ErrorCode::InvalidData, message, ErrorSubsystem::Application};
-            return AbortUnsubmitted(std::move(error),
-                                    render::RenderFrameAbortReason::ValidationFailed);
+            return AbortUnsubmitted(
+                Error{ErrorCode::InvalidData, message, ErrorSubsystem::Application},
+                render::RenderFrameAbortReason::ValidationFailed);
         }
 
         if (physicalizationService != nullptr) {
             if (!physicalizeRollbackToken.has_value()) {
-                auto error =
+                return AbortUnsubmitted(
                     Error{ErrorCode::InvalidData,
-                          "Physicalized frame rollback token was not created before RHI BeginFrame",
-                          ErrorSubsystem::Application};
-                return AbortUnsubmitted(std::move(error),
-                                        render::RenderFrameAbortReason::ValidationFailed);
+                          "Physicalized frame rollback token was not created before the RHI batch",
+                          ErrorSubsystem::Application},
+                    render::RenderFrameAbortReason::ValidationFailed);
             }
             auto physicalizeResult = physicalizationService->PhysicalizeFrameGraph(
                 graph, *frameResource, *physicalizeRollbackToken);
@@ -319,13 +626,17 @@ struct RenderFrameTransaction::Impl {
         }
         phase = Phase::SubmissionPrepared;
 
-        auto submitResult = device.SubmitAndPresent(*cmdList);
+        auto submitResult = device.SubmitAndPresent(std::move(*activeBatch), *cmdList);
+        activeBatch.reset();
         if (submitResult.IsErr()) {
             phase = Phase::SubmissionAttemptedNoGpuWork;
             auto error = std::move(submitResult)
                              .TakeError()
                              .WithContext("RHI SubmitAndPresent failed before GPU submission");
-            return AbortUnsubmitted(std::move(error), render::RenderFrameAbortReason::DeviceLost,
+            const auto abortReason = error.Code() == ErrorCode::DeviceLost
+                                         ? render::RenderFrameAbortReason::DeviceLost
+                                         : render::RenderFrameAbortReason::ValidationFailed;
+            return AbortUnsubmitted(std::move(error), abortReason,
                                     PhysicalizedFrameAbortReason::RhiSubmitFailedBeforeSubmission,
                                     "Physicalized frame abort failed");
         }
@@ -350,19 +661,59 @@ struct RenderFrameTransaction::Impl {
                 }
             }
             phase = Phase::DeviceLost;
-            return Result<void>::Err(std::move(error));
+            return Result<RenderFrameCompletion>::Err(std::move(error));
         }
 
         phase = Phase::SubmittedTrackable;
-        rhi::GpuProgressValue submittedProgress{};
-        if (auto* presented = std::get_if<rhi::RhiPresentedSubmission>(&submitOutcome)) {
-            submittedProgress = presented->Progress();
-        } else if (auto* outOfDate =
-                       std::get_if<rhi::RhiSwapchainOutOfDateSubmission>(&submitOutcome)) {
-            submittedProgress = outOfDate->Progress();
-        } else if (auto* presentFailed =
-                       std::get_if<rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
-            submittedProgress = presentFailed->Progress();
+        auto submitted = std::get<rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
+        const rhi::GpuProgressValue submittedProgress = submitted.Progress();
+        auto targetOutcomes = std::move(submitted).TakeTargetOutcomes();
+        auto outcomesValid = ValidateSubmittedOutcomes(targetOutcomes);
+        if (outcomesValid.IsErr()) {
+            return FailSubmittedTracking(std::move(outcomesValid).TakeError());
+        }
+        const rhi::PresentationTargetSubmitOutcome* primaryOutcome = nullptr;
+        for (const auto& outcome : targetOutcomes) {
+            const auto target = std::visit([](const auto& fact) { return fact.target; }, outcome);
+            if (target == context.primaryPresentationTarget) {
+                primaryOutcome = &outcome;
+            }
+        }
+
+        std::optional<Error> primaryFailure;
+        RenderFrameCompletion completion = RenderFrameNotPresented{
+            .reason = FrameNotPresentedReason::PresentationUnavailableBeforeSubmission,
+        };
+        for (const auto& failedAcquire : failedAcquires) {
+            if (failedAcquire.target == context.primaryPresentationTarget) {
+                primaryFailure = failedAcquire.failure;
+            }
+        }
+        if (primaryOutcome != nullptr &&
+            std::holds_alternative<rhi::PresentedTarget>(*primaryOutcome)) {
+            const auto* presented = std::get_if<rhi::PresentedTarget>(primaryOutcome);
+            if (presented->width == 0 || presented->height == 0) {
+                return FailSubmittedTracking(Error(ErrorCode::InvalidState,
+                                                   "Primary PresentedTarget carried a zero extent",
+                                                   ErrorSubsystem::Application));
+            }
+            completion = RenderFramePresented{
+                .presentedExtent =
+                    FramebufferExtent{
+                        .width = presented->width,
+                        .height = presented->height,
+                    },
+            };
+        } else if (primaryOutcome != nullptr &&
+                   std::holds_alternative<rhi::NotPresentedTarget>(*primaryOutcome)) {
+            const auto* notPresented = std::get_if<rhi::NotPresentedTarget>(primaryOutcome);
+            completion = RenderFrameNotPresented{
+                .reason = MapNotPresentedReason(notPresented->reason),
+            };
+        } else if (primaryOutcome != nullptr) {
+            const auto* failed = std::get_if<rhi::FailedPresentationTarget>(primaryOutcome);
+            DUCT_ASSERT(failed != nullptr, "Unknown primary presentation outcome");
+            primaryFailure = failed->failure;
         }
 
         if (lifecycle != nullptr) {
@@ -370,12 +721,8 @@ struct RenderFrameTransaction::Impl {
             if (confirm.IsErr()) {
                 auto error = std::move(confirm).TakeError().WithContext(
                     "Render lifecycle GPU submission confirmation failed");
-                if (auto* presentFailed =
-                        std::get_if<rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
-                    error = std::move(error).WithRelated(
-                        std::move(*presentFailed)
-                            .TakeError()
-                            .WithContext("RHI present also failed after GPU submission"));
+                if (primaryFailure.has_value()) {
+                    error = std::move(error).WithRelated(std::move(*primaryFailure));
                 }
                 auto notify = lifecycle->NotifySubmittedRenderFrameDeviceLost(
                     "RHI reported submission but lifecycle confirmation failed");
@@ -384,33 +731,31 @@ struct RenderFrameTransaction::Impl {
                         "Lifecycle device-lost notification failed"));
                 }
                 phase = Phase::DeviceLost;
-                return Result<void>::Err(std::move(error));
+                return Result<RenderFrameCompletion>::Err(std::move(error));
             }
         }
 
         if (HasPhysicalizedTransientResources(physicalization)) {
             auto retirementToken = BuildSubmittedFrameToken(*frameResource, submittedProgress);
             if (retirementToken.IsErr()) {
-                auto error =
+                return FailSubmittedTracking(
                     std::move(retirementToken)
                         .TakeError()
                         .WithContext(
-                            "Physicalized frame submitted but retirement token creation failed");
-                return FailSubmittedTracking(std::move(error));
+                            "Physicalized frame submitted but retirement token creation failed"));
             }
             auto physicalizedSubmit = physicalizationService->SubmitPhysicalizedFrame(
                 *frameResource, retirementToken.Unwrap());
             if (physicalizedSubmit.IsErr()) {
-                auto error = std::move(physicalizedSubmit)
-                                 .TakeError()
-                                 .WithContext("Physicalized frame submit tracking failed after "
-                                              "successful RHI submission");
-                return FailSubmittedTracking(std::move(error));
+                return FailSubmittedTracking(
+                    std::move(physicalizedSubmit)
+                        .TakeError()
+                        .WithContext("Physicalized frame submit tracking failed after successful "
+                                     "RHI submission"));
             }
         }
 
-        const bool wasPresented =
-            std::holds_alternative<rhi::RhiPresentedSubmission>(submitOutcome);
+        const bool wasPresented = std::holds_alternative<RenderFramePresented>(completion);
         if (lifecycle != nullptr && wasPresented) {
             auto presentResult = lifecycle->PresentRenderFrame();
             if (presentResult.IsErr()) {
@@ -425,58 +770,163 @@ struct RenderFrameTransaction::Impl {
                 } else {
                     phase = Phase::Retired;
                 }
-                return Result<void>::Err(std::move(error));
+                return Result<RenderFrameCompletion>::Err(std::move(error));
             }
-        }
-
-        std::optional<Error> presentFailure;
-        if (auto* failed = std::get_if<rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
-            presentFailure = std::move(*failed).TakeError().WithContext(
-                "RHI present failed after GPU submission");
         }
 
         if (lifecycle != nullptr) {
             auto retireResult = lifecycle->RetireRenderFrame();
             if (retireResult.IsErr()) {
-                auto retireError = std::move(retireResult)
-                                       .TakeError()
-                                       .WithContext("Render lifecycle RetireFrame failed");
-                phase = Phase::DeviceLost;
-                if (presentFailure.has_value()) {
-                    auto error = std::move(*presentFailure);
-                    error = std::move(error).WithRelated(std::move(retireError));
-                    return Result<void>::Err(std::move(error));
+                auto error = std::move(retireResult)
+                                 .TakeError()
+                                 .WithContext("Render lifecycle RetireFrame failed");
+                if (primaryFailure.has_value()) {
+                    error = std::move(error).WithRelated(std::move(*primaryFailure));
                 }
-                return Result<void>::Err(std::move(retireError));
+                phase = Phase::DeviceLost;
+                return Result<RenderFrameCompletion>::Err(std::move(error));
             }
         }
         phase = Phase::Retired;
 
-        if (presentFailure.has_value()) {
-            auto error = std::move(*presentFailure);
-            if (error.Code() == ErrorCode::DeviceLost && lifecycle != nullptr) {
-                auto notify = lifecycle->NotifySubmittedRenderFrameDeviceLost(
-                    "RHI present reported device loss after GPU submission");
-                if (notify.IsErr()) {
-                    error = std::move(error).WithRelated(std::move(notify).TakeError().WithContext(
-                        "Lifecycle device-lost notification failed"));
-                }
-                phase = Phase::DeviceLost;
-            }
-            return Result<void>::Err(std::move(error));
+        std::optional<Error> postFrameFailure;
+        auto supplementalReport =
+            DispatchSubmittedSupplementalReport(submittedProgress, targetOutcomes);
+        if (supplementalReport.IsErr()) {
+            MergePostFrameFailure(postFrameFailure,
+                                  std::move(supplementalReport)
+                                      .TakeError()
+                                      .WithContext("Supplemental submitted-frame report failed"));
+        }
+        auto retirementServiceAfterSubmit = ServiceRetirementsPollOnly();
+        if (retirementServiceAfterSubmit.IsErr()) {
+            MergePostFrameFailure(
+                postFrameFailure,
+                std::move(retirementServiceAfterSubmit)
+                    .TakeError()
+                    .WithContext("Post-submit presentation retirement service failed"));
         }
 
-        return Result<void>::Ok();
+        if (primaryFailure.has_value()) {
+            auto error =
+                std::move(*primaryFailure)
+                    .WithContext("Primary presentation target failed after GPU submission");
+            if (postFrameFailure.has_value()) {
+                error = std::move(error).WithRelated(std::move(*postFrameFailure));
+            }
+            return Result<RenderFrameCompletion>::Err(std::move(error));
+        }
+        if (postFrameFailure.has_value()) {
+            return Result<RenderFrameCompletion>::Err(std::move(*postFrameFailure));
+        }
+        return Result<RenderFrameCompletion>::Ok(std::move(completion));
+    }
+
+    [[nodiscard]] auto CompleteInactiveBatch(rhi::PresentationBatchInactive inactive)
+        -> Result<RenderFrameCompletion> {
+        auto factsValid = ValidateTargetFactSet(std::span<const rhi::AcquiredPresentationTarget>{},
+                                                inactive.unavailable, inactive.failed);
+        if (factsValid.IsErr()) {
+            phase = Phase::Aborted;
+            return Result<RenderFrameCompletion>::Err(
+                std::move(factsValid)
+                    .TakeError()
+                    .WithContext("Inactive presentation batch returned invalid target facts"));
+        }
+
+        bool primaryUnavailable = false;
+        std::optional<Error> primaryFailure;
+        for (const auto& unavailable : inactive.unavailable) {
+            primaryUnavailable =
+                primaryUnavailable || unavailable.target == context.primaryPresentationTarget;
+        }
+        for (const auto& failed : inactive.failed) {
+            if (failed.target == context.primaryPresentationTarget) {
+                primaryFailure = failed.failure;
+            }
+        }
+        if (!primaryUnavailable && !primaryFailure.has_value()) {
+            phase = Phase::Aborted;
+            return Result<RenderFrameCompletion>::Err(
+                ErrorCode::InvalidState,
+                "Inactive presentation batch omitted the primary target fact",
+                ErrorSubsystem::Application);
+        }
+
+        Result<void> lifecycleAbort = Result<void>::Ok();
+        if (lifecycle != nullptr) {
+            lifecycleAbort =
+                lifecycle->AbortRenderFrame(render::RenderFrameAbortReason::ResizeRequired);
+        }
+        physicalizeRollbackToken.reset();
+        phase = Phase::Aborted;
+
+        std::optional<Error> postFrameFailure;
+        auto supplementalReport =
+            DispatchInactiveSupplementalReport(inactive.unavailable, inactive.failed);
+        if (supplementalReport.IsErr()) {
+            MergePostFrameFailure(postFrameFailure,
+                                  std::move(supplementalReport)
+                                      .TakeError()
+                                      .WithContext("Supplemental inactive-frame report failed"));
+        }
+        auto retirementServiceAfterInactive = ServiceRetirementsPollOnly();
+        if (retirementServiceAfterInactive.IsErr()) {
+            MergePostFrameFailure(
+                postFrameFailure,
+                std::move(retirementServiceAfterInactive)
+                    .TakeError()
+                    .WithContext("Post-inactive presentation retirement service failed"));
+        }
+
+        if (lifecycleAbort.IsErr()) {
+            auto error = std::move(lifecycleAbort)
+                             .TakeError()
+                             .WithContext("Inactive presentation batch lifecycle cleanup failed");
+            if (primaryFailure.has_value()) {
+                error = std::move(error).WithRelated(std::move(*primaryFailure));
+            }
+            if (postFrameFailure.has_value()) {
+                error = std::move(error).WithRelated(std::move(*postFrameFailure));
+            }
+            return Result<RenderFrameCompletion>::Err(std::move(error));
+        }
+        if (primaryFailure.has_value()) {
+            auto error = std::move(*primaryFailure)
+                             .WithContext("Primary presentation target acquire failed");
+            if (postFrameFailure.has_value()) {
+                error = std::move(error).WithRelated(std::move(*postFrameFailure));
+            }
+            return Result<RenderFrameCompletion>::Err(std::move(error));
+        }
+        if (postFrameFailure.has_value()) {
+            return Result<RenderFrameCompletion>::Err(std::move(*postFrameFailure));
+        }
+        return Result<RenderFrameCompletion>::Ok(RenderFrameNotPresented{
+            .reason = FrameNotPresentedReason::PresentationUnavailableBeforeSubmission,
+        });
     }
 
     [[nodiscard]] auto
     AbortUnsubmitted(Error root, render::RenderFrameAbortReason lifecycleReason,
                      std::optional<PhysicalizedFrameAbortReason> physicalizedReason = std::nullopt,
-                     std::string_view physicalizedAbortContext = {}) -> Result<void> {
-        const auto abortPhase = phase;
-        const auto abortPlan = ResolveAbortPlan(abortPhase);
-        if (abortPlan.abortRhiFrame) {
-            device.AbortFrame();
+                     std::string_view physicalizedAbortContext = {})
+        -> Result<RenderFrameCompletion> {
+        const auto abortPlan = ResolveAbortPlan(phase);
+        if (abortPlan.abortRhiBatch) {
+            if (!activeBatch.has_value()) {
+                root = std::move(root).WithRelated(
+                    Error(ErrorCode::InvalidState,
+                          "Render-frame cleanup expected an active presentation batch",
+                          ErrorSubsystem::Application));
+            } else {
+                auto abort = device.AbortPresentationBatch(std::move(*activeBatch));
+                activeBatch.reset();
+                if (abort.IsErr()) {
+                    root = std::move(root).WithRelated(std::move(abort).TakeError().WithContext(
+                        "RHI presentation-batch abort failed"));
+                }
+            }
         }
 
         if (abortPlan.abortPhysicalizedResources && physicalizedReason.has_value() &&
@@ -511,8 +961,16 @@ struct RenderFrameTransaction::Impl {
             root = std::move(root).WithRelated(
                 std::move(lifecycleAbort).TakeError().WithContext(contextMessage));
         }
+        physicalizeRollbackToken.reset();
+        auto retirementService = ServiceRetirementsPollOnly();
+        if (retirementService.IsErr()) {
+            root = std::move(root).WithRelated(
+                std::move(retirementService)
+                    .TakeError()
+                    .WithContext("Aborted-frame presentation retirement service failed"));
+        }
         phase = Phase::Aborted;
-        return Result<void>::Err(std::move(root));
+        return Result<RenderFrameCompletion>::Err(std::move(root));
     }
 
     [[nodiscard]] static auto ResolveAbortPlan(Phase abortPhase) noexcept -> AbortPlan {
@@ -523,13 +981,13 @@ struct RenderFrameTransaction::Impl {
             return {.lifecycle = LifecycleAbortKind::Early};
         case Phase::RhiActive:
         case Phase::GraphCompiled:
-            return {.abortRhiFrame = true, .lifecycle = LifecycleAbortKind::Early};
+            return {.abortRhiBatch = true, .lifecycle = LifecycleAbortKind::Early};
         case Phase::ResourcesReady:
-            return {.abortRhiFrame = true,
+            return {.abortRhiBatch = true,
                     .abortPhysicalizedResources = true,
                     .lifecycle = LifecycleAbortKind::Early};
         case Phase::SubmissionPrepared:
-            return {.abortRhiFrame = true,
+            return {.abortRhiBatch = true,
                     .abortPhysicalizedResources = true,
                     .lifecycle = LifecycleAbortKind::Prepared};
         case Phase::SubmissionAttemptedNoGpuWork:
@@ -547,23 +1005,22 @@ struct RenderFrameTransaction::Impl {
     }
 
     [[nodiscard]] auto AbortPhysicalized(PhysicalizedFrameAbortReason reason) -> Result<void> {
-        if (physicalizationService == nullptr || !frameResource.has_value()) {
-            return Result<void>::Ok();
+        if (physicalizationService == nullptr || !frameResource.has_value() ||
+            !physicalizeRollbackToken.has_value()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Physicalized frame abort requires its creation-time rollback token",
+                ErrorSubsystem::Application);
         }
-        auto token = IssueAlreadyCompletedToken(device, "physicalized_frame_abort");
-        if (token.IsErr()) {
-            return Result<void>::Err(std::move(token).TakeError().WithContext(
-                "Physicalized frame abort token creation failed"));
-        }
-        return physicalizationService->AbortPhysicalizedFrame(*frameResource, token.Unwrap(),
-                                                              reason);
+        return physicalizationService->AbortPhysicalizedFrame(*frameResource,
+                                                              *physicalizeRollbackToken, reason);
     }
 
-    [[nodiscard]] auto FailSubmittedTracking(Error root) -> Result<void> {
+    [[nodiscard]] auto FailSubmittedTracking(Error root) -> Result<RenderFrameCompletion> {
         const auto trackingMessage = std::string(root.Message());
         if (lifecycle != nullptr) {
             auto notify = lifecycle->NotifySubmittedRenderFrameDeviceLost(
-                "Physicalized frame submit tracking failed after successful RHI submission: " +
+                "Submitted frame tracking failed after successful RHI submission: " +
                 trackingMessage);
             if (notify.IsErr()) {
                 root = std::move(root).WithRelated(std::move(notify).TakeError().WithContext(
@@ -571,12 +1028,7 @@ struct RenderFrameTransaction::Impl {
             }
         }
         phase = Phase::DeviceLost;
-        return Result<void>::Err(std::move(root));
-    }
-
-    [[nodiscard]] auto HasActiveRhiFrame() const noexcept -> bool {
-        return phase == Phase::RhiActive || phase == Phase::GraphCompiled ||
-               phase == Phase::ResourcesReady || phase == Phase::SubmissionPrepared;
+        return Result<RenderFrameCompletion>::Err(std::move(root));
     }
 
     [[nodiscard]] auto IsTerminal() const noexcept -> bool {
@@ -586,10 +1038,17 @@ struct RenderFrameTransaction::Impl {
     rhi::RHIDevice& device;
     RenderPathRuntimeContract& runtime;
     IRenderPath& path;
+    ISupplementalPresentationPath* supplemental = nullptr;
     EngineContext& context;
     IRenderFrameLifecyclePath* lifecycle = nullptr;
     IRenderFramePhysicalizationPath* physicalizationService = nullptr;
     Phase phase = Phase::Created;
+    std::optional<rhi::PresentationBatch> activeBatch;
+    std::vector<rhi::AcquiredPresentationTarget> acquiredTargets;
+    std::vector<rhi::UnavailablePresentationTarget> unavailableTargets;
+    std::vector<rhi::FailedPresentationTargetAcquire> failedAcquires;
+    std::vector<rhi::PresentationTargetHandle> supplementalTargets;
+    std::vector<rhi::PresentationTargetRequest> presentationRequests;
     std::optional<RenderFrameResourceContext> frameResource;
     std::optional<rhi::GpuRetirementToken> physicalizeRollbackToken;
     frame_graph::FrameGraphPhysicalization physicalization;
@@ -614,11 +1073,11 @@ RenderFrameTransaction::RenderFrameTransaction(RenderFrameTransaction&&) noexcep
 auto RenderFrameTransaction::operator=(RenderFrameTransaction&&) noexcept
     -> RenderFrameTransaction& = default;
 
-auto RenderFrameTransaction::Run() -> Result<void> {
+auto RenderFrameTransaction::Run() -> Result<RenderFrameCompletion> {
     if (impl_ == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Cannot run a moved-from render frame transaction",
-                                 ErrorSubsystem::Application);
+        return Result<RenderFrameCompletion>::Err(
+            ErrorCode::InvalidState, "Cannot run a moved-from render frame transaction",
+            ErrorSubsystem::Application);
     }
     return impl_->Run();
 }

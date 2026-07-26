@@ -6,7 +6,6 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 

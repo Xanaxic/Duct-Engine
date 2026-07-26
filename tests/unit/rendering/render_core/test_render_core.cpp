@@ -369,6 +369,37 @@ TEST(RenderCoreLifecycle, ExplicitDrainRejectsNonIdleState) {
     EXPECT_EQ(drained.GetError().Code(), ErrorCode::InvalidState);
 }
 
+TEST(RenderCoreLifecycle, DeviceLostTeardownAbandonsWithoutFabricatingRetirement) {
+    auto lifecycle = MakeLifecycle();
+    FrontierRecordingSubscriber subscriber(lifecycle);
+    ASSERT_TRUE(lifecycle.RegisterRetirementSubscriber(&subscriber).IsOk());
+    SubmitIdleFrame(lifecycle);
+    ASSERT_EQ(lifecycle.InFlightCount(), 1U);
+
+    ASSERT_TRUE(lifecycle.NotifyDeviceLost("unit-test untrackable submission").IsOk());
+    auto abandoned = lifecycle.AbandonDeviceLostFrames();
+
+    ASSERT_TRUE(abandoned.IsOk()) << abandoned.GetError().Message();
+    EXPECT_EQ(lifecycle.State(), RenderFrameLifecycleState::Destroyed);
+    EXPECT_EQ(lifecycle.InFlightCount(), 0U);
+    EXPECT_EQ(lifecycle.LastRetiredSerial().value, 0U);
+    EXPECT_TRUE(subscriber.observedSerials.empty());
+    EXPECT_TRUE(subscriber.canceledSerials.empty());
+    EXPECT_TRUE(lifecycle.DrainInFlightFrames().IsErr());
+    EXPECT_TRUE(lifecycle.AbandonDeviceLostFrames().IsErr());
+    ASSERT_GE(lifecycle.Diagnostics().entries.size(), 2U);
+}
+
+TEST(RenderCoreLifecycle, DeviceLostAbandonRejectsHealthyLifecycle) {
+    auto lifecycle = MakeLifecycle();
+
+    auto abandoned = lifecycle.AbandonDeviceLostFrames();
+
+    EXPECT_TRUE(abandoned.IsErr());
+    EXPECT_EQ(abandoned.GetError().Code(), ErrorCode::InvalidState);
+    EXPECT_EQ(lifecycle.State(), RenderFrameLifecycleState::Idle);
+}
+
 TEST(RenderCoreLifecycle, DrainWaitFailureLeavesRemainingFramesAndFrontierUntouched) {
     RecordingRetirementWaiter waiter;
     waiter.failSerial = RenderFrameSerial{1};
@@ -455,6 +486,24 @@ TEST(RenderCoreLifecycle, CancelUnsubmittedFrameReleasesExactSlotWithoutAdvancin
     EXPECT_EQ(lifecycle.InFlightCount(), 0U);
     EXPECT_EQ(lifecycle.LastRetiredSerial().value, 1U);
     EXPECT_EQ(subscriber.observedSerials, (std::vector<std::uint64_t>{1U}));
+}
+
+TEST(RenderCoreLifecycle, InactiveAttemptKeepsResourceSlotWhileSerialRemainsMonotonic) {
+    auto lifecycle = MakeLifecycle(2, 2);
+    auto inactiveBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(inactiveBegin.IsOk()) << inactiveBegin.GetError().Message();
+    auto inactiveToken = inactiveBegin.Unwrap();
+    ASSERT_EQ(inactiveToken.GetFrameSlot().Unwrap().value, 0U);
+    ASSERT_EQ(inactiveToken.GetFrameSerial().Unwrap().value, 1U);
+    ASSERT_TRUE(lifecycle.Abort(inactiveToken, RenderFrameAbortReason::ResizeRequired).IsOk());
+    ASSERT_TRUE(lifecycle.RetireFrame(RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(lifecycle.CancelUnsubmittedFrame(RenderFrameSerial{1}).IsOk());
+
+    auto restoredBegin = lifecycle.BeginFrame(MakeBeginDesc());
+    ASSERT_TRUE(restoredBegin.IsOk()) << restoredBegin.GetError().Message();
+    auto restoredToken = restoredBegin.Unwrap();
+    EXPECT_EQ(restoredToken.GetFrameSlot().Unwrap().value, 0U);
+    EXPECT_EQ(restoredToken.GetFrameSerial().Unwrap().value, 2U);
 }
 
 TEST(RenderCoreLifecycle, CancelRejectsConfirmedFrameAfterGlobalRetirement) {

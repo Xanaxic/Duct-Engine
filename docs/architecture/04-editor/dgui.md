@@ -33,6 +33,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 ```
 
 - backend 是 native/GPU/context owner；DGUI 不创建或销毁它。
+- backend 可以在显式 Required policy 下把同一 DGUI/ImGui frame 投影到多个 native viewport；
+  DGUI 不创建 Window、presentation target、viewport ID 或 supplemental owner，也不决定何时启用。
 - runtime 是 theme/icon/texture service owner；DGUI frame/context 每帧按值捕获
   `UiDrawContext` 的 Duct-owned service 指针集合，避免上层保存 draw context 生命周期补丁。
 - widgets 负责可复用控件的语义映射；surface/panel/app 负责页面、状态、命令和 IO。
@@ -53,8 +55,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   behavior 以 Duct-owned descriptor 表达。
 - `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动
   `DguiFrame` 创建并绑定其 serial。Canvas 负责 bespoke surface 所需的 geometry draw、font
-  binding、opaque texture、受控 hit-target、typed text input/select result、style/popup/modal/child
-  和 clip RAII scope；布局命令和键盘查询也返回 `Result` / typed result，不允许裸
+  binding、opaque texture、受控 hit-target 和 clip RAII scope；control、layout、popup/modal/child
+  scope 与键盘查询由 `dgui_controls` 提供，并返回 `Result` / typed result，不允许裸
   `void`/`bool` native-style escape。上层不得手动 Push/Pop、Begin/End 或读取 native
   last-item 状态。
 - `DguiTextInputDesc` 保留调用方提供固定缓冲区的兼容合同；需要无业务容量上限的单行文本时使用
@@ -74,13 +76,42 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   使用 theme 的 heading font，并要求 active frame、有效 main viewport 且所有 DGUI window scopes 已
   关闭；它不拥有 resize 状态、事件分类、
   平台选择或产品 workflow。当前正式消费者是 Linux SDL custom chrome 下的 `EditorProductUiHost`。
-- `dgui_native.*`、`dgui_canvas.cpp`、`dgui_gizmo.cpp` 是唯一可以包含 `<imgui.h>` / ImGuizmo 的
-  DGUI implementation seam。
-  DGUI public headers 只暴露 Duct-owned types。
+- DGUI public headers 只暴露 Duct-owned types；native headers 仅允许出现在 `duct_dgui` private
+  implementation。raw style stack 只有 `internal/dgui_native_style.cpp` 可以操作，raw item
+  interaction 只有 `internal/dgui_native_interaction.cpp` 可以读取。该所有权由
+  `tools/check_ui_architecture_boundaries.py` 执法。
+
+## Native host 依赖账
+
+Dear ImGui 在本模块中是 host，不是产品 widget 真相源。当前 `engine/ui/dgui/**` 的 34 个
+`.cpp/.h` 共 6,245 行、221 次 `ImGui::` 调用；14 个文件直接 include `imgui.h`，其中
+`imgui_internal.h` 仍只在 `dgui_controls.cpp`、`dgui_dock_layout_service.cpp`、
+`dgui_frame.cpp` 与 `internal/dgui_native_window.h` 四处出现。依赖按六类处理：
+
+| 类别 | DGUI owner | 处置 |
+|------|------------|------|
+| Draw primitive | canvas/draw/gizmo private implementation | **必要保留**；是 Duct canvas 的 host 提交底座 |
+| Style translation | `internal/dgui_native_style.cpp` | **已集中**；值只来自 Duct theme/descriptor，style stack 只负责翻译与配对回收 |
+| Item interaction | `internal/dgui_native_interaction.cpp` | **已集中**；统一映射到 `DguiInteractionResult`，不建立平行 active/focus 状态机 |
+| Layout/measurement | frame/canvas/controls private implementation | **受控保留**；只向上返回 Duct geometry/result，不把 native type 暴露给产品层 |
+| Docking | dock layout service/frame/native window seam | **已知锁定**；保留 host docking，不自研替代品 |
+| Text input/IME | controls/widgets private implementation | **已知锁定**；保留 host selection/cursor/clipboard/IME，不以固定缓冲或自制输入法替代 |
+
+产品视觉的唯一真相源是 Duct theme token 与 Duct-owned descriptor。`GetStyle()` 仅保留一处，
+用于观测 native scrollbar 的实际 minimum-grab geometry，不得据此决定产品颜色、间距或圆角。
+所有 public draw/result 错误合同继续保留：inactive frame/window、stale font/texture、invalid
+geometry 仍必须显式返回 `Err`。
+
+Native header 边界采用默认拒绝：生产树只有 `engine/ui/dgui/**`、
+`engine/ui/imgui_backend/**` 与三份点名认证 lab render-path 文件可直接使用 native UI；
+owner 单测和点名 GPU integration test 是测试例外。DGUI 顶层三个 `imgui_internal.h`
+implementation 依赖仍是未来可收紧项，但不是 public 泄漏，也不得为了目录外观重写 docking。
 
 ## 非职责
 
 - 不拥有 backend context、RHI device、window、swapchain、font atlas 或 GPU texture lifetime。
+- 不拥有 multi-viewport activation、aux close/redock、target failure 或 mixed-DPI font rebuild 产品策略；
+  当前 Editor/Project Manager 继续以 backend Disabled policy 消费相同 DGUI contract。
 - 不拥有 Project Manager、Content Browser、Inspector、Console、settings workflow 或持久化。
 - 不提供旧 gallery、theme gallery、visual-budget/effect compatibility surface；UI0 已移除旧
   DGUI Lab、tool-shell reference、旧 effects/visual-budget API。

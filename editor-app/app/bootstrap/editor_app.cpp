@@ -1,5 +1,7 @@
 #include "editor_app.h"
+#include "editor_app_internal.h"
 
+#include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/manager/project_manager_render_path.h"
 #include "editor-app/app/render/editor_render_path.h"
 #include "engine/application/application.h"
@@ -156,9 +158,48 @@ constexpr log::Category kLogCategory{"EditorApp"};
 }
 } // namespace
 
-auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
+auto detail::ResolveSuccessfulEditorRunOutcome(
+    const std::shared_ptr<app::StartupTransaction>& startupTransaction)
+    -> Result<EditorWorkspaceRunOutcome> {
+    if (startupTransaction == nullptr) {
+        return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+    }
+
+    switch (startupTransaction->State()) {
+    case app::StartupTransactionState::Ready:
+    case app::StartupTransactionState::Aborted:
+        return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+    case app::StartupTransactionState::Planned:
+        if (startupTransaction->PendingAbortReason().has_value()) {
+            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        }
+        return Result<EditorWorkspaceRunOutcome>::Err(
+            ErrorCode::InvalidState,
+            "Editor application returned success while startup was still Planned",
+            ErrorSubsystem::Editor);
+    case app::StartupTransactionState::Running:
+        if (startupTransaction->PendingAbortReason().has_value()) {
+            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        }
+        return Result<EditorWorkspaceRunOutcome>::Err(
+            ErrorCode::InvalidState,
+            "Editor application returned success while startup was still Running",
+            ErrorSubsystem::Editor);
+    case app::StartupTransactionState::Failed:
+        return Result<EditorWorkspaceRunOutcome>::Err(
+            ErrorCode::InvalidState, "Editor application returned success after startup had Failed",
+            ErrorSubsystem::Editor);
+    }
+
+    return Result<EditorWorkspaceRunOutcome>::Err(
+        ErrorCode::InvalidData, "Editor application returned an unknown startup transaction state",
+        ErrorSubsystem::Editor);
+}
+
+auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspaceRunOutcome> {
     app::ApplicationDesc desc;
     desc.projectPath = launchDesc.projectPath;
+    desc.expectedProjectId = launchDesc.expectedProjectId;
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
     desc.windowChromeMode = DefaultEditorWindowChromeMode();
@@ -169,10 +210,20 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
         .accessibleTitleBarHeight = 64,
         .accessibleHorizontalSpan = 64,
     };
+#if defined(DUCT_PLATFORM_WINDOWS)
+    desc.initialFramePolicy = launchDesc.startupTransaction != nullptr
+                                  ? app::ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame
+                                  : app::ApplicationInitialFramePolicy::Immediate;
+#else
+    desc.initialFramePolicy = app::ApplicationInitialFramePolicy::Immediate;
+#endif
+    desc.startupTransaction = launchDesc.startupTransaction;
+    desc.startupRenderPathGates = launchDesc.startupTransaction != nullptr
+                                      ? EditorRenderPathStartupGates()
+                                      : std::span<const app::StartupGateSpec>{};
     desc.renderPathFactory =
-        [](app::EngineContext& context,
-           const std::string& shaderDir) -> Result<app::RenderPathRuntimeContract> {
-        auto pathResult = EditorRenderPath::Create(context, shaderDir);
+        [](app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
+        auto pathResult = EditorRenderPath::Create(std::move(context));
         if (pathResult.IsErr()) {
             return Result<app::RenderPathRuntimeContract>::Err(std::move(pathResult).TakeError());
         }
@@ -184,10 +235,42 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
 
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        return Result<void>::Err(std::move(appResult).TakeError());
+        if (launchDesc.startupTransaction != nullptr &&
+            appResult.GetError().Code() == ErrorCode::OperationCancelled &&
+            launchDesc.startupTransaction->PendingAbortReason().has_value()) {
+            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        }
+        if (launchDesc.startupTransaction != nullptr) {
+            auto activeGate = launchDesc.startupTransaction->ActiveGateId();
+            if (activeGate.has_value()) {
+                return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceStartupFailed{
+                    .gateId = std::move(*activeGate),
+                    .failure = std::move(appResult).TakeError(),
+                });
+            }
+        }
+        return Result<EditorWorkspaceRunOutcome>::Err(std::move(appResult).TakeError());
     }
     auto application = std::move(appResult).Unwrap();
-    return application.Run();
+    auto runResult = application.Run();
+    if (runResult.IsErr()) {
+        if (launchDesc.startupTransaction != nullptr &&
+            runResult.GetError().Code() == ErrorCode::OperationCancelled &&
+            launchDesc.startupTransaction->PendingAbortReason().has_value()) {
+            return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceUserExit{});
+        }
+        if (launchDesc.startupTransaction != nullptr) {
+            auto activeGate = launchDesc.startupTransaction->ActiveGateId();
+            if (activeGate.has_value()) {
+                return Result<EditorWorkspaceRunOutcome>::Ok(EditorWorkspaceStartupFailed{
+                    .gateId = std::move(*activeGate),
+                    .failure = std::move(runResult).TakeError(),
+                });
+            }
+        }
+        return Result<EditorWorkspaceRunOutcome>::Err(std::move(runResult).TakeError());
+    }
+    return detail::ResolveSuccessfulEditorRunOutcome(launchDesc.startupTransaction);
 }
 
 auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
@@ -211,8 +294,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
         };
         desc.renderPathFactory =
             [launchDesc, &launchRequestSink, windowChromeMode](
-                app::EngineContext& context,
-                const std::string& shaderDir) -> Result<app::RenderPathRuntimeContract> {
+                app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
             ProjectManagerRenderPathDesc pathDesc{
                 .startupError = launchDesc.startupError,
                 .workspaceRecovery = launchDesc.workspaceRecovery,
@@ -223,8 +305,8 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
                 .launchRequestSink = launchDesc.visualPreview ? nullptr : &launchRequestSink,
                 .windowChromeMode = windowChromeMode,
             };
-            auto pathResult =
-                ProjectManagerRenderPath::Create(context, shaderDir, std::move(pathDesc));
+            auto pathResult = ProjectManagerRenderPath::Create(
+                context.engine, std::string(context.shaderDirectory), std::move(pathDesc));
             if (pathResult.IsErr()) {
                 return Result<app::RenderPathRuntimeContract>::Err(
                     std::move(pathResult).TakeError());

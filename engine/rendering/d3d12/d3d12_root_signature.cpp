@@ -57,6 +57,19 @@ constexpr std::uint32_t kD3D12RootSignatureDwordBudget = 64;
                                     duct::ErrorSubsystem::Rendering);
 }
 
+[[nodiscard]] auto ShaderResourceKindName(D3D12ShaderResourceKind kind) noexcept
+    -> std::string_view {
+    switch (kind) {
+    case D3D12ShaderResourceKind::ConstantBuffer:
+        return "constant-buffer";
+    case D3D12ShaderResourceKind::TextureSrv:
+        return "texture-srv";
+    case D3D12ShaderResourceKind::Sampler:
+        return "sampler";
+    }
+    return "unknown";
+}
+
 [[nodiscard]] auto FindBinding(const BindGroupLayoutDesc& layout, std::uint32_t binding)
     -> const BindGroupLayoutEntry* {
     const auto it = std::find_if(
@@ -336,8 +349,21 @@ auto ValidateD3D12RootSignatureCompatibility(const D3D12RootSignaturePlan& plan,
             const D3D12RootConstantRange* rootConstant =
                 FindRootConstant(plan, resource.space, resource.bindPoint);
             if (rootConstant == nullptr) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "D3D12 root signature does not cover shader reflection",
+                std::string message = "D3D12 root signature does not cover shader reflection";
+                message += " resource '";
+                message += resource.name;
+                message += "' (kind=";
+                message += ShaderResourceKindName(resource.kind);
+                message += ", register=";
+                message += std::to_string(resource.bindPoint);
+                message += ", space=";
+                message += std::to_string(resource.space);
+                message += ", count=";
+                message += std::to_string(resource.count);
+                message += ", entry=";
+                message += reflection.entryPoint;
+                message += ")";
+                return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
                                          duct::ErrorSubsystem::Rendering);
             }
             if (resource.kind != D3D12ShaderResourceKind::ConstantBuffer || resource.count != 1) {

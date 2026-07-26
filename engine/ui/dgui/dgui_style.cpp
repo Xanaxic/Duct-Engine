@@ -61,7 +61,6 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     if (rowHeight.IsErr()) {
         return Result<DguiStyle>::Err(std::move(rowHeight).TakeError());
     }
-
     DguiStyle style{};
     const auto setSurface = [&](DguiSurfaceRole target, UiColorRole source) -> Result<void> {
         auto color = FetchColor(theme, source);

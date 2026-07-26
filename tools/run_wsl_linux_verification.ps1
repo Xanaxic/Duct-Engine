@@ -122,6 +122,7 @@ cmake --build --preset __CONFIGURE_PRESET__
 # If glslangValidator or spirv-val are missing the build step will fail here.
 cmake --build --preset __CONFIGURE_PRESET__ --target duct_validate_shaders
 python3 tools/check_include_boundaries.py --root .
+python3 tools/build_test/audit_build_graph.py --root .
 ctest --preset __TEST_PRESET__ -L unit --output-on-failure
 ctest --preset __TEST_PRESET__ -L integration -LE 'gpu|window|vulkan' --output-on-failure
 '@

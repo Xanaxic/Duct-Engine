@@ -30,6 +30,7 @@ class World;
 
 namespace duct::frame_graph {
 class FrameGraph;
+struct FrameGraphPhysicalization;
 } // namespace duct::frame_graph
 
 namespace duct::gpu_runtime {
@@ -67,6 +68,7 @@ namespace duct::render_pipeline_forward {
 struct ForwardSceneRuntimeContext {
     platform::Window* window = nullptr;
     rhi::RHIDevice* rhiDevice = nullptr;
+    rhi::PresentationTargetHandle primaryPresentationTarget{};
     gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
     io::VFS* vfs = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
@@ -82,6 +84,9 @@ struct ForwardFrameGraphContext {
     ForwardSceneRuntimeContext runtime;
     frame_graph::FrameGraph& frameGraph;
     std::optional<rhi::FrameResourceContext> frameResource;
+    std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
+    std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
+    std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
 };
 
 /// Where TraditionalGeometryBackend's tonemap pass writes its LDR output.
@@ -145,6 +150,8 @@ class TraditionalGeometryBackend final {
     [[nodiscard]] auto Name() const noexcept -> std::string_view;
     auto Tick(ForwardSceneRuntimeContext& runtime) -> Result<void>;
     auto BuildFrameGraph(ForwardFrameGraphContext& context) -> Result<void>;
+    auto PreparePhysicalizedFrame(const frame_graph::FrameGraphPhysicalization& physicalization)
+        -> Result<void>;
     void EndFrame(bool submitted) noexcept;
     void OnFramebufferResized(ForwardSceneRuntimeContext& runtime, std::uint32_t width,
                               std::uint32_t height);

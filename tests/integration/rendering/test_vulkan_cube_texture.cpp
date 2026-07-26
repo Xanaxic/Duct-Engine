@@ -24,7 +24,8 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct LogScope {
@@ -68,7 +69,13 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     }
     auto window = std::move(windowResult).Unwrap();
 
-    auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::Vulkan);
+    duct::rhi::RHIConfig config;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    config.enableDebugLabels = true;
+    config.maxFramesInFlight = 2;
+    config.preferredBackend = duct::rhi::Backend::Vulkan;
+
+    auto adaptersResult = duct::rhi::EnumerateAdapters(config);
     if (adaptersResult.IsErr()) {
         PrintResultError("EnumerateAdapters(Vulkan)", adaptersResult);
         GTEST_SKIP() << "Vulkan adapter enumeration failed.";
@@ -94,15 +101,10 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     auto selectedAdapterResult = duct::rhi::SelectDefaultAdapter(presentCapableAdapters);
     ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetError().Message();
 
-    duct::rhi::RHIConfig config;
-    config.enableValidation = true;
-    config.enableDebugLabels = true;
-    config.maxFramesInFlight = 2;
-    config.preferredBackend = duct::rhi::Backend::Vulkan;
-
     auto deviceResult = duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), window);
     ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::Vulkan);
 
     duct::rhi::TextureDesc cubeDesc{};

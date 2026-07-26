@@ -30,6 +30,54 @@ auto ParseVsync(std::string_view value) -> Result<std::string> {
                                     duct::ErrorSubsystem::Core);
 }
 
+auto ParseRenderingBackend(std::string_view value) -> Result<RenderingBackend> {
+    auto stringResult = parse::ParseQuotedString(value);
+    if (stringResult.IsErr()) {
+        return Result<RenderingBackend>::Err(std::move(stringResult).TakeError());
+    }
+
+    const std::string normalized = parse::ToLowerAscii(std::move(stringResult).Unwrap());
+    if (normalized == "vulkan") {
+        return Result<RenderingBackend>::Ok(RenderingBackend::Vulkan);
+    }
+    if (normalized == "d3d12") {
+        return Result<RenderingBackend>::Ok(RenderingBackend::D3D12);
+    }
+    return Result<RenderingBackend>::Err(ErrorCode::FileCorrupted,
+                                         "Unsupported rendering backend: " + normalized,
+                                         duct::ErrorSubsystem::Core);
+}
+
+auto ParseRenderingValidationPolicy(std::string_view value) -> Result<RenderingValidationPolicy> {
+    // Preserve the unversioned legacy boolean form while making the canonical persisted contract
+    // explicit. true historically requested best-effort validation; false disabled it.
+    if (value == "true") {
+        return Result<RenderingValidationPolicy>::Ok(RenderingValidationPolicy::Optional);
+    }
+    if (value == "false") {
+        return Result<RenderingValidationPolicy>::Ok(RenderingValidationPolicy::Disabled);
+    }
+
+    auto stringResult = parse::ParseQuotedString(value);
+    if (stringResult.IsErr()) {
+        return Result<RenderingValidationPolicy>::Err(std::move(stringResult).TakeError());
+    }
+
+    const std::string normalized = parse::ToLowerAscii(std::move(stringResult).Unwrap());
+    if (normalized == "disabled") {
+        return Result<RenderingValidationPolicy>::Ok(RenderingValidationPolicy::Disabled);
+    }
+    if (normalized == "optional") {
+        return Result<RenderingValidationPolicy>::Ok(RenderingValidationPolicy::Optional);
+    }
+    if (normalized == "required") {
+        return Result<RenderingValidationPolicy>::Ok(RenderingValidationPolicy::Required);
+    }
+    return Result<RenderingValidationPolicy>::Err(
+        ErrorCode::FileCorrupted, "Unsupported rendering validation policy: " + normalized,
+        duct::ErrorSubsystem::Core);
+}
+
 } // anonymous namespace
 
 auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineConfig> {
@@ -135,7 +183,15 @@ auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineCon
                 DUCT_LOG_DEBUG(kLogCat, "Unknown window config key: %s", key.c_str());
             }
         } else if (currentSection == "rendering") {
-            if (key == "clear_color") {
+            if (key == "backend") {
+                auto parsed = ParseRenderingBackend(value);
+                if (parsed.IsErr()) {
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
+                }
+                config.rendering.backend = parsed.Unwrap();
+            } else if (key == "clear_color") {
                 auto parsed = parse::ParseFloat4(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
@@ -144,13 +200,13 @@ auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineCon
                 }
                 config.rendering.clearColor = parsed.Unwrap();
             } else if (key == "validation") {
-                auto parsed = parse::ParseBool(value);
+                auto parsed = ParseRenderingValidationPolicy(value);
                 if (parsed.IsErr()) {
                     return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
                                                      parse::MakeParseError(lineNumber, key, value),
                                                      duct::ErrorSubsystem::Core);
                 }
-                config.rendering.validation = parsed.Unwrap();
+                config.rendering.validationPolicy = parsed.Unwrap();
             } else if (key == "vsync") {
                 auto parsed = ParseVsync(value);
                 if (parsed.IsErr()) {

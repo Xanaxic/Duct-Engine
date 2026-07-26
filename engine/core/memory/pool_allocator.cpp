@@ -131,10 +131,12 @@ void PoolAllocator::Free(void* pointer) {
     }
 
     const AllocationRecord record = blockRecords_[blockIndex];
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     auto* user = static_cast<std::byte*>(pointer);
     DUCT_ASSERT(GuardMatches(user - kGuardBytes), "PoolAllocator front guard corrupted");
     DUCT_ASSERT(GuardMatches(user + record.size), "PoolAllocator back guard corrupted");
     DUCT_ASSERT(TailPoisonMatches(block, user, record.size), "PoolAllocator tail poison corrupted");
+#endif
 
     if (usedBlocks_ == 0) {
         Fatal("PoolAllocator", "free underflow");

@@ -42,7 +42,7 @@ class NativeChromeLabRenderPath final : public app::IRenderPath {
         -> Result<void> override;
     void OnFramebufferResized(app::EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;
-    void Shutdown(app::EngineContext& engine) override;
+    void Shutdown(app::RenderPathShutdownContext context) override;
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventRouteResult> override;
     [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine)

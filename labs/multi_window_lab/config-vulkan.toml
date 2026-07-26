@@ -1,0 +1,16 @@
+[window]
+title = "Duct Multi-Window Lab - Vulkan"
+width = 1440
+height = 900
+resizable = true
+high_dpi = true
+
+[rendering]
+mode = "scene"
+backend = "vulkan"
+shader_dir = "shaders"
+validation = "optional"
+vsync = "on"
+
+[simulation]
+tick_rate = 60

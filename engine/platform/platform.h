@@ -1,11 +1,17 @@
 #pragma once
 
+#include "display.h"
 #include "engine/core/error/result.h"
 #include "event.h"
 #include "window_chrome.h"
+#include "window_id.h"
+#include "window_types.h"
 
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace duct::platform {
@@ -27,6 +33,11 @@ enum class WindowSystemPreference : std::uint8_t {
     PreferWayland,
 };
 
+enum class PlatformEventWaitOutcome : std::uint8_t {
+    EventAvailable,
+    TimedOut,
+};
+
 struct WindowDesc {
     const char* title = "Duct Engine";
     std::uint32_t width = 1280;
@@ -34,21 +45,33 @@ struct WindowDesc {
     VsyncMode vsync = VsyncMode::Mailbox;
     bool resizable = true;
     bool highDpi = true;
+    WindowSurfaceIntent surfaceIntent = WindowSurfaceIntent::VulkanSurface;
     WindowChromeMode chromeMode = WindowChromeMode::NativeDecorated;
     WindowSizeConstraints sizeConstraints{};
+    WindowInitialVisibility initialVisibility = WindowInitialVisibility::Visible;
+    WindowTaskbarMode taskbarMode = WindowTaskbarMode::Normal;
+    WindowPointerInputMode pointerInputMode = WindowPointerInputMode::Normal;
+    std::optional<WindowId> parent = std::nullopt;
+    std::optional<WindowLogicalPosition> initialPosition = std::nullopt;
+    bool focusable = true;
+    bool alwaysOnTop = false;
 };
 
 struct PlatformInitDesc {
     const char* appName = "Duct Engine";
     bool enableGamepad = false;
     WindowSystemPreference windowSystemPreference = WindowSystemPreference::Automatic;
+    PointerRoutingPolicy pointerRouting = PointerRoutingPolicy::SingleWindowDefault;
+    // Fixed per-Poll event budget. Coalescing absorbs redundant window/pointer bursts; events that
+    // cannot be safely merged fail explicitly when this budget is exhausted.
+    std::size_t eventQueueCapacity = EventQueue::kDefaultCapacity;
 };
 
 class Platform {
   public:
     static auto Create(const PlatformInitDesc& desc) -> Result<Platform>;
 
-    Platform() noexcept = default;
+    Platform() noexcept;
     Platform(Platform&& other) noexcept;
     auto operator=(Platform&& other) noexcept -> Platform&;
     ~Platform();
@@ -65,10 +88,38 @@ class Platform {
     // On success, GetEvents() returns the converted events for this frame.
     [[nodiscard]] auto PollEvents() -> Result<void>;
 
+    // Waits for at most timeout without removing the pending event. PollEvents remains the only
+    // event consumer and converter. Only bounded, non-negative timeouts are accepted.
+    [[nodiscard]] auto WaitForEvents(std::chrono::milliseconds timeout)
+        -> Result<PlatformEventWaitOutcome>;
+
     bool ShouldQuit() const noexcept;
 
     // Returns the events accumulated during the last PollEvents() call.
     [[nodiscard]] const std::vector<Event>& GetEvents() const noexcept;
+
+    // Returns a newly owned snapshot on every call. Call again after display topology events;
+    // no SDL-owned pointer escapes this boundary.
+    [[nodiscard]] auto GetDisplays() const -> Result<std::vector<DisplaySnapshot>>;
+
+    // Returns the truthful capability surface for the active SDL video backend.
+    [[nodiscard]] auto GetMultiWindowCapabilities() const -> Result<MultiWindowCapabilities>;
+
+    // Returns the immutable creation-time policy so later adapters can fail closed before they
+    // advertise cross-window input support.
+    [[nodiscard]] auto GetPointerRoutingPolicy() const -> Result<PointerRoutingPolicy>;
+
+    // Pointer queries use virtual-desktop logical coordinates and typed live-window identity.
+    // Unsupported backend capabilities and invalid ownership state are explicit errors.
+    [[nodiscard]] auto GetGlobalPointerPosition() const -> Result<DesktopLogicalPosition>;
+    [[nodiscard]] auto GetPointerFocusWindowId() const -> Result<std::optional<WindowId>>;
+
+    // Process-global capture is permitted only for CrossWindowDrag and the current physical
+    // pointer window during an actual button-down/drag interval. std::nullopt releases capture.
+    // A requested window that stopped being the physical pointer window is reported as a
+    // non-fatal DeferredFocusChanged outcome so callers can retry from a fresh snapshot.
+    [[nodiscard]] auto SetPointerCapture(std::optional<WindowId> windowId)
+        -> Result<PointerCaptureUpdateOutcome>;
 
   private:
     struct Impl;

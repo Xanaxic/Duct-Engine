@@ -107,7 +107,7 @@ function Stop-ProcessTree {
 }
 
 function Write-ProcessSnapshot {
-    $names = @('cmake', 'ctest', 'ninja', 'nmake', 'cl', 'link', 'lib', 'cmd', 'powershell', 'pwsh', 'mspdbsrv')
+    $names = @('cmake', 'ctest', 'ninja', 'cl', 'link', 'lib', 'cmd', 'powershell', 'pwsh', 'mspdbsrv')
     $processes = Get-Process -ErrorAction SilentlyContinue |
         Where-Object { $names -contains $_.ProcessName } |
         Sort-Object ProcessName, Id

@@ -60,12 +60,10 @@ int main(int argc, char** argv) {
     desc.configPath = args.configPath;
     desc.renderPathRequiresEngineResources = true;
     desc.windowChromeMode = duct::native_chrome_lab::ToWindowChromeMode(args.options.mode);
-    desc.renderPathFactory =
-        [options = args.options](
-            duct::app::EngineContext& context,
-            const std::string& shaderDir) -> duct::Result<duct::app::RenderPathRuntimeContract> {
-        auto path =
-            duct::native_chrome_lab::NativeChromeLabRenderPath::Create(context, shaderDir, options);
+    desc.renderPathFactory = [options = args.options](duct::app::RenderPathCreateContext context)
+        -> duct::Result<duct::app::RenderPathRuntimeContract> {
+        auto path = duct::native_chrome_lab::NativeChromeLabRenderPath::Create(
+            context.engine, std::string(context.shaderDirectory), options);
         if (path.IsErr()) {
             return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
                 std::move(path).TakeError());

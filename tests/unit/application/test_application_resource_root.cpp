@@ -2,7 +2,9 @@
 #include "engine/application/create_render_path.h"
 #include "engine/application/engine_resources.h"
 #include "engine/core/config/engine_config.h"
+#include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/identity/project_id.h"
 #include "tests/shared/temp_dir.h"
 
 #include <filesystem>
@@ -30,6 +32,43 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
     auto canonical = std::filesystem::weakly_canonical(path, ec);
     EXPECT_FALSE(ec) << ec.message();
     return canonical;
+}
+
+struct TestApplicationProject {
+    std::filesystem::path manifestPath;
+    duct::core::ProjectId projectId;
+};
+
+[[nodiscard]] auto CreateApplicationProject(duct::tests::TempDir& temp) -> TestApplicationProject {
+    const auto projectRoot = temp.Path();
+    const auto contentRoot = temp.Subpath("Content");
+    const auto configPath = temp.Subpath("Config/engine.toml");
+    const auto manifestPath = temp.Subpath("Identity.ductproj");
+    EXPECT_TRUE(std::filesystem::create_directories(contentRoot));
+    EXPECT_TRUE(std::filesystem::create_directories(configPath.parent_path()));
+    WriteTextFile(configPath, R"(
+[window]
+title = "Application Project Identity Test"
+width = 64
+height = 64
+
+[rendering]
+mode = "scene"
+)");
+
+    const auto projectId = duct::core::GenerateProjectIdV4();
+    duct::config::Project project{
+        .id = projectId,
+        .name = "IdentityProject",
+        .projectPath = manifestPath,
+        .projectRoot = projectRoot,
+        .contentRoot = contentRoot,
+        .defaultScene = "Scenes/start.ductscene",
+        .engineConfigPath = configPath,
+    };
+    auto saved = duct::config::SaveProjectManifest(project, manifestPath);
+    EXPECT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    return TestApplicationProject{.manifestPath = manifestPath, .projectId = projectId};
 }
 
 } // namespace
@@ -207,4 +246,68 @@ mode = "scene"
     EXPECT_EQ(app.GetError().Code(), duct::ErrorCode::InvalidPath);
     EXPECT_NE(std::string(app.GetError().Message()).find("Engine resource root is not configured"),
               std::string::npos);
+}
+
+TEST(ApplicationProjectIdentity, ExpectedIdentityRequiresProjectPath) {
+    duct::app::ApplicationDesc desc;
+    desc.expectedProjectId = duct::core::GenerateProjectIdV4();
+    desc.enableRendering = false;
+
+    auto app = duct::app::Application::Create(desc);
+
+    ASSERT_TRUE(app.IsErr());
+    EXPECT_EQ(app.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(app.GetError().Message().find("expected ProjectId"), std::string_view::npos);
+}
+
+TEST(ApplicationProjectIdentity, RejectsNullExpectedIdentity) {
+    auto temp = MakeTempDir("app_project_identity_null_expected");
+    const auto project = CreateApplicationProject(temp);
+    duct::app::ApplicationDesc desc;
+    desc.projectPath = project.manifestPath;
+    desc.expectedProjectId = duct::core::ProjectId::Null();
+    desc.enableRendering = false;
+
+    auto app = duct::app::Application::Create(desc);
+
+    ASSERT_TRUE(app.IsErr());
+    EXPECT_EQ(app.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(app.GetError().Message().find("Null"), std::string_view::npos);
+}
+
+TEST(ApplicationProjectIdentity, RejectsManifestReplacementBeforePlatformStartup) {
+    auto temp = MakeTempDir("app_project_identity_mismatch");
+    const auto project = CreateApplicationProject(temp);
+    const auto differentId = duct::core::GenerateProjectIdV4();
+    ASSERT_NE(project.projectId, differentId);
+    duct::app::ApplicationDesc desc;
+    desc.projectPath = project.manifestPath;
+    desc.expectedProjectId = differentId;
+    desc.enableRendering = false;
+
+    auto app = duct::app::Application::Create(desc);
+
+    ASSERT_TRUE(app.IsErr());
+    EXPECT_EQ(app.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(app.GetError().Message().find(duct::core::FormatGuid(differentId)),
+              std::string_view::npos);
+    EXPECT_NE(app.GetError().Message().find(duct::core::FormatGuid(project.projectId)),
+              std::string_view::npos);
+}
+
+TEST(ApplicationProjectIdentity, MatchingExpectedIdentityContinuesApplicationCreation) {
+    auto temp = MakeTempDir("app_project_identity_match");
+    const auto project = CreateApplicationProject(temp);
+    duct::app::ApplicationDesc desc;
+    desc.projectPath = project.manifestPath;
+    desc.expectedProjectId = project.projectId;
+    desc.enableRendering = false;
+
+    auto app = duct::app::Application::Create(desc);
+    if (app.IsErr() &&
+        (app.GetError().Message().find("Failed to create platform") != std::string_view::npos ||
+         app.GetError().Message().find("Failed to create window") != std::string_view::npos)) {
+        GTEST_SKIP() << "No display server; identity comparison already passed.";
+    }
+    ASSERT_TRUE(app.IsOk()) << app.GetError().Message();
 }

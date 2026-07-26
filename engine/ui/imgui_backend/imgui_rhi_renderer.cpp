@@ -11,57 +11,122 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_shader.h"
+#include "engine/rendering/shader_system/shader_library.h"
+#include "engine/rendering/shader_system/shader_types.h"
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <fstream>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace duct::imgui_backend {
 
 namespace {
 constexpr log::Category kLogCategory{"ImGuiRhiRenderer"};
+constexpr std::string_view kImGuiShaderId = "ui.imgui";
+constexpr std::string_view kImGuiShaderVariant = "default";
+constexpr std::string_view kImGuiShaderEntryPoint = "main";
+constexpr std::string_view kTransformPushConstant = "Transform";
 
-auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                                   "Failed to open shader: " + path,
-                                                   duct::ErrorSubsystem::Rendering);
+[[nodiscard]] auto FindImGuiShaderPackage(const shader::ShaderLibrary& library,
+                                          shader::ShaderStage stage, rhi::Backend backend)
+    -> Result<shader::ShaderPackage> {
+    shader::ShaderVariantKey key;
+    key.shader = shader::ShaderId{std::string{kImGuiShaderId}};
+    key.variant = kImGuiShaderVariant;
+    key.entryPoint = shader::ShaderEntryPointId{std::string{kImGuiShaderEntryPoint}};
+    auto package = library.FindVariantStage(key, stage, backend);
+    if (package.IsErr()) {
+        return duct::PropagateError(std::move(package).TakeError(),
+                                    "ImGui renderer shader package");
     }
-    const auto size = file.tellg();
-    if (size <= 0) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                   "Empty shader file: " + path,
-                                                   duct::ErrorSubsystem::Rendering);
-    }
-    file.seekg(0, std::ios::beg);
-    std::vector<std::byte> buffer(static_cast<std::size_t>(size));
-    if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                   "Failed to read shader: " + path,
-                                                   duct::ErrorSubsystem::Rendering);
-    }
-    return Result<std::vector<std::byte>>::Ok(std::move(buffer));
+    return package;
 }
 
-auto LoadShader(rhi::RHIDevice& device, const std::string& shaderDir, const char* filename,
-                rhi::ShaderStage stage, const char* debugName) -> Result<rhi::ShaderHandle> {
-    const std::string path = shaderDir + "/imgui/" + filename;
-    auto spirv = ReadFile(path);
-    if (spirv.IsErr()) {
-        return Result<rhi::ShaderHandle>::Err(std::move(spirv).TakeError());
+[[nodiscard]] auto ValidateImGuiVertexPackage(const shader::ShaderPackage& package)
+    -> Result<void> {
+    if (!package.reflection.resources.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGui vertex shader must not declare resource bindings",
+                                 duct::ErrorSubsystem::Rendering);
     }
-    const auto bytes = std::move(spirv).Unwrap();
+    const auto& vertexInput = package.reflection.vertexInput;
+    const std::array<shader::ShaderVertexAttribute, 3> expectedAttributes{{
+        {.semantic = "POSITION",
+         .location = 0,
+         .format = rhi::VertexFormat::Float32x2,
+         .offset = 0},
+        {.semantic = "TEXCOORD0",
+         .location = 1,
+         .format = rhi::VertexFormat::Float32x2,
+         .offset = 8},
+        {.semantic = "COLOR0", .location = 2, .format = rhi::VertexFormat::Float32x4, .offset = 16},
+    }};
+    if (vertexInput.binding != 0 || vertexInput.stride != ImGuiRhiRenderer::kVertexStride ||
+        vertexInput.attributes.size() != expectedAttributes.size() ||
+        !std::equal(vertexInput.attributes.begin(), vertexInput.attributes.end(),
+                    expectedAttributes.begin())) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGui vertex shader package has an incompatible vertex layout",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (package.reflection.pushConstants.size() != 1) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ImGui vertex shader package must declare one Transform push constant range",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const shader::ShaderPushConstantRange& push = package.reflection.pushConstants.front();
+    if (push.name != kTransformPushConstant || push.stages != rhi::ShaderStageMask::Vertex ||
+        push.offset != 0 || push.size != sizeof(ImGuiRhiRenderer::PushConstantBlock)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ImGui vertex shader Transform push constant contract is incompatible",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
 
+[[nodiscard]] auto ValidateImGuiFragmentPackage(const shader::ShaderPackage& package)
+    -> Result<void> {
+    if (!package.reflection.vertexInput.attributes.empty() ||
+        !package.reflection.pushConstants.empty() || package.reflection.resources.size() != 1) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ImGui fragment shader package has an incompatible reflection shape",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const shader::ShaderResourceBinding& texture = package.reflection.resources.front();
+    if (texture.group.value != "UiTexture" || texture.name != "Texture" || texture.slot != 0 ||
+        texture.type != rhi::BindingType::CombinedImageSampler ||
+        texture.stages != rhi::ShaderStageMask::Fragment || texture.count != 1) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGui fragment shader texture binding contract is incompatible",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto CreateShaderModule(rhi::RHIDevice& device, const shader::ShaderPackage& package,
+                                      const char* debugName) -> Result<rhi::ShaderHandle> {
+    auto packageValidation = shader::ValidatePackageForBackend(package, device.GetBackend());
+    if (packageValidation.IsErr()) {
+        return Result<rhi::ShaderHandle>::Err(std::move(packageValidation).TakeError());
+    }
+    auto stage = shader::ToRhiShaderStage(package.stage);
+    if (stage.IsErr()) {
+        return Result<rhi::ShaderHandle>::Err(std::move(stage).TakeError());
+    }
     rhi::ShaderModuleDesc desc{};
-    desc.format = rhi::ShaderBytecodeFormat::Spirv;
-    desc.stage = stage;
-    desc.bytecode = bytes;
+    desc.format = package.bytecode.format;
+    desc.stage = stage.Unwrap();
+    desc.bytecode = package.bytecode.bytes;
+    desc.entryPoint = package.entryPoint.value.c_str();
     desc.debugName = debugName;
     return device.CreateShaderModule(desc);
 }
@@ -99,20 +164,40 @@ auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& 
                                  duct::ErrorSubsystem::Editor);
     }
 
-    // Shaders.
-    auto vert =
-        LoadShader(device, shaderDir, "imgui.vert.spv", rhi::ShaderStage::Vertex, "imgui_vert");
-    if (vert.IsErr()) {
-        return Result<void>::Err(std::move(vert).TakeError());
+    auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
+    if (shaderLibrary.IsErr()) {
+        return duct::PropagateError(std::move(shaderLibrary).TakeError(),
+                                    "ImGuiRhiRenderer::Initialize shader library");
     }
-    auto frag =
-        LoadShader(device, shaderDir, "imgui.frag.spv", rhi::ShaderStage::Fragment, "imgui_frag");
-    if (frag.IsErr()) {
-        device.DestroyShaderModule(vert.Unwrap());
-        return Result<void>::Err(std::move(frag).TakeError());
+    auto vertexPackage = FindImGuiShaderPackage(shaderLibrary.Unwrap(), shader::ShaderStage::Vertex,
+                                                device.GetBackend());
+    if (vertexPackage.IsErr()) {
+        return Result<void>::Err(std::move(vertexPackage).TakeError());
     }
-    vertShader_ = vert.Unwrap();
-    fragShader_ = frag.Unwrap();
+    auto fragmentPackage = FindImGuiShaderPackage(
+        shaderLibrary.Unwrap(), shader::ShaderStage::Fragment, device.GetBackend());
+    if (fragmentPackage.IsErr()) {
+        return Result<void>::Err(std::move(fragmentPackage).TakeError());
+    }
+    auto vertexContract = ValidateImGuiVertexPackage(vertexPackage.Unwrap());
+    if (vertexContract.IsErr()) {
+        return vertexContract;
+    }
+    auto fragmentContract = ValidateImGuiFragmentPackage(fragmentPackage.Unwrap());
+    if (fragmentContract.IsErr()) {
+        return fragmentContract;
+    }
+    auto vertexShader = CreateShaderModule(device, vertexPackage.Unwrap(), "imgui_vert");
+    if (vertexShader.IsErr()) {
+        return Result<void>::Err(std::move(vertexShader).TakeError());
+    }
+    auto fragmentShader = CreateShaderModule(device, fragmentPackage.Unwrap(), "imgui_frag");
+    if (fragmentShader.IsErr()) {
+        device.DestroyShaderModule(vertexShader.Unwrap());
+        return Result<void>::Err(std::move(fragmentShader).TakeError());
+    }
+    vertShader_ = vertexShader.Unwrap();
+    fragShader_ = fragmentShader.Unwrap();
 
     // Pipeline layout: group 0 = combined image sampler, push constants for scale+translate.
     rhi::PushConstantRange pushRange{};
@@ -163,6 +248,7 @@ auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& 
         return Result<void>::Err(std::move(pipelineResult).TakeError());
     }
     pipeline_ = pipelineResult.Unwrap();
+    primaryColorFormat_ = colorFormat;
 
     device_ = &device;
     registry_ = &registry;
@@ -191,7 +277,7 @@ auto ImGuiRhiRenderer::EnsureBuffers(std::uint32_t frameSlot, std::uint64_t vert
         }
         // Replace only this (current, safe) slot's buffer.
         if (frame.vertexBuffer.IsValid()) {
-            device_->DestroyBuffer(frame.vertexBuffer);
+            deferredBuffers_.push_back(frame.vertexBuffer);
         }
         frame.vertexBuffer = result.Unwrap();
         frame.vertexCapacityBytes = newCapacity;
@@ -209,7 +295,7 @@ auto ImGuiRhiRenderer::EnsureBuffers(std::uint32_t frameSlot, std::uint64_t vert
             return Result<void>::Err(std::move(result).TakeError());
         }
         if (frame.indexBuffer.IsValid()) {
-            device_->DestroyBuffer(frame.indexBuffer);
+            deferredBuffers_.push_back(frame.indexBuffer);
         }
         frame.indexBuffer = result.Unwrap();
         frame.indexCapacityBytes = newCapacity;
@@ -218,11 +304,66 @@ auto ImGuiRhiRenderer::EnsureBuffers(std::uint32_t frameSlot, std::uint64_t vert
     return Result<void>::Ok();
 }
 
+auto ImGuiRhiRenderer::EnsurePipeline(rhi::Format colorFormat) -> Result<rhi::PipelineHandle> {
+    if (device_ == nullptr || !pipelineLayout_.IsValid()) {
+        return Result<rhi::PipelineHandle>::Err(ErrorCode::NotInitialized,
+                                                "ImGui renderer pipeline owner is not initialized",
+                                                duct::ErrorSubsystem::Editor);
+    }
+    if (colorFormat == rhi::Format::Undefined) {
+        return Result<rhi::PipelineHandle>::Err(ErrorCode::InvalidData,
+                                                "ImGui viewport color format is Undefined",
+                                                duct::ErrorSubsystem::Editor);
+    }
+    if (colorFormat == primaryColorFormat_) {
+        return Result<rhi::PipelineHandle>::Ok(pipeline_);
+    }
+    for (const auto& record : additionalPipelines_) {
+        if (record.format == colorFormat) {
+            return Result<rhi::PipelineHandle>::Ok(record.pipeline);
+        }
+    }
+
+    const std::array<rhi::VertexAttributeDesc, 3> attributes{{
+        {.location = 0, .format = rhi::VertexFormat::Float32x2, .offset = 0},
+        {.location = 1, .format = rhi::VertexFormat::Float32x2, .offset = 8},
+        {.location = 2, .format = rhi::VertexFormat::Float32x4, .offset = 16},
+    }};
+    rhi::VertexBufferLayoutDesc vertexLayout{};
+    vertexLayout.binding = 0;
+    vertexLayout.stride = kVertexStride;
+    vertexLayout.attributes = attributes;
+
+    rhi::GraphicsPipelineDesc desc{};
+    desc.vertexShader = vertShader_;
+    desc.fragmentShader = fragShader_;
+    desc.pipelineLayout = pipelineLayout_;
+    desc.colorAttachmentFormat = colorFormat;
+    desc.topology = rhi::PrimitiveTopology::TriangleList;
+    desc.vertexBuffers = std::span<const rhi::VertexBufferLayoutDesc>(&vertexLayout, 1);
+    desc.colorBlend = rhi::ColorBlendState::AlphaBlend();
+    desc.debugName = "imgui_viewport_pipeline";
+    auto created = device_->CreateGraphicsPipeline(desc);
+    if (created.IsErr()) {
+        return Result<rhi::PipelineHandle>::Err(std::move(created).TakeError());
+    }
+    additionalPipelines_.push_back(PipelineRecord{
+        .format = colorFormat,
+        .pipeline = created.Unwrap(),
+    });
+    return Result<rhi::PipelineHandle>::Ok(created.Unwrap());
+}
+
 auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData* drawData,
                               std::uint32_t frameSlot, std::uint64_t renderFrameSerial)
     -> Result<void> {
     if (device_ == nullptr) {
         return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiRhiRenderer not initialized",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (preparedBatch_.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Render cannot run while a viewport batch is prepared",
                                  duct::ErrorSubsystem::Editor);
     }
     if (frameSlot >= framesInFlight_) {
@@ -426,10 +567,295 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
     return Result<void>::Ok();
 }
 
+auto ImGuiRhiRenderer::PrepareBatch(std::span<const ViewportDrawData> viewports,
+                                    std::uint32_t frameSlot, std::uint64_t renderFrameSerial)
+    -> Result<PreparedBatchToken> {
+    if (device_ == nullptr) {
+        return Result<PreparedBatchToken>::Err(ErrorCode::NotInitialized,
+                                               "ImGuiRhiRenderer not initialized",
+                                               duct::ErrorSubsystem::Editor);
+    }
+    if (preparedBatch_.IsValid()) {
+        return Result<PreparedBatchToken>::Err(ErrorCode::InvalidState,
+                                               "An ImGui viewport batch is already prepared",
+                                               duct::ErrorSubsystem::Editor);
+    }
+    if (viewports.empty() || frameSlot >= framesInFlight_ || renderFrameSerial == 0) {
+        return Result<PreparedBatchToken>::Err(
+            ErrorCode::InvalidData,
+            "PrepareBatch requires viewports, a valid frame slot and non-zero frame serial",
+            duct::ErrorSubsystem::Editor);
+    }
+
+    std::size_t totalVertices = 0;
+    std::size_t totalIndices = 0;
+    for (const auto& viewport : viewports) {
+        if (viewport.drawData == nullptr) {
+            return Result<PreparedBatchToken>::Err(ErrorCode::InvalidData,
+                                                   "PrepareBatch received null draw data",
+                                                   duct::ErrorSubsystem::Editor);
+        }
+        auto pipeline = EnsurePipeline(viewport.colorFormat);
+        if (pipeline.IsErr()) {
+            return Result<PreparedBatchToken>::Err(std::move(pipeline).TakeError());
+        }
+        if (viewport.drawData->TotalVtxCount < 0 || viewport.drawData->TotalIdxCount < 0) {
+            return Result<PreparedBatchToken>::Err(ErrorCode::InvalidData,
+                                                   "ImGui draw totals are negative",
+                                                   duct::ErrorSubsystem::Editor);
+        }
+        totalVertices += static_cast<std::size_t>(viewport.drawData->TotalVtxCount);
+        totalIndices += static_cast<std::size_t>(viewport.drawData->TotalIdxCount);
+    }
+
+    vertexScratch_.clear();
+    indexScratch_.clear();
+    preparedDraws_.clear();
+    preparedViewports_.clear();
+    vertexScratch_.reserve(totalVertices);
+    indexScratch_.reserve(totalIndices);
+    preparedViewports_.reserve(viewports.size());
+
+    for (const auto& viewport : viewports) {
+        const ImDrawData& drawData = *viewport.drawData;
+        const ImVec2 clipOffset = drawData.DisplayPos;
+        const ImVec2 clipScale = drawData.FramebufferScale;
+        const float framebufferWidth = drawData.DisplaySize.x * clipScale.x;
+        const float framebufferHeight = drawData.DisplaySize.y * clipScale.y;
+        PreparedViewport prepared{
+            .colorFormat = viewport.colorFormat,
+            .displayPosX = drawData.DisplayPos.x,
+            .displayPosY = drawData.DisplayPos.y,
+            .displayWidth = drawData.DisplaySize.x,
+            .displayHeight = drawData.DisplaySize.y,
+            .framebufferWidth = framebufferWidth,
+            .framebufferHeight = framebufferHeight,
+            .firstDraw = preparedDraws_.size(),
+        };
+
+        if (framebufferWidth > 0.0F && framebufferHeight > 0.0F) {
+            for (int listIndex = 0; listIndex < drawData.CmdListsCount; ++listIndex) {
+                const ImDrawList* commandList = drawData.CmdLists[listIndex];
+                const auto vertexBase = static_cast<std::int32_t>(vertexScratch_.size());
+                const auto indexBase = static_cast<std::uint32_t>(indexScratch_.size());
+
+                for (int vertexIndex = 0; vertexIndex < commandList->VtxBuffer.Size;
+                     ++vertexIndex) {
+                    const ImDrawVert& source = commandList->VtxBuffer.Data[vertexIndex];
+                    Vertex destination{};
+                    destination.posX = source.pos.x;
+                    destination.posY = source.pos.y;
+                    destination.u = source.uv.x;
+                    destination.v = source.uv.y;
+                    UnpackColor(source.col, destination.r, destination.g, destination.b,
+                                destination.a);
+                    vertexScratch_.push_back(destination);
+                }
+                for (int index = 0; index < commandList->IdxBuffer.Size; ++index) {
+                    indexScratch_.push_back(
+                        static_cast<std::uint32_t>(commandList->IdxBuffer.Data[index]));
+                }
+
+                for (int commandIndex = 0; commandIndex < commandList->CmdBuffer.Size;
+                     ++commandIndex) {
+                    const ImDrawCmd& command = commandList->CmdBuffer.Data[commandIndex];
+                    if (command.UserCallback != nullptr) {
+                        preparedDraws_.clear();
+                        preparedViewports_.clear();
+                        return Result<PreparedBatchToken>::Err(
+                            ErrorCode::InvalidData,
+                            "ImGui user draw callbacks are not supported in viewport batches",
+                            duct::ErrorSubsystem::Editor);
+                    }
+                    if (command.ElemCount == 0) {
+                        continue;
+                    }
+
+                    float clipMinX = (command.ClipRect.x - clipOffset.x) * clipScale.x;
+                    float clipMinY = (command.ClipRect.y - clipOffset.y) * clipScale.y;
+                    float clipMaxX = (command.ClipRect.z - clipOffset.x) * clipScale.x;
+                    float clipMaxY = (command.ClipRect.w - clipOffset.y) * clipScale.y;
+                    clipMinX = (std::max)(clipMinX, 0.0F);
+                    clipMinY = (std::max)(clipMinY, 0.0F);
+                    clipMaxX = (std::min)(clipMaxX, framebufferWidth);
+                    clipMaxY = (std::min)(clipMaxY, framebufferHeight);
+                    if (clipMaxX <= clipMinX || clipMaxY <= clipMinY) {
+                        continue;
+                    }
+
+                    preparedDraws_.push_back(DrawEntry{
+                        .texture =
+                            UiTextureHandle::Unpack(static_cast<std::uint64_t>(command.GetTexID())),
+                        .scissor =
+                            rhi::ScissorRect{
+                                .x = static_cast<std::int32_t>(clipMinX),
+                                .y = static_cast<std::int32_t>(clipMinY),
+                                .width = static_cast<std::uint32_t>(clipMaxX - clipMinX),
+                                .height = static_cast<std::uint32_t>(clipMaxY - clipMinY),
+                            },
+                        .indexCount = command.ElemCount,
+                        .firstIndex = indexBase + command.IdxOffset,
+                        .vertexOffset = vertexBase + static_cast<std::int32_t>(command.VtxOffset),
+                    });
+                }
+            }
+        }
+        prepared.drawCount = preparedDraws_.size() - prepared.firstDraw;
+        preparedViewports_.push_back(prepared);
+    }
+
+    if (!vertexScratch_.empty() || !indexScratch_.empty()) {
+        if (vertexScratch_.empty() || indexScratch_.empty()) {
+            preparedDraws_.clear();
+            preparedViewports_.clear();
+            return Result<PreparedBatchToken>::Err(
+                ErrorCode::InvalidData,
+                "ImGui viewport batch has vertices without indices or indices without vertices",
+                duct::ErrorSubsystem::Editor);
+        }
+        const std::uint64_t vertexBytes = vertexScratch_.size() * sizeof(Vertex);
+        const std::uint64_t indexBytes = indexScratch_.size() * sizeof(std::uint32_t);
+        auto buffers = EnsureBuffers(frameSlot, vertexBytes, indexBytes);
+        if (buffers.IsErr()) {
+            preparedDraws_.clear();
+            preparedViewports_.clear();
+            return Result<PreparedBatchToken>::Err(std::move(buffers).TakeError());
+        }
+        auto& frame = frames_[frameSlot];
+        auto vertexWrite = device_->WriteBuffer(
+            frame.vertexBuffer, 0,
+            std::span<const std::byte>(reinterpret_cast<const std::byte*>(vertexScratch_.data()),
+                                       vertexBytes));
+        if (vertexWrite.IsErr()) {
+            preparedDraws_.clear();
+            preparedViewports_.clear();
+            return Result<PreparedBatchToken>::Err(std::move(vertexWrite).TakeError());
+        }
+        auto indexWrite = device_->WriteBuffer(
+            frame.indexBuffer, 0,
+            std::span<const std::byte>(reinterpret_cast<const std::byte*>(indexScratch_.data()),
+                                       indexBytes));
+        if (indexWrite.IsErr()) {
+            preparedDraws_.clear();
+            preparedViewports_.clear();
+            return Result<PreparedBatchToken>::Err(std::move(indexWrite).TakeError());
+        }
+    }
+
+    if (nextPreparedBatchSerial_ == 0) {
+        nextPreparedBatchSerial_ = 1;
+    }
+    preparedBatch_ = PreparedBatchToken{nextPreparedBatchSerial_++};
+    preparedFrameSlot_ = frameSlot;
+    preparedRenderFrameSerial_ = renderFrameSerial;
+    return Result<PreparedBatchToken>::Ok(preparedBatch_);
+}
+
+auto ImGuiRhiRenderer::RenderPreparedViewport(rhi::RHICommandList& commandList,
+                                              PreparedBatchToken token, std::size_t viewportIndex)
+    -> Result<void> {
+    if (!token.IsValid() || token != preparedBatch_ || viewportIndex >= preparedViewports_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderPreparedViewport received a stale token or index",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    const PreparedViewport& viewport = preparedViewports_[viewportIndex];
+    if (viewport.drawCount == 0) {
+        return Result<void>::Ok();
+    }
+    auto pipeline = EnsurePipeline(viewport.colorFormat);
+    if (pipeline.IsErr()) {
+        return Result<void>::Err(std::move(pipeline).TakeError());
+    }
+    auto& frame = frames_[preparedFrameSlot_];
+    auto pipelineSet = commandList.SetPipeline(pipeline.Unwrap());
+    if (pipelineSet.IsErr()) {
+        return pipelineSet;
+    }
+    auto viewportSet = commandList.SetViewport(rhi::Viewport{
+        0.0F, 0.0F, viewport.framebufferWidth, viewport.framebufferHeight, 0.0F, 1.0F});
+    if (viewportSet.IsErr()) {
+        return viewportSet;
+    }
+    auto vertexSet = commandList.SetVertexBuffer(frame.vertexBuffer);
+    if (vertexSet.IsErr()) {
+        return vertexSet;
+    }
+    auto indexSet = commandList.SetIndexBuffer(frame.indexBuffer);
+    if (indexSet.IsErr()) {
+        return indexSet;
+    }
+
+    PushConstantBlock constants{};
+    constants.scaleX = 2.0F / viewport.displayWidth;
+    constants.scaleY = 2.0F / viewport.displayHeight;
+    constants.translateX = -1.0F - viewport.displayPosX * constants.scaleX;
+    constants.translateY = -1.0F - viewport.displayPosY * constants.scaleY;
+    auto push = commandList.PushConstants(
+        pipelineLayout_, rhi::ShaderStageMask::Vertex, 0,
+        std::span<const std::byte>(reinterpret_cast<const std::byte*>(&constants),
+                                   sizeof(constants)));
+    if (push.IsErr()) {
+        return push;
+    }
+
+    const std::size_t drawEnd = viewport.firstDraw + viewport.drawCount;
+    for (std::size_t index = viewport.firstDraw; index < drawEnd; ++index) {
+        const DrawEntry& draw = preparedDraws_[index];
+        auto descriptor = registry_->ResolveForFrame(draw.texture, preparedFrameSlot_,
+                                                     preparedRenderFrameSerial_);
+        if (descriptor.IsErr()) {
+            return Result<void>::Err(std::move(descriptor).TakeError());
+        }
+        auto bind = commandList.SetBindGroup(0, pipelineLayout_, descriptor.Unwrap());
+        if (bind.IsErr()) {
+            return bind;
+        }
+        auto scissor = commandList.SetScissor(draw.scissor);
+        if (scissor.IsErr()) {
+            return scissor;
+        }
+        auto drawResult =
+            commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex, draw.vertexOffset, 0);
+        if (drawResult.IsErr()) {
+            return drawResult;
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto ImGuiRhiRenderer::FinishPreparedBatch(PreparedBatchToken token) -> Result<void> {
+    if (!token.IsValid() || token != preparedBatch_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FinishPreparedBatch received a stale token",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    preparedBatch_ = {};
+    preparedFrameSlot_ = 0;
+    preparedRenderFrameSerial_ = 0;
+    preparedDraws_.clear();
+    preparedViewports_.clear();
+    return Result<void>::Ok();
+}
+
+void ImGuiRhiRenderer::CollectDeferredBuffersAtSafePoint() noexcept {
+    if (device_ == nullptr) {
+        deferredBuffers_.clear();
+        return;
+    }
+    for (const auto buffer : deferredBuffers_) {
+        if (buffer.IsValid()) {
+            device_->DestroyBuffer(buffer);
+        }
+    }
+    deferredBuffers_.clear();
+}
+
 void ImGuiRhiRenderer::Shutdown() noexcept {
     if (device_ == nullptr) {
         return;
     }
+    CollectDeferredBuffersAtSafePoint();
     for (auto& frame : frames_) {
         if (frame.vertexBuffer.IsValid()) {
             device_->DestroyBuffer(frame.vertexBuffer);
@@ -439,6 +865,12 @@ void ImGuiRhiRenderer::Shutdown() noexcept {
         }
     }
     frames_.clear();
+    for (auto& record : additionalPipelines_) {
+        if (record.pipeline.IsValid()) {
+            device_->DestroyGraphicsPipeline(record.pipeline);
+        }
+    }
+    additionalPipelines_.clear();
     if (pipeline_.IsValid()) {
         device_->DestroyGraphicsPipeline(pipeline_);
         pipeline_.Reset();
@@ -457,6 +889,13 @@ void ImGuiRhiRenderer::Shutdown() noexcept {
     }
     registry_ = nullptr;
     framesInFlight_ = 0;
+    primaryColorFormat_ = rhi::Format::Undefined;
+    preparedDraws_.clear();
+    preparedViewports_.clear();
+    preparedBatch_ = {};
+    preparedFrameSlot_ = 0;
+    preparedRenderFrameSerial_ = 0;
+    nextPreparedBatchSerial_ = 1;
     device_ = nullptr;
 }
 

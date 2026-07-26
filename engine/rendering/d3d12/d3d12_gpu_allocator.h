@@ -21,6 +21,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,8 @@ struct D3D12GpuAllocationCreateInfo {
     -> Result<D3D12_RESOURCE_DESC>;
 [[nodiscard]] auto MakeD3D12TextureResourceDesc(const TextureDesc& desc)
     -> Result<D3D12_RESOURCE_DESC>;
+[[nodiscard]] auto MakeD3D12OptimizedClearValue(const TextureDesc& desc)
+    -> Result<std::optional<D3D12_CLEAR_VALUE>>;
 [[nodiscard]] auto D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind resourceKind,
                                                         GpuMemoryDomain domain,
                                                         const D3D12_RESOURCE_DESC& resourceDesc)

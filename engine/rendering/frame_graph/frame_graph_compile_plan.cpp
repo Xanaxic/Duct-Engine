@@ -36,7 +36,7 @@ namespace {
 }
 
 [[nodiscard]] auto IsImportedKind(FrameGraphResourceKind kind) noexcept -> bool {
-    return kind == FrameGraphResourceKind::ImportedBackbuffer ||
+    return kind == FrameGraphResourceKind::ImportedPresentationTarget ||
            kind == FrameGraphResourceKind::ImportedTexture ||
            kind == FrameGraphResourceKind::ImportedBuffer;
 }
@@ -47,7 +47,7 @@ namespace {
 }
 
 [[nodiscard]] auto IsTextureKind(FrameGraphResourceKind kind) noexcept -> bool {
-    return kind == FrameGraphResourceKind::ImportedBackbuffer ||
+    return kind == FrameGraphResourceKind::ImportedPresentationTarget ||
            kind == FrameGraphResourceKind::ImportedTexture ||
            kind == FrameGraphResourceKind::TransientTexture ||
            kind == FrameGraphResourceKind::HistoryTexture;
@@ -146,34 +146,35 @@ namespace {
                                      "initial state",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
-        desc.importedOwnership != ImportedResourceOwnership::Swapchain) {
+    if (kind == FrameGraphResourceKind::ImportedPresentationTarget &&
+        desc.importedOwnership != ImportedResourceOwnership::PresentationTarget) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Compile: imported swapchain resource " +
-                                     std::to_string(handle) + " must declare swapchain ownership",
+                                 "FrameGraph::Compile: imported presentation target " +
+                                     std::to_string(handle) +
+                                     " must declare presentation-target ownership",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
+    if (kind == FrameGraphResourceKind::ImportedPresentationTarget &&
         desc.lifetime != FrameResourceLifetime::ImportedCurrentFrame) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Compile: imported backbuffer resource " +
+                                 "FrameGraph::Compile: imported presentation target " +
                                      std::to_string(handle) +
                                      " must declare current-frame lifetime",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
+    if (kind == FrameGraphResourceKind::ImportedPresentationTarget &&
         desc.initialState != rhi::ResourceState::Present) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Compile: imported backbuffer resource " +
+                                 "FrameGraph::Compile: imported presentation target " +
                                      std::to_string(handle) + " must start from Present state",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (kind == FrameGraphResourceKind::ImportedTexture &&
-        desc.importedOwnership == ImportedResourceOwnership::Swapchain) {
+        desc.importedOwnership == ImportedResourceOwnership::PresentationTarget) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported texture resource " +
                                      std::to_string(handle) +
-                                     " must not declare swapchain ownership",
+                                     " must not declare presentation-target ownership",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.outputKind == FrameOutputKind::None) {
@@ -188,11 +189,12 @@ namespace {
                                      std::to_string(handle) + " is missing output policy",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (kind == FrameGraphResourceKind::ImportedBackbuffer &&
-        desc.outputKind != FrameOutputKind::Swapchain) {
+    if (kind == FrameGraphResourceKind::ImportedPresentationTarget &&
+        desc.outputKind != FrameOutputKind::PresentationTarget) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Compile: imported backbuffer resource " +
-                                     std::to_string(handle) + " must declare swapchain output kind",
+                                 "FrameGraph::Compile: imported presentation target " +
+                                     std::to_string(handle) +
+                                     " must declare presentation-target output kind",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.outputPolicy == FrameOutputPolicy::OneFrameLatencyViewport) {
@@ -261,11 +263,11 @@ namespace {
                                      std::to_string(handle) + " is missing ownership",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (desc.importedOwnership == ImportedResourceOwnership::Swapchain) {
+    if (desc.importedOwnership == ImportedResourceOwnership::PresentationTarget) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported buffer resource " +
                                      std::to_string(handle) +
-                                     " must not declare swapchain ownership",
+                                     " must not declare presentation-target ownership",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (!IsBufferInitialState(desc.initialState)) {
@@ -349,16 +351,6 @@ namespace {
                                      " references invalid resource handle",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (resource == 0) {
-        if (builder.HasImportedBackbuffer()) {
-            return Result<void>::Ok();
-        }
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Compile: pass '" + passName + "' " + usage +
-                                     " references backbuffer handle 0 before ImportBackbuffer",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-
     if (!builder.IsResourceDeclared(resource)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: pass '" + passName + "' " + usage +
@@ -397,7 +389,7 @@ void RebuildResourceIndex(FrameGraphCompilePlan& plan) {
 }
 
 [[nodiscard]] auto IsImportedResource(const FrameGraphResourceRecord& resource) noexcept -> bool {
-    return resource.kind == FrameGraphResourceKind::ImportedBackbuffer ||
+    return resource.kind == FrameGraphResourceKind::ImportedPresentationTarget ||
            resource.kind == FrameGraphResourceKind::ImportedTexture ||
            resource.kind == FrameGraphResourceKind::ImportedBuffer;
 }
@@ -555,7 +547,7 @@ void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
             continue;
         }
         const auto* resource = FindResourceRecord(plan, use.resource);
-        if (resource != nullptr && (resource->outputKind == FrameOutputKind::Swapchain ||
+        if (resource != nullptr && (resource->outputKind == FrameOutputKind::PresentationTarget ||
                                     resource->outputPolicy == FrameOutputPolicy::DirectPresent)) {
             return true;
         }
@@ -719,7 +711,7 @@ void RecomputeLifetimeIntervalsPostCull(FrameGraphCompilePlan& plan) {
 [[nodiscard]] auto FinalStateForOutput(const FrameGraphResourceRecord& resource)
     -> FrameResourceState {
     if (resource.outputPolicy == FrameOutputPolicy::DirectPresent ||
-        resource.outputKind == FrameOutputKind::Swapchain) {
+        resource.outputKind == FrameOutputKind::PresentationTarget) {
         return FrameResourceState::Present;
     }
     if (resource.outputKind == FrameOutputKind::Viewport ||
@@ -1105,6 +1097,14 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
                         std::to_string(resource.handle) + " has invalid RHI texture handle",
                     duct::ErrorSubsystem::Rendering);
             }
+            if (resource.kind == FrameGraphResourceKind::ImportedPresentationTarget &&
+                !resource.presentationTarget.IsValid()) {
+                return Result<FrameGraphCompilePlan>::Err(
+                    ErrorCode::InvalidData,
+                    "FrameGraph::Compile: imported presentation target resource " +
+                        std::to_string(resource.handle) + " has an invalid target handle",
+                    duct::ErrorSubsystem::Rendering);
+            }
             if (resource.kind == FrameGraphResourceKind::HistoryTexture) {
                 auto historyValidation = ValidateHistoryTextureDesc(
                     resource.desc, resource.historyDesc, resource.handle);
@@ -1186,7 +1186,7 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             bufferUsage = rhi::BufferUsage::Storage;
             lifetime = FrameResourceLifetime::Scratch;
         } else if (resource.kind == FrameGraphResourceKind::ImportedTexture ||
-                   resource.kind == FrameGraphResourceKind::ImportedBackbuffer) {
+                   resource.kind == FrameGraphResourceKind::ImportedPresentationTarget) {
             initialState = ToFrameResourceState(resource.desc.initialState);
         } else if (resource.kind == FrameGraphResourceKind::ImportedBuffer) {
             initialState = ToFrameResourceState(resource.bufferDesc.initialState);
@@ -1207,6 +1207,8 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
             .textureUsage = resource.desc.usage,
             .samples = resource.desc.samples,
             .format = resource.desc.format,
+            .optimizedClearValue = resource.desc.optimizedClearValue,
+            .presentationTarget = resource.presentationTarget,
             .texture = resource.texture,
             .buffer = resource.buffer,
             .sizeBytes = sizeBytes,

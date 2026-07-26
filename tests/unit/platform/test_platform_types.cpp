@@ -205,6 +205,61 @@ TEST(PlatformWindowChrome, ResolvesNativeCaptionButtonCommandFromHitTest) {
 }
 #endif
 
+TEST(PlatformDisplayTypes, DefaultsAreInvalidOrUnsupported) {
+    const duct::platform::DisplayId displayId;
+    EXPECT_FALSE(displayId.IsValid());
+    EXPECT_FALSE(static_cast<bool>(displayId));
+
+    const duct::platform::DesktopLogicalRect rect;
+    EXPECT_EQ(rect.x, 0);
+    EXPECT_EQ(rect.y, 0);
+    EXPECT_EQ(rect.width, 0U);
+    EXPECT_EQ(rect.height, 0U);
+
+    const duct::platform::DisplaySnapshot display;
+    EXPECT_FALSE(display.id.IsValid());
+    EXPECT_EQ(display.dpiScale, 1.0F);
+    EXPECT_FALSE(display.primary);
+
+    const duct::platform::DesktopLogicalPosition pointerPosition;
+    EXPECT_EQ(pointerPosition.x, 0.0F);
+    EXPECT_EQ(pointerPosition.y, 0.0F);
+
+    const duct::platform::MultiWindowCapabilities capabilities;
+    EXPECT_FALSE(capabilities.topLevelWindows);
+    EXPECT_FALSE(capabilities.absoluteWindowPosition);
+    EXPECT_FALSE(capabilities.globalMousePosition);
+    EXPECT_FALSE(capabilities.hoveredWindowIdentity);
+    EXPECT_FALSE(capabilities.crossWindowPointerCapture);
+    EXPECT_FALSE(capabilities.pointerInputPassthrough);
+    EXPECT_FALSE(capabilities.perWindowDpi);
+    EXPECT_FALSE(capabilities.utilityWindows);
+    EXPECT_FALSE(capabilities.parentWindows);
+    EXPECT_FALSE(capabilities.borderlessWindows);
+}
+
+TEST(PlatformDisplayTypes, UninitializedPlatformQueriesFailExplicitly) {
+    duct::platform::Platform platform;
+    const auto displays = platform.GetDisplays();
+    ASSERT_TRUE(displays.IsErr());
+    EXPECT_EQ(displays.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto capabilities = platform.GetMultiWindowCapabilities();
+    ASSERT_TRUE(capabilities.IsErr());
+    EXPECT_EQ(capabilities.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto pointerRouting = platform.GetPointerRoutingPolicy();
+    ASSERT_TRUE(pointerRouting.IsErr());
+    EXPECT_EQ(pointerRouting.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto pointerPosition = platform.GetGlobalPointerPosition();
+    ASSERT_TRUE(pointerPosition.IsErr());
+    EXPECT_EQ(pointerPosition.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto pointerFocus = platform.GetPointerFocusWindowId();
+    ASSERT_TRUE(pointerFocus.IsErr());
+    EXPECT_EQ(pointerFocus.GetError().Code(), duct::ErrorCode::NotInitialized);
+    const auto capture = platform.SetPointerCapture(std::nullopt);
+    ASSERT_TRUE(capture.IsErr());
+    EXPECT_EQ(capture.GetError().Code(), duct::ErrorCode::NotInitialized);
+}
+
 TEST(PlatformTypes, MigratedCases) {
     // Test 1: VsyncMode values
     {
@@ -224,10 +279,18 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(desc.vsync == duct::platform::VsyncMode::Mailbox);
         EXPECT_TRUE(desc.resizable == true);
         EXPECT_TRUE(desc.highDpi == true);
+        EXPECT_EQ(desc.surfaceIntent, duct::platform::WindowSurfaceIntent::VulkanSurface);
         EXPECT_TRUE(desc.chromeMode == duct::platform::WindowChromeMode::NativeDecorated);
         EXPECT_EQ(desc.sizeConstraints.minimumWidth, 320u);
         EXPECT_EQ(desc.sizeConstraints.minimumHeight, 200u);
         EXPECT_EQ(desc.sizeConstraints.workAreaPolicy, duct::platform::WindowWorkAreaPolicy::None);
+        EXPECT_EQ(desc.initialVisibility, duct::platform::WindowInitialVisibility::Visible);
+        EXPECT_EQ(desc.taskbarMode, duct::platform::WindowTaskbarMode::Normal);
+        EXPECT_EQ(desc.pointerInputMode, duct::platform::WindowPointerInputMode::Normal);
+        EXPECT_FALSE(desc.parent.has_value());
+        EXPECT_FALSE(desc.initialPosition.has_value());
+        EXPECT_TRUE(desc.focusable);
+        EXPECT_FALSE(desc.alwaysOnTop);
     }
 
     // Test 3: PlatformInitDesc defaults
@@ -236,6 +299,8 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(desc.appName != nullptr);
         EXPECT_TRUE(std::string(desc.appName) == "Duct Engine");
         EXPECT_TRUE(desc.enableGamepad == false);
+        EXPECT_EQ(desc.pointerRouting, duct::platform::PointerRoutingPolicy::SingleWindowDefault);
+        EXPECT_EQ(desc.eventQueueCapacity, duct::platform::EventQueue::kDefaultCapacity);
     }
 
     // Test 4: EventType enum values
@@ -270,6 +335,16 @@ TEST(PlatformTypes, MigratedCases) {
         (void)t;
         t = duct::platform::EventType::WindowDisplayScaleChanged;
         (void)t;
+        t = duct::platform::EventType::WindowMoved;
+        (void)t;
+        t = duct::platform::EventType::WindowPointerEnter;
+        (void)t;
+        t = duct::platform::EventType::WindowPointerLeave;
+        (void)t;
+        t = duct::platform::EventType::WindowMinimized;
+        (void)t;
+        t = duct::platform::EventType::WindowRestored;
+        (void)t;
     }
 
     // Test 5: CursorShape enum values
@@ -303,12 +378,14 @@ TEST(PlatformTypes, MigratedCases) {
     // Test 6: Event struct default initialization
     {
         duct::platform::Event event;
-        EXPECT_TRUE(event.windowId == 0);
+        EXPECT_FALSE(event.windowId.IsValid());
     }
 
     // Test 6b: Window chrome contract types
     {
         auto mode = duct::platform::WindowChromeMode::NativeDecorated;
+        (void)mode;
+        mode = duct::platform::WindowChromeMode::Borderless;
         (void)mode;
         mode = duct::platform::WindowChromeMode::CustomEditorChrome;
         (void)mode;
@@ -348,6 +425,7 @@ TEST(PlatformTypes, MigratedCases) {
 
         duct::platform::WindowChromeCapabilities capabilities;
         EXPECT_TRUE(capabilities.nativeDecorated);
+        EXPECT_FALSE(capabilities.borderless);
         EXPECT_FALSE(capabilities.customEditorChrome);
         EXPECT_FALSE(capabilities.clientChromeHitTest);
         EXPECT_EQ(capabilities.maximizeButtonActionOwner,
@@ -364,7 +442,7 @@ TEST(PlatformTypes, MigratedCases) {
     {
         duct::platform::Event event;
         event.type = duct::platform::EventType::WindowResize;
-        event.windowId = 1;
+        event.windowId = duct::platform::WindowId{.index = 1U, .generation = 1U};
         event.data.windowResize.width = 1920;
         event.data.windowResize.height = 1080;
         EXPECT_TRUE(event.data.windowResize.width == 1920);
@@ -381,15 +459,29 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(event.data.key.key == 65);
     }
 
+    // Test 8a: Event with virtual-desktop WindowMoved position
+    {
+        duct::platform::Event event;
+        event.type = duct::platform::EventType::WindowMoved;
+        event.data.windowMoved = duct::platform::WindowLogicalPosition{.x = -1920, .y = 75};
+        EXPECT_EQ(event.data.windowMoved.x, -1920);
+        EXPECT_EQ(event.data.windowMoved.y, 75);
+    }
+
     // Test 9: Event with MouseMoveData
     {
         duct::platform::Event event;
         event.type = duct::platform::EventType::MouseMove;
-        event.data.mouseMove.x = 100.0f;
-        event.data.mouseMove.y = 200.0f;
+        event.data.mouseMove.position.local = {.x = 100.0F, .y = 200.0F};
+        event.data.mouseMove.position.desktop = {.x = -1180.0F, .y = 264.0F};
+        event.data.mouseMove.position.hasLocal = true;
+        event.data.mouseMove.position.hasDesktop = true;
         event.data.mouseMove.dx = 5.0f;
         event.data.mouseMove.dy = -3.0f;
-        EXPECT_TRUE(event.data.mouseMove.x == 100.0f);
+        EXPECT_TRUE(event.data.mouseMove.position.local.x == 100.0F);
+        EXPECT_TRUE(event.data.mouseMove.position.desktop.x == -1180.0F);
+        EXPECT_TRUE(event.data.mouseMove.position.hasLocal);
+        EXPECT_TRUE(event.data.mouseMove.position.hasDesktop);
         EXPECT_TRUE(event.data.mouseMove.dx == 5.0f);
     }
 
@@ -404,11 +496,23 @@ TEST(PlatformTypes, MigratedCases) {
         // Default-constructed Window has no impl, so failable queries return errors.
         EXPECT_TRUE(window.GetLogicalSize().IsErr());
         EXPECT_TRUE(window.GetFramebufferSize().IsErr());
-        EXPECT_TRUE(window.IsMinimized() == false);
+        EXPECT_TRUE(window.GetPosition().IsErr());
+        EXPECT_TRUE(window.SetPosition({.x = -100, .y = 50}).IsErr());
+        EXPECT_TRUE(window.IsVisible().IsErr());
+        EXPECT_TRUE(window.IsFocused().IsErr());
+        EXPECT_TRUE(window.IsMinimized().IsErr());
+        EXPECT_TRUE(window.Show(duct::platform::WindowShowActivation::NoActivate).IsErr());
+        EXPECT_TRUE(window.Hide().IsErr());
+        EXPECT_TRUE(window.Activate().IsErr());
+        EXPECT_TRUE(window.SetTitle("Duct").IsErr());
+        EXPECT_TRUE(window.SetOpacity(1.0F).IsErr());
+        EXPECT_TRUE(window.SetAlwaysOnTop(true).IsErr());
+        EXPECT_TRUE(window.SetParent(std::nullopt).IsErr());
+        EXPECT_TRUE(window.BeginRetirement().IsErr());
         // New text-input lifecycle API also returns errors on uninitialised Window.
         EXPECT_TRUE(window.SetTextInputEnabled(true).IsErr());
         EXPECT_TRUE(window.SetTextInputEnabled(false).IsErr());
-        EXPECT_FALSE(window.IsTextInputEnabled());
+        EXPECT_TRUE(window.IsTextInputEnabled().IsErr());
         duct::platform::TextInputRect rect{0, 0, 100, 20};
         EXPECT_TRUE(window.SetTextInputArea(rect, 0).IsErr());
         EXPECT_TRUE(window.GetDisplayScale().IsErr());

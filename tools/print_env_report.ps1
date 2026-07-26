@@ -90,7 +90,6 @@ Write-Value 'cmake path' (Get-CommandPathOrMissing -Name 'cmake')
 Write-Value 'cmake version' (Invoke-TextCommand -FilePath 'cmake' -Arguments @('--version'))
 Write-Value 'ninja path' (Get-CommandPathOrMissing -Name 'ninja')
 Write-Value 'ninja version' (Invoke-TextCommand -FilePath 'ninja' -Arguments @('--version'))
-Write-Value 'nmake path' (Get-CommandPathOrMissing -Name 'nmake')
 Write-Value 'cl path' (Get-CommandPathOrMissing -Name 'cl')
 Write-Value 'VCPKG_ROOT' $env:VCPKG_ROOT
 Write-Value 'VCPKG_INSTALLED_DIR' $env:VCPKG_INSTALLED_DIR

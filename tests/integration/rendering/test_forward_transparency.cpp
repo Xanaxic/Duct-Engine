@@ -37,7 +37,10 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/shared/rendering/gpu_failure_evidence.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 
@@ -46,6 +49,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -107,6 +111,7 @@ struct LogScope {
     windowDesc.height = desc.height;
     windowDesc.resizable = desc.resizable;
     windowDesc.vsync = duct::platform::VsyncMode::Off;
+    windowDesc.surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
     auto windowResult = result.context.platform->CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
@@ -119,9 +124,22 @@ struct LogScope {
 
     duct::rhi::RHIConfig rhiConfig;
     rhiConfig.preferredBackend = duct::rhi::Backend::D3D12;
-    rhiConfig.enableValidation = desc.enableValidation;
+    rhiConfig.validationPolicy = desc.validationPolicy;
     rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, *result.context.window);
+
+    auto adapterSelection =
+        duct::tests::rendering::SelectGpuTestAdapter(rhiConfig, *result.context.window);
+    if (adapterSelection.status != duct::tests::rendering::GpuWindowSetupStatus::Ready) {
+        result.status = adapterSelection.status;
+        result.error = adapterSelection.error;
+        result.step = adapterSelection.step;
+        result.message = std::move(adapterSelection.message);
+        return result;
+    }
+    result.context.adapter = *adapterSelection.adapter;
+
+    auto deviceResult =
+        duct::rhi::CreateRHIDevice(rhiConfig, *adapterSelection.adapter, *result.context.window);
     if (deviceResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Skip;
         result.error = deviceResult.GetError().Code();
@@ -129,7 +147,9 @@ struct LogScope {
         result.message = deviceResult.GetError().Message();
         return result;
     }
-    result.context.device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    result.context.device = std::move(created.device);
+    result.context.primaryPresentationTarget = created.primaryPresentationTarget;
 
     if (result.context.device->GetBackend() != duct::rhi::Backend::D3D12) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
@@ -172,7 +192,7 @@ struct ViewportReadback {
 };
 
 struct ForwardTransparencyRuntimeFrame {
-    std::unique_ptr<duct::render::RenderFrameLifecycle> lifecycle;
+    duct::render::RenderFrameLifecycle* lifecycle = nullptr;
     duct::render::FrameToken token;
     duct::render::RenderFrameSerial serial;
     duct::render::RenderFrameSnapshot snapshot;
@@ -191,7 +211,8 @@ struct ForwardTransparencyRuntimeFrame {
     return outputSet;
 }
 
-[[nodiscard]] auto BeginRuntimeFrame() -> duct::Result<ForwardTransparencyRuntimeFrame> {
+[[nodiscard]] auto CreateFrameLifecycle()
+    -> duct::Result<std::unique_ptr<duct::render::RenderFrameLifecycle>> {
     auto lifecycleResult =
         duct::render::RenderFrameLifecycle::Create(duct::render::RenderFrameLifecycleDesc{
             .framesInFlight =
@@ -205,10 +226,14 @@ struct ForwardTransparencyRuntimeFrame {
                                     "RenderFrameLifecycle::Create");
     }
 
-    auto lifecycle =
-        std::make_unique<duct::render::RenderFrameLifecycle>(std::move(lifecycleResult).Unwrap());
+    return duct::Result<std::unique_ptr<duct::render::RenderFrameLifecycle>>::Ok(
+        std::make_unique<duct::render::RenderFrameLifecycle>(std::move(lifecycleResult).Unwrap()));
+}
+
+[[nodiscard]] auto BeginRuntimeFrame(duct::render::RenderFrameLifecycle& lifecycle)
+    -> duct::Result<ForwardTransparencyRuntimeFrame> {
     auto outputSet = MakeViewportOutputSet();
-    auto tokenResult = lifecycle->BeginFrame(duct::render::RenderFrameBeginDesc{
+    auto tokenResult = lifecycle.BeginFrame(duct::render::RenderFrameBeginDesc{
         .kind = duct::render::RenderFrameKind::Scene,
         .ownerToken = kRenderOwner,
         .outputSet = outputSet,
@@ -231,7 +256,7 @@ struct ForwardTransparencyRuntimeFrame {
     }
 
     return duct::Result<ForwardTransparencyRuntimeFrame>::Ok(ForwardTransparencyRuntimeFrame{
-        .lifecycle = std::move(lifecycle),
+        .lifecycle = &lifecycle,
         .token = std::move(token),
         .serial = serialResult.Unwrap(),
         .snapshot = std::move(snapshotResult).Unwrap(),
@@ -327,6 +352,16 @@ auto FindPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_
     return nullptr;
 }
 
+auto FindResource(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_view name)
+    -> const duct::frame_graph::FrameGraphResourceRecord* {
+    for (const auto& resource : plan.resources) {
+        if (resource.name == name) {
+            return &resource;
+        }
+    }
+    return nullptr;
+}
+
 [[nodiscard]] auto
 ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan)
     -> duct::Result<void> {
@@ -347,6 +382,22 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         return duct::Result<void>::Err(ErrorCode::InvalidData,
                                        "Forward transparency plan missing tonemap pass",
                                        duct::ErrorSubsystem::Rendering);
+    }
+    const auto* sceneColorResource = FindResource(plan, "SceneColor");
+    const auto* sceneDepthResource = FindResource(plan, "SceneDepth");
+    if (sceneColorResource == nullptr || sceneDepthResource == nullptr ||
+        sceneColorResource->lifetime != duct::frame_graph::FrameResourceLifetime::Transient ||
+        sceneDepthResource->lifetime != duct::frame_graph::FrameResourceLifetime::Transient ||
+        sceneColorResource->texture.IsValid() || sceneDepthResource->texture.IsValid()) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Forward transparency plan must declare SceneColor and SceneDepth as transients",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (plan.aliasPlan.allocations.empty()) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData, "Forward transparency plan produced no transient allocations",
+            duct::ErrorSubsystem::Rendering);
     }
 
     const auto sceneColorDepth = duct::frame_graph::GetDepthAttachments(*sceneColor);
@@ -432,12 +483,14 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
 [[nodiscard]] auto RenderAndReadViewport(duct::platform::Platform& platform,
                                          duct::rhi::RHIDevice& device,
+                                         duct::rhi::PresentationTargetHandle primaryTarget,
                                          duct::render_runtime::RenderRuntimeInstance& runtime,
+                                         duct::render::RenderFrameLifecycle& lifecycle,
                                          const duct::scene::SceneCameraView& cameraView)
     -> duct::Result<ViewportReadback> {
     (void)platform.PollEvents();
 
-    auto frameResult = BeginRuntimeFrame();
+    auto frameResult = BeginRuntimeFrame(lifecycle);
     if (frameResult.IsErr()) {
         return duct::Result<ViewportReadback>::Err(std::move(frameResult).TakeError());
     }
@@ -478,25 +531,38 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                  std::string(extract.GetError().Message()));
     }
 
-    auto beginRhi = device.BeginFrame();
+    auto rollbackToken = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        duct::rhi::GpuQueueClass::Graphics, "forward_transparency_physicalization_rollback");
+    if (rollbackToken.IsErr()) {
+        return abortCpuFrame(rollbackToken.GetError().Code(),
+                             "IssueAlreadyCompletedGpuRetirementToken: " +
+                                 std::string(rollbackToken.GetError().Message()));
+    }
+
+    auto beginRhi = duct::tests::rendering::BeginPresentationFrame(device, primaryTarget);
     if (beginRhi.IsErr()) {
         return abortCpuFrame(beginRhi.GetError().Code(),
-                             "RHIDevice::BeginFrame: " +
+                             "BeginPresentationFrame: " +
                                  std::string(beginRhi.GetError().Message()));
     }
+    auto active = std::move(beginRhi).Unwrap();
 
-    auto abortFrame = [&device, &abortCpuFrame](
-                          ErrorCode code, std::string message) -> duct::Result<ViewportReadback> {
-        device.AbortFrame();
+    std::optional<duct::frame_graph::FrameGraphPhysicalization> physicalization;
+    auto abortFrame = [&device, &active, &abortCpuFrame, &runtime, &rollbackToken,
+                       &physicalization](ErrorCode code,
+                                         std::string message) -> duct::Result<ViewportReadback> {
+        if (physicalization.has_value() && !physicalization->IsEmpty()) {
+            auto abortPhysicalized =
+                runtime.AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
+            if (abortPhysicalized.IsErr()) {
+                message += "; AbortPhysicalizedFrame: " +
+                           std::string(abortPhysicalized.GetError().Message());
+            }
+        }
+        (void)device.AbortPresentationBatch(std::move(active.batch));
         return abortCpuFrame(code, std::move(message));
     };
-
-    auto frameResource = device.GetFrameResourceContext();
-    if (frameResource.IsErr()) {
-        return abortFrame(frameResource.GetError().Code(),
-                          "GetFrameResourceContext: " +
-                              std::string(frameResource.GetError().Message()));
-    }
     auto commandListResult = device.BeginCommandList();
     if (commandListResult.IsErr()) {
         return abortFrame(commandListResult.GetError().Code(),
@@ -526,7 +592,10 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     duct::frame_graph::FrameGraph graph;
     duct::render_runtime::RenderRuntimeFrameGraphContext graphContext{
         .frameGraph = graph,
-        .frameResource = frameResource.Unwrap(),
+        .frameResource = active.frame,
+        .acquiredPresentationTargets = active.acquired,
+        .unavailablePresentationTargets = active.unavailable,
+        .failedPresentationTargets = active.failed,
     };
     auto buildGraph = runtime.BuildFrameGraph(frame.snapshot, frame.frameContext, graphContext);
     if (buildGraph.IsErr()) {
@@ -534,6 +603,64 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                           "RenderRuntimeInstance::BuildFrameGraph: " +
                               std::string(buildGraph.GetError().Message()));
     }
+
+    if (active.acquired.size() != 1U) {
+        return abortFrame(ErrorCode::InvalidState,
+                          "Forward transparency test requires one acquired presentation target");
+    }
+    const auto acquired = active.acquired.front();
+    auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
+        "forward_transparency.primary_presentation_target", acquired.target, acquired.info,
+        active.frame);
+    if (presentationResource.IsErr()) {
+        return abortFrame(presentationResource.GetError().Code(),
+                          "FrameGraphBuilder::ImportPresentationTarget: " +
+                              std::string(presentationResource.GetError().Message()));
+    }
+    const auto backbuffer = presentationResource.Unwrap();
+    auto presentationPass = graph.GetBuilder().BeginPass(
+        "forward_transparency.presentation", duct::frame_graph::PassType::Graphics,
+        [backbuffer, acquiredInfo = acquired.info](
+            duct::frame_graph::ExecuteContext& context) -> duct::Result<void> {
+            auto target = context.ResolvePresentationTarget(
+                backbuffer, duct::frame_graph::FrameAccessIntent::Write);
+            if (target.IsErr()) {
+                return duct::PropagateError(std::move(target).TakeError(),
+                                            "ResolvePresentationTarget");
+            }
+
+            duct::rhi::RenderingInfo renderingInfo{};
+            renderingInfo.colorAttachment.target.kind =
+                duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+            renderingInfo.colorAttachment.target.presentationTarget = target.Unwrap();
+            renderingInfo.colorAttachment.format = acquiredInfo.colorFormat;
+            renderingInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
+            renderingInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
+            renderingInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
+            renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
+            renderingInfo.renderWidth = acquiredInfo.width;
+            renderingInfo.renderHeight = acquiredInfo.height;
+            renderingInfo.transitionPolicy = duct::rhi::RenderingTransitionPolicy::External;
+
+            auto begin = context.commandList.BeginRendering(renderingInfo);
+            if (begin.IsErr()) {
+                return begin;
+            }
+            return context.commandList.EndRendering();
+        });
+    if (presentationPass.IsErr()) {
+        return abortFrame(presentationPass.GetError().Code(),
+                          "FrameGraphBuilder::BeginPass(presentation): " +
+                              std::string(presentationPass.GetError().Message()));
+    }
+    auto presentationAttachment = graph.GetBuilder().SetColorAttachment(
+        backbuffer, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
+    if (presentationAttachment.IsErr()) {
+        return abortFrame(presentationAttachment.GetError().Code(),
+                          "FrameGraphBuilder::SetColorAttachment(presentation): " +
+                              std::string(presentationAttachment.GetError().Message()));
+    }
+
     auto compile = graph.Compile();
     if (compile.IsErr()) {
         return abortFrame(compile.GetError().Code(),
@@ -550,7 +677,20 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                           std::string(planValidation.GetError().Message()));
     }
 
-    auto execute = graph.Execute(device, *commandList, {});
+    auto physicalize = runtime.PhysicalizeFrameGraph(graph, active.frame, rollbackToken.Unwrap());
+    if (physicalize.IsErr()) {
+        return abortFrame(physicalize.GetError().Code(),
+                          "RenderRuntimeInstance::PhysicalizeFrameGraph: " +
+                              std::string(physicalize.GetError().Message()));
+    }
+    physicalization = std::move(physicalize).Unwrap();
+    if (physicalization->IsEmpty()) {
+        return abortFrame(
+            ErrorCode::InvalidState,
+            "Forward transparency product graph returned an empty transient physicalization");
+    }
+
+    auto execute = graph.Execute(device, *commandList, *physicalization);
     if (execute.IsErr()) {
         return abortFrame(execute.GetError().Code(),
                           "FrameGraph::Execute: " + std::string(execute.GetError().Message()));
@@ -567,7 +707,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                           "RenderFrameLifecycle::PrepareSubmission: " +
                               std::string(lifecyclePrepare.GetError().Message()));
     }
-    auto submit = device.SubmitAndPresent(*commandList);
+    auto submit = device.SubmitAndPresent(std::move(active.batch), *commandList);
     const auto enterTerminalSafety =
         [&frame](duct::Error error, std::string message) -> duct::Result<ViewportReadback> {
         auto terminal = frame.lifecycle->NotifyDeviceLost(std::move(message));
@@ -581,6 +721,17 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     if (submit.IsErr()) {
         auto error = std::move(submit).TakeError().WithContext(
             "RHIDevice::SubmitAndPresent failed before GPU submission");
+        if (physicalization.has_value() && !physicalization->IsEmpty()) {
+            auto physicalizedAbort =
+                runtime.AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
+            if (physicalizedAbort.IsErr()) {
+                error = std::move(error).WithRelated(
+                    std::move(physicalizedAbort)
+                        .TakeError()
+                        .WithContext("AbortPhysicalizedFrame after unsubmitted RHI failure"));
+            }
+        }
         auto runtimeAbort = runtime.EndFrame(frame.serial, false);
         const bool runtimeAbortSucceeded = runtimeAbort.IsOk();
         runtimeFrameBegun = false;
@@ -621,6 +772,33 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                    "GPU submission occurred but lifecycle confirmation failed");
     }
 
+    if (auto* untrackable = std::get_if<duct::rhi::RhiUntrackableSubmission>(&submitOutcome)) {
+        auto error =
+            std::move(*untrackable)
+                .TakeError()
+                .WithContext("RHIDevice::SubmitAndPresent produced an untrackable GPU submission");
+        return enterTerminalSafety(std::move(error), "RHI submission cannot be tracked safely");
+    }
+
+    auto submitted = std::get<duct::rhi::SubmittedPresentationBatch>(std::move(submitOutcome));
+    if (physicalization.has_value() && !physicalization->IsEmpty()) {
+        auto physicalizedSubmit = runtime.SubmitPhysicalizedFrame(
+            active.frame, duct::rhi::GpuRetirementToken{
+                              .queue = duct::rhi::GpuQueueClass::Graphics,
+                              .progress = submitted.Progress(),
+                              .frameSerial = active.frame.frameSerial,
+                          });
+        if (physicalizedSubmit.IsErr()) {
+            auto error = std::move(physicalizedSubmit)
+                             .TakeError()
+                             .WithContext("SubmitPhysicalizedFrame after RHI submission");
+            return enterTerminalSafety(
+                std::move(error),
+                "Physicalized Forward frame submission could not be tracked safely");
+        }
+        physicalization.reset();
+    }
+
     auto runtimeEnd = runtime.EndFrame(frame.serial, true);
     if (runtimeEnd.IsErr()) {
         auto error = std::move(runtimeEnd)
@@ -632,16 +810,26 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     }
     runtimeFrameBegun = false;
 
-    if (auto* untrackable = std::get_if<duct::rhi::RhiUntrackableSubmission>(&submitOutcome)) {
-        auto error =
-            std::move(*untrackable)
-                .TakeError()
-                .WithContext("RHIDevice::SubmitAndPresent produced an untrackable GPU submission");
-        return enterTerminalSafety(std::move(error), "RHI submission cannot be tracked safely");
+    auto targetOutcomes = std::move(submitted).TakeTargetOutcomes();
+    if (targetOutcomes.size() != 1U) {
+        return enterTerminalSafety(
+            duct::Error(duct::ErrorCode::InvalidState,
+                        "RHI submission returned an invalid primary-target outcome set",
+                        duct::ErrorSubsystem::Rendering),
+            "RHI submission target facts cannot be tracked safely");
+    }
+    auto& primaryOutcome = targetOutcomes.front();
+    const auto outcomeTarget =
+        std::visit([](const auto& fact) { return fact.target; }, primaryOutcome);
+    if (outcomeTarget != primaryTarget) {
+        return enterTerminalSafety(
+            duct::Error(duct::ErrorCode::InvalidState,
+                        "RHI submission returned a foreign primary-target outcome",
+                        duct::ErrorSubsystem::Rendering),
+            "RHI submission target identity cannot be tracked safely");
     }
 
-    const bool wasPresented =
-        std::holds_alternative<duct::rhi::RhiPresentedSubmission>(submitOutcome);
+    const bool wasPresented = std::holds_alternative<duct::rhi::PresentedTarget>(primaryOutcome);
     if (wasPresented) {
         auto present = frame.lifecycle->Present();
         if (present.IsErr()) {
@@ -655,12 +843,10 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                     "RenderFrameLifecycle::RetireFrame");
     }
 
-    if (auto* presentFailed = std::get_if<duct::rhi::RhiPresentFailedSubmission>(&submitOutcome)) {
-        auto error =
-            std::move(*presentFailed)
-                .TakeError()
-                .WithContext(
-                    "RHIDevice::SubmitAndPresent failed during Present after GPU submission");
+    if (auto* presentFailed = std::get_if<duct::rhi::FailedPresentationTarget>(&primaryOutcome)) {
+        auto error = std::move(presentFailed->failure)
+                         .WithContext("RHIDevice::SubmitAndPresent failed during Present after GPU "
+                                      "submission");
         if (error.Code() == ErrorCode::DeviceLost) {
             return enterTerminalSafety(std::move(error), "RHI Present reported device lost");
         }
@@ -694,11 +880,17 @@ TEST(D3D12ForwardPipeline, SortedBlendAndDepthReadReachViewportReadback) {
 #else
 TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 #endif
+    auto evidenceResult =
+        duct::tests::rendering::GpuFailureEvidence::Create("forward-transparency-capture-v1");
+    ASSERT_TRUE(evidenceResult.IsOk()) << evidenceResult.GetError().Message();
+    auto evidence = std::move(evidenceResult).Unwrap();
+
     duct::tests::rendering::InstallGpuTestCrashHandler();
     auto logResult = duct::log::Init();
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
     LogScope logScope{.active = true};
 
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     auto setup =
         CreateForwardPipelineGpuWindowTestContext(duct::tests::rendering::GpuWindowTestContextDesc{
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
@@ -714,11 +906,9 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
             .height = 240,
             .resizable = false,
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
-            // D3D12 validation availability is a separate explicit diagnostic gate; this target
-            // verifies the production Forward path on machines without DXGI debug components.
-            .enableValidation = false,
+            .validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy,
 #else
-            .enableValidation = true,
+            .validationPolicy = duct::rhi::RHIValidationPolicy::Optional,
 #endif
             .maxFramesInFlight = 2,
         });
@@ -727,11 +917,17 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     }
     ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready)
         << setup.step << ": " << setup.message;
+    ASSERT_TRUE(setup.context.adapter.has_value());
+    auto adapterEvidence = evidence.WriteAdapterMetadata(*setup.context.adapter);
+    ASSERT_TRUE(adapterEvidence.IsOk()) << adapterEvidence.GetError().Message();
 
     auto& platform = *setup.context.platform;
     auto& window = *setup.context.window;
     auto& device = *setup.context.device;
     auto& gpuRuntime = *setup.context.gpuRuntime;
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+    validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
+#endif
 
     duct::io::VFS vfs;
     duct::resource::AssetRegistry assetRegistry;
@@ -779,6 +975,7 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     duct::render_runtime::RenderRuntimeContext runtimeContext{
         .window = &window,
         .rhiDevice = &device,
+        .primaryPresentationTarget = setup.context.primaryPresentationTarget,
         .gpuRuntime = &gpuRuntime,
         .vfs = &vfs,
         .assetRegistry = &assetRegistry,
@@ -795,6 +992,10 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
     options.environmentPolicy = duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
 
+    auto lifecycleResult = CreateFrameLifecycle();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
+    auto frameLifecycle = std::move(lifecycleResult).Unwrap();
+
     auto runtimeResult = duct::render_runtime::RenderRuntimeInstance::Create(
         duct::render_runtime::RenderRuntimeCreateDesc{
             .context = runtimeContext,
@@ -805,12 +1006,17 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
         });
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
+    auto lifecycleBinding = runtime->BindFrameLifecycle(*frameLifecycle);
+    ASSERT_TRUE(lifecycleBinding.IsOk()) << lifecycleBinding.GetError().Message();
     auto viewportSize = runtime->SetViewportRenderSize(kCaptureWidth, kCaptureHeight);
     ASSERT_TRUE(viewportSize.IsOk()) << viewportSize.GetError().Message();
 
     auto cameraView = MakeExternalCameraView();
     ASSERT_TRUE(cameraView.IsOk()) << cameraView.GetError().Message();
-    auto image = RenderAndReadViewport(platform, device, *runtime, cameraView.Unwrap());
+    auto captureStarted = evidence.MarkCaptureStarted();
+    ASSERT_TRUE(captureStarted.IsOk()) << captureStarted.GetError().Message();
+    auto image = RenderAndReadViewport(platform, device, setup.context.primaryPresentationTarget,
+                                       *runtime, *frameLifecycle, cameraView.Unwrap());
     ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
 
     const auto viewport = std::move(image).Unwrap();
@@ -820,6 +1026,44 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 
     const Rgba8 transparentOnly = ReadPixel(viewport, 32, 64);
     const Rgba8 depthBlocked = ReadPixel(viewport, 96, 64);
+
+    auto actualEvidence = evidence.WriteRgba8Ppm("actual/viewport.ppm", viewport.width,
+                                                 viewport.height, viewport.pixels);
+    ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
+    const std::string comparisonMetadata =
+        "{\n"
+        "  \"schemaVersion\": 1,\n"
+        "  \"comparison\": \"semantic-sampled-rgba8\",\n"
+        "  \"width\": " +
+        std::to_string(viewport.width) +
+        ",\n"
+        "  \"height\": " +
+        std::to_string(viewport.height) +
+        ",\n"
+        "  \"samples\": {\n"
+        "    \"transparentOnly\": {\"x\": 32, \"y\": 64, \"rgba\": [" +
+        std::to_string(transparentOnly.r) + ", " + std::to_string(transparentOnly.g) + ", " +
+        std::to_string(transparentOnly.b) + ", " + std::to_string(transparentOnly.a) +
+        "]},\n"
+        "    \"depthBlocked\": {\"x\": 96, \"y\": 64, \"rgba\": [" +
+        std::to_string(depthBlocked.r) + ", " + std::to_string(depthBlocked.g) + ", " +
+        std::to_string(depthBlocked.b) + ", " + std::to_string(depthBlocked.a) +
+        "]}\n"
+        "  },\n"
+        "  \"predicates\": [\n"
+        "    \"transparentOnly.g > transparentOnly.r + 25\",\n"
+        "    \"transparentOnly.r > 35\",\n"
+        "    \"transparentOnly.g > transparentOnly.b + 40\",\n"
+        "    \"transparentOnly.a == 255\",\n"
+        "    \"depthBlocked.b > depthBlocked.g + 40\",\n"
+        "    \"depthBlocked.b > depthBlocked.r + 40\",\n"
+        "    \"depthBlocked.a == 255\"\n"
+        "  ]\n"
+        "}\n";
+    auto comparisonEvidence = evidence.WriteText("metadata/comparison.json", comparisonMetadata);
+    ASSERT_TRUE(comparisonEvidence.IsOk()) << comparisonEvidence.GetError().Message();
+    auto evidenceReady = evidence.MarkEvidenceReady();
+    ASSERT_TRUE(evidenceReady.IsOk()) << evidenceReady.GetError().Message();
 
     EXPECT_GT(transparentOnly.g, transparentOnly.r + 25)
         << "near green transparent layer must blend over far red after depth sort";
@@ -838,4 +1082,6 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     runtime->Shutdown();
     auto shutdown = jobSystem.Shutdown();
     EXPECT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
+    auto evidenceCompleted = evidence.MarkCompleted();
+    EXPECT_TRUE(evidenceCompleted.IsOk()) << evidenceCompleted.GetError().Message();
 }

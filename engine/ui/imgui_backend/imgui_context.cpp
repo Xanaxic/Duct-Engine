@@ -31,7 +31,8 @@ auto ImGuiContextOwner::Create() -> Result<void> {
     ImGui::SetCurrentContext(context_);
     ImGuiIO& io = ImGui::GetIO();
 
-    // Docking on; multi-viewport explicitly off for v0.
+    // Docking starts enabled. Multi-viewport starts disabled and may only be
+    // enabled after the Required adapter has installed its complete contract.
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
 
@@ -40,7 +41,7 @@ auto ImGuiContextOwner::Create() -> Result<void> {
     // vertex offset, which lets us merge draw lists with 32-bit indices.
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
 
-    // No imgui.ini persistence in v0 (editor framework owns layout persistence later).
+    // The editor framework owns layout persistence; ImGui does not write imgui.ini.
     io.IniFilename = nullptr;
 
     DUCT_LOG_INFO(kLogCategory, "ImGui context created (docking enabled, viewports disabled)");

@@ -66,9 +66,10 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateTonemapInput(const TonemapPassDesc& desc) -> Result<void> {
-    if (!desc.hdrInput.texture.IsValid()) {
+    if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle &&
+        !desc.hdrInput.texture.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AddTonemapPass: hdrInput texture is invalid",
+                                 "AddTonemapPass: hdrInput requires a declared resource or texture",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.hdrInput.width == 0 || desc.hdrInput.height == 0) {
@@ -115,7 +116,7 @@ namespace {
         !desc.ldrOutput.texture.IsValid()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "AddTonemapPass: swapchain ldrOutput must be imported by the caller",
+            "AddTonemapPass: presentation ldrOutput must be imported by the caller",
             duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
@@ -172,7 +173,7 @@ namespace {
     }
     return Result<frame_graph::ResourceHandle>::Err(
         ErrorCode::InvalidData,
-        "AddTonemapPass: swapchain ldrOutput must be imported by the caller",
+        "AddTonemapPass: presentation ldrOutput must be imported by the caller",
         duct::ErrorSubsystem::Rendering);
 }
 
@@ -416,7 +417,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                                              "AddTonemapPass: tonemap resources are invalid",
                                              duct::ErrorSubsystem::Rendering);
     }
-    if (resources.boundSceneColor != desc.hdrInput.texture) {
+    if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle &&
+        resources.boundSceneColor != desc.hdrInput.texture) {
         return Result<PostProcessImage>::Err(ErrorCode::InvalidData,
                                              "AddTonemapPass: hdrInput texture is not bound",
                                              duct::ErrorSubsystem::Rendering);
@@ -455,6 +457,12 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                 return duct::PropagateError(std::move(hdrTexture).TakeError(),
                                             "Tonemap pass HDR input resolve failed");
             }
+            if (resources.boundSceneColor != hdrTexture.Unwrap()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Tonemap pass resolved HDR input is not bound to the tonemap bind group",
+                    duct::ErrorSubsystem::Rendering);
+            }
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.format = desc.ldrOutput.format;
             renderingInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
@@ -471,8 +479,16 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                     rhi::RenderingAttachmentTargetKind::Texture;
                 renderingInfo.colorAttachment.target.texture = ldrTexture.Unwrap();
             } else {
+                auto presentationTarget = ctx.ResolvePresentationTarget(
+                    ldrResource, frame_graph::FrameAccessIntent::Write);
+                if (presentationTarget.IsErr()) {
+                    return duct::PropagateError(std::move(presentationTarget).TakeError(),
+                                                "Tonemap presentation output resolve failed");
+                }
                 renderingInfo.colorAttachment.target.kind =
-                    rhi::RenderingAttachmentTargetKind::Swapchain;
+                    rhi::RenderingAttachmentTargetKind::PresentationTarget;
+                renderingInfo.colorAttachment.target.presentationTarget =
+                    presentationTarget.Unwrap();
             }
             auto finalState = ctx.ResolveAttachmentFinalState(ldrResource);
             if (finalState.IsErr()) {

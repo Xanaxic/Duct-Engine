@@ -27,6 +27,10 @@ Application 是当前 runtime 的最外层生命周期 owner 和 game loop drive
 3. 关闭流程编排：停止新 frame work，等待 GPU 完成，按依赖逆序释放 render path、GPU Runtime、RHI 和基础服务。
 4. 生命周期所有权：持有 `Application::Impl` 和 `ApplicationRuntimeState`，并为 render path 构造 borrowed `EngineContext`。
 5. 内置 runtime 资源入口：当 render path 声明需要 engine-owned built-in assets 时，从显式配置的 engine resource root 挂载 `/engine`，注册 BRDF LUT、默认 Poly Haven environment、preview sample mesh/texture/material，让 scene/editor paths 通过正常 VFS/AssetRegistry/ResourceRegistry 路径加载，而不是硬编码文件、运行时临时写资产或 fallback。
+6. 拥有 Workspace startup transaction 的 Application segment 与跨帧 handoff gate：真实创建 owner 逐项上报 gates，产品 frame 返回 typed primary presentation completion；pre-ready loop 屏蔽普通输入与 simulation，只有 extent 稳定且无 pending resize 的 qualifying Present 才能 one-shot `Ready`。
+7. 对显式 opt-in 的 render path 捕获唯一 supplemental presentation owner：按 typed `WindowId` 分流
+   非 primary events，把 primary + owner-validated Follower targets 放进同一 presentation batch，并把
+   owner-local Inactive/Submitted facts 在 cleanup 后完整回传；Application 不依赖 ImGui/panel 类型。
 
 Application 可以依赖下层 engine modules 并编排它们；下层模块不得 include application 头文件、反向持有 Application 状态，或缓存 `EngineContext` 指针。
 
@@ -46,7 +50,7 @@ Application
 │                       time::GameClock / time::FixedStepAccumulator
 ├── duct_platform    -> Platform, Window, Input, Timer, Event
 ├── duct_rhi         -> RHIDevice / RHIConfig / RHICommandList
-├── duct_rhi_vulkan  -> concrete Vulkan RHIDevice factory
+├── duct_rhi_dispatch -> config-selected Vulkan / D3D12 device factory
 ├── duct_render_core -> RF-01 RenderSetup / RenderFrameLifecycle product entry contract
 ├── duct_frame_graph -> product frame driver graph build/compile/execute
 ├── duct_gpu_runtime  -> app-owned GpuRuntime
@@ -75,10 +79,17 @@ Application
 | `engine/application/application.h` | `duct::app` | Public `Application` / `ApplicationDesc` API and move-only owner type. |
 | `engine/application/application.cpp` | `duct::app` | `Create()`, move operations, destructor, `Run()`, `RequestQuit()`, scene-only product render path creation. |
 | `engine/application/internal/application_internal.h` | `duct::app` | Internal `Application::Impl`, `ApplicationRuntimeState`, and `BuildEngineContext()`. |
+| `engine/application/rendering_backend_selection.h/.cpp` | `duct::app::detail` | Single config-to-Window/RHI backend selection contract; exposed for pure contract tests and rejects unknown Core enum values before platform startup. |
+| `engine/application/startup_transaction.h/.cpp` | `duct::app` | Owner-thread startup state machine, frozen gate plan, owned progress snapshots, observer lifetime/error policy, and move-only weak segment writer capability. It does not execute startup work or own product text/presentation. |
+| `engine/application/startup_gates.h/.cpp` | `duct::app` | Stable Application-owned gate IDs and ordered creation/readiness segments. |
+| `engine/application/startup_handoff.h/.cpp` | `duct::app` | Pure immediate/deferred primary readiness state machine plus the pre-ready lifecycle-event allow-list. |
+| `engine/application/render_frame_completion.h` | `duct::app` | Closed primary-frame result: Presented with exact extent, typed NotPresented reason, or explicit no-render-device. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
-| `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
+| `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, typed shutdown context) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
 | `engine/application/render_path_runtime_contract.*` | `duct::app` | Move-only render-path owner plus a closed lifecycle/physicalization service profile selected at creation time. |
+| `engine/application/supplemental_presentation_path.h` | `duct::app` | Optional UI-agnostic owner contract for supplemental Window identity, target collection, and complete Inactive/Submitted frame reports. |
+| `engine/application/event_routing.h/.cpp` | `duct::app` | Pure primary/supplemental/process event classification plus fail-closed routing decisions. |
 | `engine/application/render_frame_resource_binding.*` | `duct::app` | Shared RF-02 guard that validates a bound RHI frame context matches the active `RenderFrameLifecycle` token, serial, slot, and negotiated frames-in-flight before app/editor paths expose per-frame descriptor slots. |
 | `engine/application/app_scene_render_path_adapter.*` | `duct::app` | RF-02 product scene adapter: builds/validates `RenderSetupDesc`, owns `RenderFrameLifecycle`, and delegates current scene drawing to `duct_render_runtime`. |
 | `engine/application/internal/render_frame_transaction.h`, `render_frame_transaction.cpp` | `duct::app::product_render_runtime::detail` | Move-only product frame transaction with explicit phases and the single pre-submit cleanup table. |
@@ -102,15 +113,27 @@ These are architecture targets, not current code facts:
 ### ApplicationDesc
 
 ```cpp
-using RenderPathFactory = std::function<Result<RenderPathRuntimeContract>(
-    EngineContext& context, const std::string& shaderDir)>;
+using RenderPathFactory =
+    std::function<Result<RenderPathRuntimeContract>(RenderPathCreateContext context)>;
 
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
     std::optional<std::filesystem::path> projectPath;
+    std::optional<core::ProjectId> expectedProjectId;
     std::optional<std::filesystem::path> engineResourceRoot;
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;
+    platform::WindowChromeMode windowChromeMode =
+        platform::WindowChromeMode::NativeDecorated;
+    platform::WindowSystemPreference windowSystemPreference =
+        platform::WindowSystemPreference::Automatic;
+    platform::PointerRoutingPolicy pointerRoutingPolicy =
+        platform::PointerRoutingPolicy::SingleWindowDefault;
+    platform::WindowSizeConstraints windowSizeConstraints{};
+    ApplicationInitialFramePolicy initialFramePolicy =
+        ApplicationInitialFramePolicy::Immediate;
+    std::shared_ptr<StartupTransaction> startupTransaction;
+    std::span<const StartupGateSpec> startupRenderPathGates;
 
     /// Optional render-path factory injected by the caller.
     /// When null, the built-in config-driven mode is used.
@@ -120,10 +143,85 @@ struct ApplicationDesc {
 
 - `configPath`: Legacy UTF-8 TOML config adapter used only when `projectPath` is empty. Missing files use config defaults. The default render mode is `"scene"`, so rendering-enabled default startup requires a valid `/engine` resource root.
 - `projectPath`: Optional owned native `.ductproj` manifest path. When set, `Application::Create()` loads the project, then loads the project-owned native `engine_config` path. Project mode does not silently fall back to default config when the manifest or its engine config is missing.
+- `expectedProjectId`: Optional handoff identity for project mode. When present it requires a
+  non-empty `projectPath` and a non-null ID; `Application::Create()` compares it with the ID from
+  its own manifest load before Platform/Window startup. A mismatch returns `InvalidData` containing
+  both identities and never opens a replacement project silently.
 - `engineResourceRoot`: Optional owned native physical root for built-in engine resources. When the selected render path requires `/engine`, this takes precedence over the UTF-8 `[resources] engine_resource_dir`; missing, invalid, or non-directory paths return `Err(InvalidPath)` and no alternate path is tried. When the selected render path does not require `/engine`, Application does not mount or validate engine resources.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
 - `renderPathRequiresEngineResources`: requirement declaration for custom `renderPathFactory`. Built-in product mode `"scene"` requires `/engine`. `duct_editor_app` sets this field to true because `EditorRenderPath` embeds the render-runtime forward scene owner.
+- `initialFramePolicy`: `Immediate` preserves ordinary runtime/Manager behavior. A Workspace startup transaction may choose `ShowAfterFirstPresentedFrame`; it requires a deferred primary Window and a second stable post-reveal Present before Ready. Application normally owns `Window.Show(NoActivate)` after the qualifying hidden Present. If native visibility is already observed at that boundary, it records that fact instead of retrying `Show`, then still requires a later event-pump generation and visible Present before Ready.
+- `pointerRoutingPolicy`: immutable Platform creation policy. Ordinary products stay
+  `SingleWindowDefault`; a render path that intends to require cross-window drag must select
+  `CrossWindowDrag` before SDL initialization. A backend adapter cannot mutate this global policy later.
+- `startupTransaction` / `startupRenderPathGates`: Workspace-only composition inputs. Both are absent for ordinary products. Application claims its own gates and moves only the render-path segment writer through `RenderPathCreateContext`; no complete transaction enters `EngineContext` or render runtime.
 - `renderPathFactory`: optional injection point for a custom render path. See **RenderPathFactory contract** below.
+
+### Rendering backend selection contract
+
+`Application::Create()` resolves `config.rendering.backend` exactly once through
+`RenderingBackendSelection` before Platform/Window/RHI creation:
+
+| Core config | `WindowDesc::surfaceIntent` | `RHIConfig::preferredBackend` |
+|---|---|---|
+| `RenderingBackend::Vulkan` | `WindowSurfaceIntent::VulkanSurface` | `rhi::Backend::Vulkan` |
+| `RenderingBackend::D3D12` | `WindowSurfaceIntent::NativeHandleOnly` | `rhi::Backend::D3D12` |
+
+The two downstream values come from the same selection object; callers must not independently map
+them. Unknown enum values return `InvalidData` before platform startup. The RHI dispatch remains the
+owner of build/platform availability: a D3D12 request on a disabled or unsupported build returns its
+explicit `BackendFailure` and never falls back to Vulkan. After device creation, Application verifies
+`RHIDevice::GetBackend()` equals the configured selection before continuing. Missing `backend` in an
+older config remains Vulkan through the additive Core config default.
+
+### Startup transaction contract
+
+`StartupTransaction::Create()` accepts a non-empty ordered plan of unique `StartupGateId` values and
+freezes an owned copy. IDs are parsed once as an ASCII lower-snake dotted namespace with at least two
+segments and a 96-byte upper bound. The first snapshot is `Planned` with session-local sequence `1`;
+every successful visible mutation publishes a strictly newer owned snapshot. Gate-local progress is
+kept as an exact `uint64_t` rational, validates `total > 0 && completed <= total`, and retains the
+greatest reported fraction without floating-point accumulation or cross-multiplication overflow.
+
+`CreateGateWriter()` matches a caller-owned ordered span against one exact contiguous range in the
+frozen plan. Empty, unknown, non-contiguous, duplicate, and overlapping claims fail explicitly. The
+returned `StartupGateWriter` is move-only and holds only a weak control plus an unforgeable
+transaction-local segment token. It may begin/update/complete/recover only the next gate in its own
+segment and cannot expose `Fail()`, `Abort()`, or `MarkReady()`. A foreign active gate, exhausted
+segment, moved-from writer, terminal transaction, destroyed transaction, foreign thread, or observer
+reentrancy all fail closed with `InvalidState`.
+
+The transaction alone owns terminal authority. `Fail()` requires an active gate and never advances
+completed progress; `Abort()` is valid from pre-terminal Planned/Running states; `MarkReady()` requires
+all frozen gates complete and no active gate. Ready/Failed/Aborted are mutually exclusive one-shot
+states. Normal progress uses `OnStartupProgress()`; terminal state uses `OnStartupTerminal()` exactly
+once and then detaches the observer. A null observer is a valid headless path. The first observer
+failure is retained for `TakeObserverFailure()`, the observer is detached, and the real startup state
+machine continues unchanged.
+
+`RecoverGate()` completes the active gate while retaining one owned
+`StartupRecoveredDiagnostic { gateId, diagnostic }`. Ready, Failed, and Aborted terminalization each
+freeze exactly one owned `StartupCompletionReport` before logging every retained recovery with its
+stable gate identity and before notifying the observer, so a successful startup cannot silently hide
+degraded initialization. The report contains the final progress snapshot, ordered recovered
+diagnostics, terminal failure or abort facts as applicable, and remains available through
+`GetCompletionReport()` even when the observer is null, detached, or fails. Pre-terminal report access
+fails with `InvalidState`; callers receive an owned copy and cannot mutate transaction internals.
+
+`StartupAbortSignal` 是独立于事务终态的线程安全、first-wins 请求通道；允许 native Splash thread 或
+owner-thread lifecycle event 请求 `UserQuit` / `OperatingSystemShutdown`。请求本身不调用 observer、不
+销毁 presentation，也不把事务自动改成 `Aborted`。后续 writer/segment/Ready 边界返回
+`OperationCancelled`，Application 先按 `StartupFailed` disposition 完整回收 render path、GPU Runtime、
+presentation target、RHI、JobSystem、Window/Platform，之后 bootstrap coordinator 才以记录的 reason
+调用 `Abort()`。`Aborted` terminal callback 在这个清理边界之后关闭并 join Splash；用户取消不会回到
+Project Manager，也不会被映射成 workspace startup failure。若取消请求在 owner 已观察并提交 `Ready`
+之后到达，则不反转 Ready 终态。
+
+The contract is owner-thread-only and is not a task executor, global service, persisted DTO, product
+text catalog, or presentation implementation. Workspace bootstrap now creates the frozen 18-gate plan;
+Application claims gates 2-12 and gate 18, while `RenderPathCreateContext` moves the contiguous editor
+gates 13-17 into the synchronous factory call. Only Application-private gate 18 capability may cross
+frame boundaries. `EngineContext`, render runtime, Workbench and panels never receive the transaction.
 
 ### RenderPathFactory Contract
 
@@ -154,16 +252,55 @@ through `AppSceneRenderPathAdapter`, which constructs and validates a `RenderSet
 `product_render_runtime::RenderOneFrame()` is the current product RHI frame facade. It creates one
 move-only `RenderFrameTransaction`, which begins the declared lifecycle profile, runs render-path
 `Tick()` / runtime extraction, obtains the completed rollback token required by transient
-physicalization before an RHI frame is active, calls `RHIDevice::BeginFrame()`, binds the real
-`FrameResourceContext`, acquires outputs, builds/compiles the FrameGraph, validates the graph against
-the closed service profile, physicalizes when declared, executes, submits/presents, binds submitted
-transient records to real GPU progress, and retires the lifecycle frame.
+physicalization before an RHI batch is active, asks the optional supplemental owner for its current
+targets, validates each handle is unique/live/Follower/non-primary and bound to a WindowId owned by
+that same owner, then calls `BeginPresentationBatch()` with the explicit primary-first request set.
+It handles Inactive as a normal no-submit resize/unavailable disposition, binds the Active batch's real
+`FrameResourceContext` and complete target facts, acquires render outputs, builds/compiles
+the FrameGraph, validates the graph against the closed service profile, physicalizes when declared,
+executes, submits/presents once, binds transient records to common GPU progress, exhaustively maps the
+primary target outcome to `RenderFrameCompletion`, dispatches one owner-local Inactive or Submitted
+supplemental report, and retires the lifecycle frame. Supplemental Presented never advances startup
+readiness; only the primary outcome can do so.
 
 The transaction phase is the cleanup source of truth. Its single exhaustive phase table decides
 RHI abort, physicalized-resource abort, and early versus prepared lifecycle abort. The original
 operation error remains the root; cleanup failures are retained as related errors in execution
 order. Submitted outcomes never enter never-submitted cleanup, and untrackable GPU work enters
 terminal device-lost ownership without a fabricated retirement token.
+
+### Supplemental presentation and event routing
+
+`RenderPathRuntimeContract` captures `ISupplementalPresentationPath*` only when the concrete owned path
+implements that interface; there is no runtime registration table, RTTI discovery or second owner.
+The interface exposes exactly four capabilities: `OwnsSupplementalWindow(WindowId)`, collect current
+targets, consume one complete call-scoped frame result, and service runtime retirement at the formal
+Application safe point. Returned vectors are Application-owned; references do not escape the callback.
+
+Event order is process `Quit`, primary close/resize/input, then supplemental ownership. A valid
+non-primary WindowId must be claimed by the captured owner or the frame fails closed; it is never
+broadcast to global `Input`. Supplemental close/resize/focus/input enters only the owning render path;
+aux close cannot set process quit, and the primary resize coordinator ignores it. Primary unconsumed
+input retains the existing global Input path. Primary focus loss explicitly releases global down state;
+aux key-up is not used as a hidden repair mechanism.
+
+For every frame, Application returns complete owner-local facts even when no target is acquired.
+`SupplementalPresentationInactiveResult` contains unavailable and failed-acquire facts without a fake
+GPU progress value. `SupplementalPresentationSubmittedResult` contains the one common submission
+progress plus unavailable/failed-acquire facts and exactly one outcome for each acquired owner target.
+Target-local failure is data for the supplemental owner, not an automatic primary failure. Callback
+failure itself is an invariant/cleanup failure and propagates only after the transaction has completed
+the required no-submit cleanup or post-submit tracking.
+
+Each safe frame boundary services presentation retirement in `PollOnly` mode. After
+`RunRenderFrameTransaction()` returns a successful terminal completion—having ended command recording,
+consumed or aborted its presentation batch, and retired or aborted its lifecycle frame—
+`RunProductRenderFrame()` invokes the supplemental owner's formal retirement safe-point capability
+exactly once. A backend-declared shared present-queue drain is allowed only there; no Window destructor,
+aux callback, or render-path `Tick()` performs a hidden device-wide wait. Safe-point failure is returned
+as the product frame failure. If the primary is minimized but an eligible aux target exists, the batch
+still runs. When no target is eligible, the loop uses bounded `WaitForEvents` pacing instead of
+busy-spinning, then returns through the one normal poll/route path.
 
 This orchestration deliberately remains in `duct_application` because the real product entry is
 single-threaded and still borrows mutable `EngineContext`, window/output, and Application-owned RHI
@@ -173,14 +310,17 @@ transaction evidence exist. `RenderPipelineInstance` existing by itself does not
 gates; pipelines already own their transient pools and ledger state without owning the outer
 Application/RHI frame. See ADR 0002.
 
-Current scene validation may compare lifecycle token serial/slot to the RHI frame context because
-both are minted in the same single-threaded transaction. That equality is a migration guard, not a
-future cross-thread public contract.
+Lifecycle token serial and RHI frame serial are distinct domains even in the current single-threaded
+transaction. The lifecycle serial counts product-frame attempts; the RHI serial counts only Active
+presentation batches, because an Inactive batch owns no command frame. Resource binding therefore
+requires a valid RHI serial plus exact frames-in-flight/slot alignment, but never serial equality.
+The lifecycle resource-slot cursor advances only after `AcquireOutputs`, and
+`RhiFrameRetirementWaiter` maps the lifecycle serial to the submitted RHI context.
 
-RF-03 makes the injected frame identity mandatory for current-frame swapchain imports. Render paths
-must declare imported swapchain/viewport/offscreen resources with ownership, extent, output
+RF-03/RHI v3 make the injected frame identity mandatory for current-frame presentation-target imports. Render paths
+must declare imported presentation/viewport/offscreen resources with ownership, target identity, extent, output
 kind/policy, and frame serial/slot where relevant before a pass can access them. The application
-adapter may bind real RHI frame resources after `BeginFrame()`, but it must not grow into a renderer
+adapter may bind real RHI frame resources after an Active batch is established, but it must not grow into a renderer
 abstraction or expose long-lived owner state to pass callbacks.
 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
@@ -190,11 +330,12 @@ declared by `RenderPathRuntimeContract`, never discovered by `dynamic_cast`.
 `AppSceneRenderPathAdapter` only delegates to `RenderRuntimeInstance`; it does not own
 `TransientResourcePool` or GPU Runtime transient ledger state. Successful submit uses the real
 submitted GPU progress token. `Physicalize()` receives an already-completed rollback token obtained
-before `RHIDevice::BeginFrame()`; later never-submitted aborts also require explicit completed tokens
-and must not invent empty retirement tokens. The explicit `RhiSubmitAndPresentOutcome`, never a
+before `BeginPresentationBatch()`; later never-submitted aborts also require explicit completed tokens
+and must not invent empty retirement tokens. The explicit `SubmitPresentationBatchOutcome`, never a
 before/after progress comparison, decides whether the frame was submitted. Outer `Err` is the only
-never-submitted result and uses the prepared-stage cleanup path. Every tracked `Ok` outcome binds
-physicalized resources to its valid GPU progress token; untrackable submission enters terminal
+never-submitted result and uses the prepared-stage cleanup path. Every tracked
+`SubmittedPresentationBatch` binds physicalized resources to its valid common GPU progress token;
+untrackable submission enters terminal
 device-lost ownership without manufacturing a token. Never-submitted lifecycle aborts are marked
 retired through `RenderFrameLifecycle`, while submitted frames become reusable only after the
 lifecycle observes GPU completion.
@@ -226,6 +367,17 @@ submit `SceneCameraView` via `SetExternalCameraView` before extraction; if they 
 enum class EventRouteResult : std::uint8_t {
     PassThrough = 0,
     Consumed = 1,
+};
+
+enum class RenderPathShutdownDisposition : std::uint8_t {
+    NormalExit,
+    StartupFailed,
+    RuntimeFailure,
+};
+
+struct RenderPathShutdownContext {
+    EngineContext& engine;
+    RenderPathShutdownDisposition disposition;
 };
 
 class IRenderPath {
@@ -270,7 +422,8 @@ private:
     explicit Application(std::unique_ptr<Impl> impl);
 
     friend auto game_loop::Run(Application& app) -> Result<void>;
-    friend auto product_render_runtime::RenderOneFrame(Application& app) -> Result<void>;
+    friend auto product_render_runtime::RenderOneFrame(Application& app)
+        -> Result<RenderFrameCompletion>;
 };
 ```
 
@@ -294,8 +447,12 @@ struct Application::Impl {
     platform::Input input_;
     platform::Timer timer_;
     std::unique_ptr<rhi::RHIDevice> rhiDevice_;
+    rhi::PresentationTargetHandle primaryPresentationTarget_{};
     std::unique_ptr<ApplicationRuntimeState> runtimeState_;
-    std::unique_ptr<IRenderPath> renderPath_;
+    std::optional<RenderPathRuntimeContract> renderPathRuntime_;
+    std::shared_ptr<StartupTransaction> startupTransaction_;
+    std::optional<StartupGateWriter> startupHandoffWriter_;
+    std::optional<StartupHandoffStateMachine> startupHandoff_;
     bool shouldQuit_ = false;
 };
 ```
@@ -337,33 +494,42 @@ Rules:
 
 ```text
 Application::Create(desc)
+  0. Validate startup composition and claim Application-owned gate segment when present
+     - deferred policy requires rendering + startup transaction
+     - startup render-path gate segment requires a custom factory and the same transaction
   1. If desc.projectPath is set, LoadProject(desc.projectPath)
      - missing/malformed project manifest -> Err
      - missing project-owned engine config -> Err
+     - desc.expectedProjectId mismatch -> InvalidData before Platform startup
+     - expectedProjectId without projectPath, or Null expectedProjectId -> InvalidData
   2. Load EngineConfig
      - project mode uses Project.engineConfigPath
      - no-project mode uses desc.configPath
      - missing no-project config file -> defaults
      - malformed config file -> Err
-  3. Resolve built-in/custom render path engine-resource requirement
+  3. Resolve rendering backend once into Window surface intent + RHI preferred backend
+     - unknown value -> Err before Platform startup
+     - disabled/unsupported backend -> explicit RHI dispatch Err; no fallback
+  4. Resolve built-in/custom render path engine-resource requirement
      - scene -> required
      - external factory -> ApplicationDesc::renderPathRequiresEngineResources
-  4. If required, resolve and validate engine resource root before Platform/Window/RHI startup
+  5. If required, resolve and validate engine resource root before Platform/Window/RHI startup
      - ApplicationDesc::engineResourceRoot overrides config
      - configured missing/non-directory root -> Err
-  5. Init profiler
+  6. Init profiler
      - failure logs WARN and continues
-  6. Create Platform
-  7. Create Window
-  8. Create RHI Device when rendering is enabled
-  9. Resolve shader directory
-10. Create ApplicationRuntimeState
-11. Initialize runtime VFS mounts
+  7. Create Platform
+  8. Create Window with selected surface intent and initial visibility policy
+  9. Create the selected RHI Device when rendering is enabled; verify actual backend and the
+     factory-returned primary target's WindowId identity
+ 10. Resolve shader directory
+ 11. Create ApplicationRuntimeState
+ 12. Initialize runtime VFS mounts
      - VFS
      - if required, mount configured engine resources at /engine and register built-in assets
      - project mode mounts Project.contentRoot at /project
-12. Initialize JobSystem
-13. Create runtime services
+ 13. Initialize JobSystem
+ 14. Create runtime services
      - VFS
      - AssetRegistry
      - ResourceRegistry
@@ -371,10 +537,12 @@ Application::Create(desc)
      - SceneWorld
      - ComputeWorldTransforms
      - CameraSystem
-14. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
-15. Create GpuRuntime when RHI exists
-16. Build temporary EngineContext and create configured render path
-17. Assemble Application::Impl and return Ok
+ 15. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
+ 16. Create GpuRuntime when RHI exists
+ 17. Build temporary EngineContext, move the render-path gate writer through
+     RenderPathCreateContext, create configured render path, and require that segment exhausted
+ 18. Claim/begin the single cross-frame workspace.complete_startup_handoff gate when present
+ 19. Assemble Application::Impl and return Ok
 ```
 
 Initialization failures return `Result<Application>::Err` and rely on RAII to clean already-created values.
@@ -388,14 +556,21 @@ Application::~Application()
   3. If RHI exists:
      - `RHIDevice::WaitIdle()`
      - build borrowed EngineContext
-     - `renderPath->Shutdown(context)`
+     - `renderPath->Shutdown(RenderPathShutdownContext{context, disposition})`
      - reset renderPath
      - reset GpuRuntime
+     - release primary presentation target
+     - service its retirement at the explicit no-active-batch queue-drain safe point and verify ticket
      - reset RHIDevice
   4. `JobSystem::Shutdown()` unconditionally, after render path / culling systems are gone.
   5. Let remaining runtime state, Window, Platform, and config values destruct by ownership.
   6. Shutdown profiler.
 ```
+
+Application owns one `RenderPathShutdownDisposition`: a successful post-ready `Run()` records
+`NormalExit`; an error while gate 18 is still active, or a user/OS abort before Ready, records
+`StartupFailed`; post-ready failure records `RuntimeFailure`. Render paths may map the disposition into
+local cleanup/commit policy, but may not inspect `StartupTransaction` or infer readiness themselves.
 
 This v0 path intentionally uses `WaitIdle()` during shutdown before releasing render path and GPU Runtime resources. Long-term GPU retirement should move to fence/timeline-managed release queues as described by `foundation-lifetime.md`; `WaitIdle()` should remain a shutdown/resize/simplification tool, not normal per-frame resource retirement.
 
@@ -421,10 +596,23 @@ Current `game_loop::Run()` is single-threaded:
 
 ```text
 while (!shouldQuit) {
+  startupPending = startupHandoff.has_value()
   PollEvents()
-  Input.BeginFrame()
+  if !startupPending:
+    Input.BeginFrame()
 
   for each event:
+    resizeCoordinator.Observe(event)
+
+    if startupPending:
+      if Quit or WindowClose:
+        StartupTransaction.RequestUserQuit/RequestOperatingSystemShutdown()
+        return OperationCancelled
+      else if IsStartupLifecycleEvent(event.type):
+        RouteEventDecision(event, renderPath, context)
+      // ordinary key/mouse/text/action events are intentionally discarded
+      continue
+
     isSystemEvent = (Quit | WindowClose | WindowFramebufferResize |
                      WindowInteractiveResizeBegin | WindowInteractiveResizeEnd)
 
@@ -441,18 +629,29 @@ while (!shouldQuit) {
 
     // Keep only the newest framebuffer extent. During interactive resize rebuild at most
     // every 33 ms; WindowInteractiveResizeEnd forces the final extent immediately.
-    resizeCoordinator.Observe(event)
+    // A primary WindowRestored without a later non-zero framebuffer-resize event keeps a
+    // reconciliation request alive until the live framebuffer can be queried at non-zero size.
+    if resizeCoordinator.NeedsFramebufferExtentReconciliation() and liveFramebuffer > 0 →
+      RHI.NotifyPresentationTargetExtentChanged(primaryTarget, liveFramebuffer) +
+      renderPath.OnFramebufferResized
+      resizeCoordinator.ConfirmFramebufferExtentReconciled()
     if resizeCoordinator.TakeReadyExtent() →
-      RHI.OnFramebufferResize + renderPath.OnFramebufferResized
+      RHI.NotifyPresentationTargetExtentChanged(primaryTarget, extent) +
+      renderPath.OnFramebufferResized
 
-  rawFrameDelta = Timer.Tick()        // physical steady-clock delta
-  frameDelta = GameClock.Advance(rawFrameDelta)
+  if startupPending:
+    reconcile live framebuffer size with primary target before render
+    // do not advance Timer/GameClock/fixed simulation
+  else:
+    rawFrameDelta = Timer.Tick()        // physical steady-clock delta
+    frameDelta = GameClock.Advance(rawFrameDelta)
 
   // ── Fixed-timestep simulation ──
   // Decouples simulation rate from the variable render rate (accumulator
   // pattern). Steps run at config.simulation.tickRate (default 60 Hz),
   // capped at kMaxStepsPerFrame=5 to bound the spiral of death.
-  simSteps = interactiveResize ? 0 : simAccumulator.Advance(frameDelta.scaledSeconds)
+  simSteps = startupPending ? 0 :
+             (interactiveResize ? 0 : simAccumulator.Advance(frameDelta.scaledSeconds))
   for step in [0 .. simSteps):
     simulationDomain.Step(fixedDt, simTick++)
   world.GetOrCreateSingleton<SimulationStep>().interpolationAlpha =
@@ -468,14 +667,39 @@ while (!shouldQuit) {
     sleep 16 ms
     continue
 
-  product_render_runtime::RenderOneFrame(app)
+  completion = product_render_runtime::RenderOneFrame(app)
+
+  if startupPending:
+    action = startupHandoff.ObserveFrame(
+      completion, liveFramebuffer, resizePending, windowVisible, eventPumpGeneration)
+    Continue              -> WaitForEvents(16 ms)
+    ShowWithoutActivation -> Window.Show(NoActivate), require a later event-pump generation
+    NativeRevealObserved  -> record native visibility, require a later event-pump generation
+                              and visible Present; never retry Window.Show
+    MarkReady             -> complete gate 18, MarkReady(), release transaction/writer,
+                             reset Timer/GameClock/fixed-step accumulator
+  else if completion is RenderFrameNotPresented:
+    WaitForEvents(16 ms)
 
   DUCT_PROFILE_FRAME()
 }
 ```
 
+`WindowRestored` is an availability boundary, not proof that the operating system will also emit a
+new framebuffer-resize event. If the restored normal size equals the pre-minimize size, Windows may
+emit only the restore lifecycle fact. Application therefore reconciles the primary target from the
+live framebuffer after the event pump and keeps retrying while that query is still zero. This clears
+backend-local deferred `ZeroExtent` state without requiring a maximize/resize gesture. Supplemental
+restore events never mutate the primary presentation target.
+
 ### Event Routing Rules
 
+- While startup gate 18 is active, only quit/close/resize/DPI/move/focus/minimize/restore lifecycle
+  events reach the narrow route; ordinary input, text, pointer and product action handling are suppressed.
+- A pre-ready quit first records a thread-safe cancellation request and returns
+  `OperationCancelled`. Application teardown releases retained startup/render/platform resources;
+  only then does the bootstrap coordinator terminalize the transaction as `Aborted` and exit without
+  returning the user to Project Manager as a startup failure.
 - `HandleEvent` is called **before** `Input.ApplyEvent` for all non-system events.
 - Close/framebuffer system events bypass `HandleEvent`; interactive-resize begin/end also notify the render path but cannot be consumed.
 - System events never enter the ordinary `Input` state.
@@ -490,6 +714,7 @@ while (!shouldQuit) {
 | Platform events/input | Implemented, Main-owned. | Application remains owner. |
 | Render path tick/build | Implemented, Main-owned. | Future render thread may own execution once contract exists. |
 | FrameGraph compile/execute | Implemented in loop for current render paths. | Future render domain. |
+| Startup readiness | Implemented for the primary target through typed frame completion, stable extent/pending-resize checks, pre-ready input/simulation suppression, and immediate/deferred handoff policies. Formal GPU integration verifies the ordinary hidden path and injected native-reveal path both reject a reveal-adjacent stale-extent Present and reach `Ready` only after a later stable visible target Present. | Application remains the readiness owner; editor-app separately owns native startup presentation and visual assets. |
 | ECS systems | Fixed-step simulation runs through `SimulationDomain`; render-side transform flush runs once per frame before render. | Worker-backed scheduler execution and broader staged app integration remain future. |
 | Job workers | `ApplicationRuntimeState` owns one initialized `JobSystem`; scene preview culling uses `ParallelFor`. | Broader ECS/resource consumers remain future. |
 | Dedicated Render thread | Not present. | `threading-model.md` target. |
@@ -526,6 +751,10 @@ is available as an Application-owned service, but only opt-in renderer culling c
 ### `Create()`
 
 - Project manifest/config parse, Platform, Window, JobSystem, RHI, GPU Runtime, and render path creation failures return `Err`.
+- Configured backend selection is fail-closed. Disabled/unsupported D3D12 errors propagate from
+  `duct_rhi_dispatch`; Application never retries Vulkan.
+- `StartupTransaction` invariant mutations fail explicitly and never degrade to warnings. Observer
+  failures are captured/detached without changing the underlying startup result.
 - Profiler initialization failure is non-fatal and logs `WARN`.
 - No initialization step should silently substitute a half-initialized service.
 
@@ -545,10 +774,11 @@ is available as an Application-owned service, but only opt-in renderer culling c
   - Command list begin/end failure aborts the frame.
   - Product submission prepares the render lifecycle before `SubmitAndPresent()`. The RHI result is
     the single source of truth for submission: outer `Err` means the command list definitely did not
-    reach the GPU; every `Ok(RhiSubmitAndPresentOutcome)` means it did. Tracked outcomes carry valid
-    GPU progress and distinguish Presented, swapchain-out-of-date, and Present failure. Out-of-date
-    confirms/tracks and retires the submitted frame without reporting Present success, then lets the
-    next frame rebuild the swapchain. An untrackable submission carries no fabricated progress,
+    reach the GPU; every `Ok(SubmitPresentationBatchOutcome)` means native submission occurred.
+    `SubmittedPresentationBatch` carries valid common GPU progress plus exactly one fact per acquired
+    target. Primary Presented becomes `RenderFramePresented{exactExtent}`; typed unavailable/out-of-date/
+    occluded/surface-lost/still-drawing becomes `RenderFrameNotPresented`; target failure is returned only
+    after submitted lifecycle/resource retirement tracking is closed. An untrackable submission carries no fabricated progress,
     confirms the submitted fact, and enters terminal device-lost ownership without canceling,
     issuing a retirement token, or releasing resources as never-submitted. Preparation alone never
     commits submitted render-runtime resource state. Prepared-frame cleanup attempts UI/runtime
@@ -586,12 +816,18 @@ contract.
 | 决策 | 理由 |
 |---|---|
 | Application remains the current top-level runtime owner | The engine has no separate module runtime owner yet; keeping ownership explicit avoids service locator drift. |
+| Backend selection is resolved once in Application | Core owns persisted vocabulary, Platform owns surface intent, and RHI owns backend execution; one Application mapping object prevents Window/RHI drift without introducing reverse dependencies. |
+| Startup gate and terminal authority are separate capabilities | Lower owners receive only a weak, contiguous-segment writer; bootstrap/Application composition retains the transaction terminal surface, preventing a render-path or UI owner from failing/readying the whole startup session. |
+| Primary readiness consumes typed presentation facts | `RenderFrameCompletion` preserves the exact submitted primary extent and not-present reason. Ready additionally requires current framebuffer equality and no pending resize; outer `Result::Ok` alone is never readiness evidence. |
+| Pre-ready is a distinct loop mode | Suppressing ordinary input/action/fixed simulation prevents hidden startup retries from becoming an unobservable runtime. Timing state is reset at Ready, so waiting time is never replayed as fixed steps. |
+| Render-path teardown separates cleanup from commit | Application owns a neutral `NormalExit` / `StartupFailed` / `RuntimeFailure` disposition and passes it in one shutdown context; product adapters translate it to local persistence policy without importing startup-transaction state. |
 | `EngineContext` is borrowed and callback-scoped | Render paths need service access without reversing dependencies or extending lifetimes. |
-| v0 shutdown waits idle before releasing render path/GPU Runtime | It is simple and correct for current in-flight GPU lifetime; future per-frame retirement should use fences/timelines. |
+| Shutdown keeps an explicit idle/safe-point boundary | Per-frame reuse already uses backend completion/common progress; target release additionally uses a GPU + WSI retirement ticket. Device-wide idle/drain remains confined to teardown, not normal frames. |
 | Application owns the v0 JobSystem | Renderer CPU culling needs a real engine job substrate; ownership and explicit shutdown belong at the top-level runtime owner, not inside render paths. |
 | Current loop is documented as single-threaded | Prevents stale Main/Render/Worker claims from leaking into current contracts. |
 | SimulationDomain owns fixed-step dt/tick publication | Keeps simulation-system registration out of Application special cases and leaves render-frame interpolation alpha outside fixed-step execution. |
 | Project mode is an Application boundary | `ApplicationDesc::projectPath` centralizes project manifest loading, project-owned engine config, `/project` VFS mount, and the borrowed `EngineContext::project` view so editor/runtime/tools do not invent local content-root conventions. |
+| Project handoff identity is independently revalidated | Bootstrap supplies `expectedProjectId`, but Application still owns and reloads its project snapshot; comparing at that owner boundary closes manifest replacement between bootstrap validation and Platform startup. |
 | No runtime module registry in v0 | CMake and explicit C++ initialization are the current source of truth. |
 | `IRenderPath` remains an app adapter | The renderer-internal product abstraction is `IRenderPipeline` / `RenderPipelineInstance`; keeping `app::IRenderPath` at the Application boundary prevents app loop/event/output concerns from becoming renderer domain logic. |
 | Render-path services use a closed runtime contract | A move-only owner plus typed variant profiles makes product lifecycle/physicalization combinations explicit at creation time and prevents frame-loop RTTI discovery or nullable capability matrices. |
@@ -606,7 +842,7 @@ contract.
 
 ## CMake 目标
 
-`duct_application` is a static library. It exposes the public Application API and privately wires core config/project manifests, platform, RHI, frame graph, GPU Runtime, JobSystem, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
+`duct_application` is a static library. It exposes the public Application API and privately wires core config/project manifests, platform, RHI dispatch, frame graph, GPU Runtime, JobSystem, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
 
 ## 当前限制与后续计划
 
@@ -618,4 +854,4 @@ contract.
 | Async resource loading | Not a frame-stage contract. | JobSystem-backed load pipeline and explicit callback budget. |
 | Full headless | `enableRendering=false` only skips RHI. | Dedicated init/shutdown paths and tests. |
 | Module registry/plugin loading | Not present. | Explicit module API, manifest/version/lifecycle validation, extension registry, dependency validation, cycle detection, tests. |
-| GPU deferred retirement | Shutdown uses `WaitIdle()`. | Fence/timeline retirement integrated with GPU Runtime/RHI. |
+| GPU deferred retirement | Per-frame resources use fence/common-progress retirement; presentation target release uses GPU + WSI tickets. Shutdown still uses `WaitIdle()` as an explicit safe point. | Full multi-queue timeline precision and non-shutdown product close policy. |

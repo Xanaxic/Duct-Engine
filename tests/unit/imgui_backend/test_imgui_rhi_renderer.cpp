@@ -8,7 +8,7 @@
 //     bind/scissor/draw) with widened 32-bit indices and applied offsets
 //   - a stale texture id in a draw command propagates as an explicit error
 //
-// The renderer's Initialize loads committed SPIR-V from DUCT_SHADER_DIR.
+// The renderer's Initialize resolves the backend-specific ui.imgui ShaderPackage.
 
 #include "engine/ui/imgui_backend/imgui_rhi_renderer.h"
 #include "engine/ui/imgui_backend/imgui_texture_registry.h"
@@ -20,6 +20,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstring>
 
 #ifndef DUCT_SHADER_DIR
@@ -30,9 +31,9 @@ namespace {
 
 using duct::imgui_backend::ImGuiRhiRenderer;
 using duct::imgui_backend::ImGuiTextureRegistry;
-using duct::ui_runtime::UiTextureHandle;
 using duct::tests::rendering::MockDevice;
 using duct::tests::rendering::RecordingCommandList;
+using duct::ui_runtime::UiTextureHandle;
 
 TEST(ImGuiRhiRenderer, UnpackColorNormalizes) {
     float r = 0, g = 0, b = 0, a = 0;
@@ -54,6 +55,18 @@ TEST(ImGuiRhiRenderer, UnpackColorNormalizes) {
 TEST(ImGuiRhiRenderer, VertexStrideIs32Bytes) {
     EXPECT_EQ(ImGuiRhiRenderer::kVertexStride, 32u);
     EXPECT_EQ(sizeof(ImGuiRhiRenderer::Vertex), 32u);
+}
+
+TEST(ImGuiRhiRenderer, D3D12SelectsCommittedDxilShaderPackages) {
+    MockDevice device;
+    device.SetBackend(duct::rhi::Backend::D3D12);
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
+
+    ImGuiRhiRenderer renderer;
+    auto initialized = renderer.Initialize(device, registry, DUCT_SHADER_DIR,
+                                           duct::rhi::Format::B8G8R8A8_UNorm, /*framesInFlight=*/2);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
 }
 
 // Build a one-cmd-list, one-draw-cmd ImDrawData with a single triangle.
@@ -197,6 +210,60 @@ TEST_F(RendererRenderTest, RepackedVertexContentMatchesSource) {
     ImGui::DestroyContext(ctx);
 }
 
+TEST_F(RendererRenderTest, BufferGrowthDefersOldBufferDestructionUntilSafePoint) {
+    IMGUI_CHECKVERSION();
+    ImGuiContext* context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(640.0F, 480.0F);
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    io.Fonts->SetTexID(static_cast<ImTextureID>(fontId_.Pack()));
+    io.DeltaTime = 1.0F / 60.0F;
+
+    ImGui::NewFrame();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(1, 1), ImVec2(20, 20),
+                                                  IM_COL32_WHITE);
+    ImGui::Render();
+    RecordingCommandList firstCommands;
+    ASSERT_TRUE(
+        renderer_.Render(firstCommands, ImGui::GetDrawData(), /*frameSlot=*/0,
+                         /*renderFrameSerial=*/1)
+            .IsOk());
+    ASSERT_EQ(firstCommands.vertexBuffers.size(), 1U);
+    ASSERT_EQ(firstCommands.indexBuffers.size(), 1U);
+    const auto firstVertexBuffer = firstCommands.vertexBuffers.front();
+    const auto firstIndexBuffer = firstCommands.indexBuffers.front();
+
+    ImGui::NewFrame();
+    ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+    for (int index = 0; index < 2'000; ++index) {
+        const float x = static_cast<float>(index % 100);
+        const float y = static_cast<float>((index / 100) % 100);
+        drawList->AddRectFilled(ImVec2(x, y), ImVec2(x + 2.0F, y + 2.0F), IM_COL32_WHITE);
+    }
+    ImGui::Render();
+    RecordingCommandList grownCommands;
+    ASSERT_TRUE(
+        renderer_.Render(grownCommands, ImGui::GetDrawData(), /*frameSlot=*/0,
+                         /*renderFrameSerial=*/2)
+            .IsOk());
+    ASSERT_EQ(grownCommands.vertexBuffers.size(), 1U);
+    ASSERT_EQ(grownCommands.indexBuffers.size(), 1U);
+    EXPECT_NE(grownCommands.vertexBuffers.front(), firstVertexBuffer);
+    EXPECT_NE(grownCommands.indexBuffers.front(), firstIndexBuffer);
+    EXPECT_FALSE(device_.GetBufferDestroyed(firstVertexBuffer.index));
+    EXPECT_FALSE(device_.GetBufferDestroyed(firstIndexBuffer.index));
+
+    renderer_.CollectDeferredBuffersAtSafePoint();
+    EXPECT_TRUE(device_.GetBufferDestroyed(firstVertexBuffer.index));
+    EXPECT_TRUE(device_.GetBufferDestroyed(firstIndexBuffer.index));
+    ImGui::DestroyContext(context);
+}
+
 TEST_F(RendererRenderTest, StaleTextureIdInDrawPropagatesError) {
     IMGUI_CHECKVERSION();
     ImGuiContext* ctx = ImGui::CreateContext();
@@ -222,6 +289,59 @@ TEST_F(RendererRenderTest, StaleTextureIdInDrawPropagatesError) {
     EXPECT_TRUE(result.IsErr()); // stale id must not be silently skipped
 
     ImGui::DestroyContext(ctx);
+}
+
+TEST_F(RendererRenderTest, ViewportBatchUploadsOnceAndSelectsPipelinePerTargetFormat) {
+    IMGUI_CHECKVERSION();
+    ImGuiContext* context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(120.0F, 80.0F);
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    io.Fonts->SetTexID(static_cast<ImTextureID>(fontId_.Pack()));
+    io.DeltaTime = 1.0F / 60.0F;
+
+    ImGui::NewFrame();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(4, 5), ImVec2(90, 60), IM_COL32_WHITE);
+    ImGui::Render();
+    ImDrawData* drawData = ImGui::GetDrawData();
+    ASSERT_NE(drawData, nullptr);
+    ASSERT_GT(drawData->TotalVtxCount, 0);
+
+    const std::array views{
+        ImGuiRhiRenderer::ViewportDrawData{
+            .drawData = drawData,
+            .colorFormat = duct::rhi::Format::B8G8R8A8_UNorm,
+        },
+        ImGuiRhiRenderer::ViewportDrawData{
+            .drawData = drawData,
+            .colorFormat = duct::rhi::Format::R8G8B8A8_UNorm,
+        },
+    };
+    const std::size_t writesBefore = device_.GetWriteBufferCount();
+    auto prepared = renderer_.PrepareBatch(views, 0, 41);
+    ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+    EXPECT_EQ(device_.GetWriteBufferCount() - writesBefore, 2U)
+        << "one aggregate vertex write plus one aggregate index write";
+
+    RecordingCommandList firstCommands;
+    RecordingCommandList secondCommands;
+    ASSERT_TRUE(renderer_.RenderPreparedViewport(firstCommands, prepared.Unwrap(), 0).IsOk());
+    ASSERT_TRUE(renderer_.RenderPreparedViewport(secondCommands, prepared.Unwrap(), 1).IsOk());
+    ASSERT_EQ(firstCommands.pipelines.size(), 1U);
+    ASSERT_EQ(secondCommands.pipelines.size(), 1U);
+    EXPECT_NE(firstCommands.pipelines.front(), secondCommands.pipelines.front());
+    ASSERT_GE(device_.GetGraphicsPipelineFormats().size(), 2U);
+    EXPECT_EQ(device_.GetGraphicsPipelineFormats().front(), duct::rhi::Format::B8G8R8A8_UNorm);
+    EXPECT_EQ(device_.GetGraphicsPipelineFormats().back(), duct::rhi::Format::R8G8B8A8_UNorm);
+
+    ASSERT_TRUE(renderer_.FinishPreparedBatch(prepared.Unwrap()).IsOk());
+    EXPECT_TRUE(renderer_.RenderPreparedViewport(firstCommands, prepared.Unwrap(), 0).IsErr());
+    ImGui::DestroyContext(context);
 }
 
 } // namespace

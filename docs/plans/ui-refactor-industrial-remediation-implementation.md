@@ -11,6 +11,11 @@
 
 **Tech Stack:** C++20、Dear ImGui docking、ImGuizmo、Duct RHI、Duct FrameGraph、SDL3、CMake、GoogleTest、Python architecture checkers。
 
+**CV-6 activation note（2026-07-26）：** 本计划 R9 只处理既有 Hierarchy draw/select migration
+residue，不授权独立建设 Delete 地基。若本计划或后继 Editor 重写增加可编辑 Hierarchy /
+Delete，必须激活 `docs/plans/batch-cv-6-delete-subtree-snapshot-spec.md`，并把 ECS/Scene
+snapshot transaction、`DeleteEntityCommand` 与默认产品 consumer 同批交付。
+
 ---
 
 # 1. Global Constraints
@@ -2464,24 +2469,6 @@ duct_require_direct_public_dependency(duct_editor_framework duct_dgui)
     --output-on-failure
 ```
 
-Ninja失败或实际无输出stall后使用NMake：
-
-```powershell id="wgdjj3"
-.\tools\run_with_watchdog.ps1 -- `
-  .\tools\with_msvc_env.ps1 cmake `
-    --preset debug-vcpkg-nmake
-
-.\tools\run_with_watchdog.ps1 -- `
-  .\tools\with_msvc_env.ps1 cmake `
-    --build `
-    --preset debug-vcpkg-nmake
-
-.\tools\run_with_watchdog.ps1 -- `
-  .\tools\with_msvc_env.ps1 ctest `
-    --preset debug-nmake-no-benchmark `
-    --output-on-failure
-```
-
 Python：
 
 ```powershell id="v70hhk"
@@ -2516,7 +2503,7 @@ Configure：
 ```powershell id="l6u8kx"
 .\tools\run_with_watchdog.ps1 -- `
   .\tools\with_msvc_env.ps1 cmake `
-    --preset debug-vcpkg-gpu
+    --preset debug-msvc-vcpkg-ninja-gpu
 ```
 
 Build：
@@ -2525,7 +2512,7 @@ Build：
 .\tools\run_with_watchdog.ps1 -- `
   .\tools\with_msvc_env.ps1 cmake `
     --build `
-    --preset debug-vcpkg-gpu
+    --preset debug-msvc-vcpkg-ninja-gpu
 ```
 
 All GPU tests：
@@ -2570,12 +2557,12 @@ Strict GPU manifest gate：
 ```powershell id="j3swoo"
 .\tools\run_with_watchdog.ps1 -- `
   .\tools\with_msvc_env.ps1 cmake `
-    --preset debug-vcpkg-gpu-assets
+    --preset debug-msvc-vcpkg-ninja-gpu-assets
 
 .\tools\run_with_watchdog.ps1 -- `
   .\tools\with_msvc_env.ps1 cmake `
     --build `
-    --preset debug-vcpkg-gpu
+    --preset debug-msvc-vcpkg-ninja-gpu
 
 python tools\ci\run_gpu_rendering_gate.py `
   --preset debug-gpu `

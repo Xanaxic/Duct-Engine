@@ -10,7 +10,6 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
@@ -74,7 +73,7 @@ static_assert(alignof(MaterialUniformsForTest) == 16);
 
 [[nodiscard]] auto CreateResidency(MockDevice& device, duct::gpu_runtime::GpuRuntime& runtime)
     -> std::unique_ptr<duct::render_residency::RenderResidencyManager> {
-    device.SetSwapchain(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
+    device.SetPrimaryPresentationTarget(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
     auto materialLayout = CreateMockMaterialBindGroupLayout(device);
     auto environmentLayout =
         duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);

@@ -7,14 +7,16 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace duct::rhi::vulkan {
 
-struct VulkanFrameData;
+class VulkanSwapchainReplacementOutcome;
 
-// Manages the Vulkan swapchain and associated per-frame resources.
-// Triple-buffered with configurable max frames in flight.
+// Manages one Vulkan presentation target: swapchain images/views plus target-local acquire/present
+// synchronization. Device command buffers and submission fences belong to VulkanFrameExecutor.
 class VulkanSwapchain {
   public:
     VulkanSwapchain() noexcept = default;
@@ -25,25 +27,23 @@ class VulkanSwapchain {
     VulkanSwapchain(VulkanSwapchain&& other) noexcept;
     auto operator=(VulkanSwapchain&& other) noexcept -> VulkanSwapchain&;
 
-    // Create the swapchain for the given surface.
-    // Must be called with idle device.
+    // Create the initial swapchain generation for the given surface.
     static auto Create(VkPhysicalDevice physicalDevice, VkDevice device, VkSurfaceKHR surface,
                        std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
                        std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
                        std::uint32_t preferredWidth, std::uint32_t preferredHeight,
-                       bool requireTransferSrc, VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE)
+                       bool requireTransferSrc,
+                       std::optional<std::uint32_t> frozenDeviceFrameSlotCount = std::nullopt)
         -> Result<VulkanSwapchain>;
 
-    // Rebuild the swapchain (e.g. after window resize).
-    // The device must be idle before this is called.
-    auto Recreate(std::uint32_t width, std::uint32_t height) -> Result<void>;
+    // Create the next generation while preserving whether vkCreateSwapchainKHR retired this
+    // generation. The caller owns active/retired generation installation and destruction.
+    [[nodiscard]] auto CreateReplacement(std::uint32_t width, std::uint32_t height) const
+        -> VulkanSwapchainReplacementOutcome;
 
-    // Acquire the next swapchain image. Returns the image index.
-    auto AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFence fence)
-        -> Result<std::uint32_t>;
-
-    // Present the current image.
-    auto Present(VkQueue presentQueue, VkSemaphore renderFinishedSemaphore) -> Result<void>;
+    // Acquire one image while preserving the native status for the typed batch classifier.
+    [[nodiscard]] auto AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFence fence,
+                                        std::uint64_t timeoutNanoseconds) -> VkResult;
 
     // ── Accessors ─────────────────────────────────────────────────
     [[nodiscard]] VkSwapchainKHR Get() const noexcept { return swapchain_; }
@@ -72,21 +72,20 @@ class VulkanSwapchain {
     [[nodiscard]] VkPresentModeKHR GetPresentMode() const noexcept { return presentMode_; }
     [[nodiscard]] bool IsValid() const noexcept { return swapchain_ != VK_NULL_HANDLE; }
     [[nodiscard]] bool NeedsRecreation() const noexcept { return needsRecreation_; }
+    void RequestRecreation() noexcept { needsRecreation_ = true; }
     void ClearRecreationRequest() noexcept {
         needsRecreation_ = false;
         pendingWidth_ = 0;
         pendingHeight_ = 0;
     }
 
-    // Per-frame resources access.
-    [[nodiscard]] VulkanFrameData& GetCurrentFrame();
-    [[nodiscard]] const VulkanFrameData& GetCurrentFrame() const;
-    [[nodiscard]] VulkanFrameData* GetFrame(std::uint32_t frameSlot) noexcept;
-    [[nodiscard]] const VulkanFrameData* GetFrame(std::uint32_t frameSlot) const noexcept;
-    [[nodiscard]] std::uint32_t GetMaxFramesInFlight() const noexcept { return maxFramesInFlight_; }
+    [[nodiscard]] std::uint32_t GetFrameSyncSlotCount() const noexcept {
+        return frameSyncSlotCount_;
+    }
+    // Target-local acquire semaphore indexed by the device-global frame slot.
+    [[nodiscard]] VkSemaphore GetImageAvailableSemaphore(std::uint32_t frameSlot) const noexcept;
     // Per-image render finished semaphore for the currently acquired image.
     [[nodiscard]] VkSemaphore GetCurrentRenderFinishedSemaphore() const noexcept;
-    void AdvanceFrame();
 
   private:
     VulkanSwapchain(VkSwapchainKHR swapchain, VkPhysicalDevice physicalDevice, VkDevice device,
@@ -94,10 +93,19 @@ class VulkanSwapchain {
                     std::uint32_t presentQueueFamily, VkFormat format, VkPresentModeKHR presentMode,
                     VkExtent2D extent, std::vector<VkImage> images,
                     std::vector<VkImageView> imageViews,
+                    std::vector<VkSemaphore> imageAvailableSemaphores,
                     std::vector<VkSemaphore> renderFinishedSemaphores,
-                    std::vector<VulkanFrameData> frames, std::uint32_t maxFramesInFlight,
-                    std::uint32_t requestedMaxFramesInFlight, PresentMode preferredPresentMode,
-                    bool requireTransferSrc);
+                    std::uint32_t frameSyncSlotCount, std::uint32_t requestedMaxFramesInFlight,
+                    PresentMode preferredPresentMode, bool requireTransferSrc);
+
+    static auto CreateTracked(VkPhysicalDevice physicalDevice, VkDevice device,
+                              VkSurfaceKHR surface, std::uint32_t graphicsQueueFamily,
+                              std::uint32_t presentQueueFamily, std::uint32_t maxFramesInFlight,
+                              PresentMode preferredPresentMode, std::uint32_t preferredWidth,
+                              std::uint32_t preferredHeight, bool requireTransferSrc,
+                              VkSwapchainKHR oldSwapchain,
+                              std::optional<std::uint32_t> frozenDeviceFrameSlotCount,
+                              bool& nativeCreateAttempted) -> Result<VulkanSwapchain>;
 
     void Destroy();
 
@@ -115,17 +123,57 @@ class VulkanSwapchain {
     std::vector<VkImage> images_;
     std::vector<VkImageView> imageViews_;
     std::vector<VkImageLayout> imageLayouts_;
+    std::vector<VkSemaphore>
+        imageAvailableSemaphores_; // per device-global frame slot, target-owned
     std::vector<VkSemaphore> renderFinishedSemaphores_; // per-image, one per swapchain image
-    std::vector<VulkanFrameData> frames_;
     std::uint32_t requestedMaxFramesInFlight_ = 2;
-    std::uint32_t maxFramesInFlight_ = 2;
-    std::uint32_t currentFrame_ = 0;
+    std::uint32_t frameSyncSlotCount_ = 2;
     std::uint32_t currentImageIndex_ = 0;
 
     // Dirty flag: swapchain needs recreation due to resize/out-of-date/suboptimal status.
     bool needsRecreation_ = false;
     std::uint32_t pendingWidth_ = 0;
     std::uint32_t pendingHeight_ = 0;
+};
+
+enum class VulkanSwapchainReplacementDisposition : std::uint8_t {
+    DeferredZeroExtent,
+    Created,
+    FailedBeforeOldRetirement,
+    FailedAfterOldRetirement,
+};
+
+// Exactly one of replacement/error is present according to disposition. The factory-only
+// construction keeps callers from inventing an impossible old-generation lifetime state.
+class VulkanSwapchainReplacementOutcome {
+  public:
+    [[nodiscard]] static auto DeferredZeroExtent() -> VulkanSwapchainReplacementOutcome;
+    [[nodiscard]] static auto Created(VulkanSwapchain replacement)
+        -> VulkanSwapchainReplacementOutcome;
+    [[nodiscard]] static auto FailedBeforeOldRetirement(Error error)
+        -> VulkanSwapchainReplacementOutcome;
+    [[nodiscard]] static auto FailedAfterOldRetirement(Error error)
+        -> VulkanSwapchainReplacementOutcome;
+
+    [[nodiscard]] auto GetDisposition() const noexcept -> VulkanSwapchainReplacementDisposition {
+        return disposition_;
+    }
+    [[nodiscard]] auto HasReplacement() const noexcept -> bool { return replacement_.has_value(); }
+    [[nodiscard]] auto HasError() const noexcept -> bool { return error_.has_value(); }
+    [[nodiscard]] auto TakeReplacement() && -> VulkanSwapchain;
+    [[nodiscard]] auto TakeError() && -> Error;
+
+  private:
+    VulkanSwapchainReplacementOutcome(VulkanSwapchainReplacementDisposition disposition,
+                                      std::optional<VulkanSwapchain> replacement,
+                                      std::optional<Error> error)
+        : disposition_(disposition), replacement_(std::move(replacement)),
+          error_(std::move(error)) {}
+
+    VulkanSwapchainReplacementDisposition disposition_ =
+        VulkanSwapchainReplacementDisposition::DeferredZeroExtent;
+    std::optional<VulkanSwapchain> replacement_;
+    std::optional<Error> error_;
 };
 
 } // namespace duct::rhi::vulkan

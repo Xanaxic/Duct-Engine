@@ -55,6 +55,7 @@ struct TransientPlanKey {
         rhi::TextureUsage textureUsage = rhi::TextureUsage::None;
         std::uint32_t samples = 1;
         rhi::Format format = rhi::Format::Undefined;
+        std::optional<rhi::TextureOptimizedClearValue> optimizedClearValue = std::nullopt;
         std::uint64_t bufferSize = 0;
         rhi::BufferUsage bufferUsage = rhi::BufferUsage::None;
         rhi::MemoryUsage memoryUsage = rhi::MemoryUsage::GpuOnly;

@@ -1,7 +1,8 @@
 # Editor 启动链路与 Workspace v2 宏观计划
 
-Status: active; Track S 与 Track M 已完成联合架构复审，先执行 S1-0/M1-0 可行性证明；
-Track W 从本计划撤出，等待新的 Editor UI 计划（2026-07-20）
+Status: Track S + Track M engineering implementation and unified automated verification passed;
+visible/manual user acceptance remains; Track W remains withdrawn for a separate Editor UI plan
+(2026-07-22)
 
 Date: 2026-07-20
 
@@ -13,6 +14,18 @@ Executable specs:
 
 - `docs/plans/batch-s1-editor-startup-loading-spec.md`
 - `docs/plans/batch-m1-platform-multi-window-foundation-spec.md`
+
+## 0. 2026-07-22 执行快照
+
+- Track S 的产品实现与自动门已收口；仍需用户人工裁决最终可见 Splash、focus、
+  黑/白帧、真实 150% Project Manager 和最终 3200 x 1800 clean master 替换。Splash
+  内置文案只有英文，当前没有产品本地化。
+- Track M 的 M1-0→M1-E 工程路径已收口；Windows Vulkan/D3D12 各 100 次 scripted
+  detach/redock 后 aux Window/target/ticket 归零。当前 Editor/Project Manager 继续明确
+  `MultiViewportPolicy::Disabled`；人工验收只在 engine-only `multi_window_lab` 执行。
+- 最终自动证据：Windows 2918/2918（1 个按前置 Skipped）；Python tools 175/175 + ArchMap
+  9/9；WSL GCC 与 Clang 各 2699/2699 + integration 26/26；静态架构/错误策略/资源门全绿。
+- 统一人工入口：`docs/engineering/editor-startup-multi-window-manual-test-runbook.md`。
 
 ## 1. 审查结论
 

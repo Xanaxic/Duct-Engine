@@ -413,6 +413,30 @@ auto MakeD3D12TextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOU
     return Result<D3D12_RESOURCE_DESC>::Ok(resourceDesc);
 }
 
+auto MakeD3D12OptimizedClearValue(const TextureDesc& desc)
+    -> Result<std::optional<D3D12_CLEAR_VALUE>> {
+    auto validation = ValidateD3D12TextureDesc(desc);
+    if (validation.IsErr()) {
+        return Result<std::optional<D3D12_CLEAR_VALUE>>::Err(std::move(validation).TakeError());
+    }
+    if (!desc.optimizedClearValue.has_value()) {
+        return Result<std::optional<D3D12_CLEAR_VALUE>>::Ok(std::nullopt);
+    }
+
+    D3D12_CLEAR_VALUE clearValue{};
+    clearValue.Format = ToD3D12Format(desc.format);
+    if (IsDepthFormat(desc.format)) {
+        clearValue.DepthStencil.Depth = desc.optimizedClearValue->depth;
+        clearValue.DepthStencil.Stencil = 0;
+    } else {
+        clearValue.Color[0] = desc.optimizedClearValue->color.r;
+        clearValue.Color[1] = desc.optimizedClearValue->color.g;
+        clearValue.Color[2] = desc.optimizedClearValue->color.b;
+        clearValue.Color[3] = desc.optimizedClearValue->color.a;
+    }
+    return Result<std::optional<D3D12_CLEAR_VALUE>>::Ok(clearValue);
+}
+
 auto D3D12PlacedResourceCompatibilityMask(RhiPlacedResourceKind resourceKind,
                                           GpuMemoryDomain domain,
                                           const D3D12_RESOURCE_DESC& resourceDesc)

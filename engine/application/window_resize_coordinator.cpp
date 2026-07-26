@@ -1,8 +1,13 @@
 #include "window_resize_coordinator.h"
 
+#include <limits>
+
 namespace duct::app {
 
 void WindowResizeCoordinator::Observe(const platform::Event& event) noexcept {
+    if (primaryWindowId_.IsValid() && event.windowId != primaryWindowId_) {
+        return;
+    }
     switch (event.type) {
     case platform::EventType::WindowInteractiveResizeBegin:
         interactiveResize_ = true;
@@ -14,16 +19,29 @@ void WindowResizeCoordinator::Observe(const platform::Event& event) noexcept {
             forceCommit_ = true;
         }
         break;
+    case platform::EventType::WindowMinimized:
+        framebufferExtentReconciliationPending_ = false;
+        break;
+    case platform::EventType::WindowRestored:
+        framebufferExtentReconciliationPending_ = true;
+        break;
     case platform::EventType::WindowFramebufferResize: {
         const auto width = event.data.windowFramebufferResize.width;
         const auto height = event.data.windowFramebufferResize.height;
         if (width > 0 && height > 0) {
             pendingExtent_ = FramebufferExtent{.width = width, .height = height};
+            framebufferExtentReconciliationPending_ = false;
         }
         break;
     }
     default:
         break;
+    }
+}
+
+void WindowResizeCoordinator::CompleteEventPump() noexcept {
+    if (eventPumpGeneration_ != std::numeric_limits<std::uint64_t>::max()) {
+        ++eventPumpGeneration_;
     }
 }
 
@@ -46,8 +64,24 @@ auto WindowResizeCoordinator::TakeReadyExtent(Clock::time_point now) noexcept
     return extent;
 }
 
+bool WindowResizeCoordinator::NeedsFramebufferExtentReconciliation() const noexcept {
+    return framebufferExtentReconciliationPending_;
+}
+
+void WindowResizeCoordinator::ConfirmFramebufferExtentReconciled() noexcept {
+    framebufferExtentReconciliationPending_ = false;
+}
+
 bool WindowResizeCoordinator::IsInteractiveResize() const noexcept {
     return interactiveResize_;
+}
+
+bool WindowResizeCoordinator::HasPendingExtent() const noexcept {
+    return pendingExtent_.has_value();
+}
+
+auto WindowResizeCoordinator::EventPumpGeneration() const noexcept -> std::uint64_t {
+    return eventPumpGeneration_;
 }
 
 } // namespace duct::app

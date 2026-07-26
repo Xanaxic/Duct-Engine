@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 
+#include <algorithm>
 #include <string>
 
 namespace duct::render {
@@ -140,8 +141,7 @@ auto RenderFrameLifecycle::BeginFrame(const RenderFrameBeginDesc& desc) -> Resul
         outputResult.IsErr()) {
         return Result<FrameToken>::Err(std::move(outputResult).TakeError());
     }
-    const std::uint32_t slotIndex =
-        static_cast<std::uint32_t>((nextSerial_.value - 1U) % slotStates_.size());
+    const std::uint32_t slotIndex = nextFrameSlot_;
     activeSlot_ = RenderFrameSlot{slotIndex};
 
     if (auto pressureResult = ResolveBackPressureBeforeFrame(activeSlot_); pressureResult.IsErr()) {
@@ -173,6 +173,10 @@ auto RenderFrameLifecycle::AcquireOutputs(const FrameToken& token) -> Result<voi
         return FailTransition("AcquireOutputs");
     }
     state_ = RenderFrameLifecycleState::OutputsAcquired;
+    // BeginFrame serials count product frame attempts, including inactive presentation batches.
+    // Device frame slots advance only after an RHI active batch exists; AcquireOutputs is the first
+    // lifecycle transition that proves that boundary has been crossed.
+    nextFrameSlot_ = (activeSlot_.value + 1U) % static_cast<std::uint32_t>(slotStates_.size());
     return Result<void>::Ok();
 }
 
@@ -425,6 +429,27 @@ auto RenderFrameLifecycle::UnregisterRetirementSubscriber(IFrameRetirementSubscr
 auto RenderFrameLifecycle::NotifyDeviceLost(std::string message) -> Result<void> {
     diagnostics_.Add(RenderDiagnosticSeverity::Error, "render.device_lost", std::move(message));
     state_ = RenderFrameLifecycleState::DeviceLost;
+    ExpireActiveToken();
+    return Result<void>::Ok();
+}
+
+auto RenderFrameLifecycle::AbandonDeviceLostFrames() -> Result<void> {
+    if (state_ != RenderFrameLifecycleState::DeviceLost) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "RenderFrameLifecycle can abandon frames only from DeviceLost state",
+            duct::ErrorSubsystem::Rendering);
+    }
+
+    diagnostics_.Add(
+        RenderDiagnosticSeverity::Warning, "render.device_lost_frames_abandoned",
+        "Device-lost teardown abandoned frame slots without fabricating GPU retirement");
+    std::fill(slotSerials_.begin(), slotSerials_.end(), RenderFrameSerial{});
+    std::fill(slotStates_.begin(), slotStates_.end(), FrameSlotState::Free);
+    inFlightCount_ = 0;
+    activeSerial_ = {};
+    activeSlot_ = {};
+    state_ = RenderFrameLifecycleState::Destroyed;
     ExpireActiveToken();
     return Result<void>::Ok();
 }

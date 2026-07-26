@@ -9,7 +9,8 @@
 
 namespace duct::gpu_runtime {
 class GpuRuntime;
-}
+class GpuUploadBatch;
+} // namespace duct::gpu_runtime
 
 namespace duct::resource {
 class MeshResource;
@@ -39,13 +40,15 @@ struct GpuMeshBuffers {
     duct::math::AABB boundingBox{};
 };
 
-void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime, GpuMeshBuffers& buffers) noexcept;
+void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
+                        GpuMeshBuffers& buffers) noexcept;
 
 [[nodiscard]] auto ValidateMeshForUpload(const duct::resource::MeshResource& mesh)
     -> duct::Result<void>;
 
 [[nodiscard]] auto UploadMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
-                                     const duct::resource::MeshResource& mesh)
+                                     const duct::resource::MeshResource& mesh,
+                                     duct::gpu_runtime::GpuUploadBatch* batch = nullptr)
     -> duct::Result<GpuMeshBuffers>;
 
 } // namespace duct::gpu_upload

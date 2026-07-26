@@ -2,9 +2,11 @@
 
 #if defined(_WIN32)
 
+#include "engine/core/log/log.h"
 #include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
 #include "engine/platform/win32/window_chrome_win32.h"
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <windowsx.h>
 
@@ -16,10 +18,12 @@ namespace duct::platform {
 
 namespace {
 
+constexpr log::Category kLogCategory{"Platform"};
 constexpr int kRoundedChromeCornerRadius = 16;
 constexpr wchar_t kInteractiveResizeOverlayClass[] = L"Duct.InteractiveResizeOverlay";
 constexpr UINT_PTR kInteractiveResizeOverlayRetireTimer = 0x44554354;
 constexpr UINT kInteractiveResizeOverlayRetireDelayMs = 80;
+constexpr UINT_PTR kDuctWindowSubclassId = 0x44554354;
 [[nodiscard]] auto RectWidth(const RECT& rect) noexcept -> int {
     return rect.right - rect.left;
 }
@@ -380,11 +384,19 @@ auto Window::Impl::HitTestFromProvider(SIZE providerExtent, int xProvider,
     return win32::HitTestFromProvider(hitTestProvider_, providerExtent, xProvider, yProvider);
 }
 
-LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam,
-                                             LPARAM lParam) {
-    auto* impl = static_cast<Window::Impl*>(GetPropW(hwnd, win32::kDuctWindowImplProp));
-    if (impl == nullptr || impl->originalWndProc_ == nullptr) {
-        return DefWindowProcW(hwnd, message, wParam, lParam);
+LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                                  LPARAM lParam, UINT_PTR subclassId,
+                                                  DWORD_PTR referenceData) {
+    if (subclassId != kDuctWindowSubclassId || referenceData == 0) {
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+    auto* impl = reinterpret_cast<Window::Impl*>(referenceData);
+
+    if (message == WM_NCHITTEST && impl->pointerInputMode_ == WindowPointerInputMode::Passthrough) {
+        return HTTRANSPARENT;
+    }
+    if (impl->chromeMode_ != WindowChromeMode::CustomEditorChrome) {
+        return DefSubclassProc(hwnd, message, wParam, lParam);
     }
 
     if (message == WM_NCHITTEST) {
@@ -476,14 +488,13 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
                 }
             }
         }
-        return CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+        return DefSubclassProc(hwnd, message, wParam, lParam);
     case WM_NCACTIVATE:
         return TRUE;
     case WM_NCPAINT:
         return 0;
     case WM_SIZE: {
-        const LRESULT result =
-            CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
         ApplyRoundedWindowRegion(hwnd);
         impl->ResizeWin32InteractiveResizeOverlay();
         return result;
@@ -499,7 +510,7 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         }
         break;
     case WM_GETMINMAXINFO: {
-        (void)CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+        (void)DefSubclassProc(hwnd, message, wParam, lParam);
         auto* minMax = reinterpret_cast<MINMAXINFO*>(lParam);
         const UINT dpi = win32::DpiForWindowOrDefault(hwnd);
         minMax->ptMinTrackSize.x = win32::ScaleLogicalToPhysical(
@@ -529,8 +540,8 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
             ShowWindow(hwnd, SW_MINIMIZE);
             return 0;
         case win32::Win32CaptionButtonCommand::MaximizeOrRestore:
-            return CallWindowProcW(impl->originalWndProc_, hwnd, WM_SYSCOMMAND,
-                                   IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, lParam);
+            return DefSubclassProc(hwnd, WM_SYSCOMMAND, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE,
+                                   lParam);
         case win32::Win32CaptionButtonCommand::Close:
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
             return 0;
@@ -553,40 +564,138 @@ LRESULT CALLBACK Window::Impl::ChromeWndProc(HWND hwnd, UINT message, WPARAM wPa
         break;
     }
 
-    return CallWindowProcW(impl->originalWndProc_, hwnd, message, wParam, lParam);
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+
+auto Window::Impl::EnsureWin32WindowSubclass() -> Result<void> {
+    if (win32Subclassed_) {
+        if (hwnd_ == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Win32 window subclass state is inconsistent",
+                                     ErrorSubsystem::Platform);
+        }
+        DWORD_PTR referenceData = 0;
+        if (!GetWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId, &referenceData)) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Duct Win32 subclass is no longer registered",
+                                     ErrorSubsystem::Platform);
+        }
+        if (referenceData != reinterpret_cast<DWORD_PTR>(this)) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Win32 window subclass ownership changed",
+                                     ErrorSubsystem::Platform);
+        }
+        return Result<void>::Ok();
+    }
+    if (hwnd_ == nullptr) {
+        auto hwndResult = win32::ResolveWindowHwnd(window_);
+        if (hwndResult.IsErr()) {
+            return Result<void>::Err(std::move(hwndResult).TakeError());
+        }
+        hwnd_ = hwndResult.Unwrap();
+    }
+
+    DWORD_PTR existingReferenceData = 0;
+    if (GetWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId,
+                          &existingReferenceData)) {
+        hwnd_ = nullptr;
+        return Result<void>::Err(ErrorCode::AlreadyExists,
+                                 "Win32 window already has a Duct subclass owner",
+                                 ErrorSubsystem::Platform);
+    }
+    if (!SetWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId,
+                           reinterpret_cast<DWORD_PTR>(this))) {
+        const DWORD nativeCode = GetLastError();
+        hwnd_ = nullptr;
+        return Result<void>::Err(win32::MakeWin32Error("SetWindowSubclass", nativeCode));
+    }
+    win32Subclassed_ = true;
+    return Result<void>::Ok();
+}
+
+auto Window::Impl::ReleaseWin32WindowSubclass() -> Result<void> {
+    if (!win32Subclassed_) {
+        hwnd_ = nullptr;
+        return Result<void>::Ok();
+    }
+    if (hwnd_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Win32 window subclass state is incomplete",
+                                 ErrorSubsystem::Platform);
+    }
+    DWORD_PTR referenceData = 0;
+    if (!GetWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId, &referenceData)) {
+        win32Subclassed_ = false;
+        hwnd_ = nullptr;
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Duct Win32 subclass disappeared before release",
+                                 ErrorSubsystem::Platform);
+    }
+    if (referenceData != reinterpret_cast<DWORD_PTR>(this)) {
+        win32Subclassed_ = false;
+        hwnd_ = nullptr;
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Win32 window subclass ownership changed before release",
+                                 ErrorSubsystem::Platform);
+    }
+    if (!RemoveWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId)) {
+        return Result<void>::Err(win32::MakeWin32Error("RemoveWindowSubclass", GetLastError()));
+    }
+    win32Subclassed_ = false;
+    hwnd_ = nullptr;
+    return Result<void>::Ok();
+}
+
+void Window::Impl::AbandonWin32WindowSubclass() noexcept {
+    if (win32Subclassed_ && hwnd_ != nullptr) {
+        (void)RemoveWindowSubclass(hwnd_, WindowSubclassProc, kDuctWindowSubclassId);
+    }
+    win32Subclassed_ = false;
+    hwnd_ = nullptr;
+}
+
+auto Window::Impl::SetWin32PointerInputMode(WindowPointerInputMode mode) -> Result<void> {
+    if (mode == WindowPointerInputMode::Passthrough) {
+        auto subclass = EnsureWin32WindowSubclass();
+        if (subclass.IsErr()) {
+            return subclass;
+        }
+        pointerInputMode_ = mode;
+        return Result<void>::Ok();
+    }
+    if (mode != WindowPointerInputMode::Normal) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Unknown window pointer-input mode",
+                                 ErrorSubsystem::Platform);
+    }
+
+    if (chromeMode_ == WindowChromeMode::NativeDecorated) {
+        auto release = ReleaseWin32WindowSubclass();
+        if (release.IsErr()) {
+            return release;
+        }
+    }
+    pointerInputMode_ = mode;
+    return Result<void>::Ok();
 }
 
 auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
-    auto hwndResult = win32::ResolveWindowHwnd(window_);
-    if (hwndResult.IsErr()) {
-        return Result<void>::Err(std::move(hwndResult).TakeError());
+    auto subclass = EnsureWin32WindowSubclass();
+    if (subclass.IsErr()) {
+        return subclass;
     }
-    hwnd_ = hwndResult.Unwrap();
     chromeCapabilities_.nativeHandleAvailable = true;
 
     if (!win32::RequiredOverlappedStylePresent(hwnd_)) {
+        if (pointerInputMode_ == WindowPointerInputMode::Normal) {
+            auto release = ReleaseWin32WindowSubclass();
+            if (release.IsErr()) {
+                DUCT_LOG_ERROR_OBJECT(kLogCategory, release.GetError());
+            }
+        }
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "CustomEditorChrome requires standard overlapped window style bits",
             duct::ErrorSubsystem::Platform);
-    }
-
-    if (!customChromeSubclassed_) {
-        SetLastError(ERROR_SUCCESS);
-        auto previousProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
-            hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Window::Impl::ChromeWndProc)));
-        const DWORD subclassError = GetLastError();
-        if (previousProc == nullptr && subclassError != ERROR_SUCCESS) {
-            return Result<void>::Err(win32::MakeWin32Error("SetWindowLongPtrW", subclassError));
-        }
-        originalWndProc_ = previousProc;
-        if (!SetPropW(hwnd_, win32::kDuctWindowImplProp, this)) {
-            const DWORD nativeCode = GetLastError();
-            SetWindowLongPtrW(hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(originalWndProc_));
-            originalWndProc_ = nullptr;
-            return Result<void>::Err(win32::MakeWin32Error("SetPropW", nativeCode));
-        }
-        customChromeSubclassed_ = true;
     }
 
     if (!originalWindowBorderedCaptured_) {
@@ -645,6 +754,7 @@ auto Window::Impl::EnableWin32CustomChrome() -> Result<void> {
 
     chromeMode_ = WindowChromeMode::CustomEditorChrome;
     chromeCapabilities_.nativeDecorated = false;
+    chromeCapabilities_.borderless = false;
     chromeCapabilities_.customEditorChrome = true;
     chromeCapabilities_.stylePreserved = false;
     chromeCapabilities_.snapLayoutHitTest = true;
@@ -667,13 +777,6 @@ void Window::Impl::DisableWin32CustomChrome() noexcept {
         KillTimer(hwnd_, kInteractiveResizeOverlayRetireTimer);
         DestroyWin32InteractiveResizeOverlay();
         SetWindowRgn(hwnd_, nullptr, TRUE);
-        if (customChromeSubclassed_) {
-            RemovePropW(hwnd_, win32::kDuctWindowImplProp);
-            if (originalWndProc_ != nullptr) {
-                SetWindowLongPtrW(hwnd_, GWLP_WNDPROC,
-                                  reinterpret_cast<LONG_PTR>(originalWndProc_));
-            }
-        }
         if (originalWindowBorderedCaptured_) {
             SDL_SetWindowBordered(window_, originalWindowBordered_);
         }
@@ -685,14 +788,17 @@ void Window::Impl::DisableWin32CustomChrome() noexcept {
         SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
-    customChromeSubclassed_ = false;
     clientDrawnMaximizeButtonDown_ = false;
-    originalWndProc_ = nullptr;
     originalWindowStyle_ = 0;
     originalWindowStyleCaptured_ = false;
     originalWindowBordered_ = true;
     originalWindowBorderedCaptured_ = false;
-    hwnd_ = nullptr;
+    if (pointerInputMode_ == WindowPointerInputMode::Normal) {
+        auto release = ReleaseWin32WindowSubclass();
+        if (release.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, release.GetError());
+        }
+    }
 }
 
 } // namespace duct::platform

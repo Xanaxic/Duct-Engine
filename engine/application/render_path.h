@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace duct::frame_graph {
@@ -40,6 +41,20 @@ struct RenderPathFrameContext {
     // Injected by the game loop from the active RHI frame so app/editor passes
     // never query RHIDevice::GetFrameResourceContext().
     std::optional<RenderFrameResourceContext> renderFrameResource;
+    std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
+    std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
+    std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
+
+    [[nodiscard]] auto
+    FindAcquiredPresentationTarget(rhi::PresentationTargetHandle target) const noexcept
+        -> const rhi::AcquiredPresentationTarget* {
+        for (const auto& acquired : acquiredPresentationTargets) {
+            if (acquired.target == target) {
+                return &acquired;
+            }
+        }
+        return nullptr;
+    }
 };
 
 /// Result of routing a platform event through a render path.
@@ -57,6 +72,23 @@ enum class CloseDecision : std::uint8_t {
     Defer = 1,
 };
 
+/// Application-owned reason for tearing down a render path. This separates resource cleanup from
+/// product persistence policy without exposing startup-transaction types below Application.
+enum class RenderPathShutdownDisposition : std::uint8_t {
+    NormalExit,
+    StartupFailed,
+    RuntimeFailure,
+};
+
+struct RenderPathShutdownContext {
+    RenderPathShutdownContext(EngineContext& engineContext,
+                              RenderPathShutdownDisposition shutdownDisposition) noexcept
+        : engine(engineContext), disposition(shutdownDisposition) {}
+
+    EngineContext& engine;
+    RenderPathShutdownDisposition disposition;
+};
+
 class IRenderPath {
   public:
     virtual ~IRenderPath() = default;
@@ -66,7 +98,7 @@ class IRenderPath {
     virtual auto BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> = 0;
     virtual void OnFramebufferResized(EngineContext& engine, std::uint32_t width,
                                       std::uint32_t height) = 0;
-    virtual void Shutdown(EngineContext& engine) = 0;
+    virtual void Shutdown(RenderPathShutdownContext context) = 0;
 
     /// Route a platform event before it reaches Input::ApplyEvent.
     ///

@@ -35,6 +35,7 @@ namespace {
     desc.dimension = resource.dimension;
     desc.usage = resource.textureUsage;
     desc.samples = resource.samples;
+    desc.optimizedClearValue = resource.optimizedClearValue;
     desc.debugName = resource.name.c_str();
     return desc;
 }

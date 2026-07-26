@@ -12,7 +12,7 @@
 #include "engine/platform/vulkan_surface.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -363,7 +363,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
 
     // ── Create RHI device ───────────────────────────────────────────
     duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.enableValidation = true;
+    rhiConfig.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
     rhiConfig.maxFramesInFlight = 2;
 
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
@@ -375,7 +375,9 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
         FAIL() << "CreateRHIDevice failed.";
     }
 
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
+    const auto primaryTarget = created.primaryPresentationTarget;
 
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
@@ -391,10 +393,10 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     {
         const duct::rhi::ClearColor color1{0.0f, 0.0f, 0.3f, 1.0f};
         bool frameStarted = false;
-        auto presentResult =
-            duct::tests::rendering::SubmitSwapchainClearFrame(*device, color1, &frameStarted);
+        auto presentResult = duct::tests::rendering::SubmitPresentationClearFrame(
+            *device, primaryTarget, color1, &frameStarted);
         if (presentResult.IsErr()) {
-            PrintResultError(frameStarted ? "SubmitSwapchainClearFrame (frame 1)"
+            PrintResultError(frameStarted ? "SubmitPresentationClearFrame (frame 1)"
                                           : "BeginFrame (frame 1)",
                              presentResult);
             // Minimized window → skip, not failure.
@@ -406,7 +408,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
                 GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
             }
             (void)duct::log::Shutdown();
-            FAIL() << "SubmitSwapchainClearFrame failed for frame 1.";
+            FAIL() << "SubmitPresentationClearFrame failed for frame 1.";
         }
         std::printf("[PASS] Frame 1 cleared (dark blue).\n");
     }
@@ -415,10 +417,10 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     {
         const duct::rhi::ClearColor color2{0.3f, 0.0f, 0.0f, 1.0f};
         bool frameStarted = false;
-        auto presentResult =
-            duct::tests::rendering::SubmitSwapchainClearFrame(*device, color2, &frameStarted);
+        auto presentResult = duct::tests::rendering::SubmitPresentationClearFrame(
+            *device, primaryTarget, color2, &frameStarted);
         if (presentResult.IsErr()) {
-            PrintResultError(frameStarted ? "SubmitSwapchainClearFrame (frame 2)"
+            PrintResultError(frameStarted ? "SubmitPresentationClearFrame (frame 2)"
                                           : "BeginFrame (frame 2)",
                              presentResult);
             if (!frameStarted) {
@@ -429,7 +431,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
                 GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
             }
             (void)duct::log::Shutdown();
-            FAIL() << "SubmitSwapchainClearFrame failed for frame 2.";
+            FAIL() << "SubmitPresentationClearFrame failed for frame 2.";
         }
         std::printf("[PASS] Frame 2 cleared (dark red).\n");
     }
@@ -438,10 +440,10 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     {
         const duct::rhi::ClearColor color3{0.0f, 0.3f, 0.0f, 1.0f};
         bool frameStarted = false;
-        auto presentResult =
-            duct::tests::rendering::SubmitSwapchainClearFrame(*device, color3, &frameStarted);
+        auto presentResult = duct::tests::rendering::SubmitPresentationClearFrame(
+            *device, primaryTarget, color3, &frameStarted);
         if (presentResult.IsErr()) {
-            PrintResultError(frameStarted ? "SubmitSwapchainClearFrame (frame 3)"
+            PrintResultError(frameStarted ? "SubmitPresentationClearFrame (frame 3)"
                                           : "BeginFrame (frame 3)",
                              presentResult);
             if (!frameStarted) {
@@ -452,20 +454,21 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
                 GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
             }
             (void)duct::log::Shutdown();
-            FAIL() << "SubmitSwapchainClearFrame failed for frame 3.";
+            FAIL() << "SubmitPresentationClearFrame failed for frame 3.";
         }
         std::printf("[PASS] Frame 3 cleared (dark green).\n");
     }
 
-    // ── Simulate swapchain resize ───────────────────────────────────
+    // ── Simulate presentation-target resize ────────────────────────
     {
-        device->OnFramebufferResize(1024, 768);
+        auto resize = device->NotifyPresentationTargetExtentChanged(primaryTarget, 1024, 768);
+        ASSERT_TRUE(resize.IsOk()) << resize.GetError().Message();
         std::printf("[INFO] Resize requested (1024x768).\n");
 
         const duct::rhi::ClearColor color4{0.1f, 0.1f, 0.1f, 1.0f};
         bool frameStarted = false;
-        auto presentResult =
-            duct::tests::rendering::SubmitSwapchainClearFrame(*device, color4, &frameStarted);
+        auto presentResult = duct::tests::rendering::SubmitPresentationClearFrame(
+            *device, primaryTarget, color4, &frameStarted);
         if (presentResult.IsOk()) {
             std::printf("[PASS] Frame after resize cleared.\n");
         } else if (!frameStarted) {
@@ -474,9 +477,9 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
                           "BeginFrame after resize failed — window may be minimized");
             std::printf("[WARN] BeginFrame after resize failed (may be expected).\n");
         } else {
-            PrintResultError("SubmitSwapchainClearFrame (resize frame)", presentResult);
+            PrintResultError("SubmitPresentationClearFrame (resize frame)", presentResult);
             (void)duct::log::Shutdown();
-            FAIL() << "SubmitSwapchainClearFrame failed for resize frame.";
+            FAIL() << "SubmitPresentationClearFrame failed for resize frame.";
         }
     }
 

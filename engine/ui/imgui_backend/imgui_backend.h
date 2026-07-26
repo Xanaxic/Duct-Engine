@@ -5,15 +5,20 @@
 // descriptors, handles and lifecycle tokens.
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_types.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/ui_runtime/ui_frame_contract.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -22,16 +27,40 @@ class RHIDevice;
 class RHICommandList;
 } // namespace duct::rhi
 
+namespace duct::frame_graph {
+class FrameGraph;
+} // namespace duct::frame_graph
+
 namespace duct::platform {
+class Platform;
 class Window;
 struct Event;
 } // namespace duct::platform
 
 namespace duct::imgui_backend {
 
+namespace detail {
+struct ImGuiBackendFaultInjectionAccess;
+} // namespace detail
+
+enum class MultiViewportPolicy : std::uint8_t {
+    Disabled = 0,
+    Required,
+};
+
 struct UiTextureBudgetDesc {
     static constexpr std::uint32_t kDefaultMaxTextures = 3;
     std::uint32_t maxTextures = kDefaultMaxTextures;
+};
+
+struct MultiViewportBudgetDesc {
+    static constexpr std::uint32_t kDefaultMaxManagedAuxiliaryWindows = 32;
+    static constexpr std::uint32_t kDefaultMaxQueuedFaults = 32;
+
+    // Counts live and retiring auxiliary Window leases together so a close storm cannot overflow
+    // the retirement queue after creation has already succeeded.
+    std::uint32_t maxManagedAuxiliaryWindows = kDefaultMaxManagedAuxiliaryWindows;
+    std::uint32_t maxQueuedFaults = kDefaultMaxQueuedFaults;
 };
 
 struct ImGuiBackendDesc {
@@ -42,6 +71,56 @@ struct ImGuiBackendDesc {
     rhi::Format colorFormat = rhi::Format::Undefined;
     std::uint32_t framesInFlight = 0;
     UiTextureBudgetDesc textureBudget{};
+
+    // Disabled is the product-compatible default. Required is an explicit
+    // opt-in for labs/future products and fails initialization unless the
+    // complete Platform/RHI contract is present.
+    MultiViewportPolicy multiViewportPolicy = MultiViewportPolicy::Disabled;
+    platform::Platform* platform = nullptr;
+    platform::Window* primaryWindow = nullptr;
+    rhi::PresentationTargetHandle primaryPresentationTarget{};
+    platform::WindowSurfaceIntent supplementalWindowSurfaceIntent =
+        platform::WindowSurfaceIntent::NativeHandleOnly;
+    rhi::PresentMode supplementalPresentMode = rhi::PresentMode::Fifo;
+    MultiViewportBudgetDesc multiViewportBudget{};
+};
+
+enum class SupplementalPresentationFaultStage : std::uint8_t {
+    PlatformWindowCreate,
+    PlatformWindowOperation,
+    PresentationTargetCreate,
+    Resize,
+    Acquire,
+    Present,
+    Retirement,
+};
+
+struct SupplementalPresentationFault {
+    SupplementalPresentationFaultStage stage =
+        SupplementalPresentationFaultStage::PlatformWindowCreate;
+    std::optional<platform::WindowId> windowId;
+    std::optional<rhi::PresentationTargetHandle> presentationTarget;
+    Error failure;
+};
+
+struct SupplementalPresentationFrameReportView {
+    rhi::GpuProgressValue progress{};
+    std::span<const rhi::UnavailablePresentationTarget> unavailable{};
+    std::span<const rhi::FailedPresentationTargetAcquire> failedAcquires{};
+    std::span<const rhi::PresentationTargetSubmitOutcome> outcomes{};
+    bool submitted = false;
+};
+
+struct SupplementalPresentationDiagnostics {
+    std::size_t liveAuxiliaryWindows = 0;
+    std::size_t liveAuxiliaryPresentationTargets = 0;
+    std::size_t retiringWindowLeases = 0;
+    std::size_t pendingRetirementTickets = 0;
+    std::size_t unreleasedRetiringTargets = 0;
+    std::size_t queuedFaults = 0;
+    std::uint32_t managedAuxiliaryWindowBudget = 0;
+    std::uint32_t faultQueueBudget = 0;
+    bool stickyFatalError = false;
 };
 
 struct UiIconAtlasInfo {
@@ -89,6 +168,25 @@ class ImGuiBackend {
                               UiBackendFinalizedFrameToken token, std::uint64_t renderFrameSerial)
         -> Result<void>;
 
+    [[nodiscard]] bool IsMultiViewportRequired() const noexcept;
+    [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
+    [[nodiscard]] auto CollectSupplementalPresentationTargets() const
+        -> Result<std::vector<rhi::PresentationTargetHandle>>;
+    [[nodiscard]] auto ProcessSupplementalPresentationFrameReport(
+        const SupplementalPresentationFrameReportView& report) -> Result<void>;
+    [[nodiscard]] auto TakeSupplementalPresentationFaults()
+        -> Result<std::vector<SupplementalPresentationFault>>;
+    [[nodiscard]] auto GetSupplementalPresentationDiagnostics() const
+        -> Result<SupplementalPresentationDiagnostics>;
+    [[nodiscard]] auto
+    ServiceSupplementalPresentationRetirements(rhi::PresentationRetirementServiceMode mode)
+        -> Result<void>;
+    [[nodiscard]] auto BuildMultiViewportFrameGraph(
+        frame_graph::FrameGraph& frameGraph,
+        std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
+        rhi::FrameResourceContext frameResource, std::uint64_t renderFrameSerial,
+        UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor) -> Result<void>;
+
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
         -> Result<ui_runtime::UiTextureHandle>;
     [[nodiscard]] auto UpdateTexture(ui_runtime::UiTextureHandle id, rhi::TextureHandle texture,
@@ -107,6 +205,8 @@ class ImGuiBackend {
     [[nodiscard]] auto GetIconAtlasInfos() const -> Result<std::vector<UiIconAtlasInfo>>;
 
   private:
+    friend struct detail::ImGuiBackendFaultInjectionAccess;
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

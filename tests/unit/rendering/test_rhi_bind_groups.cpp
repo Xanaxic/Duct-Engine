@@ -195,14 +195,15 @@ TEST(RhibindGroups, RenderingInfoDefaults) {
     EXPECT_TRUE(info.renderHeight == 0);
     EXPECT_TRUE(info.transitionPolicy == duct::rhi::RenderingTransitionPolicy::Automatic);
     EXPECT_TRUE(info.colorAttachment.target.kind ==
-                duct::rhi::RenderingAttachmentTargetKind::Swapchain);
+                duct::rhi::RenderingAttachmentTargetKind::PresentationTarget);
+    EXPECT_TRUE(!info.colorAttachment.target.presentationTarget.IsValid());
     EXPECT_TRUE(!info.colorAttachment.target.texture.IsValid());
     EXPECT_TRUE(info.colorAttachment.format == duct::rhi::Format::Undefined);
     EXPECT_TRUE(info.colorAttachment.finalState == duct::rhi::ResourceState::Present);
 }
 
 TEST(RhibindGroups, RhiApiVersionIsExplicit) {
-    EXPECT_EQ(duct::rhi::kRhiApiVersion, 2U);
+    EXPECT_EQ(duct::rhi::kRhiApiVersion, 5U);
 }
 
 TEST(RhibindGroups, RenderingInfoCustom) {
@@ -256,7 +257,7 @@ TEST(RhibindGroups, RenderingInfoHasDepthDefaultsFalse) {
     EXPECT_TRUE(info.renderWidth == 0);
     EXPECT_TRUE(info.renderHeight == 0);
     EXPECT_TRUE(info.colorAttachment.target.kind ==
-                duct::rhi::RenderingAttachmentTargetKind::Swapchain);
+                duct::rhi::RenderingAttachmentTargetKind::PresentationTarget);
     EXPECT_TRUE(info.colorAttachment.format == duct::rhi::Format::Undefined);
     EXPECT_TRUE(info.colorAttachment.finalState == duct::rhi::ResourceState::Present);
 }

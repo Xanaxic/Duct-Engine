@@ -20,6 +20,8 @@ GPU_GATE_PATTERNS = (
     "engine/platform/**",
     "shaders/**",
     "tests/integration/rendering/**",
+    "tests/integration/application/**",
+    "tests/shared/rendering/**",
     "tests/unit/rendering/**",
     "tests/unit/rendering_vulkan/**",
     "tests/data/**",

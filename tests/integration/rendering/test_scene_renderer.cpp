@@ -2,11 +2,7 @@
 // Platform -> Window -> RHI Device -> render_runtime RenderRuntimeInstance -> FrameGraph -> Submit
 // -> Present.
 //
-// Return semantics:
-//   0 + SKIP:  environment missing (no GPU or no display/window)
-//   0 + OK:    all passed
-//   1 + FAIL:  engine logic failure
-//   2 + CONFIG: shader files missing or corrupt
+// Returns a structured GPU test outcome so GTest XML distinguishes environment skips from passes.
 
 #include "engine/application/engine_context.h"
 #include "engine/application/engine_resources.h"
@@ -36,13 +32,14 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdio>
 
 #include <memory>
+#include <optional>
 
 #include <string>
 
@@ -69,6 +66,7 @@ constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
     return duct::render_runtime::RenderRuntimeContext{
         .window = context.window,
         .rhiDevice = context.rhiDevice,
+        .primaryPresentationTarget = context.primaryPresentationTarget,
         .gpuRuntime = context.gpuRuntime,
         .vfs = context.vfs,
         .assetRegistry = context.assetRegistry,
@@ -284,7 +282,8 @@ auto FindResource(const duct::frame_graph::FrameGraphCompilePlan& plan,
     return nullptr;
 }
 
-auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan)
+auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan,
+                                     duct::rhi::PresentationTargetHandle expectedPresentationTarget)
     -> duct::Result<void> {
     const auto* sceneColor = FindPass(plan, "scene_color");
     if (sceneColor == nullptr) {
@@ -319,10 +318,25 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
                                        duct::ErrorSubsystem::Rendering);
     }
     const auto tonemapColorAttachments = duct::frame_graph::GetColorAttachments(*tonemap);
-    if (tonemapColorAttachments.empty() || tonemapColorAttachments[0].resource != 0) {
+    if (tonemapColorAttachments.empty()) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
-            "tonemap pass must declare swapchain backbuffer color attachment",
+            "tonemap pass must declare a presentation-target color attachment",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const auto* presentationOutput = FindResource(plan, tonemapColorAttachments[0].resource);
+    if (presentationOutput == nullptr ||
+        presentationOutput->kind !=
+            duct::frame_graph::FrameGraphResourceKind::ImportedPresentationTarget ||
+        presentationOutput->presentationTarget != expectedPresentationTarget ||
+        presentationOutput->importedOwnership !=
+            duct::frame_graph::ImportedResourceOwnership::PresentationTarget ||
+        presentationOutput->outputKind != duct::frame_graph::FrameOutputKind::PresentationTarget ||
+        presentationOutput->outputPolicy != duct::frame_graph::FrameOutputPolicy::DirectPresent ||
+        presentationOutput->finalState != duct::frame_graph::FrameResourceState::Present) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "tonemap pass must target the acquired primary presentation output",
             duct::ErrorSubsystem::Rendering);
     }
 
@@ -548,20 +562,20 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
 
 } // namespace
 
-auto RunSceneRendererIntegration() -> int {
+auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
     duct::tests::rendering::InstallGpuTestCrashHandler();
 
     std::printf("[INFO] test_scene_renderer starting.\n");
 
     if (!duct::tests::rendering::HasVulkanCapableGPU("Duct Test - Scene Renderer GPU Probe")) {
         std::printf("[SKIP] No Vulkan-capable GPU found. Integration test skipped.\n");
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped("No Vulkan-capable GPU found");
     }
 
     auto logInitResult = duct::log::Init();
     if (logInitResult.IsErr()) {
         PrintResultError("log::Init", logInitResult);
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("log::Init failed");
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
@@ -574,13 +588,15 @@ auto RunSceneRendererIntegration() -> int {
         std::printf("[SKIP] GPU window setup skipped at %s: %s\n", gpuSetup.step,
                     gpuSetup.message.c_str());
         (void)duct::log::Shutdown();
-        return 0;
+        return duct::tests::rendering::GpuTestOutcome::Skipped(std::string(gpuSetup.step) + ": " +
+                                                               gpuSetup.message);
     }
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Fail) {
         std::printf("[FAIL] GPU window setup failed at %s: ErrorCode=%u message=%s\n",
                     gpuSetup.step, static_cast<unsigned>(gpuSetup.error), gpuSetup.message.c_str());
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(std::string(gpuSetup.step) + ": " +
+                                                              gpuSetup.message);
     }
 
     auto& platform = *gpuSetup.context.platform;
@@ -595,7 +611,7 @@ auto RunSceneRendererIntegration() -> int {
     if (engineResourceResult.IsErr()) {
         PrintResultError("MountEngineResources", engineResourceResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("Engine resource mount failed");
     }
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
@@ -607,12 +623,13 @@ auto RunSceneRendererIntegration() -> int {
     if (jobInitResult.IsErr()) {
         PrintResultError("JobSystem::Initialize", jobInitResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("JobSystem::Initialize failed");
     }
 
     duct::app::EngineContext context{
         .window = &window,
         .rhiDevice = device.get(),
+        .primaryPresentationTarget = gpuSetup.context.primaryPresentationTarget,
         .vfs = &vfs,
         .assetRegistry = &assetRegistry,
         .resourceRegistry = &resourceRegistry,
@@ -631,24 +648,27 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("JobSystem::Shutdown", jobShutdownResult);
         }
         (void)duct::log::Shutdown();
-        return externalCameraResult;
+        return duct::tests::rendering::GpuTestOutcome::Failed("External camera mode checks failed");
     }
 
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_DIR);
     if (shaderLibrary.IsErr()) {
         PrintResultError("ShaderLibrary::LoadFromPackageRoot", shaderLibrary);
-        const int exitCode = IsShaderConfigError(shaderLibrary.GetError().Code()) ? 2 : 1;
         (void)duct::log::Shutdown();
-        return exitCode;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            IsShaderConfigError(shaderLibrary.GetError().Code())
+                ? "Shader package is missing or invalid"
+                : "Shader library creation failed");
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
     auto pipelineRegistrationResult = CreateForwardPipelineRegistration();
     if (pipelineRegistrationResult.IsErr()) {
         PrintResultError("CreateForwardPipelineRegistration", pipelineRegistrationResult);
-        const int exitCode =
-            IsShaderConfigError(pipelineRegistrationResult.GetError().Code()) ? 2 : 1;
         (void)duct::log::Shutdown();
-        return exitCode;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            IsShaderConfigError(pipelineRegistrationResult.GetError().Code())
+                ? "Forward pipeline shader configuration is missing or invalid"
+                : "Forward pipeline registration failed");
     }
     auto pipelineRegistration = std::move(pipelineRegistrationResult).Unwrap();
 
@@ -668,9 +688,11 @@ auto RunSceneRendererIntegration() -> int {
         });
     if (scenePathResult.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Create", scenePathResult);
-        const int exitCode = IsShaderConfigError(scenePathResult.GetError().Code()) ? 2 : 1;
         (void)duct::log::Shutdown();
-        return exitCode;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            IsShaderConfigError(scenePathResult.GetError().Code())
+                ? "Render runtime shader configuration is missing or invalid"
+                : "RenderRuntimeInstance::Create failed");
     }
     auto scenePath = std::move(scenePathResult).Unwrap();
 
@@ -683,7 +705,8 @@ auto RunSceneRendererIntegration() -> int {
         std::printf("[FAIL] SetViewportRenderSize(0,0) must be rejected\n");
         scenePath.reset();
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Render runtime accepted a zero viewport size");
     }
     auto mismatchedSwapchainSize = scenePath->SetViewportRenderSize(640, 360);
     if (mismatchedSwapchainSize.IsOk()) {
@@ -691,14 +714,16 @@ auto RunSceneRendererIntegration() -> int {
             "[FAIL] SetViewportRenderSize(640,360) must be rejected for swapchain output\n");
         scenePath.reset();
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Swapchain output accepted a mismatched viewport size");
     }
     const std::string mismatchMessage{mismatchedSwapchainSize.GetError().Message()};
     if (mismatchMessage.find("swapchain output requires") == std::string::npos) {
         PrintResultError("SetViewportRenderSize(640,360)", mismatchedSwapchainSize);
         scenePath.reset();
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed(
+            "Swapchain viewport-size failure reported the wrong contract");
     }
 
     std::vector<TestRuntimeFrame> submittedFrames;
@@ -713,7 +738,8 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("BeginTestRuntimeFrame", runtimeFrameResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render frame lifecycle could not begin");
         }
         auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
         auto pipelineBegin = scenePath->BeginFrame(runtimeFrame.snapshot, runtimeFrame.token);
@@ -721,14 +747,16 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("RenderRuntimeInstance::BeginFrame", pipelineBegin);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render runtime frame could not begin");
         }
         auto tickResult = scenePath->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext);
         if (tickResult.IsErr()) {
             PrintResultError("RenderRuntimeInstance::Tick", tickResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render runtime extraction failed");
         }
         const auto visibleRenderableCount = CountVisibleRenderableEntities(world);
         if (visibleRenderableCount != 1) {
@@ -736,7 +764,8 @@ auto RunSceneRendererIntegration() -> int {
                         visibleRenderableCount);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview visible-renderable count mismatch");
         }
 
         auto noDefaultEnvironmentResult = ValidateScenePreviewHasNoDefaultEnvironment(world);
@@ -745,132 +774,208 @@ auto RunSceneRendererIntegration() -> int {
                              noDefaultEnvironmentResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview default-environment validation failed");
         }
         if (scenePath->GetFrameDiagnostics().allowedNoEnvironmentUseCount != 1U) {
             std::printf("[FAIL] AllowNoEnvironment must record the inert environment policy use\n");
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "AllowNoEnvironment policy use was not recorded");
         }
 
-        auto beginResult = device->BeginFrame();
+        auto rollbackToken =
+            device->IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+                duct::rhi::GpuQueueClass::Graphics, "scene_renderer_physicalization_rollback");
+        if (rollbackToken.IsErr()) {
+            PrintResultError("IssueAlreadyCompletedGpuRetirementToken", rollbackToken);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Transient physicalization rollback token creation failed");
+        }
+
+        auto beginResult = duct::tests::rendering::BeginPresentationFrame(
+            *device, gpuSetup.context.primaryPresentationTarget);
         if (beginResult.IsErr()) {
-            PrintResultError("RHIDevice::BeginFrame", beginResult);
+            PrintResultError("BeginPresentationFrame", beginResult);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Presentation frame could not begin after GPU setup");
         }
-
-        auto frameContextResult = device->GetFrameResourceContext();
-        if (frameContextResult.IsErr()) {
-            PrintResultError("RHIDevice::GetFrameResourceContext", frameContextResult);
-            device->AbortFrame();
-            scenePath.reset();
-            (void)duct::log::Shutdown();
-            return 1;
-        }
+        auto active = std::move(beginResult).Unwrap();
+        std::optional<duct::frame_graph::FrameGraphPhysicalization> physicalization;
 
         auto commandListResult = device->BeginCommandList();
         if (commandListResult.IsErr()) {
             PrintResultError("RHIDevice::BeginCommandList", commandListResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("Command list creation failed");
         }
         auto* commandList = commandListResult.Unwrap();
 
         auto recordBegin = commandList->Begin();
         if (recordBegin.IsErr()) {
             PrintResultError("RHICommandList::Begin", recordBegin);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Command list recording could not begin");
         }
 
         duct::render_runtime::RenderRuntimeFrameGraphContext frameContext{
             .frameGraph = graph,
-            .frameResource = frameContextResult.Unwrap(),
+            .frameResource = active.frame,
+            .acquiredPresentationTargets = active.acquired,
+            .unavailablePresentationTargets = active.unavailable,
+            .failedPresentationTargets = active.failed,
         };
         auto graphLifecycleBegin = BeginTestRuntimeFrameGraph(runtimeFrame);
         if (graphLifecycleBegin.IsErr()) {
             PrintResultError("BeginTestRuntimeFrameGraph", graphLifecycleBegin);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render frame graph lifecycle could not begin");
         }
         auto buildGraphResult = scenePath->BuildFrameGraph(runtimeFrame.snapshot,
                                                            runtimeFrame.frameContext, frameContext);
         if (buildGraphResult.IsErr()) {
             PrintResultError("RenderRuntimeInstance::BuildFrameGraph", buildGraphResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render runtime frame-graph construction failed");
         }
 
         auto compileResult = graph.Compile();
         if (compileResult.IsErr()) {
             PrintResultError("FrameGraph::Compile", compileResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("FrameGraph compilation failed");
         }
         auto planResult = graph.GetCompilePlan();
         if (planResult.IsErr()) {
             PrintResultError("FrameGraph::GetCompilePlan", planResult);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "FrameGraph compile plan query failed");
         }
-        auto planValidation = ValidateScenePreviewCompilePlan(planResult.Unwrap().get());
+        auto planValidation = ValidateScenePreviewCompilePlan(
+            planResult.Unwrap().get(), gpuSetup.context.primaryPresentationTarget);
         if (planValidation.IsErr()) {
             PrintResultError("ScenePreview compile plan validation", planValidation);
-            device->AbortFrame();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview compile plan validation failed");
         }
 
-        auto executeResult = graph.Execute(*device, *commandList, {});
-        if (executeResult.IsErr()) {
-            PrintResultError("FrameGraph::Execute", executeResult);
-            device->AbortFrame();
+        auto physicalize =
+            scenePath->PhysicalizeFrameGraph(graph, active.frame, rollbackToken.Unwrap());
+        if (physicalize.IsErr()) {
+            PrintResultError("RenderRuntimeInstance::PhysicalizeFrameGraph", physicalize);
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview transient physicalization failed");
+        }
+        physicalization = std::move(physicalize).Unwrap();
+        if (physicalization->IsEmpty()) {
+            (void)device->AbortPresentationBatch(std::move(active.batch));
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Scene preview product graph returned an empty physicalization");
+        }
+
+        auto executeResult = graph.Execute(*device, *commandList, *physicalization);
+        if (executeResult.IsErr()) {
+            PrintResultError("FrameGraph::Execute", executeResult);
+            (void)scenePath->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed("FrameGraph execution failed");
         }
 
         auto recordEnd = commandList->End();
         if (recordEnd.IsErr()) {
             PrintResultError("RHICommandList::End", recordEnd);
-            device->AbortFrame();
+            (void)scenePath->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Command list recording could not end");
         }
 
         auto pipelineSubmit = SubmitTestRuntimeFrame(*scenePath, runtimeFrame);
         if (pipelineSubmit.IsErr()) {
             PrintResultError("SubmitTestRuntimeFrame", pipelineSubmit);
-            device->AbortFrame();
+            (void)scenePath->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
+            (void)device->AbortPresentationBatch(std::move(active.batch));
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render runtime frame submission failed");
         }
 
-        auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
-            device->SubmitAndPresent(*commandList));
+        auto submitResult = device->SubmitAndPresent(std::move(active.batch), *commandList);
         if (submitResult.IsErr()) {
             PrintResultError("RHIDevice::SubmitAndPresent", submitResult);
+            (void)scenePath->AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
+            physicalization.reset();
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed("RHI submit and present failed");
+        }
+        auto& submitOutcome = submitResult.Unwrap();
+        const auto* submitted = std::get_if<duct::rhi::SubmittedPresentationBatch>(&submitOutcome);
+        if (submitted == nullptr) {
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "RHI submission became untrackable");
+        }
+        auto physicalizedSubmit = scenePath->SubmitPhysicalizedFrame(
+            active.frame, duct::rhi::GpuRetirementToken{
+                              .queue = duct::rhi::GpuQueueClass::Graphics,
+                              .progress = submitted->Progress(),
+                              .frameSerial = active.frame.frameSerial,
+                          });
+        if (physicalizedSubmit.IsErr()) {
+            PrintResultError("RenderRuntimeInstance::SubmitPhysicalizedFrame", physicalizedSubmit);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Physicalized frame submission tracking failed");
+        }
+        physicalization.reset();
+        auto consumedSubmit =
+            duct::tests::rendering::ConsumeSubmitAndPresentOutcome(std::move(submitResult));
+        if (consumedSubmit.IsErr()) {
+            PrintResultError("ConsumeSubmitAndPresentOutcome", consumedSubmit);
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "RHI submit outcome validation failed");
         }
 
         auto lifecyclePresented = PresentAndRetireSubmittedTestRuntimeFrame(runtimeFrame);
@@ -878,7 +983,8 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("PresentAndRetireSubmittedTestRuntimeFrame", lifecyclePresented);
             scenePath.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Render frame present/retire lifecycle failed");
         }
         submittedFrames.push_back(std::move(runtimeFrame));
     }
@@ -892,7 +998,8 @@ auto RunSceneRendererIntegration() -> int {
             gpuRuntime.reset();
             device.reset();
             (void)duct::log::Shutdown();
-            return 1;
+            return duct::tests::rendering::GpuTestOutcome::Failed(
+                "Submitted render frame retirement failed");
         }
     }
     runtimeContext = ToRenderRuntimeContext(context);
@@ -905,15 +1012,20 @@ auto RunSceneRendererIntegration() -> int {
     if (jobShutdownResult.IsErr()) {
         PrintResultError("JobSystem::Shutdown", jobShutdownResult);
         (void)duct::log::Shutdown();
-        return 1;
+        return duct::tests::rendering::GpuTestOutcome::Failed("JobSystem::Shutdown failed");
     }
 
     (void)duct::log::Shutdown();
 
     std::printf("[OK] Scene renderer integration rendered 2 frame(s).\n");
-    return 0;
+    return duct::tests::rendering::GpuTestOutcome::Passed();
 }
 
 TEST(SceneRendererIntegration, RendersScenePreviewFrames) {
-    EXPECT_EQ(RunSceneRendererIntegration(), 0);
+    const auto outcome = RunSceneRendererIntegration();
+    if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
 }

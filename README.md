@@ -127,9 +127,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 
 | 指标 | 状态 |
 | ------ | ------ |
-| 编译 | Windows 本地优先使用 `debug-msvc-vcpkg-ninja`；失败或静默停滞时依次回退 `debug-clangcl-vcpkg`、`debug-vcpkg-nmake` |
-| CTest | 默认非 GPU 测试走 `debug-msvc-ninja-no-benchmark`；fallback 对应 `debug-clangcl` 或 `debug-nmake-no-benchmark` |
-| CI | `.github/workflows/ci.yml` 覆盖 hosted Ubuntu CPU/tooling 门禁；渲染相关 PR 额外要求 self-hosted Windows GPU 门禁 |
+| 编译 | Windows 本地使用 `debug-msvc-vcpkg-ninja`；失败或静默停滞时回退 `debug-clangcl-vcpkg` |
+| CTest | 默认非 GPU 测试走 `debug-msvc-ninja-no-benchmark`；compiler fallback 对应 `debug-clangcl` |
+| CI | `.github/workflows/ci.yml` 覆盖 hosted Ubuntu CPU/tooling 门禁；渲染相关 PR 记录本地 GPU 证据需求，但不调度仓库中不存在的 GPU runner |
 | 代码格式 | `.clang-format` 规范 |
 | Include Boundary | `python tools/check_include_boundaries.py` |
 
@@ -168,9 +168,11 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 
 - GPU/window 集成测试（Vulkan clear / triangle / textured quad / cube texture / real model，
   以及 D3D12 clear / resource / command-list / Forward / real model gates）需要本机 GPU + 显示环境。默认 local flow
-  仍 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。
-  渲染相关 PR 由 self-hosted Windows GPU runner 跑 strict gate；该 runner 缺 GPU、窗口、driver、
-  fetched assets 或出现 GTest skip 都是门禁失败。
+  仍 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或
+  `debug-msvc-vcpkg-ninja-gpu` preset 启用。
+  GitHub-hosted PR CI 没有 GPU runner，只记录渲染相关改动需要本地 strict gate 证据；不得把
+  远程 skip 写成 GPU 通过。显式注册 self-hosted Windows GPU runner 后，仍可通过手动 workflow
+  dispatch 执行同一 strict gate；缺 GPU、窗口、driver、fetched assets 或出现 GTest skip 都会失败。
 - GPU 集成测试通过 public RHI/dispatch 入口验证后端行为；backend-private 单元测试仍可直接链接具体后端 target。
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符 / GPU memory scaling 仍是 v0+foundation：Vulkan descriptor pools 有上限增长和预算诊断，
@@ -208,7 +210,9 @@ Windows 普通 PowerShell 环境下，推荐先通过 [tools/with_msvc_env.ps1](
 
 如果构建或测试可能长时间运行，使用 [tools/run_with_watchdog.ps1](tools/run_with_watchdog.ps1) 包裹命令。它会打印 heartbeat，超过 no-output timeout 会终止进程树并输出日志尾部，避免静默构建长时间空等。
 
-Windows 本地验证默认先使用 `debug-msvc-vcpkg-ninja`。它是 MSVC `cl` + Ninja + repo-local vcpkg 的并行快速路径；只有当前 Ninja 调用真实失败或无输出停滞时，才依次回退到 `debug-clangcl-vcpkg`、`debug-vcpkg-nmake`。
+Windows 本地验证使用 `debug-msvc-vcpkg-ninja`。它是 MSVC `cl` + Ninja + repo-local vcpkg
+的并行路径；只有当前 MSVC 路径真实失败或无输出停滞时，才回退到
+`debug-clangcl-vcpkg`。仓库不再提供 NMake preset。
 
 首次在一台 Windows 机器上配置仓库，或发现 `extern/vcpkg` 为空时，先执行本地依赖 bootstrap。完整说明见 [docs/engineering/local-windows-setup.md](docs/engineering/local-windows-setup.md)。
 
@@ -237,29 +241,15 @@ clang-cl fallback 使用同一个本地 vcpkg installed tree，适合在 MSVC+Ni
 .\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
 ```
 
-NMake 是最后兜底路径，串行且明显更慢，只在两个 Ninja preset 真实失败或本会话静默停滞时使用。
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
-```
-
-`debug-vcpkg` 仍保留为本地 vcpkg Debug 构建的 legacy NMake alias；新的 Windows 本地验证默认使用 `debug-msvc-vcpkg-ninja`。
+NMake preset 已移除。不要通过 `-G "NMake Makefiles"` 临时重建旁路。
 
 构建/测试诊断工具集中放在 [tools/build_test](tools/build_test)。常用入口：
 
 ```powershell
-.\tools\build_test\profile_build.ps1 -Preset debug-vcpkg-nmake -PlanOnly
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -PlanOnly
 python tools\build_test\audit_build_graph.py --root .
 python tools\build_test\report_test_topology.py --root . --min-bundle-targets 4
 python -m pytest tools\tests tools\build_test\tests -q
-```
-
-```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
 ```
 
 可选：如果你想在 VS Code / Cursor 里改用 `clang-cl` 编译、`lld-link` 链接、`lldb` 调试，可以使用仓库新增的 `debug-clangcl-vcpkg` / `debug-clangcl` preset。
@@ -293,17 +283,17 @@ Linux/GCC/Clang 可移植性由 CI 的 Ubuntu matrix 覆盖；Windows 本机可�
 GPU/window 集成测试（需要 Vulkan/D3D12 GPU + 显示环境）：
 
 ```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure
 ```
 
-渲染相关 PR 的 strict GPU gate 使用 fetched real-content assets：
+渲染相关改动的本地 strict GPU gate 使用 fetched real-content assets：
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu-assets
-.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu --target duct_fetch_gltf_samples
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
+.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
 python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
 ```
 

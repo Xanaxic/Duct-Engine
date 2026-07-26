@@ -110,15 +110,18 @@ Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneC
 `RenderRuntimeInstance::Create` 的 `RuntimeViewportOutput` 参数决定：默认 `Swapchain`
 模式直出 swapchain（runtime "scene" 模式，行为不变）；`ViewportTexture` 模式则把 tonemap
 写到 path 自有的 LDR `ViewportColor` texture（`R8G8B8A8_UNorm`，`ColorAttachment | Sampled`，
-`finalState = ShaderRead`，随 SceneColor 一起 resize），供 editor render path 在唯一的
-swapchain pass 内采样合成 ImGui。在 `ViewportTexture` 模式下，editor render path 可调用
+`finalState = ShaderRead`，作为 imported persistent 跨 render/UI frame 持有），供 editor render
+path 在唯一的 swapchain pass 内采样合成 ImGui。在 `ViewportTexture` 模式下，editor render path 可调用
 `RenderRuntimeInstance::SetViewportRenderSize(w, h)` 让离屏目标（SceneColor / SceneDepth /
 ViewportColor）跟随编辑器 Viewport 面板尺寸而非 swapchain extent；`ClearViewportRenderSize()`
 撤销该覆盖。零尺寸被显式拒绝。swapchain pass 不受影响（仍用 swapchain 自身 extent），runtime
 `Swapchain` 模式从不设置该覆盖，行为不变。`scene_color` pass 同时
-绑定一个 `D32_SFloat` SceneDepth texture（由 forward pipeline backend 拥有，与 SceneColor
-同步创建/销毁/重建），启用 depth test + depth write（`CompareOp::Less`，clear depth = 1.0，
-store = DontCare）。当 `RenderEnvironmentData` 表示 active environment 且 GPU environment bind group
+绑定一个 `D32_SFloat` SceneDepth texture，启用 depth test + depth write（`CompareOp::Less`，
+clear depth = 1.0，store = DontCare）。SceneColor 与 SceneDepth 都由 FrameGraph 按当前 extent
+逐帧声明为 transient，经 Forward-owned `TransientResourcePool` physicalize；Forward 在 execute
+前把物理 SceneColor 句柄写入 tonemap bind group，失败即 abort，不回退到持久纹理。ViewportColor
+仍由 forward pipeline backend 持有，并在 resize 时重建。当 `RenderEnvironmentData` 表示 active
+environment 且 GPU environment bind group
 解析成功时，scene pass 先绘制 fullscreen triangle skybox，再绘制 scene draw commands；无 active
 environment 时是否允许绑定 inert descriptor 由 runtime environment policy 决定，产品默认不允许。Scene Renderer 仍只负责生成 scene draw data 和执行 scene draw；
 `duct_postprocess` 描述 tonemap pass，Forward/Application 选择输出目标，tonemap bind group

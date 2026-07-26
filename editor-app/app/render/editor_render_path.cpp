@@ -1,9 +1,11 @@
 #include "editor_render_path.h"
 
+#include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/workbench/editor_workbench.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "editor_product_ui_host.h"
 
+#include "engine/application/application.h"
 #include "engine/application/engine_context.h"
 #include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -25,7 +27,6 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/scene/scene_world.h"
 
@@ -44,10 +45,41 @@
 
 namespace duct::editor {
 
+auto ResolveEditorWorkbenchShutdownPolicy(app::RenderPathShutdownDisposition disposition)
+    -> Result<EditorWorkbenchShutdownPolicy> {
+    switch (disposition) {
+    case app::RenderPathShutdownDisposition::NormalExit:
+    case app::RenderPathShutdownDisposition::RuntimeFailure:
+        return Result<EditorWorkbenchShutdownPolicy>::Ok(
+            EditorWorkbenchShutdownPolicy::PersistUserState);
+    case app::RenderPathShutdownDisposition::StartupFailed:
+        return Result<EditorWorkbenchShutdownPolicy>::Ok(
+            EditorWorkbenchShutdownPolicy::DiscardTransientState);
+    }
+    return Result<EditorWorkbenchShutdownPolicy>::Err(
+        ErrorCode::InvalidData, "Editor render path shutdown disposition is invalid",
+        ErrorSubsystem::Editor);
+}
+
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
 constexpr render::OwnerThreadToken kEditorRenderOwner{1};
 constexpr std::uint32_t kEditorFramesInFlight = 2;
+
+[[nodiscard]] auto BeginStartupGate(app::StartupGateWriter* writer,
+                                    const app::StartupGateSpec& gate) -> Result<void> {
+    if (writer == nullptr) {
+        return Result<void>::Ok();
+    }
+    return writer->BeginGate(gate.id);
+}
+
+[[nodiscard]] auto CompleteStartupGate(app::StartupGateWriter* writer) -> Result<void> {
+    if (writer == nullptr) {
+        return Result<void>::Ok();
+    }
+    return writer->CompleteGate();
+}
 
 [[nodiscard]] auto ValidateEditorRenderContext(const app::EngineContext& context) -> Result<void> {
     if (!context.window) {
@@ -87,6 +119,7 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     return render_runtime::RenderRuntimeContext{
         .window = context.window,
         .rhiDevice = context.rhiDevice,
+        .primaryPresentationTarget = context.primaryPresentationTarget,
         .gpuRuntime = context.gpuRuntime,
         .vfs = context.vfs,
         .assetRegistry = context.assetRegistry,
@@ -106,14 +139,15 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
                                                    "Editor composite setup requires an RHI device",
                                                    duct::ErrorSubsystem::Editor);
     }
-    auto swapchainResult = engine.rhiDevice->GetSwapchain();
-    if (swapchainResult.IsErr()) {
-        return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                    "Editor composite swapchain query failed");
+    auto targetInfoResult =
+        engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
+    if (targetInfoResult.IsErr()) {
+        return duct::PropagateError(std::move(targetInfoResult).TakeError(),
+                                    "Editor composite presentation target query failed");
     }
-    const auto& swapchain = swapchainResult.Unwrap().get();
+    const auto targetInfo = targetInfoResult.Unwrap();
     return Result<render::RenderExtent2D>::Ok(
-        render::RenderExtent2D{.width = swapchain.GetWidth(), .height = swapchain.GetHeight()});
+        render::RenderExtent2D{.width = targetInfo.width, .height = targetInfo.height});
 }
 
 [[nodiscard]] auto BuildEditorCompositeOutputSet(app::EngineContext& engine,
@@ -130,12 +164,13 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
             ErrorCode::InvalidData, "Editor composite viewport output extent must be non-zero",
             duct::ErrorSubsystem::Editor);
     }
-    auto swapchainResult = engine.rhiDevice->GetSwapchain();
-    if (swapchainResult.IsErr()) {
-        return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                    "Editor composite swapchain query failed");
+    auto targetInfoResult =
+        engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
+    if (targetInfoResult.IsErr()) {
+        return duct::PropagateError(std::move(targetInfoResult).TakeError(),
+                                    "Editor composite presentation target query failed");
     }
-    const auto& swapchain = swapchainResult.Unwrap().get();
+    const auto targetInfo = targetInfoResult.Unwrap();
 
     render::RenderOutputSetDesc outputSet;
     outputSet.outputs.push_back(render::RenderOutputDesc{
@@ -150,11 +185,11 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
         .outputId = render::RenderOutputId{"editor.swapchain"},
         .surfaceId = render::RenderSurfaceId{"application.window.swapchain"},
         .kind = render::RenderOutputKind::Swapchain,
-        .format = swapchain.GetFormat(),
+        .format = targetInfo.colorFormat,
         .extent =
             render::RenderExtent2D{
-                .width = swapchain.GetWidth(),
-                .height = swapchain.GetHeight(),
+                .width = targetInfo.width,
+                .height = targetInfo.height,
             },
         .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
     });
@@ -468,15 +503,24 @@ EditorRenderPath::~EditorRenderPath() = default;
 
 // ── Factory ──────────────────────────────────────────────────────────────────
 
-auto EditorRenderPath::Create(app::EngineContext& context, const std::string& shaderDir)
+auto EditorRenderPath::Create(app::RenderPathCreateContext createContext)
     -> Result<std::unique_ptr<EditorRenderPath>> {
+    auto& context = createContext.engine;
+    const std::string shaderDir(createContext.shaderDirectory);
+    auto* startupGates =
+        createContext.startupGates.has_value() ? &*createContext.startupGates : nullptr;
+
     auto validateResult = ValidateEditorRenderContext(context);
     if (validateResult.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
             std::move(validateResult).TakeError());
     }
 
-    auto sceneOptions = EditorViewportController::BuildScenePreviewCreateOptions();
+    auto shaderGate = BeginStartupGate(startupGates, EditorLoadShaderPackagesGate());
+    if (shaderGate.IsErr()) {
+        return duct::PropagateError(std::move(shaderGate).TakeError(),
+                                    "EditorRenderPath shader-package startup gate");
+    }
     auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
         return duct::PropagateError(std::move(shaderLibrary).TakeError(),
@@ -484,6 +528,19 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
 
+    auto shaderComplete = CompleteStartupGate(startupGates);
+    if (shaderComplete.IsErr()) {
+        return duct::PropagateError(std::move(shaderComplete).TakeError(),
+                                    "EditorRenderPath shader-package startup completion");
+    }
+
+    auto renderRuntimeGate = BeginStartupGate(startupGates, EditorCreateRenderRuntimeGate());
+    if (renderRuntimeGate.IsErr()) {
+        return duct::PropagateError(std::move(renderRuntimeGate).TakeError(),
+                                    "EditorRenderPath render-runtime startup gate");
+    }
+
+    auto sceneOptions = EditorViewportController::BuildScenePreviewCreateOptions();
     auto pipelineProvider = render_pipeline_forward_runtime::CreateForwardRenderRuntimeProvider();
     render_runtime::RenderRuntimePipelineRegistry pipelineRegistry;
     auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
@@ -594,7 +651,14 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
                                     "EditorRenderPath render runtime lifecycle binding");
     }
 
-    auto workbenchResult = path->impl_->workbench->Initialize(context, EditorWorkbenchDesc{});
+    auto renderRuntimeComplete = CompleteStartupGate(startupGates);
+    if (renderRuntimeComplete.IsErr()) {
+        return duct::PropagateError(std::move(renderRuntimeComplete).TakeError(),
+                                    "EditorRenderPath render-runtime startup completion");
+    }
+
+    auto workbenchResult =
+        path->impl_->workbench->Initialize(context, EditorWorkbenchDesc{}, startupGates);
     if (workbenchResult.IsErr()) {
         return duct::PropagateError(std::move(workbenchResult).TakeError(),
                                     "EditorRenderPath workbench");
@@ -782,6 +846,9 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     render_runtime::RenderRuntimeFrameGraphContext sceneContext{
         .frameGraph = context.frameGraph,
         .frameResource = sceneFrameResource,
+        .acquiredPresentationTargets = context.acquiredPresentationTargets,
+        .unavailablePresentationTargets = context.unavailablePresentationTargets,
+        .failedPresentationTargets = context.failedPresentationTargets,
     };
     if (!impl_->activeSnapshot.has_value()) {
         return discardFinalizedUiFrame(
@@ -807,28 +874,41 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
             ErrorCode::InvalidData,
             "EditorRenderPath requires frame resource context for UI descriptors");
     }
+    const auto* primaryTarget =
+        context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
+    if (primaryTarget == nullptr) {
+        return discardFinalizedUiFrame(
+            ErrorCode::InvalidState,
+            "EditorRenderPath requires the explicitly acquired primary presentation target");
+    }
+    const rhi::FrameResourceContext rhiFrameResource{
+        .frameSlot = context.renderFrameResource->frameSlot,
+        .framesInFlight = context.renderFrameResource->framesInFlight,
+        .frameSerial = context.renderFrameResource->frameSerial,
+    };
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
-    const auto backbuffer = builder.ImportBackbuffer(
-        "swapchain", frame_graph::FrameGraphTextureDesc{
-                         .width = impl_->setupDesc.outputSet.outputs[1].extent.width,
-                         .height = impl_->setupDesc.outputSet.outputs[1].extent.height,
-                         .format = impl_->setupDesc.outputSet.outputs[1].format,
-                         .initialState = rhi::ResourceState::Present,
-                         .debugName = "editor.swapchain",
-                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
-                         .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
-                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
-                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
-                         .frameSerial = context.renderFrameResource->frameSerial,
-                         .frameSlot = context.renderFrameResource->frameSlot,
-                     });
+    auto importedTarget = builder.ImportPresentationTarget("editor.primary_presentation_target",
+                                                           primaryTarget->target,
+                                                           primaryTarget->info, rhiFrameResource);
+    if (importedTarget.IsErr()) {
+        return discardFinalizedUiFrameError(std::move(importedTarget).TakeError());
+    }
+    const auto backbuffer = importedTarget.Unwrap();
+    const auto acquiredInfo = primaryTarget->info;
+    auto& presentationOutput = impl_->setupDesc.outputSet.outputs[1];
+    presentationOutput.format = acquiredInfo.colorFormat;
+    presentationOutput.extent = {
+        .width = acquiredInfo.width,
+        .height = acquiredInfo.height,
+    };
     // Add pass 3 — clear the swapchain and record ImGui draw data into it.
     // frameSlot is queried inside the execute callback because that is the
     // correct time (the callback runs in the same frame as the BeginFrame that
     // advanced the slot, but after the graph has been built).
     auto passResult = builder.BeginPass(
         "editor_swapchain", frame_graph::PassType::Graphics,
-        [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, renderFrameSlot, backbuffer,
+         acquiredInfo](frame_graph::ExecuteContext& ctx) -> Result<void> {
             const auto discardFinalizedUiFrameError = [this](Error error) -> Result<void> {
                 auto discarded = impl_->uiHost->DiscardFinalizedFrame();
                 if (discarded.IsErr()) {
@@ -838,15 +918,14 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                 }
                 return Result<void>::Err(std::move(error));
             };
-            // Query swapchain dimensions and format.
-            auto swapchainResult = ctx.device.GetSwapchain();
-            if (swapchainResult.IsErr()) {
+            auto presentationTarget =
+                ctx.ResolvePresentationTarget(backbuffer, frame_graph::FrameAccessIntent::Write);
+            if (presentationTarget.IsErr()) {
                 return discardFinalizedUiFrameError(
-                    std::move(swapchainResult)
+                    std::move(presentationTarget)
                         .TakeError()
-                        .WithContext("Editor swapchain pass failed"));
+                        .WithContext("Editor presentation target resolve failed"));
             }
-            const auto& swapchain = swapchainResult.Unwrap().get();
 
             // Refresh the Viewport texture's descriptor for this frame slot. The
             // ViewportColor handle may have been recreated this frame (panel
@@ -869,14 +948,15 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
             // Build a swapchain RenderingInfo: clear to black, finalState Present.
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.target.kind =
-                rhi::RenderingAttachmentTargetKind::Swapchain;
-            renderingInfo.colorAttachment.format = swapchain.GetFormat();
+                rhi::RenderingAttachmentTargetKind::PresentationTarget;
+            renderingInfo.colorAttachment.target.presentationTarget = presentationTarget.Unwrap();
+            renderingInfo.colorAttachment.format = acquiredInfo.colorFormat;
             renderingInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
             renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
-            renderingInfo.renderWidth = swapchain.GetWidth();
-            renderingInfo.renderHeight = swapchain.GetHeight();
+            renderingInfo.renderWidth = acquiredInfo.width;
+            renderingInfo.renderHeight = acquiredInfo.height;
             renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto beginResult = ctx.commandList.BeginRendering(renderingInfo);
@@ -930,7 +1010,14 @@ void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uin
     // metrics queried from the platform::Window, so nothing else is needed here.
 }
 
-void EditorRenderPath::Shutdown(app::EngineContext& engine) {
+void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
+    auto shutdownPolicy = ResolveEditorWorkbenchShutdownPolicy(context.disposition);
+    if (shutdownPolicy.IsErr()) {
+        DUCT_LOG_FATAL(kLogCategory, "Editor render path shutdown disposition failed: %s",
+                       std::string(shutdownPolicy.GetError().Message()).c_str());
+        std::terminate();
+    }
+    auto& engine = context.engine;
     if (impl_->uiHost) {
         if (impl_->uiHost->HasFinalizedFrame()) {
             auto discarded = impl_->uiHost->DiscardFinalizedFrame();
@@ -949,10 +1036,10 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
             std::terminate();
         }
     }
-    // Workbench teardown persists settings and therefore runs while the native
+    // Workbench teardown resolves the explicit user-state commit/discard policy while the native
     // UI generation is still alive, but only after the GPU has drained.
     if (impl_->workbench) {
-        impl_->workbench->Shutdown(engine);
+        impl_->workbench->Shutdown(engine, shutdownPolicy.Unwrap());
     }
     if (impl_->uiHost) {
         if (impl_->uiHostRetirementSubscriberRegistered) {

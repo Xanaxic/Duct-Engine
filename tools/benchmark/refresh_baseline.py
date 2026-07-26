@@ -3,18 +3,18 @@
 Usage:
     # Dry-run (preview what would be written, no file changes):
     python tools/benchmark/refresh_baseline.py \\
-        --results build/release-nmake/benchmark-results.json \\
+        --results build/release-msvc-ninja/benchmark-results.json \\
         --baseline-dir docs/reference/benchmark/baselines
 
     # Actual write (requires --confirm):
     python tools/benchmark/refresh_baseline.py \\
-        --results build/release-nmake/benchmark-results.json \\
+        --results build/release-msvc-ninja/benchmark-results.json \\
         --baseline-dir docs/reference/benchmark/baselines \\
         --confirm
 
     # Cross-machine override (use with caution):
     python tools/benchmark/refresh_baseline.py \\
-        --results build/release-nmake/benchmark-results.json \\
+        --results build/release-msvc-ninja/benchmark-results.json \\
         --baseline-dir docs/reference/benchmark/baselines \\
         --confirm --force
 

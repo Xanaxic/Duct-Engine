@@ -36,7 +36,7 @@ def test_build_test_tools_are_grouped_under_tools_build_test() -> None:
         assert not (REPO_ROOT / "tools" / tool_name).exists()
 
 
-def test_profile_build_plan_only_writes_phase_json(tmp_path: Path) -> None:
+def test_profile_build_defaults_to_msvc_ninja_and_writes_phase_json(tmp_path: Path) -> None:
     shell = _powershell()
     if shell is None:
         pytest.skip("PowerShell is required to exercise profile_build.ps1")
@@ -50,8 +50,6 @@ def test_profile_build_plan_only_writes_phase_json(tmp_path: Path) -> None:
             "Bypass",
             "-File",
             str(SCRIPT_PATH),
-            "-Preset",
-            "debug-vcpkg-nmake",
             "-PlanOnly",
             "-OutputDirectory",
             str(output_dir),
@@ -70,9 +68,9 @@ def test_profile_build_plan_only_writes_phase_json(tmp_path: Path) -> None:
     data = json.loads(profiles[0].read_text(encoding="utf-8"))
     assert data["schemaVersion"] == 1
     assert data["planOnly"] is True
-    assert data["preset"] == "debug-vcpkg-nmake"
-    assert data["buildPreset"] == "debug-vcpkg-nmake"
-    assert data["testPreset"] == "debug-nmake-no-benchmark"
+    assert data["preset"] == "debug-msvc-vcpkg-ninja"
+    assert data["buildPreset"] == "debug-msvc-vcpkg-ninja"
+    assert data["testPreset"] == "debug-msvc-ninja-no-benchmark"
 
     phases = data["phases"]
     assert [phase["name"] for phase in phases] == [
@@ -103,7 +101,7 @@ def test_profile_build_plan_only_supports_targeted_build(tmp_path: Path) -> None
             "-File",
             str(SCRIPT_PATH),
             "-Preset",
-            "debug-vcpkg-nmake",
+            "debug-msvc-vcpkg-ninja",
             "-BuildTarget",
             "duct_test_vec3",
             "-PlanOnly",
@@ -174,6 +172,45 @@ def test_profile_build_maps_msvc_ninja_to_matching_test_preset(tmp_path: Path) -
     assert data["preset"] == "debug-msvc-vcpkg-ninja"
     assert data["buildPreset"] == "debug-msvc-vcpkg-ninja"
     assert data["testPreset"] == "debug-msvc-ninja-no-benchmark"
+
+
+def test_profile_build_maps_msvc_ninja_gpu_to_canonical_gpu_test_preset(
+    tmp_path: Path,
+) -> None:
+    shell = _powershell()
+    if shell is None:
+        pytest.skip("PowerShell is required to exercise profile_build.ps1")
+
+    output_dir = tmp_path / "profile-msvc-ninja-gpu"
+    result = subprocess.run(
+        [
+            shell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(SCRIPT_PATH),
+            "-Preset",
+            "debug-msvc-vcpkg-ninja-gpu",
+            "-PlanOnly",
+            "-OutputDirectory",
+            str(output_dir),
+        ],
+        cwd=REPO_ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    profiles = sorted(output_dir.glob("*.json"))
+    assert len(profiles) == 1
+
+    data = json.loads(profiles[0].read_text(encoding="utf-8"))
+    assert data["preset"] == "debug-msvc-vcpkg-ninja-gpu"
+    assert data["buildPreset"] == "debug-msvc-vcpkg-ninja-gpu"
+    assert data["testPreset"] == "debug-gpu"
 
 
 def test_profile_build_phase_exit_is_not_captured_from_stdout_pipeline() -> None:

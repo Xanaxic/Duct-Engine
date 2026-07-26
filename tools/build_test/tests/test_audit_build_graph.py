@@ -204,3 +204,116 @@ add_custom_command(TARGET ${target} POST_BUILD
     assert result.returncode == 0, result.stdout + result.stderr
     data = json.loads(result.stdout)
     assert data["findings"] == []
+
+
+def test_startup_presentation_link_allows_private_product_owner_and_unit_tests(
+    tmp_path: Path,
+) -> None:
+    _write(
+        tmp_path / "editor-app" / "app" / "CMakeLists.txt",
+        "target_link_libraries(duct_editor_app PRIVATE duct_startup_presentation)\n",
+    )
+    _write(
+        tmp_path / "tests" / "unit" / "startup_presentation" / "CMakeLists.txt",
+        "target_link_libraries(duct_test_startup PRIVATE duct_startup_presentation)\n",
+    )
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    data = json.loads(result.stdout)
+    assert data["findings"] == []
+
+
+def test_startup_presentation_link_rejects_other_production_consumers(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "engine" / "platform" / "CMakeLists.txt",
+        "target_link_libraries(duct_platform PRIVATE duct_startup_presentation)\n",
+    )
+    _write(
+        tmp_path / "runtime-app" / "CMakeLists.txt",
+        "target_link_libraries(duct_runtime PRIVATE duct_startup_presentation)\n",
+    )
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 1
+    data = json.loads(result.stdout)
+    findings = [
+        finding
+        for finding in data["findings"]
+        if finding["code"] == "startup-presentation-consumer-not-allowed"
+    ]
+    assert {finding["target"] for finding in findings} == {"duct_platform", "duct_runtime"}
+
+
+def test_startup_presentation_target_rejects_upper_layer_and_sdl_links(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "engine" / "platform" / "startup_presentation" / "CMakeLists.txt",
+        """
+target_link_libraries(duct_startup_presentation PRIVATE
+    duct_application
+    SDL3::SDL3
+)
+""".lstrip(),
+    )
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 1
+    data = json.loads(result.stdout)
+    findings = [
+        finding
+        for finding in data["findings"]
+        if finding["code"] == "startup-presentation-dependency-not-allowed"
+    ]
+    assert len(findings) == 1
+    assert findings[0]["target"] == "duct_startup_presentation"
+    assert "duct_application" in findings[0]["message"]
+    assert "SDL3::SDL3" in findings[0]["message"]
+
+
+def test_startup_presentation_product_link_must_be_private(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "editor-app" / "app" / "CMakeLists.txt",
+        "target_link_libraries(duct_editor_app PUBLIC duct_startup_presentation)\n",
+    )
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 1
+    data = json.loads(result.stdout)
+    assert any(
+        finding["code"] == "startup-presentation-product-link-not-private"
+        and finding["target"] == "duct_editor_app"
+        for finding in data["findings"]
+    )
+
+
+def test_duct_platform_rejects_startup_compositor_native_libraries(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "engine" / "platform" / "CMakeLists.txt",
+        """
+target_link_libraries(duct_platform PRIVATE
+    d2d1
+    dwrite
+    windowscodecs
+)
+""".lstrip(),
+    )
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 1
+    data = json.loads(result.stdout)
+    findings = [
+        finding
+        for finding in data["findings"]
+        if finding["code"] == "platform-startup-native-library-leak"
+    ]
+    assert len(findings) == 1
+    assert findings[0]["target"] == "duct_platform"
+    assert all(
+        library in findings[0]["message"]
+        for library in ("d2d1", "dwrite", "windowscodecs")
+    )

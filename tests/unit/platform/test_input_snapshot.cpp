@@ -29,8 +29,8 @@ static Event MakeKeyUp(std::int32_t key) {
 static Event MakeMouseMove(float x, float y, float dx, float dy) {
     Event e{};
     e.type = EventType::MouseMove;
-    e.data.mouseMove.x = x;
-    e.data.mouseMove.y = y;
+    e.data.mouseMove.position.local = {.x = x, .y = y};
+    e.data.mouseMove.position.hasLocal = true;
     e.data.mouseMove.dx = dx;
     e.data.mouseMove.dy = dy;
     return e;
@@ -294,9 +294,8 @@ TEST(InputSnapshot, MouseButtonEdgesAreVisibleInTheEventFrame) {
 TEST(InputSnapshot, MouseButtonCoordinatesUpdatePositionWithoutMotionEvent) {
     duct::platform::Input input;
     auto pressed = MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left));
-    pressed.data.mouseButton.hasPosition = true;
-    pressed.data.mouseButton.x = 219.0F;
-    pressed.data.mouseButton.y = 87.0F;
+    pressed.data.mouseButton.position.local = {.x = 219.0F, .y = 87.0F};
+    pressed.data.mouseButton.position.hasLocal = true;
 
     input.ApplyEvent(pressed);
 
@@ -310,7 +309,7 @@ TEST(InputSnapshot, ButtonOnlyMouseEventPreservesExistingPosition) {
     input.ApplyEvent(MakeMouseMove(73.0F, 41.0F, 0.0F, 0.0F));
 
     const auto pressed = MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left));
-    EXPECT_FALSE(pressed.data.mouseButton.hasPosition);
+    EXPECT_FALSE(pressed.data.mouseButton.position.hasLocal);
     input.ApplyEvent(pressed);
 
     const auto [x, y] = input.GetMousePosition();
@@ -319,7 +318,7 @@ TEST(InputSnapshot, ButtonOnlyMouseEventPreservesExistingPosition) {
     EXPECT_TRUE(input.IsMouseButtonDown(MouseButton::Left));
 
     const auto released = MakeMouseButtonUp(static_cast<std::uint8_t>(MouseButton::Left));
-    EXPECT_FALSE(released.data.mouseButton.hasPosition);
+    EXPECT_FALSE(released.data.mouseButton.position.hasLocal);
     input.ApplyEvent(released);
 
     const auto [releasedX, releasedY] = input.GetMousePosition();
@@ -333,14 +332,29 @@ TEST(InputSnapshot, PositionedMouseEventAcceptsOriginCoordinates) {
     input.ApplyEvent(MakeMouseMove(73.0F, 41.0F, 0.0F, 0.0F));
 
     auto pressed = MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left));
-    pressed.data.mouseButton.hasPosition = true;
-    pressed.data.mouseButton.x = 0.0F;
-    pressed.data.mouseButton.y = 0.0F;
+    pressed.data.mouseButton.position.local = {.x = 0.0F, .y = 0.0F};
+    pressed.data.mouseButton.position.hasLocal = true;
     input.ApplyEvent(pressed);
 
     const auto [x, y] = input.GetMousePosition();
     EXPECT_FLOAT_EQ(x, 0.0F);
     EXPECT_FLOAT_EQ(y, 0.0F);
+}
+
+TEST(InputSnapshot, DesktopPointerPositionNeverOverridesWindowLocalInputState) {
+    duct::platform::Input input;
+    auto motion = MakeMouseMove(73.0F, 41.0F, 2.0F, -1.0F);
+    motion.data.mouseMove.position.desktop = {.x = -1527.0F, .y = 121.0F};
+    motion.data.mouseMove.position.hasDesktop = true;
+
+    input.ApplyEvent(motion);
+
+    const auto [x, y] = input.GetMousePosition();
+    EXPECT_FLOAT_EQ(x, 73.0F);
+    EXPECT_FLOAT_EQ(y, 41.0F);
+    const auto [dx, dy] = input.GetMouseDelta();
+    EXPECT_FLOAT_EQ(dx, 2.0F);
+    EXPECT_FLOAT_EQ(dy, -1.0F);
 }
 
 TEST(InputSnapshot, UnknownKeyEventsNeverSetKeyState) {
@@ -425,4 +439,32 @@ TEST(InputSnapshot, RawModifierMaskAccessible) {
     input.ApplyEvent(MakeKeyDownWithModifiers(static_cast<std::int32_t>(KeyCode::A),
                                               KeyModifierFlags{}, 0x00C3u));
     EXPECT_EQ(input.GetModifierMask(), 0x00C3u);
+}
+
+TEST(InputSnapshot, FocusLossReleasesHeldKeysButtonsAndModifiersInCurrentFrame) {
+    Input input;
+    input.BeginFrame();
+    input.ApplyEvent(MakeKeyDownWithModifiers(
+        static_cast<std::int32_t>(KeyCode::A),
+        KeyModifierFlags{.bits = KeyModifierBit(KeyModifier::Ctrl)}, 0x0040u));
+    input.ApplyEvent(MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left)));
+
+    input.ReleaseAllForFocusLoss();
+
+    EXPECT_FALSE(input.IsKeyDown(KeyCode::A));
+    EXPECT_TRUE(input.WasKeyReleased(KeyCode::A));
+    EXPECT_FALSE(input.IsMouseButtonDown(MouseButton::Left));
+    EXPECT_TRUE(input.WasMouseButtonReleased(MouseButton::Left));
+    EXPECT_FALSE(input.IsCtrlDown());
+    EXPECT_EQ(input.GetModifierMask(), 0U);
+}
+
+TEST(InputSnapshot, FocusLossDoesNotInventReleaseEdgesForControlsThatWereUp) {
+    Input input;
+    input.BeginFrame();
+
+    input.ReleaseAllForFocusLoss();
+
+    EXPECT_FALSE(input.WasKeyReleased(KeyCode::A));
+    EXPECT_FALSE(input.WasMouseButtonReleased(MouseButton::Left));
 }

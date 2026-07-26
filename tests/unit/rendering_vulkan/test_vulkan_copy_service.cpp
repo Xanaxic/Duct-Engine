@@ -13,6 +13,8 @@ namespace {
 
 using duct::ErrorCode;
 using duct::Result;
+using duct::rhi::BlockingBufferCopy;
+using duct::rhi::BlockingCopyCommand;
 using duct::rhi::BufferHandle;
 using duct::rhi::BufferInfo;
 using duct::rhi::BufferTextureCopyRegion;
@@ -143,6 +145,28 @@ TEST(VulkanCopyService, CopyTextureToBufferRejectsActiveFrameBeforeResourceLooku
     auto result = service.CopyTextureToBuffer(TextureHandle{1, 1}, BufferHandle{2, 1}, {});
 
     ExpectActiveFrameError(result);
+    EXPECT_FALSE(probe.resourceLookupCalled);
+    EXPECT_FALSE(probe.markedIdle);
+}
+
+TEST(VulkanCopyService, BlockingCopyBatchRejectsActiveFrameBeforeResourceLookup) {
+    CopyServiceProbe probe;
+    VulkanCopyService service;
+    InitActiveFrameService(service, probe);
+    const std::array<BlockingCopyCommand, 1> commands{
+        BlockingBufferCopy{
+            .src = BufferHandle{1, 1},
+            .dst = BufferHandle{2, 1},
+            .size = 16,
+        },
+    };
+
+    auto result = service.ExecuteBlockingCopyBatch(commands);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_TRUE(std::string_view(result.GetError().Message()).find("frame is in progress") !=
+                std::string_view::npos);
     EXPECT_FALSE(probe.resourceLookupCalled);
     EXPECT_FALSE(probe.markedIdle);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/application/render_frame_completion.h"
 #include "engine/core/error/result.h"
 
 #include <memory>
@@ -30,7 +31,7 @@ class RenderFrameTransaction final {
     RenderFrameTransaction(const RenderFrameTransaction&) = delete;
     auto operator=(const RenderFrameTransaction&) -> RenderFrameTransaction& = delete;
 
-    [[nodiscard]] auto Run() -> Result<void>;
+    [[nodiscard]] auto Run() -> Result<RenderFrameCompletion>;
 
   private:
     struct Impl;

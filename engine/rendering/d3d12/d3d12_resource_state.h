@@ -19,7 +19,10 @@ namespace duct::rhi::d3d12 {
 
 // D3D12 has one resource-state enum, but RHI states still have buffer/texture
 // context. Keep the split explicit so texture-only and buffer-only states fail
-// early instead of becoming silent COMMON-state fallbacks.
+// early instead of becoming silent COMMON-state fallbacks. Logical Undefined
+// maps explicitly to native COMMON: D3D12 requires a concrete creation/before
+// state while the RHI uses Undefined as a logical placed-resource creation state
+// and as a barrier source for discarded contents.
 [[nodiscard]] auto ToD3D12BufferState(ResourceState state) -> Result<D3D12_RESOURCE_STATES>;
 [[nodiscard]] auto ToD3D12TextureState(ResourceState state) -> Result<D3D12_RESOURCE_STATES>;
 [[nodiscard]] auto ToD3D12AccelerationStructureState(ResourceState state)

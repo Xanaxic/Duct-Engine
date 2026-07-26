@@ -37,6 +37,9 @@ Application / EngineContext
 runtime upload tickets. Forward/postprocess tonemap also routes bind group and sampler ownership
 through the runtime. `duct_gpu_upload` remains a Resource-facing request builder; execution, ticket
 state, visibility proof, descriptor ownership, and retirement are runtime responsibilities.
+Forward startup residency opens one move-only `RenderResidencyUploadTransaction`, threads it through
+scene extraction plus mesh/texture/material/environment resolution, and submits it at the explicit
+pre-frame boundary. Records remain `Uploading` until the synchronous batch proof succeeds.
 
 本文是 GPU Runtime 总入口。Descriptor/bindless、pipeline cache、GPU memory、frame resource sync、
 CPU resource upload glue 的细节仍拆到专门文档。
@@ -62,13 +65,14 @@ Current `engine/rendering/gpu_runtime/` scope:
 | RHI resources | Runtime-owned buffer, texture, and bind group creation/destruction go through `Create*` / `Retire*` APIs. Actual backend allocation remains owned by RHI. |
 | Retirement | Runtime records use explicit `rhi::GpuRetirementToken`. Allocation records transition `Live -> Retiring -> Free`; sampler records transition `Live -> Retiring` and cannot be resurrected while pending retire. `CollectRetired()` is the only reuse/destroy gate. Product/runtime-owned buffer, texture, bind group, and sampler cleanup after idle or synchronous completed work uses the shared `gpu_runtime::RetireAfterAlreadyCompletedWork()` helper instead of product-local token/retire/collect helpers. |
 | Runtime handles | Generation-safe runtime-only handles cover allocation tracking, descriptor allocation, bindless slots, upload tickets, and readback tickets. They are not persistent identity and are not serialized. |
-| Upload execution | `UploadBuffer()` and `UploadTexture2D()` execute through the runtime and return `GpuUploadTicket`. Current staging-copy execution uses logical staging-ring accounting plus a per-upload synchronous RHI staging buffer/copy/wait path; persistent mapped physical staging chunks are deferred. Staging-copy completion requires a retired GPU token; direct-write visibility requires `GpuUploadVisibilityProof` and range-checked flush coverage for non-coherent memory. Resident uploads must be consumed with `ConsumeUpload()`. |
+| Upload execution | Legacy `UploadBuffer()` / `UploadTexture2D()` keep their public ticket semantics. Explicit `BeginUploadBatch()` + `QueueUpload()` + `SubmitUploadBatch()` consolidate owned CPU payloads into one transient CPU-to-GPU staging buffer and call RHI v5 `ExecuteBlockingCopyBatch()` once; after the real synchronous completion proof, every ticket becomes `Resident`, or any staging/native/validation failure marks every created ticket `Failed`. `ConsumeUploadBatch()` atomically consumes the resident set. Empty submit is terminal without RHI work; `AbortUploadBatch()` and move-only RAII prevent abandoned open batches. Direct CPU-visible writes remain the legacy no-submit path because they do not need a copy command. Persistent mapped physical staging chunks remain deferred. |
 | Texture layout | Runtime upload validation supports explicit format BPP, mip/layer/subresource bounds, tight or padded source `rowPitch`, and backend-aligned RHI copy layout via `bufferRowLength`/`bufferImageHeight`. When source rows are tighter than the backend copy-row alignment (for example D3D12 256B rows), `UploadTexture2D()` repacks into an aligned staging buffer instead of forcing asset/residency callers to encode backend copy padding. Depth/stencil and block-compressed uploads remain explicit unsupported contracts. |
 | Descriptor/bindless v0 | The runtime owns fixed-capacity global/frame/transient/bindless-table/sampler-cache descriptor scopes, bind group allocation/update/retirement, bindless slot records, sampler cache lifetime, stale-handle rejection, bind-group write tokens, and scope/table/type/capacity/high-water diagnostics. Production forward residency and postprocess tonemap descriptor/sampler paths use these runtime APIs instead of direct RHI allocation/free. |
 | Runtime allocation ledger | `GpuAllocationDesc` / `GpuAllocationHandle` / ledger snapshots describe runtime-controlled pools, staging/readback/tickets, descriptors, bindless slots, staging ring occupancy, readback queue occupancy, and placed/transient suballocation intent. They do not mirror every committed RHI buffer/texture. |
 | Runtime setup diagnostics | `GpuRuntime::CaptureSetupDiagnostics()` reports setup-visible support/unsupported state for buffer-device-address/GPU virtual address, acceleration structures, sparse/tiled binding, texture compression, and defrag relocation. `DeviceAddressable` usage is rejected unless the borrowed RHI device advertises the named capability. Sparse/tiled binding is modeled as its own future allocation strategy, not as a placed-resource variant. |
 | Runtime pressure/leak diagnostics | `GpuRuntime::CaptureMemoryBudgetSnapshot()` consumes either a backend/provider budget snapshot or a deterministic fake provider for tests; `CapturePressureDiagnostics()` reports memory-budget, descriptor-pool, bindless-table, sampler-cache, and upload-staging pressure while leaving asset eviction selection to upper layers; `CaptureLeakReport()` excludes consumed upload/readback tickets and splits runtime ledger categories from RHI committed/backing resource ledgers. |
-| Concurrency | Public allocation, descriptor/bindless, upload, and readback entry points are thread-safe through a v0 coarse mutex. Same-slot descriptor writes and same-handle bind group updates require runtime-issued write tokens; concurrent same-slot writes or update-vs-retire races are rejected instead of racing silently. |
+| Upload submission diagnostics | `CaptureUploadSubmissionDiagnostics()` separates direct-write operations/bytes from staging-copy operations/bytes and reports blocking submission count, cumulative blocking nanoseconds, and maximum copies per submission. The real DamagedHelmet Forward gate asserts that all startup staging copies remain one blocking submission on Vulkan and D3D12. |
+| Concurrency | Runtime-owned global allocation, descriptor/bindless, ticket, and readback state is protected by a v0 coarse mutex. Each move-only `GpuUploadBatch` is caller-confined while open; concurrent mutation of the same batch is not supported. Same-slot descriptor writes and same-handle bind group updates require runtime-issued write tokens; concurrent same-slot writes or update-vs-retire races are rejected instead of racing silently. |
 | Error policy | Invalid device/resource/data/copy failures return `Result<T>`/`Result<void>` errors. |
 | Layer boundary | No dependency on Resource, Scene, ECS, importer, JSON, or Vulkan-native app code. |
 
@@ -101,10 +105,15 @@ Adjacent but separate:
 8. Future unsupported backend tiers must be observable during setup; acceleration-structure,
    sparse/tiled, compression, DeviceAddressable, and defrag seams cannot silently fall back to
    ordinary buffers, placed resources, or default descriptors.
+9. `RenderResidencyManager` allows one active upload transaction. Every residency request during
+   that window must join it; success publishes all new records as `Resident`, while submit failure,
+   explicit abort, or RAII destruction rolls every new record back in reverse dependency order.
 
 ## Planned Work
 
-- Async/multi-queue backend execution of the upload/readback queue against dedicated copy command lists; current RF-10 runtime execution is single-queue and token-proven.
+- Async/multi-queue backend execution of the upload/readback queue against dedicated copy command
+  lists; the current explicit batch is deliberately single-queue, synchronous, and completion-proven.
+- Persistent mapped physical staging rings and silent splitting of oversized batches remain deferred.
 - Shader-visible bindless table binding and material indirection beyond the current typed residency path.
 - Pipeline cache integration after shader reflection owns layout/push-constant contracts.
 - Backend execution still needs to wire pressure/leak diagnostics into product debug views and streaming

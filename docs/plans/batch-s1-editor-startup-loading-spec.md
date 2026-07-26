@@ -1,7 +1,8 @@
 # Batch S1 — Editor Startup Loading 可执行规格
 
-Status: joint architecture review complete; execute S1-0 proof before production implementation
-(2026-07-20)
+Status: S1-D/S1-E implementation and unified automated verification passed; real 150% Project
+Manager, visible Splash/focus/black-frame oracle, and final 3200 x 1800 asset replacement remain
+manual/product acceptance gates (2026-07-22)
 
 Date: 2026-07-20
 
@@ -135,8 +136,8 @@ legacy `<dpiAware>true/pm</dpiAware>` 与有序 `<dpiAwareness>PerMonitorV2, Per
 | `Application::Create()` 显式同步初始化 | `engine/application/application.cpp` | 阶段报告包裹真实顺序，不建立另一套执行器 |
 | Workspace window 当前创建即显示 | `engine/platform/window.h`、`sdl3/window_sdl3.cpp` | 需补 initial visibility/show/activate contract，消除 Splash 后方窗口闪烁 |
 | SDL3 create path 未设置 hidden，且当前无 show API | `engine/platform/sdl3/platform_sdl3.cpp`、SDL3 官方 contract | 默认会隐式显示；S1 必须显式设置 hidden/deferred policy，不能靠启动时序碰运气 |
-| SDL create path 当前无条件设置 Vulkan window property | `platform_sdl3.cpp` | D3D12 虽有真实 backend，也不能假设 deferred present 与 Vulkan 相同；S1-0 必须双 backend 实测 |
-| Application 当前没有产品 backend 选择入口 | `application.cpp` 构造 `RHIConfig` 时未设置 `preferredBackend`；`rhi_config.h` 默认 Vulkan | 双 backend lab 通过不等于 Editor 产品入口闭合；S1-P 必须补 config -> surface intent -> RHI 选择链 |
+| SDL create path 已按 `WindowSurfaceIntent` 设置 capability | `platform.h`、`window_surface_policy_sdl3_internal.cpp` | Vulkan 才设置 SDL Vulkan property；D3D12/native-handle-only 不再被强制声明 Vulkan |
+| Application 产品 backend 选择入口已闭合 | `rendering_backend_selection.cpp`、`application.cpp`、双 backend Application GPU integration | config 在单点同时决定 surface intent 与 RHI preferred backend，并核验实际 device backend；不允许 fallback |
 | RenderPath factory 只有 context + shaderDir | `engine/application/application.h`、`create_render_path.h` | 用 creation-scoped context move owner-scoped gate writer；完整 transaction 不进入 RenderPath/`EngineContext` |
 | shader package 是预编译 bytecode + reflection/variant | `engine/rendering/shader_system/shader_library.*` | 文案使用 Loading/Validating packages，不得使用 Compiling shaders |
 | pipeline/module 在 render runtime 创建期建立 | `editor-app/app/render/editor_render_path.cpp` | 首帧 required pipeline 失败是 startup fatal |
@@ -146,7 +147,7 @@ legacy `<dpiAware>true/pm</dpiAware>` 与有序 `<dpiAwareness>PerMonitorV2, Per
 | RHI `Presented` 自身仍需 native-status 审计 | D3D12 当前把所有非失败 HRESULT 构造成 `RhiPresentedSubmission`；Vulkan 当前又把 present-time `VK_ERROR_OUT_OF_DATE_KHR` 吞成 `Result<void>::Ok()` 后构造成 Presented | S1-0/S1-C 间必须让只有可证实的 native present success 进入 `Presented`；out-of-date/occluded 映射到已提交但未 present 的 typed outcome，未知 status fail closed |
 | RHI `Presented` 当前只携 GPU progress，不携该次 swapchain extent | `rhi_device.h` 的 `RhiPresentedSubmission` 只有 `GpuProgressValue`；Application 若事后查询 swapchain，拿到的不再是与该次 Present 原子绑定的事实 | RHI v3 的 per-target Presented alternative 必须携带提交时捕获的非零 extent，Application 只做类型映射，不从 layout/Window/事后查询猜测 |
 | `FramebufferExtent` 已由 resize coordinator 定义 | `engine/application/window_resize_coordinator.h` | app frame completion 复用现有 `app::FramebufferExtent`，禁止在新 header 再定义同名结构 |
-| Editor 没有进程级 DPI manifest | `resources/windows/editor.rc` 只有 icon/version；native Splash 在 CLI 路径可能先于 SDL 创建 HWND | S1-D 必须由 editor executable manifest 在任何 HWND 前声明 Per-Monitor V2，并验证 PM/CLI/Splash/Workspace awareness 一致；presentation target 不调用进程 DPI setter |
+| Editor 已有进程级 DPI manifest | `resources/windows/editor.manifest` 作为 `duct_editor` linker manifest 输入；无窗口 executable integration gate 在 bootstrap/SDL/HWND 前同时验证 resource ID 1 内的 legacy `true/pm`、modern `PerMonitorV2, PerMonitor` 与 effective Per-Monitor V2 context | S1-D 后续仍须验证 PM/CLI/Splash/Workspace window awareness 一致；presentation target 不调用进程 DPI setter |
 | startup scene 缺失会创建未保存场景；现存文件损坏返回 Err | `editor-app/app/workbench/document/editor_scene_binding.cpp` | 缺失是 recovered；损坏在无错误文档 UI 的 S1 中是 fatal |
 | layout 缺失/数据损坏可诊断恢复，但 invariant 错误仍返回 Err | layout manager / DGUI dock layout path | 只允许明确的 recovered，禁止“一律静默默认” |
 | 当前 Asset Database 是 tool-side offline target | `tools/asset_database/`、resource architecture docs | S1 不把它接入 Editor runtime |
@@ -1105,17 +1106,19 @@ struct StartupWindowUnavailable { Error diagnostic; };
 using StartupWindowCapability =
     std::variant<StartupWindowAvailable, StartupWindowUnavailable>;
 
-enum class StartupWindowUpdateOutcome : std::uint8_t {
-    Applied,
-    ClosedByUser,
+class IStartupWindowEventSink {
+  public:
+    virtual ~IStartupWindowEventSink() = default;
+    virtual void OnUserExitRequested() noexcept = 0;
 };
 
 class StartupWindow final {
   public:
     static auto QueryCapability() -> StartupWindowCapability;
-    static auto Create(StartupSplashSpec, StartupSplashSnapshot)
+    static auto Create(StartupSplashSpec, StartupSplashSnapshot,
+                       std::shared_ptr<IStartupWindowEventSink> = nullptr)
         -> Result<StartupWindow>;
-    auto Update(StartupSplashSnapshot) -> Result<StartupWindowUpdateOutcome>;
+    auto Update(StartupSplashSnapshot) -> Result<void>;
     auto Close() -> Result<void>;
 };
 ```
@@ -1168,19 +1171,20 @@ Windows v0 使用：
 - `Update` 只复制 snapshot 到 mutex-protected latest slot，并 `PostMessage` 唤醒；不排队播放旧进度；
 - `EndDraw()` 返回 `D2DERR_RECREATE_TARGET` 时在 native thread 重建 device-dependent resources；
   同一 generation 重建再次失败则关闭 presentation 并返回/记录原始 `HRESULT`，不无限重试；
-- native thread 的异步 failure/ClosedByUser 是 sticky single-assignment mailbox；下一次 `Update` 必须先
+- native thread 的异步 failure 是 sticky single-assignment mailbox；下一次 `Update` 必须先
   消费它，若直到 terminal 都没有新 snapshot，则 `Close` 在确保 thread/HWND 已收口后返回该原始 failure。
-  `Applied` 只表示 snapshot 已成功投递，不能声称某次 `EndDraw` 已同步完成；
-- native thread 永不回调 Application/editor 对象；
-- 客户区无交互控件，背景安全区按 native hit-test 提供 drag；用户点击系统 Close 只关闭 presentation，
-  startup transaction 继续 headless，不把“关图”解释成“取消开项目”；
+  成功的 `Update()` 只表示 snapshot 已成功投递，不能声称某次 `EndDraw` 已同步完成；
+- native thread 只允许调用 platform-neutral、`noexcept` 的 `IStartupWindowEventSink`；产品 sink 只写
+  thread-safe cancellation signal，不在 native thread 销毁窗口或操作 transaction；
+- 客户区无交互控件，背景安全区按 native hit-test 提供 drag；用户主动聚焦后使用 Alt+F4/系统 Close
+  表示取消整个 Editor 启动；
 - `Close` 第一次发关闭消息并 join，成功后重复调用幂等返回 Ok；显式 Close 后 `Update` 返回
   InvalidState；析构只做 no-throw 安全兜底，显式 `Close` 错误仍由调用者处理；
 - reveal delay 初始为 120 ms：启动更快时窗口从未 show，不人为拖慢；
 - 可见时仅在 snapshot 到达或 30 Hz 动效 tick 重绘，不 busy-spin；
-- Splash 用户关闭/系统关机消息只结束 presentation，不直接退出 engine transaction；`Update` 在首次
-  观察用户关闭时返回 `Ok(StartupWindowUpdateOutcome::ClosedByUser)`，observer 将自身
-  切换为 headless 并停止后续 `Update`。
+- Splash 用户关闭/系统关机消息先写入 first-wins `StartupAbortSignal`；writer/Ready 边界返回
+  `OperationCancelled`。Application 完成 render/GPU/RHI/Window 清理后，bootstrap coordinator 才把
+  transaction 终结为 `Aborted`，terminal observer 最后关闭/join presentation。
 
 “主线程每次进度回调 pump 一下”的实现禁止进入产品，因为任一 shader/RHI 长调用都会让窗口停止
 响应并被系统标成 hung。
@@ -1377,11 +1381,36 @@ surface-stable、post-show Present 成功，probe 进程内 native/SDL 窗口 DP
 可移动；evidence ledger 的环境 fingerprint、命令和原始 artifacts 完整可复核。任一 backend 不成立，停止
 Track S 并报告证据；不得先实现后赌。
 
+#### S1-0 执行记录（2026-07-20）
+
+S1-0 已在 clean commit `9a2e3216d8201ad7b0af660b5276d44d03bae9d4` 通过。详细环境、命令、
+raw artifacts、逐文件 SHA-256 与适用边界以
+[`docs/reference/startup-handoff-probe-baseline.md`](../reference/startup-handoff-probe-baseline.md)
+为准。
+
+- 胜出机制固定为双 backend 共用 `sdl-hidden`：final geometry hidden create -> backend create ->
+  prepared Present -> `SDL_ShowWindow` + no-activate Z-order -> event pump/settle -> post-show Present ->
+  close Splash -> activate。production 不得静默替换为另一套顺序；
+- D3D12 hidden/post-show `Present` 都返回精确 `S_OK`（raw HRESULT `0x0`），flip-discard back-buffer
+  index 分别 `0 -> 1`、`1 -> 2`；只有精确 `S_OK` 被分类为 Presented；
+- Vulkan hidden/post-show 的 acquire、queue Present、per-swapchain result 与 queue idle 都是
+  `VK_SUCCESS`；实际启用 instance extensions 为 `VK_KHR_surface`、`VK_KHR_win32_surface`、
+  `VK_EXT_debug_utils`，device extension 为 `VK_KHR_swapchain`，optional core feature count 为 0；
+- 两条路径 reveal 前后 client/drawable/swapchain extent 都保持 `1280 x 720`，window/surface、
+  swapchain 与 generation identity 稳定；clean run 均保持 foreground owner 不变，后续 focus handoff 成功；
+- D3D12/DXGI debug 为 0 warning/0 error；Vulkan validation 为 0 warning/0 error；prepared、post-show、
+  activated 三帧截图均通过 HWND ownership 与预期 clear-color 检查，并经人工复核无黑/白 Workspace 帧；
+- `dwm-cloak`、`offscreen-visible`、`layered-alpha` 只保留为 Vulkan dirty diagnostic，不准入、不进入
+  production。未带 HWND ownership sampling 的 Desktop BitBlt 证据方式已被拒绝；capture-only Z-order
+  override 不是 reveal 机制；
+- 该结论只覆盖基线账本记录的单一 OS/driver/SDK/runtime/GPU/display/presentation-policy 组合。环境变化
+  必须重跑；direct-RHI lab 通过不代表正式 Editor 已有 D3D12 backend selection 或正确 surface intent。
+
 ### S1-P — 产品 backend selection 与 Window surface intent 前置闭环
 
-原因：当前 `Application::Create()` 构造 `RHIConfig` 时没有设置 `preferredBackend`，默认只走 Vulkan；
-`Platform::CreateWindow()` 又无条件设置 SDL Vulkan property。S1-0 的 direct-RHI lab 证据不能冒充
-Editor 产品入口。
+启动时基线原因（现已由本节闭合）：S1-P 前 `Application::Create()` 构造 `RHIConfig` 时没有设置
+`preferredBackend`，默认只走 Vulkan；`Platform::CreateWindow()` 又无条件设置 SDL Vulkan property。
+S1-0 的 direct-RHI lab 证据不能冒充 Editor 产品入口。
 
 改动：
 
@@ -1407,6 +1436,28 @@ Editor 产品入口。
 
 完成门：同一正式 Application 创建链能由 config 确定地进入 Vulkan 或 D3D12，且不存在
 “配置 D3D12、实际 Vulkan”或 D3D12 window 仍被强制声明 Vulkan 的状态。未闭合不得进入 S1-A。
+
+#### S1-P 执行记录（2026-07-20）
+
+S1-P 已通过，后续阶段必须复用这里落地的单一选择链，禁止在 Editor/bootstrap/local lab 再做第二套
+backend 映射：
+
+- Core config 在 `1492ccd9` 增加 additive `rendering.backend`；缺字段保持 Vulkan，未知/未加引号值
+  fail-closed；
+- Platform 在 `ff318a27` 增加 `WindowSurfaceIntent` 与唯一 SDL property policy；纯属性测试证明
+  `NativeHandleOnly` 不产生 Vulkan property、`VulkanSurface` 才产生，未知 intent 返回 `InvalidData`；
+- Application 通过 `RenderingBackendSelection` 一次性生成 Window surface intent 和
+  `RHIConfig::preferredBackend`，并在 device 创建后核验 `RHIDevice::GetBackend()`；D3D12
+  disabled/unsupported 仍由 dispatch 返回显式 `BackendFailure`，Application 没有 Vulkan retry；
+- `duct_test_application_backend_selection` 3/3、Application unit label 74/74、相关 Platform tests
+  54/54、D3D12-enabled dispatch 4/4 通过；`duct_runtime`、`duct_editor` 与双后端 integration target
+  在 MSVC+Ninja `/W4 /WX` 下编译通过；
+- 同一 Ninja tree 临时以 `DUCT_RHI_ENABLE_D3D12=OFF` 重配置后，dispatch 4/4 通过，正式
+  Application D3D12 负向用例收到 `BackendFailure: D3D12 backend is disabled in this build`，factory
+  未被调用且没有 Vulkan fallback；随后已显式恢复 `DUCT_RHI_ENABLE_D3D12=ON` 并重建最终目标；
+- opt-in `duct_test_application_backend_selection_gpu` 2/2 通过：临时 Vulkan TOML 得到实际 Vulkan
+  device 且 SDL window 含 Vulkan flag；临时 D3D12 TOML 得到实际 D3D12 device 且 SDL window 不含
+  Vulkan flag。两条都从正式 `Application::Create()` 入口执行，不使用 direct-RHI lab 代替。
 
 ### S1-A — Startup contract
 
@@ -1435,6 +1486,27 @@ Editor 产品入口。
 完成门：不接任何真实启动代码时，纯 contract 已能证明全部状态不变量、segment authority 与 terminal
 authority 不可由同一个下层 capability 获得。
 
+#### S1-A 执行记录（2026-07-20）
+
+S1-A 的纯 contract 已通过；本阶段没有把 transaction 接入任何真实启动路径，也没有创建假 gate：
+
+- 新增 `StartupGateId`、冻结 `StartupGateSpec` plan、`StartupTransaction`、owned snapshot、普通/terminal
+  observer callback，以及 move-only `StartupGateWriter`；
+- ID 统一校验 ASCII lower-snake dotted namespace、至少两段与 96-byte 上限；空 plan、重复 ID 和非法 ID
+  fail-closed；
+- writer 只持 weak control + transaction-local segment token，空/unknown/non-contiguous/overlap/duplicate
+  签发、越序、跨 segment、foreign active gate、exhausted、moved-from、terminal、expired、foreign-thread 与
+  observer-reentrant mutation 全部返回显式错误；编译期断言证明 writer 没有 Fail/Abort/MarkReady surface；
+- local progress 使用 `uint64_t` 有理数和无乘法溢出的精确比较，拒绝 zero-total/over-total，并对 owner
+  回退样本保持 monotonic visible fraction；snapshot 的 ID/detail 都是 owned copy，sequence 从 1 严格递增；
+- Ready/Failed/Aborted 互斥且 one-shot；Fail 必须绑定 active gate 且不增加 completed count；null observer
+  保持完整 headless state machine；observer 首错被保存并立即 detach，terminal callback 最多一次且结束后
+  不再保活 observer/native resource；writer 本身不延长 transaction/observer lifetime；
+- `duct_test_startup_transaction` 在 MSVC+Ninja `/W4 /WX` 下 18/18 通过，Application unit label
+  92/92 通过，`duct_runtime` / `duct_editor` 完成链接。产品 module-owned gate
+  constants、text catalog 与真实执行点仍按 7.3 的同 patch 规则在 S1-C 接线时一起落地，禁止提前制造只在
+  plan 中存在的假事实。
+
 ### S1-B — Bootstrap outcome 与项目身份
 
 改动：
@@ -1460,6 +1532,57 @@ authority 不可由同一个下层 capability 获得。
    recovery；process-bootstrap prerequisite 不伪造为 workspace outcome；
 7. 测 startup failure recovery 一次、已 Show 后失败仍先销毁 Workspace 再关闭 Splash、重复失败无 stale
    recovery、CLI startup error、post-ready fatal。
+
+#### S1-B1 Project identity 执行记录（2026-07-20）
+
+S1-B 的 ProjectId 时间窗已作为独立可验收子任务通过；typed outcome 与 shutdown disposition 仍按本节
+步骤 4—7 继续执行：
+
+- `ResolveEditorBootstrap()` 不再提前 `LoadProject()`，只把 CLI path 或 PM typed request 归一化为 owned
+  `EditorWorkspaceLaunchCandidate`；coordinator 进入 Workspace 状态后才执行 manifest IO；
+- PM candidate 保留 expected ProjectId 与 recent/create origin，CLI candidate 初始不伪造二者；validation
+  失败统一回 Project Manager，且只有真实 PM origin 才附带 recovery；
+- validation 得到的 canonical path 与 ProjectId 经 `EditorLaunchDesc.expectedProjectId` 传入
+  `ApplicationDesc.expectedProjectId`；Application 在自己的 `LoadProject()` 结果上再次比较，identity
+  mismatch 在 Platform startup 前以 `InvalidData` 显式失败并同时报告 expected/loaded ID；
+- MSVC+Ninja 聚焦编译完成，ProjectId/bootstrap 聚焦 CTest 21/21 通过，`duct_runtime` / `duct_editor`
+  完成链接。完整 Application/editor-app label、architecture/tooling gates 作为本子任务提交前证据执行。
+
+#### S1-B2 Shutdown disposition 执行记录（2026-07-20）
+
+S1-B 的 cleanup/commit 分离已作为第二个独立子任务通过；typed pre-ready outcome 仍按步骤 4、6、7
+继续执行：
+
+- `IRenderPath::Shutdown` 全仓一次性迁移到 `RenderPathShutdownContext`，由 Application 持有并传递
+  `RenderPathShutdownDisposition::{NormalExit, StartupFailed, RuntimeFailure}`；无双签名 compatibility shim；
+- 当前 Application 对成功 `Run()` 记录 `NormalExit`，对失败记录 `RuntimeFailure`；`StartupFailed` 已是
+  closed contract，但只有下一子任务的 startup-aware owner 才能选择，Editor 不猜 transaction state；
+- `EditorRenderPath` 把 Normal/Runtime 映射为 `EditorWorkbenchShutdownPolicy::PersistUserState`，把
+  StartupFailed 映射为 `DiscardTransientState`，未知 enum 返回 `InvalidData`；Workbench 不依赖
+  `StartupTransaction`；
+- `editor_settings.toml` 写入从 frame 内滚轮调速路径收敛到唯一 shutdown commit point，因此 discard
+  路径没有更早的 settings write 可穿透；当前没有产品 layout shutdown writer；
+- MSVC+Ninja 聚焦 policy/contract CTest 5/5 通过，runtime/editor、两项 labs、Application GPU test target
+  和受影响单测 target 均完成编译链接；默认 MSVC+Ninja 全量 build 344/344 完成；Application/editor-app
+  标签 297/297 通过，另 2 项 configured GPU test 保持显式 disabled；include/UI/error policy、build graph、
+  ArchMap source/generated/tests 与 `git diff --check` 全部通过。
+
+#### S1-B3 Typed workspace outcome consumer 执行记录（2026-07-21）
+
+S1-B 的 typed downstream route 已作为第三个独立子任务通过；startup transaction producer、有序 teardown
+与真实 `StartupFailed` disposition 选择仍按步骤 5、7 继续执行：
+
+- `RunEditor()` 与 `EditorBootstrapOperations::runEditor` 一次迁移为 closed
+  `Result<EditorWorkspaceRunOutcome>`；成功 application run 映射为 `EditorWorkspaceUserExit`，当前没有
+  readiness 证据的 Application create/run error 继续作为外层 `Err`，不猜测 pre-ready；
+- coordinator 消费 `EditorWorkspaceStartupFailed{gateId, failure}` 后构造新的 PM plan；startup error detail
+  保留稳定 gate ID 与完整 `FormatError(failure)`，PM-origin 保留原 ProjectId/origin/error recovery，direct
+  CLI 不伪造 recovery；
+- user exit 终止 coordinator，outer `Err` 直接向上传播；连续 typed startup failure 每次替换 plan，第二轮
+  Manager 不得看到第一轮 gate/recovery；
+- `duct_test_editor_bootstrap` 聚焦 build 与 `duct_editor` 链接完成，bootstrap CTest 21/21 通过；默认
+  MSVC+Ninja 全量增量 build 29/29 完成，editor-app label 203/203 通过；include/UI/error policy、build graph、
+  ArchMap source/generated/tests 与 `git diff --check` 全部通过。
 
 完成门：不需要 splash，也能证明启动失败路径已经产品闭合。
 
@@ -1573,6 +1696,115 @@ multi-target public/backend migration 同时 build/test 闭合。
 9. 跑受保护 Project Manager 的既有 DPI/visual contract，任何像素或交互漂移都是 stop gate，不改 baseline
    掩盖 manifest 回归。
 
+步骤 1 已于 2026-07-21 通过：`duct_test_editor_process_dpi_awareness` 启动真实
+`duct_editor.exe --diagnose-process-dpi-awareness`，该入口在 `wmain` 的 bootstrap/SDL/HWND 之前早退，
+同时验证嵌入 manifest 的两代 DPI declaration 与 Windows 建立的 effective Per-Monitor V2 context；测试
+标记为 `no_window`，不会触发产品窗口或受保护 Project Manager baseline。
+
+步骤 2 已于 2026-07-21 通过：独立 `duct_startup_presentation` target 已建立纯数据 visual contract、
+完整 spec/snapshot validation 与跨线程 owned latest-wins mailbox；`duct_test_startup_window_model` 覆盖
+100/200/400 density metadata、固定 slot、颜色/字体/typography/placement/reveal delay、单行 UTF-8、
+bootstrap sequence 0、stale/duplicate/invalid/regressing update、跨线程 ownership 与无溢出有理数比较。
+此切片尚无 public native window/Win32 compositor，也未链接产品路径。步骤 3 的
+`Deferred` / `Show(NoActivate|Activate)` / `Hide` / visibility/focus query / `Activate` contract 与 SDL policy
+tests 已由 M1 平台地基先行落地，不重复造第二套 visibility API。
+
+步骤 4 已于 2026-07-21 通过：public `StartupWindow` 已是 move-only opaque RAII handle；Windows backend
+在 creator-thread contract 下，用 dedicated STA thread 独占隐藏 `WS_POPUP + WS_EX_TOOLWINDOW` HWND 与
+message loop，Create handshake 在 COM/Per-Monitor V2/HWND/initial owned snapshot 成功后才返回。Update 只向
+latest-wins mailbox + native thread queue 投递，Close 用 event 唤醒并确定性 join；async failure
+first-wins 且 single-delivery，未被 Update 消费的原始 native error 由 Close 在 join 后返回，重复 Close
+幂等，析构兜底 no-throw 收口。`duct_test_startup_window_model` 22/22 通过，其中 9 个真实隐藏 HWND 的
+`no_window` Win32 cases repeat-until-fail 20 轮通过，覆盖部分初始化失败、响应性、thread affinity、move、
+sticky HRESULT、Update/Close 两条 error observation 与 RAII。该步骤切片绝不调用 ShowWindow，
+也未进入产品路径。
+
+步骤 5 已于 2026-07-21 通过：target-private backend 按技术 owner 拆为 WIC image、DirectWrite text 与
+Direct2D compositor 三个单元；Create 只读取 100% selected tier，WIC cache-on-load 仅接受 PNG/JPEG 并
+复核 decoded dimensions，未选 200%/400% tier 不预读。两个 TTF 各自建立 isolated process-private
+DirectWrite collection，五段文本以显式长度和 `MB_ERR_INVALID_CHARS` 转成 UTF-16；D2D HWND target 固定
+96 DPI source geometry，避免图片 metadata 引入 crop，initial full draw 纳入 handshake，snapshot update 只
+恢复六个 retain-contents dirty slots 后重画 overlay。`D2DERR_RECREATE_TARGET` 只允许一次重建 + full redraw；
+第二次失败以 sticky terminal 保留原 HRESULT。`d2d1` / `dwrite` / `windowscodecs` 仅 PRIVATE 链入
+`duct_startup_presentation`，`duct_platform` 未受污染。自生成 PNG/JPEG/BMP、真实 TTF、missing/corrupt asset、
+Unicode update 和 recreate fault seam 全部使用进程唯一临时 fixture；28/28 `no_window` cases 通过，最终
+15 个真实隐藏 Win32 cases 各重复 20 轮共 300 次通过。当前仍不调用 `ShowWindow`；下一执行点是步骤 6
+fixed-slot physical transform、drag、user-close-headless、reveal delay、DPI/multi-monitor 与 30 Hz activity。
+
+步骤 6a 已于 2026-07-21 通过：新增不访问 Win32/文件系统的 pure physical resolver，冻结 800 × 450 DIP
+design grid，以 64-bit integer policy 精确实现 `m/preferredQ/fitQ/smallQ/q`、双维 70% cap、严格
+`16q × 9q`、signed desktop 居中和 `q <= 200`；density catalog 使用 lower-bound 选择第一个不低于物理
+client 的 tier，额外 150% tier 无需改 API。规格表 7 个 sizing fixtures、双屏负坐标、fixed-slot transform、
+zero-DPI/invalid/tiny work area 共 5 cases 通过，startup presentation target 在 MSVC 与 clang-cl `/W4 /WX`
+下均编译。该子批尚未改 HWND/compositor，也仍不调用 `ShowWindow`；下一执行点是 cursor-monitor initial
+placement、真实 DPI 获取、selected-tier WIC/D2D scale 与 `WM_DPICHANGED` transactional rebuild。
+
+步骤 6b initial physical integration 已于 2026-07-21 通过：target-private Win32 monitor owner 优先选择
+cursor monitor，失败时携 diagnostic 回退 primary；native thread 在目标 monitor 中心创建隐藏 1×1 HWND，
+通过 `GetDpiForWindow` + signed physical work area 解析最终 layout，再以 `SetWindowPos` 应用并核对 client/
+window bounds、monitor 与 DPI postcondition。compositor 只解码 resolved tier，完整 source 映射到 physical
+client，六个 fixed slots 与 overlay 统一使用 `q/50` 变换；未选 tier 不预读。34/34 `no_window` cases 通过，
+16 个真实隐藏 Win32 cases 各重复 10 轮共 160 次通过，MSVC 与 clang-cl `/W4 /WX` target 均编译。该子批
+仍不调用 `ShowWindow`；`WM_DPICHANGED` transactional target/tier rebuild 尚未实现，是下一执行点。
+
+步骤 6c transactional DPI rebuild 已于 2026-07-21 通过：`WM_DPICHANGED` 校验非零且一致的 X/Y DPI，
+从 suggested bounds 解析目标 monitor/work area，并以 latest-wins 处理同步重入。compositor 先在 move-only
+transaction 中按需解码新 tier；成功后才改 HWND geometry、resize D2D target 并创建 staged bitmap，所有
+device resource 成功后才交换 live layout/image/bitmap，被替换资源保留到首次 full draw 返回。任一 prepare/
+apply/commit/draw 失败都沿既有 first-wins terminal 关闭 presentation，不保留半更新可用状态。确定性 seam
+覆盖 96→144 DPI 后 `q=75`/1200×675/2× tier 成功提交，以及 2× 文件缺失时保留原 WIC HRESULT 并 headless
+收口；36/36 `no_window` cases 通过，18 个真实隐藏 Win32 cases 各重复 10 轮共 180 次通过，MSVC 与
+clang-cl `/W4 /WX` target 均编译。仍不调用 `ShowWindow`；下一执行点是同 DPI monitor/drag、reveal delay
+与 30 Hz activity。
+
+步骤 6d delayed reveal 已于 2026-07-21 通过：reveal deadline 在 presentation lifetime 建立时由
+`GetTickCount64` 冻结，native message loop 用有限 timeout 等待，不另建 timer thread、不 busy-spin；只有
+live HWND/compositor/initial snapshot 齐备时才执行 `ShowWindow(SW_SHOWNOACTIVATE)`，显示失败复用既有
+sticky terminal/headless 路径，到期前 Close event 优先且永不 show。target-private hidden factory 抑制真实
+显示但保留同一 deadline/message-loop 路径，使测试不会弹窗或闪屏。38/38 startup presentation
+`no_window` cases 通过，20 个 Win32 cases 各重复 10 轮共 200 次通过；MSVC 全量增量构建与 clang-cl
+`/W4 /WX` target 均编译。下一执行点是 background safe-zone drag、同 DPI monitor 拖动后的归一化与
+30 Hz activity。
+
+步骤 6e native drag 已于 2026-07-21 通过：pure hit-region policy 从冻结的六个 fixed slots 和当前
+physical layout 推导 `OutsideClient` / `Overlay` / `BackgroundDrag`，Win32 `WM_NCHITTEST` 只将背景映射为
+`HTCAPTION`，overlay 保持 `HTCLIENT`，不散落第二套坐标常量。Windows 原生 move loop 结束后的
+`WM_EXITSIZEMOVE` 在 native thread 查询实际 HWND bounds、目标 monitor/work area 与 DPI；target sizing/tier
+不变时保留用户 origin 并更新 monitor/layout owner，policy 改变时复用现有 transactional reconfiguration，
+意外 client resize 或 native 查询失败均 sticky terminal/headless。42/42 `no_window` cases 通过；22 个真实
+隐藏 Win32 cases 各重复 10 轮共 220 次通过；MSVC 与 clang-cl `/W4 /WX` target 均编译。下一执行点是
+30 Hz activity animation。
+
+步骤 6f activity animation 已于 2026-07-21 通过：新增不访问 OS/文件系统/时钟的 pure
+`StartupWindowAnimation`，由调用方单调毫秒值确定 400 ms 的 0..3 尾点、120 ms 不超前/不回退的事实
+progress 插值，以及只位于 target fact 后一个未获得 gate interval 的低亮 pulse；`uint64_t` 合法 gate 在
+presentation precision 中坍缩为零宽时不画不可见 pulse。下一 deadline 从绝对 epoch/interpolation phase
+重新推导，迟到 wait 会跳过旧 sample，不累积漂移或触发追帧 burst。native message loop 在 reveal 后只将
+snapshot、约 30 Hz activity/interpolation 和 idle 400 ms 变化送入现有 D2D overlay draw，不建 timer thread、
+不 busy-spin；status snapshot 只拥有 base text，动态尾点由 presentation 单点拥有。47/47 `no_window`
+cases 通过；其中 4 个 pure animation cases 固定全部时间/精度不变量，23 个真实隐藏 Win32 cases 各重复
+10 轮共 230 次通过。长阶段 case 每轮至少 10 秒不更新 snapshot，消费 330 个有界 deadline draw，并在
+中点完成响应探针与实际 native move/`WM_EXITSIZEMOVE` 归一化；测试 factory 全程抑制真实 show。MSVC 与
+clang-cl `/W4 /WX` target 均编译。S1-D 的下一执行点是步骤 7 Linux typed `Unavailable` capability。
+
+步骤 7 Linux capability 已于 2026-07-21 通过：Linux target 现在提供与 Windows 相同的
+`StartupWindow` public symbols，但 `QueryCapability()` 稳定返回携带 Platform diagnostic 的 typed
+`StartupWindowUnavailable`，误调用 `Create()` 也返回同一显式 Err；backend 不创建 native state/thread，
+不读取或校验 startup assets，也不伪造可成功的 headless window handle。2 个 Linux-only cases 固定
+capability variant、diagnostic code/subsystem/message/native-code absence 与 Create failure；GCC、Clang 均完成
+target link，Linux startup-presentation 26/26 `no_window` cases 通过。下一执行点是步骤 8 machine-enforced
+include/link boundaries。
+
+步骤 8 dependency boundaries 已于 2026-07-21 通过：`check_include_boundaries.py` 对
+`engine/platform/startup_presentation/**` 禁止 Application、editor/runtime product、`engine/ui`、全部
+rendering、SDL backend/direct SDL 与 Dear ImGui include；`audit_build_graph.py` 对 CMake 冻结三条 link
+contract：startup target 自身只能链接 `duct_core` 和审定的 Win32 compositor libraries，production consumer
+只允许 `duct_editor_app` 且必须 PRIVATE，unit-test CMake 可直链；`duct_platform` 显式禁止
+`d2d1`/`dwrite`/`windowscodecs`。checker 已进入 Linux CI build matrix 与 WSL full-verification script；7 个新增
+正/反例 fixture 会实际注入非法 include、consumer、visibility、upper-layer/SDL dependency 和 native-library
+leak，工具全套 166/166 cases 通过，仓库实扫 0 error/0 warning。下一执行点是步骤 9 protected Project
+Manager DPI/visual contract gate。
+
 完成门：注入一个 10 秒不发进度的假 startup work 时，窗口仍可移动/重绘且任务管理器不显示
 Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 process/window DPI awareness 相同，
 受保护 Project Manager 没有视觉/交互回归。
@@ -1608,6 +1840,127 @@ Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 pro
 9. 增加 repo-run asset-root test；明确记录当前无 install/package staging，禁止声称 installed distribution
    已完成；
 10. 更新架构事实、生成图和 codebase reality。
+
+步骤 1 已于 2026-07-22 通过：用户提供的 provisional clean plate 已按明确 provenance 导入为
+3200 × 1800 lossless sRGB master，并由固定文件名生成 800 × 450、1600 × 900、3200 × 1800 三档
+opaque 16:9 JPEG。master、runtime tiers、独立 JetBrains Mono/Inter 字体副本与 OFL 文本全部由
+versioned `editor_startup_assets.json` 锁定实际尺寸、媒体类型、ICC profile SHA-256 与文件 SHA-256；
+原始 2752 × 1536 JPEG 无嵌入 profile、居中裁切/重采样参数、用户提供的使用依据和未来 3200 × 1800
+最终图替换政策均已显式记录。Pillow 12.1.1 generator 的第二次执行对 6 个生成/metadata 输出产生
+0 个 hash 变化；标准库 checker 拒绝 hash、ICC、density、font/license 与 repo path 漂移。Windows 与
+WSL 聚焦测试均为 7/7，Windows Python tools 全量为 175/175。当前只声明 repo-run bootstrap loose
+bundle；install/package staging 继续明确为未实现。S1-D 的真实 150% Project Manager 视觉门仍保留，
+未修改或提升任何受保护 baseline。
+
+步骤 2 已于 2026-07-22 通过：`editor_startup_visual_spec.*` 成为 800 × 450 DIP client、固定文字/进度
+slots、100/200/400 density loose paths、JetBrains Mono/Inter 路径、120 ms reveal delay 与
+`EditorStartupPalette` 的单一产品构造点。该实现只接收 bootstrap 已解析的 absolute physical engine
+resource root，不依赖已挂载 VFS、DGUI、Workbench 或 Editor UI theme；相对/空 root fail closed。新增
+3 个产品单测锁定全量 asset catalog、geometry、palette、typography、placement 与 delay；MSVC Ninja target
+编译通过且 3/3 cases 通过，build-graph audit 与 include-boundary scan 均为 0 error/0 warning。测试未创建
+或显示任何 native window。
+
+步骤 3 已于 2026-07-22 通过：`EditorStartupSession` 先以 sequence 0 创建产品 bootstrap snapshot，再把
+observer 交给 `StartupTransaction::Create()` 原样发布 sequence 1 起的快照；observer 是 native window 的
+唯一 snapshot producer。session 只保留 observer-owned product model 的 `weak_ptr`，manifest 名称更新受
+owner-thread 约束且不直接写 window、不自增 sequence，下一次 transaction emission 才统一发布 Unicode
+subject。gate 文案按 frozen plan 预验证并持有 owned copy；总进度与真实 local rational 精确组合，portable
+三 limb 算法避免依赖 compiler-specific `uint128`，确实无法装入 presentation `uint64_t` contract 时显式
+记录 observer diagnostic 并转 headless。capability/Create/update/terminal-close failure 均不改变真实 startup
+transaction；presentation capability/render failure 继续转 headless；Ready/Failed/Aborted terminal
+全部同步 close exactly once。17 个无窗口 session cases 覆盖 PM/CLI 文案、0→1 sequence、subject 单一发布、
+local fraction 极值、failure detach、headless capability、terminal 与跨线程拒绝；MSVC Ninja target
+编译且 17/17 通过，既有 transaction/gate/visual-spec 合并回归为 43/43。build-graph 与 include boundary
+仍为 0 error/0 warning。
+
+步骤 4 的 bootstrap composition 切片已于 2026-07-22 通过，完整 deferred handoff 终态门仍在进行：
+coordinator 对 CLI 与 Project Manager 两条 workspace 候选路径统一在 manifest validation 前创建
+`EditorStartupSession`，production factory 只使用 bootstrap 已解析的 physical engine resource root 构造
+visual spec，并分别发布 `CommandLine` / `ProjectManager` action。manifest 验证成功后，真实 `Project.name`
+先更新 observer product model，再由 validation complete 的 transaction emission 统一发布；验证失败与
+workspace typed startup failure 继续走既有 terminal/recovery 语义。presentation capability、update 与 close
+diagnostic 被显式 drain + warning 后继续 headless，不改变 startup transaction。新增/扩充 bootstrap tests
+证明 CLI/PM source、Unicode-ready manifest subject、sequence 1—3、1/18 progress、validation failure terminal
+close exactly once；bootstrap 22/22，transaction/gate/visual-spec/session/bootstrap 合并回归 65/65，且
+build-graph audit、include-boundary scan、`git diff --check` 全部通过。以上测试均未创建或显示 native window；
+`RunEditor` 的 successful-Application-run 分类接受 unmanaged、`Ready`、显式 `Aborted`，以及携带 pending
+abort reason 的 `Planned` / `Running` 两阶段取消返回；没有 pending request 的 `Planned` / `Running` 或已经
+`Failed` 仍返回 product invariant `Err`，不能伪装成普通 user exit。该判断位于真实 `RunEditor` 返回口。
+startup 组合回归 71/71、editor-app 全标签 235/235、MSVC Ninja Debug 全量增量构建 68/68 通过；
+editor-app 对 `startup-presentation` 的真实 CMake 依赖已登记进 architecture front-matter 并重新生成
+ArchMap，build-graph、include-boundary、ArchMap source check 与 9/9 ArchMap tests 均通过。
+正式 Application GPU integration 现以真实临时 `.ductproj`、expected ProjectId、backend config、完整
+Application + test-render-path + handoff gate plan 启动；test render path 在 factory 内耗尽自己的 writer，
+每帧通过 FrameGraph 向 acquired primary target 提交合法 clear-to-Present pass。Vulkan 与 D3D12 两条路径
+均证明 factory/首个 Tick 时 Window 仍 hidden，transaction 只能在后续 visible Present 后 terminal `Ready`
+一次，下一 Tick 观察到 Window visible 后才自动请求退出；实际 RHI backend 与 SDL surface intent 仍分别
+锁定 Vulkan/`SDL_WINDOW_VULKAN` 和 D3D12/non-Vulkan。MSVC+Ninja 显式启用 GPU gates 后，两条 deferred
+handoff cases 各 1/1、既有 backend-selection cases 2/2 通过。测试窗口为短时 320 × 200 真窗口；该证据
+关闭了步骤 4 的自动双 backend Application handoff gate，但不替代正式 Editor + Splash 的人工视觉 oracle、
+焦点/黑白帧观察与 150% Project Manager gate。
+
+步骤 5 已于 2026-07-22 通过自动组合门：visual spec 的 120 ms reveal policy 现在由 session factory seam
+锁定为不改写地交给 presentation owner；native hidden-window case 证明 deadline 前 terminal close 保持
+`Waiting` 且从未尝试 native Show。session 18/18 cases 同时锁定 `Ready`/`Failed`/`Aborted` terminal update +
+close exactly once，以及 capability/Create/update/terminal-close failure 只产生
+一次可 drain diagnostic、不改变真实 transaction。组合定向回归 19/19 通过，其中 native case 使用受抑制的
+hidden HWND，未显示 Splash。正式产品快速启动后的 Workspace focus 仍属于第 18 节人工 gate，不由该自动门代替。
+
+步骤 6 已于 2026-07-22 通过：正式 Application GPU integration 在首次 visible Tick 把真实 Workspace
+从 320 × 200 改为 384 × 240，Vulkan 与 D3D12 都证明旧尺寸 Presented 不能 terminal，下一 Tick 仍观察到
+transaction 未 Ready；Application 消费 resize、通知 backend 重建 primary presentation target，并在 acquired
+target 确认为 384 × 240 且再次 Presented 后才 Ready。双 backend 基本 handoff + extent-drift cases 共 4/4
+通过。pure state-machine extent/pending-resize case 与 tracked Present failure case 2/2 通过；后者额外锁定原始
+`BackendFailure`、`mock present failed` message 和 Application context，失败不被假 Ready 或泛化错误吞掉。
+surface generation 不泄漏进 platform public API，surface-stable reveal 的 backend-private 证据仍以 S1-0 clean
+baseline ledger 为准；本次结果同样只认证当前记录环境，不外推所有 Windows 设备。
+
+步骤 7 已于 2026-07-22 通过自动矩阵：新增 Windows-only product-native integration target，从 repo-run
+engine resource root 构造正式 visual spec，并以 executable Per-Monitor V2 manifest、真实 WIC/DirectWrite/
+Direct2D hidden HWND 解码产品 1x/2x/4x JPEG 与两套产品字体。它先在 96 DPI 绘制英文
+Unicode（重音拉丁字符）+ emoji snapshot，
+再通过有序 native-thread barrier 依次提交 144/192/288 DPI，锁定 800 × 450/1x、1200 × 675/2x、
+1344 × 756/2x、2400 × 1350/4x 布局与 density tier；测试 factory 始终 suppress reveal，不显示窗口。
+成功/失败/快速/Unicode/DPI 矩阵 CTest 59/59、asset checker 7/7 通过；同一工作树上步骤 6 的 Vulkan/
+D3D12 backend + handoff/extent-drift 真窗口矩阵 4/4 通过，总计 70 个定向自动 case。该矩阵证明产品资源
+可被 native owner 消费，不替代步骤 8 的正式可见 Splash 视觉 oracle 或第 18 节人工焦点/黑白帧 gate。
+
+步骤 9 已于 2026-07-22 通过：product-native integration 不再直接注入 bundle 子目录，而是从当前 checkout
+的 `config/engine.toml` 调用真实 `ResolveEditorProductResourceRoot()`，断言 canonical 结果恰为 repo
+`resources/engine`，再沿正式 visual-spec/native-window 路径完成实际解码与绘制；定向 test 1/1 通过。
+全仓 CMake 当前仍无 `install()`/CPack/package staging 路径，`resources/engine/README.md` 与 startup bundle
+README 已明确只关闭 repo-run availability；因此 installed distribution readiness 仍未实现，也不得对外宣称。
+
+步骤 10 已于 2026-07-22 通过：`startup-presentation.md`、`editor-app.md` 与
+`CODEBASE_REALITY.md` 已按真实 owner 路径同步为 bootstrap resource-root + `EditorStartupSession` → native
+presentation，以及并行的 `StartupTransaction` → Application → EditorRenderPath → deferred handoff；
+presentation failure 只转 headless diagnostic，Ready 仍只来自 Application 的 typed matching Present。
+`12-application.md` 复核后已准确描述同一 readiness owner 与双 backend extent-drift 证据，无需为本批制造
+重复修改。现实快照按 `Measure-Object -Line` 重算：engine 121,381 LOC/777 files、application 4,626 LOC、
+editor-app 12,899 LOC、tests 87,562 LOC，全口径 240,847 LOC/1,270 files，测试源码 358 files。
+`archmap check`、`archmap generate`、`archmap check --generated` 全部 clean，ArchMap 9/9 tests 通过；本批未改
+front-matter，因此生成图零差异。include/UI architecture boundaries、build-graph audit 均 0 error/0 warning，
+startup asset checker 7/7、产品 bootstrap/session/visual/native/DPI 的无窗口 CTest 45/45、
+`git diff --check` 通过。最终可见 Splash 视觉/focus/黑白帧、真实 150% PM 和 installed staging 继续明确开放。
+
+S1-E 最终统一工程验证已于 2026-07-22 在最终实现状态上通过：
+
+- Windows `debug-msvc-vcpkg-ninja` 带 `DUCT_BUILD_LABS=ON` 重新配置与完整构建通过；
+  与该 build tree 严格匹配的 `debug-msvc-ninja-no-benchmark` 为 2918/2918 通过，
+  1 个 D3D12 case 按测试自身前置条件 Skipped，无 Failed。旧 `build/debug` 不是本次 Ninja
+  构建目录，不得再用 `debug-no-benchmark` 作为该构建的通过证据。
+- include boundary、build-graph audit、error policy 与 UI architecture boundary 全绿；startup asset
+  checker 验证 8 个 bundle 文件；Python tools 175/175、ArchMap 9/9、`git diff --check`
+  通过。ArchMap source/generate 已 clean，generated freshness 在生成物提交后执行。
+- WSL GCC 13.3.0 与 Clang 18.1.3 均以同一条 `-Compiler both` 流程 exit 0：每套主测试
+  2699/2699，integration 26/26；Linux 上无原生 multi-viewport 环境的 Windows-only cases 依能力
+  前置显式 Skipped，未冒充支持。
+- 产品/lab C++ 源码的 Han 字符扫描为零；Splash 内置文案只有英文。Unicode
+  自动门使用重音拉丁字符和 emoji，不把中文写入产品文案。
+
+以上关闭第 21 节完成定义中的工程 build/test/checker/WSL 部分，但不替代步骤 8 的最终可见 Splash
+视觉 oracle、第 18 节 Editor + Splash focus/黑白帧手工 gate、真实 150% Project Manager gate、尚未存在的
+install/package staging，以及用户后续提供的最终 3200 × 1800 clean master 替换。
 
 完成门：自动测试、两条 backend 手工 gate 和视觉 gate 全部有证据。
 
@@ -1681,7 +2034,8 @@ Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 pro
   Presented，重建/Present 失败才上传真实 Err；S1-0 未证明 backend surface-stable 的机制不得启用；
 - pre-ready 多帧只处理 lifecycle event；普通键鼠/action 与 fixed simulation count 保持 0，Ready 后首帧
   不补跑等待时间；
-- Ready 前 Quit -> Aborted + user exit，不回 PM；
+- Ready 前 Quit/聚焦 Splash 后 Alt+F4 -> cancellation request -> Application teardown -> Aborted + user exit，
+  不回 PM；
 - Ready 后 runtime error 不回 PM；
 - CLI 使用同一 gate plan 与 expected identity；pre-ready failure 进入 PM，但无伪造 workspace recovery。
 
@@ -1693,11 +2047,11 @@ Not Responding；关闭后无线程/COM/HWND 泄漏；CLI/PM 两条入口的 pro
 - producer 快于 consumer 时只渲染最高 sequence；
 - 非法 UTF-8 的初始/更新 snapshot 显式失败；Unicode 转换不借用 filesystem path codec；
 - Create failure handshake 无悬挂 thread；Close 首次 join、重复 Close 幂等 Ok、显式 Close 后 Update
-  明确失败；用户关闭则产生一次 typed `ClosedByUser` 并转 headless；
+  明确失败；用户 Close 只发出 startup cancellation request，窗口保持响应直到上层 terminal close；
 - native `EndDraw` 等异步 failure 是 sticky：下一次 Update 或 terminal Close 精确保留原始 HRESULT，且 Close
   返回错误前仍完成 join/HWND/COM 收口；
 - 10 秒无 snapshot 时窗口持续响应；
-- 背景安全区可拖动；用户关闭只结束 presentation，startup 继续 headless；
+- 背景安全区可拖动；用户主动聚焦后 Alt+F4 取消整个启动，资源清理后正常退出且不回 Project Manager；
 - reveal delay 内 Ready 时窗口从不 show；
 - Unicode 项目名不乱码、不按 UTF-8 byte 截断；
 - 100%/150%/200% DPI 与双显示器负坐标定位正确；
@@ -1737,14 +2091,15 @@ Windows 至少覆盖：
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure -R "duct_test_(startup_transaction|editor_bootstrap|startup_window|application_render_path|engine_config|rhi_frame_resource|rhi_bind_groups|vulkan_swapchain_status|d3d12_present_status)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R "duct_test_(startup_transaction|editor_bootstrap|startup_window|application_render_path|engine_config|rhi_frame_resource|rhi_bind_groups|vulkan_swapchain_status|d3d12_present_status)"
 ```
 
 完整非 benchmark 回归与静态边界：
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 python tools/check_include_boundaries.py --root .
+python tools/build_test/audit_build_graph.py --root .
 python tools/check_error_policy.py --root .
 python tools/check_ui_architecture_boundaries.py --root .
 python -m pytest tools/tests tools/build_test/tests -q
@@ -1767,7 +2122,7 @@ Linux contract/portability：
 ```
 
 若 console script 不可用，按仓库规则改用 `python -m archmap.cli`。Ninja 只有实际失败或在本 session
-中无输出卡死时才按 AGENTS 规定回退 clang-cl Ninja，再回退 NMake。
+中无输出卡死时才按 AGENTS 规定回退 clang-cl+Ninja；不得改用其他生成器。
 
 ## 18. 手工验收 gate
 
@@ -1783,7 +2138,7 @@ Linux contract/portability：
    可移动、可被系统重绘且不显示 Not Responding。否则失败。
 4. **快速启动：** 使用 reveal-delay 测试 seam 在 120 ms 内 Ready。通过条件：Splash 从未出现且
    Workspace 正常得到焦点，没有人为延迟。否则失败。
-5. **Unicode：** 打开 manifest name 同时含中文与 emoji 的测试项目。通过条件：文本未乱码、未按
+5. **Unicode：** 打开 manifest name 同时含重音拉丁字符与 emoji 的测试项目。通过条件：文本未乱码、未按
    字节截断，项目身份仍由 ProjectId 而非显示名决定。否则失败。
 6. **双 backend：** 分别用正式 `[rendering] backend` 配置以 Vulkan 与 D3D12 打开同一项目。通过
    条件：实际 RHI backend 与配置一致，且两者都完成 deferred create/prepared-Present-before-Show/

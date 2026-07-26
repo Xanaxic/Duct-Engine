@@ -83,7 +83,7 @@ pool pending (or device-lost/poisoned) until the real GPU boundary is known.
 |---|---|
 | Keep compile device-free | `FrameGraph::Compile()` still produces deterministic lifetime/barrier/alias metadata without reading device limits or allocating GPU resources. |
 | Pool is owned by the concrete pipeline | Pool reuse policy is tied to the pipeline's frame lifecycle and frame-resource count. Application only drives the neutral hook and must not own render-domain transient resources. |
-| Reuse key includes full placed-resource signature | Reuse requires the same resource kind, memory usage, compatibility mask, placement alignment and canonical texture/buffer descriptor. Size-only reuse is forbidden. |
+| Reuse key includes full placed-resource signature | Reuse requires the same resource kind, memory usage, compatibility mask, placement alignment and canonical texture/buffer descriptor, including creation-time optimized clear metadata. Size-only reuse is forbidden. |
 | Submit and abort are explicit states | Submitted entries require a valid GPU retirement token before reuse. Abort destroys only resources created for the unsubmitted transaction and preserves reused cached entries. |
 | Rollback token is supplied by the frame driver | RHI completed tokens may be unavailable while a frame is in progress. The product driver obtains a valid completed token before `RHIDevice::BeginFrame()` and passes it through the render-runtime physicalization hook. |
 | Active retirement poisons instead of recycling | `ActiveFresh` / `ActiveReused` resources have no submitted GPU progress token. Treating a lifecycle retirement notification as proof of completion would silently reuse unsafe GPU memory. |

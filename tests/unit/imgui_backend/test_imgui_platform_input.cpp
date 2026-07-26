@@ -28,8 +28,8 @@ using duct::imgui_backend::detail::BuildCursorRequest;
 duct::platform::Event MakeMouseMove(float x, float y) {
     duct::platform::Event e;
     e.type = duct::platform::EventType::MouseMove;
-    e.data.mouseMove.x = x;
-    e.data.mouseMove.y = y;
+    e.data.mouseMove.position.local = {.x = x, .y = y};
+    e.data.mouseMove.position.hasLocal = true;
     return e;
 }
 
@@ -93,9 +93,8 @@ TEST(ImGuiPlatformInput, MouseButtonUpdatesPositionBeforePress) {
     duct::platform::Event press;
     press.type = duct::platform::EventType::MouseButtonDown;
     press.data.mouseButton.button = 1;
-    press.data.mouseButton.hasPosition = true;
-    press.data.mouseButton.x = 216.0F;
-    press.data.mouseButton.y = 92.0F;
+    press.data.mouseButton.position.local = {.x = 216.0F, .y = 92.0F};
+    press.data.mouseButton.position.hasLocal = true;
     ASSERT_TRUE(input.ProcessEvent(press).IsOk());
 
     ImGui::NewFrame();
@@ -129,7 +128,7 @@ TEST(ImGuiPlatformInput, ButtonOnlyMouseEventPreservesExistingPosition) {
     duct::platform::Event press;
     press.type = duct::platform::EventType::MouseButtonDown;
     press.data.mouseButton.button = 1;
-    EXPECT_FALSE(press.data.mouseButton.hasPosition);
+    EXPECT_FALSE(press.data.mouseButton.position.hasLocal);
     ASSERT_TRUE(input.ProcessEvent(press).IsOk());
 
     ImGui::NewFrame();
@@ -312,26 +311,22 @@ TEST(ImGuiPlatformInput, UpdateMouseCursorReturnsWindowErrorWhenCursorChanges) {
     owner.Destroy();
 }
 
-// High-DPI IME coordinate conversion: ImGui reports caret position in
-// framebuffer pixels; SDL's SetTextInputArea expects logical window coords.
-// At a 2x framebuffer scale, framebuffer->logical scale is 0.5.
-TEST(ImGuiPlatformInput, FramebufferRectToLogicalHighDpi) {
-    // framebuffer (200, 100) at fb->logical scale 0.5 -> logical (100, 50).
-    auto rect = ImGuiPlatformInput::FramebufferRectToLogical(
-        /*fbX=*/200.0f, /*fbY=*/100.0f, /*fbW=*/20.0f, /*fbH=*/40.0f,
-        /*framebufferToLogicalScaleX=*/0.5f, /*framebufferToLogicalScaleY=*/0.5f);
-    EXPECT_EQ(rect.x, 100);
-    EXPECT_EQ(rect.y, 50);
-    EXPECT_EQ(rect.w, 10);
-    EXPECT_EQ(rect.h, 20);
+TEST(ImGuiPlatformInput, DesktopImeRectSubtractsViewportLogicalOriginWithoutDpiRescaling) {
+    auto rect = ImGuiPlatformInput::DesktopImeRectToWindowLogical(
+        /*inputPosX=*/520.0F, /*inputPosY=*/310.0F, /*inputLineHeight=*/24.0F,
+        /*viewportPosX=*/200.0F, /*viewportPosY=*/100.0F);
+    EXPECT_EQ(rect.x, 320);
+    EXPECT_EQ(rect.y, 210);
+    EXPECT_EQ(rect.w, 1);
+    EXPECT_EQ(rect.h, 24);
 }
 
-TEST(ImGuiPlatformInput, FramebufferRectToLogicalIdentity) {
-    auto rect = ImGuiPlatformInput::FramebufferRectToLogical(10.0f, 20.0f, 5.0f, 6.0f, 1.0f, 1.0f);
+TEST(ImGuiPlatformInput, DesktopImeRectClampsLineHeightToOneLogicalPixel) {
+    auto rect = ImGuiPlatformInput::DesktopImeRectToWindowLogical(10.0F, 20.0F, 0.1F);
     EXPECT_EQ(rect.x, 10);
     EXPECT_EQ(rect.y, 20);
-    EXPECT_EQ(rect.w, 5);
-    EXPECT_EQ(rect.h, 6);
+    EXPECT_EQ(rect.w, 1);
+    EXPECT_EQ(rect.h, 1);
 }
 
 } // namespace

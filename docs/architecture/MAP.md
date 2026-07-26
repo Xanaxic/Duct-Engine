@@ -13,6 +13,7 @@ flowchart TB
   subgraph L1[L1]
     m_job_system["Job System"]
     m_platform["Platform"]
+    m_startup_presentation["Startup Presentation"]
     m_threading_model["Threading Model"]
   end
   subgraph L2[L2]
@@ -105,6 +106,7 @@ flowchart TB
   m_identity_handles --> m_foundation_lifetime
   m_job_system --> m_core
   m_platform --> m_core
+  m_startup_presentation --> m_core
   m_threading_model --> m_core
   m_threading_model --> m_foundation_lifetime
   m_threading_model --> m_job_system
@@ -247,6 +249,7 @@ flowchart TB
   m_imgui_backend --> m_core
   m_imgui_backend --> m_ui_theme
   m_imgui_backend --> m_rendering_rhi
+  m_imgui_backend --> m_pipeline_cache
   m_imgui_backend --> m_platform
   m_ocean --> m_rendering_rhi
   m_ocean --> m_scene
@@ -352,6 +355,7 @@ flowchart TB
   m_editor_app --> m_imgui_backend
   m_editor_app --> m_ui_theme
   m_editor_app --> m_ui_runtime
+  m_editor_app --> m_startup_presentation
   m_editor_project --> m_core
   m_editor_project --> m_serialization
   m_editor_project --> m_scene
@@ -392,6 +396,8 @@ flowchart TB
   click m_job_system "01-core/job-system.md" "Job System"
   class m_platform v0
   click m_platform "01-core/01-platform.md" "Platform"
+  class m_startup_presentation v0
+  click m_startup_presentation "01-core/startup-presentation.md" "Startup Presentation"
   class m_threading_model v0
   click m_threading_model "01-core/threading-model.md" "Threading Model"
   class m_descriptor_bindless planned
@@ -530,6 +536,7 @@ flowchart TB
 | identity-handles | L0 | Identity And Handles | v0 |  | [01-core/identity-handles.md](01-core/identity-handles.md) | core, foundation-lifetime |
 | job-system | L1 | Job System | v0 | duct_jobs | [01-core/job-system.md](01-core/job-system.md) | core |
 | platform | L1 | Platform | v0 | duct_platform | [01-core/01-platform.md](01-core/01-platform.md) | core |
+| startup-presentation | L1 | Startup Presentation | v0 | duct_startup_presentation | [01-core/startup-presentation.md](01-core/startup-presentation.md) | core |
 | threading-model | L1 | Threading Model | v0 |  | [01-core/threading-model.md](01-core/threading-model.md) | core, foundation-lifetime, job-system |
 | descriptor-bindless | L2 | Descriptor And Bindless | planned |  | [01-core/03e-descriptor-bindless.md](01-core/03e-descriptor-bindless.md) | core, rendering-rhi, gpu-feature-profile |
 | frame-resources-sync | L2 | Frame Resources And Sync | planned |  | [01-core/03h-frame-resources-sync.md](01-core/03h-frame-resources-sync.md) | core, rendering-rhi, gpu-feature-profile |
@@ -564,7 +571,7 @@ flowchart TB
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
 | audio | L7 | Audio | planned |  | [02-systems/09-audio.md](02-systems/09-audio.md) | ecs, resource, scene |
-| imgui-backend | L7 | Native UI Backend | v1 | duct_imgui_backend | [04-editor/imgui-backend.md](04-editor/imgui-backend.md) | core, ui-theme, rendering-rhi, platform |
+| imgui-backend | L7 | Native UI Backend | v1 | duct_imgui_backend | [04-editor/imgui-backend.md](04-editor/imgui-backend.md) | core, ui-theme, rendering-rhi, pipeline-cache, platform |
 | ocean | L7 | Ocean | planned |  | [03-world/18-ocean.md](03-world/18-ocean.md) | rendering-rhi, scene, terrain |
 | pcg | L7 | PCG | planned |  | [03-world/19-pcg.md](03-world/19-pcg.md) | ecs, scene, resource, terrain |
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |
@@ -585,7 +592,7 @@ flowchart TB
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime |
+| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |

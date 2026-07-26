@@ -1,6 +1,5 @@
 #include "vk_command_list.h"
 
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "vk_buffer.h"
 #include "vk_common.h"
 #include "vk_device.h"
@@ -16,12 +15,8 @@
 
 namespace duct::rhi::vulkan {
 
-VulkanCommandList::VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer,
-                                     VkImage currentImage, VkImageView currentImageView,
-                                     VkImageLayout currentImageLayout, VkExtent2D swapchainExtent)
-    : device_(device), commandBuffer_(commandBuffer), currentImage_(currentImage),
-      currentImageView_(currentImageView), currentImageLayout_(currentImageLayout),
-      swapchainExtent_(swapchainExtent) {}
+VulkanCommandList::VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer)
+    : device_(device), commandBuffer_(commandBuffer) {}
 
 namespace {
 
@@ -35,6 +30,17 @@ namespace {
     const auto requestedBits = static_cast<std::uint32_t>(requested);
     const auto availableBits = static_cast<std::uint32_t>(available);
     return (requestedBits & ~availableBits) == 0;
+}
+
+[[nodiscard]] auto FindLatestPendingPresentationLayout(
+    std::span<const std::pair<PresentationTargetHandle, VkImageLayout>> layouts,
+    PresentationTargetHandle target) noexcept -> std::optional<VkImageLayout> {
+    for (auto it = layouts.rbegin(); it != layouts.rend(); ++it) {
+        if (it->first == target) {
+            return it->second;
+        }
+    }
+    return std::nullopt;
 }
 
 [[nodiscard]] auto ValidatePushConstantRangeCoverage(const VulkanPipelineLayout& layout,
@@ -93,7 +99,9 @@ auto VulkanCommandList::Begin() -> Result<void> {
     }
 
     pendingTextureLayouts_.clear();
+    pendingPresentationLayouts_.clear();
     activeTargetKind_ = ActiveTargetKind::None;
+    activePresentationTarget_.Reset();
     activeTexture_.Reset();
     activeImage_ = VK_NULL_HANDLE;
     activeFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -156,12 +164,13 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         return validation;
     }
 
-    VkImage targetImage = currentImage_;
-    VkImageView targetImageView = currentImageView_;
+    VkImage targetImage = VK_NULL_HANDLE;
+    VkImageView targetImageView = VK_NULL_HANDLE;
     VkExtent2D renderExtent{info.renderWidth, info.renderHeight};
     VkImageLayout oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VkImageLayout finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    ActiveTargetKind targetKind = ActiveTargetKind::Swapchain;
+    ActiveTargetKind targetKind = ActiveTargetKind::PresentationTarget;
+    PresentationTargetHandle targetPresentationTarget{};
     TextureHandle targetTexture{};
 
     if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture) {
@@ -216,16 +225,34 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         targetKind = ActiveTargetKind::Texture;
         targetTexture = textureHandle;
     } else {
-        oldLayout = currentImageLayout_;
+        targetPresentationTarget = info.colorAttachment.target.presentationTarget;
+        auto bindingResult = device_.ResolveActivePresentationImage(targetPresentationTarget);
+        if (bindingResult.IsErr()) {
+            return duct::PropagateError(std::move(bindingResult).TakeError(), "BeginRendering");
+        }
+        const VulkanPresentationImageBinding binding = bindingResult.Unwrap();
+        targetImage = binding.image;
+        targetImageView = binding.imageView;
+        oldLayout = binding.layout;
+        if (auto pending = FindLatestPendingPresentationLayout(pendingPresentationLayouts_,
+                                                               targetPresentationTarget);
+            pending.has_value()) {
+            oldLayout = *pending;
+        }
+        if (binding.format != ToVkFormat(info.colorAttachment.format)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "BeginRendering: presentation target format does not match attachment format",
+                duct::ErrorSubsystem::Rendering);
+        }
         if (info.colorAttachment.finalState != ResourceState::Present) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: swapchain target must end in Present",
+                                     "BeginRendering: presentation target must end in Present",
                                      duct::ErrorSubsystem::Rendering);
         }
-        if (info.renderWidth > swapchainExtent_.width ||
-            info.renderHeight > swapchainExtent_.height) {
+        if (info.renderWidth > binding.extent.width || info.renderHeight > binding.extent.height) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: render extent exceeds swapchain extent",
+                                     "BeginRendering: render extent exceeds presentation target",
                                      duct::ErrorSubsystem::Rendering);
         }
     }
@@ -312,8 +339,9 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
         RecordImageTransition(commandBuffer_, targetImage, oldLayout,
                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
-        if (targetKind == ActiveTargetKind::Swapchain) {
-            currentImageLayout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        if (targetKind == ActiveTargetKind::PresentationTarget) {
+            pendingPresentationLayouts_.push_back(
+                {targetPresentationTarget, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL});
         }
     }
 
@@ -337,6 +365,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
 
     vkCmdBeginRendering(commandBuffer_, &renderingInfo);
     activeTargetKind_ = targetKind;
+    activePresentationTarget_ = targetPresentationTarget;
     activeTexture_ = targetTexture;
     activeImage_ = targetImage;
     activeFinalLayout_ = finalLayout;
@@ -366,8 +395,8 @@ auto VulkanCommandList::EndRendering() -> Result<void> {
                               VK_IMAGE_ASPECT_COLOR_BIT);
         if (activeTargetKind_ == ActiveTargetKind::Texture) {
             pendingTextureLayouts_.push_back({activeTexture_, activeFinalLayout_});
-        } else if (activeTargetKind_ == ActiveTargetKind::Swapchain) {
-            currentImageLayout_ = activeFinalLayout_;
+        } else if (activeTargetKind_ == ActiveTargetKind::PresentationTarget) {
+            pendingPresentationLayouts_.push_back({activePresentationTarget_, activeFinalLayout_});
         }
     }
 
@@ -381,6 +410,7 @@ auto VulkanCommandList::EndRendering() -> Result<void> {
     }
 
     activeTargetKind_ = ActiveTargetKind::None;
+    activePresentationTarget_.Reset();
     activeTexture_.Reset();
     activeImage_ = VK_NULL_HANDLE;
     activeFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -445,15 +475,23 @@ auto VulkanCommandList::TransitionResources(std::span<const ResourceBarrierDesc>
                                      duct::ErrorSubsystem::Rendering);
         }
 
-        if (barrier.texture.kind == RenderingAttachmentTargetKind::Swapchain) {
-            if (currentImage_ == VK_NULL_HANDLE) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "TransitionResources: swapchain image is not available",
-                                         duct::ErrorSubsystem::Rendering);
+        if (barrier.texture.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+            const PresentationTargetHandle target = barrier.texture.presentationTarget;
+            auto bindingResult = device_.ResolveActivePresentationImage(target);
+            if (bindingResult.IsErr()) {
+                return duct::PropagateError(std::move(bindingResult).TakeError(),
+                                            "TransitionResources");
             }
-            RecordImageTransition(commandBuffer_, currentImage_, currentImageLayout_, newLayout,
+            const auto binding = bindingResult.Unwrap();
+            VkImageLayout oldLayout = binding.layout;
+            if (auto pending =
+                    FindLatestPendingPresentationLayout(pendingPresentationLayouts_, target);
+                pending.has_value()) {
+                oldLayout = *pending;
+            }
+            RecordImageTransition(commandBuffer_, binding.image, oldLayout, newLayout,
                                   VK_IMAGE_ASPECT_COLOR_BIT);
-            currentImageLayout_ = newLayout;
+            pendingPresentationLayouts_.push_back({target, newLayout});
             continue;
         }
 
@@ -522,24 +560,36 @@ auto VulkanCommandList::CopyTextureRegion(const RenderingAttachmentTarget& sourc
             duct::ErrorSubsystem::Rendering);
     }
 
-    VkImage sourceImage = currentImage_;
-    VkImageLayout sourceLayout = currentImageLayout_;
+    VkImage sourceImage = VK_NULL_HANDLE;
+    VkImageLayout sourceLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     TextureInfo sourceInfo{};
-    if (source.kind == RenderingAttachmentTargetKind::Swapchain) {
-        auto swapchainResult = device_.GetSwapchain();
-        if (swapchainResult.IsErr() || sourceImage == VK_NULL_HANDLE) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "CopyTextureRegion: swapchain image is unavailable",
-                                     duct::ErrorSubsystem::Rendering);
+    if (source.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+        auto bindingResult = device_.ResolveActivePresentationImage(source.presentationTarget);
+        if (bindingResult.IsErr()) {
+            return duct::PropagateError(std::move(bindingResult).TakeError(),
+                                        "CopyTextureRegion source");
         }
-        const auto& swapchain = swapchainResult.Unwrap().get();
+        const auto binding = bindingResult.Unwrap();
+        if (!binding.transferSource) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "CopyTextureRegion: presentation target was not created for transfer source",
+                duct::ErrorSubsystem::Rendering);
+        }
+        sourceImage = binding.image;
+        sourceLayout = binding.layout;
+        if (auto pending = FindLatestPendingPresentationLayout(pendingPresentationLayouts_,
+                                                               source.presentationTarget);
+            pending.has_value()) {
+            sourceLayout = *pending;
+        }
         sourceInfo = TextureInfo{
-            .width = swapchain.GetWidth(),
-            .height = swapchain.GetHeight(),
+            .width = binding.extent.width,
+            .height = binding.extent.height,
             .depth = 1,
             .mipLevels = 1,
             .arrayLayers = 1,
-            .format = swapchain.GetFormat(),
+            .format = binding.colorFormat,
             .dimension = TextureDimension::Texture2D,
             .usage = TextureUsage::TransferSrc,
             .samples = 1,

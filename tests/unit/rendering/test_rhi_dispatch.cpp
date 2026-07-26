@@ -6,8 +6,14 @@
 
 namespace {
 
-template <typename ResultT>
-void ExpectD3D12Unavailable(const ResultT& result) {
+[[nodiscard]] auto MakeD3D12TestConfig() -> duct::rhi::RHIConfig {
+    duct::rhi::RHIConfig config;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Disabled;
+    config.preferredBackend = duct::rhi::Backend::D3D12;
+    return config;
+}
+
+template <typename ResultT> void ExpectD3D12Unavailable(const ResultT& result) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::BackendFailure);
 
@@ -26,8 +32,7 @@ void ExpectD3D12Unavailable(const ResultT& result) {
 #endif
 }
 
-template <typename ResultT>
-void ExpectD3D12InvalidWindow(const ResultT& result) {
+template <typename ResultT> void ExpectD3D12InvalidWindow(const ResultT& result) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 
@@ -39,7 +44,7 @@ void ExpectD3D12InvalidWindow(const ResultT& result) {
 
 auto GetD3D12AdapterForCreationTest() -> duct::rhi::AdapterInfo {
 #if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
-    auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::D3D12);
+    auto adaptersResult = duct::rhi::EnumerateAdapters(MakeD3D12TestConfig());
     if (adaptersResult.IsErr()) {
         ADD_FAILURE() << adaptersResult.GetError().Message();
         return {};
@@ -61,7 +66,7 @@ auto GetD3D12AdapterForCreationTest() -> duct::rhi::AdapterInfo {
 
 TEST(RhiDispatch, D3D12EnumerationMatchesCurrentBuildGate) {
 #if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
-    auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::D3D12);
+    auto adaptersResult = duct::rhi::EnumerateAdapters(MakeD3D12TestConfig());
     if (adaptersResult.IsErr()) {
         FAIL() << adaptersResult.GetError().Message();
     }
@@ -72,7 +77,7 @@ TEST(RhiDispatch, D3D12EnumerationMatchesCurrentBuildGate) {
         EXPECT_NE(adapter.name, "");
     }
 #else
-    ExpectD3D12Unavailable(duct::rhi::EnumerateAdapters(duct::rhi::Backend::D3D12));
+    ExpectD3D12Unavailable(duct::rhi::EnumerateAdapters(MakeD3D12TestConfig()));
 #endif
 }
 
@@ -96,7 +101,7 @@ TEST(RhiDispatch, D3D12PresentationQueryMatchesCurrentBuildGate) {
 }
 
 TEST(RhiDispatch, D3D12CanonicalCreateMatchesCurrentBuildGate) {
-    const duct::rhi::RHIConfig config{.preferredBackend = duct::rhi::Backend::D3D12};
+    const duct::rhi::RHIConfig config = MakeD3D12TestConfig();
     const duct::platform::Window window;
 
 #if defined(DUCT_RHI_D3D12_PRESENT_READY)
@@ -109,7 +114,7 @@ TEST(RhiDispatch, D3D12CanonicalCreateMatchesCurrentBuildGate) {
 }
 
 TEST(RhiDispatch, D3D12ConvenienceCreateMatchesCurrentBuildGate) {
-    const duct::rhi::RHIConfig config{.preferredBackend = duct::rhi::Backend::D3D12};
+    const duct::rhi::RHIConfig config = MakeD3D12TestConfig();
     const duct::platform::Window window;
 
 #if defined(DUCT_RHI_D3D12_PRESENT_READY)

@@ -4,6 +4,7 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 
@@ -21,13 +22,16 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct LiveD3D12Device {
     duct::platform::Platform platform;
     duct::platform::Window window;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     std::unique_ptr<duct::rhi::RHIDevice> device;
+    duct::rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
 [[nodiscard]] auto CreateLiveD3D12Device() -> duct::Result<LiveD3D12Device> {
@@ -45,6 +49,7 @@ struct LiveD3D12Device {
         .vsync = duct::platform::VsyncMode::Off,
         .resizable = false,
         .highDpi = false,
+        .surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly,
     });
     if (windowResult.IsErr()) {
         return duct::Result<LiveD3D12Device>::Err(std::move(windowResult).TakeError());
@@ -53,8 +58,8 @@ struct LiveD3D12Device {
 
     duct::rhi::RHIConfig config{};
     config.preferredBackend = duct::rhi::Backend::D3D12;
-    config.enableValidation = false;
-    config.enableDebugLabels = false;
+    config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
+    config.enableDebugLabels = true;
     config.maxFramesInFlight = 1;
 
     auto deviceResult = duct::rhi::CreateRHIDevice(config, window);
@@ -62,10 +67,15 @@ struct LiveD3D12Device {
         return duct::Result<LiveD3D12Device>::Err(std::move(deviceResult).TakeError());
     }
 
+    auto created = std::move(deviceResult).Unwrap();
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
+    validationDiagnostics.Arm(*created.device, duct::rhi::Backend::D3D12);
     return duct::Result<LiveD3D12Device>::Ok(LiveD3D12Device{
         .platform = std::move(platform),
         .window = std::move(window),
-        .device = std::move(deviceResult).Unwrap(),
+        .validationDiagnostics = std::move(validationDiagnostics),
+        .device = std::move(created.device),
+        .primaryPresentationTarget = created.primaryPresentationTarget,
     });
 }
 
@@ -107,8 +117,9 @@ TEST(D3D12RayTracingUnsupportedOrSmoke,
     EXPECT_NE(std::string_view(accelerationStructure.GetError().Message())
                   .find("native acceleration-structure allocation"),
               std::string_view::npos);
-    EXPECT_NE(std::string_view(accelerationStructure.GetError().Message()).find("DXR build ownership"),
-              std::string_view::npos);
+    EXPECT_NE(
+        std::string_view(accelerationStructure.GetError().Message()).find("DXR build ownership"),
+        std::string_view::npos);
     EXPECT_EQ(std::string_view(accelerationStructure.GetError().Message()).find("Common"),
               std::string_view::npos);
 }

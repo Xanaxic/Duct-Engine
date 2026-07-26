@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "bundleId": "duct.editor.startup",
+  "packaging": {
+    "runtimeMode": "bootstrap-loose-bundle",
+    "availability": "repo-run",
+    "installStaging": "not-implemented"
+  },
+  "provenance": {
+    "status": "provisional-contract-valid",
+    "originalSource": {
+      "fileName": "download1.jpg",
+      "width": 2752,
+      "height": 1536,
+      "sha256": "ecc6826aa1eb213d0a91320edfef6e936aba008faab2ebe1872bfcec0b2a988e",
+      "embeddedColorProfile": "none"
+    },
+    "rightsBasis": "Provided by the Duct Engine project owner for product startup use in this task on 2026-07-22.",
+    "masterImport": {
+      "operation": "Center-crop the original by 16 px left/right and 3 px top/bottom to 2720 x 1530, then resize to 3200 x 1800 with Pillow 12.1.1 LANCZOS (reducing_gap=3.0).",
+      "colorManagement": "The original JPEG carried no ICC profile; its existing RGB values were assigned the standard Pillow sRGB display profile without a color-value transform."
+    },
+    "replacementPolicy": "Replace only the checked-in 3200 x 1800 master with the final clean plate, preserve the fixed visual slots, and rerun the generator and checker; no startup code path or asset name changes are required."
+  },
+  "master": {
+    "path": "resources/source/design/startup/editor_startup_background_master.png",
+    "mediaType": "image/png",
+    "width": 3200,
+    "height": 1800,
+    "colorSpace": "sRGB",
+    "iccProfileSha256": "fceac8ac8c7a988011b50c1d4e9c5ebf7d52e5a3749d1fed3ddf9a93d1e0e5da",
+    "sha256": "6887ff1407e105d4a3634f7106170e52c1e5693db2d9c8ef9b1048fe25df0176"
+  },
+  "generation": {
+    "pillowVersion": "12.1.1",
+    "resampling": "LANCZOS",
+    "reducingGap": 3.0,
+    "jpeg": {
+      "quality": 95,
+      "subsampling": 0,
+      "optimize": false,
+      "progressive": false
+    }
+  },
+  "backgrounds": [
+    {
+      "scalePercent": 100,
+      "path": "resources/engine/startup/editor/editor_startup_background_1x.jpg",
+      "mediaType": "image/jpeg",
+      "width": 800,
+      "height": 450,
+      "colorSpace": "sRGB",
+      "iccProfileSha256": "fceac8ac8c7a988011b50c1d4e9c5ebf7d52e5a3749d1fed3ddf9a93d1e0e5da",
+      "sha256": "da4f98b2ed12ab656df2b3cc5eb230c5bc99366eca07da6ab0af0157edc6764e"
+    },
+    {
+      "scalePercent": 200,
+      "path": "resources/engine/startup/editor/editor_startup_background_2x.jpg",
+      "mediaType": "image/jpeg",
+      "width": 1600,
+      "height": 900,
+      "colorSpace": "sRGB",
+      "iccProfileSha256": "fceac8ac8c7a988011b50c1d4e9c5ebf7d52e5a3749d1fed3ddf9a93d1e0e5da",
+      "sha256": "36b25c9669faa0778fd8a027369c40d41019ffb47564811871f51330cf67ee46"
+    },
+    {
+      "scalePercent": 400,
+      "path": "resources/engine/startup/editor/editor_startup_background_4x.jpg",
+      "mediaType": "image/jpeg",
+      "width": 3200,
+      "height": 1800,
+      "colorSpace": "sRGB",
+      "iccProfileSha256": "fceac8ac8c7a988011b50c1d4e9c5ebf7d52e5a3749d1fed3ddf9a93d1e0e5da",
+      "sha256": "8def849b1cf46ab6977a1de4c87df0731140145e94c748a8fad8bff810d233bd"
+    }
+  ],
+  "fonts": [
+    {
+      "role": "mono",
+      "path": "resources/engine/startup/editor/fonts/JetBrainsMono-Regular.ttf",
+      "sourcePath": "resources/source/ui/fonts/JetBrainsMono-Regular.ttf",
+      "licensePath": "resources/engine/startup/editor/fonts/JetBrainsMono-OFL.txt",
+      "sourceLicensePath": "resources/source/ui/fonts/JetBrainsMono-OFL.txt",
+      "sha256": "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1",
+      "licenseSha256": "0f4fad8b540800d694358d1cc197c7a8b129c9f658e072cb062d2d920a7b69fd"
+    },
+    {
+      "role": "subject",
+      "path": "resources/engine/startup/editor/fonts/Inter-Regular.ttf",
+      "sourcePath": "resources/source/ui/fonts/Inter-Regular.ttf",
+      "licensePath": "resources/engine/startup/editor/fonts/Inter-LICENSE.txt",
+      "sourceLicensePath": "resources/source/ui/fonts/Inter-LICENSE.txt",
+      "sha256": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82",
+      "licenseSha256": "b3195af0fb14368d1b3b10fb9d3fe503b7163ea083859d2ee553bc74da07c320"
+    }
+  ],
+  "generator": "tools/startup_assets/build_editor_startup_assets.py",
+  "readme": "resources/engine/startup/editor/README.md"
+}

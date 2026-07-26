@@ -22,6 +22,30 @@ duct_add_gtest(duct_test_rhi_device_lost
     LABELS unit
 )
 
+duct_add_gtest(duct_test_presentation_target_registry
+    SOURCES test_presentation_target_registry.cpp
+    LIBS
+        duct_core
+        duct_rhi
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_presentation_target_retirement
+    SOURCES test_presentation_target_retirement.cpp
+    LIBS
+        duct_core
+        duct_rhi
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_rhi_presentation
+    SOURCES test_rhi_presentation.cpp
+    LIBS
+        duct_core
+        duct_rhi
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_rhi_dispatch
     SOURCES test_rhi_dispatch.cpp
     LIBS
@@ -80,6 +104,14 @@ else()
 
     duct_add_gtest(duct_test_d3d12_frame_fence
         SOURCES test_d3d12_frame_fence.cpp
+        LIBS
+            duct_core
+            duct_rhi_d3d12
+        LABELS "unit;d3d12"
+    )
+
+    duct_add_gtest(duct_test_d3d12_present_status
+        SOURCES test_d3d12_present_status.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -189,13 +221,16 @@ duct_add_gtest(duct_test_render_core
 )
 
 duct_add_gtest(duct_test_forward_pipeline
-    SOURCES test_forward_pipeline.cpp
+    SOURCES
+        test_forward_pipeline.cpp
+        test_forward_frame_targets.cpp
     LIBS
         duct_core
         duct_rhi
         duct_frame_graph
         duct_render_core
         duct_render_pipeline_forward
+        duct_render_transient_runtime
         duct_shader_system
         duct_gpu_runtime
         duct_resource
@@ -524,6 +559,15 @@ duct_add_gtest(duct_test_render_residency_unit
     LABELS "unit;render_residency"
 )
 
+duct_add_gtest(duct_test_gpu_failure_evidence
+    SOURCES test_gpu_failure_evidence.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_test_shared
+    LABELS unit
+)
+
 add_custom_target(duct_test_render_residency
     DEPENDS
         duct_test_gpu_runtime
@@ -534,6 +578,8 @@ set(DUCT_TEST_RHI_TARGETS
     duct_test_rhi_types
     duct_test_rhi_adapter
     duct_test_rhi_device_lost
+    duct_test_presentation_target_registry
+    duct_test_presentation_target_retirement
     duct_test_rhi_dispatch
     duct_test_rhi_resource_desc
     duct_test_rhi_bind_groups
@@ -551,6 +597,7 @@ if(DUCT_RHI_ENABLE_D3D12)
         duct_test_d3d12_adapter
         duct_test_d3d12_dxc_blob
         duct_test_d3d12_frame_fence
+        duct_test_d3d12_present_status
         duct_test_d3d12_descriptor_pipeline
         duct_test_d3d12_device_lost_debug
         duct_test_d3d12_resource_registry

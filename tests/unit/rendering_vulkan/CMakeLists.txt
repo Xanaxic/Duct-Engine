@@ -22,6 +22,14 @@ duct_add_gtest(duct_test_vulkan_physical_device
     LABELS "unit;vulkan"
 )
 
+duct_add_gtest(duct_test_vulkan_validation
+    SOURCES test_vulkan_validation.cpp
+    LIBS
+        duct_core
+        duct_rhi_vulkan
+    LABELS "unit;vulkan"
+)
+
 duct_add_gtest(duct_test_vulkan_swapchain_status
     SOURCES test_vulkan_swapchain_status.cpp
     LIBS

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
-from pathlib import Path
+import os
+import subprocess
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -19,114 +21,431 @@ def _load_module():
     return module
 
 
-def test_manifest_validation_rejects_missing_required_targets(tmp_path: Path) -> None:
-    module = _load_module()
-    manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text(json.dumps({"schemaVersion": 1}), encoding="utf-8")
-
-    with pytest.raises(module.GateConfigError, match="requiredTargets"):
-        module.load_manifest(manifest_path)
-
-
-def test_planner_rejects_required_target_with_zero_discovered_tests() -> None:
-    module = _load_module()
-    manifest = module.GateManifest(
-        required_targets=[
-            module.TargetSpec(name="duct_test_vulkan_clear"),
-        ],
-        artifact_directory=Path("build/debug-vcpkg-gpu/gpu-rendering-artifacts"),
-    )
-    discovered = [
-        module.DiscoveredTest(name="duct_test_textured_quad::Renders", disabled=False),
-    ]
-
-    with pytest.raises(module.GateFailure, match="No CTest entries discovered"):
-        module.plan_required_tests(manifest, discovered)
-
-
-def test_planner_rejects_disabled_required_ctest_entry() -> None:
-    module = _load_module()
-    manifest = module.GateManifest(
-        required_targets=[
-            module.TargetSpec(name="duct_test_vulkan_clear"),
-        ],
-        artifact_directory=Path("build/debug-vcpkg-gpu/gpu-rendering-artifacts"),
-    )
-    discovered = [
-        module.DiscoveredTest(name="duct_test_vulkan_clear::Renders", disabled=True),
-    ]
-
-    with pytest.raises(module.GateFailure, match="disabled"):
-        module.plan_required_tests(manifest, discovered)
-
-
-def test_parse_gtest_xml_counts_skipped_tests(tmp_path: Path) -> None:
-    module = _load_module()
-    xml_path = tmp_path / "gtest.xml"
-    xml_path.write_text(
-        """
-<testsuites tests="1" failures="0" skipped="1">
-  <testsuite name="Gpu" tests="1" failures="0" skipped="1">
-    <testcase name="CreatesDevice">
-      <skipped message="No present-capable adapter" />
-    </testcase>
+def _write_gtest_xml(
+    path: Path,
+    *,
+    suite: str = "Gpu",
+    case: str = "Renders",
+    failures: int = 0,
+    skipped: int = 0,
+) -> None:
+    skipped_element = '<skipped message="No adapter" />' if skipped else ""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f"""
+<testsuites tests="1" failures="{failures}" errors="0" disabled="0" skipped="{skipped}">
+  <testsuite name="{suite}" tests="1" failures="{failures}" errors="0"
+             disabled="0" skipped="{skipped}">
+    <testcase name="{case}" classname="{suite}">{skipped_element}</testcase>
   </testsuite>
 </testsuites>
 """.strip(),
         encoding="utf-8",
     )
 
+
+def _make_result(
+    module,
+    root: Path,
+    *,
+    target=None,
+    ctest_name: str = "duct_test_gpu::Gpu.Renders",
+    returncode: int = 0,
+    with_xml: bool = True,
+    failures: int = 0,
+    skipped: int = 0,
+):
+    if target is None:
+        target = module.TargetSpec(name="duct_test_gpu")
+    case_dir = root / "case"
+    runner_dir = case_dir / "runner"
+    evidence_dir = case_dir / "test"
+    runner_dir.mkdir(parents=True)
+    evidence_dir.mkdir()
+    stdout_path = runner_dir / "stdout.log"
+    stdout_path.write_text("runner output", encoding="utf-8")
+    metadata_path = runner_dir / "case.json"
+    metadata_path.write_text("{}", encoding="utf-8")
+    xml_path = runner_dir / "gtest.xml"
+    if with_xml:
+        _write_gtest_xml(
+            xml_path,
+            suite="Gpu",
+            case="Renders",
+            failures=failures,
+            skipped=skipped,
+        )
+        summary = module.parse_gtest_xml(xml_path)
+    else:
+        summary = module.GTestSummary()
+    return module.TestResult(
+        name=ctest_name,
+        target=target,
+        returncode=returncode,
+        stdout_path=stdout_path,
+        xml_path=xml_path,
+        case_directory=case_dir,
+        test_evidence_directory=evidence_dir,
+        metadata_path=metadata_path,
+        xml_fresh=with_xml,
+        summary=summary,
+    )
+
+
+def _evidence_contract(module):
+    return module.FailureEvidenceContract(
+        producer="visual-v1",
+        ready_stage="evidence-ready",
+        required_files=(
+            PurePosixPath("actual/frame.ppm"),
+            PurePosixPath("metadata/comparison.json"),
+        ),
+    )
+
+
+def test_checked_in_manifest_requires_startup_multi_target_and_failure_evidence_contracts() -> None:
+    module = _load_module()
+    manifest = module.load_manifest(
+        REPO_ROOT / "tools" / "ci" / "rendering_gpu_gate_manifest.json"
+    )
+
+    assert manifest.build_directory == Path("build/debug-msvc-ninja-gpu")
+    target_names = {target.name for target in manifest.required_targets}
+    assert {
+        "duct_test_application_startup_handoff_gpu",
+        "duct_test_d3d12_hidden_multi_target_presentation",
+        "duct_test_vulkan_hidden_multi_target_presentation",
+    } <= target_names
+
+    evidence_contracts = {
+        target.name: (
+            target.failure_evidence.producer,
+            target.failure_evidence.ready_stage,
+            tuple(str(path) for path in target.failure_evidence.required_files),
+        )
+        for target in manifest.required_targets
+        if target.failure_evidence is not None
+    }
+    assert evidence_contracts == {
+        "duct_test_vulkan_rendering_golden": (
+            "vulkan-clear-readback-v1",
+            "evidence-ready",
+            (
+                "actual/clear.ppm",
+                "expected/clear.ppm",
+                "diff/clear.ppm",
+                "metadata/comparison.json",
+            ),
+        ),
+        "duct_test_forward_real_model_golden": (
+            "forward-real-model-capture-v1",
+            "evidence-ready",
+            (
+                "actual/viewport.ppm",
+                "metadata/comparison.json",
+                "metadata/adapter.json",
+            ),
+        ),
+        "duct_test_d3d12_forward_pipeline": (
+            "forward-transparency-capture-v1",
+            "evidence-ready",
+            (
+                "actual/viewport.ppm",
+                "metadata/comparison.json",
+                "metadata/adapter.json",
+                "metadata/validation.txt",
+            ),
+        ),
+        "duct_test_d3d12_real_model_e2e": (
+            "forward-real-model-capture-v1",
+            "evidence-ready",
+            (
+                "actual/viewport.ppm",
+                "metadata/comparison.json",
+                "metadata/adapter.json",
+                "metadata/validation.txt",
+            ),
+        ),
+    }
+
+
+def test_manifest_requires_schema_v2_and_rejects_legacy_artifact_boolean(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "requiredTargets": ["duct_test_gpu"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(module.GateConfigError, match="schemaVersion must be 2"):
+        module.load_manifest(manifest_path)
+
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 2,
+                "requiredTargets": [
+                    {
+                        "name": "duct_test_gpu",
+                        "artifactsOnFailure": True,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(module.GateConfigError, match="obsolete"):
+        module.load_manifest(manifest_path)
+
+
+def test_manifest_rejects_evidence_path_traversal(tmp_path: Path) -> None:
+    module = _load_module()
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 2,
+                "requiredTargets": [
+                    {
+                        "name": "duct_test_gpu",
+                        "failureEvidence": {
+                            "producer": "visual-v1",
+                            "readyStage": "evidence-ready",
+                            "requiredFiles": ["../other-case/frame.ppm"],
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(module.GateConfigError, match="without traversal"):
+        module.load_manifest(manifest_path)
+
+
+def test_planner_rejects_missing_or_disabled_required_target() -> None:
+    module = _load_module()
+    manifest = module.GateManifest(
+        required_targets=[module.TargetSpec(name="duct_test_gpu")],
+        build_directory=Path("build"),
+        artifact_directory=Path("artifacts"),
+    )
+    with pytest.raises(module.GateFailure, match="No CTest entries discovered"):
+        module.plan_required_tests(
+            manifest,
+            [module.DiscoveredTest(name="duct_test_other::Gpu.Renders")],
+        )
+    with pytest.raises(module.GateFailure, match="disabled"):
+        module.plan_required_tests(
+            manifest,
+            [module.DiscoveredTest(name="duct_test_gpu::Gpu.Renders", disabled=True)],
+        )
+
+
+def test_parse_gtest_xml_captures_exact_identity_and_skips(tmp_path: Path) -> None:
+    module = _load_module()
+    xml_path = tmp_path / "gtest.xml"
+    _write_gtest_xml(xml_path, suite="Gpu", case="CreatesDevice", skipped=1)
+
     result = module.parse_gtest_xml(xml_path)
 
     assert result.tests == 1
     assert result.skipped == 1
+    assert result.case_names == ("Gpu.CreatesDevice",)
 
 
-def test_failed_artifact_required_target_requires_output_files(tmp_path: Path) -> None:
+def test_parse_gtest_xml_rejects_malformed_document(tmp_path: Path) -> None:
+    module = _load_module()
+    xml_path = tmp_path / "gtest.xml"
+    xml_path.write_text("<testsuites>", encoding="utf-8")
+
+    with pytest.raises(module.GateFailure, match="malformed GTest XML"):
+        module.parse_gtest_xml(xml_path)
+
+
+def test_identity_component_is_readable_and_collision_resistant() -> None:
+    module = _load_module()
+
+    slash = module._identity_component("target::Suite/Case")
+    question = module._identity_component("target::Suite?Case")
+
+    assert slash != question
+    assert slash.startswith("target_Suite_Case--")
+    assert question.startswith("target_Suite_Case--")
+
+
+def test_failure_evidence_cannot_be_satisfied_by_stale_shared_files(tmp_path: Path) -> None:
     module = _load_module()
     target = module.TargetSpec(
-        name="duct_test_forward_real_model_golden",
-        artifacts_on_failure=True,
+        name="duct_test_gpu",
+        failure_evidence=_evidence_contract(module),
     )
-    artifact_dir = tmp_path / "artifacts"
+    result = _make_result(module, tmp_path / "current", target=target, returncode=1, failures=1)
+    stale_root = tmp_path / "old-invocation"
+    (stale_root / "actual").mkdir(parents=True)
+    (stale_root / "actual" / "frame.ppm").write_bytes(b"stale")
 
-    with pytest.raises(module.GateFailure, match="did not produce required failure artifacts"):
-        module.verify_failure_artifacts(target, artifact_dir)
-
-    (artifact_dir / "actual" / "frame.png").parent.mkdir(parents=True)
-    (artifact_dir / "actual" / "frame.png").write_bytes(b"fake")
-
-    module.verify_failure_artifacts(target, artifact_dir)
+    with pytest.raises(module.GateFailure, match="did not produce .*producer.json"):
+        module.verify_failure_evidence(result)
 
 
-def test_successful_ctest_result_requires_gtest_xml(tmp_path: Path) -> None:
+def test_ready_failure_evidence_requires_exact_nonempty_case_files(tmp_path: Path) -> None:
     module = _load_module()
-    target = module.TargetSpec(name="duct_test_vulkan_clear")
-    result = module.TestResult(
-        name="duct_test_vulkan_clear::Renders",
-        target=target,
-        returncode=0,
-        stdout_path=tmp_path / "stdout.log",
-        xml_path=tmp_path / "missing.xml",
+    target = module.TargetSpec(
+        name="duct_test_gpu",
+        failure_evidence=_evidence_contract(module),
+    )
+    result = _make_result(module, tmp_path, target=target, returncode=1, failures=1)
+    producer_path = result.test_evidence_directory / "producer.json"
+    producer_path.write_text(
+        json.dumps({"producer": "visual-v1", "stage": "evidence-ready"}),
+        encoding="utf-8",
+    )
+    other_case = tmp_path / "other-case" / "test"
+    (other_case / "actual").mkdir(parents=True)
+    (other_case / "actual" / "frame.ppm").write_bytes(b"other")
+    (other_case / "metadata").mkdir()
+    (other_case / "metadata" / "comparison.json").write_text("{}", encoding="utf-8")
+
+    with pytest.raises(module.GateFailure, match="incomplete failure evidence"):
+        module.verify_failure_evidence(result)
+
+    (result.test_evidence_directory / "actual").mkdir()
+    (result.test_evidence_directory / "actual" / "frame.ppm").write_bytes(b"P6")
+    (result.test_evidence_directory / "metadata").mkdir()
+    (result.test_evidence_directory / "metadata" / "comparison.json").write_text(
+        "{}",
+        encoding="utf-8",
+    )
+    module.verify_failure_evidence(result)
+
+
+def test_setup_failure_uses_runner_evidence_without_fabricating_visual_output(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    target = module.TargetSpec(
+        name="duct_test_gpu",
+        failure_evidence=_evidence_contract(module),
+    )
+    result = _make_result(module, tmp_path, target=target, returncode=1, failures=1)
+    (result.test_evidence_directory / "producer.json").write_text(
+        json.dumps({"producer": "visual-v1", "stage": "setup"}),
+        encoding="utf-8",
     )
 
+    module.verify_failure_evidence(result)
+
+
+def test_enforcement_requires_fresh_exact_gtest_xml_identity(tmp_path: Path) -> None:
+    module = _load_module()
+    missing = _make_result(module, tmp_path / "missing", with_xml=False)
     with pytest.raises(module.GateFailure, match="did not produce GTest XML"):
-        module.enforce_results([result], strict_no_skips=True, artifact_dir=tmp_path)
+        module.enforce_results([missing], strict_no_skips=True)
+
+    stale = _make_result(module, tmp_path / "stale")
+    stale.xml_fresh = False
+    with pytest.raises(module.GateFailure, match="was not fresh"):
+        module.enforce_results([stale], strict_no_skips=True)
+
+    mismatch = _make_result(
+        module,
+        tmp_path / "mismatch",
+        ctest_name="duct_test_gpu::Gpu.OtherCase",
+    )
+    with pytest.raises(module.GateFailure, match="identity"):
+        module.enforce_results([mismatch], strict_no_skips=True)
 
 
-def test_gtest_xml_with_zero_tests_is_failure(tmp_path: Path) -> None:
+def test_zero_test_and_structured_skip_enforcement(tmp_path: Path) -> None:
     module = _load_module()
-    target = module.TargetSpec(name="duct_test_vulkan_clear")
-    xml_path = tmp_path / "gtest.xml"
-    xml_path.write_text('<testsuites tests="0" failures="0" skipped="0" />', encoding="utf-8")
-    result = module.TestResult(
-        name="duct_test_vulkan_clear::Renders",
+    zero = _make_result(module, tmp_path / "zero")
+    zero.summary = module.GTestSummary()
+    with pytest.raises(module.GateFailure, match="reported zero GTest tests"):
+        module.enforce_results([zero], strict_no_skips=True)
+
+    skipped = _make_result(module, tmp_path / "skipped", skipped=1)
+    module.enforce_results([skipped], strict_no_skips=False)
+    with pytest.raises(module.GateFailure, match="reported 1 skipped test"):
+        module.enforce_results([skipped], strict_no_skips=True)
+
+
+def test_run_test_writes_exact_case_metadata_and_environment(tmp_path: Path, monkeypatch) -> None:
+    module = _load_module()
+    artifact_root = tmp_path / "artifacts"
+    target = module.TargetSpec(name="duct_test_gpu")
+    invocation = module.create_invocation(
+        artifact_directory=artifact_root,
+        preset="debug-gpu",
+        strict_no_skips=True,
+        targets=[target],
+    )
+    observed_env: dict[str, str] = {}
+
+    def fake_run(args, *, cwd, env=None):
+        assert env is not None
+        observed_env.update(env)
+        xml_path = Path(env["GTEST_OUTPUT"].removeprefix("xml:"))
+        _write_gtest_xml(xml_path)
+        os.utime(xml_path, ns=(1, 1))
+        return subprocess.CompletedProcess(args=args, returncode=0, stdout="ok")
+
+    monkeypatch.setattr(module, "_run", fake_run)
+    result = module.run_test(
+        module.DiscoveredTest(name="duct_test_gpu::Gpu.Renders"),
         target=target,
-        returncode=0,
-        stdout_path=tmp_path / "stdout.log",
-        xml_path=xml_path,
-        summary=module.parse_gtest_xml(xml_path),
+        ctest_executable=tmp_path / "ctest",
+        preset="debug-gpu",
+        invocation=invocation,
+        cwd=tmp_path,
     )
 
-    with pytest.raises(module.GateFailure, match="reported zero GTest tests"):
-        module.enforce_results([result], strict_no_skips=True, artifact_dir=tmp_path)
+    assert result.xml_fresh
+    assert result.summary.case_names == ("Gpu.Renders",)
+    assert Path(observed_env["DUCT_GPU_GATE_CASE_ARTIFACT_DIR"]) == (
+        result.test_evidence_directory.resolve()
+    )
+    metadata = json.loads(result.metadata_path.read_text(encoding="utf-8"))
+    assert metadata["invocationId"] == invocation.invocation_id
+    assert metadata["target"] == target.name
+    assert metadata["ctestCase"] == result.name
+
+
+def test_resolve_ctest_executable_uses_the_configured_build_tree(tmp_path: Path) -> None:
+    module = _load_module()
+    build_directory = Path("build/gpu")
+    cache_directory = tmp_path / build_directory
+    cache_directory.mkdir(parents=True)
+    configured_ctest = tmp_path / "tools" / "ctest.exe"
+    configured_ctest.parent.mkdir()
+    configured_ctest.touch()
+    (cache_directory / "CMakeCache.txt").write_text(
+        f"CMAKE_CTEST_COMMAND:INTERNAL={configured_ctest.as_posix()}\n",
+        encoding="utf-8",
+    )
+
+    assert module.resolve_ctest_executable(tmp_path, build_directory) == configured_ctest
+
+
+def test_resolve_ctest_executable_fails_closed_for_missing_or_stale_cache(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    build_directory = Path("build/gpu")
+    with pytest.raises(module.GateFailure, match="Failed to read configured CTest identity"):
+        module.resolve_ctest_executable(tmp_path, build_directory)
+
+    cache_directory = tmp_path / build_directory
+    cache_directory.mkdir(parents=True)
+    (cache_directory / "CMakeCache.txt").write_text(
+        "CMAKE_CTEST_COMMAND:INTERNAL=missing/ctest\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(module.GateFailure, match="does not exist"):
+        module.resolve_ctest_executable(tmp_path, build_directory)

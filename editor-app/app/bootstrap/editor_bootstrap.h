@@ -3,8 +3,8 @@
 #include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 #include "editor-app/app/manager/project_manager_startup_error.h"
+#include "editor-app/app/startup/editor_startup_session.h"
 
-#include "engine/core/config/project_config.h"
 #include "engine/core/error/result.h"
 
 #include <cstdint>
@@ -12,6 +12,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace duct::editor {
 
@@ -48,9 +49,17 @@ struct EditorBootstrapDesc {
     EditorBuildKind buildKind = DefaultEditorBuildKind();
 };
 
+// Internal owned handoff. Project IO happens only when the coordinator enters Workspace.
+struct EditorWorkspaceLaunchCandidate {
+    std::filesystem::path projectPath;
+    std::optional<core::ProjectId> expectedProjectId;
+    std::optional<ProjectManagerWorkspaceLaunchOrigin> projectManagerOrigin;
+    EditorStartupLaunchSource startupLaunchSource = EditorStartupLaunchSource::CommandLine;
+};
+
 struct EditorBootstrapPlan {
     EditorBootstrapMode mode = EditorBootstrapMode::ProjectManager;
-    std::optional<config::Project> project;
+    std::optional<EditorWorkspaceLaunchCandidate> workspaceCandidate;
     std::optional<ProjectManagerStartupError> managerStartupError;
     std::optional<ProjectManagerWorkspaceLaunchRecovery> managerWorkspaceRecovery;
 };
@@ -63,7 +72,10 @@ namespace detail {
 struct EditorBootstrapOperations {
     std::function<Result<ProjectManagerRunResult>(const EditorProjectManagerLaunchDesc&)>
         runProjectManager;
-    std::function<Result<void>(const EditorLaunchDesc&)> runEditor;
+    std::function<Result<EditorWorkspaceRunOutcome>(const EditorLaunchDesc&)> runEditor;
+    std::function<Result<EditorStartupSession>(std::vector<app::StartupGateSpec>,
+                                               EditorStartupLaunchSource)>
+        createStartupSession;
 };
 
 [[nodiscard]] auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,

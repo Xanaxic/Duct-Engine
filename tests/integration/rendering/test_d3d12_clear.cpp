@@ -6,8 +6,8 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
 
@@ -18,7 +18,8 @@ namespace {
 
 template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
     std::printf("[ERROR] %s failed: %.*s\n", operation,
-                static_cast<int>(result.GetError().Message().size()), result.GetError().Message().data());
+                static_cast<int>(result.GetError().Message().size()),
+                result.GetError().Message().data());
 }
 
 struct ClearFrameOutcome {
@@ -27,12 +28,13 @@ struct ClearFrameOutcome {
 };
 
 [[nodiscard]] ClearFrameOutcome ClearFrame(duct::rhi::RHIDevice& device,
+                                           duct::rhi::PresentationTargetHandle target,
                                            const duct::rhi::ClearColor& color, const char* label) {
     bool frameStarted = false;
     auto presentResult =
-        duct::tests::rendering::SubmitSwapchainClearFrame(device, color, &frameStarted);
+        duct::tests::rendering::SubmitPresentationClearFrame(device, target, color, &frameStarted);
     if (presentResult.IsErr()) {
-        PrintResultError("SubmitSwapchainClearFrame", presentResult);
+        PrintResultError("SubmitPresentationClearFrame", presentResult);
         if (!frameStarted) {
             return {
                 testing::AssertionFailure()
@@ -70,6 +72,7 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     windowDesc.width = 800;
     windowDesc.height = 600;
     windowDesc.resizable = true;
+    windowDesc.surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
 
     auto windowResult = platform.CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
@@ -79,8 +82,9 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     }
     auto window = std::move(windowResult).Unwrap();
 
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     duct::rhi::RHIConfig config;
-    config.enableValidation = false;
+    config.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
     config.enableDebugLabels = true;
     config.maxFramesInFlight = 2;
     config.preferredBackend = duct::rhi::Backend::D3D12;
@@ -91,7 +95,10 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
         (void)duct::log::Shutdown();
         FAIL() << "D3D12 device creation failed.";
     }
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
+    const auto primaryTarget = created.primaryPresentationTarget;
+    validationDiagnostics.Arm(*device, duct::rhi::Backend::D3D12);
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::D3D12);
     const duct::rhi::RHIFeatureProfile& featureProfile = device->GetFeatureProfile();
     EXPECT_EQ(featureProfile.backend, duct::rhi::Backend::D3D12);
@@ -100,24 +107,26 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     EXPECT_FALSE(featureProfile.supportsSeparateTextureSampler);
     EXPECT_TRUE(featureProfile.supportsCombinedImageSampler);
 
-    auto swapchainResult = device->GetSwapchain();
-    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetError().Message();
-    const duct::rhi::RHISwapchain& swapchain = swapchainResult.Unwrap().get();
-    EXPECT_GE(swapchain.GetImageCount(), 2u);
-    EXPECT_EQ(swapchain.GetFormat(), duct::rhi::Format::R8G8B8A8_UNorm);
+    auto targetInfo = device->GetPresentationTargetInfo(primaryTarget);
+    ASSERT_TRUE(targetInfo.IsOk()) << targetInfo.GetError().Message();
+    EXPECT_EQ(targetInfo.Unwrap().colorFormat, duct::rhi::Format::R8G8B8A8_SRGB)
+        << "D3D12 presentation info must expose the actual sRGB render-target view format";
 
-    auto frameResult = ClearFrame(*device, {0.0f, 0.0f, 0.3f, 1.0f}, "Frame 1");
+    auto frameResult = ClearFrame(*device, primaryTarget, {0.0f, 0.0f, 0.3f, 1.0f}, "Frame 1");
     if (!frameResult.result && frameResult.allowEnvironmentSkip) {
         (void)duct::log::Shutdown();
         GTEST_SKIP() << frameResult.result.message();
     }
     ASSERT_TRUE(frameResult.result) << frameResult.result.message();
 
-    auto secondFrameResult = ClearFrame(*device, {0.3f, 0.0f, 0.0f, 1.0f}, "Frame 2");
+    auto secondFrameResult =
+        ClearFrame(*device, primaryTarget, {0.3f, 0.0f, 0.0f, 1.0f}, "Frame 2");
     ASSERT_TRUE(secondFrameResult.result) << secondFrameResult.result.message();
 
-    device->OnFramebufferResize(1024, 768);
-    auto resizeFrameResult = ClearFrame(*device, {0.0f, 0.3f, 0.0f, 1.0f}, "Resize frame");
+    auto resize = device->NotifyPresentationTargetExtentChanged(primaryTarget, 1024, 768);
+    ASSERT_TRUE(resize.IsOk()) << resize.GetError().Message();
+    auto resizeFrameResult =
+        ClearFrame(*device, primaryTarget, {0.0f, 0.3f, 0.0f, 1.0f}, "Resize frame");
     ASSERT_TRUE(resizeFrameResult.result) << resizeFrameResult.result.message();
 
     device->WaitIdle();

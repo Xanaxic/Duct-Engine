@@ -1,8 +1,8 @@
 #pragma once
 
+#include "engine/core/error/result.h"
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/identity/scene_entity_id.h"
-#include "engine/core/error/result.h"
 #include "engine/scene/components/transform.h"
 
 #include <cstddef>
@@ -20,7 +20,7 @@ class World;
 namespace duct::scene {
 
 class SceneWorld {
-public:
+  public:
     explicit SceneWorld(duct::ecs::World& world);
 
     [[nodiscard]] auto GetWorld() noexcept -> duct::ecs::World&;
@@ -49,8 +49,14 @@ public:
     [[nodiscard]] auto SetTransform(duct::ecs::EntityHandle entity, Transform value)
         -> duct::Result<void>;
 
-    [[nodiscard]] auto SetParent(duct::ecs::EntityHandle child,
-                                 duct::ecs::EntityHandle parent) -> duct::Result<void>;
+    [[nodiscard]] auto SetParent(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent)
+        -> duct::Result<void>;
+    // Reparents child and inserts it at siblingIndex in the destination
+    // parent's resulting Children list. siblingIndex is interpreted after
+    // removing child from its current position, so same-parent reorder is
+    // deterministic. SetParent retains append semantics.
+    [[nodiscard]] auto SetParentAt(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent,
+                                   std::size_t siblingIndex) -> duct::Result<void>;
     [[nodiscard]] auto ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void>;
     [[nodiscard]] auto GetParent(duct::ecs::EntityHandle entity) const
         -> std::optional<duct::ecs::EntityHandle>;
@@ -72,13 +78,19 @@ public:
     [[nodiscard]] auto RebuildIndices() -> duct::Result<void>;
     [[nodiscard]] auto GetSceneEntityCount() const -> std::size_t;
 
-private:
+  private:
+    [[nodiscard]] auto SetParentInternal(duct::ecs::EntityHandle child,
+                                         duct::ecs::EntityHandle parent,
+                                         std::optional<std::size_t> siblingIndex)
+        -> duct::Result<void>;
+
     duct::ecs::World* world_ = nullptr;
-    std::unordered_map<std::string, duct::ecs::EntityHandle,
-                       std::hash<std::string>,
-                       std::equal_to<std::string>> tagIndex_;
+    std::unordered_map<std::string, duct::ecs::EntityHandle, std::hash<std::string>,
+                       std::equal_to<std::string>>
+        tagIndex_;
     std::unordered_map<duct::core::SceneEntityId, duct::ecs::EntityHandle,
-                       duct::core::SceneEntityIdHash> idToEntity_;
+                       duct::core::SceneEntityIdHash>
+        idToEntity_;
 };
 
 } // namespace duct::scene

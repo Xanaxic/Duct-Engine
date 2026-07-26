@@ -30,8 +30,8 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
-#include "tests/shared/rendering/swapchain_clear_frame.h"
+#include "tests/shared/rendering/gpu_failure_evidence.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -39,7 +39,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -95,6 +97,11 @@ constexpr float kClearA = static_cast<float>(kExpectedA) / 255.0F;
 } // namespace
 
 TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
+    auto evidenceResult =
+        duct::tests::rendering::GpuFailureEvidence::Create("vulkan-clear-readback-v1");
+    ASSERT_TRUE(evidenceResult.IsOk()) << evidenceResult.GetError().Message();
+    auto evidence = std::move(evidenceResult).Unwrap();
+
     LogScope logScope;
     auto logResult = duct::log::Init();
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
@@ -123,7 +130,13 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     }
     auto window = std::move(windowResult).Unwrap();
 
-    auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::Vulkan);
+    duct::rhi::RHIConfig config;
+    config.validationPolicy = duct::rhi::RHIValidationPolicy::Optional;
+    config.enableDebugLabels = true;
+    config.maxFramesInFlight = 2;
+    config.preferredBackend = duct::rhi::Backend::Vulkan;
+
+    auto adaptersResult = duct::rhi::EnumerateAdapters(config);
     if (adaptersResult.IsErr()) {
         PrintResultError("EnumerateAdapters(Vulkan)", adaptersResult);
         GTEST_SKIP() << "Vulkan adapter enumeration failed.";
@@ -148,20 +161,12 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     auto selectedAdapterResult = duct::rhi::SelectDefaultAdapter(presentCapableAdapters);
     ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetError().Message();
 
-    duct::rhi::RHIConfig config;
-    config.enableValidation = true;
-    config.enableDebugLabels = true;
-    config.maxFramesInFlight = 2;
-    config.preferredBackend = duct::rhi::Backend::Vulkan;
-
     auto deviceResult = duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), window);
     ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetError().Message();
-    auto device = std::move(deviceResult).Unwrap();
+    auto created = std::move(deviceResult).Unwrap();
+    auto device = std::move(created.device);
+    const auto primaryTarget = created.primaryPresentationTarget;
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::Vulkan);
-
-    auto swapchainResult = device->GetSwapchain();
-    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetError().Message();
-    const auto& swapchain = swapchainResult.Unwrap().get();
 
     constexpr duct::rhi::Format kColorFormat = duct::rhi::Format::R8G8B8A8_UNorm;
 
@@ -196,19 +201,23 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
 
     // ── Render the deterministic clear into the offscreen texture via the public FrameGraph ──
     //
-    // BeginFrame acquires a swapchain image; SubmitAndPresent is the only public way to submit the
+    // The presentation batch acquires the primary target; SubmitAndPresent is the only public way
+    // to submit the
     // frame command buffer, and it is what applies the offscreen texture's pending final layout
     // (CopySrc) into the device's layout tracking so CopyTextureToBuffer can snapshot it. The test
-    // still records a tiny swapchain clear-to-present pass below because SubmitAndPresent presents
+    // still records a tiny target clear-to-present pass below because SubmitAndPresent presents
     // the acquired image and Vulkan requires it to be in PRESENT layout. We never read the
-    // swapchain.
-    auto beginFrameResult = device->BeginFrame();
+    // presentation target.
+    auto beginFrameResult = duct::tests::rendering::BeginPresentationFrame(*device, primaryTarget);
     if (beginFrameResult.IsErr()) {
-        PrintResultError("BeginFrame", beginFrameResult);
+        PrintResultError("BeginPresentationFrame", beginFrameResult);
         device->DestroyBuffer(readbackBuffer);
         device->DestroyTexture(offscreen);
-        GTEST_SKIP() << "BeginFrame failed (no presentable surface).";
+        GTEST_SKIP() << "Presentation acquire failed (no presentable surface).";
     }
+    auto active = std::move(beginFrameResult).Unwrap();
+    ASSERT_EQ(active.acquired.size(), 1U);
+    const auto acquired = active.acquired.front();
 
     auto cmdListResult = device->BeginCommandList();
     ASSERT_TRUE(cmdListResult.IsOk()) << cmdListResult.GetError().Message();
@@ -255,14 +264,16 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     ASSERT_TRUE(executeResult.IsOk()) << executeResult.GetError().Message();
 
     duct::rhi::RenderingInfo presentInfo;
-    presentInfo.colorAttachment.target.kind = duct::rhi::RenderingAttachmentTargetKind::Swapchain;
-    presentInfo.colorAttachment.format = swapchain.GetFormat();
+    presentInfo.colorAttachment.target.kind =
+        duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+    presentInfo.colorAttachment.target.presentationTarget = acquired.target;
+    presentInfo.colorAttachment.format = acquired.info.colorFormat;
     presentInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
     presentInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
     presentInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
     presentInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
-    presentInfo.renderWidth = swapchain.GetWidth();
-    presentInfo.renderHeight = swapchain.GetHeight();
+    presentInfo.renderWidth = acquired.info.width;
+    presentInfo.renderHeight = acquired.info.height;
 
     auto presentBegin = cmdList->BeginRendering(presentInfo);
     ASSERT_TRUE(presentBegin.IsOk()) << presentBegin.GetError().Message();
@@ -272,8 +283,8 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     auto recEnd = cmdList->End();
     ASSERT_TRUE(recEnd.IsOk()) << recEnd.GetError().Message();
 
-    auto submitResult =
-        duct::tests::rendering::ConsumeSubmitAndPresentOutcome(device->SubmitAndPresent(*cmdList));
+    auto submitResult = duct::tests::rendering::ConsumeSubmitAndPresentOutcome(
+        device->SubmitAndPresent(std::move(active.batch), *cmdList));
     ASSERT_TRUE(submitResult.IsOk()) << submitResult.GetError().Message();
 
     // Ensure the render submit has fully completed before the synchronous readback copy.
@@ -293,6 +304,9 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
     readbackRegion.height = kRegionHeight;
     readbackRegion.depth = 1;
 
+    auto captureStarted = evidence.MarkCaptureStarted();
+    ASSERT_TRUE(captureStarted.IsOk()) << captureStarted.GetError().Message();
+
     auto copyToBufferResult =
         device->CopyTextureToBuffer(offscreen, readbackBuffer, readbackRegion);
     ASSERT_TRUE(copyToBufferResult.IsOk()) << copyToBufferResult.GetError().Message();
@@ -309,10 +323,56 @@ TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
         expectedPixels[i] = std::byte{expectedPixel[i % kBytesPerPixel]};
     }
 
+    std::vector<std::byte> diffPixels(kReadbackBytes, std::byte{0});
+    for (std::size_t offset = 0; offset < readbackPixels.size(); offset += kBytesPerPixel) {
+        for (std::size_t channel = 0; channel < kBytesPerPixel; ++channel) {
+            const auto actual = std::to_integer<int>(readbackPixels[offset + channel]);
+            const auto expected = std::to_integer<int>(expectedPixels[offset + channel]);
+            diffPixels[offset + channel] =
+                std::byte{static_cast<std::uint8_t>(std::abs(actual - expected))};
+        }
+        diffPixels[offset + 3U] = std::byte{0xFF};
+    }
+
+    auto actualEvidence =
+        evidence.WriteRgba8Ppm("actual/clear.ppm", kRegionWidth, kRegionHeight, readbackPixels);
+    ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
+    auto expectedEvidence =
+        evidence.WriteRgba8Ppm("expected/clear.ppm", kRegionWidth, kRegionHeight, expectedPixels);
+    ASSERT_TRUE(expectedEvidence.IsOk()) << expectedEvidence.GetError().Message();
+    auto diffEvidence =
+        evidence.WriteRgba8Ppm("diff/clear.ppm", kRegionWidth, kRegionHeight, diffPixels);
+    ASSERT_TRUE(diffEvidence.IsOk()) << diffEvidence.GetError().Message();
+    const std::string comparisonMetadata = "{\n"
+                                           "  \"schemaVersion\": 1,\n"
+                                           "  \"comparison\": \"exact-rgba8\",\n"
+                                           "  \"width\": " +
+                                           std::to_string(kRegionWidth) +
+                                           ",\n"
+                                           "  \"height\": " +
+                                           std::to_string(kRegionHeight) +
+                                           ",\n"
+                                           "  \"sourceOffsetX\": " +
+                                           std::to_string(kRegionOffsetX) +
+                                           ",\n"
+                                           "  \"sourceOffsetY\": " +
+                                           std::to_string(kRegionOffsetY) +
+                                           ",\n"
+                                           "  \"expectedRgba\": [64, 128, 192, 255]\n"
+                                           "}\n";
+    auto comparisonEvidence = evidence.WriteText("metadata/comparison.json", comparisonMetadata);
+    ASSERT_TRUE(comparisonEvidence.IsOk()) << comparisonEvidence.GetError().Message();
+    auto adapterEvidence = evidence.WriteAdapterMetadata(selectedAdapterResult.Unwrap());
+    ASSERT_TRUE(adapterEvidence.IsOk()) << adapterEvidence.GetError().Message();
+    auto evidenceReady = evidence.MarkEvidenceReady();
+    ASSERT_TRUE(evidenceReady.IsOk()) << evidenceReady.GetError().Message();
+
     // Exact byte comparison — the chosen clear channels quantize unambiguously to these bytes.
     EXPECT_EQ(readbackPixels, expectedPixels);
 
     device->WaitIdle();
     device->DestroyBuffer(readbackBuffer);
     device->DestroyTexture(offscreen);
+    auto evidenceCompleted = evidence.MarkCompleted();
+    EXPECT_TRUE(evidenceCompleted.IsOk()) << evidenceCompleted.GetError().Message();
 }

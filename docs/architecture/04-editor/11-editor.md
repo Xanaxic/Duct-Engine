@@ -65,7 +65,11 @@ filesystem/platform/application operations.
   bootstrap revalidation 后顺序进入 workspace，不是 workspace 内运行时项目热切换。
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque
-  `ui_runtime::UiTextureHandle`。
+  `ui_runtime::UiTextureHandle`。当前 Hierarchy 产品面仍只读：CV-2 已提供
+  `CreateEntityCommand` / `ReparentEntityCommand`，但旧 UI 尚未消费；Delete 尚无命令与
+  产品入口。Editor 重写进入可编辑 Hierarchy 时必须激活
+  `docs/plans/batch-cv-6-delete-subtree-snapshot-spec.md`，把通用子树快照、事务恢复、
+  `DeleteEntityCommand` 与真实 Hierarchy consumer 同批交付。
 - 旧 `editor_ui` property renderer、旧 gallery、临时空 workspace 和旧 native visual
   path 已删除；新的 property-field 产品面必须在 DGUI/widgets/surface owner 上重新接入。
 

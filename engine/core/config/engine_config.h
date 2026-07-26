@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec4.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
@@ -10,6 +11,20 @@ namespace duct::config {
 
 inline constexpr int kMinSimulationTickRate = 1;
 inline constexpr int kMaxSimulationTickRate = 1000;
+
+/// Product rendering backend selected by engine configuration.
+/// Core owns the persisted vocabulary and intentionally does not depend on RHI types.
+enum class RenderingBackend : std::uint8_t {
+    Vulkan,
+    D3D12,
+};
+
+/// Persisted validation policy. Core owns the config vocabulary without depending on RHI types.
+enum class RenderingValidationPolicy : std::uint8_t {
+    Disabled,
+    Optional,
+    Required,
+};
 
 /// Window configuration loaded from config/engine.toml.
 /// Pure data struct — no dependency on Platform or SDL3.
@@ -25,7 +40,8 @@ struct WindowConfig {
 /// Pure data struct — no dependency on RHI or Vulkan.
 struct RenderingConfig {
     duct::math::float4 clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
-    bool validation = true;
+    RenderingBackend backend = RenderingBackend::Vulkan;
+    RenderingValidationPolicy validationPolicy = RenderingValidationPolicy::Optional;
     std::string vsync = "mailbox";     // "off", "on", "mailbox", "adaptive"
     std::string mode = "scene";        // production built-in render path
     std::string shaderDir = "shaders"; // relative to working dir or repo root

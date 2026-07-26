@@ -2,9 +2,13 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/window_chrome.h"
+#include "engine/platform/window_id.h"
+#include "engine/platform/window_types.h"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <utility>
 
 namespace duct::platform {
@@ -35,6 +39,14 @@ enum class CursorShape : std::uint8_t {
     NotAllowed,
 };
 
+/// Result of the irreversible Live -> Retiring lifecycle transition.
+///
+/// An outer Result error means the transition did not occur. An Ok report means event routing was
+/// quarantined and the Window is Retiring even when the best-effort native hide request failed.
+struct WindowRetirementBeginReport {
+    std::optional<Error> nativeHideFailure;
+};
+
 class Window {
   public:
     Window() noexcept;
@@ -45,9 +57,27 @@ class Window {
     Window(const Window&) = delete;
     auto operator=(const Window&) -> Window& = delete;
 
+    [[nodiscard]] auto Id() const noexcept -> WindowId;
+
     auto GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
     auto GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
-    bool IsMinimized() const noexcept;
+    /// Returns the latest virtual-desktop logical position reported by the window system.
+    [[nodiscard]] auto GetPosition() const -> Result<WindowLogicalPosition>;
+    /// Requests a virtual-desktop logical position. The window system may constrain or deny it.
+    [[nodiscard]] auto SetPosition(WindowLogicalPosition position) -> Result<void>;
+
+    [[nodiscard]] auto Show(WindowShowActivation activation) -> Result<void>;
+    [[nodiscard]] auto Hide() -> Result<void>;
+    [[nodiscard]] auto Activate() -> Result<void>;
+    [[nodiscard]] auto IsVisible() const -> Result<bool>;
+    [[nodiscard]] auto IsFocused() const -> Result<bool>;
+    [[nodiscard]] auto IsMinimized() const -> Result<bool>;
+    [[nodiscard]] auto SetTitle(std::string_view title) -> Result<void>;
+    [[nodiscard]] auto SetOpacity(float opacity) -> Result<void>;
+    [[nodiscard]] auto SetAlwaysOnTop(bool alwaysOnTop) -> Result<void>;
+    [[nodiscard]] auto SetParent(std::optional<WindowId> parent) -> Result<void>;
+    [[nodiscard]] auto SetPointerInputMode(WindowPointerInputMode mode) -> Result<void>;
+    [[nodiscard]] auto BeginRetirement() -> Result<WindowRetirementBeginReport>;
 
     // Return the native window handle (SDL_Window*) for backend-private surface creation.
     // This is an opaque pointer — cast to SDL_Window* when using SDL3.
@@ -74,9 +104,9 @@ class Window {
     // SDL_StartTextInput / SDL_StopTextInput failures are returned as Err.
     [[nodiscard]] auto SetTextInputEnabled(bool enabled) -> Result<void>;
 
-    // Returns true if SDL text input is currently active for this window
-    // (i.e. SDL_TextInputActive() returns true).
-    [[nodiscard]] bool IsTextInputEnabled() const noexcept;
+    // Returns whether SDL text input is currently active for this live window.
+    // Retiring, stale, and uninitialized leases return Err rather than masquerading as false.
+    [[nodiscard]] auto IsTextInputEnabled() const -> Result<bool>;
 
     // Set the IME candidate-window hint area (in SDL window/logical coordinates).
     // cursorPos is the text cursor position within the rect (also logical).

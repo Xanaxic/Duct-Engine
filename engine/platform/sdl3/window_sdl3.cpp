@@ -1,6 +1,11 @@
 #include "engine/platform/sdl3/window_sdl3_internal.h"
 
+#include "engine/core/log/log.h"
+#include "engine/platform/sdl3/multi_window_capabilities_sdl3_internal.h"
+#include "engine/platform/sdl3/pointer_routing_sdl3_internal.h"
 #include "engine/platform/sdl3/resize_event_policy_sdl3_internal.h"
+#include "engine/platform/sdl3/video_driver_policy_sdl3_internal.h"
+#include "engine/platform/sdl3/window_registry_sdl3_internal.h"
 #include "engine/platform/window_chrome_internal.h"
 
 #if defined(_WIN32)
@@ -9,25 +14,42 @@
 
 #include <SDL3/SDL.h>
 
+#include <cmath>
+#include <exception>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 namespace duct::platform {
 
 namespace {
 
+constexpr log::Category kLogCategory{"Platform"};
+
 [[nodiscard]] auto CurrentVideoDriverName() -> std::string {
     const char* driver = SDL_GetCurrentVideoDriver();
     return driver != nullptr ? std::string(driver) : std::string{};
 }
 
-#if !defined(_WIN32)
+[[nodiscard]] auto ValidateAbsoluteWindowPositionSupport(std::string_view operation)
+    -> Result<void> {
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (driver != nullptr &&
+        detail::SdlVideoDriverSupportsAbsoluteWindowPosition(std::string_view{driver})) {
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             std::string(operation) +
+                                 " is unsupported by the active SDL video driver: " +
+                                 (driver != nullptr ? driver : "<none>"),
+                             duct::ErrorSubsystem::Platform);
+}
+
 [[nodiscard]] auto MakeSdlWindowError(std::string_view operation) -> Error {
     return Error(ErrorCode::PlatformFailure, std::string(operation) + " failed: " + SDL_GetError(),
                  duct::ErrorSubsystem::Platform);
 }
-#endif
 
 [[nodiscard]] auto IsValidHitTestRegion(WindowHitTestRegion region) noexcept -> bool {
     switch (region) {
@@ -120,14 +142,87 @@ namespace {
 
 } // namespace
 
-Window::Impl::Impl(SDL_Window* w, Uint32 interactiveResizeEventType)
-    : window_(w), interactiveResizeEventType_(interactiveResizeEventType) {
+namespace detail {
+
+auto BeginSdlWindowRetirement(SdlWindowRegistry& registry, WindowId id, SDL_Window* window,
+                              std::uint64_t timestampNs, SdlWindowRetirementOperations operations)
+    -> Result<WindowRetirementBeginReport> {
+    if (window == nullptr || operations.getWindowFlags == nullptr ||
+        operations.hideWindow == nullptr || operations.getError == nullptr) {
+        return Result<WindowRetirementBeginReport>::Err(
+            ErrorCode::InvalidData,
+            "Window retirement requires a native Window and complete SDL operations",
+            ErrorSubsystem::Platform);
+    }
+
+    auto quarantine = registry.BeginRetirement(id, timestampNs);
+    if (quarantine.IsErr()) {
+        return Result<WindowRetirementBeginReport>::Err(std::move(quarantine).TakeError());
+    }
+
+    WindowRetirementBeginReport report{};
+    if ((operations.getWindowFlags(window) & SDL_WINDOW_HIDDEN) == 0 &&
+        !operations.hideWindow(window)) {
+        const char* diagnostic = operations.getError();
+        report.nativeHideFailure.emplace(
+            ErrorCode::PlatformFailure,
+            std::string("Window entered retirement but SDL_HideWindow failed: ") +
+                (diagnostic != nullptr && diagnostic[0] != '\0' ? diagnostic
+                                                                : "<no SDL diagnostic>"),
+            ErrorSubsystem::Platform);
+    }
+    return Result<WindowRetirementBeginReport>::Ok(std::move(report));
+}
+
+} // namespace detail
+
+Window::Impl::Impl(SDL_Window* w, Uint32 interactiveResizeEventType, WindowId id,
+                   std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime)
+    : window_(w), interactiveResizeEventType_(interactiveResizeEventType), id_(id),
+      platformLifetime_(std::move(platformLifetime)) {
     chromeCapabilities_.videoDriver = CurrentVideoDriverName();
 }
 
 Window::Impl::~Impl() {
+    if (window_ == nullptr) {
+        return;
+    }
+    if (!platformLifetime_) {
+        DUCT_LOG_ERROR(kLogCategory,
+                       "Window lease outlived Platform; native cleanup skipped to avoid SDL UAF");
+        window_ = nullptr;
+        id_ = {};
+        return;
+    }
+    if (std::this_thread::get_id() != platformLifetime_->ownerThread) {
+        DUCT_LOG_ERROR(kLogCategory,
+                       "Window destroyed off the Platform owner thread; native cleanup skipped");
+        window_ = nullptr;
+        id_ = {};
+        return;
+    }
+    if (!platformLifetime_->sdlAlive || platformLifetime_->registry == nullptr) {
+        DUCT_LOG_ERROR(kLogCategory,
+                       "Window lease outlived Platform; native cleanup skipped to avoid SDL UAF");
+        window_ = nullptr;
+        id_ = {};
+        return;
+    }
+    bool nativeDestroySafe = true;
+    if (platformLifetime_->pointerCapture != nullptr) {
+        auto captureRelease = platformLifetime_->pointerCapture->ReleaseIfOwned(id_);
+        if (captureRelease.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
+            nativeDestroySafe = platformLifetime_->pointerCapture->Target() != id_;
+        }
+    }
 #if defined(_WIN32)
     DisableWin32CustomChrome();
+    auto subclassRelease = ReleaseWin32WindowSubclass();
+    if (subclassRelease.IsErr()) {
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, subclassRelease.GetError());
+        AbandonWin32WindowSubclass();
+    }
 #else
     if (window_ != nullptr && chromeMode_ == WindowChromeMode::CustomEditorChrome) {
         (void)SDL_SetWindowHitTest(window_, nullptr, nullptr);
@@ -138,9 +233,94 @@ Window::Impl::~Impl() {
             SDL_DestroyCursor(cursor);
         }
     }
-    if (window_) {
-        SDL_DestroyWindow(window_);
+    while (auto child = platformLifetime_->registry->FindFirstChild(id_)) {
+        DUCT_LOG_ERROR(
+            kLogCategory,
+            "Window lease destroyed before its %s child lease; detaching child to prevent "
+            "recursive native destruction",
+            child->lifecycle == detail::SdlWindowLifecycle::Live ? "live" : "retiring");
+        if (child->window == nullptr || !SDL_SetWindowParent(child->window, nullptr)) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "Failed to detach child window during out-of-order destruction: %s",
+                           SDL_GetError());
+            nativeDestroySafe = false;
+        }
+        if (!platformLifetime_->registry->ClearParentForDestruction(child->id, id_)) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "Failed to clear child relation during out-of-order destruction");
+            nativeDestroySafe = false;
+            break;
+        }
     }
+    try {
+        auto release = platformLifetime_->registry->Release(id_, SDL_GetTicksNS());
+        if (release.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, release.GetError());
+            if (platformLifetime_->registry->MatchesLease(id_, window_)) {
+                nativeDestroySafe = false;
+            }
+        }
+    } catch (const std::exception& exception) {
+        DUCT_LOG_ERROR(kLogCategory, "Window registry release threw an exception: %s",
+                       exception.what());
+        if (platformLifetime_->registry->MatchesLease(id_, window_)) {
+            nativeDestroySafe = false;
+        }
+    } catch (...) {
+        DUCT_LOG_ERROR(kLogCategory, "Window registry release threw an unknown exception");
+        if (platformLifetime_->registry->MatchesLease(id_, window_)) {
+            nativeDestroySafe = false;
+        }
+    }
+    if (nativeDestroySafe) {
+        SDL_DestroyWindow(window_);
+    } else {
+        if (!SDL_HideWindow(window_)) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "Failed to hide native window after unsafe destruction order: %s",
+                           SDL_GetError());
+        }
+        DUCT_LOG_ERROR(kLogCategory,
+                       "Native window cleanup deferred to Platform SDL shutdown to avoid UAF");
+    }
+    window_ = nullptr;
+    id_ = {};
+}
+
+auto Window::Impl::ValidateLive(std::string_view operation) const -> Result<void> {
+    if (window_ == nullptr || !id_.IsValid()) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 std::string(operation) + ": Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (!platformLifetime_) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(operation) + ": Window has no Platform owner",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (std::this_thread::get_id() != platformLifetime_->ownerThread) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(operation) +
+                                     ": Window operation must run on the Platform owner thread",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (!platformLifetime_->sdlAlive || platformLifetime_->registry == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(operation) + ": owning Platform is no longer alive",
+                                 duct::ErrorSubsystem::Platform);
+    }
+
+    auto recordResult = platformLifetime_->registry->ResolveLive(id_);
+    if (recordResult.IsErr()) {
+        return Result<void>::Err(std::move(recordResult).TakeError());
+    }
+    if (recordResult.Unwrap().get().window != window_) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(operation) +
+                                     ": Window lease does not match its registry record",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
 }
 
 #if !defined(_WIN32)
@@ -245,62 +425,436 @@ auto Window::operator=(Window&& other) noexcept -> Window& {
 
 Window::~Window() = default;
 
+auto Window::Id() const noexcept -> WindowId {
+    return impl_ ? impl_->id_ : WindowId{};
+}
+
 auto Window::GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
             ErrorCode::NotInitialized, "Window is not initialized", duct::ErrorSubsystem::Platform);
     }
+    auto validation = impl_->ValidateLive("GetLogicalSize");
+    if (validation.IsErr()) {
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
+            std::move(validation).TakeError());
+    }
     int w = 0;
     int h = 0;
-    SDL_GetWindowSize(impl_->window_, &w, &h);
+    if (!SDL_GetWindowSize(impl_->window_, &w, &h)) {
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
+            ErrorCode::PlatformFailure, std::string("SDL_GetWindowSize failed: ") + SDL_GetError(),
+            duct::ErrorSubsystem::Platform);
+    }
     return Result<std::pair<std::uint32_t, std::uint32_t>>::Ok(
         {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)});
 }
 
 auto Window::GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
             ErrorCode::NotInitialized, "Window is not initialized", duct::ErrorSubsystem::Platform);
     }
+    auto validation = impl_->ValidateLive("GetFramebufferSize");
+    if (validation.IsErr()) {
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
+            std::move(validation).TakeError());
+    }
     int w = 0;
     int h = 0;
-    SDL_GetWindowSizeInPixels(impl_->window_, &w, &h);
+    if (!SDL_GetWindowSizeInPixels(impl_->window_, &w, &h)) {
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
+            ErrorCode::PlatformFailure,
+            std::string("SDL_GetWindowSizeInPixels failed: ") + SDL_GetError(),
+            duct::ErrorSubsystem::Platform);
+    }
     return Result<std::pair<std::uint32_t, std::uint32_t>>::Ok(
         {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)});
 }
 
-bool Window::IsMinimized() const noexcept {
-    if (!impl_ || !impl_->window_) {
-        return false;
+auto Window::GetPosition() const -> Result<WindowLogicalPosition> {
+    if (!impl_) {
+        return Result<WindowLogicalPosition>::Err(
+            ErrorCode::NotInitialized, "Window is not initialized", duct::ErrorSubsystem::Platform);
     }
-    return (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MINIMIZED) != 0;
+    auto validation = impl_->ValidateLive("GetPosition");
+    if (validation.IsErr()) {
+        return Result<WindowLogicalPosition>::Err(std::move(validation).TakeError());
+    }
+    auto capability = ValidateAbsoluteWindowPositionSupport("GetPosition");
+    if (capability.IsErr()) {
+        return Result<WindowLogicalPosition>::Err(std::move(capability).TakeError());
+    }
+    int x = 0;
+    int y = 0;
+    if (!SDL_GetWindowPosition(impl_->window_, &x, &y)) {
+        return Result<WindowLogicalPosition>::Err(ErrorCode::PlatformFailure,
+                                                  std::string("SDL_GetWindowPosition failed: ") +
+                                                      SDL_GetError(),
+                                                  duct::ErrorSubsystem::Platform);
+    }
+    return Result<WindowLogicalPosition>::Ok(WindowLogicalPosition{
+        .x = static_cast<std::int32_t>(x), .y = static_cast<std::int32_t>(y)});
+}
+
+auto Window::SetPosition(WindowLogicalPosition position) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetPosition");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    auto capability = ValidateAbsoluteWindowPositionSupport("SetPosition");
+    if (capability.IsErr()) {
+        return capability;
+    }
+    if (!SDL_SetWindowPosition(impl_->window_, static_cast<int>(position.x),
+                               static_cast<int>(position.y))) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL_SetWindowPosition failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::Show(WindowShowActivation activation) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("Show");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (activation != WindowShowActivation::NoActivate &&
+        activation != WindowShowActivation::Activate) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Unknown window show activation policy",
+                                 duct::ErrorSubsystem::Platform);
+    }
+
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(impl_->window_);
+    if ((flags & SDL_WINDOW_HIDDEN) == 0) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Window is already visible",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (activation == WindowShowActivation::Activate && (flags & SDL_WINDOW_NOT_FOCUSABLE) != 0) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "A non-focusable window cannot be shown with activation",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (!SDL_ShowWindow(impl_->window_)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL_ShowWindow failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (activation == WindowShowActivation::Activate && !SDL_RaiseWindow(impl_->window_)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("Window became visible but SDL_RaiseWindow failed: ") +
+                                     SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::Hide() -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("Hide");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if ((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_HIDDEN) != 0) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Window is already hidden",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (!SDL_HideWindow(impl_->window_)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL_HideWindow failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::Activate() -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("Activate");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(impl_->window_);
+    if ((flags & SDL_WINDOW_HIDDEN) != 0) {
+        return Result<void>::Err(ErrorCode::InvalidState, "A hidden window cannot be activated",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if ((flags & SDL_WINDOW_NOT_FOCUSABLE) != 0) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "A non-focusable window cannot be activated",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (!SDL_RaiseWindow(impl_->window_)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL_RaiseWindow failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::IsVisible() const -> Result<bool> {
+    if (!impl_) {
+        return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("IsVisible");
+    if (validation.IsErr()) {
+        return Result<bool>::Err(std::move(validation).TakeError());
+    }
+    return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_HIDDEN) == 0);
+}
+
+auto Window::IsFocused() const -> Result<bool> {
+    if (!impl_) {
+        return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("IsFocused");
+    if (validation.IsErr()) {
+        return Result<bool>::Err(std::move(validation).TakeError());
+    }
+    return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_INPUT_FOCUS) != 0);
+}
+
+auto Window::IsMinimized() const -> Result<bool> {
+    if (!impl_) {
+        return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("IsMinimized");
+    if (validation.IsErr()) {
+        return Result<bool>::Err(std::move(validation).TakeError());
+    }
+    return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MINIMIZED) != 0);
+}
+
+auto Window::SetTitle(std::string_view title) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetTitle");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (title.find('\0') != std::string_view::npos) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Window title must not contain embedded null bytes",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    const std::string ownedTitle{title};
+    if (!SDL_SetWindowTitle(impl_->window_, ownedTitle.c_str())) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL_SetWindowTitle failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::SetOpacity(float opacity) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetOpacity");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (!std::isfinite(opacity) || opacity < 0.0F || opacity > 1.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Window opacity must be finite and within [0, 1]",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (!SDL_SetWindowOpacity(impl_->window_, opacity)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL_SetWindowOpacity failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::SetAlwaysOnTop(bool alwaysOnTop) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetAlwaysOnTop");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (!SDL_SetWindowAlwaysOnTop(impl_->window_, alwaysOnTop)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL_SetWindowAlwaysOnTop failed: ") + SDL_GetError(),
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::SetParent(std::optional<WindowId> parent) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetParent");
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    auto changeResult = impl_->platformLifetime_->registry->PrepareParentChange(impl_->id_, parent);
+    if (changeResult.IsErr()) {
+        return Result<void>::Err(std::move(changeResult).TakeError());
+    }
+    const detail::SdlWindowParentChange change = changeResult.Unwrap();
+    if (!SDL_SetWindowParent(change.childWindow, change.requestedParentWindow)) {
+        Error error = MakeSdlWindowError("SDL_SetWindowParent");
+        const SDL_Window* observedParent = SDL_GetWindowParent(change.childWindow);
+        if (observedParent != change.previousParentWindow &&
+            !SDL_SetWindowParent(change.childWindow, change.previousParentWindow)) {
+            error = std::move(error).WithRelated(
+                MakeSdlWindowError("SDL_SetWindowParent(rollback after failure)"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    if (SDL_GetWindowParent(change.childWindow) != change.requestedParentWindow) {
+        Error error(ErrorCode::PlatformFailure,
+                    "SDL_SetWindowParent reported success without applying the requested relation",
+                    duct::ErrorSubsystem::Platform);
+        if (!SDL_SetWindowParent(change.childWindow, change.previousParentWindow)) {
+            error = std::move(error).WithRelated(
+                MakeSdlWindowError("SDL_SetWindowParent(rollback after verification failure)"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    if (!impl_->platformLifetime_->registry->CommitParentChange(change)) {
+        Error error(ErrorCode::InvalidState,
+                    "Window parent registry changed during a main-thread native transition",
+                    duct::ErrorSubsystem::Platform);
+        if (!SDL_SetWindowParent(change.childWindow, change.previousParentWindow)) {
+            error = std::move(error).WithRelated(
+                MakeSdlWindowError("SDL_SetWindowParent(rollback after registry failure)"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    return Result<void>::Ok();
+}
+
+auto Window::SetPointerInputMode(WindowPointerInputMode mode) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetPointerInputMode");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    if (mode != WindowPointerInputMode::Normal && mode != WindowPointerInputMode::Passthrough) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Unknown window pointer-input mode",
+                                 ErrorSubsystem::Platform);
+    }
+    if (mode == impl_->pointerInputMode_) {
+        return Result<void>::Ok();
+    }
+
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (mode == WindowPointerInputMode::Passthrough &&
+        (driver == nullptr ||
+         !detail::ResolveSdlMultiWindowCapabilities(driver).pointerInputPassthrough)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string("Pointer-input passthrough is unsupported by SDL video driver: ") +
+                (driver != nullptr ? driver : "<none>"),
+            ErrorSubsystem::Platform);
+    }
+
+#if defined(_WIN32)
+    return impl_->SetWin32PointerInputMode(mode);
+#else
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "Pointer-input passthrough has no native backend implementation",
+                             ErrorSubsystem::Platform);
+#endif
+}
+
+auto Window::BeginRetirement() -> Result<WindowRetirementBeginReport> {
+    if (!impl_) {
+        return Result<WindowRetirementBeginReport>::Err(
+            ErrorCode::NotInitialized, "Window is not initialized", ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("BeginRetirement");
+    if (validation.IsErr()) {
+        return Result<WindowRetirementBeginReport>::Err(std::move(validation).TakeError());
+    }
+
+    if (impl_->platformLifetime_->pointerCapture != nullptr) {
+        auto captureRelease = impl_->platformLifetime_->pointerCapture->ReleaseIfOwned(impl_->id_);
+        if (captureRelease.IsErr()) {
+            return Result<WindowRetirementBeginReport>::Err(
+                std::move(captureRelease)
+                    .TakeError()
+                    .WithContext("BeginRetirement could not release pointer capture"));
+        }
+    }
+
+    return detail::BeginSdlWindowRetirement(*impl_->platformLifetime_->registry, impl_->id_,
+                                            impl_->window_, SDL_GetTicksNS());
 }
 
 auto Window::GetNativeHandle() const -> Result<void*> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void*>::Err(ErrorCode::InvalidData, "Window has no native handle",
                                   duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("GetNativeHandle");
+    if (validation.IsErr()) {
+        return Result<void*>::Err(std::move(validation).TakeError());
     }
     return Result<void*>::Ok(static_cast<void*>(impl_->window_));
 }
 
 auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetChromeMode");
+    if (validation.IsErr()) {
+        return validation;
     }
     if (mode == impl_->chromeMode_) {
         return Result<void>::Ok();
     }
     if (mode == WindowChromeMode::NativeDecorated) {
+        if (impl_->chromeMode_ == WindowChromeMode::Borderless) {
+            if (!SDL_SetWindowBordered(impl_->window_, true)) {
+                return Result<void>::Err(ErrorCode::PlatformFailure,
+                                         std::string("SDL_SetWindowBordered(true) failed: ") +
+                                             SDL_GetError(),
+                                         duct::ErrorSubsystem::Platform);
+            }
+        } else {
 #if defined(_WIN32)
-        impl_->DisableWin32CustomChrome();
+            impl_->DisableWin32CustomChrome();
 #else
-        auto disabled = impl_->DisableSdlCustomChrome();
-        if (disabled.IsErr()) {
-            return disabled;
-        }
+            auto disabled = impl_->DisableSdlCustomChrome();
+            if (disabled.IsErr()) {
+                return disabled;
+            }
 #endif
+        }
         impl_->hitTestProvider_.reset();
         impl_->chromeMode_ = WindowChromeMode::NativeDecorated;
         impl_->chromeCapabilities_ = WindowChromeCapabilities{
@@ -311,8 +865,43 @@ auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
         };
         return Result<void>::Ok();
     }
+    if (mode == WindowChromeMode::Borderless) {
+        if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
+#if defined(_WIN32)
+            impl_->DisableWin32CustomChrome();
+#else
+            auto disabled = impl_->DisableSdlCustomChrome();
+            if (disabled.IsErr()) {
+                return disabled;
+            }
+#endif
+            impl_->hitTestProvider_.reset();
+        }
+        if (!SDL_SetWindowBordered(impl_->window_, false)) {
+            return Result<void>::Err(ErrorCode::PlatformFailure,
+                                     std::string("SDL_SetWindowBordered(false) failed: ") +
+                                         SDL_GetError(),
+                                     duct::ErrorSubsystem::Platform);
+        }
+        impl_->chromeMode_ = WindowChromeMode::Borderless;
+        impl_->chromeCapabilities_ = WindowChromeCapabilities{
+            .nativeDecorated = false,
+            .borderless = true,
+            .nativeHandleAvailable = true,
+            .videoDriver = CurrentVideoDriverName(),
+            .diagnostic = "Borderless SDL3 window",
+        };
+        return Result<void>::Ok();
+    }
     if (mode != WindowChromeMode::CustomEditorChrome) {
         return Result<void>::Err(ErrorCode::InvalidData, "Unsupported window chrome mode",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (impl_->chromeMode_ == WindowChromeMode::Borderless &&
+        !SDL_SetWindowBordered(impl_->window_, true)) {
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 std::string("SDL_SetWindowBordered(true) failed: ") +
+                                     SDL_GetError(),
                                  duct::ErrorSubsystem::Platform);
     }
 #if defined(_WIN32)
@@ -323,9 +912,13 @@ auto Window::SetChromeMode(WindowChromeMode mode) -> Result<void> {
 }
 
 auto Window::SetHitTestProvider(WindowHitTestProvider provider) -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto liveValidation = impl_->ValidateLive("SetHitTestProvider");
+    if (liveValidation.IsErr()) {
+        return liveValidation;
     }
     auto validation = ValidateHitTestProvider(provider);
     if (validation.IsErr()) {
@@ -347,9 +940,13 @@ auto Window::SetHitTestProvider(WindowHitTestProvider provider) -> Result<void> 
 }
 
 auto Window::ClearHitTestProvider() -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("ClearHitTestProvider");
+    if (validation.IsErr()) {
+        return validation;
     }
     impl_->hitTestProvider_.reset();
 #if defined(_WIN32)
@@ -364,9 +961,13 @@ auto Window::ClearHitTestProvider() -> Result<void> {
 }
 
 auto Window::Minimize() -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("Minimize");
+    if (validation.IsErr()) {
+        return validation;
     }
 #if !defined(_WIN32)
     auto transition = impl_->PushNonInteractiveResizeTransition();
@@ -383,9 +984,13 @@ auto Window::Minimize() -> Result<void> {
 }
 
 auto Window::MaximizeOrRestore() -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("MaximizeOrRestore");
+    if (validation.IsErr()) {
+        return validation;
     }
 #if defined(_WIN32)
     if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
@@ -411,9 +1016,13 @@ auto Window::MaximizeOrRestore() -> Result<void> {
 }
 
 auto Window::RequestClose() -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("RequestClose");
+    if (validation.IsErr()) {
+        return validation;
     }
 #if defined(_WIN32)
     if (impl_->hwnd_ != nullptr || impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
@@ -451,9 +1060,13 @@ auto Window::RequestClose() -> Result<void> {
 }
 
 auto Window::IsMaximized() const -> Result<bool> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("IsMaximized");
+    if (validation.IsErr()) {
+        return Result<bool>::Err(std::move(validation).TakeError());
     }
 #if defined(_WIN32)
     if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
@@ -464,9 +1077,13 @@ auto Window::IsMaximized() const -> Result<bool> {
 }
 
 auto Window::GetPlacement() const -> Result<WindowPlacement> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<WindowPlacement>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                             duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("GetPlacement");
+    if (validation.IsErr()) {
+        return Result<WindowPlacement>::Err(std::move(validation).TakeError());
     }
 #if defined(_WIN32)
     if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
@@ -504,9 +1121,13 @@ auto Window::GetPlacement() const -> Result<WindowPlacement> {
 }
 
 auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetPlacement");
+    if (validation.IsErr()) {
+        return validation;
     }
     if (placement.width == 0 || placement.height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -552,9 +1173,13 @@ auto Window::SetPlacement(const WindowPlacement& placement) -> Result<void> {
 }
 
 auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto liveValidation = impl_->ValidateLive("SetSizeConstraints");
+    if (liveValidation.IsErr()) {
+        return liveValidation;
     }
     auto validation = ValidateSizeConstraints(constraints);
     if (validation.IsErr()) {
@@ -583,9 +1208,13 @@ auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Res
 }
 
 auto Window::GetChromeCapabilities() const -> Result<WindowChromeCapabilities> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<WindowChromeCapabilities>::Err(
             ErrorCode::NotInitialized, "Window is not initialized", duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("GetChromeCapabilities");
+    if (validation.IsErr()) {
+        return Result<WindowChromeCapabilities>::Err(std::move(validation).TakeError());
     }
     WindowChromeCapabilities capabilities = impl_->chromeCapabilities_;
     capabilities.nativeHandleAvailable = true;
@@ -606,9 +1235,13 @@ auto Window::GetChromeCapabilities() const -> Result<WindowChromeCapabilities> {
 }
 
 auto Window::SetTextInputEnabled(bool enabled) -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetTextInputEnabled");
+    if (validation.IsErr()) {
+        return validation;
     }
 
     if (enabled) {
@@ -627,17 +1260,26 @@ auto Window::SetTextInputEnabled(bool enabled) -> Result<void> {
     return Result<void>::Ok();
 }
 
-bool Window::IsTextInputEnabled() const noexcept {
-    if (!impl_ || !impl_->window_) {
-        return false;
+auto Window::IsTextInputEnabled() const -> Result<bool> {
+    if (!impl_) {
+        return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
     }
-    return SDL_TextInputActive(impl_->window_);
+    auto validation = impl_->ValidateLive("IsTextInputEnabled");
+    if (validation.IsErr()) {
+        return Result<bool>::Err(std::move(validation).TakeError());
+    }
+    return Result<bool>::Ok(SDL_TextInputActive(impl_->window_));
 }
 
 auto Window::SetTextInputArea(const TextInputRect& rect, std::int32_t cursorPos) -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetTextInputArea");
+    if (validation.IsErr()) {
+        return validation;
     }
 
     SDL_Rect sdlRect{rect.x, rect.y, rect.width, rect.height};
@@ -650,9 +1292,13 @@ auto Window::SetTextInputArea(const TextInputRect& rect, std::int32_t cursorPos)
 }
 
 auto Window::GetDisplayScale() const -> Result<float> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<float>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                   duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("GetDisplayScale");
+    if (validation.IsErr()) {
+        return Result<float>::Err(std::move(validation).TakeError());
     }
 
     const float scale = SDL_GetWindowDisplayScale(impl_->window_);

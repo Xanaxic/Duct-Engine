@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_copy.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #include <vulkan/vulkan.h>
@@ -54,6 +55,8 @@ class VulkanCopyService {
                                   std::uint64_t dstOffset, std::uint64_t size) -> Result<void>;
     [[nodiscard]] auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                            const BufferTextureCopyRegion& region) -> Result<void>;
+    [[nodiscard]] auto ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+        -> Result<BlockingCopyBatchCompletion>;
     [[nodiscard]] auto ReadBuffer(BufferHandle handle, std::uint64_t offset,
                                   std::span<std::byte> dst) -> Result<void>;
     [[nodiscard]] auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst,

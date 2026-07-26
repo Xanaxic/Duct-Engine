@@ -73,6 +73,7 @@ namespace duct::render_runtime {
 struct RenderRuntimeContext {
     platform::Window* window = nullptr;
     rhi::RHIDevice* rhiDevice = nullptr;
+    rhi::PresentationTargetHandle primaryPresentationTarget{};
     gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
     io::VFS* vfs = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;

@@ -4,6 +4,7 @@ find_package(Stb REQUIRED)
 add_library(duct_imgui_backend STATIC
     imgui_backend.h
     imgui_backend.cpp
+    imgui_backend_fault_injection_internal.h
     imgui_context.h
     imgui_context.cpp
     imgui_font_assets.h
@@ -23,6 +24,13 @@ add_library(duct_imgui_backend STATIC
     imgui_rhi_renderer.cpp
     imgui_platform_input.h
     imgui_platform_input.cpp
+    imgui_platform_backend_state.h
+    imgui_viewport_callbacks_internal.h
+    imgui_viewport_callbacks_internal.cpp
+    imgui_viewport_owner_internal.h
+    imgui_viewport_owner_internal.cpp
+    imgui_viewport_backend.h
+    imgui_viewport_backend.cpp
 )
 
 target_include_directories(duct_imgui_backend PUBLIC
@@ -48,6 +56,8 @@ target_link_libraries(duct_imgui_backend
             duct_rhi
     PRIVATE imgui::imgui
             duct_core
+            duct_frame_graph
+            duct_shader_system
 )
 
 duct_set_target_warnings(duct_imgui_backend)
@@ -56,6 +66,7 @@ duct_target_precompiled_headers(duct_imgui_backend)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     imgui_backend.h
     imgui_backend.cpp
+    imgui_backend_fault_injection_internal.h
     imgui_context.h
     imgui_context.cpp
     imgui_font_assets.h
@@ -75,4 +86,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     imgui_rhi_renderer.cpp
     imgui_platform_input.h
     imgui_platform_input.cpp
+    imgui_platform_backend_state.h
+    imgui_viewport_callbacks_internal.h
+    imgui_viewport_callbacks_internal.cpp
+    imgui_viewport_owner_internal.h
+    imgui_viewport_owner_internal.cpp
+    imgui_viewport_backend.h
+    imgui_viewport_backend.cpp
 )

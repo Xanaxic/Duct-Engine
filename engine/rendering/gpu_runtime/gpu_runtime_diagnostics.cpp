@@ -15,9 +15,8 @@ auto GpuRuntime::CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot {
     snapshot.readbackQueueInFlightBytes = ReadbackQueueInFlightBytes(*state_);
     snapshot.pressureLevel = state_->pressureLevel;
 
-    snapshot.committedRhiResourceMirrorCount =
-        static_cast<std::uint32_t>(state_->buffers.size() + state_->textures.size() +
-                                   state_->bindGroups.size());
+    snapshot.committedRhiResourceMirrorCount = static_cast<std::uint32_t>(
+        state_->buffers.size() + state_->textures.size() + state_->bindGroups.size());
     for (const auto& record : state_->buffers) {
         snapshot.liveRuntimeAllocationBytes += record.desc.size;
     }
@@ -57,6 +56,12 @@ auto GpuRuntime::CaptureLedgerSnapshot() const -> GpuRuntimeLedgerSnapshot {
         }
     }
     return snapshot;
+}
+
+auto GpuRuntime::CaptureUploadSubmissionDiagnostics() const -> GpuUploadSubmissionDiagnostics {
+    assert(state_ && state_->device != nullptr);
+    std::lock_guard lock(state_->mutex);
+    return state_->uploadSubmissionDiagnostics;
 }
 
 auto GpuRuntime::CaptureMemoryBudgetSnapshot() const -> rhi::GpuMemoryBudgetSnapshot {

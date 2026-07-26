@@ -67,13 +67,13 @@ class DguiFrame final {
         std::uint64_t id = 0;
         std::uint8_t kind = 0;
         bool nativeEndRequired = false;
-        std::uint8_t nativeStyleVarCount = 0;
+        std::uint8_t nativeStyleToken = 0;
     };
 
     [[nodiscard]] auto RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
-                                           std::uint8_t nativeStyleVarCount) -> std::uint64_t;
+                                           std::uint8_t nativeStyleToken) -> std::uint64_t;
     [[nodiscard]] auto CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
-                                        std::uint8_t nativeStyleVarCount) -> Result<void>;
+                                        std::uint8_t nativeStyleToken) -> Result<void>;
     [[nodiscard]] auto RecordSemanticTarget(std::string_view id, DguiSemanticTargetKind kind,
                                             DguiRect logicalRect) -> Result<void>;
 
@@ -214,7 +214,7 @@ class DguiWindowScope final {
     bool active_ = false;
     bool visible_ = false;
     bool nativeEndRequired_ = false;
-    std::uint8_t nativeStyleVarCount_ = 0;
+    std::uint8_t nativeStyleToken_ = 0;
     std::uint64_t scopeId_ = 0;
 };
 

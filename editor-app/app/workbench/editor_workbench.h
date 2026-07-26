@@ -21,6 +21,7 @@
 
 namespace duct::app {
 struct EngineContext;
+class StartupGateWriter;
 } // namespace duct::app
 
 namespace duct::render_runtime {
@@ -43,6 +44,11 @@ class DguiFrame;
 namespace duct::editor {
 
 class EditorToolManager;
+
+enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
+    PersistUserState,
+    DiscardTransientState,
+};
 
 struct EditorWorkbenchDesc {
     ui_theme::UiThemeId themeId = ui_theme::UiThemeId::PreviewGraphite;
@@ -82,8 +88,8 @@ class EditorWorkbench {
     EditorWorkbench(EditorWorkbench&&) noexcept;
     auto operator=(EditorWorkbench&&) noexcept -> EditorWorkbench&;
 
-    [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc)
-        -> Result<void>;
+    [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc,
+                                  app::StartupGateWriter* startupGates = nullptr) -> Result<void>;
 
     /// Load persisted dock layout once after the ImGui backend has created and
     /// made its context current, but before the first frame draws windows.
@@ -127,7 +133,7 @@ class EditorWorkbench {
     [[nodiscard]] auto PendingDocumentAction() const noexcept
         -> const std::optional<EditorPendingDocumentActionState>&;
 
-    void Shutdown(app::EngineContext& engine) noexcept;
+    void Shutdown(app::EngineContext& engine, EditorWorkbenchShutdownPolicy policy) noexcept;
 
     void SetInputCaptureState(EditorInputCaptureState state) noexcept;
 

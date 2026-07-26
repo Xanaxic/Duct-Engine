@@ -45,9 +45,13 @@ static_assert(kSdlSystemCursors.size() == sdl3::kCursorShapeCount);
 } // namespace
 
 auto Window::SetCursorShape(CursorShape shape) -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetCursorShape");
+    if (validation.IsErr()) {
+        return validation;
     }
 
     auto indexResult = CursorShapeIndex(shape);
@@ -86,9 +90,13 @@ auto Window::SetCursorShape(CursorShape shape) -> Result<void> {
 }
 
 auto Window::SetCursorVisible(bool visible) -> Result<void> {
-    if (!impl_ || !impl_->window_) {
+    if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetCursorVisible");
+    if (validation.IsErr()) {
+        return validation;
     }
 
     if (impl_->cursorVisible_ == visible) {

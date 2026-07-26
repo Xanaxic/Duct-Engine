@@ -108,7 +108,7 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
 
 [[nodiscard]] auto IsTextureBarrierResource(FrameGraphResourceKind kind) noexcept -> bool {
     switch (kind) {
-    case FrameGraphResourceKind::ImportedBackbuffer:
+    case FrameGraphResourceKind::ImportedPresentationTarget:
     case FrameGraphResourceKind::ImportedTexture:
     case FrameGraphResourceKind::TransientTexture:
     case FrameGraphResourceKind::HistoryTexture:
@@ -130,7 +130,7 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
     case FrameGraphResourceKind::HistoryBuffer:
     case FrameGraphResourceKind::ScratchBuffer:
         return true;
-    case FrameGraphResourceKind::ImportedBackbuffer:
+    case FrameGraphResourceKind::ImportedPresentationTarget:
     case FrameGraphResourceKind::ImportedTexture:
     case FrameGraphResourceKind::TransientTexture:
     case FrameGraphResourceKind::HistoryTexture:
@@ -155,9 +155,10 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
     const std::string resourceName = record->name.empty() ? "<unnamed>" : record->name;
     if (IsTextureBarrierResource(record->kind)) {
         rhi::RenderingAttachmentTarget target{};
-        if (record->kind == FrameGraphResourceKind::ImportedBackbuffer) {
+        if (record->kind == FrameGraphResourceKind::ImportedPresentationTarget) {
             target = rhi::RenderingAttachmentTarget{
-                .kind = rhi::RenderingAttachmentTargetKind::Swapchain,
+                .kind = rhi::RenderingAttachmentTargetKind::PresentationTarget,
+                .presentationTarget = record->presentationTarget,
             };
         } else {
             // Transient/history textures resolve their physical handle from the physicalization
@@ -314,10 +315,10 @@ auto ExecuteContext::ResolveTexture(ResourceHandle resource, FrameAccessIntent i
                                                duct::ErrorSubsystem::Rendering);
     }
     if (const auto* record = FindResourceRecord(plan, resource)) {
-        if (record->kind == FrameGraphResourceKind::ImportedBackbuffer) {
+        if (record->kind == FrameGraphResourceKind::ImportedPresentationTarget) {
             return Result<rhi::TextureHandle>::Err(
                 ErrorCode::InvalidData,
-                "FrameGraph ExecuteContext: swapchain resource has no persistent texture handle",
+                "FrameGraph ExecuteContext: presentation target has no persistent texture handle",
                 duct::ErrorSubsystem::Rendering);
         }
         // Transient textures must be resolved from physicalization. If the physicalization is
@@ -523,29 +524,93 @@ auto FrameGraphBuilder::CreateScratchBuffer(const ScratchBufferLifetime& desc)
     return Result<ResourceHandle>::Ok(handle);
 }
 
-auto FrameGraphBuilder::ImportBackbuffer(const char* name, const FrameGraphTextureDesc& desc)
-    -> ResourceHandle {
-    backbufferName_ = name ? name : "";
-    backbufferHandle_ = 0;
-    auto existing = FindResourceDeclaration(backbufferHandle_);
-    if (existing == nullptr) {
-        resources_.push_back(ResourceDeclaration{
-            .handle = backbufferHandle_,
-            .kind = FrameGraphResourceKind::ImportedBackbuffer,
-            .name = backbufferName_,
-            .desc = desc,
-        });
-    } else {
-        for (auto& resource : resources_) {
-            if (resource.handle == backbufferHandle_) {
-                resource.name = backbufferName_;
-                resource.desc = desc;
-                break;
-            }
+auto FrameGraphBuilder::ImportPresentationTarget(const char* name,
+                                                 rhi::PresentationTargetHandle target,
+                                                 const rhi::PresentationTargetInfo& acquiredInfo,
+                                                 rhi::FrameResourceContext frameResource)
+    -> Result<ResourceHandle> {
+    if (!target.IsValid()) {
+        return Result<ResourceHandle>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::ImportPresentationTarget requires a valid target",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (!acquiredInfo.windowId.IsValid() || acquiredInfo.width == 0 || acquiredInfo.height == 0 ||
+        acquiredInfo.colorFormat == rhi::Format::Undefined) {
+        return Result<ResourceHandle>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::ImportPresentationTarget requires exact acquired target info",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (frameResource.framesInFlight == 0 || frameResource.frameSerial == 0 ||
+        frameResource.frameSlot >= frameResource.framesInFlight) {
+        return Result<ResourceHandle>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::ImportPresentationTarget requires a valid device frame context",
+            duct::ErrorSubsystem::Rendering);
+    }
+    for (const auto& resource : resources_) {
+        if (resource.kind == FrameGraphResourceKind::ImportedPresentationTarget &&
+            resource.presentationTarget == target) {
+            return Result<ResourceHandle>::Err(
+                ErrorCode::AlreadyExists,
+                "FrameGraphBuilder::ImportPresentationTarget rejects duplicate target imports",
+                duct::ErrorSubsystem::Rendering);
         }
     }
+
+    const auto handle = NextResourceHandle();
+    resources_.push_back(ResourceDeclaration{
+        .handle = handle,
+        .kind = FrameGraphResourceKind::ImportedPresentationTarget,
+        .name = name ? name : "",
+        .desc =
+            FrameGraphTextureDesc{
+                .width = acquiredInfo.width,
+                .height = acquiredInfo.height,
+                .usage = rhi::TextureUsage::ColorAttachment,
+                .format = acquiredInfo.colorFormat,
+                .initialState = rhi::ResourceState::Present,
+                .importedOwnership = ImportedResourceOwnership::PresentationTarget,
+                .lifetime = FrameResourceLifetime::ImportedCurrentFrame,
+                .outputKind = FrameOutputKind::PresentationTarget,
+                .outputPolicy = FrameOutputPolicy::DirectPresent,
+                .frameSerial = frameResource.frameSerial,
+                .frameSlot = frameResource.frameSlot,
+            },
+        .presentationTarget = target,
+    });
     Touch();
-    return backbufferHandle_;
+    return Result<ResourceHandle>::Ok(handle);
+}
+
+auto ExecuteContext::ResolvePresentationTarget(ResourceHandle resource,
+                                               FrameAccessIntent intent) const
+    -> Result<rhi::PresentationTargetHandle> {
+    bool declaredForPass = false;
+    for (const auto& use : pass.uses) {
+        if (use.resource == resource && use.intent == intent) {
+            declaredForPass = true;
+            break;
+        }
+    }
+    if (!declaredForPass) {
+        return Result<rhi::PresentationTargetHandle>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraph ExecuteContext: pass '" + pass.name +
+                "' attempted undeclared presentation-target access " + std::to_string(resource),
+            duct::ErrorSubsystem::Rendering);
+    }
+    const auto* record = FindResourceRecord(plan, resource);
+    if (record == nullptr || record->kind != FrameGraphResourceKind::ImportedPresentationTarget ||
+        !record->presentationTarget.IsValid()) {
+        return Result<rhi::PresentationTargetHandle>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraph ExecuteContext: resource " + std::to_string(resource) +
+                " is not an imported presentation target",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return Result<rhi::PresentationTargetHandle>::Ok(record->presentationTarget);
 }
 
 auto FrameGraphBuilder::ImportTexture(const char* name, rhi::TextureHandle texture,
@@ -888,14 +953,11 @@ auto FrameGraphBuilder::BeginPass(const std::string& name, PassType type, Execut
 void FrameGraphBuilder::Reset() {
     declarations_.clear();
     resources_.clear();
-    backbufferHandle_ = kInvalidResourceHandle;
-    backbufferName_.clear();
     Touch();
 }
 
 auto FrameGraphBuilder::NextResourceHandle() const noexcept -> ResourceHandle {
-    // Texture handles start at 1; 0 is reserved for the imported backbuffer.
-    ResourceHandle next = 1;
+    ResourceHandle next = 0;
     for (const auto& resource : resources_) {
         if (resource.handle >= next && resource.handle != kInvalidResourceHandle) {
             next = resource.handle + 1;
@@ -930,16 +992,6 @@ auto FrameGraphBuilder::ValidateResourceHandle(ResourceHandle resource,
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
                                      passName + "' references invalid resource handle",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (resource == 0) {
-        if (HasImportedBackbuffer()) {
-            return Result<void>::Ok();
-        }
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
-                                     passName +
-                                     "' references backbuffer handle 0 before ImportBackbuffer",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (FindResourceDeclaration(resource) == nullptr) {
@@ -1053,8 +1105,6 @@ auto FrameGraph::Compile() -> Result<void> {
     lastDebugDump_ = compilePlan_.debugDump;
     compiled_ = true;
     compiledBuilderGeneration_ = builder_.GetMutationGeneration();
-    DUCT_LOG_INFO(duct::log::Category{"FrameGraph"}, "Compiled %zu passes",
-                  compilePlan_.passes.size());
     return Result<void>::Ok();
 }
 
@@ -1119,7 +1169,6 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
         const auto& pass = plan.passes[passIndex];
         const auto& declaration = declarations[pass.declarationIndex];
         ExecuteContext ctx{device, commandList, plan, pass, physicalization};
-        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", pass.name.c_str());
 
         // Emit aliasing barriers for any reused backing range whose after-resource first
         // becomes live in this pass. The physicalize step produced these; Execute is the

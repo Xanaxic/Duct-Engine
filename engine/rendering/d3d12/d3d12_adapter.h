@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_adapter.h"
+#include "engine/rendering/rhi/rhi_config.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -25,7 +26,8 @@ struct ResolvedD3D12Adapter {
     AdapterInfo info;
 };
 
-[[nodiscard]] auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>>;
+[[nodiscard]] auto EnumerateAdapterInfos(const RHIConfig& config)
+    -> Result<std::vector<AdapterInfo>>;
 [[nodiscard]] auto AdapterSupportsPresentation(const AdapterInfo& adapter) -> Result<bool>;
 [[nodiscard]] auto ValidateSelectedAdapter(const AdapterInfo& adapter) -> Result<void>;
 [[nodiscard]] auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adapter>;

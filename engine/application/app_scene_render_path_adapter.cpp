@@ -9,7 +9,6 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/shader_system/shader_library.h"
 
 #include <optional>
@@ -41,23 +40,24 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
             duct::ErrorSubsystem::Application);
     }
 
-    auto swapchainResult = context.rhiDevice->GetSwapchain();
-    if (swapchainResult.IsErr()) {
-        return duct::PropagateError(std::move(swapchainResult).TakeError(),
-                                    "Scene product setup swapchain query failed");
+    auto targetInfoResult =
+        context.rhiDevice->GetPresentationTargetInfo(context.primaryPresentationTarget);
+    if (targetInfoResult.IsErr()) {
+        return duct::PropagateError(std::move(targetInfoResult).TakeError(),
+                                    "Scene product setup presentation target query failed");
     }
-    const auto& swapchain = swapchainResult.Unwrap().get();
+    const auto targetInfo = targetInfoResult.Unwrap();
 
     render::RenderOutputSetDesc outputSet;
     outputSet.outputs.push_back(render::RenderOutputDesc{
         .outputId = render::RenderOutputId{"scene.swapchain"},
         .surfaceId = render::RenderSurfaceId{"application.window.swapchain"},
         .kind = render::RenderOutputKind::Swapchain,
-        .format = swapchain.GetFormat(),
+        .format = targetInfo.colorFormat,
         .extent =
             render::RenderExtent2D{
-                .width = swapchain.GetWidth(),
-                .height = swapchain.GetHeight(),
+                .width = targetInfo.width,
+                .height = targetInfo.height,
             },
         .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
         .viewArray = {},
@@ -70,6 +70,7 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
     return render_runtime::RenderRuntimeContext{
         .window = context.window,
         .rhiDevice = context.rhiDevice,
+        .primaryPresentationTarget = context.primaryPresentationTarget,
         .gpuRuntime = context.gpuRuntime,
         .vfs = context.vfs,
         .assetRegistry = context.assetRegistry,
@@ -238,6 +239,9 @@ auto AppSceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context)
     render_runtime::RenderRuntimeFrameGraphContext sceneContext{
         .frameGraph = context.frameGraph,
         .frameResource = frameResource,
+        .acquiredPresentationTargets = context.acquiredPresentationTargets,
+        .unavailablePresentationTargets = context.unavailablePresentationTargets,
+        .failedPresentationTargets = context.failedPresentationTargets,
     };
     if (!impl_->activeSnapshot.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -253,7 +257,7 @@ void AppSceneRenderPathAdapter::OnFramebufferResized(EngineContext&, std::uint32
     impl_->renderRuntime->OnFramebufferResized(width, height);
 }
 
-void AppSceneRenderPathAdapter::Shutdown(EngineContext& engine) {
+void AppSceneRenderPathAdapter::Shutdown(RenderPathShutdownContext context) {
     if (impl_ && impl_->renderRuntime) {
         if (impl_->activeToken.has_value()) {
             auto abortResult = AbortRenderFrame(render::RenderFrameAbortReason::Shutdown);
@@ -262,7 +266,7 @@ void AppSceneRenderPathAdapter::Shutdown(EngineContext& engine) {
                               std::string(abortResult.GetError().Message()).c_str());
             }
         }
-        (void)engine;
+        (void)context;
         impl_->renderRuntime->Shutdown();
         impl_->renderRuntime.reset();
     }

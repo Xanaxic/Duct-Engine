@@ -58,7 +58,6 @@ TEST(D3D12ResourceState, MapsBufferOnlyStates) {
 
 TEST(D3D12ResourceState, RejectsTextureOnlyStatesForBuffers) {
     const auto mapper = duct::rhi::d3d12::ToD3D12BufferState;
-    ExpectInvalid(mapper, ResourceState::Undefined, "undefined buffer");
     ExpectInvalid(mapper, ResourceState::Present, "swapchain texture");
     ExpectInvalid(mapper, ResourceState::ColorAttachment, "texture state");
     ExpectInvalid(mapper, ResourceState::DepthWrite, "texture state");
@@ -86,10 +85,14 @@ TEST(D3D12ResourceState, MapsTextureOnlyStates) {
 
 TEST(D3D12ResourceState, RejectsBufferOnlyStatesForTextures) {
     const auto mapper = duct::rhi::d3d12::ToD3D12TextureState;
-    ExpectInvalid(mapper, ResourceState::Undefined, "undefined texture");
     ExpectInvalid(mapper, ResourceState::VertexBuffer, "buffer state");
     ExpectInvalid(mapper, ResourceState::IndexBuffer, "buffer state");
     ExpectInvalid(mapper, ResourceState::UniformBuffer, "buffer state");
+}
+
+TEST(D3D12ResourceState, MapsLogicalUndefinedToNativeCommon) {
+    ExpectBufferState(ResourceState::Undefined, D3D12_RESOURCE_STATE_COMMON);
+    ExpectTextureState(ResourceState::Undefined, D3D12_RESOURCE_STATE_COMMON);
 }
 
 TEST(D3D12ResourceState, MapsAccelerationStructureScratchAsBufferUav) {

@@ -1,4 +1,4 @@
-#include "vk_device.h"
+#include "vk_device_internal.h"
 
 #include "vk_buffer.h"
 #include "vk_command_list.h"
@@ -13,18 +13,16 @@
 #include "vk_resource_manager.h"
 #include "vk_sampler.h"
 #include "vk_swapchain.h"
+#include "vk_swapchain_status.h"
 #include "vk_texture.h"
 
 #include "engine/core/log/log.h"
 #include "engine/platform/vulkan_surface.h"
-#include "engine/rendering/rhi/rhi_swapchain.h"
-
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
-#include <array>
 #include <cassert>
-#include <functional>
+#include <cstring>
 #include <set>
 #include <string>
 #include <utility>
@@ -32,202 +30,70 @@
 
 namespace duct::rhi::vulkan {
 
-namespace {
+using namespace device_detail;
 
-[[nodiscard]] auto FromVkSwapchainFormat(VkFormat format) noexcept -> Format {
-    switch (format) {
-    case VK_FORMAT_B8G8R8A8_UNORM:
-        return Format::B8G8R8A8_UNorm;
-    case VK_FORMAT_R8G8B8A8_UNORM:
-        return Format::R8G8B8A8_UNorm;
-    case VK_FORMAT_B8G8R8A8_SRGB:
-        return Format::B8G8R8A8_SRGB;
-    case VK_FORMAT_R8G8B8A8_SRGB:
-        return Format::R8G8B8A8_SRGB;
-    case VK_FORMAT_R16G16B16A16_SFLOAT:
-        return Format::R16G16B16A16_SFloat;
-    case VK_FORMAT_R16G16_SFLOAT:
-        return Format::R16G16_SFloat;
-    default:
-        return Format::Undefined;
+VulkanDevice::Impl::~Impl() {
+    Destroy();
+}
+
+void VulkanDevice::Impl::Destroy() noexcept {
+    if (device_ != VK_NULL_HANDLE) {
+        const VkResult waitResult = vkDeviceWaitIdle(device_);
+        RecordVkFailure("vkDeviceWaitIdle", waitResult);
+        if (presentQueue_ != VK_NULL_HANDLE) {
+            const VkResult presentWaitResult = vkQueueWaitIdle(presentQueue_);
+            RecordVkFailure("vkQueueWaitIdle(presentation shutdown)", presentWaitResult);
+        }
+    }
+
+    frameExecutor_.Shutdown();
+
+    copyService_.Shutdown();
+    pipelineManager_.Shutdown();
+    descriptorBinder_.Shutdown();
+    resourceManager_.Shutdown();
+
+    presentationOwner_.reset();
+
+    if (device_ != VK_NULL_HANDLE) {
+        vkDestroyDevice(device_, nullptr);
+        device_ = VK_NULL_HANDLE;
+    }
+
+    if (bootstrapSurface_ != VK_NULL_HANDLE && instance_.Get() != VK_NULL_HANDLE) {
+        vkDestroySurfaceKHR(instance_.Get(), bootstrapSurface_, nullptr);
+        bootstrapSurface_ = VK_NULL_HANDLE;
     }
 }
 
-[[nodiscard]] auto BuildBindlessFeatureSupport(const PhysicalDeviceInfo& info) noexcept
-    -> VulkanBindlessFeatureSupport {
-    const auto& features12 = info.features12;
-    const auto& properties = info.descriptorIndexingProperties;
-    return VulkanBindlessFeatureSupport{
-        .descriptorIndexingFeatureSet = info.properties.apiVersion >= VK_API_VERSION_1_2,
-        .runtimeDescriptorArray = features12.runtimeDescriptorArray == VK_TRUE,
-        .descriptorBindingPartiallyBound = features12.descriptorBindingPartiallyBound == VK_TRUE,
-        .descriptorBindingSampledImageUpdateAfterBind =
-            features12.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE,
-        .descriptorBindingStorageBufferUpdateAfterBind =
-            features12.descriptorBindingStorageBufferUpdateAfterBind == VK_TRUE,
-        .descriptorBindingStorageImageUpdateAfterBind =
-            features12.descriptorBindingStorageImageUpdateAfterBind == VK_TRUE,
-        .descriptorBindingVariableDescriptorCount =
-            features12.descriptorBindingVariableDescriptorCount == VK_TRUE,
-        .descriptorBindingUpdateUnusedWhilePending =
-            features12.descriptorBindingUpdateUnusedWhilePending == VK_TRUE,
-        .shaderSampledImageArrayNonUniformIndexing =
-            features12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE,
-        .shaderStorageBufferArrayNonUniformIndexing =
-            features12.shaderStorageBufferArrayNonUniformIndexing == VK_TRUE,
-        .shaderStorageImageArrayNonUniformIndexing =
-            features12.shaderStorageImageArrayNonUniformIndexing == VK_TRUE,
-        .maxUpdateAfterBindSampledImages = properties.maxDescriptorSetUpdateAfterBindSampledImages,
-        .maxUpdateAfterBindStorageImages = properties.maxDescriptorSetUpdateAfterBindStorageImages,
-        .maxUpdateAfterBindStorageBuffers =
-            properties.maxDescriptorSetUpdateAfterBindStorageBuffers,
-        .maxUpdateAfterBindSamplers = properties.maxDescriptorSetUpdateAfterBindSamplers,
-    };
+void VulkanDevice::Impl::RecordDeviceLost(std::string message) {
+    if (deviceLostObservers_.HasDeviceLost()) {
+        return;
+    }
+    DUCT_LOG_ERROR(log::Category{"Vulkan"}, "%s", message.c_str());
+    deviceLostObservers_.NotifyOnce(DeviceLostInfo{
+        .error = ErrorCode::DeviceLost,
+        .message = std::move(message),
+    });
 }
 
-[[nodiscard]] auto SupportsVulkanBindlessBaseline(const VulkanBindlessFeatureSupport& support)
-    -> bool {
-    constexpr std::array<VulkanBindlessRequirement, 4> kBaselineRequirements = {{
-        {.tableRole = "BindlessSampledTextures",
-         .tableKind = VulkanBindlessTableKind::SampledImage,
-         .capacity = 1},
-        {.tableRole = "BindlessStorageTextures",
-         .tableKind = VulkanBindlessTableKind::StorageImage,
-         .capacity = 1},
-        {.tableRole = "BindlessBuffers",
-         .tableKind = VulkanBindlessTableKind::StorageBuffer,
-         .capacity = 1},
-        {.tableRole = "BindlessSamplers",
-         .tableKind = VulkanBindlessTableKind::Sampler,
-         .capacity = 1},
-    }};
-
-    return std::all_of(kBaselineRequirements.begin(), kBaselineRequirements.end(),
-                       [&support](const VulkanBindlessRequirement& requirement) {
-                           return ValidateVulkanBindlessBaseline(support, requirement).IsOk();
-                       });
+void VulkanDevice::Impl::RecordVkFailure(const char* operation, VkResult result) {
+    if (result == VK_ERROR_DEVICE_LOST) {
+        RecordDeviceLost(BuildVkErrorMessage(operation, result));
+    }
 }
 
-} // namespace
-
-// ── Vulkan RHISwapchain wrapper (maps to VulkanSwapchain) ──────
-
-class VulkanRHISwapchain final : public RHISwapchain {
-  public:
-    explicit VulkanRHISwapchain(const VulkanSwapchain& swapchain) : swapchain_(&swapchain) {}
-
-    [[nodiscard]] std::uint32_t GetImageCount() const noexcept override {
-        return swapchain_->GetImageCount();
+auto VulkanDevice::Impl::DeviceLostMessage(const char* operation) const -> std::string {
+    std::string message = operation;
+    message += ": Vulkan device is lost";
+    const auto& lostInfo = deviceLostObservers_.GetDeviceLostInfo();
+    if (!lostInfo.message.empty()) {
+        message += " (";
+        message += lostInfo.message;
+        message += ")";
     }
-    [[nodiscard]] std::uint32_t GetWidth() const noexcept override {
-        return swapchain_->GetExtent().width;
-    }
-    [[nodiscard]] std::uint32_t GetHeight() const noexcept override {
-        return swapchain_->GetExtent().height;
-    }
-    [[nodiscard]] Format GetFormat() const noexcept override {
-        return FromVkSwapchainFormat(swapchain_->GetFormat());
-    }
-    [[nodiscard]] PresentMode GetPresentMode() const noexcept override {
-        switch (swapchain_->GetPresentMode()) {
-        case VK_PRESENT_MODE_MAILBOX_KHR:
-            return PresentMode::Mailbox;
-        case VK_PRESENT_MODE_IMMEDIATE_KHR:
-            return PresentMode::Immediate;
-        case VK_PRESENT_MODE_FIFO_KHR:
-        default:
-            return PresentMode::Fifo;
-        }
-    }
-
-  private:
-    const VulkanSwapchain* swapchain_;
-};
-
-// ── VulkanDevice::Impl ──────────────────────────────────────────
-
-struct VulkanDevice::Impl {
-    ~Impl() { Destroy(); }
-
-    void Destroy() noexcept {
-        if (device_ != VK_NULL_HANDLE) {
-            const VkResult waitResult = vkDeviceWaitIdle(device_);
-            RecordVkFailure("vkDeviceWaitIdle", waitResult);
-        }
-
-        frameExecutor_.Shutdown();
-
-        copyService_.Shutdown();
-        pipelineManager_.Shutdown();
-        descriptorBinder_.Shutdown();
-        resourceManager_.Shutdown();
-
-        rhiSwapchain_.reset();
-        swapchain_.reset();
-
-        if (device_ != VK_NULL_HANDLE) {
-            vkDestroyDevice(device_, nullptr);
-            device_ = VK_NULL_HANDLE;
-        }
-
-        if (surface_ != VK_NULL_HANDLE && instance_.Get() != VK_NULL_HANDLE) {
-            vkDestroySurfaceKHR(instance_.Get(), surface_, nullptr);
-            surface_ = VK_NULL_HANDLE;
-        }
-    }
-
-    VulkanInstance instance_;
-    VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
-    VkDevice device_ = VK_NULL_HANDLE;
-    VkQueue graphicsQueue_ = VK_NULL_HANDLE;
-    VkQueue presentQueue_ = VK_NULL_HANDLE;
-    std::uint32_t graphicsQueueFamily_ = 0;
-    std::uint32_t presentQueueFamily_ = 0;
-    VkSurfaceKHR surface_ = VK_NULL_HANDLE;
-
-    // Depth attachment format selected during physical device probing.
-    Format preferredDepthFormat_ = Format::Undefined;
-
-    RHIFeatureProfile featureProfile_{};
-    DeviceLostObserverRegistry deviceLostObservers_{};
-
-    std::unique_ptr<VulkanSwapchain> swapchain_;
-    std::unique_ptr<VulkanRHISwapchain> rhiSwapchain_;
-    VulkanFrameExecutor frameExecutor_;
-    VulkanResourceManager resourceManager_;
-    VulkanDescriptorBinder descriptorBinder_;
-    VulkanPipelineManager pipelineManager_;
-    VulkanCopyService copyService_;
-
-    void RecordDeviceLost(std::string message) {
-        if (deviceLostObservers_.HasDeviceLost()) {
-            return;
-        }
-        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "%s", message.c_str());
-        deviceLostObservers_.NotifyOnce(DeviceLostInfo{
-            .error = ErrorCode::DeviceLost,
-            .message = std::move(message),
-        });
-    }
-
-    void RecordVkFailure(const char* operation, VkResult result) {
-        if (result == VK_ERROR_DEVICE_LOST) {
-            RecordDeviceLost(BuildVkErrorMessage(operation, result));
-        }
-    }
-
-    [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string {
-        std::string message = operation;
-        message += ": Vulkan device is lost";
-        const auto& lostInfo = deviceLostObservers_.GetDeviceLostInfo();
-        if (!lostInfo.message.empty()) {
-            message += " (";
-            message += lostInfo.message;
-            message += ")";
-        }
-        return message;
-    }
-};
+    return message;
+}
 
 // ── VulkanDevice ────────────────────────────────────────────────
 
@@ -253,6 +119,10 @@ Backend VulkanDevice::GetBackend() const noexcept {
 auto VulkanDevice::GetFeatureProfile() const noexcept -> const RHIFeatureProfile& {
     assert(impl_ && "VulkanDevice::GetFeatureProfile called before initialization");
     return impl_->featureProfile_;
+}
+
+auto VulkanDevice::GetValidationDiagnostics() const noexcept -> RhiValidationDiagnosticsHandle {
+    return impl_ ? impl_->instance_.GetValidationDiagnostics() : RhiValidationDiagnosticsHandle{};
 }
 
 bool VulkanDevice::IsDeviceLost() const noexcept {
@@ -289,7 +159,7 @@ auto VulkanDevice::IsDepthFormatSupported(Format format) const noexcept -> bool 
 // ── VulkanDevice::Create ────────────────────────────────────────
 
 auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
-                          const platform::Window& window) -> Result<std::unique_ptr<VulkanDevice>> {
+                          const platform::Window& window) -> Result<RHIDeviceCreateResult> {
 
     auto impl = std::make_unique<Impl>();
     std::uint32_t requestedFramesInFlight = config.maxFramesInFlight;
@@ -298,14 +168,42 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     }
 
     // ── Get surface extensions from platform ────────────────────
-    const auto surfaceExtensions = platform::GetRequiredVulkanInstanceExtensions(window);
+    auto surfaceExtensions = platform::GetRequiredVulkanInstanceExtensions(window);
+    bool surfaceMaintenanceEnabled = false;
+#if defined(VK_EXT_surface_maintenance1)
+    auto surfaceMaintenanceSupport =
+        VulkanInstanceExtensionSupported(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+    auto surfaceCapabilities2Support =
+        VulkanInstanceExtensionSupported(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+    if (surfaceMaintenanceSupport.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(std::move(surfaceMaintenanceSupport).TakeError());
+    }
+    if (surfaceCapabilities2Support.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(
+            std::move(surfaceCapabilities2Support).TakeError());
+    }
+    surfaceMaintenanceEnabled =
+        surfaceMaintenanceSupport.Unwrap() && surfaceCapabilities2Support.Unwrap();
+    if (surfaceMaintenanceEnabled) {
+        const auto addExtension = [&surfaceExtensions](const char* extension) {
+            if (std::find_if(surfaceExtensions.begin(), surfaceExtensions.end(),
+                             [extension](const char* item) {
+                                 return std::strcmp(item, extension) == 0;
+                             }) == surfaceExtensions.end()) {
+                surfaceExtensions.push_back(extension);
+            }
+        };
+        addExtension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+        addExtension(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+    }
+#endif
 
     // ── Create Vulkan instance ─────────────────────────────────
-    auto instanceResult = VulkanInstance::Create("Duct Engine", config.enableValidation,
+    auto instanceResult = VulkanInstance::Create("Duct Engine", config.validationPolicy,
                                                  config.enableDebugLabels, surfaceExtensions);
 
     if (instanceResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(instanceResult).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(instanceResult).TakeError());
     }
     impl->instance_ = std::move(instanceResult).Unwrap();
 
@@ -314,17 +212,16 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     // ── Create surface ──────────────────────────────────────────
     auto surfaceResult = platform::CreateVulkanSurface(impl->instance_.Get(), window);
     if (surfaceResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(surfaceResult).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(surfaceResult).TakeError());
     }
-    impl->surface_ = surfaceResult.Unwrap();
+    impl->bootstrapSurface_ = surfaceResult.Unwrap();
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Vulkan surface created");
 
     // ── Select physical device ──────────────────────────────────
     auto physicalDeviceResult =
-        SelectPhysicalDevice(impl->instance_.Get(), impl->surface_, adapter);
+        SelectPhysicalDevice(impl->instance_.Get(), impl->bootstrapSurface_, adapter);
     if (physicalDeviceResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(
-            std::move(physicalDeviceResult).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(physicalDeviceResult).TakeError());
     }
     const auto& physicalInfo = physicalDeviceResult.Unwrap();
     impl->physicalDevice_ = physicalInfo.device;
@@ -334,12 +231,33 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     auto memoryBudgetSupport = detail::VulkanDeviceExtensionSupported(
         impl->physicalDevice_, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     if (memoryBudgetSupport.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(
+        return Result<RHIDeviceCreateResult>::Err(
             std::move(memoryBudgetSupport)
                 .TakeError()
                 .WithContext("probing VK_EXT_memory_budget support"));
     }
     const bool supportsMemoryBudget = memoryBudgetSupport.Unwrap();
+    bool supportsPresentFences = false;
+#if defined(VK_EXT_swapchain_maintenance1)
+    auto presentMaintenanceSupport = detail::VulkanDeviceExtensionSupported(
+        impl->physicalDevice_, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+    if (presentMaintenanceSupport.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(
+            std::move(presentMaintenanceSupport)
+                .TakeError()
+                .WithContext("probing VK_EXT_swapchain_maintenance1 support"));
+    }
+    VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT supportedPresentMaintenance{};
+    supportedPresentMaintenance.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT;
+    VkPhysicalDeviceFeatures2 supportedFeatures{};
+    supportedFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    supportedFeatures.pNext =
+        presentMaintenanceSupport.Unwrap() ? &supportedPresentMaintenance : nullptr;
+    vkGetPhysicalDeviceFeatures2(impl->physicalDevice_, &supportedFeatures);
+    supportsPresentFences = surfaceMaintenanceEnabled && presentMaintenanceSupport.Unwrap() &&
+                            supportedPresentMaintenance.swapchainMaintenance1 == VK_TRUE;
+#endif
     const bool supportsBufferDeviceAddress = physicalInfo.features12.bufferDeviceAddress == VK_TRUE;
     const VulkanBindlessFeatureSupport bindlessSupport = BuildBindlessFeatureSupport(physicalInfo);
     const bool supportsBindlessBaseline = SupportsVulkanBindlessBaseline(bindlessSupport);
@@ -422,9 +340,22 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
 
     VkPhysicalDeviceFeatures deviceFeatures{};
 
+#if defined(VK_EXT_swapchain_maintenance1)
+    VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT enabledPresentMaintenance{};
+    enabledPresentMaintenance.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT;
+    enabledPresentMaintenance.swapchainMaintenance1 = supportsPresentFences ? VK_TRUE : VK_FALSE;
+    enabledPresentMaintenance.pNext = &vulkan12Feature;
+#endif
+
     VkDeviceCreateInfo deviceCreateInfo{};
     deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     deviceCreateInfo.pNext = &vulkan12Feature;
+#if defined(VK_EXT_swapchain_maintenance1)
+    if (supportsPresentFences) {
+        deviceCreateInfo.pNext = &enabledPresentMaintenance;
+    }
+#endif
     deviceCreateInfo.queueCreateInfoCount = static_cast<std::uint32_t>(queueCreateInfos.size());
     deviceCreateInfo.pQueueCreateInfos = queueCreateInfos.data();
     deviceCreateInfo.pEnabledFeatures = &deviceFeatures;
@@ -436,6 +367,11 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     if (supportsMemoryBudget) {
         deviceExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     }
+#if defined(VK_EXT_swapchain_maintenance1)
+    if (supportsPresentFences) {
+        deviceExtensions.push_back(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+    }
+#endif
 
     deviceCreateInfo.enabledExtensionCount = static_cast<std::uint32_t>(deviceExtensions.size());
     deviceCreateInfo.ppEnabledExtensionNames = deviceExtensions.data();
@@ -444,7 +380,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     const VkResult deviceResult =
         vkCreateDevice(impl->physicalDevice_, &deviceCreateInfo, nullptr, &logicalDevice);
     if (deviceResult != VK_SUCCESS) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(
+        return Result<RHIDeviceCreateResult>::Err(
             ErrorCode::PipelineCreationFailed, BuildVkErrorMessage("vkCreateDevice", deviceResult),
             duct::ErrorSubsystem::Rendering);
     }
@@ -479,8 +415,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (resourceManagerInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(
-            std::move(resourceManagerInit).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(resourceManagerInit).TakeError());
     }
     impl->featureProfile_.supportsDeviceLocalHostVisibleMemory =
         impl->resourceManager_.SupportsDeviceLocalHostVisible();
@@ -515,8 +450,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (descriptorBinderInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(
-            std::move(descriptorBinderInit).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(descriptorBinderInit).TakeError());
     }
 
     auto pipelineManagerInit = impl->pipelineManager_.Init(VulkanPipelineManagerInitInfo{
@@ -537,8 +471,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (pipelineManagerInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(
-            std::move(pipelineManagerInit).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(pipelineManagerInit).TakeError());
     }
 
     // ── Get queues ──────────────────────────────────────────────
@@ -589,40 +522,19 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (copyServiceInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(copyServiceInit).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(copyServiceInit).TakeError());
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Logical device created");
-
-    // ── Get window framebuffer size ─────────────────────────────
-    auto framebufferSize = window.GetFramebufferSize();
-    if (framebufferSize.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(framebufferSize).TakeError());
-    }
-    auto [fbWidth, fbHeight] = framebufferSize.Unwrap();
-
-    // ── Create swapchain ────────────────────────────────────────
-    auto swapchainResult = VulkanSwapchain::Create(
-        impl->physicalDevice_, impl->device_, impl->surface_, impl->graphicsQueueFamily_,
-        impl->presentQueueFamily_, requestedFramesInFlight, config.preferredPresentMode, fbWidth,
-        fbHeight, config.requireSwapchainTransferSrc);
-
-    if (swapchainResult.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(swapchainResult).TakeError());
-    }
-
-    impl->swapchain_ = std::make_unique<VulkanSwapchain>(std::move(swapchainResult).Unwrap());
-    impl->rhiSwapchain_ = std::make_unique<VulkanRHISwapchain>(*impl->swapchain_);
 
     // ── Build the device ────────────────────────────────────────
     auto device = std::make_unique<VulkanDevice>();
     auto frameExecutorInit = impl->frameExecutor_.Init(VulkanFrameExecutorInitInfo{
         .device = impl->device_,
         .graphicsQueue = impl->graphicsQueue_,
-        .presentQueue = impl->presentQueue_,
         .graphicsQueueFamily = impl->graphicsQueueFamily_,
+        .maxFramesInFlight = requestedFramesInFlight,
         .ownerDevice = *device,
-        .swapchain = *impl->swapchain_,
         .callbacks = VulkanFrameExecutorCallbacks{
             .isDeviceLost = [implRaw]() -> bool {
                 return implRaw->deviceLostObservers_.HasDeviceLost();
@@ -653,44 +565,54 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         },
     });
     if (frameExecutorInit.IsErr()) {
-        return Result<std::unique_ptr<VulkanDevice>>::Err(std::move(frameExecutorInit).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(frameExecutorInit).TakeError());
     }
+
+    auto presentationOwner = VulkanPresentationOwner::Create(VulkanPresentationOwnerCreateInfo{
+        .instance = impl->instance_.Get(),
+        .physicalDevice = impl->physicalDevice_,
+        .device = impl->device_,
+        .presentQueue = impl->presentQueue_,
+        .graphicsQueueFamily = impl->graphicsQueueFamily_,
+        .presentQueueFamily = impl->presentQueueFamily_,
+        .maxFramesInFlight = requestedFramesInFlight,
+        .presentFenceEnabled = supportsPresentFences,
+        .callbacks = VulkanPresentationOwnerCallbacks{
+            .recordDeviceLost =
+                [implRaw](std::string message) { implRaw->RecordDeviceLost(std::move(message)); },
+            .recordVkFailure =
+                [implRaw](const char* operation, VkResult result) {
+                    implRaw->RecordVkFailure(operation, result);
+                },
+        },
+    });
+    if (presentationOwner.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(std::move(presentationOwner).TakeError());
+    }
+    impl->presentationOwner_ = std::move(presentationOwner).Unwrap();
+
+    const VkSurfaceKHR primarySurface = impl->bootstrapSurface_;
+    impl->bootstrapSurface_ = VK_NULL_HANDLE;
+    auto primaryTarget = impl->presentationOwner_->CreatePrimaryTarget(
+        window,
+        PresentationTargetDesc{
+            .preferredPresentMode = config.preferredPresentMode,
+            .pacingRole = PresentationPacingRole::PrimaryFramePacer,
+            .transferSource = config.requireSwapchainTransferSrc,
+            .debugName = "PrimaryPresentationTarget",
+        },
+        primarySurface);
+    if (primaryTarget.IsErr()) {
+        return Result<RHIDeviceCreateResult>::Err(std::move(primaryTarget).TakeError());
+    }
+    const PresentationTargetHandle primaryHandle = primaryTarget.Unwrap();
     device->impl_ = std::move(impl);
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "VulkanDevice initialized successfully");
-    return Result<std::unique_ptr<VulkanDevice>>::Ok(std::move(device));
+    std::unique_ptr<RHIDevice> rhiDevice = std::move(device);
+    return Result<RHIDeviceCreateResult>::Ok(
+        RHIDeviceCreateResult(std::move(rhiDevice), primaryHandle));
 }
-
-// ── BeginFrame ──────────────────────────────────────────────────
-
-auto VulkanDevice::BeginFrame() -> Result<void> {
-    if (!impl_ || !impl_->swapchain_) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    return impl_->frameExecutor_.BeginFrame();
-}
-
-// ── AbortFrame ──────────────────────────────────────────────────
-
-auto VulkanDevice::AbortFrame() noexcept -> void {
-    if (!impl_ || !impl_->swapchain_) {
-        return;
-    }
-    impl_->frameExecutor_.AbortFrame();
-}
-
-// ── SubmitAndPresent ────────────────────────────────────────────
-
-auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<RhiSubmitAndPresentOutcome> {
-    if (!impl_ || !impl_->swapchain_) {
-        return Result<RhiSubmitAndPresentOutcome>::Err(
-            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
-    }
-    return impl_->frameExecutor_.SubmitAndPresent(cmdList);
-}
-
-// ── WaitIdle ────────────────────────────────────────────────────
 
 void VulkanDevice::WaitIdle() noexcept {
     if (impl_ && impl_->device_ != VK_NULL_HANDLE) {
@@ -699,7 +621,7 @@ void VulkanDevice::WaitIdle() noexcept {
 }
 
 auto VulkanDevice::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
-    if (!impl_ || !impl_->swapchain_) {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -742,30 +664,6 @@ auto VulkanDevice::CaptureDescriptorHeapDiagnostics() const -> RhiDescriptorHeap
     return diagnostics;
 }
 
-// ── OnFramebufferResize ─────────────────────────────────────────
-
-void VulkanDevice::OnFramebufferResize(std::uint32_t width, std::uint32_t height) {
-    if (!impl_) {
-        return;
-    }
-    impl_->frameExecutor_.OnFramebufferResize(width, height);
-}
-
-// ── GetSwapchain ────────────────────────────────────────────────
-
-auto VulkanDevice::GetSwapchain() const -> Result<std::reference_wrapper<const RHISwapchain>> {
-    if (!impl_ || !impl_->rhiSwapchain_) {
-        return Result<std::reference_wrapper<const RHISwapchain>>::Err(
-            ErrorCode::NotInitialized, "Swapchain not available", duct::ErrorSubsystem::Rendering);
-    }
-    if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<std::reference_wrapper<const RHISwapchain>>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetSwapchain"),
-            duct::ErrorSubsystem::Rendering);
-    }
-    return Result<std::reference_wrapper<const RHISwapchain>>::Ok(std::cref(*impl_->rhiSwapchain_));
-}
-
 // ── GetFrameResourceContext ──────────────────────────────────────
 
 auto VulkanDevice::GetFrameResourceContext() const -> Result<FrameResourceContext> {
@@ -779,7 +677,7 @@ auto VulkanDevice::GetFrameResourceContext() const -> Result<FrameResourceContex
 // ── BeginCommandList ──────────────────────────────────────────────
 
 auto VulkanDevice::BeginCommandList() -> Result<RHICommandList*> {
-    if (!impl_ || !impl_->swapchain_) {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<RHICommandList*>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                             duct::ErrorSubsystem::Rendering);
     }
@@ -803,12 +701,6 @@ VkInstance VulkanDevice::GetVkInstance() const noexcept {
 std::uint32_t VulkanDevice::GetGraphicsQueueFamily() const noexcept {
     return impl_ ? impl_->graphicsQueueFamily_ : 0;
 }
-
-VkFormat VulkanDevice::GetSwapchainFormat() const noexcept {
-    return (impl_ && impl_->swapchain_) ? impl_->swapchain_->GetFormat() : VK_FORMAT_UNDEFINED;
-}
-
-// ── Resource creation ────────────────────────────────────────────
 
 auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_) {
@@ -1005,6 +897,15 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                  duct::ErrorSubsystem::Rendering);
     }
     return impl_->copyService_.CopyBufferToTexture(src, dst, region);
+}
+
+auto VulkanDevice::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+    -> Result<BlockingCopyBatchCompletion> {
+    if (!impl_) {
+        return Result<BlockingCopyBatchCompletion>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
+    }
+    return impl_->copyService_.ExecuteBlockingCopyBatch(commands);
 }
 
 // ── ReadBuffer / CopyTextureToBuffer ───────────────────────────────

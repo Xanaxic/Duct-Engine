@@ -1,7 +1,8 @@
 # Batch M1 — SDL3 Platform Multi-Window + ImGui Viewports 地基可执行规格
 
-Status: architecture design complete; execute M1-0 feasibility gate before production API
-(2026-07-20)
+Status: M1-0 through M1-E engineering implementation and automated Windows Vulkan/D3D12
+certification passed; unified visible/manual desktop matrix and user sign-off remain; X11/Wayland
+are not certified (2026-07-22)
 
 Date: 2026-07-20
 
@@ -1214,8 +1215,9 @@ ImGuiBackendRendererState
 ViewportPlatformData
   -> borrowed main Window* OR owned auxiliary Window
   -> last-known logical position/size/DPI
-  -> showRequested + requested activation
-  -> lifecycle {Creating, AwaitingFirstPresent, Live, Retiring}
+  -> requested activation
+  -> presentation lifecycle {Hidden, AwaitingFirstPresent, Visible, Minimized, Retiring}
+  -> request eligibility {AwaitingFirstPresent, Visible}
 
 ViewportRendererData
   -> borrowed primary target OR owned auxiliary target
@@ -1284,7 +1286,7 @@ Platform_CreateWindow (hidden)
   -> next Duct presentation batch includes AwaitingFirstPresent target
   -> target Presented
   -> safe-boundary Window::Show(requested activation)
-  -> Live
+  -> Visible
 ```
 
 main viewport 已由 S1 handoff 证明可见，不走这条 aux first-show 状态机。若一个 aux 在首次 Presented 前
@@ -1815,6 +1817,37 @@ lab 提供：
 完成门：lab 证明用户描述的 detach/redock 交互和完整底层生命周期；当前 Editor panel/layout/chrome
 零改动。
 
+### 13.1 2026-07-22 工程收口证据
+
+- **M1-C 已实现：** `ApplicationDesc` 在 Platform 创建前冻结 pointer routing，产品路径只捕获
+  一个 UI-agnostic supplemental owner；process/primary/owned-aux event fail closed 分流，aux input
+  不进 global Input。primary + live follower 在同一 device frame/command list/submission 中返回
+  owner-local Inactive/Submitted facts；primary minimized 时仍可驱动 visible aux，全不可用时
+  进入 bounded event wait。
+- **M1-D 已实现：** `Required` 在 creation-time `CrossWindowDrag` 与 Platform/RHI capability
+  完整时安装 PlatformIO/Renderer callbacks；main Window/target borrowed，aux owned；主辅 draw data
+  aggregate upload/recording，aux 只在自己首次 typed Presented 后 Show；显式 presentation 状态机只让
+  `AwaitingFirstPresent`/`Visible` 进入 request set，排除 `Hidden`/`Minimized`/`Retiring`。typed fault queue、sticky fatal、
+  managed-window/fault budget、target ticket → Window retirement 与一次性内部故障注入均已闭合；
+  25 个 viewport backend unit cases 进入 Windows CTest。当前 Editor/Project Manager 明确
+  保持 `MultiViewportPolicy::Disabled`。
+- **M1-E 已实现：** `labs/multi_window_lab` 只依赖 engine libraries，提供 Vulkan/D3D12、
+  manual/scripted mode、3 个 synthetic tools、diagnostics 和 create/resize/present/release 故障注入。
+  Dear ImGui scripted docking 被 `IMGUI_VERSION_NUM == 19280` 精确版本门 fail closed。
+  Vulkan 与 D3D12 各 100 次 detach/redock 都自行 exit 0，最终均为
+  `resources=5, auxWindows=0, auxTargets=0, retirementTickets=0`。D3D12 shared-present-queue
+  fallback 只由 Application 在 render transaction 成功返回终态后的正式 lifecycle safe point 授权；
+  lab 只消费该 supplemental contract，不把 drain 藏入 `Tick()`、callback 或 destructor。
+- **统一自动验证：** Windows `debug-msvc-vcpkg-ninja` + `DUCT_BUILD_LABS=ON` 重新配置/
+  全构建通过；匹配 build tree 的 `debug-msvc-ninja-no-benchmark` 为 2918/2918 通过，
+  1 个自身前置不满足的 D3D12 case Skipped。include/build-graph/error/UI/startup-asset 静态门
+  全绿，Python tools 175/175、ArchMap 9/9。WSL GCC 13.3.0 与 Clang 18.1.3 各自
+  主测试 2699/2699 + integration 26/26，总流程 exit 0。
+- **仍待人工裁决：** 双 backend 可见 detach/redock/close/minimize、100%↔200% mixed-DPI、
+  IME candidate 跟随、1/2/4-window 主观 pacing、故障 UX 与黑/白空窗视觉 oracle。完整步骤只以
+  `docs/engineering/editor-startup-multi-window-manual-test-runbook.md` 为验收入口。lab 自动通过
+  不等于 Editor 产品已启用 multi-viewports。
+
 ## 14. 测试矩阵
 
 ### 14.1 Platform unit/contract
@@ -2017,7 +2050,7 @@ generation wrap/queue growth/driver timing 问题，不替代 deterministic unit
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja -DDUCT_BUILD_LABS=ON
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 ```
 
 定向 tests 的最终名称以实施时 CMake 登记为准，至少覆盖：
@@ -2026,7 +2059,7 @@ generation wrap/queue growth/driver timing 问题，不替代 deterministic unit
 ctest --preset debug --output-on-failure -R "duct_test_(platform|platform_sdl3|rhi_presentation|application|imgui_backend)"
 ```
 
-fallback 严格按仓库规则，只在前一 preset 实际失败/停滞后使用 clang-cl，再最后使用 NMake。
+fallback 严格按仓库规则，只在 MSVC+Ninja 实际失败/停滞后使用 clang-cl+Ninja；不得改用其他生成器。
 
 Linux portability：
 

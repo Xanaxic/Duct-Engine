@@ -13,6 +13,7 @@
 
 #include <cstring>
 #include <gtest/gtest.h>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -38,6 +39,21 @@ static SDL_Event MakeSdlQuitEvent() {
     return e;
 }
 
+constexpr WindowId kConvertedWindowId{.index = 17U, .generation = 3U};
+
+[[nodiscard]] static auto
+ConvertForTest(const SDL_Event& sdlEvent, std::vector<Event>& outEvents,
+               std::optional<WindowLogicalPosition> desktopLogicalOrigin = std::nullopt)
+    -> duct::Result<void> {
+    SdlEventWindowContext context{};
+    context.nativeId = NativeWindowIdForEvent(sdlEvent);
+    if (context.nativeId != 0) {
+        context.id = kConvertedWindowId;
+    }
+    context.desktopLogicalOrigin = desktopLogicalOrigin;
+    return ConvertEvent(sdlEvent, context, outEvents);
+}
+
 TEST(Sdl3EventConverter, MouseButtonPreservesClickCoordinates) {
     SDL_Event sdl{};
     sdl.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -47,14 +63,18 @@ TEST(Sdl3EventConverter, MouseButtonPreservesClickCoordinates) {
     sdl.button.y = 147.25F;
 
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out, WindowLogicalPosition{.x = -640, .y = 24}).IsOk());
     ASSERT_EQ(out.size(), 1U);
     EXPECT_EQ(out[0].type, EventType::MouseButtonDown);
-    EXPECT_EQ(out[0].windowId, 7U);
+    EXPECT_EQ(out[0].windowId, kConvertedWindowId);
     EXPECT_EQ(out[0].data.mouseButton.button, SDL_BUTTON_LEFT);
-    EXPECT_TRUE(out[0].data.mouseButton.hasPosition);
-    EXPECT_FLOAT_EQ(out[0].data.mouseButton.x, 321.5F);
-    EXPECT_FLOAT_EQ(out[0].data.mouseButton.y, 147.25F);
+    const auto& position = out[0].data.mouseButton.position;
+    EXPECT_TRUE(position.hasLocal);
+    EXPECT_FLOAT_EQ(position.local.x, 321.5F);
+    EXPECT_FLOAT_EQ(position.local.y, 147.25F);
+    EXPECT_TRUE(position.hasDesktop);
+    EXPECT_FLOAT_EQ(position.desktop.x, -318.5F);
+    EXPECT_FLOAT_EQ(position.desktop.y, 171.25F);
 }
 
 TEST(Sdl3EventConverter, MouseButtonReleaseMarksClickCoordinatesValid) {
@@ -66,14 +86,53 @@ TEST(Sdl3EventConverter, MouseButtonReleaseMarksClickCoordinatesValid) {
     sdl.button.y = 0.0F;
 
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     ASSERT_EQ(out.size(), 1U);
     EXPECT_EQ(out[0].type, EventType::MouseButtonUp);
-    EXPECT_EQ(out[0].windowId, 9U);
+    EXPECT_EQ(out[0].windowId, kConvertedWindowId);
     EXPECT_EQ(out[0].data.mouseButton.button, SDL_BUTTON_RIGHT);
-    EXPECT_TRUE(out[0].data.mouseButton.hasPosition);
-    EXPECT_FLOAT_EQ(out[0].data.mouseButton.x, 0.0F);
-    EXPECT_FLOAT_EQ(out[0].data.mouseButton.y, 0.0F);
+    const auto& position = out[0].data.mouseButton.position;
+    EXPECT_TRUE(position.hasLocal);
+    EXPECT_FLOAT_EQ(position.local.x, 0.0F);
+    EXPECT_FLOAT_EQ(position.local.y, 0.0F);
+    EXPECT_FALSE(position.hasDesktop);
+}
+
+TEST(Sdl3EventConverter, MouseMotionPreservesLocalAndNegativeDesktopCoordinates) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_MOUSE_MOTION;
+    sdl.motion.windowID = 13;
+    sdl.motion.x = 20.5F;
+    sdl.motion.y = -7.25F;
+    sdl.motion.xrel = 3.0F;
+    sdl.motion.yrel = -2.0F;
+
+    std::vector<Event> out;
+    ASSERT_TRUE(ConvertForTest(sdl, out, WindowLogicalPosition{.x = -1920, .y = 64}).IsOk());
+    ASSERT_EQ(out.size(), 1U);
+    const auto& motion = out[0].data.mouseMove;
+    EXPECT_TRUE(motion.position.hasLocal);
+    EXPECT_FLOAT_EQ(motion.position.local.x, 20.5F);
+    EXPECT_FLOAT_EQ(motion.position.local.y, -7.25F);
+    EXPECT_TRUE(motion.position.hasDesktop);
+    EXPECT_FLOAT_EQ(motion.position.desktop.x, -1899.5F);
+    EXPECT_FLOAT_EQ(motion.position.desktop.y, 56.75F);
+    EXPECT_FLOAT_EQ(motion.dx, 3.0F);
+    EXPECT_FLOAT_EQ(motion.dy, -2.0F);
+}
+
+TEST(Sdl3EventConverter, PointerEventRejectsNonFiniteLocalPosition) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_MOUSE_MOTION;
+    sdl.motion.windowID = 13;
+    sdl.motion.x = std::numeric_limits<float>::quiet_NaN();
+    sdl.motion.y = 5.0F;
+
+    std::vector<Event> out;
+    auto result = ConvertForTest(sdl, out);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(out.empty());
 }
 
 // ── TextInput basic ───────────────────────────────────────────────────────────
@@ -83,12 +142,12 @@ TEST(Sdl3EventConverter, TextInput_SimpleAscii) {
     SDL_Event sdl = MakeSdlTextInputEvent("hi");
 
     std::vector<Event> out;
-    auto result = ConvertEvent(sdl, out);
+    auto result = ConvertForTest(sdl, out);
 
     EXPECT_TRUE(result.IsOk()) << std::string(result.IsErr() ? result.GetError().Message() : "");
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].type, EventType::TextInput);
-    EXPECT_EQ(out[0].windowId, 1u);
+    EXPECT_EQ(out[0].windowId, kConvertedWindowId);
     EXPECT_EQ(out[0].data.textInput.length, 2u);
     EXPECT_EQ(out[0].data.textInput.utf8[0], 'h');
     EXPECT_EQ(out[0].data.textInput.utf8[1], 'i');
@@ -97,7 +156,7 @@ TEST(Sdl3EventConverter, TextInput_SimpleAscii) {
 TEST(Sdl3EventConverter, TextInput_LengthFieldCorrect) {
     SDL_Event sdl = MakeSdlTextInputEvent("abc");
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].data.textInput.length, 3u);
 }
@@ -105,7 +164,7 @@ TEST(Sdl3EventConverter, TextInput_LengthFieldCorrect) {
 TEST(Sdl3EventConverter, TextInput_EmptyProducesNoEvents) {
     SDL_Event sdl = MakeSdlTextInputEvent("");
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     EXPECT_TRUE(out.empty());
 }
 
@@ -121,7 +180,7 @@ static const char kPoo4Byte[] = "\xF0\x9F\x92\xA9";
 TEST(Sdl3EventConverter, TextInput_2ByteCodePoint) {
     SDL_Event sdl = MakeSdlTextInputEvent(kAlpha2Byte);
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].data.textInput.length, 2u);
     EXPECT_EQ(static_cast<std::uint8_t>(out[0].data.textInput.utf8[0]), 0xCEu);
@@ -131,7 +190,7 @@ TEST(Sdl3EventConverter, TextInput_2ByteCodePoint) {
 TEST(Sdl3EventConverter, TextInput_3ByteCodePoint) {
     SDL_Event sdl = MakeSdlTextInputEvent(kEuro3Byte);
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].data.textInput.length, 3u);
 }
@@ -139,7 +198,7 @@ TEST(Sdl3EventConverter, TextInput_3ByteCodePoint) {
 TEST(Sdl3EventConverter, TextInput_4ByteCodePoint) {
     SDL_Event sdl = MakeSdlTextInputEvent(kPoo4Byte);
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].data.textInput.length, 4u);
 }
@@ -158,7 +217,7 @@ TEST(Sdl3EventConverter, TextInput_SplitsIntoMultipleEvents) {
 
     SDL_Event sdl = MakeSdlTextInputEvent(longText.c_str());
     std::vector<Event> out;
-    auto result = ConvertEvent(sdl, out);
+    auto result = ConvertForTest(sdl, out);
     ASSERT_TRUE(result.IsOk()) << std::string(result.IsErr() ? result.GetError().Message() : "");
 
     // Must have produced exactly 2 events.
@@ -179,7 +238,7 @@ TEST(Sdl3EventConverter, TextInput_NeverSplitsHalfCodePoint) {
     // A 3-byte code point must never be truncated or split.
     SDL_Event sdl = MakeSdlTextInputEvent(kEuro3Byte);
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].data.textInput.length, 3u);
     // Verify all three bytes are intact.
@@ -192,7 +251,7 @@ TEST(Sdl3EventConverter, TextInput_4ByteCodePointIntact) {
     // 4-byte code point must arrive complete.
     SDL_Event sdl = MakeSdlTextInputEvent(kPoo4Byte);
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].data.textInput.length, 4u);
     EXPECT_EQ(static_cast<std::uint8_t>(out[0].data.textInput.utf8[0]), 0xF0u);
@@ -216,7 +275,7 @@ TEST(Sdl3EventConverter, TextInput_SplitDoesNotCut3ByteCodePoint) {
 
     SDL_Event sdl = MakeSdlTextInputEvent(text.c_str());
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
 
     // Reconstruct and verify no bytes lost.
     std::string gathered;
@@ -248,7 +307,7 @@ TEST(Sdl3EventConverter, TextInput_NoSilentTruncation) {
     // All bytes of the source text must appear in the output.
     SDL_Event sdl = MakeSdlTextInputEvent("Hello");
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
 
     std::string gathered;
     for (const auto& ev : out) {
@@ -263,7 +322,7 @@ TEST(Sdl3EventConverter, TextInput_MixedAsciiAndMultibyte_NoTruncation) {
     std::string input = std::string("A") + kEuro3Byte + "B";
     SDL_Event sdl = MakeSdlTextInputEvent(input.c_str());
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     EXPECT_FALSE(out.empty());
 
     std::string gathered;
@@ -285,7 +344,7 @@ TEST(Sdl3EventConverter, DisplayScale_InvalidWindowYieldsErr) {
     sdl.window.windowID = 9999; // no SDL_Window exists with this ID in a headless test
 
     std::vector<Event> out;
-    auto result = ConvertEvent(sdl, out);
+    auto result = ConvertForTest(sdl, out);
 
     // The converter cannot get a valid scale (SDL returns 0.0f), so it must return Err.
     EXPECT_TRUE(result.IsErr());
@@ -299,19 +358,90 @@ TEST(Sdl3EventConverter, UnsupportedEvent_ProducesZeroOutputsNotAnError) {
     sdl.type = SDL_EVENT_USER; // arbitrary unsupported event type
 
     std::vector<Event> out;
-    auto result = ConvertEvent(sdl, out);
+    auto result = ConvertForTest(sdl, out);
 
     EXPECT_TRUE(result.IsOk());
     EXPECT_TRUE(out.empty());
+}
+
+TEST(Sdl3EventConverter, TargetedEventWithoutNativeOrTypedIdentityReturnsErr) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_WINDOW_RESIZED;
+
+    std::vector<Event> out;
+    auto result = ConvertEvent(sdl, SdlEventWindowContext{}, out);
+
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(out.empty());
+}
+
+TEST(Sdl3EventConverter, TargetedEventRejectsMismatchedResolvedNativeIdentity) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_WINDOW_RESIZED;
+    sdl.window.windowID = 7U;
+
+    std::vector<Event> out;
+    auto result = ConvertEvent(sdl,
+                               SdlEventWindowContext{
+                                   .id = kConvertedWindowId,
+                                   .nativeId = 8U,
+                               },
+                               out);
+
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(out.empty());
+}
+
+TEST(Sdl3EventConverter, WindowMovedPreservesNegativeVirtualDesktopPositionAndTarget) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_WINDOW_MOVED;
+    sdl.window.windowID = 23U;
+    sdl.window.data1 = -1920;
+    sdl.window.data2 = 75;
+
+    std::vector<Event> out;
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
+    ASSERT_EQ(out.size(), 1U);
+    EXPECT_EQ(out[0].type, EventType::WindowMoved);
+    EXPECT_EQ(out[0].windowId, kConvertedWindowId);
+    EXPECT_EQ(out[0].data.windowMoved.x, -1920);
+    EXPECT_EQ(out[0].data.windowMoved.y, 75);
+}
+
+TEST(Sdl3EventConverter, WindowLifecycleFactsPreserveTheirTypedTarget) {
+    struct LifecycleCase {
+        Uint32 nativeType;
+        EventType expectedType;
+    };
+    constexpr LifecycleCase kCases[] = {
+        {SDL_EVENT_WINDOW_MOUSE_ENTER, EventType::WindowPointerEnter},
+        {SDL_EVENT_WINDOW_MOUSE_LEAVE, EventType::WindowPointerLeave},
+        {SDL_EVENT_WINDOW_MINIMIZED, EventType::WindowMinimized},
+        {SDL_EVENT_WINDOW_RESTORED, EventType::WindowRestored},
+    };
+
+    for (const LifecycleCase& lifecycleCase : kCases) {
+        SCOPED_TRACE(lifecycleCase.nativeType);
+        SDL_Event sdl{};
+        sdl.type = lifecycleCase.nativeType;
+        sdl.window.windowID = 29U;
+
+        std::vector<Event> out;
+        ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
+        ASSERT_EQ(out.size(), 1U);
+        EXPECT_EQ(out[0].type, lifecycleCase.expectedType);
+        EXPECT_EQ(out[0].windowId, kConvertedWindowId);
+    }
 }
 
 // ── Standard events produce exactly one output ───────────────────────────────
 
 TEST(Sdl3EventConverter, QuitEvent) {
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(MakeSdlQuitEvent(), out).IsOk());
+    ASSERT_TRUE(ConvertForTest(MakeSdlQuitEvent(), out).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].type, EventType::Quit);
+    EXPECT_FALSE(out[0].windowId.IsValid());
 }
 
 TEST(Sdl3EventConverter, KeyDownEvent) {
@@ -323,7 +453,7 @@ TEST(Sdl3EventConverter, KeyDownEvent) {
     sdl.key.repeat = false;
 
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].type, EventType::KeyDown);
     EXPECT_EQ(out[0].data.key.key, static_cast<std::int32_t>(SDLK_A));
@@ -339,7 +469,7 @@ TEST(Sdl3EventConverter, KeyDownNormalizesModifierFlags) {
     sdl.key.repeat = false;
 
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_TRUE(out[0].data.key.modifiers.Has(KeyModifier::Ctrl));
     EXPECT_TRUE(out[0].data.key.modifiers.Has(KeyModifier::Shift));
@@ -353,20 +483,28 @@ TEST(Sdl3EventConverter, MouseWheelEvent) {
     sdl.wheel.windowID = 1;
     sdl.wheel.x = 0.0f;
     sdl.wheel.y = 3.0f;
+    sdl.wheel.mouse_x = 18.0F;
+    sdl.wheel.mouse_y = 12.5F;
 
     std::vector<Event> out;
-    ASSERT_TRUE(ConvertEvent(sdl, out).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdl, out, WindowLogicalPosition{.x = -100, .y = 40}).IsOk());
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].type, EventType::MouseWheel);
     EXPECT_FLOAT_EQ(out[0].data.mouseWheel.dy, 3.0f);
+    EXPECT_TRUE(out[0].data.mouseWheel.position.hasLocal);
+    EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.local.x, 18.0F);
+    EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.local.y, 12.5F);
+    EXPECT_TRUE(out[0].data.mouseWheel.position.hasDesktop);
+    EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.desktop.x, -82.0F);
+    EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.desktop.y, 52.5F);
 }
 
 // ── Queue overflow becomes explicit Err ──────────────────────────────────────
 // Verifies the converter→queue-push overflow propagation path:
 //   ConvertEvent produces events, they are pushed into a bounded EventQueue,
-//   and when the queue is full the next Push returns an explicit Result::Err.
+//   and when the queue is full the next PushCoalescing returns an explicit Result::Err.
 // This mirrors exactly the loop in Platform::PollEvents (platform.cpp):
-//   auto pushResult = impl_->eventQueue_.Push(event);
+//   auto pushResult = impl_->eventQueue_.PushCoalescing(event);
 //   if (pushResult.IsErr()) { hadError = true; ... }
 // test_event_queue.cpp Test 5 verifies Push isolation only; this test verifies
 // the full converter→queue integration path, as required by the E1 spec.
@@ -381,22 +519,22 @@ TEST(Sdl3EventConverter, QueueOverflow_ExplicitError) {
     SDL_Event sdlQuit = MakeSdlQuitEvent();
 
     std::vector<Event> out1;
-    ASSERT_TRUE(ConvertEvent(sdlQuit, out1).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdlQuit, out1).IsOk());
     ASSERT_EQ(out1.size(), 1u);
 
     std::vector<Event> out2;
-    ASSERT_TRUE(ConvertEvent(sdlQuit, out2).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdlQuit, out2).IsOk());
     ASSERT_EQ(out2.size(), 1u);
 
     std::vector<Event> out3;
-    ASSERT_TRUE(ConvertEvent(sdlQuit, out3).IsOk());
+    ASSERT_TRUE(ConvertForTest(sdlQuit, out3).IsOk());
     ASSERT_EQ(out3.size(), 1u);
 
     // Push first two events — must succeed.
-    auto r1 = q.Push(out1[0]);
+    auto r1 = q.PushCoalescing(out1[0]);
     EXPECT_TRUE(r1.IsOk()) << "First push should succeed";
 
-    auto r2 = q.Push(out2[0]);
+    auto r2 = q.PushCoalescing(out2[0]);
     EXPECT_TRUE(r2.IsOk()) << "Second push should succeed";
 
     // Queue is now full (count == capacity == 2).
@@ -404,7 +542,7 @@ TEST(Sdl3EventConverter, QueueOverflow_ExplicitError) {
     EXPECT_EQ(q.GetCapacity(), 2u);
 
     // Third push — queue overflow must return explicit Err, not silently drop.
-    auto r3 = q.Push(out3[0]);
+    auto r3 = q.PushCoalescing(out3[0]);
     EXPECT_TRUE(r3.IsErr()) << "Overflow push must return Err";
 
     // The queue count must remain 2 — overflow event was not added.
@@ -421,9 +559,9 @@ TEST(WindowTextInput, UninitializedWindow_SetEnabledReturnsErr) {
     EXPECT_TRUE(win.SetTextInputEnabled(false).IsErr());
 }
 
-TEST(WindowTextInput, UninitializedWindow_IsTextInputEnabledReturnsFalse) {
+TEST(WindowTextInput, UninitializedWindow_IsTextInputEnabledReturnsErr) {
     duct::platform::Window win;
-    EXPECT_FALSE(win.IsTextInputEnabled());
+    EXPECT_TRUE(win.IsTextInputEnabled().IsErr());
 }
 
 TEST(WindowTextInput, UninitializedWindow_SetTextInputAreaReturnsErr) {
@@ -493,13 +631,17 @@ TEST(WindowTextInputLive, StartStopSuccessPath) {
     auto enableResult = window->SetTextInputEnabled(true);
     EXPECT_TRUE(enableResult.IsOk())
         << (enableResult.IsErr() ? std::string(enableResult.GetError().Message()) : "");
-    EXPECT_TRUE(window->IsTextInputEnabled());
+    auto enabled = window->IsTextInputEnabled();
+    ASSERT_TRUE(enabled.IsOk()) << enabled.GetError().Message();
+    EXPECT_TRUE(enabled.Unwrap());
 
     // Disable text input — success path returns Ok and IsTextInputEnabled() flips false.
     auto disableResult = window->SetTextInputEnabled(false);
     EXPECT_TRUE(disableResult.IsOk())
         << (disableResult.IsErr() ? std::string(disableResult.GetError().Message()) : "");
-    EXPECT_FALSE(window->IsTextInputEnabled());
+    enabled = window->IsTextInputEnabled();
+    ASSERT_TRUE(enabled.IsOk()) << enabled.GetError().Message();
+    EXPECT_FALSE(enabled.Unwrap());
 }
 
 TEST(WindowTextInputLive, SetTextInputAreaSuccessPath) {

@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <utility>
+
 namespace {
 
 using duct::rhi::GpuProgressValue;
@@ -56,11 +58,13 @@ TEST(GpuProgress, AlreadyCompletedTokenRequiresNoCurrentFrameInProgress) {
         GpuQueueClass::Graphics, "before_frame");
     ASSERT_TRUE(beforeFrame.IsOk()) << beforeFrame.GetError().Message();
 
-    ASSERT_TRUE(device.BeginFrame().IsOk());
+    auto begin = device.BeginPrimaryPresentationBatchForTest();
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto active = std::move(begin).Unwrap();
     auto duringFrame = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         GpuQueueClass::Graphics, "during_frame");
     EXPECT_TRUE(duringFrame.IsErr());
-    device.AbortFrame();
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 
     auto afterAbort = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
         GpuQueueClass::Graphics, "after_abort");

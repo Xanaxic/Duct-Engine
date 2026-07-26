@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace duct::frame_graph {
@@ -37,6 +38,9 @@ struct RenderRuntimeCreateDesc {
 struct RenderRuntimeFrameGraphContext {
     frame_graph::FrameGraph& frameGraph;
     std::optional<rhi::FrameResourceContext> frameResource;
+    std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
+    std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
+    std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
 };
 
 class RenderRuntimeInstance final {

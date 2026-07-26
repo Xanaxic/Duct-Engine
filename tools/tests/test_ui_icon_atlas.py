@@ -3,11 +3,13 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "ui_icon_atlas" / "build_editor_icon_atlas.py"
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("build_editor_icon_atlas", MODULE_PATH)
 assert SPEC is not None
 atlas = importlib.util.module_from_spec(SPEC)
@@ -126,7 +128,10 @@ def test_editor_icon_atlas_generator_packs_headers_and_check(tmp_path: Path) -> 
     assert "Source format: SVG" in provenance_text
 
 
-def test_provenance_source_hash_is_stable_across_svg_line_endings(tmp_path: Path) -> None:
+def test_provenance_is_stable_across_svg_line_endings_and_process_cwd(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
     source_dir = tmp_path / "source" / "brand"
     source_dir.mkdir(parents=True)
     svg_path = source_dir / "brand-duct-mark-128.svg"
@@ -155,9 +160,12 @@ def test_provenance_source_hash_is_stable_across_svg_line_endings(tmp_path: Path
     image = atlas.RgbaImage(width=128, height=128, pixels=bytes(128 * 128 * 4))
 
     provenance = atlas.render_provenance(manifest, [image], packed)
+    monkeypatch.chdir(tmp_path)
+    provenance_from_other_cwd = atlas.render_provenance(manifest, [image], packed)
 
     normalized_hash = hashlib.sha256(svg_bytes.replace(b"\r\n", b"\n")).hexdigest()
     raw_hash = hashlib.sha256(svg_bytes).hexdigest()
+    assert provenance_from_other_cwd == provenance
     assert normalized_hash in provenance
     assert raw_hash not in provenance
 
@@ -536,6 +544,38 @@ def test_generator_rejects_resvg_binary_hash_mismatch(tmp_path: Path, monkeypatc
         assert "hash mismatch" in str(exc)
     else:
         raise AssertionError("resvg hash mismatch should fail")
+
+
+def test_generator_rejects_non_executable_linux_resvg(tmp_path: Path, monkeypatch) -> None:
+    binary = tmp_path / "resvg"
+    binary.write_bytes(b"not executable")
+    monkeypatch.setattr(atlas.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(atlas.os, "access", lambda path, mode: False)
+
+    try:
+        atlas.validate_resvg_binary(binary)
+    except RuntimeError as exc:
+        assert "must be tracked with Git mode 100755" in str(exc)
+    else:
+        raise AssertionError("non-executable Linux resvg should fail")
+
+
+def test_vendored_linux_resvg_is_tracked_executable() -> None:
+    result = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "--stage",
+            "--",
+            "tools/ui_icon_atlas/vendor/resvg/linux-x86_64/resvg",
+        ],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout.startswith("100755 ")
 
 
 def test_generator_rejects_source_rect(tmp_path: Path) -> None:

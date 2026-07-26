@@ -45,22 +45,28 @@ TEST(RhiIndexedDraw, ValidateDrawIndexedArgsZeroInstanceCount) {
     EXPECT_TRUE(r.GetError().Code() == ErrorCode::InvalidData);
 }
 
-TEST(RhiTextureCopy, ValidatesSwapchainToTextureContract) {
-    const duct::rhi::RenderingAttachmentTarget swapchain{};
+TEST(RhiTextureCopy, ValidatesPresentationTargetToTextureContract) {
+    const duct::rhi::RenderingAttachmentTarget presentation{
+        .kind = duct::rhi::RenderingAttachmentTargetKind::PresentationTarget,
+        .presentationTarget = duct::rhi::PresentationTargetHandle{7, 3},
+    };
     const duct::rhi::TextureHandle destination{1, 1};
     const duct::rhi::TextureCopyRegion region{.width = 128, .height = 64, .depth = 1};
-    EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(swapchain, destination, region).IsOk());
+    EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(presentation, destination, region).IsOk());
 }
 
-TEST(RhiTextureCopy, RejectsInvalidHandlesZeroExtentAndSwapchainSubresource) {
-    const duct::rhi::RenderingAttachmentTarget swapchain{};
+TEST(RhiTextureCopy, RejectsInvalidHandlesZeroExtentAndPresentationSubresource) {
+    const duct::rhi::RenderingAttachmentTarget presentation{
+        .kind = duct::rhi::RenderingAttachmentTargetKind::PresentationTarget,
+        .presentationTarget = duct::rhi::PresentationTargetHandle{7, 3},
+    };
     const duct::rhi::TextureHandle destination{1, 1};
     EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(
-                    swapchain, {}, duct::rhi::TextureCopyRegion{.width = 1, .height = 1})
+                    presentation, {}, duct::rhi::TextureCopyRegion{.width = 1, .height = 1})
                     .IsErr());
-    EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(swapchain, destination, {}).IsErr());
+    EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(presentation, destination, {}).IsErr());
     EXPECT_TRUE(duct::rhi::ValidateTextureCopyRegion(
-                    swapchain, destination,
+                    presentation, destination,
                     duct::rhi::TextureCopyRegion{
                         .sourceSubresource = {.mipLevel = 1}, .width = 1, .height = 1})
                     .IsErr());

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/platform/sdl3/platform_lifetime_sdl3_internal.h"
 #include "engine/platform/window.h"
 
 #include <SDL3/SDL.h>
@@ -27,7 +28,29 @@
 #endif
 
 #include <array>
+#include <memory>
 #include <optional>
+#include <string_view>
+
+namespace duct::platform::detail {
+
+class SdlWindowRegistry;
+
+/// Injectable SDL boundary for the irreversible Window retirement transition.
+struct SdlWindowRetirementOperations {
+    decltype(&SDL_GetWindowFlags) getWindowFlags = &SDL_GetWindowFlags;
+    decltype(&SDL_HideWindow) hideWindow = &SDL_HideWindow;
+    decltype(&SDL_GetError) getError = &SDL_GetError;
+};
+
+/// Quarantines the registry identity before requesting native hide. Once quarantine succeeds, the
+/// outer Result is always Ok and any hide failure is carried by the report.
+[[nodiscard]] auto BeginSdlWindowRetirement(SdlWindowRegistry& registry, WindowId id,
+                                            SDL_Window* window, std::uint64_t timestampNs,
+                                            SdlWindowRetirementOperations operations = {})
+    -> Result<WindowRetirementBeginReport>;
+
+} // namespace duct::platform::detail
 
 namespace duct::platform::sdl3 {
 
@@ -45,17 +68,19 @@ struct Window::Impl {
     std::optional<CursorShape> currentCursorShape_;
     std::optional<bool> cursorVisible_;
     WindowChromeMode chromeMode_ = WindowChromeMode::NativeDecorated;
+    WindowPointerInputMode pointerInputMode_ = WindowPointerInputMode::Normal;
     WindowSizeConstraints sizeConstraints_{};
     Uint32 interactiveResizeEventType_ = 0;
     bool interactiveResizeActive_ = false;
     std::optional<WindowHitTestProvider> hitTestProvider_;
     WindowChromeCapabilities chromeCapabilities_{};
+    WindowId id_{};
+    std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime_;
 
 #if defined(_WIN32)
     HWND hwnd_ = nullptr;
-    WNDPROC originalWndProc_ = nullptr;
     LONG_PTR originalWindowStyle_ = 0;
-    bool customChromeSubclassed_ = false;
+    bool win32Subclassed_ = false;
     bool originalWindowStyleCaptured_ = false;
     bool originalWindowBordered_ = true;
     bool originalWindowBorderedCaptured_ = false;
@@ -63,15 +88,24 @@ struct Window::Impl {
     HWND interactiveResizeOverlayHwnd_ = nullptr;
 #endif
 
-    explicit Impl(SDL_Window* w, Uint32 interactiveResizeEventType);
+    explicit Impl(SDL_Window* w, Uint32 interactiveResizeEventType, WindowId id,
+                  std::shared_ptr<detail::SdlPlatformLifetimeState> platformLifetime);
     ~Impl();
 
     Impl(const Impl&) = delete;
     auto operator=(const Impl&) -> Impl& = delete;
 
+    /// Validates the Window lease before any SDL video/window operation. This keeps stale,
+    /// retiring, cross-thread, and owner-outlived states from reaching SDL.
+    [[nodiscard]] auto ValidateLive(std::string_view operation) const -> Result<void>;
+
 #if defined(_WIN32)
     [[nodiscard]] auto EnableWin32CustomChrome() -> Result<void>;
     void DisableWin32CustomChrome() noexcept;
+    [[nodiscard]] auto SetWin32PointerInputMode(WindowPointerInputMode mode) -> Result<void>;
+    [[nodiscard]] auto EnsureWin32WindowSubclass() -> Result<void>;
+    [[nodiscard]] auto ReleaseWin32WindowSubclass() -> Result<void>;
+    void AbandonWin32WindowSubclass() noexcept;
     void RefreshChromeMetrics() noexcept;
     [[nodiscard]] auto ApplyDwmCustomFrame() -> Result<void>;
     [[nodiscard]] auto MaximizeOrRestoreWin32CustomChrome() -> Result<void>;
@@ -91,7 +125,9 @@ struct Window::Impl {
                                            int yProvider) const noexcept -> LRESULT;
     static LRESULT CALLBACK InteractiveResizeOverlayWndProc(HWND hwnd, UINT message, WPARAM wParam,
                                                             LPARAM lParam);
-    static LRESULT CALLBACK ChromeWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK WindowSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                               LPARAM lParam, UINT_PTR subclassId,
+                                               DWORD_PTR referenceData);
 #else
     [[nodiscard]] auto EnableSdlCustomChrome() -> Result<void>;
     [[nodiscard]] auto DisableSdlCustomChrome() -> Result<void>;

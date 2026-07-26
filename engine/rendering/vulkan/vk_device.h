@@ -25,13 +25,23 @@ class VulkanShaderModule;
 class VulkanSwapchain;
 class VulkanTexture;
 
+struct VulkanPresentationImageBinding {
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView imageView = VK_NULL_HANDLE;
+    VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkExtent2D extent{};
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    Format colorFormat = Format::Undefined;
+    bool transferSource = false;
+};
+
 // Full VulkanDevice implementation.
 // PIMPL — Vulkan types are hidden from the public RHI header.
 class VulkanDevice final : public RHIDevice {
   public:
-    // Factory — creates instance, device, surface, and swapchain.
+    // Factory — creates the device and explicitly named primary presentation target.
     static auto Create(const RHIConfig& config, const AdapterInfo& adapter,
-                       const platform::Window& window) -> Result<std::unique_ptr<VulkanDevice>>;
+                       const platform::Window& window) -> Result<RHIDeviceCreateResult>;
 
     VulkanDevice() noexcept;
     ~VulkanDevice() override;
@@ -44,14 +54,26 @@ class VulkanDevice final : public RHIDevice {
     // ── RHIDevice overrides ──────────────────────────────────────
     [[nodiscard]] Backend GetBackend() const noexcept override;
     [[nodiscard]] auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& override;
+    [[nodiscard]] auto GetValidationDiagnostics() const noexcept
+        -> RhiValidationDiagnosticsHandle override;
     [[nodiscard]] bool IsDeviceLost() const noexcept override;
     [[nodiscard]] auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
         -> Result<DeviceLostObserverId> override;
     void UnregisterDeviceLostObserver(DeviceLostObserverId id) noexcept override;
     [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> Format override;
     [[nodiscard]] auto IsDepthFormatSupported(Format format) const noexcept -> bool override;
-    auto BeginFrame() -> Result<void> override;
-    auto AbortFrame() noexcept -> void override;
+    [[nodiscard]] auto CreatePresentationTarget(const platform::Window& window,
+                                                const PresentationTargetDesc& desc)
+        -> Result<PresentationTargetHandle> override;
+    [[nodiscard]] auto GetPresentationTargetInfo(PresentationTargetHandle target) const
+        -> Result<PresentationTargetInfo> override;
+    [[nodiscard]] auto NotifyPresentationTargetExtentChanged(PresentationTargetHandle target,
+                                                             std::uint32_t width,
+                                                             std::uint32_t height)
+        -> Result<void> override;
+    [[nodiscard]] auto BeginPresentationBatch(std::span<const PresentationTargetRequest> requests)
+        -> Result<BeginPresentationBatchOutcome> override;
+    [[nodiscard]] auto AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> override;
     void WaitIdle() noexcept override;
     [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context)
         -> Result<void> override;
@@ -63,9 +85,6 @@ class VulkanDevice final : public RHIDevice {
     [[nodiscard]] auto CaptureResourceLeakReport() const -> RhiResourceLeakReport override;
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
         -> RhiDescriptorHeapDiagnostics override;
-    void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
-    [[nodiscard]] auto GetSwapchain() const
-        -> Result<std::reference_wrapper<const RHISwapchain>> override;
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext> override;
     [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*> override;
 
@@ -90,6 +109,8 @@ class VulkanDevice final : public RHIDevice {
                     std::uint64_t dstOffset, std::uint64_t size) -> Result<void> override;
     auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                              const BufferTextureCopyRegion& region) -> Result<void> override;
+    auto ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
+        -> Result<BlockingCopyBatchCompletion> override;
     auto ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
         -> Result<void> override;
     auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
@@ -129,14 +150,24 @@ class VulkanDevice final : public RHIDevice {
     auto UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> override;
 
     // ── Submit / Present ─────────────────────────────────────────
-    auto SubmitAndPresent(RHICommandList& cmdList) -> Result<RhiSubmitAndPresentOutcome> override;
+    auto SubmitAndPresent(PresentationBatch&& batch, RHICommandList& cmdList)
+        -> Result<SubmitPresentationBatchOutcome> override;
+    [[nodiscard]] auto ReleasePresentationTarget(PresentationTargetHandle target)
+        -> Result<PresentationTargetRetirementTicket> override;
+    [[nodiscard]] auto ServicePresentationTargetRetirements(PresentationRetirementServiceMode mode)
+        -> Result<PresentationRetirementServiceResult> override;
+    [[nodiscard]] auto IsPresentationTargetRetired(PresentationTargetRetirementTicket ticket) const
+        -> Result<bool> override;
 
     // ── Vulkan-specific accessors (internal use) ─────────────────
     [[nodiscard]] VkDevice GetVkDevice() const noexcept;
     [[nodiscard]] VkPhysicalDevice GetVkPhysicalDevice() const noexcept;
     [[nodiscard]] VkInstance GetVkInstance() const noexcept;
     [[nodiscard]] std::uint32_t GetGraphicsQueueFamily() const noexcept;
-    [[nodiscard]] VkFormat GetSwapchainFormat() const noexcept;
+    [[nodiscard]] auto ResolveActivePresentationImage(PresentationTargetHandle target) const
+        -> Result<VulkanPresentationImageBinding>;
+    [[nodiscard]] auto CommitActivePresentationImageLayout(PresentationTargetHandle target,
+                                                           VkImageLayout layout) -> Result<void>;
 
     // Internal accessors for Vulkan backend classes.
     [[nodiscard]] auto GetBuffer(BufferHandle handle)

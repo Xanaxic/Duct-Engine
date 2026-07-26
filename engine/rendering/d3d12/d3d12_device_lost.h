@@ -8,11 +8,13 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <d3d12.h>
+#include <Windows.h>
 
 #ifdef GetMessage
 #undef GetMessage
 #endif
+
+#include <d3d12.h>
 
 #include <functional>
 #include <source_location>
@@ -23,6 +25,11 @@ namespace duct::rhi::d3d12 {
 
 [[nodiscard]] auto D3D12HResultMessage(const char* operation, HRESULT result) -> std::string;
 [[nodiscard]] auto IsD3D12DeviceRemovedResult(HRESULT result) noexcept -> bool;
+[[nodiscard]] auto FormatD3D12DredAutoBreadcrumbs(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT& output)
+    -> std::string;
+[[nodiscard]] auto FormatD3D12DredPageFault(const D3D12_DRED_PAGE_FAULT_OUTPUT& output)
+    -> std::string;
+[[nodiscard]] auto CaptureD3D12DredDiagnostics(ID3D12Device& device) -> std::string;
 
 [[nodiscard]] auto MakeD3D12Error(const char* operation, HRESULT operationResult,
                                   ErrorCode fallbackCode = ErrorCode::BackendFailure,

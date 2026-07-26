@@ -112,17 +112,17 @@
 2. 构建成功：`cmake --build --preset debug-vcpkg`
 3. 测试通过：`ctest --preset debug --output-on-failure`
 
-Agent 在 Windows 本地执行构建/测试时，优先使用 `debug-vcpkg-nmake` preset。当前 Codex/PowerShell
-环境下 Ninja 的实际命令执行路径可能在启动子进程前静默停住；NMake 路径使用同一套 MSVC x64 与
-本地 vcpkg 依赖，但会稳定输出编译/链接进度。
+Agent 在 Windows 本地执行构建/测试时，必须优先使用 `debug-msvc-vcpkg-ninja` preset。GPU
+验证使用 `debug-msvc-vcpkg-ninja-gpu`；canonical `debug-gpu` test preset 绑定该 Ninja
+构建树。NMake preset 已从仓库移除；禁止通过命令行临时重建 NMake 路径。
 
 预计超过 30 秒的命令必须通过 `tools/run_with_watchdog.ps1` 包裹，避免静默构建让操作者长时间等待。
 该脚本会持续打印 heartbeat，超过 no-output timeout 会终止进程树并输出日志尾部。示例：
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_mesh_import_core
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure -R duct_test_mesh_import_core
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_mesh_import_core
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R duct_test_mesh_import_core
 ```
 
 若任务仅影响局部模块，可先跑定向测试；最终仍需说明未执行项与原因。

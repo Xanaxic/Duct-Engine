@@ -78,6 +78,9 @@ auto RenderRuntimeInstance::BuildFrameGraph(const render::RenderFrameSnapshot& s
         .snapshot = snapshot,
         .frameGraph = context.frameGraph,
         .frameContext = frameContext,
+        .acquiredPresentationTargets = context.acquiredPresentationTargets,
+        .unavailablePresentationTargets = context.unavailablePresentationTargets,
+        .failedPresentationTargets = context.failedPresentationTargets,
     });
 }
 

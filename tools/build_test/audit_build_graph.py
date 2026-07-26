@@ -29,6 +29,19 @@ SOURCE_DIR_MARKERS = (
 )
 GENERATED_PATH_RE = re.compile(r"(^|/)(generated|autogen)(/|$)|\.generated\.", re.IGNORECASE)
 DOC_TARGET_RE = re.compile(r"`(duct_[A-Za-z0-9_]+)`")
+STARTUP_PRESENTATION_TARGET = "duct_startup_presentation"
+STARTUP_PRESENTATION_PRODUCT_OWNER = "duct_editor_app"
+LINK_SCOPE_KEYWORDS = {"PUBLIC", "PRIVATE", "INTERFACE", "LINK_PUBLIC", "LINK_PRIVATE"}
+LINK_ITEM_QUALIFIERS = {"DEBUG", "OPTIMIZED", "GENERAL"}
+STARTUP_NATIVE_LIBRARIES = {"d2d1", "dwrite", "windowscodecs"}
+STARTUP_PRESENTATION_ALLOWED_LINK_ITEMS = {
+    "duct_core",
+    "d2d1",
+    "dwrite",
+    "ole32",
+    "user32",
+    "windowscodecs",
+}
 
 
 @dataclass(frozen=True)
@@ -357,6 +370,135 @@ def _tests_with_set_properties_labels(invocations: list[CMakeInvocation]) -> set
     return labels
 
 
+def _target_link_entries(invocation: CMakeInvocation) -> list[tuple[str, str]]:
+    tokens = _body_tokens(invocation)
+    if len(tokens) < 2:
+        return []
+
+    visibility = "UNSCOPED"
+    entries: list[tuple[str, str]] = []
+    for raw_token in tokens[1:]:
+        for token in raw_token.strip('"').split(";"):
+            if not token:
+                continue
+            upper = token.upper()
+            if upper in LINK_SCOPE_KEYWORDS:
+                visibility = upper
+                continue
+            if upper in LINK_ITEM_QUALIFIERS:
+                continue
+            entries.append((token, visibility))
+    return entries
+
+
+def _link_item_references_target(item: str, target: str) -> bool:
+    return (
+        re.search(
+            rf"(?<![A-Za-z0-9_]){re.escape(target)}(?![A-Za-z0-9_])",
+            item,
+        )
+        is not None
+    )
+
+
+def _is_unit_test_cmake(root: Path, path: Path) -> bool:
+    relative = _repo_relative(root, path)
+    return relative == "tests/unit/CMakeLists.txt" or relative.startswith("tests/unit/")
+
+
+def _audit_dependency_boundaries(root: Path) -> list[Finding]:
+    findings: list[Finding] = []
+    for cmake_file in _iter_cmake_files(root):
+        for invocation in _find_invocations(cmake_file, {"target_link_libraries"}):
+            consumer = _first_argument(invocation)
+            entries = _target_link_entries(invocation)
+            if consumer == STARTUP_PRESENTATION_TARGET:
+                forbidden_dependencies = sorted(
+                    item
+                    for item, _visibility in entries
+                    if item.lower().removesuffix(".lib")
+                    not in STARTUP_PRESENTATION_ALLOWED_LINK_ITEMS
+                )
+                if forbidden_dependencies:
+                    findings.append(
+                        Finding(
+                            code="startup-presentation-dependency-not-allowed",
+                            severity="error",
+                            path=_repo_relative(root, cmake_file),
+                            line=invocation.line,
+                            target=consumer,
+                            message=(
+                                "duct_startup_presentation may link only duct_core and its "
+                                "reviewed Win32 compositor libraries; rejected: "
+                                + ", ".join(forbidden_dependencies)
+                                + "."
+                            ),
+                        )
+                    )
+
+            startup_entries = [
+                (item, visibility)
+                for item, visibility in entries
+                if _link_item_references_target(item, STARTUP_PRESENTATION_TARGET)
+            ]
+            if startup_entries:
+                allowed_consumer = consumer == STARTUP_PRESENTATION_PRODUCT_OWNER
+                allowed_unit_test = _is_unit_test_cmake(root, cmake_file)
+                if not allowed_consumer and not allowed_unit_test:
+                    findings.append(
+                        Finding(
+                            code="startup-presentation-consumer-not-allowed",
+                            severity="error",
+                            path=_repo_relative(root, cmake_file),
+                            line=invocation.line,
+                            target=consumer or None,
+                            message=(
+                                "Only duct_editor_app and targets declared under tests/unit may "
+                                "link duct_startup_presentation."
+                            ),
+                        )
+                    )
+                elif allowed_consumer and any(
+                    visibility != "PRIVATE" for _item, visibility in startup_entries
+                ):
+                    findings.append(
+                        Finding(
+                            code="startup-presentation-product-link-not-private",
+                            severity="error",
+                            path=_repo_relative(root, cmake_file),
+                            line=invocation.line,
+                            target=consumer,
+                            message=(
+                                "duct_editor_app must link duct_startup_presentation PRIVATE so "
+                                "the native capability does not leak through the product API."
+                            ),
+                        )
+                    )
+
+            if consumer == "duct_platform":
+                leaked_libraries = sorted(
+                    library
+                    for library in STARTUP_NATIVE_LIBRARIES
+                    if any(library in item.lower() for item, _visibility in entries)
+                )
+                if leaked_libraries:
+                    findings.append(
+                        Finding(
+                            code="platform-startup-native-library-leak",
+                            severity="error",
+                            path=_repo_relative(root, cmake_file),
+                            line=invocation.line,
+                            target=consumer,
+                            message=(
+                                "duct_platform must not link startup compositor libraries: "
+                                + ", ".join(leaked_libraries)
+                                + "."
+                            ),
+                        )
+                    )
+    return findings
+
+
 def _read_file_api_targets(build_dir: Path) -> set[str] | None:
     reply_dir = build_dir / ".cmake" / "api" / "v1" / "reply"
     if not reply_dir.is_dir():
@@ -466,6 +608,7 @@ def _build_report(root: Path, build_dir: Path | None) -> dict[str, object]:
     findings = [
         *_audit_custom_commands(root),
         *_audit_test_labels(root),
+        *_audit_dependency_boundaries(root),
         *_audit_doc_targets(root, build_dir),
         *_audit_source_generated_files(root),
     ]

@@ -472,6 +472,16 @@ TEST(ProjectManagerSurfaceRoute, PendingNativeDialogConsumesInputButPassesWindow
         EventType::WindowFramebufferResize));
     EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
         EventType::WindowDisplayScaleChanged));
+    EXPECT_FALSE(
+        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::WindowMoved));
+    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
+        EventType::WindowMinimized));
+    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
+        EventType::WindowRestored));
+    EXPECT_TRUE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
+        EventType::WindowPointerEnter));
+    EXPECT_TRUE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
+        EventType::WindowPointerLeave));
 }
 
 } // namespace

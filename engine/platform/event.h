@@ -1,6 +1,9 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/platform/display.h"
+#include "engine/platform/window_id.h"
+#include "engine/platform/window_types.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +30,12 @@ enum class EventType : std::uint8_t {
     TextInput,
     // Window display/content scale changed (e.g. window moved to a different DPI monitor).
     WindowDisplayScaleChanged,
+    // Targeted lifecycle facts required by multi-window owners.
+    WindowMoved,
+    WindowPointerEnter,
+    WindowPointerLeave,
+    WindowMinimized,
+    WindowRestored,
 };
 
 enum class KeyModifier : std::uint8_t {
@@ -92,23 +101,37 @@ struct KeyData {
     bool repeat = false;
 };
 
+/// Pointer position relative to the target window's client area, in logical coordinates.
+/// Fractional and negative values are valid (capture can move the pointer outside the window).
+struct WindowLocalLogicalPosition {
+    float x = 0.0F;
+    float y = 0.0F;
+
+    auto operator==(const WindowLocalLogicalPosition&) const noexcept -> bool = default;
+};
+
+/// Position carried by a mouse event. Each coordinate domain has an explicit validity bit; zero
+/// is a valid coordinate and must never be used as a missing-value sentinel.
+struct PointerEventPositionData {
+    WindowLocalLogicalPosition local{};
+    DesktopLogicalPosition desktop{};
+    bool hasLocal = false;
+    bool hasDesktop = false;
+};
+
 struct MouseMoveData {
-    float x = 0.0f;
-    float y = 0.0f;
+    PointerEventPositionData position{};
     float dx = 0.0f;
     float dy = 0.0f;
 };
 
 struct MouseButtonData {
+    PointerEventPositionData position{};
     std::uint8_t button = 0;
-    // Legacy/button-only event producers leave this false. Positioned backends must opt in so
-    // consumers never infer coordinate validity from a (0, 0) sentinel.
-    bool hasPosition = false;
-    float x = 0.0F;
-    float y = 0.0F;
 };
 
 struct MouseWheelData {
+    PointerEventPositionData position{};
     float dx = 0.0f;
     float dy = 0.0f;
 };
@@ -135,11 +158,12 @@ struct WindowDisplayScaleData {
 
 struct Event {
     EventType type = EventType::Quit;
-    std::uint32_t windowId = 0;
+    WindowId windowId{};
 
     union Data {
         WindowResizeData windowResize;
         WindowFramebufferResizeData windowFramebufferResize;
+        WindowLogicalPosition windowMoved;
         WindowFocusData windowFocus;
         KeyData key;
         MouseMoveData mouseMove;
@@ -157,7 +181,8 @@ struct Event {
 
 // ── Event Queue ────────────────────────────────────────────────────
 // Fixed-capacity ring buffer. Main-thread only.
-// When full, Push rejects the new event and returns an explicit error.
+// PushCoalescing applies the PollEvents burst policy without growing the queue.
+// When full, pushes reject the new event and return an explicit budget diagnostic.
 
 class EventQueue {
   public:
@@ -173,6 +198,10 @@ class EventQueue {
 
     [[nodiscard]] auto Push(const Event& event) -> Result<void>;
     [[nodiscard]] auto Push(Event&& event) -> Result<void>;
+
+    // Coalesces only redundant move/resize/display-scale/mouse-motion events for the same valid
+    // WindowId within the current queue segment. Every other event is an ordering barrier.
+    [[nodiscard]] auto PushCoalescing(const Event& event) -> Result<void>;
 
     // Drain all events and clear the queue. Returns events in FIFO order.
     [[nodiscard]] std::vector<Event> Drain();

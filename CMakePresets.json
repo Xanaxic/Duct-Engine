@@ -32,20 +32,6 @@
       }
     },
     {
-      "name": "debug-vcpkg",
-      "displayName": "Debug with local vcpkg (legacy NMake alias)",
-      "description": "Legacy local-vcpkg debug preset kept for existing workflows. Prefer debug-vcpkg-nmake for Windows local validation.",
-      "inherits": "debug",
-      "generator": "NMake Makefiles",
-      "cacheVariables": {
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/duct_vcpkg_toolchain.cmake",
-        "VCPKG_MANIFEST_INSTALL": "OFF",
-        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
-        "VCPKG_TARGET_TRIPLET": "x64-windows",
-        "CMAKE_CXX_COMPILER": "cl"
-      }
-    },
-    {
       "name": "debug-vcpkg-env",
       "displayName": "Debug with VCPKG_ROOT",
       "inherits": "debug",
@@ -54,25 +40,9 @@
       }
     },
     {
-      "name": "debug-vcpkg-nmake",
-      "displayName": "Debug with local vcpkg using NMake",
-      "description": "Canonical Windows local validation preset. Uses the repo-local vcpkg installed tree shared by local debug presets.",
-      "generator": "NMake Makefiles",
-      "binaryDir": "${sourceDir}/build/debug-nmake",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/duct_vcpkg_toolchain.cmake",
-        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
-        "VCPKG_TARGET_TRIPLET": "x64-windows",
-        "VCPKG_MANIFEST_INSTALL": "OFF",
-        "CMAKE_CXX_COMPILER": "cl"
-      }
-    },
-    {
       "name": "debug-msvc-vcpkg-ninja",
       "displayName": "Debug with MSVC + local vcpkg using Ninja",
-      "description": "Opt-in Windows fast path. Uses MSVC cl with Ninja and the repo-local vcpkg installed tree; keep debug-vcpkg-nmake as the stable fallback.",
+      "description": "Canonical Windows validation path. Uses MSVC cl with Ninja and the repo-local vcpkg installed tree.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/debug-msvc-ninja",
       "condition": {
@@ -91,9 +61,29 @@
       }
     },
     {
+      "name": "release-msvc-vcpkg-ninja",
+      "displayName": "Release with MSVC + local vcpkg using Ninja",
+      "description": "Canonical Windows Release and fixed-runner benchmark path.",
+      "inherits": "release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/release-msvc-ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/duct_vcpkg_toolchain.cmake",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "VCPKG_MANIFEST_INSTALL": "OFF",
+        "CMAKE_CXX_COMPILER": "cl"
+      }
+    },
+    {
       "name": "debug-clangcl-vcpkg",
       "displayName": "Debug with clang-cl + local vcpkg",
-      "inherits": "debug-vcpkg",
+      "inherits": "debug-msvc-vcpkg-ninja",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/debug-clangcl",
       "cacheVariables": {
@@ -193,19 +183,20 @@
       "binaryDir": "${sourceDir}/build/ci"
     },
     {
-      "name": "debug-vcpkg-gpu",
-      "displayName": "Debug with local vcpkg + GPU tests",
-      "inherits": "debug-vcpkg",
-      "binaryDir": "${sourceDir}/build/debug-vcpkg-gpu",
+      "name": "debug-msvc-vcpkg-ninja-gpu",
+      "displayName": "Debug with MSVC + local vcpkg using Ninja + GPU tests",
+      "description": "Canonical Windows GPU validation preset. Uses the parallel MSVC + Ninja build path.",
+      "inherits": "debug-msvc-vcpkg-ninja",
+      "binaryDir": "${sourceDir}/build/debug-msvc-ninja-gpu",
       "cacheVariables": {
         "DUCT_ENABLE_GPU_TESTS": "ON"
       }
     },
     {
-      "name": "debug-vcpkg-gpu-assets",
-      "displayName": "Debug with local vcpkg + GPU tests + fetched test assets",
-      "description": "Strict GPU rendering gate configure preset. Uses the same binaryDir as debug-vcpkg-gpu and enables optional real-content test assets.",
-      "inherits": "debug-vcpkg-gpu",
+      "name": "debug-msvc-vcpkg-ninja-gpu-assets",
+      "displayName": "Debug with MSVC + local vcpkg using Ninja + GPU tests + fetched assets",
+      "description": "Canonical strict GPU rendering gate configure preset. Uses the Ninja GPU build tree and enables optional real-content test assets.",
+      "inherits": "debug-msvc-vcpkg-ninja-gpu",
       "cacheVariables": {
         "DUCT_FETCH_TEST_ASSETS": "ON"
       }
@@ -216,22 +207,6 @@
       "inherits": "debug-clangcl-vcpkg",
       "cacheVariables": {
         "DUCT_ENABLE_GPU_TESTS": "ON"
-      }
-    },
-    {
-      "name": "release-vcpkg-nmake",
-      "displayName": "Release with local vcpkg using NMake (benchmark gate)",
-      "description": "Local benchmark performance-gate preset. Release optimization + local vcpkg tree, NMake for stable output.",
-      "generator": "NMake Makefiles",
-      "binaryDir": "${sourceDir}/build/release-nmake",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/duct_vcpkg_toolchain.cmake",
-        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
-        "VCPKG_TARGET_TRIPLET": "x64-windows",
-        "VCPKG_MANIFEST_INSTALL": "OFF",
-        "CMAKE_CXX_COMPILER": "cl"
       }
     }
   ],
@@ -252,23 +227,33 @@
       "configuration": "Release"
     },
     {
-      "name": "debug-vcpkg",
-      "configurePreset": "debug-vcpkg",
-      "configuration": "Debug"
-    },
-    {
       "name": "debug-vcpkg-env",
       "configurePreset": "debug-vcpkg-env",
       "configuration": "Debug"
     },
     {
-      "name": "debug-vcpkg-nmake",
-      "configurePreset": "debug-vcpkg-nmake",
-      "configuration": "Debug"
-    },
-    {
       "name": "debug-msvc-vcpkg-ninja",
       "configurePreset": "debug-msvc-vcpkg-ninja",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "release-msvc-vcpkg-ninja",
+      "configurePreset": "release-msvc-vcpkg-ninja",
+      "configuration": "Release",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "debug-msvc-vcpkg-ninja-gpu",
+      "configurePreset": "debug-msvc-vcpkg-ninja-gpu",
       "configuration": "Debug",
       "condition": {
         "type": "equals",
@@ -336,19 +321,9 @@
       "configurePreset": "ci"
     },
     {
-      "name": "debug-vcpkg-gpu",
-      "configurePreset": "debug-vcpkg-gpu",
-      "configuration": "Debug"
-    },
-    {
       "name": "debug-clangcl-vcpkg-gpu",
       "configurePreset": "debug-clangcl-vcpkg-gpu",
       "configuration": "Debug"
-    },
-    {
-      "name": "release-vcpkg-nmake",
-      "configurePreset": "release-vcpkg-nmake",
-      "configuration": "Release"
     }
   ],
   "testPresets": [
@@ -370,14 +345,6 @@
     {
       "name": "debug-clangcl",
       "configurePreset": "debug-clangcl-vcpkg",
-      "configuration": "Debug",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "debug-nmake",
-      "configurePreset": "debug-vcpkg-nmake",
       "configuration": "Debug",
       "output": {
         "outputOnFailure": true
@@ -437,7 +404,7 @@
     },
     {
       "name": "debug-gpu",
-      "configurePreset": "debug-vcpkg-gpu",
+      "configurePreset": "debug-msvc-vcpkg-ninja-gpu",
       "configuration": "Debug",
       "filter": {
         "include": {
@@ -475,19 +442,6 @@
       }
     },
     {
-      "name": "debug-nmake-no-benchmark",
-      "configurePreset": "debug-vcpkg-nmake",
-      "configuration": "Debug",
-      "filter": {
-        "exclude": {
-          "label": "benchmark"
-        }
-      },
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
       "name": "debug-msvc-ninja-no-benchmark",
       "configurePreset": "debug-msvc-vcpkg-ninja",
       "configuration": "Debug",
@@ -507,7 +461,7 @@
     },
     {
       "name": "debug-benchmark",
-      "configurePreset": "debug-vcpkg-nmake",
+      "configurePreset": "debug-msvc-vcpkg-ninja",
       "configuration": "Debug",
       "filter": {
         "include": {
@@ -520,7 +474,7 @@
     },
     {
       "name": "release-benchmark",
-      "configurePreset": "release-vcpkg-nmake",
+      "configurePreset": "release-msvc-vcpkg-ninja",
       "configuration": "Release",
       "filter": {
         "include": {

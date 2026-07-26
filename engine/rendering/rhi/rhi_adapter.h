@@ -50,7 +50,9 @@ struct AdapterInfo {
 [[nodiscard]] auto SelectDefaultAdapter(std::span<const AdapterInfo> adapters)
     -> Result<AdapterInfo>;
 
-[[nodiscard]] auto EnumerateAdapters(Backend backend) -> Result<std::vector<AdapterInfo>>;
+// Enumeration consumes the same config used for device creation so a backend can establish any
+// process-global pre-device diagnostics before its first capability probe.
+[[nodiscard]] auto EnumerateAdapters(const RHIConfig& config) -> Result<std::vector<AdapterInfo>>;
 [[nodiscard]] auto AdapterSupportsPresentation(const AdapterInfo& adapter,
                                                const platform::Window& window) -> Result<bool>;
 

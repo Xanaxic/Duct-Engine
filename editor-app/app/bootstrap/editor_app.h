@@ -19,11 +19,13 @@
 // Forbidden includes in this file and its TUs:
 //   engine/application/internal/application_internal.h
 
+#include "engine/application/startup_transaction.h"
 #include "engine/core/error/result.h"
 #include "engine/core/identity/project_id.h"
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <variant>
 
@@ -92,8 +94,24 @@ ResolveEditorProductResourceRoot(std::optional<std::filesystem::path> explicitRo
 
 struct EditorLaunchDesc {
     std::optional<std::filesystem::path> projectPath;
+    core::ProjectId expectedProjectId = core::ProjectId::Null();
     std::optional<std::filesystem::path> engineResourceRoot;
+    // Created and terminalized by the bootstrap coordinator. RunEditor/Application borrow shared
+    // ownership only until Ready/Failed/Aborted and never expose it to EngineContext or Workbench.
+    std::shared_ptr<app::StartupTransaction> startupTransaction;
 };
+
+struct EditorWorkspaceUserExit {
+    constexpr auto operator==(const EditorWorkspaceUserExit&) const noexcept -> bool = default;
+};
+
+struct EditorWorkspaceStartupFailed {
+    app::StartupGateId gateId;
+    Error failure;
+};
+
+using EditorWorkspaceRunOutcome =
+    std::variant<EditorWorkspaceUserExit, EditorWorkspaceStartupFailed>;
 
 struct EditorProjectManagerLaunchDesc {
     std::optional<ProjectManagerStartupError> startupError;
@@ -108,8 +126,10 @@ struct EditorProjectManagerLaunchDesc {
 
 /// Build and run the editor application: injects EditorRenderPath via
 /// ApplicationDesc::renderPathFactory and runs the app loop.
-/// Returns the application's run result.
-[[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc = {}) -> duct::Result<void>;
+/// Startup-aware wiring may return a recoverable pre-ready failure as a typed outcome; errors
+/// outside that interval remain Result::Err.
+[[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc)
+    -> duct::Result<EditorWorkspaceRunOutcome>;
 
 [[nodiscard]] auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     -> duct::Result<ProjectManagerRunResult>;

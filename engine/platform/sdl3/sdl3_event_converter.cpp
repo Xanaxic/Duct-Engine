@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <cmath>
 #include <cstring>
 
 namespace duct::platform::sdl3 {
@@ -24,6 +25,34 @@ namespace {
         flags = flags | KeyModifier::Gui;
     }
     return flags;
+}
+
+[[nodiscard]] auto PopulatePointerPosition(float localX, float localY,
+                                           const SdlEventWindowContext& windowContext,
+                                           PointerEventPositionData& outPosition) -> Result<void> {
+    if (!std::isfinite(localX) || !std::isfinite(localY)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SDL pointer event contains a non-finite local position",
+                                 duct::ErrorSubsystem::Platform);
+    }
+
+    outPosition.local = WindowLocalLogicalPosition{.x = localX, .y = localY};
+    outPosition.hasLocal = true;
+    if (!windowContext.desktopLogicalOrigin.has_value()) {
+        return Result<void>::Ok();
+    }
+
+    const auto origin = *windowContext.desktopLogicalOrigin;
+    const float desktopX = static_cast<float>(origin.x) + localX;
+    const float desktopY = static_cast<float>(origin.y) + localY;
+    if (!std::isfinite(desktopX) || !std::isfinite(desktopY)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SDL pointer event desktop position is not representable",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    outPosition.desktop = DesktopLogicalPosition{.x = desktopX, .y = desktopY};
+    outPosition.hasDesktop = true;
+    return Result<void>::Ok();
 }
 
 // ---------------------------------------------------------------------------
@@ -74,7 +103,7 @@ static std::uint8_t Utf8CodePointBytes(const char* p, std::size_t remaining) {
 // code point.  Returns Err if the text is empty after NUL-stripping (not an
 // error per se — just produces zero events) or if a code point exceeds the
 // buffer size (cannot be represented, which is an error).
-static auto AppendTextInputEvents(const char* sdlText, std::uint32_t windowId,
+static auto AppendTextInputEvents(const char* sdlText, WindowId windowId,
                                   std::vector<Event>& outEvents) -> Result<void> {
     if (!sdlText)
         return Result<void>::Ok(); // nothing to do
@@ -138,12 +167,93 @@ static auto AppendTextInputEvents(const char* sdlText, std::uint32_t windowId,
 // Public: ConvertEvent
 // ---------------------------------------------------------------------------
 
-auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> Result<void> {
+namespace {
+
+enum class SdlWindowIdSource : std::uint8_t {
+    None,
+    Window,
+    Key,
+    Motion,
+    Button,
+    Wheel,
+    Text,
+};
+
+[[nodiscard]] auto WindowIdSourceForEvent(Uint32 type) noexcept -> SdlWindowIdSource {
+    switch (type) {
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+    case SDL_EVENT_WINDOW_MOVED:
+    case SDL_EVENT_WINDOW_RESIZED:
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+    case SDL_EVENT_WINDOW_MAXIMIZED:
+    case SDL_EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_MINIMIZED:
+    case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+        return SdlWindowIdSource::Window;
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+        return SdlWindowIdSource::Key;
+    case SDL_EVENT_MOUSE_MOTION:
+        return SdlWindowIdSource::Motion;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        return SdlWindowIdSource::Button;
+    case SDL_EVENT_MOUSE_WHEEL:
+        return SdlWindowIdSource::Wheel;
+    case SDL_EVENT_TEXT_INPUT:
+        return SdlWindowIdSource::Text;
+    default:
+        return SdlWindowIdSource::None;
+    }
+}
+
+[[nodiscard]] auto IsWindowTargetedEventType(Uint32 type) noexcept -> bool {
+    return WindowIdSourceForEvent(type) != SdlWindowIdSource::None;
+}
+
+} // namespace
+
+auto NativeWindowIdForEvent(const SDL_Event& sdlEvent) noexcept -> SDL_WindowID {
+    switch (WindowIdSourceForEvent(sdlEvent.type)) {
+    case SdlWindowIdSource::Window:
+        return sdlEvent.window.windowID;
+    case SdlWindowIdSource::Key:
+        return sdlEvent.key.windowID;
+    case SdlWindowIdSource::Motion:
+        return sdlEvent.motion.windowID;
+    case SdlWindowIdSource::Button:
+        return sdlEvent.button.windowID;
+    case SdlWindowIdSource::Wheel:
+        return sdlEvent.wheel.windowID;
+    case SdlWindowIdSource::Text:
+        return sdlEvent.text.windowID;
+    case SdlWindowIdSource::None:
+        return 0;
+    }
+    return 0;
+}
+
+auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& windowContext,
+                  std::vector<Event>& outEvents) -> Result<void> {
+    const SDL_WindowID eventNativeId = NativeWindowIdForEvent(sdlEvent);
+    if (IsWindowTargetedEventType(sdlEvent.type) &&
+        (eventNativeId == 0 || !windowContext.id.IsValid() ||
+         windowContext.nativeId != eventNativeId)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SDL targeted event does not match its resolved window context",
+                                 duct::ErrorSubsystem::Platform);
+    }
+
     switch (sdlEvent.type) {
     case SDL_EVENT_QUIT: {
         Event ev{};
         ev.type = EventType::Quit;
-        ev.windowId = 0;
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }
@@ -151,7 +261,19 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED: {
         Event ev{};
         ev.type = EventType::WindowClose;
-        ev.windowId = sdlEvent.window.windowID;
+        ev.windowId = windowContext.id;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_WINDOW_MOVED: {
+        Event ev{};
+        ev.type = EventType::WindowMoved;
+        ev.windowId = windowContext.id;
+        ev.data.windowMoved = WindowLogicalPosition{
+            .x = static_cast<std::int32_t>(sdlEvent.window.data1),
+            .y = static_cast<std::int32_t>(sdlEvent.window.data2),
+        };
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }
@@ -159,7 +281,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_WINDOW_RESIZED: {
         Event ev{};
         ev.type = EventType::WindowResize;
-        ev.windowId = sdlEvent.window.windowID;
+        ev.windowId = windowContext.id;
         ev.data.windowResize.width = static_cast<std::uint32_t>(sdlEvent.window.data1);
         ev.data.windowResize.height = static_cast<std::uint32_t>(sdlEvent.window.data2);
         outEvents.push_back(ev);
@@ -169,7 +291,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
         Event ev{};
         ev.type = EventType::WindowFramebufferResize;
-        ev.windowId = sdlEvent.window.windowID;
+        ev.windowId = windowContext.id;
         ev.data.windowFramebufferResize.width = static_cast<std::uint32_t>(sdlEvent.window.data1);
         ev.data.windowFramebufferResize.height = static_cast<std::uint32_t>(sdlEvent.window.data2);
         outEvents.push_back(ev);
@@ -179,7 +301,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_WINDOW_FOCUS_GAINED: {
         Event ev{};
         ev.type = EventType::WindowFocus;
-        ev.windowId = sdlEvent.window.windowID;
+        ev.windowId = windowContext.id;
         ev.data.windowFocus.gained = true;
         outEvents.push_back(ev);
         return Result<void>::Ok();
@@ -188,8 +310,40 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_WINDOW_FOCUS_LOST: {
         Event ev{};
         ev.type = EventType::WindowFocus;
-        ev.windowId = sdlEvent.window.windowID;
+        ev.windowId = windowContext.id;
         ev.data.windowFocus.gained = false;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_WINDOW_MOUSE_ENTER: {
+        Event ev{};
+        ev.type = EventType::WindowPointerEnter;
+        ev.windowId = windowContext.id;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE: {
+        Event ev{};
+        ev.type = EventType::WindowPointerLeave;
+        ev.windowId = windowContext.id;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_WINDOW_MINIMIZED: {
+        Event ev{};
+        ev.type = EventType::WindowMinimized;
+        ev.windowId = windowContext.id;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_WINDOW_RESTORED: {
+        Event ev{};
+        ev.type = EventType::WindowRestored;
+        ev.windowId = windowContext.id;
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }
@@ -197,7 +351,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_KEY_DOWN: {
         Event ev{};
         ev.type = EventType::KeyDown;
-        ev.windowId = sdlEvent.key.windowID;
+        ev.windowId = windowContext.id;
         ev.data.key.key = sdlEvent.key.key;
         ev.data.key.modifiers = ConvertKeyModifiers(sdlEvent.key.mod);
         ev.data.key.mods = sdlEvent.key.mod;
@@ -209,7 +363,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_KEY_UP: {
         Event ev{};
         ev.type = EventType::KeyUp;
-        ev.windowId = sdlEvent.key.windowID;
+        ev.windowId = windowContext.id;
         ev.data.key.key = sdlEvent.key.key;
         ev.data.key.modifiers = ConvertKeyModifiers(sdlEvent.key.mod);
         ev.data.key.mods = sdlEvent.key.mod;
@@ -221,9 +375,12 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_MOUSE_MOTION: {
         Event ev{};
         ev.type = EventType::MouseMove;
-        ev.windowId = sdlEvent.motion.windowID;
-        ev.data.mouseMove.x = sdlEvent.motion.x;
-        ev.data.mouseMove.y = sdlEvent.motion.y;
+        ev.windowId = windowContext.id;
+        auto positionResult = PopulatePointerPosition(sdlEvent.motion.x, sdlEvent.motion.y,
+                                                      windowContext, ev.data.mouseMove.position);
+        if (positionResult.IsErr()) {
+            return positionResult;
+        }
         ev.data.mouseMove.dx = sdlEvent.motion.xrel;
         ev.data.mouseMove.dy = sdlEvent.motion.yrel;
         outEvents.push_back(ev);
@@ -233,11 +390,13 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
         Event ev{};
         ev.type = EventType::MouseButtonDown;
-        ev.windowId = sdlEvent.button.windowID;
+        ev.windowId = windowContext.id;
         ev.data.mouseButton.button = sdlEvent.button.button;
-        ev.data.mouseButton.hasPosition = true;
-        ev.data.mouseButton.x = sdlEvent.button.x;
-        ev.data.mouseButton.y = sdlEvent.button.y;
+        auto positionResult = PopulatePointerPosition(sdlEvent.button.x, sdlEvent.button.y,
+                                                      windowContext, ev.data.mouseButton.position);
+        if (positionResult.IsErr()) {
+            return positionResult;
+        }
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }
@@ -245,11 +404,13 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_MOUSE_BUTTON_UP: {
         Event ev{};
         ev.type = EventType::MouseButtonUp;
-        ev.windowId = sdlEvent.button.windowID;
+        ev.windowId = windowContext.id;
         ev.data.mouseButton.button = sdlEvent.button.button;
-        ev.data.mouseButton.hasPosition = true;
-        ev.data.mouseButton.x = sdlEvent.button.x;
-        ev.data.mouseButton.y = sdlEvent.button.y;
+        auto positionResult = PopulatePointerPosition(sdlEvent.button.x, sdlEvent.button.y,
+                                                      windowContext, ev.data.mouseButton.position);
+        if (positionResult.IsErr()) {
+            return positionResult;
+        }
         outEvents.push_back(ev);
         return Result<void>::Ok();
     }
@@ -257,7 +418,13 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
     case SDL_EVENT_MOUSE_WHEEL: {
         Event ev{};
         ev.type = EventType::MouseWheel;
-        ev.windowId = sdlEvent.wheel.windowID;
+        ev.windowId = windowContext.id;
+        auto positionResult =
+            PopulatePointerPosition(sdlEvent.wheel.mouse_x, sdlEvent.wheel.mouse_y, windowContext,
+                                    ev.data.mouseWheel.position);
+        if (positionResult.IsErr()) {
+            return positionResult;
+        }
         ev.data.mouseWheel.dx = sdlEvent.wheel.x;
         ev.data.mouseWheel.dy = sdlEvent.wheel.y;
         outEvents.push_back(ev);
@@ -266,13 +433,14 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
 
     case SDL_EVENT_TEXT_INPUT:
         // May produce multiple TextInput events if the text is long.
-        return AppendTextInputEvents(sdlEvent.text.text, sdlEvent.text.windowID, outEvents);
+        return AppendTextInputEvents(sdlEvent.text.text, windowContext.id, outEvents);
 
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: {
         // SDL does not embed the new scale value directly in the window event
         // data fields — we query it explicitly.
-        SDL_Window* sdlWin = SDL_GetWindowFromID(sdlEvent.window.windowID);
-        const float scale = sdlWin ? SDL_GetWindowDisplayScale(sdlWin) : 0.0f;
+        const float scale = windowContext.window != nullptr
+                                ? SDL_GetWindowDisplayScale(windowContext.window)
+                                : 0.0f;
 
         // A scale of 0.0f means SDL could not determine the value; treat as error
         // so callers can handle it explicitly rather than silently using 1.0.
@@ -285,7 +453,7 @@ auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> R
 
         Event ev{};
         ev.type = EventType::WindowDisplayScaleChanged;
-        ev.windowId = sdlEvent.window.windowID;
+        ev.windowId = windowContext.id;
         ev.data.windowDisplayScale.scale = scale;
         outEvents.push_back(ev);
         return Result<void>::Ok();

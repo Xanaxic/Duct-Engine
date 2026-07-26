@@ -20,6 +20,18 @@ not as a public contract of ad hoc shader file paths.
   be covered by the package manifest when consumed by product rendering. Committed `.dxil` files
   must be generated with the manifest-declared DXC version and covered by the package manifest.
 
+## Clip-space ABI
+
+Duct logical clip space is Vulkan-style: `X` grows right, `Y` grows down, and `Z` is `[0, 1]`.
+GLSL is already native to that contract with the engine's positive-height Vulkan viewport. Every
+product HLSL vertex shader must cross the D3D12 boundary exactly once through
+`common/duct_d3d12_clip_space.hlsli::DuctLogicalClipToD3D12NativeClip`; D3D12's positive-height
+viewport maps native NDC Y in the opposite direction. Do not add backend-specific flips to ImGui
+push constants, UI coordinates, camera matrices, or individual draw sites.
+
+When the adapter changes, rebuild the five affected `*.vs.dxil` artifacts with the manifest's DXC
+version and increment the package minor revision consistently for both stages and both backends.
+
 ## Validation
 
 Preferred local entrypoint:

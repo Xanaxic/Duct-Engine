@@ -1,8 +1,5 @@
 #pragma once
 
-#include "engine/core/error/result.h"
-#include "engine/rendering/rhi/rhi_config.h"
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -17,11 +14,6 @@
 
 namespace duct::rhi::d3d12 {
 
-[[nodiscard]] auto EnableD3D12DebugLayer(const RHIConfig& config) -> Result<void>;
-[[nodiscard]] auto ConfigureD3D12InfoQueue(ID3D12Device& device, const RHIConfig& config)
-    -> Result<void>;
-
-void SetD3D12ObjectName(ID3D12Object& object, const char* name,
-                        bool enableDebugLabels) noexcept;
+void SetD3D12ObjectName(ID3D12Object& object, const char* name, bool enableDebugLabels) noexcept;
 
 } // namespace duct::rhi::d3d12

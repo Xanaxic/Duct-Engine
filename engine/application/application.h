@@ -1,20 +1,34 @@
 #pragma once
 
+#include "engine/application/render_frame_completion.h"
 #include "engine/application/render_path_runtime_contract.h"
+#include "engine/application/startup_handoff.h"
+#include "engine/application/startup_transaction.h"
 #include "engine/core/error/result.h"
+#include "engine/core/identity/project_id.h"
 #include "engine/platform/platform.h"
 
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace duct::app {
 
 struct EngineContext;
 
 class Application;
+
+// Synchronous render-path creation boundary. The optional startup capability is move-only and may
+// only be consumed during the factory call; runtime paths must not retain it.
+struct RenderPathCreateContext {
+    EngineContext& engine;
+    std::string_view shaderDirectory;
+    std::optional<StartupGateWriter> startupGates;
+};
 
 /// Optional factory for injecting a custom render path from outside
 /// duct_application.  When set, Application::Create calls the factory with
@@ -27,20 +41,33 @@ class Application;
 ///   - factory is empty (default) -> built-in config-driven mode selection.
 ///             "scene" is the only production built-in mode; unknown modes return
 ///             an explicit error.
-using RenderPathFactory = std::function<Result<RenderPathRuntimeContract>(
-    EngineContext& context, const std::string& shaderDir)>;
+using RenderPathFactory =
+    std::function<Result<RenderPathRuntimeContract>(RenderPathCreateContext context)>;
 
 /// Descriptor for Application creation.
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
     std::optional<std::filesystem::path> projectPath;
+    // When present, Application's independent manifest reload must resolve this exact identity.
+    // Non-workspace callers may omit it; an expected ID without projectPath is invalid.
+    std::optional<core::ProjectId> expectedProjectId;
     std::optional<std::filesystem::path> engineResourceRoot;
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
     platform::WindowSystemPreference windowSystemPreference =
         platform::WindowSystemPreference::Automatic;
+    // Immutable process/window-system routing policy selected before SDL is initialized.
+    // Multi-viewport products/labs must opt in here; adapters may not mutate global hints later.
+    platform::PointerRoutingPolicy pointerRoutingPolicy =
+        platform::PointerRoutingPolicy::SingleWindowDefault;
     platform::WindowSizeConstraints windowSizeConstraints{};
+    ApplicationInitialFramePolicy initialFramePolicy = ApplicationInitialFramePolicy::Immediate;
+
+    // Workspace startup composition only. Non-workspace products leave both fields empty and do
+    // not manufacture a transaction or gate capability.
+    std::shared_ptr<StartupTransaction> startupTransaction;
+    std::span<const StartupGateSpec> startupRenderPathGates;
 
     /// Optional render-path factory injected by the caller.
     /// When null the built-in config-driven mode is used.
@@ -56,7 +83,7 @@ auto Run(Application& app) -> Result<void>;
 } // namespace game_loop
 
 namespace product_render_runtime {
-auto RenderOneFrame(Application& app) -> Result<void>;
+auto RenderOneFrame(Application& app) -> Result<RenderFrameCompletion>;
 } // namespace product_render_runtime
 
 /// Top-level engine lifecycle manager.
@@ -87,7 +114,8 @@ class Application {
     std::unique_ptr<Impl> impl_;
 
     friend auto game_loop::Run(Application& app) -> Result<void>;
-    friend auto product_render_runtime::RenderOneFrame(Application& app) -> Result<void>;
+    friend auto product_render_runtime::RenderOneFrame(Application& app)
+        -> Result<RenderFrameCompletion>;
 };
 
 } // namespace duct::app

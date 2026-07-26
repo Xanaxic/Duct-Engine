@@ -27,6 +27,7 @@ using duct::imgui_backend::ImGuiFontAtlas;
 using duct::imgui_backend::ImGuiFontRegistry;
 using duct::imgui_backend::ImGuiIconAtlas;
 using duct::imgui_backend::UiFontAssetDesc;
+using duct::imgui_backend::UiFontGlyphCoverage;
 using duct::tests::rendering::MockDevice;
 
 auto RepoRoot() -> std::filesystem::path {
@@ -116,6 +117,37 @@ TEST(ImGuiFontRegistry, MissingFontFileReturnsErr) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
+    owner.Destroy();
+}
+
+TEST(ImGuiFontRegistry, ExplicitSimplifiedChineseCoverageBakesImeProbeGlyphs) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+
+    ImGuiFontRegistry registry;
+    const UiFontAssetDesc font{
+        .family = "Duct IME Probe",
+        .style = "Regular",
+        .path = RepoFontPath("DuctImeProbe-Regular.otf"),
+        .sizePx = 14.0F,
+        .glyphCoverage = UiFontGlyphCoverage::SimplifiedChineseCommon,
+    };
+    ASSERT_TRUE(
+        registry.AddFontAssets(owner.Get(), std::span<const UiFontAssetDesc>{&font, 1}).IsOk());
+
+    ImGui::SetCurrentContext(owner.Get());
+    ImGuiIO& io = ImGui::GetIO();
+    ASSERT_EQ(io.Fonts->Fonts.Size, 1);
+    ASSERT_EQ(io.Fonts->Fonts[0]->Sources.Size, 1);
+    EXPECT_EQ(io.Fonts->Fonts[0]->Sources[0]->GlyphRanges,
+              io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
+    ASSERT_TRUE(io.Fonts->Build());
+    ImFontBaked* baked = io.Fonts->Fonts[0]->GetFontBaked(font.sizePx);
+    ASSERT_NE(baked, nullptr);
+
+    constexpr ImWchar kChineseCharacter = 0x4E2D;
+    EXPECT_NE(baked->FindGlyphNoFallback(kChineseCharacter), nullptr);
+
     owner.Destroy();
 }
 

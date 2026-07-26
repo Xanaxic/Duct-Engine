@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
+#include "engine/ui/dgui/internal/dgui_native_style.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <imgui.h>
@@ -59,7 +60,7 @@ std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
     std::terminate();
 }
 
-void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, std::uint8_t nativeStyleVarCount) {
+void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, std::uint8_t nativeStyleToken) {
     if (nativeEndRequired) {
         switch (static_cast<DguiWindowKind>(kind)) {
         case DguiWindowKind::Normal:
@@ -73,9 +74,7 @@ void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, std::uint8_t nat
             break;
         }
     }
-    if (nativeStyleVarCount > 0) {
-        ImGui::PopStyleVar(static_cast<int>(nativeStyleVarCount));
-    }
+    detail::PopNativeStyle(nativeStyleToken);
 }
 
 void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
@@ -88,36 +87,14 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
         ImGui::EndGroup();
         break;
     case DguiSemanticScopeKind::Style:
-        switch (variant) {
-        case 0:
-            ImGui::PopStyleColor(3);
-            ImGui::PopStyleVar(2);
-            break;
-        case 1:
-            ImGui::PopStyleColor(2);
-            ImGui::PopStyleVar(2);
-            break;
-        case 2:
-            ImGui::PopStyleColor(3);
-            ImGui::PopStyleVar(2);
-            break;
-        case 3:
-            ImGui::PopStyleColor(4);
-            ImGui::PopStyleVar(4);
-            break;
-        default:
-            TerminateDguiContractViolation();
-        }
+        detail::PopNativeStyle(variant);
         break;
     case DguiSemanticScopeKind::Popup:
         ImGui::EndPopup();
         break;
     case DguiSemanticScopeKind::ModalPopup:
         ImGui::EndPopup();
-        if (variant == 0) {
-            ImGui::PopStyleColor(3);
-            ImGui::PopStyleVar(2);
-        }
+        detail::PopNativeStyle(variant);
         break;
     case DguiSemanticScopeKind::Child:
         ImGui::EndChild();
@@ -613,7 +590,7 @@ auto DguiFrame::Abort() -> Result<void> {
     }
     while (!windowScopes_.empty()) {
         const WindowScopeRecord record = windowScopes_.back();
-        NativeEndWindow(record.kind, record.nativeEndRequired, record.nativeStyleVarCount);
+        NativeEndWindow(record.kind, record.nativeEndRequired, record.nativeStyleToken);
         windowScopes_.pop_back();
     }
     auto aborted = runtime_->AbortFrame(hostToken_.Serial());
@@ -627,29 +604,29 @@ auto DguiFrame::Abort() -> Result<void> {
 }
 
 auto DguiFrame::RegisterWindowScope(std::uint8_t kind, bool nativeEndRequired,
-                                    std::uint8_t nativeStyleVarCount) -> std::uint64_t {
+                                    std::uint8_t nativeStyleToken) -> std::uint64_t {
     const std::uint64_t id = nextScopeId_++;
     windowScopes_.push_back(WindowScopeRecord{.id = id,
                                               .kind = kind,
                                               .nativeEndRequired = nativeEndRequired,
-                                              .nativeStyleVarCount = nativeStyleVarCount});
+                                              .nativeStyleToken = nativeStyleToken});
     return id;
 }
 
 auto DguiFrame::CloseWindowScope(std::uint64_t id, std::uint8_t kind, bool nativeEndRequired,
-                                 std::uint8_t nativeStyleVarCount) -> Result<void> {
+                                 std::uint8_t nativeStyleToken) -> Result<void> {
     if (!active_ || windowScopes_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI window scope stack is empty",
                                  duct::ErrorSubsystem::Editor);
     }
     const WindowScopeRecord record = windowScopes_.back();
     if (record.id != id || record.kind != kind || record.nativeEndRequired != nativeEndRequired ||
-        record.nativeStyleVarCount != nativeStyleVarCount) {
+        record.nativeStyleToken != nativeStyleToken) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI window scopes must close in reverse order",
                                  duct::ErrorSubsystem::Editor);
     }
-    NativeEndWindow(kind, nativeEndRequired, nativeStyleVarCount);
+    NativeEndWindow(kind, nativeEndRequired, nativeStyleToken);
     windowScopes_.pop_back();
     return Result<void>::Ok();
 }
@@ -666,14 +643,14 @@ DguiWindowScope::~DguiWindowScope() {
 
 DguiWindowScope::DguiWindowScope(DguiWindowScope&& other) noexcept
     : frame_(other.frame_), kind_(other.kind_), active_(other.active_), visible_(other.visible_),
-      nativeEndRequired_(other.nativeEndRequired_),
-      nativeStyleVarCount_(other.nativeStyleVarCount_), scopeId_(other.scopeId_) {
+      nativeEndRequired_(other.nativeEndRequired_), nativeStyleToken_(other.nativeStyleToken_),
+      scopeId_(other.scopeId_) {
     other.frame_ = nullptr;
     other.kind_ = DguiWindowKind::Normal;
     other.active_ = false;
     other.visible_ = false;
     other.nativeEndRequired_ = false;
-    other.nativeStyleVarCount_ = 0;
+    other.nativeStyleToken_ = 0;
     other.scopeId_ = 0;
 }
 
@@ -692,14 +669,14 @@ auto DguiWindowScope::operator=(DguiWindowScope&& other) noexcept -> DguiWindowS
     active_ = other.active_;
     visible_ = other.visible_;
     nativeEndRequired_ = other.nativeEndRequired_;
-    nativeStyleVarCount_ = other.nativeStyleVarCount_;
+    nativeStyleToken_ = other.nativeStyleToken_;
     scopeId_ = other.scopeId_;
     other.frame_ = nullptr;
     other.kind_ = DguiWindowKind::Normal;
     other.active_ = false;
     other.visible_ = false;
     other.nativeEndRequired_ = false;
-    other.nativeStyleVarCount_ = 0;
+    other.nativeStyleToken_ = 0;
     other.scopeId_ = 0;
     return *this;
 }
@@ -774,12 +751,8 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
         }
     }
 
-    if (desc.noWindowPadding) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});
-    }
-    if (desc.noWindowBorder) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
-    }
+    const std::uint8_t nativeStyleToken =
+        detail::PushNativeWindowStyle(desc.noWindowPadding, desc.noWindowBorder);
 
     DguiWindowScope scope;
     scope.frame_ = &frame;
@@ -795,11 +768,9 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
         scope.visible_ = ImGui::Begin(label.c_str(), desc.open, flags);
         scope.nativeEndRequired_ = true;
     }
-    scope.nativeStyleVarCount_ = static_cast<std::uint8_t>(desc.noWindowPadding) +
-                                 static_cast<std::uint8_t>(desc.noWindowBorder);
-    scope.scopeId_ =
-        frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_), scope.nativeEndRequired_,
-                                  scope.nativeStyleVarCount_);
+    scope.nativeStyleToken_ = nativeStyleToken;
+    scope.scopeId_ = frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_),
+                                               scope.nativeEndRequired_, scope.nativeStyleToken_);
     return Result<DguiWindowScope>::Ok(std::move(scope));
 }
 
@@ -815,7 +786,7 @@ auto DguiWindowScope::End() -> Result<void> {
                                  duct::ErrorSubsystem::Editor);
     }
     auto closed = frame_->CloseWindowScope(scopeId_, static_cast<std::uint8_t>(kind_),
-                                           nativeEndRequired_, nativeStyleVarCount_);
+                                           nativeEndRequired_, nativeStyleToken_);
     if (closed.IsErr()) {
         return closed;
     }
@@ -823,7 +794,7 @@ auto DguiWindowScope::End() -> Result<void> {
     visible_ = false;
     kind_ = DguiWindowKind::Normal;
     nativeEndRequired_ = false;
-    nativeStyleVarCount_ = 0;
+    nativeStyleToken_ = 0;
     frame_ = nullptr;
     scopeId_ = 0;
     return Result<void>::Ok();

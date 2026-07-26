@@ -18,7 +18,8 @@ class TextureResource;
 } // namespace duct::resource
 namespace duct::render_residency {
 class RenderResidencyManager;
-}
+class RenderResidencyUploadTransaction;
+} // namespace duct::render_residency
 namespace duct::scene_renderer {
 
 class SceneRenderer {
@@ -27,7 +28,8 @@ class SceneRenderer {
                   const duct::resource::AssetRegistry& assetRegistry,
                   duct::render_residency::RenderResidencyManager& residency);
 
-    auto OnUpdate() -> duct::Result<void>;
+    auto OnUpdate(duct::render_residency::RenderResidencyUploadTransaction* transaction = nullptr)
+        -> duct::Result<void>;
 
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
     [[nodiscard]] auto GetVisibilitySet() const -> const VisibilitySet&;

@@ -1,5 +1,7 @@
 #include "d3d12_frame_fence.h"
 
+#include <limits>
+
 namespace duct::rhi::d3d12 {
 
 auto ResolveD3D12FrameSlotCount(std::uint32_t requested) -> Result<std::uint32_t> {
@@ -12,6 +14,18 @@ auto ResolveD3D12FrameSlotCount(std::uint32_t requested) -> Result<std::uint32_t
             duct::ErrorSubsystem::Rendering);
     }
     return Result<std::uint32_t>::Ok(requested);
+}
+
+auto ClassifyD3D12FenceCompletion(std::uint64_t completedValue,
+                                  std::uint64_t requestedValue) noexcept
+    -> D3D12FenceCompletionState {
+    if (completedValue == (std::numeric_limits<std::uint64_t>::max)()) {
+        return D3D12FenceCompletionState::DeviceRemoved;
+    }
+    if (completedValue >= requestedValue) {
+        return D3D12FenceCompletionState::Completed;
+    }
+    return D3D12FenceCompletionState::Pending;
 }
 
 void D3D12FrameFenceTracker::Reset(std::uint32_t framesInFlight) {

@@ -1,5 +1,7 @@
 #include "d3d12_adapter.h"
+
 #include "d3d12_device_lost.h"
+#include "d3d12_validation_diagnostics.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -52,16 +54,6 @@ using Microsoft::WRL::ComPtr;
         output.pop_back();
     }
     return output;
-}
-
-[[nodiscard]] auto CreateFactory() -> Result<ComPtr<IDXGIFactory6>> {
-    ComPtr<IDXGIFactory6> factory;
-    const HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(factory.GetAddressOf()));
-    if (FAILED(result)) {
-        return Result<ComPtr<IDXGIFactory6>>::Err(
-            MakeD3D12Error("CreateDXGIFactory2", result, ErrorCode::InvalidData));
-    }
-    return Result<ComPtr<IDXGIFactory6>>::Ok(std::move(factory));
 }
 
 [[nodiscard]] auto QueryAdapterType(ID3D12Device* device, bool softwareAdapter) -> AdapterType {
@@ -160,8 +152,12 @@ using Microsoft::WRL::ComPtr;
 
 } // namespace
 
-auto EnumerateAdapterInfos() -> Result<std::vector<AdapterInfo>> {
-    auto factoryResult = CreateFactory();
+auto EnumerateAdapterInfos(const RHIConfig& config) -> Result<std::vector<AdapterInfo>> {
+    auto diagnostics = ConfigureD3D12PreDeviceDiagnostics(config);
+    if (diagnostics.IsErr()) {
+        return Result<std::vector<AdapterInfo>>::Err(std::move(diagnostics).TakeError());
+    }
+    auto factoryResult = CreateD3D12DxgiFactory();
     if (factoryResult.IsErr()) {
         return Result<std::vector<AdapterInfo>>::Err(std::move(factoryResult).TakeError());
     }
@@ -261,7 +257,7 @@ auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedD3D12Adap
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto factoryResult = CreateFactory();
+    auto factoryResult = CreateD3D12DxgiFactory();
     if (factoryResult.IsErr()) {
         return Result<ResolvedD3D12Adapter>::Err(std::move(factoryResult).TakeError());
     }

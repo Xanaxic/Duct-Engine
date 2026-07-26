@@ -2,8 +2,8 @@
 
 Usage:
     python tools/benchmark/collect_results.py \\
-        --input-dir build/debug-nmake/benchmark-results \\
-        --output    build/debug-nmake/benchmark-results.json
+        --input-dir build/debug-msvc-ninja/benchmark-results \\
+        --output    build/debug-msvc-ninja/benchmark-results.json
 
 Input:  directory of <target>.json files, each produced by a benchmark process.
 Output: single benchmark-results.json with all cases merged.

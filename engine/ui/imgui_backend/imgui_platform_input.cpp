@@ -221,14 +221,6 @@ void UpdateModifiers(std::uint16_t mods) {
     io.AddKeyEvent(ImGuiMod_Super, (mods & (kKmodLGui | kKmodRGui)) != 0);
 }
 
-// Latest IME request captured from ImGui's EndFrame callback.
-struct ImeState {
-    bool wantVisible = false;
-    float inputPosX = 0.0f;
-    float inputPosY = 0.0f;
-    float inputLineHeight = 0.0f;
-};
-
 void ImeCallback(ImGuiContext* /*ctx*/, ImGuiViewport* /*viewport*/, ImGuiPlatformImeData* data);
 
 [[nodiscard]] auto MapMouseCursor(ImGuiMouseCursor cursor) -> Result<platform::CursorShape> {
@@ -264,26 +256,31 @@ void ImeCallback(ImGuiContext* /*ctx*/, ImGuiViewport* /*viewport*/, ImGuiPlatfo
 } // namespace
 
 // Per-context IME state, keyed off the ImGui IO BackendPlatformUserData slot.
-// We store it in the context via a small heap holder so the callback can reach it.
+// The shared backend state has one explicit owner and no callback-only allocation.
 namespace {
-ImeState* GetImeState() {
+detail::ImGuiImeRequestState* GetImeState() {
     ImGuiIO& io = ImGui::GetIO();
-    return static_cast<ImeState*>(io.BackendPlatformUserData);
+    auto* state = static_cast<detail::ImGuiPlatformBackendUserData*>(io.BackendPlatformUserData);
+    return state != nullptr ? &state->ime : nullptr;
 }
 
-void ImeCallback(ImGuiContext* /*ctx*/, ImGuiViewport* /*viewport*/, ImGuiPlatformImeData* data) {
+void ImeCallback(ImGuiContext* /*ctx*/, ImGuiViewport* viewport, ImGuiPlatformImeData* data) {
     auto* state = GetImeState();
     if (state == nullptr || data == nullptr) {
         return;
     }
     state->wantVisible = data->WantVisible;
+    state->wantTextInput = data->WantTextInput;
     state->inputPosX = data->InputPos.x;
     state->inputPosY = data->InputPos.y;
     state->inputLineHeight = data->InputLineHeight;
+    state->viewportId = viewport != nullptr ? viewport->ID : 0;
 }
 } // namespace
 
-auto ImGuiPlatformInput::Initialize(ImGuiContext* context) -> Result<void> {
+auto ImGuiPlatformInput::Initialize(ImGuiContext* context,
+                                    detail::ImGuiPlatformBackendUserData* sharedPlatformState,
+                                    bool useDesktopMouseCoordinates) -> Result<void> {
     if (initialized_) {
         return Result<void>::Err(ErrorCode::InvalidState, "ImGuiPlatformInput already initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -298,10 +295,15 @@ auto ImGuiPlatformInput::Initialize(ImGuiContext* context) -> Result<void> {
     io.BackendPlatformName = "duct_platform";
     io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
 
-    // Allocate per-context IME state and stash it in the user-data slot so the
-    // EndFrame IME callback can write into it.
-    io.BackendPlatformUserData = new ImeState{};
+    if (io.BackendPlatformUserData != nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "ImGuiPlatformInput: BackendPlatformUserData is already owned",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    ownsPlatformState_ = sharedPlatformState == nullptr;
+    io.BackendPlatformUserData = ownsPlatformState_ ? &fallbackPlatformState_ : sharedPlatformState;
     ImGui::GetPlatformIO().Platform_SetImeDataFn = &ImeCallback;
+    useDesktopMouseCoordinates_ = useDesktopMouseCoordinates;
 
     initialized_ = true;
     return Result<void>::Ok();
@@ -317,10 +319,13 @@ void ImGuiPlatformInput::Shutdown() noexcept {
     }
     ImGuiIO& io = ImGui::GetIO();
     ImGui::GetPlatformIO().Platform_SetImeDataFn = nullptr;
-    delete static_cast<ImeState*>(io.BackendPlatformUserData);
     io.BackendPlatformUserData = nullptr;
     io.BackendPlatformName = nullptr;
     io.BackendFlags &= ~ImGuiBackendFlags_HasMouseCursors;
+    fallbackPlatformState_ = {};
+    ownsPlatformState_ = false;
+    useDesktopMouseCoordinates_ = false;
+    textInputActive_ = false;
     initialized_ = false;
 }
 
@@ -333,20 +338,37 @@ auto ImGuiPlatformInput::ProcessEvent(const platform::Event& event) -> Result<vo
 
     switch (event.type) {
     case platform::EventType::MouseMove:
-        io.AddMousePosEvent(event.data.mouseMove.x, event.data.mouseMove.y);
+        if (useDesktopMouseCoordinates_ && event.data.mouseMove.position.hasDesktop) {
+            io.AddMousePosEvent(event.data.mouseMove.position.desktop.x,
+                                event.data.mouseMove.position.desktop.y);
+        } else if (!useDesktopMouseCoordinates_ && event.data.mouseMove.position.hasLocal) {
+            io.AddMousePosEvent(event.data.mouseMove.position.local.x,
+                                event.data.mouseMove.position.local.y);
+        }
         break;
     case platform::EventType::MouseButtonDown:
     case platform::EventType::MouseButtonUp: {
         const int button = MapMouseButton(event.data.mouseButton.button);
         if (button >= 0) {
-            if (event.data.mouseButton.hasPosition) {
-                io.AddMousePosEvent(event.data.mouseButton.x, event.data.mouseButton.y);
+            if (useDesktopMouseCoordinates_ && event.data.mouseButton.position.hasDesktop) {
+                io.AddMousePosEvent(event.data.mouseButton.position.desktop.x,
+                                    event.data.mouseButton.position.desktop.y);
+            } else if (!useDesktopMouseCoordinates_ && event.data.mouseButton.position.hasLocal) {
+                io.AddMousePosEvent(event.data.mouseButton.position.local.x,
+                                    event.data.mouseButton.position.local.y);
             }
             io.AddMouseButtonEvent(button, event.type == platform::EventType::MouseButtonDown);
         }
         break;
     }
     case platform::EventType::MouseWheel:
+        if (useDesktopMouseCoordinates_ && event.data.mouseWheel.position.hasDesktop) {
+            io.AddMousePosEvent(event.data.mouseWheel.position.desktop.x,
+                                event.data.mouseWheel.position.desktop.y);
+        } else if (!useDesktopMouseCoordinates_ && event.data.mouseWheel.position.hasLocal) {
+            io.AddMousePosEvent(event.data.mouseWheel.position.local.x,
+                                event.data.mouseWheel.position.local.y);
+        }
         io.AddMouseWheelEvent(event.data.mouseWheel.dx, event.data.mouseWheel.dy);
         break;
     case platform::EventType::KeyDown:
@@ -402,12 +424,8 @@ auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) 
         const float scaleX = static_cast<float>(fbW) / static_cast<float>(logicalW);
         const float scaleY = static_cast<float>(fbH) / static_cast<float>(logicalH);
         io.DisplayFramebufferScale = ImVec2(scaleX, scaleY);
-        framebufferToLogicalX_ = (scaleX > 0.0f) ? (1.0f / scaleX) : 1.0f;
-        framebufferToLogicalY_ = (scaleY > 0.0f) ? (1.0f / scaleY) : 1.0f;
     } else {
         io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
-        framebufferToLogicalX_ = 1.0f;
-        framebufferToLogicalY_ = 1.0f;
     }
 
     // Query display/content scale purely as a failure sentinel: a query error is
@@ -423,14 +441,14 @@ auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) 
     return Result<void>::Ok();
 }
 
-auto ImGuiPlatformInput::FramebufferRectToLogical(float fbX, float fbY, float fbW, float fbH,
-                                                  float framebufferToLogicalScaleX,
-                                                  float framebufferToLogicalScaleY) -> LogicalRect {
+auto ImGuiPlatformInput::DesktopImeRectToWindowLogical(float inputPosX, float inputPosY,
+                                                       float inputLineHeight, float viewportPosX,
+                                                       float viewportPosY) -> LogicalRect {
     LogicalRect rect{};
-    rect.x = static_cast<std::int32_t>(std::lround(fbX * framebufferToLogicalScaleX));
-    rect.y = static_cast<std::int32_t>(std::lround(fbY * framebufferToLogicalScaleY));
-    rect.w = static_cast<std::int32_t>(std::lround(fbW * framebufferToLogicalScaleX));
-    rect.h = static_cast<std::int32_t>(std::lround(fbH * framebufferToLogicalScaleY));
+    rect.x = static_cast<std::int32_t>(std::lround(inputPosX - viewportPosX));
+    rect.y = static_cast<std::int32_t>(std::lround(inputPosY - viewportPosY));
+    rect.w = 1;
+    rect.h = (std::max)(static_cast<std::int32_t>(std::lround(inputLineHeight)), 1);
     return rect;
 }
 
@@ -454,16 +472,15 @@ auto ImGuiPlatformInput::UpdateImeState(platform::Window& window) -> Result<void
         return Result<void>::Ok();
     }
 
-    const auto* state = static_cast<const ImeState*>(io.BackendPlatformUserData);
+    const auto* platformState =
+        static_cast<const detail::ImGuiPlatformBackendUserData*>(io.BackendPlatformUserData);
+    const auto* state = platformState != nullptr ? &platformState->ime : nullptr;
     if (state == nullptr || !state->wantVisible) {
         return Result<void>::Ok();
     }
 
-    // ImGui reports the caret position in its display (framebuffer-pixel) space;
-    // convert back to logical window coordinates before handing to SDL's IME.
     const LogicalRect rect =
-        FramebufferRectToLogical(state->inputPosX, state->inputPosY, 1.0f, state->inputLineHeight,
-                                 framebufferToLogicalX_, framebufferToLogicalY_);
+        DesktopImeRectToWindowLogical(state->inputPosX, state->inputPosY, state->inputLineHeight);
     platform::TextInputRect area{};
     area.x = rect.x;
     area.y = rect.y;

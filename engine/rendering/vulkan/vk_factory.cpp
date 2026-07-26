@@ -19,28 +19,26 @@ namespace {
 
 [[nodiscard]] auto CreateAdapterEnumerationInstance() -> Result<vulkan::VulkanInstance> {
     const std::vector<const char*> extensions;
-    return vulkan::VulkanInstance::Create("Duct Engine Adapter Enumeration", false, false,
-                                          extensions);
+    return vulkan::VulkanInstance::Create("Duct Engine Adapter Enumeration",
+                                          RHIValidationPolicy::Disabled, false, extensions);
 }
 
 [[nodiscard]] auto CreatePresentationQueryInstance(const platform::Window& window)
     -> Result<vulkan::VulkanInstance> {
     const auto extensions = platform::GetRequiredVulkanInstanceExtensions(window);
-    return vulkan::VulkanInstance::Create("Duct Engine Presentation Query", false, false,
-                                          extensions);
+    return vulkan::VulkanInstance::Create("Duct Engine Presentation Query",
+                                          RHIValidationPolicy::Disabled, false, extensions);
 }
 
 } // namespace
 
 auto CreateVulkanDevice(const RHIConfig& config, const AdapterInfo& adapter,
-                        const platform::Window& window) -> Result<std::unique_ptr<RHIDevice>> {
+                        const platform::Window& window) -> Result<RHIDeviceCreateResult> {
     auto deviceResult = vulkan::VulkanDevice::Create(config, adapter, window);
     if (deviceResult.IsErr()) {
-        return Result<std::unique_ptr<RHIDevice>>::Err(std::move(deviceResult).TakeError());
+        return Result<RHIDeviceCreateResult>::Err(std::move(deviceResult).TakeError());
     }
-
-    std::unique_ptr<vulkan::VulkanDevice> vulkanDevice = std::move(deviceResult).Unwrap();
-    return Result<std::unique_ptr<RHIDevice>>::Ok(std::move(vulkanDevice));
+    return Result<RHIDeviceCreateResult>::Ok(std::move(deviceResult).Unwrap());
 }
 
 auto EnumerateVulkanAdapters() -> Result<std::vector<AdapterInfo>> {
@@ -67,8 +65,8 @@ auto VulkanAdapterSupportsPresentation(const AdapterInfo& adapter, const platfor
     }
 
     const VkSurfaceKHR surface = surfaceResult.Unwrap();
-    auto supportResult = vulkan::PhysicalDeviceSupportsPresentation(instance.Get(), surface,
-                                                                    adapter);
+    auto supportResult =
+        vulkan::PhysicalDeviceSupportsPresentation(instance.Get(), surface, adapter);
     vkDestroySurfaceKHR(instance.Get(), surface, nullptr);
     return supportResult;
 }

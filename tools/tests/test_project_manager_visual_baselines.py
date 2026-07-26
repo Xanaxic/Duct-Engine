@@ -15,6 +15,10 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _text_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+
+
 def _asset_group_fingerprint(records: list[dict[str, str]]) -> str:
     digest = hashlib.sha256()
     for record in records:
@@ -71,13 +75,13 @@ def _create_complete_corpus(tmp_path: Path) -> tuple[Path, Path, Path]:
     theme_assets = [
         {
             "path": theme_path.relative_to(repo_root).as_posix(),
-            "sha256": _sha256(theme_path),
+            "sha256": _text_sha256(theme_path),
         }
     ]
     manifest_path = repo_root / matrix["baselineManifest"]
     manifest = {
         "version": 1,
-        "matrix": {"version": 4, "sha256": _sha256(matrix_path)},
+        "matrix": {"version": 4, "sha256": _text_sha256(matrix_path)},
         "sourceRevision": "1" * 40,
         "approval": {
             "status": "approved",
@@ -188,6 +192,38 @@ def test_complete_approved_baseline_corpus_passes(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert "1 approved Project Manager visual baselines verified" in result.stdout
+
+
+def test_matrix_hash_is_stable_across_checkout_line_endings(tmp_path: Path) -> None:
+    repo_root, matrix_path, manifest_path = _create_complete_corpus(tmp_path)
+    matrix_lf = matrix_path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+    matrix_path.write_bytes(matrix_lf)
+    lf_result = _run_checker(repo_root, matrix_path, manifest_path)
+    matrix_path.write_bytes(matrix_lf.replace(b"\n", b"\r\n"))
+    crlf_result = _run_checker(repo_root, matrix_path, manifest_path)
+
+    assert lf_result.returncode == 0, lf_result.stderr
+    assert crlf_result.returncode == 0, crlf_result.stderr
+
+
+def test_theme_hash_is_stable_across_checkout_line_endings(tmp_path: Path) -> None:
+    repo_root, matrix_path, manifest_path = _create_complete_corpus(tmp_path)
+    manifest = _read_json(manifest_path)
+    theme = manifest["environment"]["theme"]
+    theme_path = repo_root / theme["assets"][0]["path"]
+    theme_lf = b"theme\nsource\n"
+    theme_path.write_bytes(theme_lf)
+    theme["assets"][0]["sha256"] = _text_sha256(theme_path)
+    theme["version"] = f"sha256:{_asset_group_fingerprint(theme['assets'])}"
+    _write_json(manifest_path, manifest)
+
+    lf_result = _run_checker(repo_root, matrix_path, manifest_path)
+    theme_path.write_bytes(theme_lf.replace(b"\n", b"\r\n"))
+    crlf_result = _run_checker(repo_root, matrix_path, manifest_path)
+
+    assert lf_result.returncode == 0, lf_result.stderr
+    assert crlf_result.returncode == 0, crlf_result.stderr
 
 
 def test_candidate_builder_respects_interaction_window_states(tmp_path: Path) -> None:
@@ -355,6 +391,9 @@ def test_candidate_builder_writes_only_build_output_with_unapproved_manifest(
     candidate_manifest = _read_json(output_root / "baseline_manifest.json")
     assert candidate_manifest["approval"] == {"status": "candidate"}
     assert candidate_manifest["sourceRevision"] == "2" * 40
+    assert candidate_manifest["environment"]["theme"]["assets"][0][
+        "sha256"
+    ] == _text_sha256(repo_root / "engine/ui/ui_theme/ui_theme.cpp")
     assert candidate_manifest["baselines"][0]["sha256"] == _sha256(capture_path)
     assert (output_root / capture_path.name).read_bytes() == b"fresh-candidate"
 
