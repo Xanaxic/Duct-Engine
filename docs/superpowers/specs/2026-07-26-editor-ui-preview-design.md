@@ -59,7 +59,7 @@ Owner 审核点：区域比例对不对，视口够不够大，面板宽窄是�
 
 | 区域 | 尺寸 | 依据 |
 | --- | --- | --- |
-| 菜单栏 | 高 26 | VS Code 30，Unity 更紧凑，取中 |
+| 标题栏（含菜单） | 高 44 | 见下方「顶部结构」 |
 | 主工具栏 | 高 34 | 20px 图标 + 上下留白 |
 | 上下文工具栏 | 高 30 | 次级层级，低主栏一档 |
 | 左工具列 | 宽 34 | 正方按钮，与主工具栏同高 |
@@ -69,6 +69,21 @@ Owner 审核点：区域比例对不对，视口够不够大，面板宽窄是�
 | 状态栏 | 高 22 | VS Code 实际值 |
 
 视口占据剩余全部空间。
+
+### 顶部结构
+
+标题栏与菜单栏**合为一行，高 44**：logo、File/Edit/View 菜单、项目名、窗口按钮同处一条。
+
+- logo 可占 24–28px，有存在感而不挤压菜单文字。
+- 44 高的窗口按钮接近 Windows 标准 caption 按钮高度（47）。
+- HTML 概念稿的 26px 装不下 owner 期望的大 logo。
+
+不采用 UE5 式双行（标题 + 独立菜单行，合计约 90）：多出的高度全部从视口扣除，垂直空间对编辑器代价过高。
+
+注意：现有自绘 chrome 的绘制高度是 32（`engine/ui/editor_widgets/duct_window_chrome.h:13`、
+`engine/ui/editor_framework/editor_chrome_controller.h:17`），preview 取 44 是在此基础上加高。
+`WindowSizeConstraints::accessibleTitleBarHeight`（`engine/platform/window_chrome.h:29`，
+editor-app 中设为 64）与此无关 —— 那是窗口被拖出屏幕时保证可抓回的可访问性下限，不是绘制高度。
 
 ## 第一期范围
 
