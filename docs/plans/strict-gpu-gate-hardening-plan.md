@@ -233,7 +233,7 @@ run 共同支持。
 - **修复内容**：`tools/ci/classify_changed_paths.py` 已覆盖：
   - `tests/integration/application/**`
   - `tests/shared/rendering/**`
-- **回归测试**：`tools/tests/test_ci_gpu_gate_classification.py` 已锁定上述路径要求 GPU gate。
+- **回归测试**：`tools/tests/test_ci_path_classification.py` 已锁定上述路径要求 GPU gate。
 - **修复提交**：`a2b5b74`
 - **本地证据**：classifier 回归包含在 tooling Python 全量测试中；最终源码的 strict manifest
   本地执行覆盖 application 与 shared rendering 路由影响面。

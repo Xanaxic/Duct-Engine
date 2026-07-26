@@ -1,0 +1,155 @@
+name: CI Deep Linux Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_clang_debug:
+        description: Run the normal Linux Clang Debug build and tests
+        required: true
+        type: boolean
+        default: true
+      run_tsan:
+        description: Run the Linux Clang ThreadSanitizer build and tests
+        required: true
+        type: boolean
+        default: true
+      run_benchmark_health:
+        description: Run the hosted RelWithDebInfo benchmark anti-rot audit
+        required: true
+        type: boolean
+        default: true
+
+concurrency:
+  group: ci-deep-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  clang-debug:
+    name: Linux Clang Debug
+    if: inputs.run_clang_debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-linux-build
+        with:
+          cache-key: clang-debug
+
+      - name: Configure
+        run: >-
+          cmake --preset linux-clang-vcpkg-env
+          -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build --preset linux-clang-vcpkg-env
+
+      - name: Test (unit only, no GPU)
+        run: ctest --preset linux-clang -L unit -LE tools --output-on-failure
+
+      - name: Test (integration, no GPU)
+        run: ctest --preset linux-clang -L integration -LE "gpu|window|vulkan" --output-on-failure
+
+      - name: Report compiler cache
+        if: always()
+        run: ccache --show-stats
+
+  tsan:
+    name: Clang TSan
+    if: inputs.run_tsan
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-linux-build
+        with:
+          cache-key: clang-tsan
+
+      - name: Configure
+        run: >-
+          cmake --preset linux-clang-tsan
+          -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build --preset linux-clang-tsan
+
+      - name: Test (unit)
+        run: ctest --preset linux-clang-tsan -L unit -LE tools --output-on-failure
+
+      - name: Test (integration, no GPU)
+        run: ctest --preset linux-clang-tsan -L integration -LE "gpu|window|vulkan" --output-on-failure
+
+      - name: Report compiler cache
+        if: always()
+        run: ccache --show-stats
+
+  benchmark-health:
+    name: Benchmark health (Linux, RelWithDebInfo)
+    if: inputs.run_benchmark_health
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: ./.github/actions/setup-linux-build
+        with:
+          cache-key: clang-relwithdebinfo-benchmark
+
+      - name: Configure
+        run: >-
+          cmake --preset linux-clang-release-vcpkg-env
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build benchmark targets
+        run: >-
+          cmake --build --preset linux-clang-release-vcpkg-env
+          --target duct_benchmarks
+
+      - name: Run benchmarks
+        run: ctest --preset linux-clang-release-benchmark --output-on-failure
+
+      - name: Verify JSON landing directory
+        run: ls build/linux-clang-release/benchmark-results/
+
+      - name: Aggregate benchmark results
+        run: |
+          python tools/benchmark/collect_results.py \
+            --input-dir build/linux-clang-release/benchmark-results \
+            --output build/linux-clang-release/benchmark-results.json
+
+      - name: Compare trend-only results
+        run: |
+          python tools/benchmark/compare_results.py --trend-only \
+            --results build/linux-clang-release/benchmark-results.json \
+            --baseline-dir docs/reference/benchmark/baselines \
+            --output build/linux-clang-release/compare-report.json
+
+      - name: Report compiler cache
+        if: always()
+        run: ccache --show-stats
+
+      - name: Upload benchmark trend artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results-linux
+          path: |
+            build/linux-clang-release/benchmark-results.json
+            build/linux-clang-release/compare-report.json
+          if-no-files-found: warn

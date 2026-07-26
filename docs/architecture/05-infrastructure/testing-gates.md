@@ -27,31 +27,38 @@ fresh count matters.
 
 ## Current CI Gates
 
-GitHub Actions runs the default CPU/tooling gates on hosted Ubuntu runners. This repository has no
-registered GitHub GPU runner. Rendering-related PRs therefore record that fresh local GPU evidence
-is needed, but they do not queue or fail on an unavailable runner. The strict Windows GPU workflow
-is manual-only and becomes executable only when a compatible self-hosted runner is explicitly
-registered.
+GitHub Actions separates the required pull-request path from explicitly dispatched deep audits and
+self-hosted certification. The required path runs cheap preflight checks first, then Linux GCC, then
+Clang ASan+UBSan only after GCC succeeds. A fail-closed path classifier skips C++ compilation only
+for explicit documentation-only changes; unknown or unavailable diffs require the C++ gates.
+
+This repository has no registered GitHub GPU runner. Rendering-related PRs therefore record that
+fresh local GPU evidence is needed, but they do not queue or fail on an unavailable runner. The
+strict Windows GPU and fixed-runner performance workflows are manual-only and become executable
+only when compatible self-hosted runners are explicitly registered.
 
 | Gate | Source | Current behavior |
 |---|---|---|
-| ArchMap tooling | `.github/workflows/ci.yml` | installs `tools/archmap[test]`, runs `archmap check`, regenerates outputs, verifies generated freshness, runs pytest and fixture validation |
-| Linux GCC | `.github/workflows/ci.yml`, `CMakePresets.json` | configure/build with `linux-gcc-vcpkg-env`, test preset `linux-gcc` |
-| Linux Clang | `.github/workflows/ci.yml`, `CMakePresets.json` | configure/build with `linux-clang-vcpkg-env`, test preset `linux-clang` |
-| ASan+UBSan | `.github/workflows/ci.yml`, `CMakePresets.json` | required CI gate running `linux-clang-asan-ubsan` with unit + non-GPU integration tests |
-| TSan | `.github/workflows/ci.yml`, `CMakePresets.json` | required CI gate running `linux-clang-tsan` with unit + non-GPU integration tests |
-| Include boundaries | `tools/check_include_boundaries.py` | CI failure on invalid include direction |
+| Required preflight | `.github/workflows/ci.yml` | installs `tools/archmap[test]`; validates ArchMap and fixtures; runs include/build-graph/error-policy checks plus `tools/tests` and `tools/build_test/tests` before any C++ runner is allocated |
+| Linux GCC | `.github/workflows/ci.yml`, `CMakePresets.json` | required for non-documentation changes; configure/build with `linux-gcc-vcpkg-env`, then unit + non-GPU integration tests |
+| ASan+UBSan | `.github/workflows/ci.yml`, `CMakePresets.json` | required for non-documentation changes after GCC succeeds; the Clang sanitizer build supplies the routine PR Clang compiler coverage |
+| Linux Clang Debug | `.github/workflows/ci-deep.yml`, `CMakePresets.json` | explicit deep-audit input; normal `linux-clang-vcpkg-env` build with unit + non-GPU integration tests |
+| TSan | `.github/workflows/ci-deep.yml`, `CMakePresets.json` | explicit deep-audit input running `linux-clang-tsan`; concurrency-sensitive changes are reported by the PR classifier but do not automatically spend a TSan runner |
+| Benchmark health | `.github/workflows/ci-deep.yml`, `tests/CMakeLists.txt`, `tests/benchmark/CMakeLists.txt` | benchmark targets are excluded from default builds; the explicit deep-audit input builds the `duct_benchmarks` aggregate target, runs the benchmark preset, and records trend-only artifacts |
+| Include/build-graph/error-policy boundaries | `.github/workflows/ci.yml`, `tools/*` | preflight failure before hosted C++ compilation |
 | Unit tests | `.github/workflows/ci.yml` | `ctest -L unit --output-on-failure` |
-| Python tools/resource artifact tests | `tests/CMakeLists.txt`, `tools/tests`, `tools/build_test/tests` | `duct_py_tools_tests` is registered with CTest labels `unit;tools`, so the existing unit CTest gate validates generator behavior, build/test diagnostics, and checked-in engine resource metadata |
+| Python tools/resource artifact tests | `.github/workflows/ci.yml`, `tests/CMakeLists.txt`, `tools/tests`, `tools/build_test/tests` | run once directly in preflight for early failure; `duct_py_tools_tests` remains available to local CTest with labels `unit;tools`, while hosted compiler jobs exclude the `tools` label |
 | Non-GPU integration | `.github/workflows/ci.yml` | `ctest -L integration -LE "gpu|window|vulkan" --output-on-failure` |
 | GPU evidence planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | classifies changed paths and emits a non-blocking PR summary when rendering/RHI/shader/resource residency/GPU upload/window/application GPU integration/shared rendering helper/CI gate changes need fresh local GPU evidence |
-| Strict GPU rendering | `.github/workflows/ci.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | local certification path plus explicit `workflow_dispatch(run_gpu_gate=true)` support for a future registered self-hosted runner; configures `debug-msvc-vcpkg-ninja-gpu-assets`, fetches real-content assets, builds `debug-msvc-vcpkg-ninja-gpu`, and treats zero-test/disabled/skipped results as failures |
-| Fixed-runner performance gate | `.github/workflows/ci.yml`, `tools/benchmark/*` | workflow-dispatch only on a fixed baseline runner; runs `release-benchmark`, aggregates results, and compares with `compare_results.py --gate` |
+| Strict GPU rendering | `.github/workflows/gpu-rendering.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | isolated workflow dispatch on a future registered Windows GPU runner; it does not fan out hosted Linux jobs |
+| Fixed-runner performance gate | `.github/workflows/benchmark-performance.yml`, `tools/benchmark/*` | isolated workflow dispatch on a fixed baseline runner; builds `duct_benchmarks`, runs `release-benchmark`, aggregates results, and compares with `compare_results.py --gate` |
 | Project Manager baseline integrity | `tools/ui_visual/project_manager_visual_baselines.py`, `tools/tests/test_project_manager_visual_baselines.py` | the normal Python tools/unit gate validates corpus completeness, hashes, provenance and fail-closed approval behavior; it does not capture windows or approve new images |
 
 Hosted Ubuntu CI does not run Windows MSVC, Windows clang-cl, GPU/window tests, golden image tests,
 or performance thresholds. GPU correctness is a local certification result unless a compatible
 self-hosted runner is deliberately registered; hard performance gates remain fixed-runner-only.
+Superseded runs for the same pull request are cancelled, hosted compiler caches are isolated by
+compiler/configuration, and each expensive job has an explicit timeout.
 
 Project Manager exact-RGBA comparison is a Windows reference-environment gate. Its checked-in corpus
 is versioned under `docs/reference/editor-ui/project-manager-preview/matrix-v4/`; the matrix runner

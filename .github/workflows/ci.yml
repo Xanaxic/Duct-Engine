@@ -1,25 +1,78 @@
 name: CI
 
 on:
-  workflow_dispatch:
-    inputs:
-      run_gpu_gate:
-        description: Run the strict GPU gate on a registered self-hosted Windows GPU runner
-        required: true
-        type: boolean
-        default: false
-      run_performance_gate:
-        description: Run the fixed-runner benchmark performance gate
-        required: true
-        type: boolean
-        default: false
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  archmap:
-    name: ArchMap tooling
+  classify:
+    name: Change classification
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      requires_cpp: ${{ steps.classify.outputs.requires_cpp }}
+      requires_sanitizers: ${{ steps.classify.outputs.requires_sanitizers }}
+      requires_concurrency_audit: ${{ steps.classify.outputs.requires_concurrency_audit }}
+      requires_benchmark: ${{ steps.classify.outputs.requires_benchmark }}
+      requires_gpu: ${{ steps.classify.outputs.requires_gpu }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Classify changed paths
+        id: classify
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            python tools/ci/classify_changed_paths.py \
+              --base-ref "${{ github.event.pull_request.base.sha }}" \
+              --head-ref "${{ github.event.pull_request.head.sha }}" \
+              --format github
+          else
+            python tools/ci/classify_changed_paths.py \
+              --path ".github/workflows/ci.yml" \
+              --format github
+          fi
+
+      - name: Report optional deep-audit evidence
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          {
+            echo "### CI classification"
+            echo
+            echo "- C++ gates required: \`${{ steps.classify.outputs.requires_cpp }}\`"
+            echo "- TSan audit advised: \`${{ steps.classify.outputs.requires_concurrency_audit }}\`"
+            echo "- Benchmark audit advised: \`${{ steps.classify.outputs.requires_benchmark }}\`"
+            echo "- Local GPU evidence advised: \`${{ steps.classify.outputs.requires_gpu }}\`"
+            echo
+            echo "TSan and benchmark health are explicit deep-audit jobs; hosted PR CI does not"
+            echo "spend runner minutes on them automatically."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "${{ steps.classify.outputs.requires_gpu }}" == "true" ]]; then
+            echo "::warning::Rendering-related paths changed. GitHub-hosted CI cannot provide GPU evidence; attach a fresh local strict GPU gate result when rendering certification is required."
+          fi
+
+  preflight:
+    name: Preflight
+    needs: classify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v4
@@ -46,315 +99,115 @@ jobs:
       - name: Validate ArchMap fixtures
         run: archmap validate-fixtures
 
-  build:
-    name: Build (${{ matrix.os }}, ${{ matrix.compiler }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            compiler: gcc
-            configure_preset: linux-gcc-vcpkg-env
-            build_preset: linux-gcc-vcpkg-env
-            test_preset: linux-gcc
-          - os: ubuntu-latest
-            compiler: clang
-            configure_preset: linux-clang-vcpkg-env
-            build_preset: linux-clang-vcpkg-env
-            test_preset: linux-clang
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install dependencies (Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            ninja-build gcc g++ clang python3-pytest glslang-tools spirv-tools \
-            libvulkan-dev \
-            libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
-            libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
-            libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
-
-      - name: Set VCPKG_ROOT
-        shell: bash
-        run: |
-          echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
-
-      - name: Configure
-        run: cmake --preset ${{ matrix.configure_preset }} -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
-
-      - name: Build
-        run: cmake --build --preset ${{ matrix.build_preset }}
-
       - name: Check dependency boundaries
-        run: python3 tools/check_include_boundaries.py --root .
+        run: python tools/check_include_boundaries.py --root .
 
       - name: Check build graph boundaries
-        run: python3 tools/build_test/audit_build_graph.py --root .
+        run: python tools/build_test/audit_build_graph.py --root .
 
       - name: Check error policy
-        run: python3 tools/check_error_policy.py --root .
+        run: python tools/check_error_policy.py --root .
 
-      - name: Test (unit only, no GPU)
-        run: ctest --preset ${{ matrix.test_preset }} -L unit --output-on-failure
+      - name: Test Python tooling and checked-in resources
+        run: python -m pytest tools/tests tools/build_test/tests -q
 
-      - name: Test (integration, no GPU)
-        run: ctest --preset ${{ matrix.test_preset }} -L integration -LE "gpu|window|vulkan" --output-on-failure
-
-  asan-ubsan:
-    name: ASan+UBSan
+  linux_gcc:
+    name: Linux GCC
+    needs: [classify, preflight]
+    if: needs.classify.outputs.requires_cpp == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 50
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install dependencies (Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            ninja-build gcc g++ clang python3-pytest glslang-tools spirv-tools \
-            libvulkan-dev \
-            libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
-            libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
-            libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
-
-      - name: Set VCPKG_ROOT
-        shell: bash
-        run: |
-          echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-linux-build
+        with:
+          cache-key: gcc-debug
 
       - name: Configure
-        run: cmake --preset linux-clang-asan-ubsan -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
+        run: >-
+          cmake --preset linux-gcc-vcpkg-env
+          -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build --preset linux-gcc-vcpkg-env
+
+      - name: Test (unit only, no GPU)
+        run: ctest --preset linux-gcc -L unit -LE tools --output-on-failure
+
+      - name: Test (integration, no GPU)
+        run: ctest --preset linux-gcc -L integration -LE "gpu|window|vulkan" --output-on-failure
+
+      - name: Report compiler cache
+        if: always()
+        run: ccache --show-stats
+
+  asan_ubsan:
+    name: Clang ASan+UBSan
+    needs: [classify, linux_gcc]
+    if: >-
+      needs.classify.outputs.requires_sanitizers == 'true' &&
+      needs.linux_gcc.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-linux-build
+        with:
+          cache-key: clang-asan-ubsan
+
+      - name: Configure
+        run: >-
+          cmake --preset linux-clang-asan-ubsan
+          -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
         run: cmake --build --preset linux-clang-asan-ubsan
 
       - name: Test (unit)
-        run: ctest --preset linux-clang-asan -L unit --output-on-failure
+        run: ctest --preset linux-clang-asan -L unit -LE tools --output-on-failure
 
       - name: Test (integration, no GPU)
         run: ctest --preset linux-clang-asan -L integration -LE "gpu|window|vulkan" --output-on-failure
 
-  tsan:
-    name: TSan
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install dependencies (Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            ninja-build gcc g++ clang python3-pytest glslang-tools spirv-tools \
-            libvulkan-dev \
-            libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
-            libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
-            libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
-
-      - name: Set VCPKG_ROOT
-        shell: bash
-        run: |
-          echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
-
-      - name: Configure
-        run: cmake --preset linux-clang-tsan -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
-
-      - name: Build
-        run: cmake --build --preset linux-clang-tsan
-
-      - name: Test (unit)
-        run: ctest --preset linux-clang-tsan -L unit --output-on-failure
-
-      - name: Test (integration, no GPU)
-        run: ctest --preset linux-clang-tsan -L integration -LE "gpu|window|vulkan" --output-on-failure
-
-  benchmark-health:
-    name: Benchmark health (Linux, RelWithDebInfo)
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies (Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            ninja-build gcc g++ clang glslang-tools spirv-tools \
-            libvulkan-dev \
-            libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
-            libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
-            libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
-
-      - name: Set VCPKG_ROOT
-        shell: bash
-        run: echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
-
-      - name: Configure (RelWithDebInfo + vcpkg)
-        run: cmake --preset linux-clang-release-vcpkg-env
-
-      - name: Build benchmark targets
-        run: cmake --build --preset linux-clang-release-vcpkg-env
-
-      - name: Run benchmarks (health check, ctest -L benchmark)
-        run: ctest --preset linux-clang-release-benchmark --output-on-failure
-
-      - name: Verify JSON landing directory
-        run: ls build/linux-clang-release/benchmark-results/
-
-      - name: Aggregate benchmark results
-        run: |
-          python tools/benchmark/collect_results.py \
-            --input-dir build/linux-clang-release/benchmark-results \
-            --output    build/linux-clang-release/benchmark-results.json
-
-      - name: Compare (trend-only, never gates CI)
-        run: |
-          python tools/benchmark/compare_results.py --trend-only \
-            --results      build/linux-clang-release/benchmark-results.json \
-            --baseline-dir docs/reference/benchmark/baselines \
-            --output       build/linux-clang-release/compare-report.json
-
-      - name: Upload benchmark trend artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: benchmark-results-linux
-          path: |
-            build/linux-clang-release/benchmark-results.json
-            build/linux-clang-release/compare-report.json
-          if-no-files-found: error
-
-  gpu-gate-plan:
-    name: GPU gate plan
-    runs-on: ubuntu-latest
-    outputs:
-      requires_gpu: ${{ steps.classify.outputs.requires_gpu }}
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Classify changed paths
-        id: classify
-        shell: bash
-        run: |
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            python tools/ci/classify_changed_paths.py \
-              --base-ref "${{ github.event.pull_request.base.sha }}" \
-              --head-ref "${{ github.event.pull_request.head.sha }}" \
-              --format github
-          elif [[ "${{ inputs.run_gpu_gate }}" == "true" ]]; then
-            python tools/ci/classify_changed_paths.py \
-              --path "engine/rendering/manual-dispatch" \
-              --format github
-          else
-            python tools/ci/classify_changed_paths.py --format github
-          fi
-
-      - name: Report pull-request GPU evidence requirement
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          if [[ "${{ steps.classify.outputs.requires_gpu }}" == "true" ]]; then
-            echo "::warning::Rendering-related paths changed. GitHub-hosted CI cannot provide GPU evidence; attach a fresh local strict GPU gate result when the change requires rendering certification."
-            {
-              echo "### GPU evidence"
-              echo
-              echo "Rendering-related paths changed. This repository has no GitHub-hosted GPU runner,"
-              echo "so pull-request CI records the requirement without pretending to execute it."
-              echo "Use the documented local strict GPU gate when rendering certification is required."
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            {
-              echo "### GPU evidence"
-              echo
-              echo "No rendering-related paths were detected for this pull request."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  gpu-rendering:
-    name: GPU rendering gate
-    needs: gpu-gate-plan
-    if: github.event_name == 'workflow_dispatch' && inputs.run_gpu_gate == true
-    runs-on: [self-hosted, Windows, gpu]
-    defaults:
-      run:
-        shell: pwsh
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Configure GPU gate preset
-        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
-
-      - name: Fetch real-content GPU test assets
-        run: .\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
-
-      - name: Build GPU gate targets
-        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
-
-      - name: Run strict GPU rendering gate
-        run: python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
-
-      - name: Upload GPU rendering artifacts
+      - name: Report compiler cache
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: gpu-rendering-artifacts
-          path: build/debug-msvc-ninja-gpu/gpu-rendering-artifacts
-          if-no-files-found: warn
+        run: ccache --show-stats
 
-  benchmark-performance-gate:
-    name: Benchmark performance gate (fixed runner)
-    if: github.event_name == 'workflow_dispatch' && inputs.run_performance_gate == true
-    runs-on: [self-hosted, Windows, perf-baseline]
-    defaults:
-      run:
-        shell: pwsh
+  required:
+    name: Required
+    needs: [classify, preflight, linux_gcc, asan_ubsan]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Configure Release benchmark preset
-        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset release-msvc-vcpkg-ninja
-
-      - name: Build Release benchmark targets
-        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-msvc-vcpkg-ninja
-
-      - name: Run Release benchmarks
-        run: .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
-
-      - name: Aggregate benchmark results
-        run: python tools\benchmark\collect_results.py --input-dir build\release-msvc-ninja\benchmark-results --output build\release-msvc-ninja\benchmark-results.json
-
-      - name: Compare against fixed-runner baseline
-        run: python tools\benchmark\compare_results.py --gate --results build\release-msvc-ninja\benchmark-results.json --baseline-dir docs\reference\benchmark\baselines --output build\release-msvc-ninja\compare-report.json
-
-      - name: Upload benchmark gate artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: benchmark-performance-gate
-          path: |
-            build/release-msvc-ninja/benchmark-results.json
-            build/release-msvc-ninja/compare-report.json
-          if-no-files-found: warn
+      - name: Enforce required result set
+        shell: bash
+        run: |
+          if [[ "${{ needs.classify.result }}" != "success" ]]; then
+            echo "Change classification failed."
+            exit 1
+          fi
+          if [[ "${{ needs.preflight.result }}" != "success" ]]; then
+            echo "Preflight failed."
+            exit 1
+          fi
+          if [[ "${{ needs.classify.outputs.requires_cpp }}" == "true" ]]; then
+            if [[ "${{ needs.linux_gcc.result }}" != "success" ]]; then
+              echo "Required Linux GCC gate did not succeed."
+              exit 1
+            fi
+            if [[ "${{ needs.asan_ubsan.result }}" != "success" ]]; then
+              echo "Required Clang ASan+UBSan gate did not succeed."
+              exit 1
+            fi
+          fi
+          echo "All required checks for this change classification succeeded."

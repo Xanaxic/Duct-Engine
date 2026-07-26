@@ -1,3 +1,5 @@
+"""Tests for hosted CI, deep-audit, and GPU path classification."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -25,6 +27,9 @@ def test_rendering_paths_require_gpu_gate() -> None:
     ])
 
     assert result.requires_gpu is True
+    assert result.requires_cpp is True
+    assert result.requires_sanitizers is True
+    assert result.requires_concurrency_audit is True
     assert "engine/rendering/vulkan/vk_device.cpp" in result.matched_paths
     assert "shaders/forward/scene.vert" in result.matched_paths
 
@@ -66,6 +71,8 @@ def test_unrelated_docs_do_not_require_gpu_gate() -> None:
     ])
 
     assert result.requires_gpu is False
+    assert result.requires_cpp is False
+    assert result.requires_sanitizers is False
     assert result.matched_paths == []
 
 
@@ -78,3 +85,27 @@ def test_backslash_paths_are_normalized_before_matching() -> None:
 
     assert result.requires_gpu is True
     assert "tests/integration/rendering/test_vulkan_clear.cpp" in result.matched_paths
+
+
+def test_unknown_and_empty_changes_fail_closed_for_cpp() -> None:
+    module = _load_module()
+
+    unknown = module.classify_paths(["new-subsystem/contract.data"])
+    empty = module.classify_paths([])
+
+    assert unknown.requires_cpp is True
+    assert unknown.cpp_paths == ["new-subsystem/contract.data"]
+    assert empty.requires_cpp is True
+    assert empty.cpp_paths == []
+
+
+def test_concurrency_and_benchmark_advisories_are_independent() -> None:
+    module = _load_module()
+
+    concurrency = module.classify_paths(["engine/jobs/job_system.cpp"])
+    benchmark = module.classify_paths(["tests/benchmark/math/bench_vec3.cpp"])
+
+    assert concurrency.requires_concurrency_audit is True
+    assert concurrency.requires_benchmark is False
+    assert benchmark.requires_concurrency_audit is False
+    assert benchmark.requires_benchmark is True

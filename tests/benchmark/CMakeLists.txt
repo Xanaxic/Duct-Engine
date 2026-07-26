@@ -1,3 +1,25 @@
 add_subdirectory(core)
 add_subdirectory(math)
 add_subdirectory(serialization)
+
+add_custom_target(duct_benchmarks)
+add_dependencies(duct_benchmarks
+    duct_bench_core_config_cvar_snapshot
+    duct_bench_core_error_result
+    duct_bench_core_hash_string_id
+    duct_bench_core_identity_generational_pool
+    duct_bench_core_io_vfs
+    duct_bench_core_log
+    duct_bench_core_memory_allocator
+    duct_bench_core_memory_allocator_adapter
+    duct_bench_core_memory_scratch_allocator
+    duct_bench_core_reflection_metadata
+    duct_bench_core_time
+    duct_bench_bvh
+    duct_bench_culling
+    duct_bench_mat4
+    duct_bench_noise
+    duct_bench_serialization_reflection_marshal
+    duct_bench_simd
+    duct_bench_vec3
+)

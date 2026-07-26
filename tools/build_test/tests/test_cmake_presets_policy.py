@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 
@@ -108,22 +109,78 @@ def test_windows_benchmark_gate_uses_msvc_ninja() -> None:
 
 
 def test_strict_gpu_workflow_uses_only_the_canonical_ninja_gpu_tree() -> None:
-    workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    workflow = (
+        REPO_ROOT / ".github" / "workflows" / "gpu-rendering.yml"
+    ).read_text(encoding="utf-8")
+    performance_workflow = (
+        REPO_ROOT / ".github" / "workflows" / "benchmark-performance.yml"
+    ).read_text(encoding="utf-8")
 
-    assert "default: false" in workflow
-    assert "if: github.event_name == 'workflow_dispatch' && inputs.run_gpu_gate == true" in workflow
-    assert "Report pull-request GPU evidence requirement" in workflow
-    assert "GitHub-hosted CI cannot provide GPU evidence" in workflow
-    assert "name: GPU gate required" not in workflow
+    assert "workflow_dispatch:" in workflow
+    assert "pull_request:" not in workflow
     assert "cmake --preset debug-msvc-vcpkg-ninja-gpu-assets" in workflow
     assert "cmake --build --preset debug-msvc-vcpkg-ninja-gpu" in workflow
     assert "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts" in workflow
     assert "cmake --preset debug-vcpkg-gpu-assets" not in workflow
     assert "cmake --build --preset debug-vcpkg-gpu" not in workflow
-    assert "cmake --preset release-msvc-vcpkg-ninja" in workflow
-    assert "cmake --build --preset release-msvc-vcpkg-ninja" in workflow
-    assert "build/release-msvc-ninja/benchmark-results.json" in workflow
+    assert "workflow_dispatch:" in performance_workflow
+    assert "pull_request:" not in performance_workflow
+    assert "cmake --preset release-msvc-vcpkg-ninja" in performance_workflow
+    assert "cmake --build --preset release-msvc-vcpkg-ninja" in performance_workflow
+    assert "build/release-msvc-ninja/benchmark-results.json" in performance_workflow
     assert "nmake" not in workflow.lower()
+    assert "nmake" not in performance_workflow.lower()
+
+
+def test_pull_request_ci_keeps_expensive_audits_out_of_the_default_path() -> None:
+    workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    deep_workflow = (
+        REPO_ROOT / ".github" / "workflows" / "ci-deep.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "cancel-in-progress: true" in workflow
+    assert "name: Preflight" in workflow
+    assert "name: Linux GCC" in workflow
+    assert "name: Clang ASan+UBSan" in workflow
+    assert "needs: [classify, linux_gcc]" in workflow
+    assert "name: Required" in workflow
+    assert "linux-clang-vcpkg-env" not in workflow
+    assert "linux-clang-tsan" not in workflow
+    assert "linux-clang-release-vcpkg-env" not in workflow
+    assert workflow.count("-L unit -LE tools") == 2
+
+    assert "workflow_dispatch:" in deep_workflow
+    assert "pull_request:" not in deep_workflow
+    assert "linux-clang-vcpkg-env" in deep_workflow
+    assert "linux-clang-tsan" in deep_workflow
+    assert "linux-clang-release-vcpkg-env" in deep_workflow
+    assert "--target duct_benchmarks" in deep_workflow
+    assert deep_workflow.count("-L unit -LE tools") == 2
+
+
+def test_benchmarks_are_explicit_build_only() -> None:
+    tests_cmake = (REPO_ROOT / "tests" / "CMakeLists.txt").read_text(encoding="utf-8")
+    benchmark_cmake = (
+        REPO_ROOT / "tests" / "benchmark" / "CMakeLists.txt"
+    ).read_text(encoding="utf-8")
+
+    assert "add_subdirectory(benchmark EXCLUDE_FROM_ALL)" in tests_cmake
+    assert "add_custom_target(duct_benchmarks)" in benchmark_cmake
+
+    declared_targets: set[str] = set()
+    for cmake_path in (REPO_ROOT / "tests" / "benchmark").rglob("CMakeLists.txt"):
+        if cmake_path == REPO_ROOT / "tests" / "benchmark" / "CMakeLists.txt":
+            continue
+        declared_targets.update(
+            re.findall(
+                r"duct_add_gtest\((duct_bench_[A-Za-z0-9_]+)",
+                cmake_path.read_text(encoding="utf-8"),
+            )
+        )
+
+    assert declared_targets
+    for target in declared_targets:
+        assert f"    {target}\n" in benchmark_cmake
 
 
 def test_retired_nmake_presets_are_absent_from_operational_instructions() -> None:

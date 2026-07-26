@@ -1,0 +1,43 @@
+name: Setup Linux build
+description: Install Duct Linux build dependencies and restore the compiler cache.
+
+inputs:
+  cache-key:
+    description: Compiler and configuration identity for the ccache namespace.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install Linux dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          ccache ninja-build gcc g++ clang python3-pytest glslang-tools spirv-tools \
+          libvulkan-dev \
+          libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
+          libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
+          libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
+
+    - name: Set Linux build environment
+      shell: bash
+      run: |
+        echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
+        echo "CCACHE_DIR=${{ github.workspace }}/.ccache" >> "$GITHUB_ENV"
+        echo "CCACHE_BASEDIR=${{ github.workspace }}" >> "$GITHUB_ENV"
+        echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+
+    - name: Restore compiler cache
+      uses: actions/cache@v4
+      with:
+        path: .ccache
+        key: >-
+          duct-ccache-${{ runner.os }}-${{ inputs.cache-key }}-${{ github.sha }}
+        restore-keys: |
+          duct-ccache-${{ runner.os }}-${{ inputs.cache-key }}-
+
+    - name: Reset compiler cache statistics
+      shell: bash
+      run: ccache --zero-stats

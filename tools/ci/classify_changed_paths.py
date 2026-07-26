@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Classify changed paths that require the strict GPU rendering gate."""
+"""Classify changed paths for hosted CI, deep audits, and GPU evidence."""
 
 import argparse
 import fnmatch
@@ -27,7 +27,7 @@ GPU_GATE_PATTERNS = (
     "tests/data/**",
     "tools/benchmark/**",
     "tools/ci/**",
-    "tools/tests/test_ci_gpu_*.py",
+    "tools/tests/test_ci_path_classification.py",
     "docs/plans/batch-rf-*.md",
     "docs/plans/rendering-industrial-foundation-plan.md",
     "docs/architecture/05-infrastructure/testing-gates.md",
@@ -35,16 +35,61 @@ GPU_GATE_PATTERNS = (
     "docs/architecture/02-systems/gpu-feature-profile.md",
 )
 
+CPP_SKIP_PATTERNS = (
+    "*.md",
+    "docs/**",
+    ".github/ISSUE_TEMPLATE/**",
+)
+
+CONCURRENCY_AUDIT_PATTERNS = (
+    "engine/application/**",
+    "engine/core/log/async_log_sink.*",
+    "engine/jobs/**",
+    "engine/networking/**",
+    "engine/rendering/**",
+    "engine/resource/**",
+    "tests/integration/**",
+    "tests/unit/jobs/**",
+    "tests/unit/networking/**",
+    "tests/unit/rendering/**",
+)
+
+BENCHMARK_AUDIT_PATTERNS = (
+    "CMakeLists.txt",
+    "CMakePresets.json",
+    "cmake/**",
+    "engine/core/**",
+    "engine/math/**",
+    "engine/serialization/**",
+    "tests/benchmark/**",
+    "tools/benchmark/**",
+    "docs/reference/benchmark/**",
+)
+
 
 @dataclass(frozen=True)
 class Classification:
+    requires_cpp: bool
+    requires_sanitizers: bool
+    requires_concurrency_audit: bool
+    requires_benchmark: bool
     requires_gpu: bool
+    cpp_paths: list[str]
+    concurrency_paths: list[str]
+    benchmark_paths: list[str]
     matched_paths: list[str]
     matched_patterns: list[str]
 
     def as_dict(self) -> dict[str, object]:
         return {
+            "requires_cpp": self.requires_cpp,
+            "requires_sanitizers": self.requires_sanitizers,
+            "requires_concurrency_audit": self.requires_concurrency_audit,
+            "requires_benchmark": self.requires_benchmark,
             "requires_gpu": self.requires_gpu,
+            "cpp_paths": self.cpp_paths,
+            "concurrency_paths": self.concurrency_paths,
+            "benchmark_paths": self.benchmark_paths,
             "matched_paths": self.matched_paths,
             "matched_patterns": self.matched_patterns,
         }
@@ -57,22 +102,43 @@ def normalize_path(path: str) -> str:
     return PurePosixPath(normalized).as_posix()
 
 
+def _matches_any(path: str, patterns: tuple[str, ...]) -> bool:
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
+
+
+def _matching_paths(paths: list[str], patterns: tuple[str, ...]) -> list[str]:
+    return [path for path in paths if _matches_any(path, patterns)]
+
+
 def classify_paths(paths: list[str]) -> Classification:
+    normalized_paths = [normalize_path(path) for path in paths if path.strip()]
+    cpp_paths = [
+        path for path in normalized_paths if not _matches_any(path, CPP_SKIP_PATTERNS)
+    ]
+    concurrency_paths = _matching_paths(normalized_paths, CONCURRENCY_AUDIT_PATTERNS)
+    benchmark_paths = _matching_paths(normalized_paths, BENCHMARK_AUDIT_PATTERNS)
     matched_paths: list[str] = []
     matched_patterns: list[str] = []
 
-    for raw_path in paths:
-        if not raw_path.strip():
-            continue
-        path = normalize_path(raw_path)
+    for path in normalized_paths:
         for pattern in GPU_GATE_PATTERNS:
             if fnmatch.fnmatchcase(path, pattern):
                 matched_paths.append(path)
                 matched_patterns.append(pattern)
                 break
 
+    # An empty or unavailable diff must fail closed. Manual dispatches can provide an explicit
+    # representative path when they intentionally want a narrower classification.
+    requires_cpp = not normalized_paths or bool(cpp_paths)
     return Classification(
+        requires_cpp=requires_cpp,
+        requires_sanitizers=requires_cpp,
+        requires_concurrency_audit=bool(concurrency_paths),
+        requires_benchmark=bool(benchmark_paths),
         requires_gpu=bool(matched_paths),
+        cpp_paths=cpp_paths,
+        concurrency_paths=concurrency_paths,
+        benchmark_paths=benchmark_paths,
         matched_paths=matched_paths,
         matched_patterns=matched_patterns,
     )
@@ -97,11 +163,28 @@ def _write_github_outputs(classification: Classification) -> None:
         return
 
     with open(output_path, "a", encoding="utf-8") as output:
+        output.write(f"requires_cpp={str(classification.requires_cpp).lower()}\n")
+        output.write(
+            f"requires_sanitizers={str(classification.requires_sanitizers).lower()}\n"
+        )
+        output.write(
+            "requires_concurrency_audit="
+            f"{str(classification.requires_concurrency_audit).lower()}\n"
+        )
+        output.write(
+            f"requires_benchmark={str(classification.requires_benchmark).lower()}\n"
+        )
         output.write(f"requires_gpu={str(classification.requires_gpu).lower()}\n")
-        output.write("matched_paths<<EOF\n")
-        for path in classification.matched_paths:
-            output.write(f"{path}\n")
-        output.write("EOF\n")
+        for name, paths in (
+            ("cpp_paths", classification.cpp_paths),
+            ("concurrency_paths", classification.concurrency_paths),
+            ("benchmark_paths", classification.benchmark_paths),
+            ("matched_paths", classification.matched_paths),
+        ):
+            output.write(f"{name}<<EOF\n")
+            for path in paths:
+                output.write(f"{path}\n")
+            output.write("EOF\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -134,6 +217,13 @@ def main(argv: list[str] | None = None) -> int:
     _write_github_outputs(classification)
 
     if args.format == "github":
+        print(f"requires_cpp={str(classification.requires_cpp).lower()}")
+        print(f"requires_sanitizers={str(classification.requires_sanitizers).lower()}")
+        print(
+            "requires_concurrency_audit="
+            f"{str(classification.requires_concurrency_audit).lower()}"
+        )
+        print(f"requires_benchmark={str(classification.requires_benchmark).lower()}")
         print(f"requires_gpu={str(classification.requires_gpu).lower()}")
         if classification.matched_paths:
             print("matched_paths:")
