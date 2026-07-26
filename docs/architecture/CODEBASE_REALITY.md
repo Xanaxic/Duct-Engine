@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 生成日期：2026-07-25（全局与本批涉及模块 LOC 已按磁盘重新枚举：engine 总计 128,760 LOC / 808 个 `.h/.cpp` 文件）；CV-6 文档决策同步：2026-07-26（无代码/LOC 变更）
+> 生成日期：2026-07-26（全局与本批涉及模块 LOC 已按磁盘重新枚举：engine 总计 130,462 LOC / 813 个 `.h/.cpp` 文件）；CV-6 文档决策同步：2026-07-26（无代码/LOC 变更）
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前 `engine/` 已有 **128,760 LOC / 808 个 engine `.h/.cpp` 文件**，`engine/` 下有 **41 个真实
+当前 `engine/` 已有 **130,462 LOC / 813 个 engine `.h/.cpp` 文件**，`engine/` 下有 **41 个真实
 静态库 target**（含 E6 新增的 `duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、
 `duct_editor_project`（位于 `engine/tools/`），E7 新增的 `duct_ui_runtime` 与 `duct_dgui`、`duct_editor_surfaces`，以及
 RF-05~RF-11 新增/硬化的 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、
@@ -293,14 +293,14 @@ L0 平台
 >   末尾的 LF 产生一个空 segment，LOC 偏高约 639 行，同样不标准。
 > - 跨 shell 验证（Linux/Bash 可直接复现）：`wc -l $(find engine -name '*.h' -o -name '*.cpp')`。
 
-- `engine/` 自写代码：**128,760 LOC**，**808** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**255,495 LOC**，**1,317** 个 `.h/.cpp` 文件。
-     - 口径拆分：`engine/` 128,760 + `editor-app/` 13,005 + `runtime-app/` 108 + `tests/` 92,937 + `labs/` 13,027 + `tools/` 4,411 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
+- `engine/` 自写代码：**130,462 LOC**，**813** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**257,755 LOC**，**1,322** 个 `.h/.cpp` 文件。
+     - 口径拆分：`engine/` 130,462 + `editor-app/` 13,005 + `runtime-app/` 108 + `tests/` 93,495 + `labs/` 13,027 + `tools/` 4,411 + `extern/imguizmo/` 3,247 + `shaders/` 0（无 `.h/.cpp`）。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
 - `engine/` 静态库 target：**41** 个（含 E6 新增：`duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`（位于 `engine/tools/`），E7 新增 `duct_ui_runtime`、`duct_dgui`、`duct_editor_surfaces`，RF-05~RF-11/E8 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`，S1-D 新增 `duct_startup_presentation`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **5** 个 opt-in lab（`rendering_lab`、`native_chrome_lab`、`startup_handoff_probe`、`multi_window_presentation_probe`、`multi_window_lab`，需 `DUCT_BUILD_LABS=ON`）。
 - 测试源码文件：**369** 个。
-- 快照日期：2026-07-25（per-module LOC 经磁盘重新枚举校准为 `Measure-Object -Line` 口径）。
+- 快照日期：2026-07-26（per-module LOC 经磁盘重新枚举校准为 `Measure-Object -Line` 口径）。
 
 ### 怎么自己复核这份报告（PowerShell，统一使用 `Measure-Object -Line` 口径）
 
