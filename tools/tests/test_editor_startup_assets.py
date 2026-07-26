@@ -149,6 +149,18 @@ def test_font_or_license_drift_is_rejected(tmp_path: Path) -> None:
         CHECKER.validate_bundle(repo_root, MANIFEST_PATH)
 
 
+def test_license_line_endings_are_canonicalized(tmp_path: Path) -> None:
+    repo_root = _copy_bundle(tmp_path)
+    manifest = _manifest(repo_root)
+    source_license = repo_root / manifest["fonts"][0]["sourceLicensePath"]
+    startup_license = repo_root / manifest["fonts"][0]["licensePath"]
+    canonical = source_license.read_bytes().replace(b"\r\n", b"\n")
+    source_license.write_bytes(canonical)
+    startup_license.write_bytes(canonical.replace(b"\n", b"\r\n"))
+
+    assert CHECKER.validate_bundle(repo_root, MANIFEST_PATH) == 8
+
+
 def test_manifest_path_escape_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(CHECKER.StartupAssetValidationError, match="escape"):
         CHECKER._resolve_repo_path(tmp_path, "../outside.jpg", "test.path")

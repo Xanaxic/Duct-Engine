@@ -4,6 +4,7 @@ import json
 import shutil
 import struct
 import subprocess
+import sys
 import zlib
 from pathlib import Path
 
@@ -47,6 +48,8 @@ def _write_solid_rgba_png(
 def _run_exact_verifier(
     capture: Path, baseline: Path
 ) -> subprocess.CompletedProcess[str]:
+    if sys.platform != "win32":
+        pytest.skip("The exact RGBA verifier requires Windows GDI+")
     shell = _powershell()
     if shell is None:
         pytest.skip("PowerShell is required to exercise the Windows RGBA verifier")

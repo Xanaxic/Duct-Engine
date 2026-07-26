@@ -11,4 +11,6 @@ resources/source/design/startup/*.png binary
 resources/engine/startup/editor/*.jpg binary
 resources/engine/startup/editor/*.json text eol=lf
 resources/engine/startup/editor/*.md text eol=lf
+resources/engine/startup/editor/fonts/*.txt text eol=lf
+resources/source/ui/fonts/*.txt text eol=lf
 tests/data/project_compat/v1/** text eol=lf

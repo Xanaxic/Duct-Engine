@@ -17,6 +17,7 @@ from typing import Any
 from check_editor_startup_assets import (
     DEFAULT_MANIFEST,
     StartupAssetValidationError,
+    _canonical_license_text,
     validate_bundle,
 )
 
@@ -116,9 +117,9 @@ def _render_readme(manifest: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "Both fonts are byte-identical copies of the source files under "
-            "`resources/source/ui/fonts/` and remain covered by the checked-in SIL Open Font "
-            "License 1.1 texts.",
+            "Both font binaries are byte-identical copies of the source files under "
+            "`resources/source/ui/fonts/`. Their checked-in SIL Open Font License 1.1 texts "
+            "use canonical UTF-8 LF bytes so manifest hashes are checkout-platform independent.",
             "",
             "## Regeneration and validation",
             "",
@@ -209,6 +210,8 @@ def build(repo_root: Path, manifest_path: Path) -> int:
             source_path = _resolve(repo_root, font[source_key])
             output_path = _resolve(repo_root, font[output_key])
             data = source_path.read_bytes()
+            if source_key == "sourceLicensePath":
+                data = _canonical_license_text(data, f"font {font['role']} source license")
             font[hash_key] = _sha256(data)
             if output_path not in copied_paths:
                 generated.append((output_path, data))

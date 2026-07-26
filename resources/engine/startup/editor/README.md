@@ -29,10 +29,10 @@ These copies are deliberately independent from `resources/engine/ui/` so future 
 
 | Role | Font | Font SHA-256 | License | License SHA-256 |
 |---|---|---|---|---|
-| mono | `JetBrainsMono-Regular.ttf` | `e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1` | `JetBrainsMono-OFL.txt` | `0f4fad8b540800d694358d1cc197c7a8b129c9f658e072cb062d2d920a7b69fd` |
-| subject | `Inter-Regular.ttf` | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` | `Inter-LICENSE.txt` | `b3195af0fb14368d1b3b10fb9d3fe503b7163ea083859d2ee553bc74da07c320` |
+| mono | `JetBrainsMono-Regular.ttf` | `e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1` | `JetBrainsMono-OFL.txt` | `c1ab7c666206842a02b35b30770dac0d7a10156ed401c9defc3f02a754d89e90` |
+| subject | `Inter-Regular.ttf` | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` | `Inter-LICENSE.txt` | `262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a` |
 
-Both fonts are byte-identical copies of the source files under `resources/source/ui/fonts/` and remain covered by the checked-in SIL Open Font License 1.1 texts.
+Both font binaries are byte-identical copies of the source files under `resources/source/ui/fonts/`. Their checked-in SIL Open Font License 1.1 texts use canonical UTF-8 LF bytes so manifest hashes are checkout-platform independent.
 
 ## Regeneration and validation
 

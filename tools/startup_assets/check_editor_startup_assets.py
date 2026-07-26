@@ -122,6 +122,17 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _canonical_license_text(data: bytes, label: str) -> bytes:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise StartupAssetValidationError(f"{label} must be UTF-8 text") from error
+    normalized = text.replace("\r\n", "\n")
+    if "\r" in normalized:
+        raise StartupAssetValidationError(f"{label} contains unsupported bare CR line endings")
+    return normalized.encode("utf-8")
+
+
 def _read_required_file(path: Path, label: str) -> bytes:
     if not path.is_file():
         raise StartupAssetValidationError(f"missing {label}: {path}")
@@ -362,16 +373,20 @@ def _validate_fonts(repo_root: Path, entries: object) -> list[tuple[Path, str]]:
         font_hash = _require_sha256(entry.get("sha256"), f"font {role}.sha256")
         if font_data != source_data or _sha256_bytes(font_data) != font_hash:
             raise StartupAssetValidationError(f"{role} startup font is not byte-identical to source")
-        license_data = _read_required_file(license_path, f"{role} startup font license")
-        source_license_data = _read_required_file(
-            source_license_path, f"{role} source font license"
+        license_data = _canonical_license_text(
+            _read_required_file(license_path, f"{role} startup font license"),
+            f"{role} startup font license",
+        )
+        source_license_data = _canonical_license_text(
+            _read_required_file(source_license_path, f"{role} source font license"),
+            f"{role} source font license",
         )
         license_hash = _require_sha256(
             entry.get("licenseSha256"), f"font {role}.licenseSha256"
         )
         if license_data != source_license_data or _sha256_bytes(license_data) != license_hash:
             raise StartupAssetValidationError(
-                f"{role} startup font license is not byte-identical to source"
+                f"{role} startup font license is not canonical-text-identical to source"
             )
         checked.extend(((path, font_hash), (license_path, license_hash)))
     if seen_roles != {"mono", "subject"}:
