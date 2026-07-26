@@ -4,16 +4,16 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `3`
-- Semantic roles: `27`
-- Packed variants: `29`
+- Semantic roles: `28`
+- Packed variants: `31`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
 
 | Atlas | Scale-independent Size | Generated Atlas SHA-256 |
 | --- | --- | --- |
-| `duct_editor_brand_1x` | `256x48` | `a438c3827d5e17e372a9bace8fdc42185b729869bace9cbbb0de07ce5c237a9f` |
-| `duct_editor_brand_2x` | `512x96` | `46c393b09dc77316daee61921872638330916d46db5662bdb0c63971fcf049ab` |
+| `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
+| `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
 | `duct_editor_icons` | `512x98` | `df4f9a56eb7d89bf5102790437d109793bcebb18ed7c5bfc9f2ca3cd659d6ebd` |
 
 ## Role Mapping
@@ -22,8 +22,10 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `DuctLogo` | `1x` | `duct_editor_brand_1x` | Duct Logo | `brand` | `resources/source/design/brand/brand-duct-mark-metal-512.svg` | `51e67cbf4798c0bc8d176368339fc23afd2242ccbc7ab7a9c499532463a38f75` | `0,0,48,48` |
 | `DuctWordmark` | `1x` | `duct_editor_brand_1x` | Duct Wordmark | `brand` | `resources/source/design/brand/brand-duct-wordmark-metal-512.svg` | `2d033c4881197a1b5a8520f4489cbc945896c441e1cba33c3d41fc327947b383` | `52,0,112,20` |
+| `DuctEditorWordmark` | `1x` | `duct_editor_brand_1x` | Duct Editor Wordmark | `brand` | `resources/source/design/brand/brand-duct-editor-wordmark-512.svg` | `a1438f6e0052742e3dbc8d511e8fa0b0cf10f2832422c259bb2c67f475763a97` | `0,52,256,32` |
 | `DuctLogo` | `2x` | `duct_editor_brand_2x` | Duct Logo | `brand` | `resources/source/design/brand/brand-duct-mark-metal-512.svg` | `51e67cbf4798c0bc8d176368339fc23afd2242ccbc7ab7a9c499532463a38f75` | `0,0,96,96` |
 | `DuctWordmark` | `2x` | `duct_editor_brand_2x` | Duct Wordmark | `brand` | `resources/source/design/brand/brand-duct-wordmark-metal-512.svg` | `2d033c4881197a1b5a8520f4489cbc945896c441e1cba33c3d41fc327947b383` | `104,0,224,40` |
+| `DuctEditorWordmark` | `2x` | `duct_editor_brand_2x` | Duct Editor Wordmark | `brand` | `resources/source/design/brand/brand-duct-editor-wordmark-512.svg` | `a1438f6e0052742e3dbc8d511e8fa0b0cf10f2832422c259bb2c67f475763a97` | `0,104,512,64` |
 | `ChromeMinimize` | `1x` | `duct_editor_icons` | Chrome Minimize | `icon` | `resources/source/design/icons/20/icon-window-minimize-20-regular.svg` | `be1bed5ea460e5554b91a823724e3cf94fe09c6dfbd8ab85ea5073b0cd5ea72a` | `0,0,20,20` |
 | `ChromeMaximize` | `1x` | `duct_editor_icons` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `22,0,20,20` |
 | `ChromeUnmaximize` | `1x` | `duct_editor_icons` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `959b9c3f7c90cd76f07edb375905c6db80844264971dbe30cb0074147ab2cc51` | `44,0,20,20` |

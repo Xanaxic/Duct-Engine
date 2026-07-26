@@ -22,6 +22,11 @@ Preview 就是设计效果图的地方，不是"粗糙占位"。`docs/reference/
 `duct_editor --editor-preview` —— editor-app 内的第二条渲染路线，在 bootstrap 分支进入独立
 render path。app 本地代码，裸 ImGui draw list。
 
+补充硬约束：该 HTML 不只是信息架构参考。其每个块的相对布局、块名称和用途均为本
+preview 的权威输入；实现不得擅自合并、重命名、重排或改变用途。允许调整的是视觉语言、
+精确尺寸、间距、颜色、字重和图标表现。特别是 HTML 中 Work Tray 横跨 Context Deck、
+Viewport 与右侧信息栈的关系必须保留。
+
 与 Project Manager preview 同构（`--pm-visual-preview` → `EditorBootstrap` → render path 分支）。
 
 **不放 `labs/`**：`AGENTS.md:205` 规定 labs 只能向下依赖 `engine/`，不得 include `editor-app/`；

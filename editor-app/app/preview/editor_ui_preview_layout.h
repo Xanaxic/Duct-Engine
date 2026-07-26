@@ -1,0 +1,48 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+
+namespace duct::editor {
+
+struct EditorUiPreviewRect {
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+};
+
+struct EditorUiPreviewMetrics {
+    float titleBarHeight = 44.0F;
+    float globalToolbarHeight = 34.0F;
+    float contextToolbarHeight = 30.0F;
+    float toolRailWidth = 34.0F;
+    float contextDeckWidth = 240.0F;
+    float rightPanelWidth = 320.0F;
+    float workTrayHeight = 30.0F;
+    float statusBarHeight = 22.0F;
+    float viewportToolbarHeight = 28.0F;
+    float rightPanelSplitterHeight = 3.0F;
+    float scenePanelRatio = 0.42F;
+};
+
+struct EditorUiPreviewLayout {
+    EditorUiPreviewRect titleBar;
+    EditorUiPreviewRect globalToolbar;
+    EditorUiPreviewRect contextToolbar;
+    EditorUiPreviewRect toolRail;
+    EditorUiPreviewRect contextDeck;
+    EditorUiPreviewRect viewport;
+    EditorUiPreviewRect viewportToolbar;
+    EditorUiPreviewRect scenePanel;
+    EditorUiPreviewRect rightPanelSplitter;
+    EditorUiPreviewRect contextInspector;
+    EditorUiPreviewRect workTray;
+    EditorUiPreviewRect statusBar;
+};
+
+[[nodiscard]] auto
+BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
+                           const EditorUiPreviewMetrics& metrics = EditorUiPreviewMetrics{})
+    -> Result<EditorUiPreviewLayout>;
+
+} // namespace duct::editor

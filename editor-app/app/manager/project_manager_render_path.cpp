@@ -1,6 +1,7 @@
 #include "project_manager_render_path.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
+#include "editor-app/app/preview/editor_ui_preview_surface.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
@@ -193,6 +194,7 @@ struct ProjectManagerRenderPath::Impl {
     bool haveLastTime = false;
 
     std::unique_ptr<ProjectManagerSurfaceRoute> surfaceRoute;
+    bool editorUiPreview = false;
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario surfaceScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTargetSnapshot> pendingVisualTargetSnapshot;
@@ -322,16 +324,19 @@ struct ProjectManagerRenderPath::Impl {
 
     [[nodiscard]] auto DrawManager(app::EngineContext& engine, EditorUiFrameSession& uiSession)
         -> Result<void> {
-        const bool customChrome =
-            chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
-        const float chromeInset =
-            customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
-                         : 0.0F;
         auto dguiFrameResult = uiSession.ActiveDguiFrame();
         if (dguiFrameResult.IsErr()) {
             return Result<void>::Err(std::move(dguiFrameResult).TakeError());
         }
         auto& dguiFrame = dguiFrameResult.Unwrap().get();
+        if (editorUiPreview) {
+            return DrawEditorUiPreviewSurface(engine, chromeController, dguiFrame);
+        }
+        const bool customChrome =
+            chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
+        const float chromeInset =
+            customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
+                         : 0.0F;
         auto windowResult = dgui::DguiWindowScope::Begin(
             dguiFrame, dgui::DguiWindowDesc{
                            .stableId = "duct.project_manager",
@@ -402,6 +407,15 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
             "ProjectManager visual target requires protected capture synchronization",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.editorUiPreview &&
+        (desc.visualPreview || desc.visualPreviewCaptureSync ||
+         desc.visualPreviewTarget.has_value() || desc.launchRequestSink != nullptr ||
+         desc.startupError.has_value() || desc.workspaceRecovery.has_value())) {
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            ErrorCode::InvalidData,
+            "Editor UI preview cannot be combined with Project Manager launch state",
+            duct::ErrorSubsystem::Editor);
+    }
     auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
         return duct::PropagateError(std::move(setupDescResult).TakeError(),
@@ -418,7 +432,9 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
 
     auto chromeTokens = path->impl_->chromeController.LayoutTokens();
     chromeTokens.titleBarHeight =
-        static_cast<std::int32_t>(ProjectManagerSurfaceRoute::ChromeHeight());
+        desc.editorUiPreview
+            ? 44
+            : static_cast<std::int32_t>(ProjectManagerSurfaceRoute::ChromeHeight());
     chromeTokens.buttonWidth = 46;
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
@@ -448,45 +464,52 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
 
     path->impl_->shaderDir = shaderDir;
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
+    path->impl_->editorUiPreview = desc.editorUiPreview;
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
     const auto surfaceScenario =
         desc.visualPreview ? desc.visualPreviewScenario : ProjectManagerPreviewScenario::Projects;
     path->impl_->surfaceScenario = surfaceScenario;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
-    Result<ProjectManagerSurfaceRoute> route = [&desc, surfaceScenario]() {
-        if (desc.visualPreview) {
-            return ProjectManagerSurfaceRoute::CreatePreview(
-                surfaceScenario, std::move(desc.startupError), desc.visualPreviewTarget);
+    if (!desc.editorUiPreview) {
+        Result<ProjectManagerSurfaceRoute> route = [&desc, surfaceScenario]() {
+            if (desc.visualPreview) {
+                return ProjectManagerSurfaceRoute::CreatePreview(
+                    surfaceScenario, std::move(desc.startupError), desc.visualPreviewTarget);
+            }
+            auto indexPath = ResolveEditorRecentProjectsPath();
+            if (indexPath.IsErr()) {
+                return Result<ProjectManagerSurfaceRoute>::Err(std::move(indexPath).TakeError());
+            }
+            if (desc.launchRequestSink == nullptr) {
+                return Result<ProjectManagerSurfaceRoute>::Err(
+                    ErrorCode::InvalidData,
+                    "Formal Project Manager render path requires a workspace launch sink",
+                    ErrorSubsystem::Editor);
+            }
+            return ProjectManagerSurfaceRoute::CreateFormal(
+                std::move(indexPath).Unwrap(), *desc.launchRequestSink,
+                std::move(desc.startupError), std::move(desc.workspaceRecovery));
+        }();
+        if (route.IsErr()) {
+            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+                std::move(route).TakeError());
         }
-        auto indexPath = ResolveEditorRecentProjectsPath();
-        if (indexPath.IsErr()) {
-            return Result<ProjectManagerSurfaceRoute>::Err(std::move(indexPath).TakeError());
-        }
-        if (desc.launchRequestSink == nullptr) {
-            return Result<ProjectManagerSurfaceRoute>::Err(
-                ErrorCode::InvalidData,
-                "Formal Project Manager render path requires a workspace launch sink",
-                ErrorSubsystem::Editor);
-        }
-        return ProjectManagerSurfaceRoute::CreateFormal(
-            std::move(indexPath).Unwrap(), *desc.launchRequestSink, std::move(desc.startupError),
-            std::move(desc.workspaceRecovery));
-    }();
-    if (route.IsErr()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(std::move(route).TakeError());
+        path->impl_->surfaceRoute =
+            std::make_unique<ProjectManagerSurfaceRoute>(std::move(route).Unwrap());
     }
-    path->impl_->surfaceRoute =
-        std::make_unique<ProjectManagerSurfaceRoute>(std::move(route).Unwrap());
 
-    DUCT_LOG_INFO(kLogCategory, desc.visualPreview
-                                    ? "Project Manager mock-backed dev scenario created"
-                                    : "Project Manager ProjectIndex-backed formal surface created");
+    DUCT_LOG_INFO(kLogCategory,
+                  desc.editorUiPreview
+                      ? "Editor UI app-local visual preview created"
+                      : (desc.visualPreview
+                             ? "Project Manager mock-backed dev scenario created"
+                             : "Project Manager ProjectIndex-backed formal surface created"));
     return Result<std::unique_ptr<ProjectManagerRenderPath>>::Ok(std::move(path));
 }
 
 auto ProjectManagerRenderPath::Name() const noexcept -> std::string_view {
-    return "project_manager";
+    return impl_->editorUiPreview ? "editor_ui_preview" : "project_manager";
 }
 
 auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
@@ -494,18 +517,21 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     if (init.IsErr()) {
         return init;
     }
-    auto advancedOperations = impl_->surfaceRoute->AdvancePendingOperations(engine);
-    if (advancedOperations.IsErr()) {
-        return advancedOperations;
-    }
-    if (impl_->nativeDialogCloseGuard.TakeDeferredQuitRequest(
-            impl_->surfaceRoute->HasPendingNativeDialog())) {
-        if (engine.applicationControl == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager deferred close requires application control",
-                                     duct::ErrorSubsystem::Editor);
+    if (impl_->surfaceRoute != nullptr) {
+        auto advancedOperations = impl_->surfaceRoute->AdvancePendingOperations(engine);
+        if (advancedOperations.IsErr()) {
+            return advancedOperations;
         }
-        engine.applicationControl->RequestQuit();
+        if (impl_->nativeDialogCloseGuard.TakeDeferredQuitRequest(
+                impl_->surfaceRoute->HasPendingNativeDialog())) {
+            if (engine.applicationControl == nullptr) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ProjectManager deferred close requires application control",
+                    duct::ErrorSubsystem::Editor);
+            }
+            engine.applicationControl->RequestQuit();
+        }
     }
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
@@ -524,18 +550,23 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     }
     auto uiSession = std::move(sessionResult).Unwrap();
 
-    auto actionFrame = impl_->surfaceRoute->BeginActionFrame();
-    if (actionFrame.IsErr()) {
-        auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
-        if (aborted.IsErr()) {
-            return aborted;
+    if (impl_->surfaceRoute != nullptr) {
+        auto actionFrame = impl_->surfaceRoute->BeginActionFrame();
+        if (actionFrame.IsErr()) {
+            auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
+            if (aborted.IsErr()) {
+                return aborted;
+            }
+            return actionFrame;
         }
-        return actionFrame;
     }
 
     auto draw = impl_->DrawManager(engine, uiSession);
     if (draw.IsErr()) {
-        auto actionsAborted = impl_->surfaceRoute->AbortActionFrame();
+        Result<void> actionsAborted = Result<void>::Ok();
+        if (impl_->surfaceRoute != nullptr) {
+            actionsAborted = impl_->surfaceRoute->AbortActionFrame();
+        }
         auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
         if (actionsAborted.IsErr()) {
             return actionsAborted;
@@ -548,21 +579,26 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
 
     auto end = impl_->uiHost->FinalizeFrame(std::move(uiSession));
     if (end.IsErr()) {
-        auto actionsAborted = impl_->surfaceRoute->AbortActionFrame();
+        Result<void> actionsAborted = Result<void>::Ok();
+        if (impl_->surfaceRoute != nullptr) {
+            actionsAborted = impl_->surfaceRoute->AbortActionFrame();
+        }
         if (actionsAborted.IsErr()) {
             return actionsAborted;
         }
         return Result<void>::Err(std::move(end).TakeError());
     }
-    auto actionsFinalized = impl_->surfaceRoute->FinalizeActionFrame();
-    if (actionsFinalized.IsErr()) {
-        return actionsFinalized;
+    if (impl_->surfaceRoute != nullptr) {
+        auto actionsFinalized = impl_->surfaceRoute->FinalizeActionFrame();
+        if (actionsFinalized.IsErr()) {
+            return actionsFinalized;
+        }
+        auto committed = impl_->surfaceRoute->CommitFinalizedFrameActions(engine);
+        if (committed.IsErr()) {
+            return committed;
+        }
+        impl_->pendingVisualTargetSnapshot = impl_->surfaceRoute->CurrentVisualTargetSnapshot();
     }
-    auto committed = impl_->surfaceRoute->CommitFinalizedFrameActions(engine);
-    if (committed.IsErr()) {
-        return committed;
-    }
-    impl_->pendingVisualTargetSnapshot = impl_->surfaceRoute->CurrentVisualTargetSnapshot();
     return Result<void>::Ok();
 }
 
@@ -1012,6 +1048,9 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
 
 auto ProjectManagerRenderPath::OnCloseRequested(app::EngineContext& /*engine*/)
     -> Result<app::CloseDecision> {
+    if (impl_ != nullptr && impl_->editorUiPreview) {
+        return Result<app::CloseDecision>::Ok(app::CloseDecision::Proceed);
+    }
     if (impl_ == nullptr || impl_->surfaceRoute == nullptr) {
         return Result<app::CloseDecision>::Err(ErrorCode::NotInitialized,
                                                "ProjectManager surface route is not initialized",

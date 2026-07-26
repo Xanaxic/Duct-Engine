@@ -12,6 +12,7 @@ namespace duct::ui_theme {
 enum class EditorIconRole {
     DuctLogo,
     DuctWordmark,
+    DuctEditorWordmark,
     ChromeMinimize,
     ChromeMaximize,
     ChromeUnmaximize,
@@ -52,6 +53,7 @@ struct EditorIconRoleInfo {
 inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIconRoles{{
     {EditorIconRole::DuctLogo, "DuctLogo", "Duct Logo", "brand"},
     {EditorIconRole::DuctWordmark, "DuctWordmark", "Duct Wordmark", "brand"},
+    {EditorIconRole::DuctEditorWordmark, "DuctEditorWordmark", "Duct Editor Wordmark", "brand"},
     {EditorIconRole::ChromeMinimize, "ChromeMinimize", "Chrome Minimize", "icon"},
     {EditorIconRole::ChromeMaximize, "ChromeMaximize", "Chrome Maximize", "icon"},
     {EditorIconRole::ChromeUnmaximize, "ChromeUnmaximize", "Chrome Unmaximize", "icon"},

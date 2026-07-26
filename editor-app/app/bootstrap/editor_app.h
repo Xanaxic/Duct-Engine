@@ -124,6 +124,10 @@ struct EditorProjectManagerLaunchDesc {
     std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
 };
 
+struct EditorUiPreviewLaunchDesc {
+    std::optional<std::filesystem::path> engineResourceRoot;
+};
+
 /// Build and run the editor application: injects EditorRenderPath via
 /// ApplicationDesc::renderPathFactory and runs the app loop.
 /// Startup-aware wiring may return a recoverable pre-ready failure as a typed outcome; errors
@@ -133,5 +137,9 @@ struct EditorProjectManagerLaunchDesc {
 
 [[nodiscard]] auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     -> duct::Result<ProjectManagerRunResult>;
+
+/// Run the dev-only app-local Editor UI visual experiment.
+[[nodiscard]] auto RunEditorUiPreview(const EditorUiPreviewLaunchDesc& launchDesc)
+    -> duct::Result<void>;
 
 } // namespace duct::editor

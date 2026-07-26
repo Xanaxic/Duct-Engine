@@ -247,6 +247,18 @@ def test_upper_layer_direct_imgui_call_is_rejected(tmp_path: Path) -> None:
     assert any("must not call Dear ImGui" in violation.description for violation in violations)
 
 
+def test_app_local_editor_ui_preview_native_surface_is_explicitly_allowed(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/preview/editor_ui_preview_surface.cpp",
+        "#include <imgui.h>\nvoid Draw() { ImGui::Button(\"preview\"); }\n",
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
 def test_dgui_native_implementation_is_explicitly_allowed(tmp_path: Path) -> None:
     module = _load_module()
     _write(tmp_path / "engine/ui/dgui/dgui_native.cpp", "#include <imgui.h>\nvoid Draw() { ImGui::Button(\"x\"); }\n")

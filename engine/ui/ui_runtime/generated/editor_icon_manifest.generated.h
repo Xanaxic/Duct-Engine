@@ -21,17 +21,19 @@ struct GeneratedEditorIconAtlasLayout {
 
 inline constexpr std::array<GeneratedEditorIconAtlasLayout, 3>
     kGeneratedEditorIconAtlasLayouts{{
-        GeneratedEditorIconAtlasLayout{"duct_editor_brand_1x", "/engine/ui/brand/duct_editor_brand_1x.png", 256, 48},
-        GeneratedEditorIconAtlasLayout{"duct_editor_brand_2x", "/engine/ui/brand/duct_editor_brand_2x.png", 512, 96},
+        GeneratedEditorIconAtlasLayout{"duct_editor_brand_1x", "/engine/ui/brand/duct_editor_brand_1x.png", 256, 84},
+        GeneratedEditorIconAtlasLayout{"duct_editor_brand_2x", "/engine/ui/brand/duct_editor_brand_2x.png", 512, 168},
         GeneratedEditorIconAtlasLayout{"duct_editor_icons", "/engine/ui/icons/duct_editor_icons.png", 512, 98},
     }};
 
-inline constexpr std::array<UiIconManifestEntry, 29>
+inline constexpr std::array<UiIconManifestEntry, 31>
     kGeneratedEditorIconManifestEntries{{
         {::duct::ui_theme::EditorIconRole::DuctLogo, 0, UiIconPixelRect{0, 0, 48, 48}, 1.0F},
         {::duct::ui_theme::EditorIconRole::DuctWordmark, 0, UiIconPixelRect{52, 0, 112, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::DuctEditorWordmark, 0, UiIconPixelRect{0, 52, 256, 32}, 1.0F},
         {::duct::ui_theme::EditorIconRole::DuctLogo, 1, UiIconPixelRect{0, 0, 96, 96}, 2.0F},
         {::duct::ui_theme::EditorIconRole::DuctWordmark, 1, UiIconPixelRect{104, 0, 224, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::DuctEditorWordmark, 1, UiIconPixelRect{0, 104, 512, 64}, 2.0F},
         {::duct::ui_theme::EditorIconRole::ChromeMinimize, 2, UiIconPixelRect{0, 0, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::ChromeMaximize, 2, UiIconPixelRect{22, 0, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::ChromeUnmaximize, 2, UiIconPixelRect{44, 0, 20, 20}, 1.0F},

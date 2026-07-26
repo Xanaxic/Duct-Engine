@@ -40,6 +40,8 @@ enum class EditorBuildKind : std::uint8_t {
 struct EditorBootstrapDesc {
     std::optional<std::filesystem::path> projectPath;
     std::optional<std::filesystem::path> engineResourceRoot;
+    // Dev-only app-local editor workspace visual experiment.
+    bool editorUiPreview = false;
     // Dev-only deterministic Project Manager scenario. The formal entry uses the same renderer.
     bool pmVisualPreview = false;
     // App-private synchronization for the visual capture harness.

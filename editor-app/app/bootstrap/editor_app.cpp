@@ -331,4 +331,51 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     return Result<ProjectManagerRunResult>::Ok(launchRequestSink.TakeRunResult());
 }
 
+auto RunEditorUiPreview(const EditorUiPreviewLaunchDesc& launchDesc) -> duct::Result<void> {
+#if defined(DUCT_RELEASE)
+    (void)launchDesc;
+    return Result<void>::Err(ErrorCode::InvalidState,
+                             "Editor UI preview is unavailable in release editor builds",
+                             ErrorSubsystem::Editor);
+#else
+    const platform::WindowChromeMode windowChromeMode = DefaultProjectManagerWindowChromeMode();
+    app::ApplicationDesc desc;
+    desc.configPath = "config/project_manager.toml";
+    desc.projectPath.reset();
+    desc.engineResourceRoot = launchDesc.engineResourceRoot;
+    desc.renderPathRequiresEngineResources = true;
+    desc.windowChromeMode = windowChromeMode;
+    desc.windowSystemPreference = DefaultProjectManagerWindowSystemPreference();
+    desc.windowSizeConstraints = platform::WindowSizeConstraints{
+        .minimumWidth = 1024,
+        .minimumHeight = 640,
+        .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
+        .accessibleTitleBarHeight = 44,
+        .accessibleHorizontalSpan = 64,
+    };
+    desc.renderPathFactory =
+        [windowChromeMode](
+            app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
+        ProjectManagerRenderPathDesc pathDesc{
+            .editorUiPreview = true,
+            .windowChromeMode = windowChromeMode,
+        };
+        auto pathResult = ProjectManagerRenderPath::Create(
+            context.engine, std::string(context.shaderDirectory), std::move(pathDesc));
+        if (pathResult.IsErr()) {
+            return Result<app::RenderPathRuntimeContract>::Err(std::move(pathResult).TakeError());
+        }
+        return app::RenderPathRuntimeContract::CreateManagedImported(
+            std::move(pathResult).Unwrap());
+    };
+
+    DUCT_LOG_INFO(kLogCategory, "Creating app-local Editor UI preview");
+    auto appResult = app::Application::Create(desc);
+    if (appResult.IsErr()) {
+        return Result<void>::Err(std::move(appResult).TakeError());
+    }
+    return std::move(appResult).Unwrap().Run();
+#endif
+}
+
 } // namespace duct::editor

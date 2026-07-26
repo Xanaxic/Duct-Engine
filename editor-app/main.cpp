@@ -155,6 +155,10 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstr
             outArgs.engineResourceRoot = std::move(resourceRoot).Unwrap();
             continue;
         }
+        if (arg == DUCT_NATIVE_ARG("--editor-preview")) {
+            outArgs.editorUiPreview = true;
+            continue;
+        }
         if (arg == DUCT_NATIVE_ARG("--pm-visual-preview")) {
             outArgs.pmVisualPreview = true;
             continue;
@@ -209,6 +213,13 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstr
 #endif
         return false;
     }
+    if (outArgs.editorUiPreview &&
+        (outArgs.projectPath.has_value() || outArgs.pmVisualPreview ||
+         outArgs.pmVisualPreviewCaptureSync || outArgs.pmVisualPreviewTarget.has_value())) {
+        std::cerr << "--editor-preview cannot be combined with project or Project Manager preview "
+                     "arguments\n";
+        return false;
+    }
     return true;
 }
 
@@ -232,7 +243,12 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    auto result = duct::editor::RunEditorBootstrap(launchArgs);
+    duct::Result<void> result =
+        launchArgs.editorUiPreview
+            ? duct::editor::RunEditorUiPreview(duct::editor::EditorUiPreviewLaunchDesc{
+                  .engineResourceRoot = launchArgs.engineResourceRoot,
+              })
+            : duct::editor::RunEditorBootstrap(launchArgs);
     if (result.IsErr()) {
         std::cerr << "Editor exited with error: " << result.GetError().Message() << '\n';
         return 1;

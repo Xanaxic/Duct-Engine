@@ -61,6 +61,24 @@
       ]
     },
     {
+      "role": "DuctEditorWordmark",
+      "displayName": "Duct Editor Wordmark",
+      "class": "brand",
+      "source": "brand/brand-duct-editor-wordmark-512.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_brand_1x",
+          "scale": 1,
+          "rasterLongestEdge": 256
+        },
+        {
+          "atlas": "duct_editor_brand_2x",
+          "scale": 2,
+          "rasterLongestEdge": 512
+        }
+      ]
+    },
+    {
       "role": "ChromeMinimize",
       "displayName": "Chrome Minimize",
       "class": "icon",

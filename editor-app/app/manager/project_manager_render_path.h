@@ -38,6 +38,9 @@ struct ProjectManagerRenderPathDesc {
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
+    // Dev-only editor workspace visual experiment. Reuses the proven UI-only render lifecycle
+    // but draws an app-local raw ImGui surface instead of the Project Manager route.
+    bool editorUiPreview = false;
     ProjectManagerLaunchRequestSink* launchRequestSink = nullptr;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
 };
