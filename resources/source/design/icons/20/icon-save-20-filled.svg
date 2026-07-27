@@ -2,14 +2,19 @@
      width="20"
      height="20"
      viewBox="0 0 20 20">
+  <!-- Graphite ramp shared with the workspace icons: #3A3E42 .. #C8CCD0, lit upper-left. -->
   <!-- Graphite housing -->
-  <path fill="#76858E" d="M3 2.5H13.15L17 6.35V15.5C17 16.33 16.33 17 15.5 17H4.5C3.67 17 3 16.33 3 15.5Z"/>
+  <path fill="#6C7074" d="M3 2.5H13.15L17 6.35V15.5C17 16.33 16.33 17 15.5 17H4.5C3.67 17 3 16.33 3 15.5Z"/>
+  <!-- Left edge catches the light -->
+  <path fill="#83878B" d="M3 2.5H4.1V16.9H3Z"/>
   <!-- Metal plate -->
-  <path fill="#A4B2B9" d="M5.25 3.75H12.5V8H5.25Z"/>
+  <path fill="#B5B9BD" d="M5.25 3.75H12.5V8H5.25Z"/>
   <!-- Plate slot -->
-  <path fill="#4D575D" d="M10.75 4.5H11.9V6.75H10.75Z"/>
+  <path fill="#3A3E42" d="M10.75 4.5H11.9V6.75H10.75Z"/>
   <!-- Label recess -->
-  <path fill="#909DA4" d="M5.25 10.25H14.75V15H5.25Z"/>
+  <path fill="#8B8F93" d="M5.25 10.25H14.75V15H5.25Z"/>
+  <!-- Recess shadow along the top and left -->
+  <path fill="#595D61" d="M5.25 10.25H14.75V10.9H5.9V15H5.25Z"/>
   <!-- Muted label rule -->
-  <path fill="#181A1B" d="M6.5 11.45H13.5V13.85H6.5Z"/>
+  <path fill="#3A3E42" d="M6.5 11.45H13.5V13.85H6.5Z"/>
 </svg>

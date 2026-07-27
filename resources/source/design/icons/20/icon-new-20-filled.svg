@@ -2,12 +2,17 @@
      width="20"
      height="20"
      viewBox="0 0 20 20">
+  <!-- Graphite ramp shared with the workspace icons: #3A3E42 .. #C8CCD0, lit upper-left. -->
   <!-- Main forged face -->
-  <path fill="#92999E" d="M4 2.5H11.5L15.5 6.5V16.5H4Z"/>
+  <path fill="#8B8F93" d="M4 2.5H11.5L15.5 6.5V16.5H4Z"/>
+  <!-- Left edge catches the light -->
+  <path fill="#ABAFB3" d="M4 2.5H5.1V16.5H4Z"/>
   <!-- Lower and right cut face -->
-  <path fill="#555C61" d="M14.6 6.5H15.5V16.5H4V15.6H14.6Z"/>
-  <!-- Fold catches the upper-left light -->
-  <path fill="#BCC1C4" d="M11.5 2.5V6.5H15.5Z"/>
-  <!-- Command mark -->
-  <path fill="#F18A24" d="M10.2 8.2H11.9V10.65H14.35V12.35H11.9V14.8H10.2V12.35H7.75V10.65H10.2Z"/>
+  <path fill="#4A4E52" d="M14.4 6.5H15.5V16.5H4V15.4H14.4Z"/>
+  <!-- Corner fold, top face -->
+  <path fill="#C8CCD0" d="M11.5 2.5L15.5 6.5H11.5Z"/>
+  <!-- Fold crease -->
+  <path fill="#9CA0A4" d="M11.5 6.5H15.5L13.5 4.5Z"/>
+  <!-- Command mark: single punched cut, kept crisp at 20px -->
+  <path fill="#3A3E42" d="M9.2 8.2H10.9V10.65H13.35V12.35H10.9V14.8H9.2V12.35H6.75V10.65H9.2Z"/>
 </svg>

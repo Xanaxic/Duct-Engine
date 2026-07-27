@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x70` | `34cc25a4ae86a37dda1d0deb4ea6bd96546fd4308a9bfadce8633e2fdcb4c69a` |
+| `duct_editor_icons` | `512x70` | `fe2d24622d0b6143745888946db51638983c6c60875e1f8e414bceaaa7d29a04` |
 
 ## Role Mapping
 
@@ -30,16 +30,16 @@
 | `ChromeMaximize` | `1x` | `duct_editor_icons` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `22,0,20,20` |
 | `ChromeUnmaximize` | `1x` | `duct_editor_icons` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `959b9c3f7c90cd76f07edb375905c6db80844264971dbe30cb0074147ab2cc51` | `44,0,20,20` |
 | `ChromeClose` | `1x` | `duct_editor_icons` | Chrome Close | `icon` | `resources/source/design/icons/20/icon-window-close-20-regular.svg` | `fe2cc1feb47795d6999d04cba8428161c8e91a9f5529cb0d5f42b7832a73c3dc` | `66,0,20,20` |
-| `EditorNew` | `1x` | `duct_editor_icons` | Editor New | `icon` | `resources/source/design/icons/20/icon-new-20-filled.svg` | `de1229e1f5d580273cdb25d9ad5c4d0d8d7dfb41caaf74bf4dd4bfdb6e423cf7` | `88,0,20,20` |
-| `EditorOpen` | `1x` | `duct_editor_icons` | Editor Open | `icon` | `resources/source/design/icons/20/icon-open-folder-20-filled.svg` | `b06f7dfad7770cf8b73cba5fe5c3f2e211f63b47aae4d54016523b95495ff1b5` | `110,0,20,20` |
-| `EditorSave` | `1x` | `duct_editor_icons` | Editor Save | `icon` | `resources/source/design/icons/20/icon-save-20-filled.svg` | `86cb9ddfd1373b52a1b6ba667d107984052fc77174b6000493f63a61994496aa` | `132,0,20,20` |
-| `EditorUndo` | `1x` | `duct_editor_icons` | Editor Undo | `icon` | `resources/source/design/icons/20/icon-undo-20-filled.svg` | `11c041277aeca21dd52e821990c7c9dd5115344ca871db71e357c2c32e058595` | `154,0,20,20` |
-| `EditorRedo` | `1x` | `duct_editor_icons` | Editor Redo | `icon` | `resources/source/design/icons/20/icon-redo-20-filled.svg` | `e606d9d42d12e28accae065b6340ff6f6e7bc2f5ada7d05c7f99e9376232d4c4` | `176,0,20,20` |
+| `EditorNew` | `1x` | `duct_editor_icons` | Editor New | `icon` | `resources/source/design/icons/20/icon-new-20-filled.svg` | `85b9b52b4db1859fcb46be755b6b3868fd7d333a29f16b391a5c1053f3cfb0eb` | `88,0,20,20` |
+| `EditorOpen` | `1x` | `duct_editor_icons` | Editor Open | `icon` | `resources/source/design/icons/20/icon-open-folder-20-filled.svg` | `00f6571a0013da8921878eae53c6dd3ae402eb9df4495e1c6f6af3861ef4d6ff` | `110,0,20,20` |
+| `EditorSave` | `1x` | `duct_editor_icons` | Editor Save | `icon` | `resources/source/design/icons/20/icon-save-20-filled.svg` | `fa7127b1662ca3b1a05fd585bfcb0f8cb0b8f2c275077e736c6e20053fc88732` | `132,0,20,20` |
+| `EditorUndo` | `1x` | `duct_editor_icons` | Editor Undo | `icon` | `resources/source/design/icons/20/icon-undo-20-filled.svg` | `1b09678f1ea5045a6c05d6c899b839fbf02929941fdce4ce3313011c527cb5c9` | `154,0,20,20` |
+| `EditorRedo` | `1x` | `duct_editor_icons` | Editor Redo | `icon` | `resources/source/design/icons/20/icon-redo-20-filled.svg` | `57de765c8579daf86553561c063ee6ce652d0fe0330e6a44dec7fbd845af158c` | `176,0,20,20` |
 | `EditorScene` | `1x` | `duct_editor_icons` | Editor Scene | `icon` | `resources/source/design/icons/20/icon-scene-20-filled.svg` | `d3378a85a64c201e5f5cd21b7350cf0efe3a0e99b87415acc745b50f295aafb5` | `198,0,20,20` |
 | `EditorMaterials` | `1x` | `duct_editor_icons` | Editor Materials | `icon` | `resources/source/design/icons/20/icon-materials-20-filled.svg` | `b19be6d07ccb92312887f1a4863d095ac19cc498f25cecabe2bea6bb4408fac1` | `220,0,20,20` |
 | `EditorAnimation` | `1x` | `duct_editor_icons` | Editor Animation | `icon` | `resources/source/design/icons/20/icon-animation-20-filled.svg` | `08a9ed2ef03e1e890a92a0d7715416b5f8b8c027446b68fbcfed271dc23fac96` | `242,0,20,20` |
 | `EditorProfiler` | `1x` | `duct_editor_icons` | Editor Profiler | `icon` | `resources/source/design/icons/20/icon-profiler-20-filled.svg` | `985430912e3c24e969bd7b3068bba9c750c5fb467acc5d1f288a10a2b3ce46c8` | `264,0,20,20` |
-| `EditorDebug` | `1x` | `duct_editor_icons` | Editor Debug | `icon` | `resources/source/design/icons/20/icon-debug-20-filled.svg` | `5791e6b8db06465359a2f9437940ce6a343bd3cc837809d22ae50ebb1e05f5e1` | `286,0,20,20` |
+| `EditorRun` | `1x` | `duct_editor_icons` | Editor Run | `icon` | `resources/source/design/icons/20/icon-run-20-filled.svg` | `9edcd065615757dd0514dbee0dbe46abbac78a2ff3a6d652441bb9dcf4db506b` | `286,0,20,20` |
 | `ProjectManagerSettings` | `1x` | `duct_editor_icons` | Project Manager Settings | `icon` | `resources/source/design/icons/20/icon-settings-20-regular.svg` | `d83db3e33fb6ce773825a8927d91b1cb369928836ff28c05c3270eb33b3df6c3` | `308,0,20,20` |
 | `ProjectManagerNewProject` | `1x` | `duct_editor_icons` | Project Manager New Project | `icon` | `resources/source/design/icons/20/icon-plus-20-regular.svg` | `15a826651495053e7588d4acfb0698587b93dd2c1260b422a9930e11b7367e1c` | `330,0,20,20` |
 | `ProjectManagerImport` | `1x` | `duct_editor_icons` | Project Manager Import | `icon` | `resources/source/design/icons/20/icon-import-20-regular.svg` | `6156e3a4d07b4699962c0e5ac9d8767fdc6f1b7f6daf870b653625af0b4e01a6` | `352,0,20,20` |

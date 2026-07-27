@@ -2,12 +2,15 @@
      width="20"
      height="20"
      viewBox="0 0 20 20">
+  <!-- Graphite ramp shared with the workspace icons: #3A3E42 .. #C8CCD0, lit upper-left. -->
   <!-- Rear shell -->
-  <path fill="#8C785B" d="M2.5 5H7.15L9.05 6.8H17.5V15.7H2.5Z"/>
+  <path fill="#6C7074" d="M2.5 5H7.15L9.05 6.8H17.5V15.7H2.5Z"/>
   <!-- Open front face -->
-  <path fill="#E5A84F" d="M2.5 8H17.5L15.65 16.5H2.5Z"/>
+  <path fill="#8B8F93" d="M2.5 8H17.5L15.65 16.5H2.5Z"/>
   <!-- Narrow light-catching upper bevel -->
-  <path fill="#F6CB82" d="M3.05 8H17.5L17.2 9H2.85Z"/>
+  <path fill="#C1C5C9" d="M3.05 8H17.5L17.2 9H2.85Z"/>
+  <!-- Left edge catches the light -->
+  <path fill="#A7ABAF" d="M2.5 8H3.6V16.5H2.5Z"/>
   <!-- Interior slot -->
-  <path fill="#4A4133" d="M4.2 9.65H15.9L15.55 10.8H4.05Z"/>
+  <path fill="#3A3E42" d="M4.2 9.65H15.9L15.55 10.8H4.05Z"/>
 </svg>

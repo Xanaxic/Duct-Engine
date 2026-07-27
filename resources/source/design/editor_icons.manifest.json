@@ -170,10 +170,10 @@
       "atlas": "duct_editor_icons"
     },
     {
-      "role": "EditorDebug",
-      "displayName": "Editor Debug",
+      "role": "EditorRun",
+      "displayName": "Editor Run",
       "class": "icon",
-      "source": "icons/20/icon-debug-20-filled.svg",
+      "source": "icons/20/icon-run-20-filled.svg",
       "atlas": "duct_editor_icons"
     },
     {

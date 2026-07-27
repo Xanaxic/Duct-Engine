@@ -1,0 +1,5 @@
+<svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+  <!-- Run: the one execute action on the global bar, so it carries the orange. -->
+  <!-- A symbol, not a machined part: one flat tone, no facets and no rim. -->
+  <path fill="#EDA046" d="M6.5 3.9L16 10L6.5 16.1Z"/>
+</svg>

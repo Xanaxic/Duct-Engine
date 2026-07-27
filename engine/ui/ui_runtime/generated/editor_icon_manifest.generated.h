@@ -47,7 +47,7 @@ inline constexpr std::array<UiIconManifestEntry, 41>
         {::duct::ui_theme::EditorIconRole::EditorMaterials, 2, UiIconPixelRect{220, 0, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorAnimation, 2, UiIconPixelRect{242, 0, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorProfiler, 2, UiIconPixelRect{264, 0, 20, 20}, 1.0F},
-        {::duct::ui_theme::EditorIconRole::EditorDebug, 2, UiIconPixelRect{286, 0, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorRun, 2, UiIconPixelRect{286, 0, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::ProjectManagerSettings, 2, UiIconPixelRect{308, 0, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::ProjectManagerNewProject, 2, UiIconPixelRect{330, 0, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::ProjectManagerImport, 2, UiIconPixelRect{352, 0, 20, 20}, 1.0F},

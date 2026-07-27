@@ -3,11 +3,12 @@
      height="20"
      viewBox="0 0 20 20">
   <g transform="translate(20 0) scale(-1 1)">
-    <!-- Main cast body: strict mirror of Undo -->
-    <path fill="#8C959B" d="M1.5 10L8 3.5L10 5.5L7.4 8.1H14.1C16.8 8.1 18.5 9.8 18.5 12.5V16H16V12.7C16 11.4 15.2 10.6 13.9 10.6H7.4L10 13.2L8 15.2Z"/>
+    <!-- Strict mirror of Undo; graphite ramp #3A3E42 .. #C8CCD0. -->
+    <!-- Main cast body -->
+    <path fill="#8B8F93" d="M1.5 10L8 3.5L10 5.5L7.4 8.1H14.1C16.8 8.1 18.5 9.8 18.5 12.5V16H16V12.7C16 11.4 15.2 10.6 13.9 10.6H7.4L10 13.2L8 15.2Z"/>
     <!-- Upper arrowhead facet -->
-    <path fill="#BBC1C5" d="M1.5 10L8 3.5L10 5.5L4.9 10.6Z"/>
+    <path fill="#C1C5C9" d="M1.5 10L8 3.5L10 5.5L4.9 10.6Z"/>
     <!-- Lower arrowhead facet -->
-    <path fill="#5A6267" d="M1.5 10L4.9 10.6L10 13.2L8 15.2Z"/>
+    <path fill="#4A4E52" d="M1.5 10L4.9 10.6L10 13.2L8 15.2Z"/>
   </g>
 </svg>

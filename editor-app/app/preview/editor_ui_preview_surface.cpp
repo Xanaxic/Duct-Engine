@@ -48,6 +48,7 @@ struct PreviewChromePalette {
     ImU32 text = 0;
     ImU32 secondary = 0;
     ImU32 accent = 0;
+    ImU32 accentHovered = 0;
     ImU32 control = 0;
     ImU32 controlHover = 0;
     ImU32 dangerHover = 0;
@@ -226,13 +227,14 @@ void DrawToolRailLabel(ImDrawList& drawList, const EditorUiPreviewRect& rect, Im
         target = dgui::PackColor(color.Unwrap());
         return Result<void>::Ok();
     };
-    std::array<Result<void>, 9> colorResults = {
+    std::array<Result<void>, 10> colorResults = {
         assign(palette.background, ui_theme::UiColorRole::SurfaceChrome),
         assign(palette.toolbar, ui_theme::UiColorRole::SurfaceToolbar),
         assign(palette.border, ui_theme::UiColorRole::Border),
         assign(palette.text, ui_theme::UiColorRole::TextPrimary),
         assign(palette.secondary, ui_theme::UiColorRole::TextSecondary),
         assign(palette.accent, ui_theme::UiColorRole::Accent),
+        assign(palette.accentHovered, ui_theme::UiColorRole::AccentHovered),
         assign(palette.control, ui_theme::UiColorRole::SurfaceControl),
         assign(palette.controlHover, ui_theme::UiColorRole::SurfaceControlHover),
         assign(palette.dangerHover, ui_theme::UiColorRole::DangerHovered),
@@ -278,16 +280,66 @@ void DrawToolbarSeparator(ImDrawList& drawList, float x, const EditorUiPreviewRe
         ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
 }
 
+// Baked graphite icons carry their own shading and cannot be recoloured, so an
+// icon reads its interactive state as a brightness lift rather than a hue shift.
+constexpr ImU32 kBakedIconRest = IM_COL32(212, 215, 218, 255);
+constexpr ImU32 kBakedIconActive = IM_COL32(255, 255, 255, 255);
+
+constexpr float kCommandButtonRounding = 3.0F;
+
+// Light falls from the upper-left across the whole bar. A raised key catches it
+// on the top lip; a sunken well inverts that, going dark at the top and picking
+// up a thin highlight on the lower-right lip where the recess wall faces up.
 void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& button, bool hovered,
                               bool pressed) {
+    const ImVec2 min = ToMin(button);
+    const ImVec2 max = ToMax(button);
     if (pressed) {
-        drawList.AddRectFilled(ToMin(button), ToMax(button), PackSrgb(16, 17, 18), 3.0F);
-        drawList.AddRect(ToMin(button), ToMax(button), PackSrgb(9, 10, 11), 3.0F);
+        drawList.AddRectFilled(min, max, PackSrgb(13, 14, 15), kCommandButtonRounding);
+        drawList.AddRectFilled({button.x + 2.0F, button.y + 1.0F},
+                               {button.x + button.width - 2.0F, button.y + 3.5F},
+                               PackSrgb(8, 9, 10));
+        drawList.AddLine({button.x + 2.0F, button.y + button.height - 1.5F},
+                         {button.x + button.width - 2.0F, button.y + button.height - 1.5F},
+                         PackSrgb(60, 64, 68), 1.0F);
+        drawList.AddLine({button.x + button.width - 1.5F, button.y + 4.0F},
+                         {button.x + button.width - 1.5F, button.y + button.height - 2.0F},
+                         PackSrgb(44, 47, 50), 1.0F);
+        drawList.AddRect(min, max, PackSrgb(10, 11, 12), kCommandButtonRounding);
         return;
     }
     if (hovered) {
-        drawList.AddRectFilled(ToMin(button), ToMax(button), PackSrgb(36, 38, 40), 3.0F);
-        drawList.AddRect(ToMin(button), ToMax(button), PackSrgb(52, 55, 58), 3.0F);
+        drawList.AddRectFilled(min, max, PackSrgb(38, 41, 44), kCommandButtonRounding);
+        drawList.AddLine({button.x + 2.0F, button.y + 1.5F},
+                         {button.x + button.width - 2.0F, button.y + 1.5F}, PackSrgb(74, 79, 84),
+                         1.0F);
+        drawList.AddRect(min, max, PackSrgb(54, 57, 60), kCommandButtonRounding);
+    }
+}
+
+// Run owns the execute accent, so its housing is the one command surface allowed
+// to warm up. Same raised/sunken light model, warm instead of graphite.
+void DrawExecuteButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& button, bool hovered,
+                              bool pressed) {
+    const ImVec2 min = ToMin(button);
+    const ImVec2 max = ToMax(button);
+    if (pressed) {
+        drawList.AddRectFilled(min, max, PackSrgb(28, 18, 9), kCommandButtonRounding);
+        drawList.AddRectFilled({button.x + 2.0F, button.y + 1.0F},
+                               {button.x + button.width - 2.0F, button.y + 3.5F},
+                               PackSrgb(18, 11, 5));
+        drawList.AddLine({button.x + 2.0F, button.y + button.height - 1.5F},
+                         {button.x + button.width - 2.0F, button.y + button.height - 1.5F},
+                         PackSrgb(120, 70, 26), 1.0F);
+        drawList.AddRect(min, max, PackSrgb(20, 13, 6), kCommandButtonRounding);
+        return;
+    }
+    if (hovered) {
+        drawList.AddRectFilled(min, max, PackSrgb(56, 38, 20), kCommandButtonRounding);
+        drawList.AddLine({button.x + 2.0F, button.y + 1.5F},
+                         {button.x + button.width - 2.0F, button.y + 1.5F}, PackSrgb(104, 68, 32),
+                         1.0F);
+        drawList.AddRect(min, max, PackSrgb(82, 54, 26), kCommandButtonRounding);
     }
 }
 
@@ -336,7 +388,8 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
             kIconSize,
             kIconSize,
         };
-        auto drawn = DrawAtlasIcon(canvas, context, role, icon, 0xFFFFFFFFU);
+        auto drawn = DrawAtlasIcon(canvas, context, role, icon,
+                                   hovered ? kBakedIconActive : kBakedIconRest);
         if (drawn.IsErr()) {
             return drawn;
         }
@@ -360,7 +413,8 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
             kIconSize,
             kIconSize,
         };
-        auto drawn = DrawAtlasIcon(canvas, context, role, icon, 0xFFFFFFFFU);
+        auto drawn = DrawAtlasIcon(canvas, context, role, icon,
+                                   hovered ? kBakedIconActive : kBakedIconRest);
         if (drawn.IsErr()) {
             return drawn;
         }
@@ -426,7 +480,8 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
             kWorkspaceIconSize,
             kWorkspaceIconSize,
         };
-        auto iconDrawn = DrawAtlasIcon(canvas, context, tab.iconRole, iconRect, 0xFFFFFFFFU);
+        auto iconDrawn = DrawAtlasIcon(canvas, context, tab.iconRole, iconRect,
+                                       (active || hovered) ? kBakedIconActive : kBakedIconRest);
         if (iconDrawn.IsErr()) {
             return iconDrawn;
         }
@@ -457,13 +512,15 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
     const bool debugRunHovered = Contains(debugRun, mouse);
     const bool debugRunPressed = debugRunHovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
     const float debugRunPressedOffset = debugRunPressed ? 1.0F : 0.0F;
-    DrawCommandButtonSurface(drawList, debugRun, debugRunHovered, debugRunPressed);
+    DrawExecuteButtonSurface(drawList, debugRun, debugRunHovered, debugRunPressed);
     ImGui::PushID("debug-run-button");
     [[maybe_unused]] const bool debugRunClicked = InvisibleRectButton("debug-run-button", debugRun);
     ImGui::PopID();
+    // The run glyph is flat orange, so it can take the accent ramp directly.
+    const ImU32 runTint = debugRunHovered ? palette.accentHovered : 0xFFFFFFFFU;
     auto debugIcon = DrawAtlasIcon(
-        canvas, context, ui_theme::EditorIconRole::EditorDebug,
-        {debugRun.x + 4.0F, debugRun.y + 4.0F + debugRunPressedOffset, 20.0F, 20.0F}, 0xFFFFFFFFU);
+        canvas, context, ui_theme::EditorIconRole::EditorRun,
+        {debugRun.x + 4.0F, debugRun.y + 4.0F + debugRunPressedOffset, 20.0F, 20.0F}, runTint);
     if (debugIcon.IsErr()) {
         return debugIcon;
     }
