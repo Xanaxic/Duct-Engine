@@ -1,33 +1,13 @@
-<svg width="20" height="20" viewBox="0 0 20 20" fill="none"
-     xmlns="http://www.w3.org/2000/svg">
-
-  <!-- Rear folder layer -->
-  <path
-    fill="#B4B9BF"
-    d="M3.5 4.25H7.05
-       C7.36 4.25 7.65 4.39 7.84 4.63
-       L9.18 6.25H16.25
-       C16.94 6.25 17.5 6.81 17.5 7.5
-       V15.25
-       C17.5 15.94 16.94 16.5 16.25 16.5
-       H3.75
-       C3.06 16.5 2.5 15.94 2.5 15.25
-       V5.25
-       C2.5 4.7 2.95 4.25 3.5 4.25Z"
-  />
-
-  <!-- Open front panel with matching upper corners -->
-  <path
-    fill="#949BA3"
-    d="M3.5 7.25
-       H16.5
-       C17.05 7.25 17.5 7.7 17.5 8.25
-       V15.25
-       C17.5 15.94 16.94 16.5 16.25 16.5
-       H3.75
-       C3.06 16.5 2.5 15.94 2.5 15.25
-       V8.25
-       C2.5 7.7 2.95 7.25 3.5 7.25Z"
-  />
-
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="20"
+     height="20"
+     viewBox="0 0 20 20">
+  <!-- Rear shell -->
+  <path fill="#8C785B" d="M2.5 5H7.15L9.05 6.8H17.5V15.7H2.5Z"/>
+  <!-- Open front face -->
+  <path fill="#E5A84F" d="M2.5 8H17.5L15.65 16.5H2.5Z"/>
+  <!-- Narrow light-catching upper bevel -->
+  <path fill="#F6CB82" d="M3.05 8H17.5L17.2 9H2.85Z"/>
+  <!-- Interior slot -->
+  <path fill="#4A4133" d="M4.2 9.65H15.9L15.55 10.8H4.05Z"/>
 </svg>

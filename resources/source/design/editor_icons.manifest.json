@@ -170,6 +170,13 @@
       "atlas": "duct_editor_icons"
     },
     {
+      "role": "EditorDebug",
+      "displayName": "Editor Debug",
+      "class": "icon",
+      "source": "icons/20/icon-debug-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
       "role": "ProjectManagerSettings",
       "displayName": "Project Manager Settings",
       "class": "icon",

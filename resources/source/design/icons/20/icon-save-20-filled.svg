@@ -1,32 +1,15 @@
-<svg width="20" height="20" viewBox="0 0 20 20" fill="none"
-     xmlns="http://www.w3.org/2000/svg">
-  <!-- Outer shell -->
-  <path
-    fill="#9AA1A9"
-    d="M4 2.5H13.15C13.38 2.5 13.6 2.59 13.76 2.76L16.74 5.74C16.91 5.9 17 6.12 17 6.35V15.5C17 16.33 16.33 17 15.5 17H4.5C3.67 17 3 16.33 3 15.5V3.5C3 2.67 3.67 2.5 4 2.5Z"
-  />
-
-  <!-- Upper metal plate -->
-  <path
-    fill="#C7CCD1"
-    d="M5.25 3.75H12.5V8H5.25V3.75Z"
-  />
-
-  <!-- Small opening on the plate -->
-  <path
-    fill="#858C94"
-    d="M10.75 4.5H11.9V6.75H10.75V4.5Z"
-  />
-
-  <!-- Lower label area -->
-  <path
-    fill="#D9DDE1"
-    d="M5.25 10.25H14.75V15H5.25V10.25Z"
-  />
-
-  <!-- Label rule -->
-  <path
-    fill="#A5ABB3"
-    d="M6.5 11.5H13.5V12.4H6.5V11.5Z"
-  />
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="20"
+     height="20"
+     viewBox="0 0 20 20">
+  <!-- Graphite housing -->
+  <path fill="#76858E" d="M3 2.5H13.15L17 6.35V15.5C17 16.33 16.33 17 15.5 17H4.5C3.67 17 3 16.33 3 15.5Z"/>
+  <!-- Metal plate -->
+  <path fill="#A4B2B9" d="M5.25 3.75H12.5V8H5.25Z"/>
+  <!-- Plate slot -->
+  <path fill="#4D575D" d="M10.75 4.5H11.9V6.75H10.75Z"/>
+  <!-- Label recess -->
+  <path fill="#909DA4" d="M5.25 10.25H14.75V15H5.25Z"/>
+  <!-- Muted label rule -->
+  <path fill="#181A1B" d="M6.5 11.45H13.5V13.85H6.5Z"/>
 </svg>

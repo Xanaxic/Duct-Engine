@@ -272,16 +272,23 @@ void DrawToolbarSeparator(ImDrawList& drawList, float x, const EditorUiPreviewRe
                      {pixelAlignedX, toolbar.y + toolbar.height - 8.0F}, color, 0.5F);
 }
 
-void DrawToolbarTextButton(ImDrawList& drawList, const EditorUiPreviewRect& rect,
-                           std::string_view label, const PreviewChromePalette& palette,
-                           bool emphasized = false) {
-    const bool hovered = Contains(rect, ImGui::GetIO().MousePos);
-    if (hovered || emphasized) {
-        drawList.AddRectFilled(ToMin(rect), ToMax(rect),
-                               hovered ? palette.controlHover : palette.control, 3.0F);
-        drawList.AddRect(ToMin(rect), ToMax(rect), WithAlpha(palette.border, 120), 3.0F);
+[[nodiscard]] auto PackSrgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue,
+                            std::uint8_t alpha = 255) noexcept -> ImU32 {
+    return dgui::PackColor(
+        ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
+}
+
+void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& button, bool hovered,
+                              bool pressed) {
+    if (pressed) {
+        drawList.AddRectFilled(ToMin(button), ToMax(button), PackSrgb(16, 17, 18), 3.0F);
+        drawList.AddRect(ToMin(button), ToMax(button), PackSrgb(9, 10, 11), 3.0F);
+        return;
     }
-    DrawCenteredLabel(drawList, rect, label, hovered ? palette.text : palette.secondary, 12.0F);
+    if (hovered) {
+        drawList.AddRectFilled(ToMin(button), ToMax(button), PackSrgb(36, 38, 40), 3.0F);
+        drawList.AddRect(ToMin(button), ToMax(button), PackSrgb(52, 55, 58), 3.0F);
+    }
 }
 
 [[nodiscard]] auto DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList,
@@ -320,12 +327,12 @@ void DrawToolbarTextButton(ImDrawList& drawList, const EditorUiPreviewRect& rect
     };
     for (const auto role : fileRoles) {
         const EditorUiPreviewRect button{leftX, buttonY, kButtonSize, kButtonSize};
-        if (Contains(button, mouse)) {
-            drawList.AddRectFilled(ToMin(button), ToMax(button), palette.controlHover, 3.0F);
-        }
+        const bool hovered = Contains(button, mouse);
+        const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        DrawCommandButtonSurface(drawList, button, hovered, pressed);
         const EditorUiPreviewRect icon{
             button.x + (button.width - kIconSize) * 0.5F,
-            button.y + (button.height - kIconSize) * 0.5F,
+            button.y + (button.height - kIconSize) * 0.5F + (pressed ? 1.0F : 0.0F),
             kIconSize,
             kIconSize,
         };
@@ -344,12 +351,12 @@ void DrawToolbarTextButton(ImDrawList& drawList, const EditorUiPreviewRect& rect
     };
     for (const auto role : historyRoles) {
         const EditorUiPreviewRect button{leftX, buttonY, kButtonSize, kButtonSize};
-        if (Contains(button, mouse)) {
-            drawList.AddRectFilled(ToMin(button), ToMax(button), palette.controlHover, 3.0F);
-        }
+        const bool hovered = Contains(button, mouse);
+        const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        DrawCommandButtonSurface(drawList, button, hovered, pressed);
         const EditorUiPreviewRect icon{
             button.x + (button.width - kIconSize) * 0.5F,
-            button.y + (button.height - kIconSize) * 0.5F,
+            button.y + (button.height - kIconSize) * 0.5F + (pressed ? 1.0F : 0.0F),
             kIconSize,
             kIconSize,
         };
@@ -365,49 +372,48 @@ void DrawToolbarTextButton(ImDrawList& drawList, const EditorUiPreviewRect& rect
 
     struct WorkspaceTab {
         std::string_view label;
-        float width;
-        bool active;
         ui_theme::EditorIconRole iconRole;
     };
     constexpr std::array workspaceTabs{
-        WorkspaceTab{"Scene", 84.0F, true, ui_theme::EditorIconRole::EditorScene},
-        WorkspaceTab{"Materials", 104.0F, false, ui_theme::EditorIconRole::EditorMaterials},
-        WorkspaceTab{"Animation", 110.0F, false, ui_theme::EditorIconRole::EditorAnimation},
-        WorkspaceTab{"Profiler", 92.0F, false, ui_theme::EditorIconRole::EditorProfiler},
+        WorkspaceTab{"Scene", ui_theme::EditorIconRole::EditorScene},
+        WorkspaceTab{"Materials", ui_theme::EditorIconRole::EditorMaterials},
+        WorkspaceTab{"Animation", ui_theme::EditorIconRole::EditorAnimation},
+        WorkspaceTab{"Profiler", ui_theme::EditorIconRole::EditorProfiler},
     };
-    constexpr float kTabGap = 2.0F;
+    constexpr float kTabGap = 4.0F;
+    constexpr float kWorkspaceTabWidth = 108.0F;
+    constexpr float kWorkspaceTabRounding = 3.0F;
 
-    struct UtilityButton {
-        std::string_view label;
-        float width;
-        bool emphasized;
-    };
-    constexpr std::array utilityButtons{
-        UtilityButton{"Run Target", 92.0F, true},        UtilityButton{"Debug", 58.0F, false},
-        UtilityButton{"Source Control", 104.0F, false},  UtilityButton{"Task Center", 88.0F, false},
-        UtilityButton{"Editor Settings", 104.0F, false},
-    };
-    constexpr float kUtilityGap = 2.0F;
-    constexpr float kUtilityGroupBreak = 10.0F;
-    float utilityWidth = 0.0F;
-    for (const auto& button : utilityButtons) {
-        utilityWidth += button.width;
-    }
-    utilityWidth +=
-        kUtilityGap * static_cast<float>(utilityButtons.size() - 1) + kUtilityGroupBreak;
-    const float utilityX = toolbar.x + toolbar.width - 8.0F - utilityWidth;
-
-    float tabX = leftX + 4.0F;
-    const float tabY = toolbar.y + 3.0F;
-    constexpr float kTabHeight = 28.0F;
-    for (const auto& tab : workspaceTabs) {
-        const EditorUiPreviewRect tabRect{tabX, tabY, tab.width, kTabHeight};
+    static std::size_t activeWorkspaceTab = 0;
+    float tabX = leftX + 5.0F;
+    const float tabY = toolbar.y + 4.0F;
+    constexpr float kTabHeight = 25.0F;
+    for (std::size_t index = 0; index < workspaceTabs.size(); ++index) {
+        const auto& tab = workspaceTabs[index];
+        const EditorUiPreviewRect tabRect{tabX, tabY, kWorkspaceTabWidth, kTabHeight};
         const bool hovered = Contains(tabRect, mouse);
-        if (hovered && !tab.active) {
-            drawList.AddRectFilled(ToMin(tabRect), ToMax(tabRect), palette.controlHover, 3.0F);
+        ImGui::PushID(static_cast<int>(index));
+        if (InvisibleRectButton("workspace-tab", tabRect)) {
+            activeWorkspaceTab = index;
+        }
+        ImGui::PopID();
+
+        const bool active = index == activeWorkspaceTab;
+        const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        const float pressedOffset = pressed ? 1.0F : 0.0F;
+        const ImU32 tabFill =
+            active ? PackSrgb(43, 31, 21) : (hovered ? PackSrgb(36, 38, 40) : PackSrgb(20, 22, 24));
+        drawList.AddRectFilled(ToMin(tabRect), ToMax(tabRect), tabFill, kWorkspaceTabRounding);
+        if (active) {
+            drawList.AddRectFilled(ToMin(tabRect), ToMax(tabRect), PackSrgb(245, 128, 34, 24),
+                                   kWorkspaceTabRounding);
+        } else {
+            drawList.AddRect(ToMin(tabRect), ToMax(tabRect),
+                             hovered ? PackSrgb(52, 55, 58) : PackSrgb(40, 42, 44),
+                             kWorkspaceTabRounding);
         }
         const ImU32 tabText =
-            tab.active ? palette.accent : (hovered ? palette.text : palette.secondary);
+            active ? palette.accent : (hovered ? palette.text : palette.secondary);
         constexpr float kWorkspaceIconSize = 20.0F;
         constexpr float kWorkspaceIconGap = 6.0F;
         constexpr float kWorkspaceFontSize = 12.5F;
@@ -416,7 +422,7 @@ void DrawToolbarTextButton(ImDrawList& drawList, const EditorUiPreviewRect& rect
         const float contentX = tabRect.x + (tabRect.width - contentWidth) * 0.5F;
         const EditorUiPreviewRect iconRect{
             contentX,
-            tabRect.y + (tabRect.height - kWorkspaceIconSize) * 0.5F,
+            tabRect.y + (tabRect.height - kWorkspaceIconSize) * 0.5F + pressedOffset,
             kWorkspaceIconSize,
             kWorkspaceIconSize,
         };
@@ -426,30 +432,83 @@ void DrawToolbarTextButton(ImDrawList& drawList, const EditorUiPreviewRect& rect
         }
         drawList.AddText(ImGui::GetFont(), kWorkspaceFontSize,
                          {contentX + kWorkspaceIconSize + kWorkspaceIconGap,
-                          tabRect.y + (tabRect.height - textSize.y) * 0.5F},
+                          tabRect.y + (tabRect.height - textSize.y) * 0.5F + pressedOffset},
                          tabText, tab.label.data(), tab.label.data() + tab.label.size());
-        if (tab.active) {
-            const float indicatorWidth = contentWidth + 8.0F;
-            const float indicatorX = tabRect.x + (tabRect.width - indicatorWidth) * 0.5F;
-            const float indicatorY = toolbar.y + toolbar.height - 2.0F;
-            drawList.AddLine({indicatorX, indicatorY}, {indicatorX + indicatorWidth, indicatorY},
+        if (active) {
+            drawList.AddLine({tabRect.x, toolbar.y + 0.5F},
+                             {tabRect.x + tabRect.width, toolbar.y + 0.5F}, palette.accent, 1.0F);
+            drawList.AddLine({tabRect.x, toolbar.y + toolbar.height - 0.5F},
+                             {tabRect.x + tabRect.width, toolbar.y + toolbar.height - 0.5F},
                              palette.accent, 2.0F);
+        } else if (hovered) {
+            const ImU32 hoverTabLine = PackSrgb(111, 116, 121);
+            drawList.AddLine({tabRect.x, toolbar.y + 0.5F},
+                             {tabRect.x + tabRect.width, toolbar.y + 0.5F}, hoverTabLine, 1.0F);
+            drawList.AddLine({tabRect.x, toolbar.y + toolbar.height - 0.5F},
+                             {tabRect.x + tabRect.width, toolbar.y + toolbar.height - 0.5F},
+                             hoverTabLine, 1.0F);
         }
-        tabX += tab.width + kTabGap;
+        tabX += kWorkspaceTabWidth + kTabGap;
     }
 
-    float utilityButtonX = utilityX;
-    const float utilityY = toolbar.y + 4.0F;
-    constexpr float kUtilityHeight = 26.0F;
-    for (std::size_t index = 0; index < utilityButtons.size(); ++index) {
-        if (index == 2) {
-            DrawToolbarSeparator(drawList, utilityButtonX + 3.0F, toolbar, separatorColor);
-            utilityButtonX += kUtilityGroupBreak;
-        }
-        const auto& button = utilityButtons[index];
-        DrawToolbarTextButton(drawList, {utilityButtonX, utilityY, button.width, kUtilityHeight},
-                              button.label, palette, button.emphasized);
-        utilityButtonX += button.width + kUtilityGap;
+    const float debugSeparatorX = tabX + 5.0F;
+    DrawToolbarSeparator(drawList, debugSeparatorX, toolbar, separatorColor);
+    const EditorUiPreviewRect debugRun{debugSeparatorX + 9.0F, toolbar.y + 4.0F, 28.0F, 28.0F};
+    const bool debugRunHovered = Contains(debugRun, mouse);
+    const bool debugRunPressed = debugRunHovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    const float debugRunPressedOffset = debugRunPressed ? 1.0F : 0.0F;
+    DrawCommandButtonSurface(drawList, debugRun, debugRunHovered, debugRunPressed);
+    ImGui::PushID("debug-run-button");
+    [[maybe_unused]] const bool debugRunClicked = InvisibleRectButton("debug-run-button", debugRun);
+    ImGui::PopID();
+    auto debugIcon = DrawAtlasIcon(
+        canvas, context, ui_theme::EditorIconRole::EditorDebug,
+        {debugRun.x + 4.0F, debugRun.y + 4.0F + debugRunPressedOffset, 20.0F, 20.0F}, 0xFFFFFFFFU);
+    if (debugIcon.IsErr()) {
+        return debugIcon;
+    }
+
+    const EditorUiPreviewRect debugTarget{debugRun.x + debugRun.width + 4.0F, toolbar.y + 5.0F,
+                                          84.0F, 26.0F};
+    const bool debugHovered = Contains(debugTarget, mouse);
+    const bool debugPressed = debugHovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    const float debugPressedOffset = debugPressed ? 1.0F : 0.0F;
+    drawList.AddRectFilled(ToMin(debugTarget), ToMax(debugTarget), PackSrgb(27, 29, 31), 3.0F);
+    drawList.AddRect(ToMin(debugTarget), ToMax(debugTarget), PackSrgb(49, 52, 55), 3.0F);
+    DrawCommandButtonSurface(drawList, debugTarget, debugHovered, debugPressed);
+    ImGui::PushID("debug-target-selector");
+    [[maybe_unused]] const bool debugTargetPressed =
+        InvisibleRectButton("debug-target-selector", debugTarget);
+    ImGui::PopID();
+
+    DrawLabel(drawList,
+              {debugTarget.x + 8.0F, debugTarget.y + debugPressedOffset, 48.0F, debugTarget.height},
+              "Debug", palette.text, 0.0F, 12.0F);
+    auto debugChevron =
+        DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::ProjectManagerSortChevron,
+                      {debugTarget.x + debugTarget.width - 18.0F,
+                       debugTarget.y + 7.0F + debugPressedOffset, 12.0F, 12.0F},
+                      palette.secondary);
+    if (debugChevron.IsErr()) {
+        return debugChevron;
+    }
+
+    const EditorUiPreviewRect settingsButton{toolbar.x + toolbar.width - 36.0F, toolbar.y + 4.0F,
+                                             28.0F, 28.0F};
+    const bool settingsHovered = Contains(settingsButton, mouse);
+    const bool settingsPressed = settingsHovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    const float settingsPressedOffset = settingsPressed ? 1.0F : 0.0F;
+    DrawCommandButtonSurface(drawList, settingsButton, settingsHovered, settingsPressed);
+    ImGui::PushID("editor-settings-button");
+    [[maybe_unused]] const bool settingsClicked =
+        InvisibleRectButton("editor-settings-button", settingsButton);
+    ImGui::PopID();
+    auto settingsIcon = DrawAtlasIcon(
+        canvas, context, ui_theme::EditorIconRole::ProjectManagerSettings,
+        {settingsButton.x + 4.0F, settingsButton.y + 4.0F + settingsPressedOffset, 20.0F, 20.0F},
+        settingsHovered ? palette.text : palette.secondary);
+    if (settingsIcon.IsErr()) {
+        return settingsIcon;
     }
     return Result<void>::Ok();
 }

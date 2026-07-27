@@ -1,117 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg"
      width="20"
      height="20"
-     viewBox="0 0 20 20"
-     shape-rendering="geometricPrecision">
-
-  <defs>
-    <!-- Continuous gray body -->
-    <linearGradient id="bodyBase"
-                    x1="1"
-                    y1="0"
-                    x2="13"
-                    y2="14"
-                    gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#BEC3C9"/>
-      <stop offset=".5" stop-color="#AAB0B7"/>
-      <stop offset="1" stop-color="#8D949C"/>
-    </linearGradient>
-
-    <!-- Soft upper-left lighting without a white edge -->
-    <radialGradient id="bodyLight"
-                    cx="2"
-                    cy="1"
-                    r="11"
-                    gradientUnits="userSpaceOnUse">
-      <stop offset="0"
-            stop-color="#FFFFFF"
-            stop-opacity=".16"/>
-      <stop offset=".52"
-            stop-color="#FFFFFF"
-            stop-opacity="0"/>
-      <stop offset="1"
-            stop-color="#FFFFFF"
-            stop-opacity="0"/>
-    </radialGradient>
-
-    <!-- Soft lower-right shading -->
-    <radialGradient id="bodyShade"
-                    cx="12.8"
-                    cy="13.2"
-                    r="10"
-                    gradientUnits="userSpaceOnUse">
-      <stop offset="0"
-            stop-color="#4F5660"
-            stop-opacity=".18"/>
-      <stop offset=".7"
-            stop-color="#4F5660"
-            stop-opacity=".025"/>
-      <stop offset="1"
-            stop-color="#4F5660"
-            stop-opacity="0"/>
-    </radialGradient>
-
-    <!-- Fold gradient without a white edge or stroke -->
-    <linearGradient id="foldBase"
-                    x1="8"
-                    y1="0"
-                    x2="13"
-                    y2="5"
-                    gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#A9AFB6"/>
-      <stop offset=".55" stop-color="#979EA6"/>
-      <stop offset="1" stop-color="#858C95"/>
-    </linearGradient>
-
-    <radialGradient id="foldShade"
-                    cx="8.3"
-                    cy="4.7"
-                    r="5.2"
-                    gradientUnits="userSpaceOnUse">
-      <stop offset="0"
-            stop-color="#545B64"
-            stop-opacity=".12"/>
-      <stop offset="1"
-            stop-color="#545B64"
-            stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-
-  <g transform="translate(3 3)">
-  <path d="M0 0h14v14H0z" fill="none"/>
-
-  <!-- Body -->
-  <path
-    fill="url(#bodyBase)"
-    d="M2.5 0A1.5 1.5 0 0 0 1 1.5v11A1.5 1.5 0 0 0 2.5 14h9a1.5 1.5 0 0 0 1.5-1.5V5a.5.5 0 0 0-.146-.354l-4.5-4.5A.5.5 0 0 0 8 0z"
-  />
-
-  <path
-    fill="url(#bodyLight)"
-    d="M2.5 0A1.5 1.5 0 0 0 1 1.5v11A1.5 1.5 0 0 0 2.5 14h9a1.5 1.5 0 0 0 1.5-1.5V5a.5.5 0 0 0-.146-.354l-4.5-4.5A.5.5 0 0 0 8 0z"
-  />
-
-  <path
-    fill="url(#bodyShade)"
-    d="M2.5 0A1.5 1.5 0 0 0 1 1.5v11A1.5 1.5 0 0 0 2.5 14h9a1.5 1.5 0 0 0 1.5-1.5V5a.5.5 0 0 0-.146-.354l-4.5-4.5A.5.5 0 0 0 8 0z"
-  />
-
-  <!-- Original fold contour without a stroke -->
-  <path
-    fill="url(#foldBase)"
-    d="M13 5a.5.5 0 0 0-.146-.354l-4.5-4.5A.5.5 0 0 0 8 0v4.5a.5.5 0 0 0 .5.5z"
-  />
-
-  <path
-    fill="url(#foldShade)"
-    d="M13 5a.5.5 0 0 0-.146-.354l-4.5-4.5A.5.5 0 0 0 8 0v4.5a.5.5 0 0 0 .5.5z"
-  />
-
-  <!-- Duct-orange square-cornered plus, shifted slightly below center -->
-  <path
-    fill="#DD5E21"
-    d="M6.45 5.45h1.1v1.9h1.9v1.1h-1.9v1.9h-1.1v-1.9h-1.9v-1.1h1.9z"
-  />
-  </g>
-
+     viewBox="0 0 20 20">
+  <!-- Main forged face -->
+  <path fill="#92999E" d="M4 2.5H11.5L15.5 6.5V16.5H4Z"/>
+  <!-- Lower and right cut face -->
+  <path fill="#555C61" d="M14.6 6.5H15.5V16.5H4V15.6H14.6Z"/>
+  <!-- Fold catches the upper-left light -->
+  <path fill="#BCC1C4" d="M11.5 2.5V6.5H15.5Z"/>
+  <!-- Command mark -->
+  <path fill="#F18A24" d="M10.2 8.2H11.9V10.65H14.35V12.35H11.9V14.8H10.2V12.35H7.75V10.65H10.2Z"/>
 </svg>

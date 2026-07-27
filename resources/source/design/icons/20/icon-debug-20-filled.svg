@@ -1,0 +1,5 @@
+<svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+  <!-- Duct debug target: a high-visibility signal flag, one pure green tone. -->
+  <path fill="#68E883"
+        d="M3.125 2.5H5V17.5H3.125ZM9.295 2.9875L7.8125 3.75V16.25L9.295 17.0125L18.045 10.7625V9.2375Z"/>
+</svg>
