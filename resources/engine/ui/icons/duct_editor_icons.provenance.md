@@ -4,8 +4,8 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `3`
-- Semantic roles: `28`
-- Packed variants: `31`
+- Semantic roles: `37`
+- Packed variants: `40`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x98` | `df4f9a56eb7d89bf5102790437d109793bcebb18ed7c5bfc9f2ca3cd659d6ebd` |
+| `duct_editor_icons` | `512x70` | `4f2f6ff7dc2c58b18520723e4da75dd7bf43e5eb5f508878f40f2af63887867c` |
 
 ## Role Mapping
 
@@ -30,24 +30,33 @@
 | `ChromeMaximize` | `1x` | `duct_editor_icons` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `22,0,20,20` |
 | `ChromeUnmaximize` | `1x` | `duct_editor_icons` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `959b9c3f7c90cd76f07edb375905c6db80844264971dbe30cb0074147ab2cc51` | `44,0,20,20` |
 | `ChromeClose` | `1x` | `duct_editor_icons` | Chrome Close | `icon` | `resources/source/design/icons/20/icon-window-close-20-regular.svg` | `fe2cc1feb47795d6999d04cba8428161c8e91a9f5529cb0d5f42b7832a73c3dc` | `66,0,20,20` |
-| `ProjectManagerSettings` | `1x` | `duct_editor_icons` | Project Manager Settings | `icon` | `resources/source/design/icons/20/icon-settings-20-regular.svg` | `d83db3e33fb6ce773825a8927d91b1cb369928836ff28c05c3270eb33b3df6c3` | `88,0,20,20` |
-| `ProjectManagerNewProject` | `1x` | `duct_editor_icons` | Project Manager New Project | `icon` | `resources/source/design/icons/20/icon-plus-20-regular.svg` | `15a826651495053e7588d4acfb0698587b93dd2c1260b422a9930e11b7367e1c` | `110,0,20,20` |
-| `ProjectManagerImport` | `1x` | `duct_editor_icons` | Project Manager Import | `icon` | `resources/source/design/icons/20/icon-import-20-regular.svg` | `6156e3a4d07b4699962c0e5ac9d8767fdc6f1b7f6daf870b653625af0b4e01a6` | `132,0,20,20` |
-| `ProjectManagerScanFolder` | `1x` | `duct_editor_icons` | Project Manager Scan Folder | `icon` | `resources/source/design/icons/20/icon-folder-search-20-regular.svg` | `8c1283dac3f9b1db329bf8f97542cfc1c5b84936a093e563c1044fa12237332d` | `154,0,20,20` |
-| `ProjectManagerSearch` | `1x` | `duct_editor_icons` | Project Manager Search | `icon` | `resources/source/design/icons/20/icon-search-20-regular.svg` | `60138e38c548b5f4b9aee727233067d0aeab9537a0adef0162f14bc6e752b1d7` | `176,0,20,20` |
-| `ProjectManagerSortChevron` | `1x` | `duct_editor_icons` | Project Manager Sort Chevron | `icon` | `resources/source/design/icons/20/icon-chevron-down-20-regular.svg` | `a32e2be39311d34229c63b3f1b64d0e0cb96e388a2322fb29f2666ab58621c53` | `198,0,20,20` |
-| `ProjectManagerFavoriteOutline` | `1x` | `duct_editor_icons` | Project Manager Favorite Outline | `icon` | `resources/source/design/icons/20/icon-star-20-regular.svg` | `27678ac4c879ba74fccc51d891cc60e99caf500c15f7f59ae88db4db9ffda159` | `220,0,20,20` |
-| `ProjectManagerFavoriteFilled` | `1x` | `duct_editor_icons` | Project Manager Favorite Filled | `icon` | `resources/source/design/icons/20/icon-star-20-filled.svg` | `15bd9c39aee70656ff468da8e68de3f53dcf1ec4326b86c11e445e8afc625852` | `242,0,20,20` |
-| `ProjectManagerPlay` | `1x` | `duct_editor_icons` | Project Manager Play | `icon` | `resources/source/design/icons/20/icon-play-20-regular.svg` | `78378bc92253bf5b427a5af93deb28f31deddfc01344ea886c12d36d5a7fb6ff` | `264,0,20,20` |
-| `ProjectManagerOpenFolder` | `1x` | `duct_editor_icons` | Project Manager Open Folder | `icon` | `resources/source/design/icons/20/icon-folder-20-regular.svg` | `fa8f4620e4355f147ec0983c209e846f8aad07d0abe5d3983e63af763bfb45fd` | `286,0,20,20` |
-| `ProjectManagerDuplicate` | `1x` | `duct_editor_icons` | Project Manager Duplicate | `icon` | `resources/source/design/icons/20/icon-copy-20-regular.svg` | `3e4d5be0aa8397214f6809d25d9b8f1f86ffc19c132717db792bd97070b95352` | `308,0,20,20` |
-| `ProjectManagerSaveAsTemplate` | `1x` | `duct_editor_icons` | Project Manager Save As Template | `icon` | `resources/source/design/icons/20/icon-save-as-template-20-regular.svg` | `2df47b2da489489334579788cf58c93c742f7b39f4e355ae4c094a921c561bbb` | `330,0,20,20` |
-| `ProjectManagerRename` | `1x` | `duct_editor_icons` | Project Manager Rename | `icon` | `resources/source/design/icons/20/icon-pencil-20-regular.svg` | `80a6257952b15611ebd91a0a3eef629c5a122c87f7d4a5b78feddaf1c47d0558` | `352,0,20,20` |
-| `ProjectManagerRemove` | `1x` | `duct_editor_icons` | Project Manager Remove | `icon` | `resources/source/design/icons/20/icon-trash-20-regular.svg` | `155f03daeb598074a59a67ee7e8c5a8aebbd9abc0a05961039b923a429e48bdd` | `374,0,20,20` |
-| `ProjectManagerMissingPath` | `1x` | `duct_editor_icons` | Project Manager Missing Path | `icon` | `resources/source/design/icons/20/icon-error-circle-20-filled.svg` | `cbb66cf412608df85e5032d6901569b16e46cdada433a97cb22828ffcc776811` | `396,0,20,20` |
-| `ProjectManagerUpdate` | `1x` | `duct_editor_icons` | Project Manager Update | `icon` | `resources/source/design/icons/20/icon-cloud-download-20-regular.svg` | `b99fdc9de730c71d59c1872a3e534abdb632a0efc5b72bc359afad6357a529c1` | `418,0,20,20` |
-| `TemplateEmptyProject` | `1x` | `duct_editor_icons` | Template Empty Project | `icon` | `resources/source/design/icons/48/icon-template-empty-project-48-regular.svg` | `26178f080859dc5c1b6c5d38d5bedb6846bea3238359870cbb87546d44cb7536` | `440,0,48,48` |
-| `TemplateBasic3D` | `1x` | `duct_editor_icons` | Template Basic 3D | `icon` | `resources/source/design/icons/48/icon-template-basic-3d-48-regular.svg` | `03ed507ae1825e2bc844675b772909518686df4af762758aa67f26562cffb345` | `0,50,48,48` |
-| `TemplateMaterialLab` | `1x` | `duct_editor_icons` | Template Material Lab | `icon` | `resources/source/design/icons/48/icon-template-material-lab-48-regular.svg` | `a08016441acb49177d08ab3b771d9ac1deb8c94dcd0f5dae336e38f8c5b01aa7` | `50,50,48,48` |
-| `TemplateFirstPerson` | `1x` | `duct_editor_icons` | Template First Person | `icon` | `resources/source/design/icons/48/icon-template-first-person-48-regular.svg` | `62e155f4b96451decef685f51fbadcc849ac6316fa7d677d6c135c8d1e374c0c` | `100,50,48,48` |
-| `TemplatePhysicsSandbox` | `1x` | `duct_editor_icons` | Template Physics Sandbox | `icon` | `resources/source/design/icons/48/icon-template-physics-sandbox-48-regular.svg` | `b12d3f02bdeb24131ef5432a9d1e36c97a33e2ead8055691b3224ea2a886de09` | `150,50,48,48` |
+| `EditorNew` | `1x` | `duct_editor_icons` | Editor New | `icon` | `resources/source/design/icons/20/icon-new-20-filled.svg` | `7c07c5cc992adaf5495f1611b370c7f5c4b4a8601002df2e24cb399ac2dfaafe` | `88,0,20,20` |
+| `EditorOpen` | `1x` | `duct_editor_icons` | Editor Open | `icon` | `resources/source/design/icons/20/icon-open-folder-20-filled.svg` | `7228f1285806d1d4154d85cd58c0823abe4cf5c583059f87438a958407dbfa74` | `110,0,20,20` |
+| `EditorSave` | `1x` | `duct_editor_icons` | Editor Save | `icon` | `resources/source/design/icons/20/icon-save-20-filled.svg` | `9577fa81f4342a6b93e7125e4a1b8e131ace0cbe892ad7cd9499e1f08542a43c` | `132,0,20,20` |
+| `EditorUndo` | `1x` | `duct_editor_icons` | Editor Undo | `icon` | `resources/source/design/icons/20/icon-undo-20-filled.svg` | `07f2d2b3e677367f6508af02e022739cdc8e9d637db223d915f848eace2365e7` | `154,0,20,20` |
+| `EditorRedo` | `1x` | `duct_editor_icons` | Editor Redo | `icon` | `resources/source/design/icons/20/icon-redo-20-filled.svg` | `9732d1b8d9017cbe0ce0d9071b0470488beeafd651da7e49fd984bd2794a928b` | `176,0,20,20` |
+| `EditorScene` | `1x` | `duct_editor_icons` | Editor Scene | `icon` | `resources/source/design/icons/20/icon-scene-20-filled.svg` | `d3378a85a64c201e5f5cd21b7350cf0efe3a0e99b87415acc745b50f295aafb5` | `198,0,20,20` |
+| `EditorMaterials` | `1x` | `duct_editor_icons` | Editor Materials | `icon` | `resources/source/design/icons/20/icon-materials-20-filled.svg` | `b19be6d07ccb92312887f1a4863d095ac19cc498f25cecabe2bea6bb4408fac1` | `220,0,20,20` |
+| `EditorAnimation` | `1x` | `duct_editor_icons` | Editor Animation | `icon` | `resources/source/design/icons/20/icon-animation-20-filled.svg` | `08a9ed2ef03e1e890a92a0d7715416b5f8b8c027446b68fbcfed271dc23fac96` | `242,0,20,20` |
+| `EditorProfiler` | `1x` | `duct_editor_icons` | Editor Profiler | `icon` | `resources/source/design/icons/20/icon-profiler-20-filled.svg` | `985430912e3c24e969bd7b3068bba9c750c5fb467acc5d1f288a10a2b3ce46c8` | `264,0,20,20` |
+| `ProjectManagerSettings` | `1x` | `duct_editor_icons` | Project Manager Settings | `icon` | `resources/source/design/icons/20/icon-settings-20-regular.svg` | `d83db3e33fb6ce773825a8927d91b1cb369928836ff28c05c3270eb33b3df6c3` | `286,0,20,20` |
+| `ProjectManagerNewProject` | `1x` | `duct_editor_icons` | Project Manager New Project | `icon` | `resources/source/design/icons/20/icon-plus-20-regular.svg` | `15a826651495053e7588d4acfb0698587b93dd2c1260b422a9930e11b7367e1c` | `308,0,20,20` |
+| `ProjectManagerImport` | `1x` | `duct_editor_icons` | Project Manager Import | `icon` | `resources/source/design/icons/20/icon-import-20-regular.svg` | `6156e3a4d07b4699962c0e5ac9d8767fdc6f1b7f6daf870b653625af0b4e01a6` | `330,0,20,20` |
+| `ProjectManagerScanFolder` | `1x` | `duct_editor_icons` | Project Manager Scan Folder | `icon` | `resources/source/design/icons/20/icon-folder-search-20-regular.svg` | `8c1283dac3f9b1db329bf8f97542cfc1c5b84936a093e563c1044fa12237332d` | `352,0,20,20` |
+| `ProjectManagerSearch` | `1x` | `duct_editor_icons` | Project Manager Search | `icon` | `resources/source/design/icons/20/icon-search-20-regular.svg` | `60138e38c548b5f4b9aee727233067d0aeab9537a0adef0162f14bc6e752b1d7` | `374,0,20,20` |
+| `ProjectManagerSortChevron` | `1x` | `duct_editor_icons` | Project Manager Sort Chevron | `icon` | `resources/source/design/icons/20/icon-chevron-down-20-regular.svg` | `a32e2be39311d34229c63b3f1b64d0e0cb96e388a2322fb29f2666ab58621c53` | `396,0,20,20` |
+| `ProjectManagerFavoriteOutline` | `1x` | `duct_editor_icons` | Project Manager Favorite Outline | `icon` | `resources/source/design/icons/20/icon-star-20-regular.svg` | `27678ac4c879ba74fccc51d891cc60e99caf500c15f7f59ae88db4db9ffda159` | `418,0,20,20` |
+| `ProjectManagerFavoriteFilled` | `1x` | `duct_editor_icons` | Project Manager Favorite Filled | `icon` | `resources/source/design/icons/20/icon-star-20-filled.svg` | `15bd9c39aee70656ff468da8e68de3f53dcf1ec4326b86c11e445e8afc625852` | `440,0,20,20` |
+| `ProjectManagerPlay` | `1x` | `duct_editor_icons` | Project Manager Play | `icon` | `resources/source/design/icons/20/icon-play-20-regular.svg` | `78378bc92253bf5b427a5af93deb28f31deddfc01344ea886c12d36d5a7fb6ff` | `462,0,20,20` |
+| `ProjectManagerOpenFolder` | `1x` | `duct_editor_icons` | Project Manager Open Folder | `icon` | `resources/source/design/icons/20/icon-folder-20-regular.svg` | `fa8f4620e4355f147ec0983c209e846f8aad07d0abe5d3983e63af763bfb45fd` | `484,0,20,20` |
+| `ProjectManagerDuplicate` | `1x` | `duct_editor_icons` | Project Manager Duplicate | `icon` | `resources/source/design/icons/20/icon-copy-20-regular.svg` | `3e4d5be0aa8397214f6809d25d9b8f1f86ffc19c132717db792bd97070b95352` | `0,22,20,20` |
+| `ProjectManagerSaveAsTemplate` | `1x` | `duct_editor_icons` | Project Manager Save As Template | `icon` | `resources/source/design/icons/20/icon-save-as-template-20-regular.svg` | `2df47b2da489489334579788cf58c93c742f7b39f4e355ae4c094a921c561bbb` | `22,22,20,20` |
+| `ProjectManagerRename` | `1x` | `duct_editor_icons` | Project Manager Rename | `icon` | `resources/source/design/icons/20/icon-pencil-20-regular.svg` | `80a6257952b15611ebd91a0a3eef629c5a122c87f7d4a5b78feddaf1c47d0558` | `44,22,20,20` |
+| `ProjectManagerRemove` | `1x` | `duct_editor_icons` | Project Manager Remove | `icon` | `resources/source/design/icons/20/icon-trash-20-regular.svg` | `155f03daeb598074a59a67ee7e8c5a8aebbd9abc0a05961039b923a429e48bdd` | `66,22,20,20` |
+| `ProjectManagerMissingPath` | `1x` | `duct_editor_icons` | Project Manager Missing Path | `icon` | `resources/source/design/icons/20/icon-error-circle-20-filled.svg` | `cbb66cf412608df85e5032d6901569b16e46cdada433a97cb22828ffcc776811` | `88,22,20,20` |
+| `ProjectManagerUpdate` | `1x` | `duct_editor_icons` | Project Manager Update | `icon` | `resources/source/design/icons/20/icon-cloud-download-20-regular.svg` | `b99fdc9de730c71d59c1872a3e534abdb632a0efc5b72bc359afad6357a529c1` | `110,22,20,20` |
+| `TemplateEmptyProject` | `1x` | `duct_editor_icons` | Template Empty Project | `icon` | `resources/source/design/icons/48/icon-template-empty-project-48-regular.svg` | `26178f080859dc5c1b6c5d38d5bedb6846bea3238359870cbb87546d44cb7536` | `132,22,48,48` |
+| `TemplateBasic3D` | `1x` | `duct_editor_icons` | Template Basic 3D | `icon` | `resources/source/design/icons/48/icon-template-basic-3d-48-regular.svg` | `03ed507ae1825e2bc844675b772909518686df4af762758aa67f26562cffb345` | `182,22,48,48` |
+| `TemplateMaterialLab` | `1x` | `duct_editor_icons` | Template Material Lab | `icon` | `resources/source/design/icons/48/icon-template-material-lab-48-regular.svg` | `a08016441acb49177d08ab3b771d9ac1deb8c94dcd0f5dae336e38f8c5b01aa7` | `232,22,48,48` |
+| `TemplateFirstPerson` | `1x` | `duct_editor_icons` | Template First Person | `icon` | `resources/source/design/icons/48/icon-template-first-person-48-regular.svg` | `62e155f4b96451decef685f51fbadcc849ac6316fa7d677d6c135c8d1e374c0c` | `282,22,48,48` |
+| `TemplatePhysicsSandbox` | `1x` | `duct_editor_icons` | Template Physics Sandbox | `icon` | `resources/source/design/icons/48/icon-template-physics-sandbox-48-regular.svg` | `b12d3f02bdeb24131ef5432a9d1e36c97a33e2ead8055691b3224ea2a886de09` | `332,22,48,48` |

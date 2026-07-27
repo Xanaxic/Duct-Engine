@@ -107,6 +107,69 @@
       "atlas": "duct_editor_icons"
     },
     {
+      "role": "EditorNew",
+      "displayName": "Editor New",
+      "class": "icon",
+      "source": "icons/20/icon-new-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorOpen",
+      "displayName": "Editor Open",
+      "class": "icon",
+      "source": "icons/20/icon-open-folder-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorSave",
+      "displayName": "Editor Save",
+      "class": "icon",
+      "source": "icons/20/icon-save-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorUndo",
+      "displayName": "Editor Undo",
+      "class": "icon",
+      "source": "icons/20/icon-undo-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorRedo",
+      "displayName": "Editor Redo",
+      "class": "icon",
+      "source": "icons/20/icon-redo-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorScene",
+      "displayName": "Editor Scene",
+      "class": "icon",
+      "source": "icons/20/icon-scene-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorMaterials",
+      "displayName": "Editor Materials",
+      "class": "icon",
+      "source": "icons/20/icon-materials-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorAnimation",
+      "displayName": "Editor Animation",
+      "class": "icon",
+      "source": "icons/20/icon-animation-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorProfiler",
+      "displayName": "Editor Profiler",
+      "class": "icon",
+      "source": "icons/20/icon-profiler-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
       "role": "ProjectManagerSettings",
       "displayName": "Project Manager Settings",
       "class": "icon",
