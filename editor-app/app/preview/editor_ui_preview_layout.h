@@ -14,11 +14,11 @@ struct EditorUiPreviewRect {
 struct EditorUiPreviewMetrics {
     float titleBarHeight = 44.0F;
     float globalToolbarHeight = 34.0F;
-    float contextToolbarHeight = 30.0F;
-    float toolRailWidth = 34.0F;
-    float contextDeckWidth = 240.0F;
-    float rightPanelWidth = 320.0F;
-    float workTrayHeight = 30.0F;
+    float contextToolbarHeight = 31.0F;
+    float toolRailWidth = 33.0F;
+    float contextDeckWidth = 226.0F;
+    float rightPanelWidth = 334.0F;
+    float workTrayHeight = 29.0F;
     float statusBarHeight = 22.0F;
     float viewportToolbarHeight = 28.0F;
     float rightPanelSplitterHeight = 3.0F;

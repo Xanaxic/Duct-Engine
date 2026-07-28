@@ -1,0 +1,3429 @@
+#include "editor_ui_preview_workspace.h"
+
+#include "editor_ui_preview_layout.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
+#include "engine/ui/ui_theme/ui_theme.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace duct::editor {
+
+namespace {
+
+[[nodiscard]] auto Srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue,
+                        std::uint8_t alpha = 255) noexcept -> ImU32 {
+    return dgui::PackColor(
+        ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
+}
+
+[[nodiscard]] auto WithAlpha(ImU32 color, std::uint8_t alpha) noexcept -> ImU32 {
+    return (color & 0x00FFFFFFU) | (static_cast<ImU32>(alpha) << 24U);
+}
+
+struct WorkspacePalette {
+    ImU32 chrome = Srgb(9, 9, 8);
+    ImU32 canvas = Srgb(13, 13, 12);
+    ImU32 panel = Srgb(19, 19, 18);
+    ImU32 toolbar = Srgb(16, 16, 15);
+    ImU32 raised = Srgb(23, 23, 22);
+    ImU32 raisedHover = Srgb(30, 30, 29);
+    ImU32 control = Srgb(21, 21, 20);
+    ImU32 controlHover = Srgb(29, 29, 28);
+    ImU32 inset = Srgb(12, 12, 11);
+    ImU32 border = Srgb(42, 42, 40);
+    ImU32 borderStrong = Srgb(57, 57, 54);
+    ImU32 divider = Srgb(33, 33, 31);
+    ImU32 text = Srgb(209, 209, 205);
+    ImU32 textSecondary = Srgb(153, 153, 149);
+    ImU32 textMuted = Srgb(96, 96, 92);
+    ImU32 accent = Srgb(244, 112, 24);
+    ImU32 accentHigh = Srgb(255, 137, 40);
+    ImU32 accentBorder = Srgb(123, 52, 10);
+    ImU32 surfaceActive = Srgb(23, 23, 22);
+    ImU32 surfaceSelected = Srgb(30, 20, 13);
+    ImU32 shadow = Srgb(2, 2, 2);
+    ImU32 success = Srgb(65, 188, 110);
+    ImU32 warning = Srgb(218, 159, 58);
+    ImU32 error = Srgb(226, 81, 91);
+};
+
+enum class PreviewTransportState : std::uint8_t {
+    Stopped,
+    Playing,
+    Paused,
+};
+
+struct PreviewState {
+    std::size_t mode = 0;
+    std::size_t selectedTool = 1;
+    std::size_t sceneTab = 0;
+    std::size_t trayTab = 0;
+    std::size_t assetFolder = 4;
+    std::size_t selectedAsset = 6;
+    std::size_t materialView = 0;
+    std::size_t materialTool = 0;
+    std::size_t materialNode = 2;
+    std::size_t animationView = 0;
+    std::size_t animationTool = 0;
+    std::size_t animationTrack = 1;
+    std::size_t animationFrame = 48;
+    std::size_t profilerDomain = 0;
+    std::size_t profilerTool = 0;
+    std::size_t profilerFrame = 1217;
+    bool trayOpen = true;
+    bool surfaceAlign = false;
+    bool duplicateOnDrag = true;
+    bool gridSnap = true;
+    bool angleSnap = true;
+    bool vertexSnap = false;
+    bool surfaceSnap = false;
+    bool xray = false;
+    bool lockSelection = false;
+    bool materialLivePreview = true;
+    bool materialTwoSided = false;
+    bool animationAutoKey = true;
+    bool animationSnap = true;
+    bool profilerCapturing = false;
+    PreviewTransportState transport = PreviewTransportState::Stopped;
+};
+
+struct Interaction {
+    bool hovered = false;
+    bool pressed = false;
+    bool clicked = false;
+};
+
+struct DrawContext {
+    ImDrawList& drawList;
+    dgui::DguiCanvas& canvas;
+    const dgui::DguiContext& dguiContext;
+    const WorkspacePalette& palette;
+    PreviewState& state;
+    EditorUiPreviewWorkspacePage page = EditorUiPreviewWorkspacePage::Scene;
+};
+
+[[nodiscard]] auto Min(const EditorUiPreviewRect& rect) noexcept -> ImVec2 {
+    return {rect.x, rect.y};
+}
+
+[[nodiscard]] auto Max(const EditorUiPreviewRect& rect) noexcept -> ImVec2 {
+    return {rect.x + rect.width, rect.y + rect.height};
+}
+
+[[nodiscard]] auto Inset(const EditorUiPreviewRect& rect, float amount) noexcept
+    -> EditorUiPreviewRect {
+    return {rect.x + amount, rect.y + amount, std::max(0.0F, rect.width - amount * 2.0F),
+            std::max(0.0F, rect.height - amount * 2.0F)};
+}
+
+[[nodiscard]] auto Measure(std::string_view text, float fontSize) -> ImVec2 {
+    return ImGui::GetFont()->CalcTextSizeA(fontSize, 10000.0F, 0.0F, text.data(),
+                                           text.data() + text.size());
+}
+
+void Text(ImDrawList& drawList, ImVec2 position, std::string_view text, ImU32 color,
+          float fontSize = 10.0F) {
+    drawList.AddText(ImGui::GetFont(), fontSize, position, color, text.data(),
+                     text.data() + text.size());
+}
+
+void TextCentered(ImDrawList& drawList, const EditorUiPreviewRect& rect, std::string_view text,
+                  ImU32 color, float fontSize = 10.0F) {
+    const ImVec2 size = Measure(text, fontSize);
+    Text(drawList, {rect.x + (rect.width - size.x) * 0.5F, rect.y + (rect.height - size.y) * 0.5F},
+         text, color, fontSize);
+}
+
+void TextVerticalCenter(ImDrawList& drawList, const EditorUiPreviewRect& rect,
+                        std::string_view text, ImU32 color, float leftInset = 0.0F,
+                        float fontSize = 10.0F) {
+    const ImVec2 size = Measure(text, fontSize);
+    Text(drawList, {rect.x + leftInset, rect.y + (rect.height - size.y) * 0.5F}, text, color,
+         fontSize);
+}
+
+void Fill(ImDrawList& drawList, const EditorUiPreviewRect& rect, ImU32 color,
+          float rounding = 0.0F) {
+    drawList.AddRectFilled(Min(rect), Max(rect), color, rounding);
+}
+
+void Stroke(ImDrawList& drawList, const EditorUiPreviewRect& rect, ImU32 color,
+            float rounding = 0.0F, float thickness = 1.0F) {
+    drawList.AddRect(Min(rect), Max(rect), color, rounding, 0, thickness);
+}
+
+void HorizontalLine(ImDrawList& drawList, float x0, float x1, float y, ImU32 color,
+                    float thickness = 1.0F) {
+    drawList.AddLine({x0, std::floor(y) + 0.5F}, {x1, std::floor(y) + 0.5F}, color, thickness);
+}
+
+void VerticalLine(ImDrawList& drawList, float x, float y0, float y1, ImU32 color,
+                  float thickness = 1.0F) {
+    drawList.AddLine({std::floor(x) + 0.5F, y0}, {std::floor(x) + 0.5F, y1}, color, thickness);
+}
+
+void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
+    context.drawList.AddRectFilledMultiColor(Min(rect), Max(rect), Srgb(24, 24, 23),
+                                             Srgb(24, 24, 23), context.palette.toolbar,
+                                             context.palette.toolbar);
+    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y,
+                   WithAlpha(context.palette.borderStrong, 82));
+    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
+                   context.palette.shadow);
+    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height,
+                   WithAlpha(context.palette.divider, 118));
+}
+
+void DrawRaisedSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
+                       float rounding = 1.5F, bool border = true) {
+    Fill(context.drawList, rect, fill, rounding);
+    if (border) {
+        Stroke(context.drawList, rect, context.palette.border, rounding);
+    }
+    const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
+    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                   rect.y + 1.0F, WithAlpha(context.palette.borderStrong, 62));
+    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                   rect.y + rect.height - 1.0F, WithAlpha(context.palette.shadow, 240));
+}
+
+void DrawInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
+                      float rounding = 1.5F) {
+    Fill(context.drawList, rect, context.palette.inset, rounding);
+    Stroke(context.drawList, rect, context.palette.border, rounding);
+    const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
+    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                   rect.y + 1.0F, WithAlpha(context.palette.shadow, 246));
+    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                   rect.y + rect.height - 1.0F, WithAlpha(context.palette.borderStrong, 52));
+    VerticalLine(context.drawList, rect.x + rect.width - 1.0F, rect.y + edgeInset,
+                 rect.y + rect.height - edgeInset, WithAlpha(context.palette.borderStrong, 38));
+}
+
+[[nodiscard]] auto Hit(const char* id, const EditorUiPreviewRect& rect) -> Interaction {
+    ImGui::SetCursorScreenPos(Min(rect));
+    const bool clicked = ImGui::InvisibleButton(id, {rect.width, rect.height});
+    return {
+        .hovered = ImGui::IsItemHovered(),
+        .pressed = ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left),
+        .clicked = clicked,
+    };
+}
+
+[[nodiscard]] auto Icon(DrawContext& context, ui_theme::EditorIconRole role,
+                        const EditorUiPreviewRect& rect, ImU32 tint = 0xFFFFFFFFU) -> Result<void> {
+    const auto* ui = context.dguiContext.Ui();
+    if (ui == nullptr || ui->icons == nullptr || !ui->icons->IsInitialized()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor workspace preview requires the icon registry",
+                                 ErrorSubsystem::Editor);
+    }
+    auto icon = ui->icons->Icon(role);
+    if (icon.IsErr()) {
+        return Result<void>::Err(std::move(icon).TakeError());
+    }
+    const auto desc = icon.Unwrap();
+    return context.canvas.AddImage(
+        desc.texture, {.x = rect.x, .y = rect.y},
+        {.x = rect.x + rect.width, .y = rect.y + rect.height},
+        {.u0 = desc.uv.u0, .v0 = desc.uv.v0, .u1 = desc.uv.u1, .v1 = desc.uv.v1}, tint);
+}
+
+void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
+                          const Interaction& interaction, bool active = false,
+                          bool drawRestingBorder = false) {
+    if (interaction.pressed) {
+        DrawInsetSurface(context, rect);
+        if (active) {
+            HorizontalLine(context.drawList, rect.x + 3.0F, rect.x + rect.width - 3.0F,
+                           rect.y + rect.height - 1.0F, WithAlpha(context.palette.accent, 120));
+        }
+    } else if (active) {
+        DrawRaisedSurface(context, rect, context.palette.surfaceSelected);
+        Stroke(context.drawList, rect, context.palette.accentBorder, 1.5F);
+    } else if (interaction.hovered) {
+        DrawRaisedSurface(context, rect, context.palette.raisedHover);
+    } else if (drawRestingBorder) {
+        DrawRaisedSurface(context, rect, context.palette.raised);
+    }
+}
+
+[[nodiscard]] auto DrawModeTab(DrawContext& context, const char* id,
+                               const EditorUiPreviewRect& rect, std::string_view label,
+                               ui_theme::EditorIconRole iconRole, bool active) -> Result<bool> {
+    const Interaction interaction = Hit(id, rect);
+    if (active) {
+        DrawRaisedSurface(context, rect, context.palette.surfaceSelected);
+        Stroke(context.drawList, rect, context.palette.accentBorder, 1.5F);
+        HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
+                       context.palette.accent, 2.0F);
+    } else if (interaction.hovered) {
+        DrawRaisedSurface(context, rect, context.palette.raisedHover);
+    }
+    const float offset = interaction.pressed ? 1.0F : 0.0F;
+    const ImVec2 textSize = Measure(label, 10.0F);
+    const float contentWidth = 15.0F + 6.0F + textSize.x;
+    const float startX = rect.x + (rect.width - contentWidth) * 0.5F;
+    auto iconResult = Icon(context, iconRole,
+                           {startX, rect.y + (rect.height - 15.0F) * 0.5F + offset, 15.0F, 15.0F},
+                           active ? context.palette.accentHigh : 0xFFFFFFFFU);
+    if (iconResult.IsErr()) {
+        return Result<bool>::Err(std::move(iconResult).TakeError());
+    }
+    Text(context.drawList, {startX + 21.0F, rect.y + (rect.height - textSize.y) * 0.5F + offset},
+         label, active ? context.palette.text : context.palette.textSecondary, 10.0F);
+    return Result<bool>::Ok(interaction.clicked);
+}
+
+[[nodiscard]] auto DrawIconButton(DrawContext& context, const char* id,
+                                  const EditorUiPreviewRect& rect,
+                                  ui_theme::EditorIconRole iconRole, bool active = false,
+                                  ImU32 activeTint = 0, float iconSize = 18.0F) -> Result<bool> {
+    const Interaction interaction = Hit(id, rect);
+    DrawButtonBackground(context, rect, interaction, active);
+    const float offset = interaction.pressed ? 1.0F : 0.0F;
+    const ImU32 tint = active && activeTint != 0
+                           ? activeTint
+                           : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU);
+    auto iconResult = Icon(context, iconRole,
+                           {rect.x + (rect.width - iconSize) * 0.5F,
+                            rect.y + (rect.height - iconSize) * 0.5F + offset, iconSize, iconSize},
+                           tint);
+    if (iconResult.IsErr()) {
+        return Result<bool>::Err(std::move(iconResult).TakeError());
+    }
+    return Result<bool>::Ok(interaction.clicked);
+}
+
+[[nodiscard]] auto DrawTextButton(DrawContext& context, const char* id,
+                                  const EditorUiPreviewRect& rect, std::string_view label,
+                                  bool active = false) -> bool {
+    const Interaction interaction = Hit(id, rect);
+    DrawButtonBackground(context, rect, interaction, active);
+    TextCentered(context.drawList,
+                 {rect.x, rect.y + (interaction.pressed ? 1.0F : 0.0F), rect.width, rect.height},
+                 label, active ? context.palette.text : context.palette.textSecondary, 10.0F);
+    return interaction.clicked;
+}
+
+void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect& toolbar) {
+    VerticalLine(context.drawList, x, toolbar.y + 5.0F, toolbar.y + toolbar.height - 5.0F,
+                 context.palette.divider);
+}
+
+[[nodiscard]] auto DrawContextToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
+    -> Result<void> {
+    DrawPanelHeaderSurface(context, toolbar);
+
+    float x = toolbar.x + 4.0F;
+    const float y = toolbar.y + 1.5F;
+    const EditorUiPreviewRect objectTab{x, y, 82.0F, 28.0F};
+    auto objectResult =
+        DrawModeTab(context, "context-mode-object", objectTab, "OBJECT",
+                    ui_theme::EditorIconRole::EditorObject, context.state.mode == 0);
+    if (objectResult.IsErr()) {
+        return Result<void>::Err(std::move(objectResult).TakeError());
+    }
+    if (objectResult.Unwrap()) {
+        context.state.mode = 0;
+    }
+    x += 84.0F;
+    const EditorUiPreviewRect geometryTab{x, y, 92.0F, 28.0F};
+    auto geometryResult =
+        DrawModeTab(context, "context-mode-geometry", geometryTab, "GEOMETRY",
+                    ui_theme::EditorIconRole::EditorGeometry, context.state.mode == 1);
+    if (geometryResult.IsErr()) {
+        return Result<void>::Err(std::move(geometryResult).TakeError());
+    }
+    if (geometryResult.Unwrap()) {
+        context.state.mode = 1;
+    }
+    x += 98.0F;
+    DrawToolbarDivider(context, x, toolbar);
+    x += 8.0F;
+
+    TextVerticalCenter(context.drawList, {x, y, 56.0F, 28.0F}, "Transform",
+                       context.palette.textMuted, 0.0F, 9.0F);
+    x += 55.0F;
+    const EditorUiPreviewRect spaceGroup{x, y + 3.0F, 81.0F, 22.0F};
+    DrawInsetSurface(context, spaceGroup);
+    [[maybe_unused]] const bool spaceWorldClicked =
+        DrawTextButton(context, "space-world", {x + 1.0F, y + 4.0F, 43.0F, 20.0F}, "World", true);
+    [[maybe_unused]] const bool spaceLocalClicked =
+        DrawTextButton(context, "space-local", {x + 45.0F, y + 4.0F, 35.0F, 20.0F}, "Local");
+    x += 87.0F;
+    TextVerticalCenter(context.drawList, {x, y, 34.0F, 28.0F}, "Pivot", context.palette.textMuted,
+                       0.0F, 9.0F);
+    x += 31.0F;
+    const EditorUiPreviewRect pivotGroup{x, y + 3.0F, 91.0F, 22.0F};
+    DrawInsetSurface(context, pivotGroup);
+    const EditorUiPreviewRect pivotButton{x + 1.0F, y + 4.0F, 47.0F, 20.0F};
+    const Interaction pivotInteraction = Hit("pivot-mode", pivotButton);
+    DrawButtonBackground(context, pivotButton, pivotInteraction, true);
+    auto pivotIcon = Icon(context, ui_theme::EditorIconRole::EditorPivot,
+                          {pivotButton.x + 5.0F, pivotButton.y + 3.0F, 14.0F, 14.0F},
+                          context.palette.accentHigh);
+    if (pivotIcon.IsErr()) {
+        return pivotIcon;
+    }
+    TextVerticalCenter(context.drawList, pivotButton, "Pivot", context.palette.text, 22.0F, 9.0F);
+    [[maybe_unused]] const bool pivotCenterClicked =
+        DrawTextButton(context, "pivot-center", {x + 49.0F, y + 4.0F, 41.0F, 20.0F}, "Center");
+    x += 99.0F;
+    DrawToolbarDivider(context, x, toolbar);
+    x += 8.0F;
+
+    const EditorUiPreviewRect gridButton{x, y + 2.0F, 27.0F, 25.0F};
+    auto gridResult =
+        DrawIconButton(context, "grid-snap", gridButton, ui_theme::EditorIconRole::EditorGridSnap,
+                       context.state.gridSnap, context.palette.accentHigh, 18.0F);
+    if (gridResult.IsErr()) {
+        return Result<void>::Err(std::move(gridResult).TakeError());
+    }
+    if (gridResult.Unwrap()) {
+        context.state.gridSnap = !context.state.gridSnap;
+    }
+    x += 29.0F;
+    const EditorUiPreviewRect gridValue{x, y + 3.0F, 62.0F, 23.0F};
+    DrawInsetSurface(context, gridValue);
+    TextVerticalCenter(context.drawList, gridValue, "16 cm", context.palette.text, 9.0F, 10.0F);
+    auto gridChevron =
+        Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
+             {gridValue.x + gridValue.width - 17.0F, gridValue.y + 5.0F, 12.0F, 12.0F},
+             context.palette.textSecondary);
+    if (gridChevron.IsErr()) {
+        return gridChevron;
+    }
+    x += 66.0F;
+    auto angleResult = DrawIconButton(context, "angle-snap", {x, y + 2.0F, 27.0F, 25.0F},
+                                      ui_theme::EditorIconRole::EditorAngleSnap,
+                                      context.state.angleSnap, context.palette.accentHigh, 18.0F);
+    if (angleResult.IsErr()) {
+        return Result<void>::Err(std::move(angleResult).TakeError());
+    }
+    if (angleResult.Unwrap()) {
+        context.state.angleSnap = !context.state.angleSnap;
+    }
+    x += 30.0F;
+    auto vertexResult = DrawIconButton(context, "vertex-snap", {x, y + 2.0F, 27.0F, 25.0F},
+                                       ui_theme::EditorIconRole::EditorVertex,
+                                       context.state.vertexSnap, context.palette.accentHigh, 18.0F);
+    if (vertexResult.IsErr()) {
+        return Result<void>::Err(std::move(vertexResult).TakeError());
+    }
+    if (vertexResult.Unwrap()) {
+        context.state.vertexSnap = !context.state.vertexSnap;
+    }
+    x += 30.0F;
+    auto surfaceResult =
+        DrawIconButton(context, "surface-snap", {x, y + 2.0F, 27.0F, 25.0F},
+                       ui_theme::EditorIconRole::EditorSurfaceSnap, context.state.surfaceSnap,
+                       context.palette.accentHigh, 18.0F);
+    if (surfaceResult.IsErr()) {
+        return Result<void>::Err(std::move(surfaceResult).TakeError());
+    }
+    if (surfaceResult.Unwrap()) {
+        context.state.surfaceSnap = !context.state.surfaceSnap;
+    }
+    x += 35.0F;
+    DrawToolbarDivider(context, x, toolbar);
+    x += 8.0F;
+
+    auto xrayResult = DrawIconButton(context, "xray", {x, y + 2.0F, 27.0F, 25.0F},
+                                     ui_theme::EditorIconRole::EditorXRay, context.state.xray,
+                                     context.palette.accentHigh, 18.0F);
+    if (xrayResult.IsErr()) {
+        return Result<void>::Err(std::move(xrayResult).TakeError());
+    }
+    if (xrayResult.Unwrap()) {
+        context.state.xray = !context.state.xray;
+    }
+    x += 30.0F;
+    auto lockResult =
+        DrawIconButton(context, "lock-selection", {x, y + 2.0F, 27.0F, 25.0F},
+                       ui_theme::EditorIconRole::EditorLock, context.state.lockSelection,
+                       context.palette.accentHigh, 18.0F);
+    if (lockResult.IsErr()) {
+        return Result<void>::Err(std::move(lockResult).TakeError());
+    }
+    if (lockResult.Unwrap()) {
+        context.state.lockSelection = !context.state.lockSelection;
+    }
+
+    constexpr std::string_view kStatus = "OBJECT · WORLD";
+    const ImVec2 statusSize = Measure(kStatus, 9.0F);
+    Text(context.drawList,
+         {toolbar.x + toolbar.width - statusSize.x - 10.0F,
+          toolbar.y + (toolbar.height - statusSize.y) * 0.5F},
+         kStatus, context.palette.textMuted, 9.0F);
+    return Result<void>::Ok();
+}
+
+struct SceneToolDescriptor {
+    ui_theme::EditorIconRole role;
+    std::string_view label;
+    std::string_view shortcut;
+    std::string_view hint;
+    bool separatorBefore = false;
+};
+
+constexpr std::array kSceneTools{
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorSelect, "Select Tool", "Q",
+                        "Click or drag marquee"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorMove, "Move Tool", "W",
+                        "Drag an axis or plane"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorRotate, "Rotate Tool", "E",
+                        "Drag a ring · Shift precision"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorScale, "Scale Tool", "R",
+                        "Drag a handle · Shift uniform"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorPivot, "Pivot Tool", "Insert",
+                        "Edit the object pivot"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorCreateGeometry, "Blockout Tool", "Shift B",
+                        "Place a primitive blockout", true},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorMesh, "Mesh Tool", "M",
+                        "Edit mesh components"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorMaterialTool, "Material Tool", "Shift M",
+                        "Assign material slots"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorEntity, "Entity Tool", "Shift E",
+                        "Create an empty entity", true},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorLight, "Light Tool", "Shift L",
+                        "Place a light"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorVolume, "Volume Tool", "Shift V",
+                        "Place a gameplay volume"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorSpline, "Spline Tool", "Shift S",
+                        "Draw spline control points"},
+};
+
+struct PageToolDescriptor {
+    ui_theme::EditorIconRole role;
+    std::string_view label;
+    bool separatorBefore = false;
+};
+
+constexpr std::array kMaterialTools{
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorSelect, "Select"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorSpline, "Connect"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorMaterialTool, "Parameter"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorShading, "Texture"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorGeometry, "Math", true},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorObject, "Comment"},
+};
+
+constexpr std::array kAnimationTools{
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorSelect, "Select"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorMove, "Move"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorRotate, "Rotate"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorScale, "Scale"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorAnimation, "Key", true},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorSpline, "Curve"},
+};
+
+constexpr std::array kProfilerTools{
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorView, "Frame"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorProfiler, "CPU"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorShading, "GPU"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorMesh, "Draw Calls"},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorMaterialTool, "Memory", true},
+    PageToolDescriptor{ui_theme::EditorIconRole::EditorConsole, "Events"},
+};
+
+[[nodiscard]] auto DrawToolRail(DrawContext& context, const EditorUiPreviewRect& rail)
+    -> Result<void> {
+    Fill(context.drawList, rail, context.palette.chrome);
+    VerticalLine(context.drawList, rail.x + rail.width - 2.0F, rail.y, rail.y + rail.height,
+                 context.palette.shadow);
+    VerticalLine(context.drawList, rail.x + rail.width - 1.0F, rail.y, rail.y + rail.height,
+                 WithAlpha(context.palette.borderStrong, 112));
+
+    float y = rail.y + 4.0F;
+    for (std::size_t index = 0; index < kSceneTools.size(); ++index) {
+        if (kSceneTools[index].separatorBefore) {
+            HorizontalLine(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F, y + 2.0F,
+                           context.palette.shadow);
+            HorizontalLine(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F, y + 3.0F,
+                           WithAlpha(context.palette.borderStrong, 92));
+            y += 7.0F;
+        }
+        const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("tool-rail-item", button);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            context.state.selectedTool = index;
+        }
+        const bool selected = context.state.selectedTool == index;
+        if (selected) {
+            DrawRaisedSurface(context, button, context.palette.surfaceSelected);
+            Stroke(context.drawList, button, context.palette.accentBorder, 1.5F);
+            Fill(context.drawList, {button.x, button.y, 2.0F, button.height},
+                 context.palette.accent);
+        } else if (interaction.hovered) {
+            DrawRaisedSurface(context, button, context.palette.raisedHover);
+        }
+        const float offset = interaction.pressed ? 1.0F : 0.0F;
+        auto iconResult =
+            Icon(context, kSceneTools[index].role,
+                 {button.x + 4.5F, button.y + 4.5F + offset, 20.0F, 20.0F},
+                 selected ? context.palette.accentHigh
+                          : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU));
+        if (iconResult.IsErr()) {
+            return iconResult;
+        }
+        y += 31.0F;
+    }
+
+    const EditorUiPreviewRect panelButton{rail.x + 2.0F, rail.y + rail.height - 33.0F, 29.0F,
+                                          29.0F};
+    auto panelResult = DrawIconButton(context, "toggle-context-deck", panelButton,
+                                      ui_theme::EditorIconRole::EditorPanel, true,
+                                      context.palette.accentHigh, 19.0F);
+    if (panelResult.IsErr()) {
+        return Result<void>::Err(std::move(panelResult).TakeError());
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawPageToolRail(DrawContext& context, const EditorUiPreviewRect& rail,
+                                    std::span<const PageToolDescriptor> tools,
+                                    std::size_t& selectedTool, const char* stableId)
+    -> Result<void> {
+    Fill(context.drawList, rail, context.palette.chrome);
+    VerticalLine(context.drawList, rail.x + rail.width - 2.0F, rail.y, rail.y + rail.height,
+                 context.palette.shadow);
+    VerticalLine(context.drawList, rail.x + rail.width - 1.0F, rail.y, rail.y + rail.height,
+                 WithAlpha(context.palette.borderStrong, 112));
+
+    ImGui::PushID(stableId);
+    float y = rail.y + 4.0F;
+    for (std::size_t index = 0; index < tools.size(); ++index) {
+        if (tools[index].separatorBefore) {
+            HorizontalLine(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F, y + 2.0F,
+                           context.palette.shadow);
+            HorizontalLine(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F, y + 3.0F,
+                           WithAlpha(context.palette.borderStrong, 92));
+            y += 7.0F;
+        }
+        const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("tool", button);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            selectedTool = index;
+        }
+        const bool selected = selectedTool == index;
+        if (selected) {
+            DrawRaisedSurface(context, button, context.palette.surfaceSelected);
+            Stroke(context.drawList, button, context.palette.accentBorder, 1.5F);
+            Fill(context.drawList, {button.x, button.y, 2.0F, button.height},
+                 context.palette.accent);
+        } else if (interaction.hovered) {
+            DrawRaisedSurface(context, button, context.palette.raisedHover);
+        }
+        auto iconResult = Icon(
+            context, tools[index].role,
+            {button.x + 4.5F, button.y + 4.5F + (interaction.pressed ? 1.0F : 0.0F), 20.0F, 20.0F},
+            selected ? context.palette.accentHigh
+                     : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU));
+        if (iconResult.IsErr()) {
+            ImGui::PopID();
+            return iconResult;
+        }
+        y += 31.0F;
+    }
+    ImGui::PopID();
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawPageModeToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar,
+                                       std::string_view pageLabel,
+                                       ui_theme::EditorIconRole pageIcon,
+                                       std::span<const std::string_view> modes,
+                                       std::size_t& activeMode, std::string_view status)
+    -> Result<void> {
+    DrawPanelHeaderSurface(context, toolbar);
+    auto icon = Icon(context, pageIcon, {toolbar.x + 8.0F, toolbar.y + 6.0F, 18.0F, 18.0F});
+    if (icon.IsErr()) {
+        return icon;
+    }
+    TextVerticalCenter(context.drawList, {toolbar.x + 31.0F, toolbar.y, 116.0F, toolbar.height},
+                       pageLabel, context.palette.text, 0.0F, 10.0F);
+    DrawToolbarDivider(context, toolbar.x + 142.0F, toolbar);
+
+    float x = toolbar.x + 151.0F;
+    for (std::size_t index = 0; index < modes.size(); ++index) {
+        const float width = std::max(70.0F, Measure(modes[index], 9.0F).x + 24.0F);
+        ImGui::PushID(static_cast<int>(index));
+        if (DrawTextButton(context, "page-mode", {x, toolbar.y + 4.0F, width, 22.0F}, modes[index],
+                           activeMode == index)) {
+            activeMode = index;
+        }
+        ImGui::PopID();
+        x += width + 4.0F;
+    }
+
+    const ImVec2 statusSize = Measure(status, 9.0F);
+    Text(context.drawList,
+         {toolbar.x + toolbar.width - statusSize.x - 10.0F,
+          toolbar.y + (toolbar.height - statusSize.y) * 0.5F},
+         status, context.palette.textMuted, 9.0F);
+    return Result<void>::Ok();
+}
+
+void DrawSectionHeader(DrawContext& context, float x, float y, float width,
+                       std::string_view label) {
+    DrawPanelHeaderSurface(context, {x, y, width, 25.0F});
+    Fill(context.drawList, {x + 7.0F, y + 6.0F, 2.0F, 13.0F},
+         WithAlpha(context.palette.accent, 170), 1.0F);
+    context.drawList.AddLine({x + 14.0F, y + 10.0F}, {x + 17.0F, y + 13.0F},
+                             context.palette.textMuted, 1.0F);
+    context.drawList.AddLine({x + 17.0F, y + 13.0F}, {x + 20.0F, y + 10.0F},
+                             context.palette.textMuted, 1.0F);
+    TextVerticalCenter(context.drawList, {x, y, width, 25.0F}, label, context.palette.textSecondary,
+                       29.0F, 9.0F);
+}
+
+void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enabled) {
+    Fill(context.drawList, rect, enabled ? Srgb(94, 53, 22) : context.palette.inset, 8.0F);
+    Stroke(context.drawList, rect, enabled ? context.palette.accentBorder : context.palette.border,
+           8.0F);
+    HorizontalLine(context.drawList, rect.x + 7.0F, rect.x + rect.width - 7.0F, rect.y + 1.0F,
+                   WithAlpha(context.palette.shadow, 220));
+    const float knobX = enabled ? rect.x + rect.width - 8.0F : rect.x + 8.0F;
+    context.drawList.AddCircleFilled({knobX, rect.y + rect.height * 0.5F}, 5.0F,
+                                     enabled ? context.palette.accentHigh
+                                             : context.palette.textMuted);
+    context.drawList.AddCircle({knobX, rect.y + rect.height * 0.5F}, 5.0F,
+                               enabled ? WithAlpha(context.palette.text, 90)
+                                       : context.palette.borderStrong);
+}
+
+void DrawField(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view value) {
+    DrawInsetSurface(context, rect);
+    TextVerticalCenter(context.drawList, rect, value, context.palette.text, 7.0F, 10.0F);
+}
+
+[[nodiscard]] auto DrawDropDownField(DrawContext& context, const EditorUiPreviewRect& rect,
+                                     std::string_view value) -> Result<void> {
+    DrawField(context, rect, value);
+    return Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
+                {rect.x + rect.width - 18.0F, rect.y + (rect.height - 12.0F) * 0.5F, 12.0F, 12.0F},
+                context.palette.textSecondary);
+}
+
+void DrawDeckRowLabel(DrawContext& context, float x, float y, std::string_view label) {
+    TextVerticalCenter(context.drawList, {x, y, 74.0F, 25.0F}, label, context.palette.textMuted,
+                       8.0F, 9.0F);
+    HorizontalLine(context.drawList, x + 8.0F, x + 80.0F, y + 24.0F,
+                   WithAlpha(context.palette.divider, 110));
+}
+
+[[nodiscard]] auto DrawContextDeck(DrawContext& context, const EditorUiPreviewRect& deck)
+    -> Result<void> {
+    Fill(context.drawList, deck, context.palette.panel);
+    VerticalLine(context.drawList, deck.x + deck.width - 2.0F, deck.y, deck.y + deck.height,
+                 context.palette.shadow);
+    VerticalLine(context.drawList, deck.x + deck.width - 1.0F, deck.y, deck.y + deck.height,
+                 WithAlpha(context.palette.borderStrong, 124));
+
+    constexpr float kHeaderHeight = 27.0F;
+    DrawPanelHeaderSurface(context, {deck.x, deck.y, deck.width, kHeaderHeight});
+    TextVerticalCenter(context.drawList, {deck.x, deck.y, deck.width, kHeaderHeight},
+                       "CONTEXT DECK", context.palette.textSecondary, 10.0F, 10.0F);
+    auto collapseIcon =
+        Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
+             {deck.x + deck.width - 20.0F, deck.y + 7.0F, 13.0F, 13.0F}, context.palette.textMuted);
+    if (collapseIcon.IsErr()) {
+        return collapseIcon;
+    }
+
+    float y = deck.y + kHeaderHeight;
+    const EditorUiPreviewRect identity{deck.x, y, deck.width, 56.0F};
+    DrawRaisedSurface(context, identity, context.palette.raised, 0.0F, false);
+    const SceneToolDescriptor& activeTool =
+        kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
+    const EditorUiPreviewRect identityIcon{deck.x + 10.0F, y + 9.0F, 38.0F, 38.0F};
+    DrawInsetSurface(context, identityIcon);
+    auto toolIcon = Icon(context, activeTool.role,
+                         {identityIcon.x + 5.0F, identityIcon.y + 5.0F, 28.0F, 28.0F});
+    if (toolIcon.IsErr()) {
+        return toolIcon;
+    }
+    Text(context.drawList, {deck.x + 58.0F, y + 11.0F}, activeTool.label, context.palette.text,
+         13.0F);
+    const std::string toolHint =
+        std::string(activeTool.shortcut) + "  ·  " + std::string(activeTool.hint);
+    Text(context.drawList, {deck.x + 58.0F, y + 31.0F}, toolHint, context.palette.textMuted, 9.0F);
+    y += 56.0F;
+
+    if (context.state.selectedTool == 0) {
+        DrawSectionHeader(context, deck.x, y, deck.width, "SELECTION");
+        y += 25.0F;
+        DrawDeckRowLabel(context, deck.x, y, "Operation");
+        auto operation = DrawDropDownField(
+            context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Replace");
+        if (operation.IsErr()) {
+            return operation;
+        }
+        y += 25.0F;
+        DrawDeckRowLabel(context, deck.x, y, "Marquee");
+        auto marquee = DrawDropDownField(
+            context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Touching");
+        if (marquee.IsErr()) {
+            return marquee;
+        }
+        y += 25.0F;
+        DrawDeckRowLabel(context, deck.x, y, "Filter");
+        auto filter = DrawDropDownField(
+            context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "All Objects");
+        if (filter.IsErr()) {
+            return filter;
+        }
+        y += 25.0F;
+        DrawDeckRowLabel(context, deck.x, y, "Through Geometry");
+        const EditorUiPreviewRect xraySwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+        const Interaction xrayHit = Hit("selection-through-geometry", xraySwitch);
+        if (xrayHit.clicked) {
+            context.state.xray = !context.state.xray;
+        }
+        DrawSwitch(context, xraySwitch, context.state.xray);
+        y += 25.0F;
+        DrawDeckRowLabel(context, deck.x, y, "Lock Selection");
+        const EditorUiPreviewRect lockSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+        const Interaction lockHit = Hit("selection-lock", lockSwitch);
+        if (lockHit.clicked) {
+            context.state.lockSelection = !context.state.lockSelection;
+        }
+        DrawSwitch(context, lockSwitch, context.state.lockSelection);
+        y += 29.0F;
+
+        DrawSectionHeader(context, deck.x, y, deck.width, "SELECTION SET");
+        y += 29.0F;
+        constexpr std::array<std::string_view, 3> kSetActions{"Store", "Recall", "Clear"};
+        float buttonX = deck.x + 9.0F;
+        for (std::size_t index = 0; index < kSetActions.size(); ++index) {
+            ImGui::PushID(static_cast<int>(index));
+            [[maybe_unused]] const bool clicked = DrawTextButton(
+                context, "selection-set-action", {buttonX, y, 64.0F, 24.0F}, kSetActions[index]);
+            ImGui::PopID();
+            buttonX += 68.0F;
+        }
+        y += 34.0F;
+        const EditorUiPreviewRect hint{deck.x + 9.0F, y, deck.width - 18.0F, 47.0F};
+        DrawInsetSurface(context, hint);
+        Text(context.drawList, {hint.x + 8.0F, hint.y + 8.0F},
+             "LMB replace · Shift add · Alt remove", context.palette.textMuted, 8.0F);
+        Text(context.drawList, {hint.x + 8.0F, hint.y + 25.0F},
+             "Double-click selects the connected assembly.", context.palette.textMuted, 8.0F);
+        return Result<void>::Ok();
+    }
+
+    if (context.state.selectedTool >= 5) {
+        constexpr std::array<std::string_view, 7> kActiveAssets{
+            "Cube / Blockout", "SM_CoolingTank_B", "M_PaintedSteel_Worn", "Empty Entity",
+            "Area Light",      "Trigger Volume",   "Linear Spline",
+        };
+        constexpr std::array<std::string_view, 7> kActions{
+            "PLACE",       "EDIT MESH",    "ASSIGN",      "CREATE ENTITY",
+            "PLACE LIGHT", "PLACE VOLUME", "DRAW SPLINE",
+        };
+        const std::size_t toolIndex =
+            std::min(context.state.selectedTool - 5, kActiveAssets.size() - 1);
+
+        DrawSectionHeader(context, deck.x, y, deck.width, "TOOL SETTINGS");
+        y += 25.0F;
+        DrawDeckRowLabel(context, deck.x, y, "Active Asset");
+        auto asset =
+            DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                              kActiveAssets[toolIndex]);
+        if (asset.IsErr()) {
+            return asset;
+        }
+        y += 25.0F;
+        DrawDeckRowLabel(context, deck.x, y, "Placement");
+        auto placement = DrawDropDownField(
+            context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Surface");
+        if (placement.IsErr()) {
+            return placement;
+        }
+        y += 25.0F;
+        DrawDeckRowLabel(context, deck.x, y, "Align To Surface");
+        const EditorUiPreviewRect alignSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+        const Interaction alignHit = Hit("placement-align", alignSwitch);
+        if (alignHit.clicked) {
+            context.state.surfaceAlign = !context.state.surfaceAlign;
+        }
+        DrawSwitch(context, alignSwitch, context.state.surfaceAlign);
+        y += 25.0F;
+        DrawDeckRowLabel(context, deck.x, y, "Grid Snap");
+        const EditorUiPreviewRect snapSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+        const Interaction snapHit = Hit("placement-grid-snap", snapSwitch);
+        if (snapHit.clicked) {
+            context.state.gridSnap = !context.state.gridSnap;
+        }
+        DrawSwitch(context, snapSwitch, context.state.gridSnap);
+        y += 31.0F;
+
+        DrawSectionHeader(context, deck.x, y, deck.width, "ACTION");
+        y += 31.0F;
+        [[maybe_unused]] const bool actionClicked = DrawTextButton(
+            context, "placement-action", {deck.x + 9.0F, y, deck.width - 18.0F, 28.0F},
+            kActions[toolIndex], true);
+        y += 38.0F;
+        const EditorUiPreviewRect hint{deck.x + 9.0F, y, deck.width - 18.0F, 47.0F};
+        DrawInsetSurface(context, hint);
+        Text(context.drawList, {hint.x + 8.0F, hint.y + 8.0F}, "LMB confirms · RMB cancels",
+             context.palette.textMuted, 8.0F);
+        Text(context.drawList, {hint.x + 8.0F, hint.y + 25.0F}, "Hold Shift to place another item.",
+             context.palette.textMuted, 8.0F);
+        return Result<void>::Ok();
+    }
+
+    DrawSectionHeader(context, deck.x, y, deck.width, "TOOL OPTIONS");
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Space");
+    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "World");
+    auto spaceChevron =
+        Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
+             {deck.x + deck.width - 26.0F, y + 7.0F, 12.0F, 12.0F}, context.palette.textSecondary);
+    if (spaceChevron.IsErr()) {
+        return spaceChevron;
+    }
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Constraint");
+    constexpr std::array<std::string_view, 4> kConstraints{"X", "Y", "Z", "Free"};
+    float constraintX = deck.x + 88.0F;
+    for (std::size_t index = 0; index < kConstraints.size(); ++index) {
+        const float width = index == 3 ? 38.0F : 25.0F;
+        [[maybe_unused]] const bool constraintClicked =
+            DrawTextButton(context, kConstraints[index].data(),
+                           {constraintX, y + 2.0F, width, 22.0F}, kConstraints[index], index == 3);
+        constraintX += width + 2.0F;
+    }
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Surface Align");
+    const EditorUiPreviewRect surfaceSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+    const Interaction surfaceHit = Hit("surface-align", surfaceSwitch);
+    if (surfaceHit.clicked) {
+        context.state.surfaceAlign = !context.state.surfaceAlign;
+    }
+    DrawSwitch(context, surfaceSwitch, context.state.surfaceAlign);
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Alt Drag Duplicate");
+    const EditorUiPreviewRect duplicateSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+    const Interaction duplicateHit = Hit("alt-drag-duplicate", duplicateSwitch);
+    if (duplicateHit.clicked) {
+        context.state.duplicateOnDrag = !context.state.duplicateOnDrag;
+    }
+    DrawSwitch(context, duplicateSwitch, context.state.duplicateOnDrag);
+    y += 28.0F;
+
+    DrawSectionHeader(context, deck.x, y, deck.width, "PRECISE INPUT");
+    y += 25.0F;
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kAxes{
+        std::pair{"X", "128.00"}, std::pair{"Y", "0.00"}, std::pair{"Z", "64.00"}};
+    const std::array kAxisColors{Srgb(238, 91, 91), Srgb(103, 201, 110), Srgb(91, 145, 225)};
+    float axisX = deck.x + 9.0F;
+    for (std::size_t index = 0; index < kAxes.size(); ++index) {
+        const EditorUiPreviewRect field{axisX, y + 2.0F, 62.0F, 22.0F};
+        DrawInsetSurface(context, field);
+        TextVerticalCenter(context.drawList, field, kAxes[index].first, kAxisColors[index], 5.0F,
+                           9.0F);
+        TextVerticalCenter(context.drawList, field, kAxes[index].second, context.palette.text,
+                           16.0F, 9.0F);
+        axisX += 67.0F;
+    }
+    y += 27.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Unit");
+    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Centimeters");
+    auto unitChevron =
+        Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
+             {deck.x + deck.width - 26.0F, y + 7.0F, 12.0F, 12.0F}, context.palette.textSecondary);
+    if (unitChevron.IsErr()) {
+        return unitChevron;
+    }
+    y += 29.0F;
+
+    DrawSectionHeader(context, deck.x, y, deck.width, "SNAPPING");
+    y += 25.0F;
+    struct SnapRow {
+        std::string_view label;
+        bool* value;
+    };
+    const std::array snapRows{
+        SnapRow{"Grid · 16 cm", &context.state.gridSnap},
+        SnapRow{"Angle · 15°", &context.state.angleSnap},
+        SnapRow{"Vertex", &context.state.vertexSnap},
+        SnapRow{"Surface", &context.state.surfaceSnap},
+    };
+    for (std::size_t index = 0; index < snapRows.size(); ++index) {
+        DrawDeckRowLabel(context, deck.x, y, snapRows[index].label);
+        const EditorUiPreviewRect toggle{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction toggleHit = Hit("deck-snap", toggle);
+        ImGui::PopID();
+        if (toggleHit.clicked) {
+            *snapRows[index].value = !*snapRows[index].value;
+        }
+        DrawSwitch(context, toggle, *snapRows[index].value);
+        y += 25.0F;
+    }
+
+    const EditorUiPreviewRect hint{deck.x + 9.0F, y + 8.0F, deck.width - 18.0F, 47.0F};
+    DrawInsetSurface(context, hint);
+    Text(context.drawList, {hint.x + 8.0F, hint.y + 8.0F}, "LMB select · Shift add · Alt remove",
+         context.palette.textMuted, 8.0F);
+    Text(context.drawList, {hint.x + 8.0F, hint.y + 25.0F},
+         "Drag empty space for marquee selection.", context.palette.textMuted, 8.0F);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawPageDeckIdentity(DrawContext& context, const EditorUiPreviewRect& deck,
+                                        std::string_view header, ui_theme::EditorIconRole iconRole,
+                                        std::string_view toolLabel, std::string_view hint, float& y)
+    -> Result<void> {
+    Fill(context.drawList, deck, context.palette.panel);
+    VerticalLine(context.drawList, deck.x + deck.width - 2.0F, deck.y, deck.y + deck.height,
+                 context.palette.shadow);
+    VerticalLine(context.drawList, deck.x + deck.width - 1.0F, deck.y, deck.y + deck.height,
+                 WithAlpha(context.palette.borderStrong, 124));
+
+    constexpr float kHeaderHeight = 27.0F;
+    DrawPanelHeaderSurface(context, {deck.x, deck.y, deck.width, kHeaderHeight});
+    TextVerticalCenter(context.drawList, {deck.x, deck.y, deck.width, kHeaderHeight}, header,
+                       context.palette.textSecondary, 10.0F, 10.0F);
+    auto collapse =
+        Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
+             {deck.x + deck.width - 20.0F, deck.y + 7.0F, 13.0F, 13.0F}, context.palette.textMuted);
+    if (collapse.IsErr()) {
+        return collapse;
+    }
+
+    y = deck.y + kHeaderHeight;
+    const EditorUiPreviewRect identity{deck.x, y, deck.width, 56.0F};
+    DrawRaisedSurface(context, identity, context.palette.raised, 0.0F, false);
+    const EditorUiPreviewRect identityIcon{deck.x + 10.0F, y + 9.0F, 38.0F, 38.0F};
+    DrawInsetSurface(context, identityIcon);
+    auto icon =
+        Icon(context, iconRole, {identityIcon.x + 5.0F, identityIcon.y + 5.0F, 28.0F, 28.0F});
+    if (icon.IsErr()) {
+        return icon;
+    }
+    Text(context.drawList, {deck.x + 58.0F, y + 11.0F}, toolLabel, context.palette.text, 13.0F);
+    Text(context.drawList, {deck.x + 58.0F, y + 31.0F}, hint, context.palette.textMuted, 9.0F);
+    y += 56.0F;
+    return Result<void>::Ok();
+}
+
+void DrawDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, float y,
+                       std::string_view label, const char* stableId, bool& value) {
+    DrawDeckRowLabel(context, deck.x, y, label);
+    const EditorUiPreviewRect toggle{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+    const Interaction interaction = Hit(stableId, toggle);
+    if (interaction.clicked) {
+        value = !value;
+    }
+    DrawSwitch(context, toggle, value);
+}
+
+[[nodiscard]] auto DrawMaterialDeck(DrawContext& context, const EditorUiPreviewRect& deck)
+    -> Result<void> {
+    const PageToolDescriptor& tool =
+        kMaterialTools[std::min(context.state.materialTool, kMaterialTools.size() - 1)];
+    float y = 0.0F;
+    auto identity = DrawPageDeckIdentity(context, deck, "MATERIAL DECK", tool.role, tool.label,
+                                         "Node graph authoring context", y);
+    if (identity.IsErr()) {
+        return identity;
+    }
+
+    DrawSectionHeader(context, deck.x, y, deck.width, "NODE PALETTE");
+    y += 28.0F;
+    const EditorUiPreviewRect search{deck.x + 9.0F, y, deck.width - 18.0F, 23.0F};
+    DrawInsetSurface(context, search);
+    auto searchIcon =
+        Icon(context, ui_theme::EditorIconRole::EditorSearch,
+             {search.x + 5.0F, search.y + 4.0F, 14.0F, 14.0F}, context.palette.textMuted);
+    if (searchIcon.IsErr()) {
+        return searchIcon;
+    }
+    TextVerticalCenter(context.drawList, search, "Search nodes...", context.palette.textMuted,
+                       24.0F, 9.0F);
+    y += 29.0F;
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 4> kCategories{
+        std::pair{"Inputs", "12"}, std::pair{"Textures", "8"}, std::pair{"Math", "24"},
+        std::pair{"Utility", "11"}};
+    for (const auto& [label, count] : kCategories) {
+        const EditorUiPreviewRect row{deck.x + 9.0F, y, deck.width - 18.0F, 23.0F};
+        HorizontalLine(context.drawList, row.x, row.x + row.width, row.y + row.height - 1.0F,
+                       WithAlpha(context.palette.divider, 110));
+        auto chevron = Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
+                            {row.x + 2.0F, row.y + 6.0F, 11.0F, 11.0F}, context.palette.textMuted);
+        if (chevron.IsErr()) {
+            return chevron;
+        }
+        TextVerticalCenter(context.drawList, row, label, context.palette.textSecondary, 19.0F,
+                           9.0F);
+        TextVerticalCenter(context.drawList, row, count, context.palette.textMuted,
+                           row.width - 18.0F, 8.0F);
+        y += 23.0F;
+    }
+    y += 7.0F;
+
+    DrawSectionHeader(context, deck.x, y, deck.width, "GRAPH SETTINGS");
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Domain");
+    auto domain = DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                                    "Surface");
+    if (domain.IsErr()) {
+        return domain;
+    }
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Blend");
+    auto blend =
+        DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Opaque");
+    if (blend.IsErr()) {
+        return blend;
+    }
+    y += 25.0F;
+    DrawDeckToggleRow(context, deck, y, "Live Preview", "material-live-preview",
+                      context.state.materialLivePreview);
+    y += 25.0F;
+    DrawDeckToggleRow(context, deck, y, "Two Sided", "material-two-sided",
+                      context.state.materialTwoSided);
+    y += 34.0F;
+
+    const EditorUiPreviewRect hint{deck.x + 9.0F, y, deck.width - 18.0F, 47.0F};
+    DrawInsetSurface(context, hint);
+    Text(context.drawList, {hint.x + 8.0F, hint.y + 8.0F},
+         "Drag from a pin to create a typed link.", context.palette.textMuted, 8.0F);
+    Text(context.drawList, {hint.x + 8.0F, hint.y + 25.0F},
+         "Compile errors stay attached to the node.", context.palette.textMuted, 8.0F);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawAnimationDeck(DrawContext& context, const EditorUiPreviewRect& deck)
+    -> Result<void> {
+    const PageToolDescriptor& tool =
+        kAnimationTools[std::min(context.state.animationTool, kAnimationTools.size() - 1)];
+    float y = 0.0F;
+    auto identity = DrawPageDeckIdentity(context, deck, "ANIMATION DECK", tool.role, tool.label,
+                                         "Clip and rig editing context", y);
+    if (identity.IsErr()) {
+        return identity;
+    }
+
+    DrawSectionHeader(context, deck.x, y, deck.width, "ACTIVE CLIP");
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Clip");
+    auto clip = DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                                  "AN_Foundry_Idle");
+    if (clip.IsErr()) {
+        return clip;
+    }
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Rig");
+    auto rig = DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                                 "SK_Worker");
+    if (rig.IsErr()) {
+        return rig;
+    }
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Range");
+    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "0 — 120");
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Current");
+    const std::string currentFrame = std::to_string(context.state.animationFrame);
+    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, currentFrame);
+    y += 32.0F;
+
+    DrawSectionHeader(context, deck.x, y, deck.width, "KEYING");
+    y += 25.0F;
+    DrawDeckToggleRow(context, deck, y, "Auto Key", "animation-auto-key",
+                      context.state.animationAutoKey);
+    y += 25.0F;
+    DrawDeckToggleRow(context, deck, y, "Frame Snap", "animation-frame-snap",
+                      context.state.animationSnap);
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Interpolation");
+    auto interpolation = DrawDropDownField(
+        context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Auto Bezier");
+    if (interpolation.IsErr()) {
+        return interpolation;
+    }
+    y += 34.0F;
+
+    const EditorUiPreviewRect hint{deck.x + 9.0F, y, deck.width - 18.0F, 47.0F};
+    DrawInsetSurface(context, hint);
+    Text(context.drawList, {hint.x + 8.0F, hint.y + 8.0F}, "Space plays · K inserts a key.",
+         context.palette.textMuted, 8.0F);
+    Text(context.drawList, {hint.x + 8.0F, hint.y + 25.0F}, "Edits are scoped to AN_Foundry_Idle.",
+         context.palette.textMuted, 8.0F);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawProfilerDeck(DrawContext& context, const EditorUiPreviewRect& deck)
+    -> Result<void> {
+    const PageToolDescriptor& tool =
+        kProfilerTools[std::min(context.state.profilerTool, kProfilerTools.size() - 1)];
+    float y = 0.0F;
+    auto identity =
+        DrawPageDeckIdentity(context, deck, "CAPTURE DECK", tool.role, tool.label,
+                             context.state.profilerCapturing ? "Recording live frame data"
+                                                             : "Inspecting captured frame data",
+                             y);
+    if (identity.IsErr()) {
+        return identity;
+    }
+
+    DrawSectionHeader(context, deck.x, y, deck.width, "SESSION");
+    y += 30.0F;
+    if (DrawTextButton(context, "profiler-capture", {deck.x + 9.0F, y, deck.width - 18.0F, 28.0F},
+                       context.state.profilerCapturing ? "STOP CAPTURE" : "START CAPTURE",
+                       context.state.profilerCapturing)) {
+        context.state.profilerCapturing = !context.state.profilerCapturing;
+    }
+    y += 35.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Target");
+    auto target =
+        DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Editor");
+    if (target.IsErr()) {
+        return target;
+    }
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Window");
+    auto window = DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                                    "Latest 5 sec");
+    if (window.IsErr()) {
+        return window;
+    }
+    y += 25.0F;
+    DrawDeckRowLabel(context, deck.x, y, "Frame");
+    const std::string frame = std::to_string(context.state.profilerFrame);
+    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, frame);
+    y += 32.0F;
+
+    DrawSectionHeader(context, deck.x, y, deck.width, "FILTERS");
+    y += 28.0F;
+    const EditorUiPreviewRect search{deck.x + 9.0F, y, deck.width - 18.0F, 23.0F};
+    DrawInsetSurface(context, search);
+    auto searchIcon =
+        Icon(context, ui_theme::EditorIconRole::EditorSearch,
+             {search.x + 5.0F, search.y + 4.0F, 14.0F, 14.0F}, context.palette.textMuted);
+    if (searchIcon.IsErr()) {
+        return searchIcon;
+    }
+    TextVerticalCenter(context.drawList, search, "Filter markers...", context.palette.textMuted,
+                       24.0F, 9.0F);
+    y += 31.0F;
+    constexpr std::array<std::string_view, 4> kBudgets{"Frame · 6.94 ms", "Game · 2.31 ms",
+                                                       "Render · 3.18 ms", "GPU · 5.82 ms"};
+    for (const std::string_view budget : kBudgets) {
+        DrawDeckRowLabel(context, deck.x, y, budget);
+        y += 25.0F;
+    }
+    return Result<void>::Ok();
+}
+
+class SceneMapper {
+  public:
+    explicit SceneMapper(const EditorUiPreviewRect& rect)
+        : rect_(rect), scale_(std::max(rect.width / 1200.0F, rect.height / 720.0F)),
+          offsetX_(rect.x + (rect.width - 1200.0F * scale_) * 0.5F),
+          offsetY_(rect.y + (rect.height - 720.0F * scale_) * 0.5F) {}
+
+    [[nodiscard]] auto Point(float x, float y) const noexcept -> ImVec2 {
+        return {offsetX_ + x * scale_, offsetY_ + y * scale_};
+    }
+
+    [[nodiscard]] auto Scale(float value) const noexcept -> float { return value * scale_; }
+
+  private:
+    EditorUiPreviewRect rect_;
+    float scale_ = 1.0F;
+    float offsetX_ = 0.0F;
+    float offsetY_ = 0.0F;
+};
+
+template <std::size_t Size>
+void Polygon(ImDrawList& drawList, const SceneMapper& mapper,
+             const std::array<ImVec2, Size>& points, ImU32 color) {
+    std::array<ImVec2, Size> mapped{};
+    for (std::size_t index = 0; index < points.size(); ++index) {
+        mapped[index] = mapper.Point(points[index].x, points[index].y);
+    }
+    drawList.AddConvexPolyFilled(mapped.data(), static_cast<int>(mapped.size()), color);
+}
+
+void SceneLine(ImDrawList& drawList, const SceneMapper& mapper, float x0, float y0, float x1,
+               float y1, ImU32 color, float thickness = 1.0F) {
+    drawList.AddLine(mapper.Point(x0, y0), mapper.Point(x1, y1), color,
+                     std::max(1.0F, mapper.Scale(thickness)));
+}
+
+void SceneCircle(ImDrawList& drawList, const SceneMapper& mapper, float x, float y, float radius,
+                 ImU32 color) {
+    drawList.AddCircleFilled(mapper.Point(x, y), mapper.Scale(radius), color);
+}
+
+void DrawFoundryScene(DrawContext& context, const EditorUiPreviewRect& scene) {
+    ImDrawList& drawList = context.drawList;
+    const SceneMapper map(scene);
+    drawList.PushClipRect(Min(scene), Max(scene), true);
+    drawList.AddRectFilledMultiColor(Min(scene), Max(scene), Srgb(13, 17, 18), Srgb(13, 17, 18),
+                                     Srgb(6, 8, 9), Srgb(6, 8, 9));
+    Fill(drawList, {scene.x, scene.y, scene.width, std::min(66.0F, scene.height * 0.1F)},
+         Srgb(3, 5, 6, 210));
+
+    Polygon(drawList, map,
+            std::array{ImVec2{0, 118}, ImVec2{394, 175}, ImVec2{394, 386}, ImVec2{0, 554}},
+            Srgb(18, 19, 20));
+    Polygon(drawList, map,
+            std::array{ImVec2{0, 132}, ImVec2{355, 184}, ImVec2{355, 221}, ImVec2{0, 188}},
+            Srgb(50, 52, 53, 92));
+    constexpr std::array<float, 4> kLeftPosts{62.0F, 148.0F, 238.0F, 328.0F};
+    constexpr std::array<float, 4> kLeftBottom{520.0F, 483.0F, 444.0F, 405.0F};
+    for (std::size_t index = 0; index < kLeftPosts.size(); ++index) {
+        SceneLine(drawList, map, kLeftPosts[index], 128.0F + static_cast<float>(index) * 14.0F,
+                  kLeftPosts[index], kLeftBottom[index], Srgb(45, 49, 51, 150), 3.0F);
+    }
+    SceneLine(drawList, map, -10, 212, 390, 243, Srgb(7, 10, 11, 245), 10.0F);
+    SceneLine(drawList, map, -10, 344, 390, 316, Srgb(7, 10, 11, 245), 10.0F);
+
+    Polygon(drawList, map,
+            std::array{ImVec2{811, 169}, ImVec2{1200, 102}, ImVec2{1200, 565}, ImVec2{811, 388}},
+            Srgb(17, 19, 20));
+    Polygon(drawList, map,
+            std::array{ImVec2{850, 180}, ImVec2{1200, 124}, ImVec2{1200, 192}, ImVec2{850, 219}},
+            Srgb(49, 52, 53, 82));
+    constexpr std::array<float, 4> kRightPosts{882.0F, 970.0F, 1064.0F, 1158.0F};
+    constexpr std::array<float, 4> kRightTop{165.0F, 151.0F, 133.0F, 115.0F};
+    constexpr std::array<float, 4> kRightBottom{421.0F, 459.0F, 502.0F, 545.0F};
+    for (std::size_t index = 0; index < kRightPosts.size(); ++index) {
+        SceneLine(drawList, map, kRightPosts[index], kRightTop[index], kRightPosts[index],
+                  kRightBottom[index], Srgb(43, 47, 49, 145), 3.0F);
+    }
+    SceneLine(drawList, map, 836, 223, 1200, 194, Srgb(6, 9, 10), 10.0F);
+    SceneLine(drawList, map, 836, 314, 1200, 352, Srgb(6, 9, 10), 10.0F);
+
+    Polygon(drawList, map,
+            std::array{ImVec2{394, 175}, ImVec2{811, 169}, ImVec2{811, 388}, ImVec2{394, 386}},
+            Srgb(11, 14, 15));
+    SceneLine(drawList, map, 394, 183, 811, 178, Srgb(44, 48, 50, 105), 2.0F);
+    SceneLine(drawList, map, 394, 378, 811, 380, Srgb(3, 5, 6), 8.0F);
+    constexpr std::array<float, 5> kBulkheadPosts{418.0F, 504.0F, 602.0F, 700.0F, 786.0F};
+    for (const float post : kBulkheadPosts) {
+        SceneLine(drawList, map, post, 178, post, 382, Srgb(31, 36, 38, 135), 2.0F);
+    }
+
+    const ImVec2 turbineCenter = map.Point(602, 273);
+    drawList.AddCircleFilled(turbineCenter, map.Scale(91), Srgb(5, 7, 8));
+    drawList.AddCircle(turbineCenter, map.Scale(92), Srgb(50, 55, 57), 64,
+                       std::max(1.0F, map.Scale(4.0F)));
+    drawList.AddCircle(turbineCenter, map.Scale(73), Srgb(27, 32, 34), 64,
+                       std::max(1.0F, map.Scale(5.0F)));
+    drawList.AddCircle(turbineCenter, map.Scale(29), Srgb(62, 68, 70), 48,
+                       std::max(1.0F, map.Scale(3.0F)));
+    constexpr float kTurn = 6.2831853F;
+    for (int blade = 0; blade < 10; ++blade) {
+        const float angle = kTurn * static_cast<float>(blade) / 10.0F;
+        const ImVec2 inner =
+            map.Point(602.0F + std::cos(angle) * 31.0F, 273.0F + std::sin(angle) * 31.0F);
+        const ImVec2 outer = map.Point(602.0F + std::cos(angle + 0.18F) * 68.0F,
+                                       273.0F + std::sin(angle + 0.18F) * 68.0F);
+        drawList.AddLine(inner, outer, Srgb(39, 45, 47), std::max(1.0F, map.Scale(6.0F)));
+    }
+    drawList.AddCircleFilled(turbineCenter, map.Scale(12), Srgb(72, 78, 80));
+    drawList.AddCircleFilled(turbineCenter, map.Scale(5), Srgb(18, 22, 23));
+
+    SceneLine(drawList, map, 405, 202, 799, 198, Srgb(4, 6, 7), 7.0F);
+    SceneLine(drawList, map, 405, 347, 799, 350, Srgb(4, 6, 7), 8.0F);
+    constexpr std::array<float, 6> kTrussPoints{427.0F, 494.0F, 561.0F, 628.0F, 695.0F, 762.0F};
+    for (std::size_t index = 0; index + 1 < kTrussPoints.size(); ++index) {
+        const float x0 = kTrussPoints[index];
+        const float x1 = kTrussPoints[index + 1];
+        SceneLine(drawList, map, x0, 202, x1, 233, Srgb(34, 39, 41, 160), 2.0F);
+        SceneLine(drawList, map, x0, 233, x1, 202, Srgb(34, 39, 41, 160), 2.0F);
+    }
+
+    SceneLine(drawList, map, 402, 360, 812, 362, Srgb(53, 58, 60, 190), 4.0F);
+    SceneLine(drawList, map, 402, 333, 812, 335, Srgb(42, 47, 49, 180), 2.0F);
+    constexpr std::array<float, 8> kRailPosts{414.0F, 468.0F, 522.0F, 576.0F,
+                                              630.0F, 684.0F, 738.0F, 792.0F};
+    for (const float post : kRailPosts) {
+        SceneLine(drawList, map, post, 333, post, 362, Srgb(47, 52, 54, 185), 2.0F);
+    }
+
+    SceneLine(drawList, map, 858, 244, 1098, 223, Srgb(49, 54, 56, 180), 5.0F);
+    SceneLine(drawList, map, 858, 263, 1098, 244, Srgb(20, 24, 25, 220), 3.0F);
+    SceneLine(drawList, map, 1032, 153, 1032, 354, Srgb(61, 66, 68, 165), 5.0F);
+    SceneLine(drawList, map, 1060, 148, 1060, 366, Srgb(34, 39, 41, 190), 4.0F);
+
+    // Sparse warm work lights break the graphite chassis without turning the viewport orange.
+    SceneLine(drawList, map, 334, 188, 364, 188, Srgb(246, 143, 62), 3.0F);
+    SceneLine(drawList, map, 937, 168, 967, 168, Srgb(248, 145, 58), 3.0F);
+
+    Polygon(drawList, map,
+            std::array{ImVec2{0, 720}, ImVec2{1200, 720}, ImVec2{811, 383}, ImVec2{394, 383}},
+            Srgb(7, 8, 9));
+    constexpr std::array<float, 12> kFloorEnds{50.0F,  150.0F, 250.0F, 350.0F, 450.0F,  550.0F,
+                                               650.0F, 750.0F, 850.0F, 950.0F, 1050.0F, 1150.0F};
+    for (const float floorEnd : kFloorEnds) {
+        SceneLine(drawList, map, 600, 375, floorEnd, 720, Srgb(38, 41, 43, 94), 1.0F);
+    }
+    constexpr std::array<std::array<float, 3>, 7> kFloorRows{
+        std::array{383.0F, 823.0F, 397.0F}, std::array{349.0F, 851.0F, 419.0F},
+        std::array{313.0F, 883.0F, 444.0F}, std::array{270.0F, 920.0F, 474.0F},
+        std::array{218.0F, 966.0F, 511.0F}, std::array{151.0F, 1025.0F, 559.0F},
+        std::array{64.0F, 1107.0F, 622.0F}};
+    for (const auto& row : kFloorRows) {
+        SceneLine(drawList, map, row[0], row[2], row[1], row[2], Srgb(38, 41, 43, 94), 1.0F);
+    }
+    SceneLine(drawList, map, 600, 375, 600, 720, Srgb(191, 76, 22, 110), 1.4F);
+    SceneLine(drawList, map, 0, 535, 1200, 535, Srgb(55, 70, 73, 74), 1.2F);
+
+    drawList.AddEllipseFilled(map.Point(651, 527), {map.Scale(98), map.Scale(27)},
+                              Srgb(1, 2, 2, 170));
+    Polygon(drawList, map,
+            std::array{ImVec2{392, 399}, ImVec2{470, 380}, ImVec2{538, 402}, ImVec2{456, 425}},
+            Srgb(76, 84, 86));
+    Polygon(drawList, map,
+            std::array{ImVec2{392, 399}, ImVec2{456, 425}, ImVec2{456, 512}, ImVec2{392, 479}},
+            Srgb(34, 41, 43));
+    Polygon(drawList, map,
+            std::array{ImVec2{456, 425}, ImVec2{538, 402}, ImVec2{538, 484}, ImVec2{456, 512}},
+            Srgb(50, 58, 61));
+
+    Polygon(drawList, map,
+            std::array{ImVec2{787, 413}, ImVec2{849, 397}, ImVec2{901, 416}, ImVec2{835, 435}},
+            Srgb(85, 74, 54));
+    Polygon(drawList, map,
+            std::array{ImVec2{787, 413}, ImVec2{835, 435}, ImVec2{835, 491}, ImVec2{787, 466}},
+            Srgb(43, 40, 33));
+    Polygon(drawList, map,
+            std::array{ImVec2{835, 435}, ImVec2{901, 416}, ImVec2{901, 470}, ImVec2{835, 491}},
+            Srgb(62, 57, 44));
+
+    Polygon(drawList, map,
+            std::array{ImVec2{186, 474}, ImVec2{254, 447}, ImVec2{286, 460}, ImVec2{216, 489}},
+            Srgb(65, 74, 77));
+    Polygon(drawList, map,
+            std::array{ImVec2{186, 474}, ImVec2{216, 489}, ImVec2{216, 553}, ImVec2{186, 536}},
+            Srgb(31, 38, 40));
+    Polygon(drawList, map,
+            std::array{ImVec2{216, 489}, ImVec2{286, 460}, ImVec2{286, 522}, ImVec2{216, 553}},
+            Srgb(45, 53, 56));
+
+    Polygon(drawList, map,
+            std::array{ImVec2{460, 565}, ImVec2{538, 532}, ImVec2{573, 550}, ImVec2{491, 586}},
+            Srgb(70, 60, 42));
+    Polygon(drawList, map,
+            std::array{ImVec2{460, 565}, ImVec2{491, 586}, ImVec2{491, 626}, ImVec2{460, 604}},
+            Srgb(35, 32, 27));
+    Polygon(drawList, map,
+            std::array{ImVec2{491, 586}, ImVec2{573, 550}, ImVec2{573, 589}, ImVec2{491, 626}},
+            Srgb(52, 47, 36));
+
+    const ImU32 kFrameColor = Srgb(73, 82, 84, 190);
+    SceneLine(drawList, map, 902, 384, 902, 226, kFrameColor, 9.0F);
+    SceneLine(drawList, map, 925, 384, 925, 226, kFrameColor, 9.0F);
+    SceneLine(drawList, map, 902, 252, 994, 252, kFrameColor, 9.0F);
+    SceneLine(drawList, map, 902, 300, 994, 300, kFrameColor, 9.0F);
+    SceneLine(drawList, map, 910, 239, 986, 287, Srgb(44, 51, 53), 4.0F);
+    SceneLine(drawList, map, 910, 287, 986, 239, Srgb(44, 51, 53), 4.0F);
+    SceneLine(drawList, map, 298, 377, 298, 251, kFrameColor, 8.0F);
+    SceneLine(drawList, map, 319, 377, 319, 251, kFrameColor, 8.0F);
+    SceneLine(drawList, map, 298, 274, 374, 274, kFrameColor, 8.0F);
+    SceneLine(drawList, map, 298, 317, 374, 317, kFrameColor, 8.0F);
+    SceneLine(drawList, map, 305, 262, 367, 306, Srgb(42, 49, 51), 4.0F);
+    SceneLine(drawList, map, 305, 306, 367, 262, Srgb(42, 49, 51), 4.0F);
+
+    SceneCircle(drawList, map, 328, 232, 5, Srgb(240, 136, 53));
+    SceneCircle(drawList, map, 947, 212, 5, Srgb(240, 136, 53));
+
+    Polygon(drawList, map,
+            std::array{ImVec2{585, 391}, ImVec2{671, 366}, ImVec2{745, 400}, ImVec2{654, 429}},
+            Srgb(73, 82, 84));
+    Polygon(drawList, map,
+            std::array{ImVec2{585, 391}, ImVec2{654, 429}, ImVec2{654, 548}, ImVec2{585, 504}},
+            Srgb(34, 42, 44));
+    Polygon(drawList, map,
+            std::array{ImVec2{654, 429}, ImVec2{745, 400}, ImVec2{745, 516}, ImVec2{654, 548}},
+            Srgb(51, 60, 63));
+    const ImU32 kSelection = Srgb(244, 112, 24);
+    SceneLine(drawList, map, 585, 391, 671, 366, kSelection, 2.0F);
+    SceneLine(drawList, map, 671, 366, 745, 400, kSelection, 2.0F);
+    SceneLine(drawList, map, 745, 400, 745, 516, kSelection, 2.0F);
+    SceneLine(drawList, map, 745, 516, 654, 548, kSelection, 2.0F);
+    SceneLine(drawList, map, 654, 548, 585, 504, kSelection, 2.0F);
+    SceneLine(drawList, map, 585, 504, 585, 391, kSelection, 2.0F);
+    SceneLine(drawList, map, 585, 391, 654, 429, kSelection, 2.0F);
+    SceneLine(drawList, map, 654, 429, 745, 400, kSelection, 2.0F);
+    SceneLine(drawList, map, 654, 429, 654, 548, kSelection, 2.0F);
+    SceneLine(drawList, map, 596, 408, 644, 435, Srgb(167, 184, 185, 110), 1.2F);
+    SceneLine(drawList, map, 667, 431, 732, 411, Srgb(167, 184, 185, 110), 1.2F);
+    Polygon(drawList, map,
+            std::array{ImVec2{676, 454}, ImVec2{717, 454}, ImVec2{717, 479}, ImVec2{676, 479}},
+            Srgb(42, 54, 56));
+    SceneCircle(drawList, map, 687, 466, 4, Srgb(231, 126, 39));
+    SceneCircle(drawList, map, 702, 466, 4, Srgb(110, 135, 144));
+
+    SceneCircle(drawList, map, 664, 418, 7, Srgb(216, 223, 221));
+    SceneLine(drawList, map, 664, 418, 740, 418, Srgb(226, 79, 79), 4.0F);
+    Polygon(drawList, map, std::array{ImVec2{740, 418}, ImVec2{728, 412}, ImVec2{728, 424}},
+            Srgb(240, 107, 107));
+    SceneLine(drawList, map, 664, 418, 630, 357, Srgb(95, 189, 103), 4.0F);
+    Polygon(drawList, map, std::array{ImVec2{630, 357}, ImVec2{631, 371}, ImVec2{641, 365}},
+            Srgb(114, 208, 121));
+    SceneLine(drawList, map, 664, 418, 634, 464, Srgb(76, 142, 224), 4.0F);
+    Polygon(drawList, map, std::array{ImVec2{634, 464}, ImVec2{636, 451}, ImVec2{645, 457}},
+            Srgb(102, 164, 237));
+    drawList.AddCircle(map.Point(664, 418), map.Scale(18), Srgb(240, 164, 81, 204), 24,
+                       std::max(1.0F, map.Scale(1.2F)));
+
+    drawList.PopClipRect();
+}
+
+[[nodiscard]] auto DrawViewportToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
+    -> Result<void> {
+    DrawPanelHeaderSurface(context, toolbar);
+
+    struct ViewControl {
+        std::string_view label;
+        ui_theme::EditorIconRole icon;
+        float width;
+    };
+    constexpr std::array kViewControls{
+        ViewControl{"Perspective", ui_theme::EditorIconRole::EditorView, 82.0F},
+        ViewControl{"Lit", ui_theme::EditorIconRole::EditorShading, 52.0F},
+        ViewControl{"Show", ui_theme::EditorIconRole::EditorVisibility, 58.0F},
+        ViewControl{"Camera", ui_theme::EditorIconRole::EditorCamera, 69.0F},
+    };
+    float x = toolbar.x + 5.0F;
+    for (std::size_t index = 0; index < kViewControls.size(); ++index) {
+        const EditorUiPreviewRect button{x, toolbar.y + 2.0F, kViewControls[index].width, 24.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("viewport-menu", button);
+        ImGui::PopID();
+        if (interaction.hovered) {
+            DrawRaisedSurface(context, button, context.palette.raisedHover);
+        }
+        auto iconResult = Icon(
+            context, kViewControls[index].icon,
+            {button.x + 5.0F, button.y + 5.0F + (interaction.pressed ? 1.0F : 0.0F), 14.0F, 14.0F},
+            interaction.hovered ? context.palette.text : 0xFFFFFFFFU);
+        if (iconResult.IsErr()) {
+            return iconResult;
+        }
+        TextVerticalCenter(
+            context.drawList,
+            {button.x, button.y + (interaction.pressed ? 1.0F : 0.0F), button.width, button.height},
+            kViewControls[index].label,
+            interaction.hovered ? context.palette.text : context.palette.textSecondary, 23.0F,
+            9.0F);
+        auto chevron = Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
+                            {button.x + button.width - 15.0F, button.y + 7.0F, 10.0F, 10.0F},
+                            context.palette.textMuted);
+        if (chevron.IsErr()) {
+            return chevron;
+        }
+        x += button.width + 2.0F;
+    }
+
+    const float centerX = toolbar.x + toolbar.width * 0.5F;
+    constexpr float kTransportButton = 25.0F;
+    const std::array transportRoles{ui_theme::EditorIconRole::EditorPlay,
+                                    ui_theme::EditorIconRole::EditorPause,
+                                    ui_theme::EditorIconRole::EditorStop};
+    const std::array transportTints{context.palette.success, context.palette.warning,
+                                    context.palette.error};
+    for (std::size_t index = 0; index < transportRoles.size(); ++index) {
+        const EditorUiPreviewRect button{centerX - 39.0F + static_cast<float>(index) * 27.0F,
+                                         toolbar.y + 1.5F, kTransportButton, kTransportButton};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("transport", button);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            if (index == 0) {
+                context.state.transport = PreviewTransportState::Playing;
+            } else if (index == 1 && context.state.transport != PreviewTransportState::Stopped) {
+                context.state.transport = PreviewTransportState::Paused;
+            } else if (index == 2) {
+                context.state.transport = PreviewTransportState::Stopped;
+            }
+        }
+        const bool active =
+            (index == 0 && context.state.transport == PreviewTransportState::Playing) ||
+            (index == 1 && context.state.transport == PreviewTransportState::Paused);
+        DrawButtonBackground(context, button, interaction, active);
+        const bool disabledPause =
+            index == 1 && context.state.transport == PreviewTransportState::Stopped;
+        auto iconResult = Icon(
+            context, transportRoles[index],
+            {button.x + 5.0F, button.y + 5.0F + (interaction.pressed ? 1.0F : 0.0F), 15.0F, 15.0F},
+            disabledPause ? context.palette.textMuted : transportTints[index]);
+        if (iconResult.IsErr()) {
+            return iconResult;
+        }
+    }
+
+    const EditorUiPreviewRect singleButton{toolbar.x + toolbar.width - 91.0F, toolbar.y + 2.0F,
+                                           57.0F, 24.0F};
+    const Interaction singleInteraction = Hit("single-view", singleButton);
+    if (singleInteraction.hovered) {
+        DrawRaisedSurface(context, singleButton, context.palette.raisedHover);
+    }
+    auto layoutIcon = Icon(context, ui_theme::EditorIconRole::EditorViewportLayout,
+                           {singleButton.x + 5.0F, singleButton.y + 5.0F, 14.0F, 14.0F});
+    if (layoutIcon.IsErr()) {
+        return layoutIcon;
+    }
+    TextVerticalCenter(context.drawList, singleButton, "Single", context.palette.textSecondary,
+                       23.0F, 9.0F);
+    auto panelButton = DrawIconButton(
+        context, "viewport-right-panel",
+        {toolbar.x + toolbar.width - 31.0F, toolbar.y + 2.0F, 26.0F, 24.0F},
+        ui_theme::EditorIconRole::EditorPanel, true, context.palette.accentHigh, 16.0F);
+    if (panelButton.IsErr()) {
+        return Result<void>::Err(std::move(panelButton).TakeError());
+    }
+    return Result<void>::Ok();
+}
+
+void DrawViewCube(DrawContext& context, const EditorUiPreviewRect& scene) {
+    const float x = scene.x + scene.width - 56.0F;
+    const float y = scene.y + 10.0F;
+    const std::array<ImVec2, 4> left{ImVec2{x, y + 16.0F}, ImVec2{x + 24.0F, y + 30.0F},
+                                     ImVec2{x + 24.0F, y + 47.0F}, ImVec2{x, y + 33.0F}};
+    context.drawList.AddConvexPolyFilled(left.data(), static_cast<int>(left.size()),
+                                         Srgb(67, 80, 82));
+    const std::array<ImVec2, 4> right{ImVec2{x + 24.0F, y + 30.0F}, ImVec2{x + 48.0F, y + 16.0F},
+                                      ImVec2{x + 48.0F, y + 33.0F}, ImVec2{x + 24.0F, y + 47.0F}};
+    context.drawList.AddConvexPolyFilled(right.data(), static_cast<int>(right.size()),
+                                         Srgb(82, 96, 98));
+    const std::array<ImVec2, 4> top{ImVec2{x, y + 16.0F}, ImVec2{x + 24.0F, y + 2.0F},
+                                    ImVec2{x + 48.0F, y + 16.0F}, ImVec2{x + 24.0F, y + 30.0F}};
+    context.drawList.AddConvexPolyFilled(top.data(), static_cast<int>(top.size()),
+                                         Srgb(120, 135, 137));
+    Text(context.drawList, {x + 18.0F, y + 9.0F}, "TOP", context.palette.text, 6.0F);
+    Text(context.drawList, {x + 3.0F, y + 27.0F}, "LEFT", context.palette.textSecondary, 5.0F);
+    Text(context.drawList, {x + 29.0F, y + 27.0F}, "FRONT", context.palette.textSecondary, 5.0F);
+}
+
+void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& scene) {
+    const EditorUiPreviewRect hud{scene.x + 8.0F, scene.y + scene.height - 28.0F, 226.0F, 20.0F};
+    Fill(context.drawList, hud, Srgb(10, 12, 11, 210), 3.0F);
+    Stroke(context.drawList, hud, context.palette.border, 3.0F);
+    HorizontalLine(context.drawList, hud.x + 3.0F, hud.x + hud.width - 3.0F, hud.y + 1.0F,
+                   WithAlpha(context.palette.borderStrong, 92));
+    TextVerticalCenter(context.drawList, hud, "SELECT", context.palette.accentHigh, 7.0F, 8.0F);
+    TextVerticalCenter(context.drawList, hud, "OBJECT · WORLD  /  Grid 16 cm  Angle 15°",
+                       context.palette.textSecondary, 45.0F, 8.0F);
+    const EditorUiPreviewRect stats{scene.x + scene.width - 83.0F, scene.y + scene.height - 58.0F,
+                                    74.0F, 49.0F};
+    Fill(context.drawList, stats, Srgb(10, 12, 11, 185), 3.0F);
+    Stroke(context.drawList, stats, WithAlpha(context.palette.border, 180), 3.0F);
+    HorizontalLine(context.drawList, stats.x + 3.0F, stats.x + stats.width - 3.0F, stats.y + 1.0F,
+                   WithAlpha(context.palette.borderStrong, 76));
+    Text(context.drawList, {stats.x + 18.0F, stats.y + 6.0F}, "144 FPS", context.palette.textMuted,
+         8.0F);
+    Text(context.drawList, {stats.x + 11.0F, stats.y + 19.0F}, "2.84 M tris",
+         context.palette.textMuted, 8.0F);
+    Text(context.drawList, {stats.x + 8.0F, stats.y + 32.0F}, "1,126 draws",
+         context.palette.textMuted, 8.0F);
+}
+
+[[nodiscard]] auto DrawViewport(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    Fill(context.drawList, layout.viewport, context.palette.canvas);
+    auto toolbar = DrawViewportToolbar(context, layout.viewportToolbar);
+    if (toolbar.IsErr()) {
+        return toolbar;
+    }
+    const EditorUiPreviewRect scene{
+        layout.viewport.x,
+        layout.viewport.y + layout.viewportToolbar.height,
+        layout.viewport.width,
+        layout.viewport.height - layout.viewportToolbar.height,
+    };
+    DrawFoundryScene(context, scene);
+    Stroke(context.drawList, scene, WithAlpha(context.palette.borderStrong, 110), 0.0F, 1.0F);
+    const EditorUiPreviewRect cellHeader{scene.x + 5.0F, scene.y + 5.0F, 106.0F, 21.0F};
+    DrawRaisedSurface(context, cellHeader, Srgb(14, 18, 19, 242));
+    auto viewIcon = Icon(context, ui_theme::EditorIconRole::EditorView,
+                         {cellHeader.x + 5.0F, cellHeader.y + 4.0F, 12.0F, 12.0F});
+    if (viewIcon.IsErr()) {
+        return viewIcon;
+    }
+    TextVerticalCenter(context.drawList, cellHeader, "Perspective", context.palette.textSecondary,
+                       20.0F, 8.0F);
+    auto shadingIcon = Icon(context, ui_theme::EditorIconRole::EditorShading,
+                            {cellHeader.x + 80.0F, cellHeader.y + 4.0F, 12.0F, 12.0F});
+    if (shadingIcon.IsErr()) {
+        return shadingIcon;
+    }
+    DrawViewCube(context, scene);
+    DrawViewportHud(context, scene);
+    return Result<void>::Ok();
+}
+
+void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view title,
+                      std::string_view subtitle, bool selected) {
+    DrawRaisedSurface(context, rect, context.palette.panel, 2.0F);
+    if (selected) {
+        Stroke(context.drawList, rect, context.palette.accent, 2.0F, 1.0F);
+    }
+    const EditorUiPreviewRect header{rect.x, rect.y, rect.width, 25.0F};
+    Fill(context.drawList, header,
+         selected ? context.palette.surfaceSelected : context.palette.raised, 2.0F);
+    HorizontalLine(context.drawList, rect.x + 3.0F, rect.x + rect.width - 3.0F, rect.y + 24.0F,
+                   context.palette.shadow);
+    TextVerticalCenter(context.drawList, header, title,
+                       selected ? context.palette.text : context.palette.textSecondary, 9.0F, 9.0F);
+    Text(context.drawList, {rect.x + 9.0F, rect.y + 36.0F}, subtitle, context.palette.textMuted,
+         8.0F);
+}
+
+[[nodiscard]] auto DrawMaterialWorkspaceCanvas(DrawContext& context,
+                                               const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    Fill(context.drawList, layout.viewport, context.palette.canvas);
+    DrawPanelHeaderSurface(context, layout.viewportToolbar);
+    TextVerticalCenter(context.drawList, layout.viewportToolbar, "M_PaintedSteel_Worn",
+                       context.palette.text, 10.0F, 9.0F);
+    TextVerticalCenter(context.drawList,
+                       {layout.viewportToolbar.x + 174.0F, layout.viewportToolbar.y, 98.0F,
+                        layout.viewportToolbar.height},
+                       context.state.materialView == 0 ? "Graph  ·  100%" : "Preview  ·  Lit",
+                       context.palette.textSecondary, 0.0F, 9.0F);
+    constexpr std::string_view kCompile = "COMPILED · 0 ERRORS";
+    const ImVec2 compileSize = Measure(kCompile, 8.0F);
+    Text(context.drawList,
+         {layout.viewportToolbar.x + layout.viewportToolbar.width - compileSize.x - 10.0F,
+          layout.viewportToolbar.y + (layout.viewportToolbar.height - compileSize.y) * 0.5F},
+         kCompile, context.palette.success, 8.0F);
+
+    const EditorUiPreviewRect canvas{
+        layout.viewport.x,
+        layout.viewport.y + layout.viewportToolbar.height,
+        layout.viewport.width,
+        layout.viewport.height - layout.viewportToolbar.height,
+    };
+    Fill(context.drawList, canvas, Srgb(7, 10, 11));
+    for (float x = canvas.x; x < canvas.x + canvas.width; x += 32.0F) {
+        const bool major = static_cast<int>((x - canvas.x) / 32.0F) % 4 == 0;
+        VerticalLine(context.drawList, x, canvas.y, canvas.y + canvas.height,
+                     major ? WithAlpha(context.palette.borderStrong, 82)
+                           : WithAlpha(context.palette.divider, 45));
+    }
+    for (float y = canvas.y; y < canvas.y + canvas.height; y += 32.0F) {
+        const bool major = static_cast<int>((y - canvas.y) / 32.0F) % 4 == 0;
+        HorizontalLine(context.drawList, canvas.x, canvas.x + canvas.width, y,
+                       major ? WithAlpha(context.palette.borderStrong, 82)
+                             : WithAlpha(context.palette.divider, 45));
+    }
+
+    if (context.state.materialView == 1) {
+        const ImVec2 center{canvas.x + canvas.width * 0.5F, canvas.y + canvas.height * 0.48F};
+        context.drawList.AddEllipseFilled({center.x, center.y + 172.0F}, {154.0F, 28.0F},
+                                          Srgb(1, 2, 2, 225));
+        context.drawList.AddCircleFilled(center, 146.0F, Srgb(31, 37, 39));
+        context.drawList.AddCircleFilled({center.x - 23.0F, center.y - 26.0F}, 117.0F,
+                                         Srgb(53, 62, 65));
+        context.drawList.AddCircleFilled({center.x - 47.0F, center.y - 53.0F}, 72.0F,
+                                         Srgb(77, 89, 92));
+        context.drawList.AddCircleFilled({center.x - 66.0F, center.y - 71.0F}, 27.0F,
+                                         Srgb(151, 163, 165, 145));
+        context.drawList.AddCircle(center, 146.0F, context.palette.accentBorder, 0, 1.0F);
+        Text(context.drawList, {canvas.x + 12.0F, canvas.y + 12.0F},
+             context.state.materialLivePreview ? "LIVE MATERIAL PREVIEW" : "PREVIEW PAUSED",
+             context.state.materialLivePreview ? context.palette.success : context.palette.warning,
+             8.0F);
+        return Result<void>::Ok();
+    }
+
+    const std::array nodes{
+        EditorUiPreviewRect{canvas.x + 76.0F, canvas.y + 104.0F, 156.0F, 86.0F},
+        EditorUiPreviewRect{canvas.x + canvas.width * 0.42F, canvas.y + 167.0F, 122.0F, 72.0F},
+        EditorUiPreviewRect{canvas.x + canvas.width - 252.0F, canvas.y + 112.0F, 178.0F, 150.0F},
+    };
+    constexpr std::array<std::string_view, 3> kNodeNames{"Painted Steel Texture", "Multiply",
+                                                         "Material Output"};
+    constexpr std::array<std::string_view, 3> kNodeSubtitles{"RGBA · sRGB", "A × B",
+                                                             "Standard PBR"};
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("material-node", nodes[index]);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            context.state.materialNode = index;
+        }
+    }
+
+    const ImVec2 textureOut{nodes[0].x + nodes[0].width, nodes[0].y + 55.0F};
+    const ImVec2 multiplyIn{nodes[1].x, nodes[1].y + 42.0F};
+    const ImVec2 multiplyOut{nodes[1].x + nodes[1].width, nodes[1].y + 42.0F};
+    const ImVec2 outputIn{nodes[2].x, nodes[2].y + 55.0F};
+    context.drawList.AddBezierCubic(textureOut, {textureOut.x + 70.0F, textureOut.y},
+                                    {multiplyIn.x - 70.0F, multiplyIn.y}, multiplyIn,
+                                    Srgb(222, 104, 31), 2.0F);
+    context.drawList.AddBezierCubic(multiplyOut, {multiplyOut.x + 66.0F, multiplyOut.y},
+                                    {outputIn.x - 66.0F, outputIn.y}, outputIn, Srgb(222, 104, 31),
+                                    2.0F);
+
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        DrawMaterialNode(context, nodes[index], kNodeNames[index], kNodeSubtitles[index],
+                         context.state.materialNode == index);
+    }
+    context.drawList.AddCircleFilled(textureOut, 4.0F, Srgb(231, 117, 39));
+    context.drawList.AddCircleFilled(multiplyIn, 4.0F, Srgb(231, 117, 39));
+    context.drawList.AddCircleFilled(multiplyOut, 4.0F, Srgb(231, 117, 39));
+    context.drawList.AddCircleFilled(outputIn, 4.0F, Srgb(231, 117, 39));
+    Text(context.drawList, {nodes[2].x + 12.0F, nodes[2].y + 38.0F}, "Base Color",
+         context.palette.textSecondary, 8.0F);
+    Text(context.drawList, {nodes[2].x + 12.0F, nodes[2].y + 58.0F}, "Roughness   0.42",
+         context.palette.textMuted, 8.0F);
+    Text(context.drawList, {nodes[2].x + 12.0F, nodes[2].y + 78.0F}, "Metallic      0.78",
+         context.palette.textMuted, 8.0F);
+    Text(context.drawList, {canvas.x + 10.0F, canvas.y + canvas.height - 21.0F},
+         "3 nodes · 2 links · 7 instructions", context.palette.textMuted, 8.0F);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawMaterialRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    const EditorUiPreviewRect& parameters = layout.scenePanel;
+    Fill(context.drawList, parameters, context.palette.panel);
+    DrawPanelHeaderSurface(context, {parameters.x, parameters.y, parameters.width, 27.0F});
+    TextVerticalCenter(context.drawList, {parameters.x, parameters.y, parameters.width, 27.0F},
+                       "MATERIAL PARAMETERS", context.palette.textSecondary, 10.0F, 9.0F);
+    float y = parameters.y + 34.0F;
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kParameters{
+        std::pair{"Base Color", "Texture"}, std::pair{"Roughness", "0.42"},
+        std::pair{"Metallic", "0.78"},      std::pair{"Normal", "Enabled"},
+        std::pair{"UV Scale", "1.00"},
+    };
+    for (const auto& [label, value] : kParameters) {
+        const EditorUiPreviewRect row{parameters.x + 8.0F, y, parameters.width - 16.0F, 28.0F};
+        HorizontalLine(context.drawList, row.x, row.x + row.width, row.y + row.height - 1.0F,
+                       WithAlpha(context.palette.divider, 105));
+        TextVerticalCenter(context.drawList, row, label, context.palette.textSecondary, 0.0F, 9.0F);
+        const ImVec2 valueSize = Measure(value, 9.0F);
+        Text(context.drawList,
+             {row.x + row.width - valueSize.x, row.y + (row.height - valueSize.y) * 0.5F}, value,
+             context.palette.text, 9.0F);
+        y += 28.0F;
+    }
+
+    Fill(context.drawList, layout.rightPanelSplitter, context.palette.shadow);
+    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
+                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
+                   layout.rightPanelSplitter.y + 1.0F, context.palette.borderStrong);
+
+    const EditorUiPreviewRect& inspector = layout.contextInspector;
+    Fill(context.drawList, inspector, context.palette.panel);
+    DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
+    TextVerticalCenter(context.drawList, {inspector.x, inspector.y, inspector.width, 27.0F},
+                       "NODE INSPECTOR", context.palette.textSecondary, 10.0F, 9.0F);
+
+    constexpr std::array<std::string_view, 3> kNodeNames{"Painted Steel Texture", "Multiply",
+                                                         "Material Output"};
+    const std::size_t nodeIndex = std::min(context.state.materialNode, kNodeNames.size() - 1);
+    y = inspector.y + 35.0F;
+    const EditorUiPreviewRect identity{inspector.x + 8.0F, y, inspector.width - 16.0F, 48.0F};
+    DrawRaisedSurface(context, identity, context.palette.raised);
+    auto nodeIcon = Icon(context, ui_theme::EditorIconRole::EditorMaterialTool,
+                         {identity.x + 9.0F, identity.y + 11.0F, 26.0F, 26.0F});
+    if (nodeIcon.IsErr()) {
+        return nodeIcon;
+    }
+    Text(context.drawList, {identity.x + 44.0F, identity.y + 9.0F}, kNodeNames[nodeIndex],
+         context.palette.text, 10.0F);
+    Text(context.drawList, {identity.x + 44.0F, identity.y + 27.0F}, "Graph Node · Compiled",
+         context.palette.success, 8.0F);
+    y += 57.0F;
+    DrawSectionHeader(context, inspector.x, y, inspector.width, "PROPERTIES");
+    y += 28.0F;
+    DrawDeckRowLabel(context, inspector.x, y, "Type");
+    auto type =
+        DrawDropDownField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
+                          nodeIndex == 2 ? "Material" : (nodeIndex == 1 ? "Float3" : "Texture2D"));
+    if (type.IsErr()) {
+        return type;
+    }
+    y += 29.0F;
+    DrawDeckRowLabel(context, inspector.x, y, "Preview");
+    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
+              nodeIndex == 2 ? "Surface" : "Enabled");
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawAnimationWorkspaceCanvas(DrawContext& context,
+                                                const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    Fill(context.drawList, layout.viewport, context.palette.canvas);
+    DrawPanelHeaderSurface(context, layout.viewportToolbar);
+    TextVerticalCenter(context.drawList, layout.viewportToolbar, "AN_Foundry_Idle",
+                       context.palette.text, 10.0F, 9.0F);
+    TextVerticalCenter(context.drawList,
+                       {layout.viewportToolbar.x + 142.0F, layout.viewportToolbar.y, 88.0F,
+                        layout.viewportToolbar.height},
+                       "30 fps · 0—120", context.palette.textSecondary, 0.0F, 8.0F);
+
+    const float centerX = layout.viewportToolbar.x + layout.viewportToolbar.width * 0.5F;
+    const std::array roles{ui_theme::EditorIconRole::EditorPlay,
+                           ui_theme::EditorIconRole::EditorPause,
+                           ui_theme::EditorIconRole::EditorStop};
+    const std::array tints{context.palette.success, context.palette.warning, context.palette.error};
+    for (std::size_t index = 0; index < roles.size(); ++index) {
+        const EditorUiPreviewRect button{centerX - 39.0F + static_cast<float>(index) * 27.0F,
+                                         layout.viewportToolbar.y + 1.5F, 25.0F, 25.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("animation-transport", button);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            if (index == 0) {
+                context.state.transport = PreviewTransportState::Playing;
+            } else if (index == 1 && context.state.transport != PreviewTransportState::Stopped) {
+                context.state.transport = PreviewTransportState::Paused;
+            } else if (index == 2) {
+                context.state.transport = PreviewTransportState::Stopped;
+            }
+        }
+        const bool active =
+            (index == 0 && context.state.transport == PreviewTransportState::Playing) ||
+            (index == 1 && context.state.transport == PreviewTransportState::Paused);
+        DrawButtonBackground(context, button, interaction, active);
+        const bool disabled =
+            index == 1 && context.state.transport == PreviewTransportState::Stopped;
+        auto icon = Icon(
+            context, roles[index],
+            {button.x + 5.0F, button.y + 5.0F + (interaction.pressed ? 1.0F : 0.0F), 15.0F, 15.0F},
+            disabled ? context.palette.textMuted : tints[index]);
+        if (icon.IsErr()) {
+            return icon;
+        }
+    }
+
+    const EditorUiPreviewRect content{
+        layout.viewport.x,
+        layout.viewport.y + layout.viewportToolbar.height,
+        layout.viewport.width,
+        layout.viewport.height - layout.viewportToolbar.height,
+    };
+    const float previewHeight = std::max(250.0F, content.height * 0.48F);
+    const EditorUiPreviewRect preview{content.x, content.y, content.width, previewHeight};
+    Fill(context.drawList, preview, Srgb(7, 10, 11));
+    const float horizon = preview.y + preview.height * 0.72F;
+    for (float x = preview.x; x < preview.x + preview.width; x += 48.0F) {
+        context.drawList.AddLine(
+            {x, preview.y + preview.height},
+            {preview.x + preview.width * 0.5F + (x - (preview.x + preview.width * 0.5F)) * 0.18F,
+             horizon},
+            WithAlpha(context.palette.borderStrong, 65));
+    }
+    for (float y = horizon; y < preview.y + preview.height; y += 28.0F) {
+        HorizontalLine(context.drawList, preview.x, preview.x + preview.width, y,
+                       WithAlpha(context.palette.borderStrong, 65));
+    }
+    const ImVec2 root{preview.x + preview.width * 0.5F, preview.y + preview.height * 0.72F};
+    const ImVec2 pelvis{root.x, root.y - 58.0F};
+    const ImVec2 chest{root.x, root.y - 126.0F};
+    const ImVec2 head{root.x, root.y - 174.0F};
+    const std::array bonePairs{
+        std::pair{root, pelvis},
+        std::pair{pelvis, chest},
+        std::pair{chest, head},
+        std::pair{chest, ImVec2{chest.x - 72.0F, chest.y + 28.0F}},
+        std::pair{chest, ImVec2{chest.x + 72.0F, chest.y + 28.0F}},
+        std::pair{pelvis, ImVec2{pelvis.x - 46.0F, root.y + 8.0F}},
+        std::pair{pelvis, ImVec2{pelvis.x + 46.0F, root.y + 8.0F}},
+    };
+    for (const auto& [from, to] : bonePairs) {
+        context.drawList.AddLine(from, to, Srgb(132, 153, 154), 5.0F);
+        context.drawList.AddLine(from, to, Srgb(78, 93, 95), 2.0F);
+        context.drawList.AddCircleFilled(from, 5.0F, context.palette.accentHigh);
+        context.drawList.AddCircleFilled(to, 5.0F, context.palette.accentHigh);
+    }
+    Text(context.drawList, {preview.x + 10.0F, preview.y + 10.0F}, "RIG PREVIEW · SK_Worker",
+         context.palette.textMuted, 8.0F);
+
+    const EditorUiPreviewRect timeline{content.x, content.y + previewHeight + 3.0F, content.width,
+                                       content.height - previewHeight - 3.0F};
+    Fill(context.drawList, timeline, context.palette.inset);
+    HorizontalLine(context.drawList, timeline.x, timeline.x + timeline.width, timeline.y,
+                   context.palette.borderStrong);
+    constexpr float kTrackHeaderWidth = 126.0F;
+    constexpr float kRulerHeight = 24.0F;
+    Fill(context.drawList, {timeline.x, timeline.y, kTrackHeaderWidth, timeline.height},
+         context.palette.chrome);
+    VerticalLine(context.drawList, timeline.x + kTrackHeaderWidth, timeline.y,
+                 timeline.y + timeline.height, context.palette.borderStrong);
+    TextVerticalCenter(context.drawList, {timeline.x, timeline.y, kTrackHeaderWidth, kRulerHeight},
+                       context.state.animationView == 0 ? "DOPE SHEET" : "CURVE EDITOR",
+                       context.palette.textSecondary, 8.0F, 8.0F);
+
+    const float rulerX = timeline.x + kTrackHeaderWidth;
+    const float rulerWidth = timeline.width - kTrackHeaderWidth;
+    for (std::size_t frame = 0; frame <= 120; frame += 10) {
+        const float x = rulerX + rulerWidth * (static_cast<float>(frame) / 120.0F);
+        VerticalLine(context.drawList, x, timeline.y, timeline.y + timeline.height,
+                     frame % 30 == 0 ? WithAlpha(context.palette.borderStrong, 105)
+                                     : WithAlpha(context.palette.divider, 62));
+        if (frame % 30 == 0) {
+            Text(context.drawList, {x + 3.0F, timeline.y + 7.0F}, std::to_string(frame),
+                 context.palette.textMuted, 7.0F);
+        }
+    }
+
+    constexpr std::array<std::string_view, 5> kTracks{"Root Motion", "Pelvis", "Spine", "Arm_R",
+                                                      "Tank_Handle"};
+    constexpr std::array<std::array<std::size_t, 5>, 5> kKeys{
+        std::array<std::size_t, 5>{0, 30, 60, 90, 120},
+        std::array<std::size_t, 5>{0, 24, 48, 72, 120},
+        std::array<std::size_t, 5>{0, 36, 60, 84, 120},
+        std::array<std::size_t, 5>{0, 18, 48, 78, 120},
+        std::array<std::size_t, 5>{0, 42, 48, 66, 120},
+    };
+    constexpr float kRowHeight = 25.0F;
+    for (std::size_t track = 0; track < kTracks.size(); ++track) {
+        const float rowY = timeline.y + kRulerHeight + static_cast<float>(track) * kRowHeight;
+        const EditorUiPreviewRect row{timeline.x, rowY, timeline.width, kRowHeight};
+        if (context.state.animationTrack == track) {
+            Fill(context.drawList, row, WithAlpha(context.palette.surfaceSelected, 180));
+        }
+        HorizontalLine(context.drawList, timeline.x, timeline.x + timeline.width,
+                       rowY + kRowHeight - 1.0F, WithAlpha(context.palette.divider, 85));
+        TextVerticalCenter(context.drawList, {timeline.x, rowY, kTrackHeaderWidth, kRowHeight},
+                           kTracks[track], context.palette.textSecondary, 8.0F, 8.0F);
+
+        if (context.state.animationView == 1) {
+            const float baseY = rowY + kRowHeight * 0.5F;
+            context.drawList.AddBezierCubic(
+                {rulerX, baseY + 5.0F}, {rulerX + rulerWidth * 0.28F, baseY - 11.0F},
+                {rulerX + rulerWidth * 0.72F, baseY + 11.0F}, {rulerX + rulerWidth, baseY - 5.0F},
+                track % 3 == 0 ? Srgb(226, 91, 91)
+                               : (track % 3 == 1 ? Srgb(103, 201, 110) : Srgb(91, 145, 225)),
+                1.5F);
+            continue;
+        }
+
+        for (const std::size_t frame : kKeys[track]) {
+            const float x = rulerX + rulerWidth * (static_cast<float>(frame) / 120.0F);
+            const EditorUiPreviewRect hitRect{x - 6.0F, rowY + 6.0F, 12.0F, 12.0F};
+            ImGui::PushID(static_cast<int>(track * 1000 + frame));
+            const Interaction interaction = Hit("animation-key", hitRect);
+            ImGui::PopID();
+            if (interaction.clicked) {
+                context.state.animationTrack = track;
+                context.state.animationFrame = frame;
+            }
+            const ImU32 color =
+                context.state.animationFrame == frame && context.state.animationTrack == track
+                    ? context.palette.accentHigh
+                    : (interaction.hovered ? context.palette.text : context.palette.textSecondary);
+            const std::array<ImVec2, 4> diamond{
+                ImVec2{x, rowY + 7.0F}, ImVec2{x + 5.0F, rowY + 12.0F}, ImVec2{x, rowY + 17.0F},
+                ImVec2{x - 5.0F, rowY + 12.0F}};
+            context.drawList.AddConvexPolyFilled(diamond.data(), 4, color);
+        }
+    }
+    const float playheadX =
+        rulerX + rulerWidth * (static_cast<float>(context.state.animationFrame) / 120.0F);
+    VerticalLine(context.drawList, playheadX, timeline.y, timeline.y + timeline.height,
+                 context.palette.accent, 1.5F);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawAnimationRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    const EditorUiPreviewRect& tracks = layout.scenePanel;
+    Fill(context.drawList, tracks, context.palette.panel);
+    DrawPanelHeaderSurface(context, {tracks.x, tracks.y, tracks.width, 27.0F});
+    TextVerticalCenter(context.drawList, {tracks.x, tracks.y, tracks.width, 27.0F}, "RIG TRACKS",
+                       context.palette.textSecondary, 10.0F, 9.0F);
+    constexpr std::array<std::string_view, 5> kTracks{"Root Motion", "Pelvis", "Spine", "Arm_R",
+                                                      "Tank_Handle"};
+    float y = tracks.y + 34.0F;
+    for (std::size_t index = 0; index < kTracks.size(); ++index) {
+        const EditorUiPreviewRect row{tracks.x, y, tracks.width, 26.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("rig-track", row);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            context.state.animationTrack = index;
+        }
+        const bool active = context.state.animationTrack == index;
+        if (active) {
+            Fill(context.drawList, row, context.palette.surfaceSelected);
+            Fill(context.drawList, {row.x, row.y, 2.0F, row.height}, context.palette.accent);
+        } else if (interaction.hovered) {
+            Fill(context.drawList, row, context.palette.raised);
+        }
+        auto icon = Icon(context, ui_theme::EditorIconRole::EditorAnimation,
+                         {row.x + 10.0F, row.y + 5.0F, 16.0F, 16.0F},
+                         active ? context.palette.accentHigh : 0xFFFFFFFFU);
+        if (icon.IsErr()) {
+            return icon;
+        }
+        TextVerticalCenter(context.drawList, row, kTracks[index],
+                           active ? context.palette.text : context.palette.textSecondary, 34.0F,
+                           9.0F);
+        y += 26.0F;
+    }
+
+    Fill(context.drawList, layout.rightPanelSplitter, context.palette.shadow);
+    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
+                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
+                   layout.rightPanelSplitter.y + 1.0F, context.palette.borderStrong);
+
+    const EditorUiPreviewRect& inspector = layout.contextInspector;
+    Fill(context.drawList, inspector, context.palette.panel);
+    DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
+    TextVerticalCenter(context.drawList, {inspector.x, inspector.y, inspector.width, 27.0F},
+                       "KEY INSPECTOR", context.palette.textSecondary, 10.0F, 9.0F);
+    const std::size_t trackIndex = std::min(context.state.animationTrack, kTracks.size() - 1);
+    y = inspector.y + 36.0F;
+    Text(context.drawList, {inspector.x + 10.0F, y}, kTracks[trackIndex], context.palette.text,
+         11.0F);
+    Text(context.drawList, {inspector.x + 10.0F, y + 18.0F}, "Transform Track",
+         context.palette.textMuted, 8.0F);
+    y += 48.0F;
+    DrawSectionHeader(context, inspector.x, y, inspector.width, "KEYFRAME");
+    y += 28.0F;
+    DrawDeckRowLabel(context, inspector.x, y, "Frame");
+    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
+              std::to_string(context.state.animationFrame));
+    y += 29.0F;
+    DrawDeckRowLabel(context, inspector.x, y, "Time");
+    const float seconds = static_cast<float>(context.state.animationFrame) / 30.0F;
+    const std::string time = std::to_string(seconds).substr(0, 4) + " s";
+    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F}, time);
+    y += 29.0F;
+    DrawDeckRowLabel(context, inspector.x, y, "Interpolation");
+    auto interpolation = DrawDropDownField(
+        context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F}, "Auto Bezier");
+    if (interpolation.IsErr()) {
+        return interpolation;
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawProfilerWorkspaceCanvas(DrawContext& context,
+                                               const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    Fill(context.drawList, layout.viewport, context.palette.canvas);
+    DrawPanelHeaderSurface(context, layout.viewportToolbar);
+    TextVerticalCenter(context.drawList, layout.viewportToolbar, "FRAME CAPTURE · Editor",
+                       context.palette.text, 10.0F, 9.0F);
+    TextVerticalCenter(context.drawList,
+                       {layout.viewportToolbar.x + 174.0F, layout.viewportToolbar.y, 112.0F,
+                        layout.viewportToolbar.height},
+                       context.state.profilerCapturing ? "LIVE · 144 Hz" : "CAPTURED · 5 sec",
+                       context.state.profilerCapturing ? context.palette.success
+                                                       : context.palette.textSecondary,
+                       0.0F, 8.0F);
+    constexpr std::string_view kBudget = "FRAME BUDGET · 6.94 / 16.67 ms";
+    const ImVec2 budgetSize = Measure(kBudget, 8.0F);
+    Text(context.drawList,
+         {layout.viewportToolbar.x + layout.viewportToolbar.width - budgetSize.x - 10.0F,
+          layout.viewportToolbar.y + (layout.viewportToolbar.height - budgetSize.y) * 0.5F},
+         kBudget, context.palette.textMuted, 8.0F);
+
+    const EditorUiPreviewRect content{
+        layout.viewport.x,
+        layout.viewport.y + layout.viewportToolbar.height,
+        layout.viewport.width,
+        layout.viewport.height - layout.viewportToolbar.height,
+    };
+    Fill(context.drawList, content, Srgb(7, 9, 10));
+    const EditorUiPreviewRect graph{content.x + 10.0F, content.y + 14.0F, content.width - 20.0F,
+                                    238.0F};
+    DrawInsetSurface(context, graph);
+    constexpr std::array<std::string_view, 3> kDomains{"CPU FRAME TIME", "GPU FRAME TIME",
+                                                       "MEMORY PRESSURE"};
+    const std::size_t domain = std::min(context.state.profilerDomain, kDomains.size() - 1);
+    Text(context.drawList, {graph.x + 10.0F, graph.y + 8.0F}, kDomains[domain],
+         context.palette.textSecondary, 9.0F);
+
+    constexpr std::size_t kFirstFrame = 1190;
+    constexpr std::size_t kFrameCount = 48;
+    const float plotTop = graph.y + 34.0F;
+    const float plotBottom = graph.y + graph.height - 28.0F;
+    const float plotHeight = plotBottom - plotTop;
+    const float frameWidth = (graph.width - 20.0F) / static_cast<float>(kFrameCount);
+    for (int line = 0; line <= 4; ++line) {
+        const float y = plotBottom - plotHeight * (static_cast<float>(line) / 4.0F);
+        HorizontalLine(context.drawList, graph.x + 10.0F, graph.x + graph.width - 10.0F, y,
+                       WithAlpha(context.palette.borderStrong, line == 2 ? 92 : 52));
+    }
+    const float budgetY = plotBottom - plotHeight * 0.72F;
+    HorizontalLine(context.drawList, graph.x + 10.0F, graph.x + graph.width - 10.0F, budgetY,
+                   WithAlpha(context.palette.warning, 130));
+    Text(context.drawList, {graph.x + graph.width - 75.0F, budgetY - 12.0F},
+         domain == 2 ? "3.5 GB" : "16.67 ms", context.palette.warning, 7.0F);
+
+    for (std::size_t sample = 0; sample < kFrameCount; ++sample) {
+        const std::size_t frame = kFirstFrame + sample;
+        const float wave = 0.38F + 0.18F * std::sin(static_cast<float>(sample) * 0.47F) +
+                           0.09F * std::sin(static_cast<float>(sample) * 1.31F);
+        const float domainLift = domain == 1 ? 0.08F : (domain == 2 ? 0.2F : 0.0F);
+        const float normalized = std::clamp(wave + domainLift, 0.08F, 0.93F);
+        const float x = graph.x + 10.0F + static_cast<float>(sample) * frameWidth;
+        const EditorUiPreviewRect hitRect{x, plotTop, std::max(3.0F, frameWidth - 1.0F),
+                                          plotHeight};
+        ImGui::PushID(static_cast<int>(frame));
+        const Interaction interaction = Hit("profiler-frame", hitRect);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            context.state.profilerFrame = frame;
+        }
+        const bool selected = context.state.profilerFrame == frame;
+        const ImU32 barColor =
+            selected ? context.palette.accentHigh
+                     : (domain == 0 ? Srgb(189, 115, 58)
+                                    : (domain == 1 ? Srgb(88, 156, 112) : Srgb(76, 124, 166)));
+        Fill(context.drawList,
+             {x, plotBottom - plotHeight * normalized, std::max(2.0F, frameWidth - 1.5F),
+              plotHeight * normalized},
+             interaction.hovered ? context.palette.textSecondary : barColor, 1.0F);
+        if (selected) {
+            VerticalLine(context.drawList, x + frameWidth * 0.5F, plotTop, plotBottom,
+                         WithAlpha(context.palette.accent, 160));
+        }
+    }
+    Text(context.drawList, {graph.x + 10.0F, graph.y + graph.height - 18.0F}, "1190",
+         context.palette.textMuted, 7.0F);
+    Text(context.drawList, {graph.x + graph.width - 31.0F, graph.y + graph.height - 18.0F}, "1237",
+         context.palette.textMuted, 7.0F);
+
+    const EditorUiPreviewRect lanes{content.x + 10.0F, graph.y + graph.height + 10.0F,
+                                    content.width - 20.0F,
+                                    content.y + content.height - (graph.y + graph.height) - 20.0F};
+    DrawInsetSurface(context, lanes);
+    constexpr float kLaneLabelWidth = 116.0F;
+    constexpr std::array<std::string_view, 5> kLaneNames{"Main Thread", "Render Thread",
+                                                         "Job Workers", "RHI Submit", "GPU"};
+    const std::array laneColors{Srgb(181, 104, 52), Srgb(75, 132, 170), Srgb(92, 141, 102),
+                                Srgb(145, 105, 164), Srgb(191, 155, 71)};
+    const float laneHeight = std::min(31.0F, (lanes.height - 28.0F) / kLaneNames.size());
+    Text(context.drawList, {lanes.x + 8.0F, lanes.y + 8.0F}, "FRAME LANES",
+         context.palette.textSecondary, 8.0F);
+    for (std::size_t lane = 0; lane < kLaneNames.size(); ++lane) {
+        const float y = lanes.y + 26.0F + static_cast<float>(lane) * laneHeight;
+        TextVerticalCenter(context.drawList, {lanes.x, y, kLaneLabelWidth, laneHeight},
+                           kLaneNames[lane], context.palette.textMuted, 8.0F, 8.0F);
+        HorizontalLine(context.drawList, lanes.x, lanes.x + lanes.width, y + laneHeight - 1.0F,
+                       WithAlpha(context.palette.divider, 78));
+        const float laneX = lanes.x + kLaneLabelWidth;
+        const float available = lanes.width - kLaneLabelWidth - 10.0F;
+        constexpr std::array<float, 4> kStarts{0.03F, 0.26F, 0.51F, 0.77F};
+        constexpr std::array<float, 4> kWidths{0.18F, 0.19F, 0.21F, 0.16F};
+        for (std::size_t block = 0; block < kStarts.size(); ++block) {
+            Fill(context.drawList,
+                 {laneX + available * kStarts[block], y + 5.0F,
+                  available * kWidths[(block + lane) % kWidths.size()], laneHeight - 10.0F},
+                 WithAlpha(laneColors[lane], 190), 2.0F);
+        }
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawProfilerRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    const EditorUiPreviewRect& hotspots = layout.scenePanel;
+    Fill(context.drawList, hotspots, context.palette.panel);
+    DrawPanelHeaderSurface(context, {hotspots.x, hotspots.y, hotspots.width, 27.0F});
+    TextVerticalCenter(context.drawList, {hotspots.x, hotspots.y, hotspots.width, 27.0F},
+                       "HOTSPOTS", context.palette.textSecondary, 10.0F, 9.0F);
+    constexpr std::array<std::string_view, 5> kCpu{"EditorFrame", "RenderScene", "BuildVisibility",
+                                                   "UiCompose", "JobSystem::Wait"};
+    constexpr std::array<std::string_view, 5> kGpu{"ForwardPass", "PostProcess", "UiComposite",
+                                                   "ShadowAtlas", "Present"};
+    constexpr std::array<std::string_view, 5> kMemory{"Render Residency", "Texture Pool",
+                                                      "Transient Heap", "Mesh Cache", "UI Atlas"};
+    std::span<const std::string_view> labels = kCpu;
+    if (context.state.profilerDomain == 1) {
+        labels = kGpu;
+    } else if (context.state.profilerDomain == 2) {
+        labels = kMemory;
+    }
+    float y = hotspots.y + 34.0F;
+    for (std::size_t index = 0; index < labels.size(); ++index) {
+        const EditorUiPreviewRect row{hotspots.x + 8.0F, y, hotspots.width - 16.0F, 28.0F};
+        HorizontalLine(context.drawList, row.x, row.x + row.width, row.y + row.height - 1.0F,
+                       WithAlpha(context.palette.divider, 105));
+        TextVerticalCenter(context.drawList, row, labels[index],
+                           index == 0 ? context.palette.text : context.palette.textSecondary, 0.0F,
+                           9.0F);
+        const std::string value =
+            context.state.profilerDomain == 2
+                ? std::to_string(812 - static_cast<int>(index) * 117) + " MB"
+                : std::to_string(231 - static_cast<int>(index) * 31).substr(0, 3) + " us";
+        const ImVec2 size = Measure(value, 8.0F);
+        Text(context.drawList, {row.x + row.width - size.x, row.y + (row.height - size.y) * 0.5F},
+             value, index == 0 ? context.palette.accentHigh : context.palette.textMuted, 8.0F);
+        y += 28.0F;
+    }
+
+    Fill(context.drawList, layout.rightPanelSplitter, context.palette.shadow);
+    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
+                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
+                   layout.rightPanelSplitter.y + 1.0F, context.palette.borderStrong);
+
+    const EditorUiPreviewRect& inspector = layout.contextInspector;
+    Fill(context.drawList, inspector, context.palette.panel);
+    DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
+    TextVerticalCenter(context.drawList, {inspector.x, inspector.y, inspector.width, 27.0F},
+                       "FRAME INSPECTOR", context.palette.textSecondary, 10.0F, 9.0F);
+    y = inspector.y + 36.0F;
+    Text(context.drawList, {inspector.x + 10.0F, y},
+         "Frame " + std::to_string(context.state.profilerFrame), context.palette.text, 12.0F);
+    Text(context.drawList, {inspector.x + 10.0F, y + 20.0F}, "Captured · Editor",
+         context.palette.textMuted, 8.0F);
+    y += 52.0F;
+    DrawSectionHeader(context, inspector.x, y, inspector.width, "FRAME TOTALS");
+    y += 28.0F;
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kTotals{
+        std::pair{"Frame", "6.94 ms"}, std::pair{"Game", "2.31 ms"}, std::pair{"Render", "3.18 ms"},
+        std::pair{"GPU", "5.82 ms"}, std::pair{"Memory", "3.18 GB"}};
+    for (const auto& [label, value] : kTotals) {
+        DrawDeckRowLabel(context, inspector.x, y, label);
+        DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F}, value);
+        y += 29.0F;
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawSceneTabs(DrawContext& context, const EditorUiPreviewRect& panel)
+    -> Result<void> {
+    DrawPanelHeaderSurface(context, {panel.x, panel.y, panel.width, 27.0F});
+    constexpr std::array<std::string_view, 3> kTabs{"Scene", "Layers", "Sets"};
+    float x = panel.x + 3.0F;
+    for (std::size_t index = 0; index < kTabs.size(); ++index) {
+        const EditorUiPreviewRect tab{x, panel.y, 62.0F, 27.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("scene-tab", tab);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            context.state.sceneTab = index;
+        }
+        const bool active = context.state.sceneTab == index;
+        if (active) {
+            Fill(context.drawList, tab, context.palette.surfaceSelected, 2.0F);
+            HorizontalLine(context.drawList, tab.x + 2.0F, tab.x + tab.width - 2.0F, tab.y + 1.0F,
+                           WithAlpha(context.palette.accent, 82));
+        } else if (interaction.hovered) {
+            DrawRaisedSurface(context, tab, context.palette.raisedHover, 2.0F);
+        }
+        TextCentered(context.drawList, tab, kTabs[index],
+                     active ? context.palette.text : context.palette.textMuted, 9.0F);
+        if (active) {
+            HorizontalLine(context.drawList, tab.x, tab.x + tab.width, tab.y + tab.height - 1.0F,
+                           context.palette.accent, 2.0F);
+        }
+        x += 64.0F;
+    }
+    auto more = Icon(context, ui_theme::EditorIconRole::EditorMore,
+                     {panel.x + panel.width - 22.0F, panel.y + 7.0F, 13.0F, 13.0F},
+                     context.palette.textMuted);
+    if (more.IsErr()) {
+        return more;
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawSceneTree(DrawContext& context, const EditorUiPreviewRect& panel)
+    -> Result<void> {
+    const EditorUiPreviewRect search{panel.x + 7.0F, panel.y + 32.0F, panel.width - 36.0F, 22.0F};
+    DrawInsetSurface(context, search);
+    auto searchIcon =
+        Icon(context, ui_theme::EditorIconRole::EditorSearch,
+             {search.x + 5.0F, search.y + 4.0F, 14.0F, 14.0F}, context.palette.textMuted);
+    if (searchIcon.IsErr()) {
+        return searchIcon;
+    }
+    constexpr std::array<std::string_view, 3> kSearchHints{"Filter scene...", "Filter layers...",
+                                                           "Filter sets..."};
+    const std::size_t activeTab = std::min(context.state.sceneTab, kSearchHints.size() - 1);
+    TextVerticalCenter(context.drawList, search, kSearchHints[activeTab], context.palette.textMuted,
+                       24.0F, 9.0F);
+    auto visibilityIcon = Icon(context, ui_theme::EditorIconRole::EditorVisibility,
+                               {panel.x + panel.width - 24.0F, panel.y + 36.0F, 15.0F, 15.0F},
+                               context.palette.textMuted);
+    if (visibilityIcon.IsErr()) {
+        return visibilityIcon;
+    }
+
+    struct TreeRow {
+        std::string_view label;
+        int depth;
+        bool folder;
+        bool selected;
+        ui_theme::EditorIconRole icon;
+    };
+    constexpr std::array kSceneRows{
+        TreeRow{"Foundry Blockout", 0, true, false, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Architecture", 1, true, false, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Main Hall", 2, false, false, ui_theme::EditorIconRole::EditorObject},
+        TreeRow{"Loading Platform", 2, false, false, ui_theme::EditorIconRole::EditorGeometry},
+        TreeRow{"Catwalk_A", 2, false, false, ui_theme::EditorIconRole::EditorGeometry},
+        TreeRow{"Props", 1, true, false, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Cooling Tank 02", 2, false, true, ui_theme::EditorIconRole::EditorPrefab},
+        TreeRow{"Crate Stack A", 2, false, false, ui_theme::EditorIconRole::EditorPrefab},
+        TreeRow{"Lighting", 1, true, false, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Sun_Key", 2, false, false, ui_theme::EditorIconRole::EditorLight},
+        TreeRow{"Area_Warm_01", 2, false, false, ui_theme::EditorIconRole::EditorLight},
+        TreeRow{"Gameplay", 1, true, false, ui_theme::EditorIconRole::EditorFolderNode},
+    };
+    constexpr std::array kLayerRows{
+        TreeRow{"Default · 9", 0, false, false, ui_theme::EditorIconRole::EditorPanel},
+        TreeRow{"Architecture · 18", 0, false, true, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Props · 27", 0, false, false, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Lighting · 5", 0, false, false, ui_theme::EditorIconRole::EditorLight},
+        TreeRow{"Gameplay · 12", 0, false, false, ui_theme::EditorIconRole::EditorEntity},
+        TreeRow{"Blockout Notes · 4", 0, false, false, ui_theme::EditorIconRole::EditorObject},
+    };
+    constexpr std::array kSetRows{
+        TreeRow{"Tank Assembly · 6", 0, false, true, ui_theme::EditorIconRole::EditorPrefab},
+        TreeRow{"Lighting Rig · 5", 0, false, false, ui_theme::EditorIconRole::EditorLight},
+        TreeRow{"Gameplay Markers · 12", 0, false, false, ui_theme::EditorIconRole::EditorEntity},
+        TreeRow{"Review Selection · 3", 0, false, false, ui_theme::EditorIconRole::EditorObject},
+    };
+    std::span<const TreeRow> rows = kSceneRows;
+    if (activeTab == 1) {
+        rows = kLayerRows;
+    } else if (activeTab == 2) {
+        rows = kSetRows;
+    }
+
+    float y = panel.y + 59.0F;
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+        const EditorUiPreviewRect row{panel.x, y, panel.width, 23.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("scene-tree-row", row);
+        ImGui::PopID();
+        if (rows[index].selected) {
+            Fill(context.drawList, row, context.palette.surfaceSelected);
+            HorizontalLine(context.drawList, row.x + 2.0F, row.x + row.width, row.y + 1.0F,
+                           WithAlpha(context.palette.accent, 56));
+            HorizontalLine(context.drawList, row.x + 2.0F, row.x + row.width,
+                           row.y + row.height - 1.0F, context.palette.shadow);
+            Fill(context.drawList, {row.x, row.y, 2.0F, row.height}, context.palette.accent);
+        } else if (interaction.hovered) {
+            DrawRaisedSurface(context, row, context.palette.raisedHover, 0.0F, false);
+        }
+        const float indent = 8.0F + static_cast<float>(rows[index].depth) * 14.0F;
+        if (rows[index].folder) {
+            auto chevron =
+                Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
+                     {row.x + indent, row.y + 6.0F, 11.0F, 11.0F}, context.palette.textMuted);
+            if (chevron.IsErr()) {
+                return chevron;
+            }
+        }
+        auto rowIcon =
+            Icon(context, rows[index].icon, {row.x + indent + 15.0F, row.y + 4.0F, 15.0F, 15.0F},
+                 rows[index].selected ? context.palette.accentHigh : 0xFFFFFFFFU);
+        if (rowIcon.IsErr()) {
+            return rowIcon;
+        }
+        TextVerticalCenter(context.drawList, row, rows[index].label,
+                           rows[index].selected ? context.palette.text
+                                                : context.palette.textSecondary,
+                           indent + 35.0F, 10.0F);
+        auto eye = Icon(context, ui_theme::EditorIconRole::EditorVisibility,
+                        {row.x + row.width - 38.0F, row.y + 6.0F, 11.0F, 11.0F},
+                        context.palette.textMuted);
+        if (eye.IsErr()) {
+            return eye;
+        }
+        auto lock = Icon(context, ui_theme::EditorIconRole::EditorLock,
+                         {row.x + row.width - 19.0F, row.y + 6.0F, 11.0F, 11.0F},
+                         context.palette.textMuted);
+        if (lock.IsErr()) {
+            return lock;
+        }
+        y += 23.0F;
+    }
+    return Result<void>::Ok();
+}
+
+void DrawInspectorSectionHeader(DrawContext& context, float x, float y, float width,
+                                std::string_view label, bool collapsed) {
+    DrawPanelHeaderSurface(context, {x, y, width, 25.0F});
+    Fill(context.drawList, {x + 7.0F, y + 6.0F, 2.0F, 13.0F},
+         collapsed ? WithAlpha(context.palette.borderStrong, 150)
+                   : WithAlpha(context.palette.accent, 170),
+         1.0F);
+    if (collapsed) {
+        context.drawList.AddLine({x + 15.0F, y + 9.0F}, {x + 18.0F, y + 12.0F},
+                                 context.palette.textMuted, 1.0F);
+        context.drawList.AddLine({x + 18.0F, y + 12.0F}, {x + 15.0F, y + 15.0F},
+                                 context.palette.textMuted, 1.0F);
+    } else {
+        context.drawList.AddLine({x + 14.0F, y + 10.0F}, {x + 17.0F, y + 13.0F},
+                                 context.palette.textMuted, 1.0F);
+        context.drawList.AddLine({x + 17.0F, y + 13.0F}, {x + 20.0F, y + 10.0F},
+                                 context.palette.textMuted, 1.0F);
+    }
+    TextVerticalCenter(context.drawList, {x, y, width, 25.0F}, label, context.palette.textSecondary,
+                       29.0F, 9.0F);
+}
+
+void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
+                          std::string_view label, const std::array<std::string_view, 3>& values) {
+    TextVerticalCenter(context.drawList, {x, y, 76.0F, 27.0F}, label, context.palette.textMuted,
+                       8.0F, 9.0F);
+    HorizontalLine(context.drawList, x + 8.0F, x + 77.0F, y + 26.0F,
+                   WithAlpha(context.palette.divider, 110));
+    const std::array kAxisColors{context.palette.accent, Srgb(103, 201, 110), Srgb(91, 145, 225)};
+    const float startX = x + 83.0F;
+    const float fieldWidth = (width - 91.0F) / 3.0F;
+    for (std::size_t index = 0; index < values.size(); ++index) {
+        const EditorUiPreviewRect field{startX + static_cast<float>(index) * (fieldWidth + 3.0F),
+                                        y + 2.0F, fieldWidth, 23.0F};
+        DrawInsetSurface(context, field);
+        Fill(context.drawList, {field.x + 4.0F, field.y + 4.0F, 2.0F, field.height - 8.0F},
+             kAxisColors[index], 1.0F);
+        TextVerticalCenter(context.drawList, field, values[index], context.palette.text, 10.0F,
+                           8.0F);
+    }
+}
+
+[[nodiscard]] auto DrawInspector(DrawContext& context, const EditorUiPreviewRect& inspector)
+    -> Result<void> {
+    Fill(context.drawList, inspector, context.palette.panel);
+    DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
+    TextVerticalCenter(context.drawList, {inspector.x, inspector.y, inspector.width, 27.0F},
+                       "CONTEXT INSPECTOR", context.palette.textSecondary, 10.0F, 9.0F);
+    auto more = Icon(context, ui_theme::EditorIconRole::EditorMore,
+                     {inspector.x + inspector.width - 22.0F, inspector.y + 7.0F, 13.0F, 13.0F},
+                     context.palette.textMuted);
+    if (more.IsErr()) {
+        return more;
+    }
+
+    float y = inspector.y + 27.0F;
+    const EditorUiPreviewRect identity{inspector.x, y, inspector.width, 54.0F};
+    DrawRaisedSurface(context, identity, context.palette.raised, 0.0F, false);
+    const EditorUiPreviewRect objectIcon{inspector.x + 10.0F, y + 9.0F, 36.0F, 36.0F};
+    DrawInsetSurface(context, objectIcon);
+    auto prefab = Icon(context, ui_theme::EditorIconRole::EditorPrefab,
+                       {objectIcon.x + 7.0F, objectIcon.y + 7.0F, 22.0F, 22.0F});
+    if (prefab.IsErr()) {
+        return prefab;
+    }
+    Text(context.drawList, {inspector.x + 56.0F, y + 12.0F}, "Cooling Tank 02",
+         context.palette.text, 11.0F);
+    Text(context.drawList, {inspector.x + 56.0F, y + 31.0F}, "Prefab Instance · Props",
+         context.palette.textMuted, 8.0F);
+    auto lock = Icon(context, ui_theme::EditorIconRole::EditorLock,
+                     {inspector.x + inspector.width - 24.0F, y + 19.0F, 13.0F, 13.0F},
+                     context.palette.textMuted);
+    if (lock.IsErr()) {
+        return lock;
+    }
+    y += 54.0F;
+
+    DrawInspectorSectionHeader(context, inspector.x, y, inspector.width, "TRANSFORM", false);
+    y += 25.0F;
+    DrawInspectorAxisRow(context, inspector.x, y, inspector.width, "Position",
+                         {"416.00", "-128.00", "64.00"});
+    y += 27.0F;
+    DrawInspectorAxisRow(context, inspector.x, y, inspector.width, "Rotation",
+                         {"0.00", "0.00", "90.00"});
+    y += 27.0F;
+    DrawInspectorAxisRow(context, inspector.x, y, inspector.width, "Scale",
+                         {"1.00", "1.00", "1.00"});
+    y += 29.0F;
+
+    DrawInspectorSectionHeader(context, inspector.x, y, inspector.width, "PREFAB", false);
+    y += 25.0F;
+    TextVerticalCenter(context.drawList, {inspector.x, y, 78.0F, 27.0F}, "Source",
+                       context.palette.textMuted, 8.0F, 9.0F);
+    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
+              "PF_CoolingTank_02");
+    y += 27.0F;
+    TextVerticalCenter(context.drawList, {inspector.x, y, 118.0F, 25.0F}, "Instance Overrides",
+                       context.palette.textMuted, 8.0F, 9.0F);
+    TextVerticalCenter(context.drawList, {inspector.x + 112.0F, y, 24.0F, 25.0F}, "· 2",
+                       context.palette.accentHigh, 0.0F, 9.0F);
+    TextVerticalCenter(context.drawList, {inspector.x + inspector.width - 52.0F, y, 44.0F, 25.0F},
+                       "REVERT", context.palette.textSecondary, 0.0F, 8.0F);
+    y += 27.0F;
+
+    DrawInspectorSectionHeader(context, inspector.x, y, inspector.width, "MESH RENDERER", false);
+    y += 25.0F;
+    TextVerticalCenter(context.drawList, {inspector.x, y, 78.0F, 27.0F}, "Mesh",
+                       context.palette.textMuted, 8.0F, 9.0F);
+    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
+              "SM_CoolingTank_B");
+    y += 29.0F;
+    const EditorUiPreviewRect material{inspector.x + 8.0F, y, inspector.width - 16.0F, 43.0F};
+    DrawInsetSurface(context, material);
+    const EditorUiPreviewRect thumb{material.x + 5.0F, material.y + 5.0F, 32.0F, 32.0F};
+    context.drawList.AddRectFilledMultiColor(Min(thumb), Max(thumb), Srgb(112, 132, 136),
+                                             Srgb(54, 68, 72), Srgb(31, 39, 41), Srgb(20, 25, 26));
+    Text(context.drawList, {material.x + 46.0F, material.y + 8.0F}, "M_PaintedSteel_Worn",
+         context.palette.textSecondary, 9.0F);
+    Text(context.drawList, {material.x + 46.0F, material.y + 23.0F}, "Standard PBR · Slot 0",
+         context.palette.textMuted, 8.0F);
+    y += 48.0F;
+
+    constexpr std::array<std::string_view, 3> kCollapsed{"COLLISION", "RENDERING", "TAGS"};
+    for (const auto label : kCollapsed) {
+        DrawInspectorSectionHeader(context, inspector.x, y, inspector.width, label, true);
+        y += 25.0F;
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    Fill(context.drawList, layout.scenePanel, context.palette.panel);
+    VerticalLine(context.drawList, layout.scenePanel.x, layout.scenePanel.y,
+                 layout.contextInspector.y + layout.contextInspector.height,
+                 context.palette.shadow);
+    VerticalLine(context.drawList, layout.scenePanel.x + 1.0F, layout.scenePanel.y,
+                 layout.contextInspector.y + layout.contextInspector.height,
+                 WithAlpha(context.palette.borderStrong, 100));
+    auto tabs = DrawSceneTabs(context, layout.scenePanel);
+    if (tabs.IsErr()) {
+        return tabs;
+    }
+    auto tree = DrawSceneTree(context, layout.scenePanel);
+    if (tree.IsErr()) {
+        return tree;
+    }
+    Fill(context.drawList, layout.rightPanelSplitter, context.palette.shadow);
+    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
+                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
+                   layout.rightPanelSplitter.y + 1.0F, context.palette.borderStrong);
+    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
+                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
+                   layout.rightPanelSplitter.y + 2.0F, WithAlpha(context.palette.borderStrong, 92));
+    return DrawInspector(context, layout.contextInspector);
+}
+
+[[nodiscard]] auto DrawMaterialWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    constexpr std::array<std::string_view, 2> kModes{"Graph", "Preview"};
+    auto toolbar = DrawPageModeToolbar(context, layout.contextToolbar, "MATERIAL EDITOR",
+                                       ui_theme::EditorIconRole::EditorMaterials, kModes,
+                                       context.state.materialView, "SURFACE · STANDARD PBR");
+    if (toolbar.IsErr()) {
+        return toolbar;
+    }
+    auto rail = DrawPageToolRail(context, layout.toolRail, kMaterialTools,
+                                 context.state.materialTool, "material-tools");
+    if (rail.IsErr()) {
+        return rail;
+    }
+    auto deck = DrawMaterialDeck(context, layout.contextDeck);
+    if (deck.IsErr()) {
+        return deck;
+    }
+    auto canvas = DrawMaterialWorkspaceCanvas(context, layout);
+    if (canvas.IsErr()) {
+        return canvas;
+    }
+    return DrawMaterialRightSide(context, layout);
+}
+
+[[nodiscard]] auto DrawAnimationWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    constexpr std::array<std::string_view, 2> kModes{"Dope Sheet", "Curves"};
+    const std::string status =
+        context.state.transport == PreviewTransportState::Playing
+            ? "PLAYING · 30 FPS"
+            : (context.state.transport == PreviewTransportState::Paused
+                   ? "PAUSED · FRAME " + std::to_string(context.state.animationFrame)
+                   : "STOPPED · FRAME " + std::to_string(context.state.animationFrame));
+    auto toolbar = DrawPageModeToolbar(context, layout.contextToolbar, "ANIMATION",
+                                       ui_theme::EditorIconRole::EditorAnimation, kModes,
+                                       context.state.animationView, status);
+    if (toolbar.IsErr()) {
+        return toolbar;
+    }
+    auto rail = DrawPageToolRail(context, layout.toolRail, kAnimationTools,
+                                 context.state.animationTool, "animation-tools");
+    if (rail.IsErr()) {
+        return rail;
+    }
+    auto deck = DrawAnimationDeck(context, layout.contextDeck);
+    if (deck.IsErr()) {
+        return deck;
+    }
+    auto canvas = DrawAnimationWorkspaceCanvas(context, layout);
+    if (canvas.IsErr()) {
+        return canvas;
+    }
+    return DrawAnimationRightSide(context, layout);
+}
+
+[[nodiscard]] auto DrawProfilerWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    constexpr std::array<std::string_view, 3> kModes{"CPU", "GPU", "Memory"};
+    auto toolbar = DrawPageModeToolbar(
+        context, layout.contextToolbar, "PROFILER", ui_theme::EditorIconRole::EditorProfiler,
+        kModes, context.state.profilerDomain,
+        context.state.profilerCapturing ? "CAPTURING · LIVE" : "CAPTURE PAUSED");
+    if (toolbar.IsErr()) {
+        return toolbar;
+    }
+    auto rail = DrawPageToolRail(context, layout.toolRail, kProfilerTools,
+                                 context.state.profilerTool, "profiler-tools");
+    if (rail.IsErr()) {
+        return rail;
+    }
+    auto deck = DrawProfilerDeck(context, layout.contextDeck);
+    if (deck.IsErr()) {
+        return deck;
+    }
+    auto canvas = DrawProfilerWorkspaceCanvas(context, layout);
+    if (canvas.IsErr()) {
+        return canvas;
+    }
+    return DrawProfilerRightSide(context, layout);
+}
+
+struct WorkTrayTabDescriptor {
+    std::string_view label;
+    ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorConsole;
+    float width = 0.0F;
+};
+
+constexpr std::array kWorkTrayTabs{
+    WorkTrayTabDescriptor{"Asset Browser", ui_theme::EditorIconRole::EditorFolderNode, 112.0F},
+    WorkTrayTabDescriptor{"Console", ui_theme::EditorIconRole::EditorConsole, 82.0F},
+    WorkTrayTabDescriptor{"Output", ui_theme::EditorIconRole::EditorConsole, 78.0F},
+};
+
+[[nodiscard]] auto DrawDrawerTabs(DrawContext& context, const EditorUiPreviewRect& drawer)
+    -> Result<void> {
+    constexpr float kHeaderHeight = 29.0F;
+    DrawPanelHeaderSurface(context, {drawer.x, drawer.y, drawer.width, kHeaderHeight});
+    float x = drawer.x + 4.0F;
+    ImGui::PushID("drawer-tabs");
+    for (std::size_t index = 0; index < kWorkTrayTabs.size(); ++index) {
+        const auto& tab = kWorkTrayTabs[index];
+        const EditorUiPreviewRect tabRect{x, drawer.y + 1.0F, tab.width, kHeaderHeight - 1.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("drawer-tab", tabRect);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            context.state.trayTab = index;
+        }
+        const bool active = context.state.trayTab == index;
+        if (active) {
+            Fill(context.drawList, tabRect, context.palette.surfaceSelected, 1.5F);
+            HorizontalLine(context.drawList, tabRect.x + 2.0F, tabRect.x + tabRect.width - 2.0F,
+                           tabRect.y + tabRect.height - 1.0F, context.palette.accent, 2.0F);
+        } else if (interaction.hovered) {
+            DrawRaisedSurface(context, tabRect, context.palette.raisedHover);
+        }
+        auto icon = Icon(context, tab.icon,
+                         {tabRect.x + 8.0F, tabRect.y + 6.0F + (interaction.pressed ? 1.0F : 0.0F),
+                          14.0F, 14.0F},
+                         active ? context.palette.accentHigh
+                                : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU));
+        if (icon.IsErr()) {
+            ImGui::PopID();
+            return icon;
+        }
+        TextVerticalCenter(context.drawList,
+                           {tabRect.x, tabRect.y + (interaction.pressed ? 1.0F : 0.0F),
+                            tabRect.width, tabRect.height},
+                           tab.label, active ? context.palette.text : context.palette.textSecondary,
+                           28.0F, 9.0F);
+        x += tab.width + 2.0F;
+    }
+
+    const EditorUiPreviewRect closeButton{drawer.x + drawer.width - 29.0F, drawer.y + 2.0F, 26.0F,
+                                          25.0F};
+    const Interaction close = Hit("close-drawer", closeButton);
+    if (close.clicked) {
+        context.state.trayOpen = false;
+    }
+    if (close.hovered) {
+        DrawRaisedSurface(context, closeButton, context.palette.raisedHover);
+    }
+    auto closeIcon = Icon(
+        context, ui_theme::EditorIconRole::EditorChevronDown,
+        {closeButton.x + 7.0F, closeButton.y + 7.0F + (close.pressed ? 1.0F : 0.0F), 12.0F, 12.0F},
+        close.hovered ? context.palette.text : context.palette.textMuted);
+    ImGui::PopID();
+    return closeIcon;
+}
+
+[[nodiscard]] auto DrawAssetCommandButton(DrawContext& context, const char* id,
+                                          const EditorUiPreviewRect& rect,
+                                          ui_theme::EditorIconRole iconRole, std::string_view label)
+    -> Result<void> {
+    const Interaction interaction = Hit(id, rect);
+    DrawRaisedSurface(context, rect,
+                      interaction.hovered ? context.palette.raisedHover : context.palette.control);
+    const float pressedOffset = interaction.pressed ? 1.0F : 0.0F;
+    auto icon =
+        Icon(context, iconRole, {rect.x + 7.0F, rect.y + 6.0F + pressedOffset, 14.0F, 14.0F},
+             interaction.hovered ? context.palette.text : 0xFFFFFFFFU);
+    if (icon.IsErr()) {
+        return icon;
+    }
+    TextVerticalCenter(
+        context.drawList, {rect.x, rect.y + pressedOffset, rect.width, rect.height}, label,
+        interaction.hovered ? context.palette.text : context.palette.textSecondary, 27.0F, 8.0F);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawAssetBrowserToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
+    -> Result<void> {
+    DrawPanelHeaderSurface(context, toolbar);
+    float x = toolbar.x + 6.0F;
+    constexpr float kButtonHeight = 25.0F;
+    const float buttonY = toolbar.y + (toolbar.height - kButtonHeight) * 0.5F;
+
+    struct CommandDescriptor {
+        const char* id = nullptr;
+        std::string_view label;
+        ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorNew;
+        float width = 0.0F;
+    };
+    constexpr std::array kCommands{
+        CommandDescriptor{"asset-add", "Add", ui_theme::EditorIconRole::EditorNew, 57.0F},
+        CommandDescriptor{"asset-import", "Import", ui_theme::EditorIconRole::EditorOpen, 68.0F},
+        CommandDescriptor{"asset-save-all", "Save All", ui_theme::EditorIconRole::EditorSave,
+                          76.0F},
+    };
+    for (const auto& command : kCommands) {
+        auto result =
+            DrawAssetCommandButton(context, command.id, {x, buttonY, command.width, kButtonHeight},
+                                   command.icon, command.label);
+        if (result.IsErr()) {
+            return result;
+        }
+        x += command.width + 4.0F;
+    }
+
+    VerticalLine(context.drawList, x + 2.0F, toolbar.y + 7.0F, toolbar.y + toolbar.height - 7.0F,
+                 context.palette.divider);
+    x += 13.0F;
+    constexpr std::array<std::string_view, 3> kBreadcrumb{"Content", "Environment", "TestChamber"};
+    for (std::size_t index = 0; index < kBreadcrumb.size(); ++index) {
+        const ImVec2 size = Measure(kBreadcrumb[index], 8.0F);
+        Text(context.drawList, {x, toolbar.y + 12.0F}, kBreadcrumb[index],
+             index + 1 == kBreadcrumb.size() ? context.palette.text : context.palette.textSecondary,
+             8.0F);
+        x += size.x + 8.0F;
+        if (index + 1 < kBreadcrumb.size()) {
+            Text(context.drawList, {x - 3.0F, toolbar.y + 12.0F}, "›", context.palette.textMuted,
+                 8.0F);
+            x += 4.0F;
+        }
+    }
+
+    const EditorUiPreviewRect search{toolbar.x + toolbar.width - 222.0F, toolbar.y + 5.0F, 184.0F,
+                                     24.0F};
+    DrawInsetSurface(context, search);
+    auto searchIcon =
+        Icon(context, ui_theme::EditorIconRole::EditorSearch,
+             {search.x + 6.0F, search.y + 6.0F, 12.0F, 12.0F}, context.palette.textMuted);
+    if (searchIcon.IsErr()) {
+        return searchIcon;
+    }
+    TextVerticalCenter(context.drawList, search, "Search TestChamber...", context.palette.textMuted,
+                       24.0F, 8.0F);
+    auto layoutIcon = Icon(context, ui_theme::EditorIconRole::EditorViewportLayout,
+                           {toolbar.x + toolbar.width - 30.0F, toolbar.y + 10.0F, 13.0F, 13.0F},
+                           context.palette.textSecondary);
+    if (layoutIcon.IsErr()) {
+        return layoutIcon;
+    }
+    return Icon(context, ui_theme::EditorIconRole::EditorMore,
+                {toolbar.x + toolbar.width - 15.0F, toolbar.y + 10.0F, 13.0F, 13.0F},
+                context.palette.textMuted);
+}
+
+[[nodiscard]] auto DrawAssetSourceTree(DrawContext& context, const EditorUiPreviewRect& tree)
+    -> Result<void> {
+    Fill(context.drawList, tree, context.palette.panel);
+    VerticalLine(context.drawList, tree.x + tree.width - 1.0F, tree.y, tree.y + tree.height,
+                 context.palette.divider);
+    Text(context.drawList, {tree.x + 9.0F, tree.y + 8.0F}, "SOURCES", context.palette.textMuted,
+         8.0F);
+
+    struct FolderDescriptor {
+        std::string_view label;
+        std::size_t depth = 0;
+        bool expanded = false;
+    };
+    constexpr std::array kFolders{
+        FolderDescriptor{"Favorites", 0, false},   FolderDescriptor{"Foundry Prototype", 0, true},
+        FolderDescriptor{"Content", 1, true},      FolderDescriptor{"Environment", 2, true},
+        FolderDescriptor{"TestChamber", 3, false}, FolderDescriptor{"Materials", 3, false},
+        FolderDescriptor{"Meshes", 3, false},      FolderDescriptor{"Textures", 3, false},
+        FolderDescriptor{"Blueprints", 2, false},  FolderDescriptor{"Props", 2, false},
+        FolderDescriptor{"UI", 2, false},
+    };
+
+    ImGui::PushID("asset-source-tree");
+    for (std::size_t index = 0; index < kFolders.size(); ++index) {
+        const float rowY = tree.y + 25.0F + static_cast<float>(index) * 20.0F;
+        const EditorUiPreviewRect row{tree.x + 3.0F, rowY, tree.width - 7.0F, 19.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("source-folder", row);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            context.state.assetFolder = index;
+        }
+        const bool selected = context.state.assetFolder == index;
+        if (selected) {
+            Fill(context.drawList, row, context.palette.surfaceSelected, 1.5F);
+            Fill(context.drawList, {row.x, row.y + 2.0F, 2.0F, row.height - 4.0F},
+                 context.palette.accent, 1.0F);
+        } else if (interaction.hovered) {
+            Fill(context.drawList, row, context.palette.raisedHover, 1.5F);
+        }
+        const float indent = 7.0F + static_cast<float>(kFolders[index].depth) * 13.0F;
+        auto chevron = Icon(context,
+                            kFolders[index].expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                                                     : ui_theme::EditorIconRole::EditorChevronRight,
+                            {row.x + indent, row.y + 5.0F, 9.0F, 9.0F}, context.palette.textMuted);
+        if (chevron.IsErr()) {
+            ImGui::PopID();
+            return chevron;
+        }
+        auto folder = Icon(context, ui_theme::EditorIconRole::EditorFolderNode,
+                           {row.x + indent + 13.0F, row.y + 3.0F, 13.0F, 13.0F},
+                           selected ? context.palette.accentHigh : 0xFFFFFFFFU);
+        if (folder.IsErr()) {
+            ImGui::PopID();
+            return folder;
+        }
+        TextVerticalCenter(context.drawList, row, kFolders[index].label,
+                           selected ? context.palette.text : context.palette.textSecondary,
+                           indent + 31.0F, 8.0F);
+    }
+    ImGui::PopID();
+    return Result<void>::Ok();
+}
+
+enum class AssetPreviewKind : std::uint8_t {
+    Mesh,
+    Prefab,
+    Material,
+    Texture,
+};
+
+struct AssetCardDescriptor {
+    std::string_view label;
+    std::string_view type;
+    ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
+    AssetPreviewKind preview = AssetPreviewKind::Mesh;
+};
+
+constexpr std::array kPreviewAssets{
+    AssetCardDescriptor{"SM_WallPanel_A01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
+                        AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_WallPanel_A02", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
+                        AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_Floor_Plate_01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
+                        AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_Ceiling_Duct_01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
+                        AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_Column_01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
+                        AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_Pipe_Bundle_01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
+                        AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"PR_Duct_Module_01", "PREFAB", ui_theme::EditorIconRole::EditorPrefab,
+                        AssetPreviewKind::Prefab},
+    AssetCardDescriptor{"PR_Catwalk_01", "PREFAB", ui_theme::EditorIconRole::EditorPrefab,
+                        AssetPreviewKind::Prefab},
+    AssetCardDescriptor{"M_Metal_Gunmetal", "MATERIAL",
+                        ui_theme::EditorIconRole::EditorMaterialTool, AssetPreviewKind::Material},
+    AssetCardDescriptor{"M_Metal_Worn", "MATERIAL", ui_theme::EditorIconRole::EditorMaterialTool,
+                        AssetPreviewKind::Material},
+    AssetCardDescriptor{"T_Dirt_Grunge", "TEXTURE", ui_theme::EditorIconRole::EditorShading,
+                        AssetPreviewKind::Texture},
+    AssetCardDescriptor{"T_Emissive_Orange", "TEXTURE", ui_theme::EditorIconRole::EditorShading,
+                        AssetPreviewKind::Texture},
+};
+
+[[nodiscard]] auto DrawAssetPreview(DrawContext& context, const EditorUiPreviewRect& preview,
+                                    const AssetCardDescriptor& asset) -> Result<void> {
+    Fill(context.drawList, preview, context.palette.inset, 1.0F);
+    Stroke(context.drawList, preview, context.palette.divider, 1.0F);
+    const ImVec2 center{preview.x + preview.width * 0.5F, preview.y + preview.height * 0.5F};
+    switch (asset.preview) {
+    case AssetPreviewKind::Material:
+        context.drawList.AddCircleFilled(center, 22.0F, Srgb(25, 25, 23), 32);
+        context.drawList.AddCircleFilled({center.x - 3.0F, center.y - 4.0F}, 16.0F,
+                                         Srgb(58, 58, 54), 32);
+        context.drawList.AddCircleFilled({center.x - 7.0F, center.y - 8.0F}, 6.0F,
+                                         Srgb(112, 112, 105), 24);
+        return Result<void>::Ok();
+    case AssetPreviewKind::Texture: {
+        const ImU32 bright =
+            asset.label == "T_Emissive_Orange" ? context.palette.accent : Srgb(66, 61, 53);
+        context.drawList.AddRectFilledMultiColor(Min(preview), Max(preview), Srgb(18, 18, 17),
+                                                 Srgb(38, 37, 34), Srgb(12, 12, 11), bright);
+        for (int line = 1; line < 4; ++line) {
+            const float lineX = preview.x + preview.width * static_cast<float>(line) / 4.0F;
+            VerticalLine(context.drawList, lineX, preview.y + 3.0F,
+                         preview.y + preview.height - 3.0F,
+                         WithAlpha(context.palette.borderStrong, 80));
+        }
+        return Result<void>::Ok();
+    }
+    case AssetPreviewKind::Mesh:
+    case AssetPreviewKind::Prefab:
+        return Icon(context, asset.icon, {center.x - 19.0F, center.y - 19.0F, 38.0F, 38.0F},
+                    0xFFFFFFFFU);
+    }
+    return Result<void>::Err(ErrorCode::InvalidData, "Asset preview kind is invalid",
+                             ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto DrawAssetGrid(DrawContext& context, const EditorUiPreviewRect& grid)
+    -> Result<void> {
+    Fill(context.drawList, grid, context.palette.canvas);
+    DrawPanelHeaderSurface(context, {grid.x, grid.y, grid.width, 24.0F});
+    TextVerticalCenter(context.drawList, {grid.x, grid.y, 160.0F, 24.0F},
+                       "TESTCHAMBER  ·  12 ITEMS", context.palette.textMuted, 9.0F, 8.0F);
+    TextVerticalCenter(context.drawList, {grid.x + grid.width - 138.0F, grid.y, 130.0F, 24.0F},
+                       "Name  ·  Asset Type", context.palette.textMuted, 0.0F, 8.0F);
+
+    constexpr float kCardWidth = 112.0F;
+    constexpr float kCardHeight = 96.0F;
+    constexpr float kGap = 7.0F;
+    const float availableWidth = std::max(kCardWidth, grid.width - 16.0F);
+    const std::size_t columns = std::max<std::size_t>(
+        1, static_cast<std::size_t>((availableWidth + kGap) / (kCardWidth + kGap)));
+    const float availableHeight = std::max(kCardHeight, grid.height - 31.0F);
+    const std::size_t rows = std::max<std::size_t>(
+        1, static_cast<std::size_t>((availableHeight + kGap) / (kCardHeight + kGap)));
+    const std::size_t visibleAssets = std::min(kPreviewAssets.size(), columns * rows);
+    ImGui::PushID("asset-grid");
+    for (std::size_t index = 0; index < visibleAssets; ++index) {
+        const std::size_t column = index % columns;
+        const std::size_t row = index / columns;
+        const EditorUiPreviewRect card{
+            grid.x + 8.0F + static_cast<float>(column) * (kCardWidth + kGap),
+            grid.y + 31.0F + static_cast<float>(row) * (kCardHeight + kGap), kCardWidth,
+            kCardHeight};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("asset-card", card);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            context.state.selectedAsset = index;
+        }
+        const bool selected = context.state.selectedAsset == index;
+        Fill(context.drawList, card,
+             selected
+                 ? context.palette.surfaceSelected
+                 : (interaction.hovered ? context.palette.raisedHover : context.palette.raised),
+             1.5F);
+        Stroke(context.drawList, card, selected ? context.palette.accent : context.palette.border,
+               1.5F, selected ? 1.2F : 1.0F);
+        const EditorUiPreviewRect preview{card.x + 4.0F, card.y + 4.0F, card.width - 8.0F, 57.0F};
+        auto previewResult = DrawAssetPreview(context, preview, kPreviewAssets[index]);
+        if (previewResult.IsErr()) {
+            ImGui::PopID();
+            return previewResult;
+        }
+        Text(context.drawList, {card.x + 5.0F, card.y + 66.0F}, kPreviewAssets[index].label,
+             selected ? context.palette.text : context.palette.textSecondary, 7.0F);
+        Text(context.drawList, {card.x + 5.0F, card.y + 82.0F}, kPreviewAssets[index].type,
+             selected ? context.palette.accentHigh : context.palette.textMuted, 6.5F);
+    }
+    ImGui::PopID();
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawAssetBrowserDrawer(DrawContext& context, const EditorUiPreviewRect& drawer)
+    -> Result<void> {
+    constexpr float kHeaderHeight = 29.0F;
+    constexpr float kToolbarHeight = 34.0F;
+    auto toolbar = DrawAssetBrowserToolbar(
+        context, {drawer.x, drawer.y + kHeaderHeight, drawer.width, kToolbarHeight});
+    if (toolbar.IsErr()) {
+        return toolbar;
+    }
+    const EditorUiPreviewRect body{drawer.x, drawer.y + kHeaderHeight + kToolbarHeight,
+                                   drawer.width, drawer.height - kHeaderHeight - kToolbarHeight};
+    constexpr float kTreeWidth = 190.0F;
+    auto tree = DrawAssetSourceTree(context, {body.x, body.y, kTreeWidth, body.height});
+    if (tree.IsErr()) {
+        return tree;
+    }
+    return DrawAssetGrid(context,
+                         {body.x + kTreeWidth, body.y, body.width - kTreeWidth, body.height});
+}
+
+[[nodiscard]] auto DrawLogDrawer(DrawContext& context, const EditorUiPreviewRect& drawer,
+                                 bool console) -> Result<void> {
+    constexpr float kHeaderHeight = 29.0F;
+    constexpr float kToolbarHeight = 34.0F;
+    const EditorUiPreviewRect toolbar{drawer.x, drawer.y + kHeaderHeight, drawer.width,
+                                      kToolbarHeight};
+    DrawPanelHeaderSurface(context, toolbar);
+    constexpr std::array<std::string_view, 4> kFilters{"All", "Info", "Warning", "Error"};
+    float filterX = toolbar.x + 7.0F;
+    for (std::size_t index = 0; index < kFilters.size(); ++index) {
+        const EditorUiPreviewRect chip{filterX, toolbar.y + 5.0F, index == 0 ? 42.0F : 58.0F,
+                                       24.0F};
+        DrawRaisedSurface(context, chip,
+                          index == 0 ? context.palette.surfaceSelected : context.palette.control);
+        TextCentered(context.drawList, chip, kFilters[index],
+                     index == 0 ? context.palette.accentHigh : context.palette.textSecondary, 8.0F);
+        filterX += chip.width + 4.0F;
+    }
+    const EditorUiPreviewRect search{toolbar.x + toolbar.width - 218.0F, toolbar.y + 5.0F, 208.0F,
+                                     24.0F};
+    DrawInsetSurface(context, search);
+    auto searchIcon =
+        Icon(context, ui_theme::EditorIconRole::EditorSearch,
+             {search.x + 6.0F, search.y + 6.0F, 12.0F, 12.0F}, context.palette.textMuted);
+    if (searchIcon.IsErr()) {
+        return searchIcon;
+    }
+    TextVerticalCenter(context.drawList, search, console ? "Filter console..." : "Filter output...",
+                       context.palette.textMuted, 24.0F, 8.0F);
+
+    const EditorUiPreviewRect body{drawer.x, toolbar.y + toolbar.height, drawer.width,
+                                   drawer.height - kHeaderHeight - kToolbarHeight};
+    Fill(context.drawList, body, context.palette.canvas);
+    DrawPanelHeaderSurface(context, {body.x, body.y, body.width, 23.0F});
+    TextVerticalCenter(context.drawList, {body.x, body.y, 76.0F, 23.0F}, "TIME",
+                       context.palette.textMuted, 10.0F, 7.0F);
+    TextVerticalCenter(context.drawList, {body.x + 86.0F, body.y, 84.0F, 23.0F}, "SOURCE",
+                       context.palette.textMuted, 0.0F, 7.0F);
+    TextVerticalCenter(context.drawList, {body.x + 172.0F, body.y, 280.0F, 23.0F}, "MESSAGE",
+                       context.palette.textMuted, 0.0F, 7.0F);
+
+    struct MessageRow {
+        std::string_view time;
+        std::string_view channel;
+        std::string_view message;
+        ImU32 color = 0;
+    };
+    const std::array consoleRows{
+        MessageRow{"10:31:42", "INFO", "Editor workspace initialized", context.palette.success},
+        MessageRow{"10:31:43", "ASSET", "Indexed 1,248 project assets",
+                   context.palette.textSecondary},
+        MessageRow{"10:31:44", "RENDER", "Vulkan frame graph ready", context.palette.textSecondary},
+        MessageRow{"10:31:45", "WARN", "2 background import tasks remain", context.palette.warning},
+        MessageRow{"10:31:46", "SCENE", "Selection changed: PR_Duct_Module_01",
+                   context.palette.textSecondary},
+        MessageRow{"10:31:47", "INFO", "Autosave checkpoint scheduled", context.palette.success},
+    };
+    const std::array outputRows{
+        MessageRow{"10:31:40", "BUILD", "duct_editor — up to date", context.palette.success},
+        MessageRow{"10:31:41", "SHADER", "Compiled 37 pipelines · 0 errors",
+                   context.palette.success},
+        MessageRow{"10:31:42", "SCENE", "Loaded foundry_blockout.ductscene",
+                   context.palette.textSecondary},
+        MessageRow{"10:31:43", "ASSET", "12 content records refreshed",
+                   context.palette.textSecondary},
+        MessageRow{"10:31:44", "READY", "Editor preview route is active",
+                   context.palette.accentHigh},
+        MessageRow{"10:31:45", "TASK", "Background import queue: 2 jobs", context.palette.warning},
+    };
+    const auto& rows = console ? consoleRows : outputRows;
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+        const EditorUiPreviewRect row{body.x, body.y + 23.0F + static_cast<float>(index) * 25.0F,
+                                      body.width, 25.0F};
+        if (index % 2 == 1) {
+            Fill(context.drawList, row, WithAlpha(context.palette.raised, 120));
+        }
+        Fill(context.drawList, {row.x + 1.0F, row.y + 6.0F, 2.0F, row.height - 12.0F},
+             rows[index].color, 1.0F);
+        TextVerticalCenter(context.drawList, {row.x, row.y, 76.0F, row.height}, rows[index].time,
+                           context.palette.textMuted, 10.0F, 8.0F);
+        TextVerticalCenter(context.drawList, {row.x + 86.0F, row.y, 84.0F, row.height},
+                           rows[index].channel, rows[index].color, 0.0F, 8.0F);
+        TextVerticalCenter(context.drawList,
+                           {row.x + 172.0F, row.y, row.width - 182.0F, row.height},
+                           rows[index].message, context.palette.textSecondary, 0.0F, 8.0F);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawWorkTrayDrawer(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    if (!context.state.trayOpen) {
+        return Result<void>::Ok();
+    }
+
+    const float drawerHeight = std::clamp(layout.viewport.height * 0.36F, 238.0F, 300.0F);
+    const EditorUiPreviewRect drawer{layout.viewport.x, layout.workTray.y - drawerHeight,
+                                     layout.viewport.width, drawerHeight};
+    Fill(context.drawList, drawer, context.palette.panel);
+    Stroke(context.drawList, drawer, context.palette.borderStrong);
+    HorizontalLine(context.drawList, drawer.x, drawer.x + drawer.width, drawer.y,
+                   context.palette.shadow, 2.0F);
+    auto tabs = DrawDrawerTabs(context, drawer);
+    if (tabs.IsErr()) {
+        return tabs;
+    }
+
+    const std::size_t activeTab = std::min(context.state.trayTab, kWorkTrayTabs.size() - 1);
+    if (activeTab == 0) {
+        return DrawAssetBrowserDrawer(context, drawer);
+    }
+    return DrawLogDrawer(context, drawer, activeTab == 1);
+}
+
+[[nodiscard]] auto DrawWorkTray(DrawContext& context, const EditorUiPreviewLayout& layout)
+    -> Result<void> {
+    auto drawer = DrawWorkTrayDrawer(context, layout);
+    if (drawer.IsErr()) {
+        return drawer;
+    }
+    const EditorUiPreviewRect& tray = layout.workTray;
+    DrawPanelHeaderSurface(context, tray);
+    float x = layout.viewport.x + 6.0F;
+    for (std::size_t index = 0; index < kWorkTrayTabs.size(); ++index) {
+        const auto& descriptor = kWorkTrayTabs[index];
+        const EditorUiPreviewRect tab{x, tray.y + 1.0F, descriptor.width, tray.height - 2.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit("tray-tab", tab);
+        ImGui::PopID();
+        if (interaction.clicked) {
+            if (context.state.trayOpen && context.state.trayTab == index) {
+                context.state.trayOpen = false;
+            } else {
+                context.state.trayTab = index;
+                context.state.trayOpen = true;
+            }
+        }
+        const bool active = context.state.trayOpen && context.state.trayTab == index;
+        if (active) {
+            Fill(context.drawList, tab, context.palette.surfaceSelected, 1.5F);
+            HorizontalLine(context.drawList, tab.x + 2.0F, tab.x + tab.width - 2.0F,
+                           tab.y + tab.height - 1.0F, context.palette.accent, 2.0F);
+        } else if (interaction.hovered) {
+            DrawRaisedSurface(context, tab, context.palette.raisedHover);
+        }
+        auto iconResult =
+            Icon(context, descriptor.icon,
+                 {tab.x + 8.0F, tab.y + 6.0F + (interaction.pressed ? 1.0F : 0.0F), 14.0F, 14.0F},
+                 active ? context.palette.accentHigh
+                        : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU));
+        if (iconResult.IsErr()) {
+            return iconResult;
+        }
+        TextVerticalCenter(
+            context.drawList,
+            {tab.x, tab.y + (interaction.pressed ? 1.0F : 0.0F), tab.width, tab.height},
+            descriptor.label, active ? context.palette.text : context.palette.textSecondary, 28.0F,
+            9.0F);
+        if (index == 1) {
+            context.drawList.AddCircleFilled({tab.x + tab.width - 12.0F, tab.y + 13.0F}, 7.0F,
+                                             context.palette.controlHover);
+            TextCentered(context.drawList, {tab.x + tab.width - 19.0F, tab.y + 6.0F, 14.0F, 14.0F},
+                         "3", context.palette.textSecondary, 8.0F);
+        }
+        x += descriptor.width + 2.0F;
+    }
+    constexpr std::string_view kTasks = "2 background tasks";
+    const ImVec2 tasksSize = Measure(kTasks, 8.0F);
+    const float tasksX = tray.x + tray.width - tasksSize.x - 18.0F;
+    context.drawList.AddCircleFilled({tasksX - 8.0F, tray.y + tray.height * 0.5F}, 3.0F,
+                                     context.palette.warning);
+    Text(context.drawList, {tasksX, tray.y + (tray.height - tasksSize.y) * 0.5F}, kTasks,
+         context.palette.textMuted, 8.0F);
+    return Result<void>::Ok();
+}
+
+void DrawStatusSegment(DrawContext& context, float& x, const EditorUiPreviewRect& status,
+                       std::string_view label, ImU32 color, float fontSize = 8.0F,
+                       float horizontalPadding = 8.0F) {
+    const ImVec2 size = Measure(label, fontSize);
+    Text(context.drawList, {x + horizontalPadding, status.y + (status.height - size.y) * 0.5F},
+         label, color, fontSize);
+    x += size.x + horizontalPadding * 2.0F;
+    VerticalLine(context.drawList, x, status.y + 4.0F, status.y + status.height - 4.0F,
+                 context.palette.divider);
+}
+
+void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {
+    Fill(context.drawList, status, context.palette.chrome);
+    HorizontalLine(context.drawList, status.x, status.x + status.width, status.y,
+                   context.palette.shadow);
+    HorizontalLine(context.drawList, status.x, status.x + status.width, status.y + 1.0F,
+                   WithAlpha(context.palette.borderStrong, 105));
+    float x = status.x;
+    std::string readyLabel = "Editor Ready";
+    ImU32 readyColor = context.palette.success;
+    switch (context.page) {
+    case EditorUiPreviewWorkspacePage::Scene: {
+        const SceneToolDescriptor& tool =
+            kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
+        DrawStatusSegment(context, x, status, "1 Object Selected", context.palette.textSecondary);
+        DrawStatusSegment(context, x, status, tool.label, context.palette.textMuted);
+        DrawStatusSegment(context, x, status, "World  Grid 16 cm  Angle 15°",
+                          context.palette.textMuted);
+        if (context.state.transport == PreviewTransportState::Playing) {
+            readyLabel = "Simulation Running";
+        } else if (context.state.transport == PreviewTransportState::Paused) {
+            readyLabel = "Simulation Paused";
+            readyColor = context.palette.warning;
+        }
+        break;
+    }
+    case EditorUiPreviewWorkspacePage::Materials: {
+        constexpr std::array<std::string_view, 3> kNodes{"Painted Steel Texture", "Multiply",
+                                                         "Material Output"};
+        const std::size_t node = std::min(context.state.materialNode, kNodes.size() - 1);
+        DrawStatusSegment(context, x, status, "M_PaintedSteel_Worn", context.palette.textSecondary);
+        DrawStatusSegment(context, x, status, kNodes[node], context.palette.textMuted);
+        DrawStatusSegment(context, x, status, "Surface · Standard PBR · 0 Errors",
+                          context.palette.textMuted);
+        readyLabel = context.state.materialLivePreview ? "Shader Ready" : "Preview Paused";
+        readyColor =
+            context.state.materialLivePreview ? context.palette.success : context.palette.warning;
+        break;
+    }
+    case EditorUiPreviewWorkspacePage::Animation: {
+        constexpr std::array<std::string_view, 5> kTracks{"Root Motion", "Pelvis", "Spine", "Arm_R",
+                                                          "Tank_Handle"};
+        const std::size_t track = std::min(context.state.animationTrack, kTracks.size() - 1);
+        const std::string frame =
+            "Frame " + std::to_string(context.state.animationFrame) + " · 30 fps";
+        DrawStatusSegment(context, x, status, "AN_Foundry_Idle", context.palette.textSecondary);
+        DrawStatusSegment(context, x, status, kTracks[track], context.palette.textMuted);
+        DrawStatusSegment(context, x, status, frame, context.palette.textMuted);
+        readyLabel =
+            context.state.transport == PreviewTransportState::Playing
+                ? "Animation Playing"
+                : (context.state.transport == PreviewTransportState::Paused ? "Animation Paused"
+                                                                            : "Clip Ready");
+        readyColor = context.state.transport == PreviewTransportState::Paused
+                         ? context.palette.warning
+                         : context.palette.success;
+        break;
+    }
+    case EditorUiPreviewWorkspacePage::Profiler: {
+        constexpr std::array<std::string_view, 3> kDomains{"CPU", "GPU", "Memory"};
+        const std::string frame = "Frame " + std::to_string(context.state.profilerFrame);
+        DrawStatusSegment(context, x, status, frame, context.palette.textSecondary);
+        DrawStatusSegment(context, x, status,
+                          kDomains[std::min(context.state.profilerDomain, kDomains.size() - 1)],
+                          context.palette.textMuted);
+        DrawStatusSegment(context, x, status,
+                          context.state.profilerCapturing ? "Live Capture"
+                                                          : "Captured Range · 5 sec",
+                          context.palette.textMuted);
+        readyLabel = context.state.profilerCapturing ? "Recording" : "Capture Ready";
+        readyColor =
+            context.state.profilerCapturing ? context.palette.error : context.palette.success;
+        break;
+    }
+    }
+
+    constexpr std::array<std::string_view, 5> kRightSegments{"Vulkan 1.3", "Shaders Ready",
+                                                             "Memory 3.18 GB", "144 FPS",
+                                                             "Command Palette   Ctrl Shift P"};
+    const std::array kRightColors{Srgb(130, 138, 140), Srgb(170, 177, 179), Srgb(170, 177, 179),
+                                  Srgb(170, 177, 179), Srgb(190, 197, 199)};
+    float rightX = status.x + status.width;
+    for (std::size_t reverseIndex = kRightSegments.size(); reverseIndex > 0; --reverseIndex) {
+        const std::size_t index = reverseIndex - 1;
+        const ImVec2 size = Measure(kRightSegments[index], 8.0F);
+        rightX -= size.x + 16.0F;
+        VerticalLine(context.drawList, rightX, status.y + 4.0F, status.y + status.height - 4.0F,
+                     context.palette.divider);
+        Text(context.drawList, {rightX + 8.0F, status.y + (status.height - size.y) * 0.5F},
+             kRightSegments[index], kRightColors[index], 8.0F);
+    }
+    const ImVec2 readySize = Measure(readyLabel, 8.0F);
+    const float readyX = rightX - readySize.x - 26.0F;
+    context.drawList.AddCircleFilled({readyX + 9.0F, status.y + status.height * 0.5F}, 3.0F,
+                                     readyColor);
+    Text(context.drawList, {readyX + 17.0F, status.y + (status.height - readySize.y) * 0.5F},
+         readyLabel, context.palette.textSecondary, 8.0F);
+}
+
+} // namespace
+
+auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPreviewLayout& layout,
+                                  EditorUiPreviewWorkspacePage page) -> Result<void> {
+    auto canvasResult = dgui::DguiCanvas::Create(dguiFrame);
+    if (canvasResult.IsErr()) {
+        return Result<void>::Err(std::move(canvasResult).TakeError());
+    }
+    auto canvas = std::move(canvasResult).Unwrap();
+    static PreviewState state;
+    const WorkspacePalette palette;
+    DrawContext context{
+        .drawList = *ImGui::GetWindowDrawList(),
+        .canvas = canvas,
+        .dguiContext = dguiFrame.Context(),
+        .palette = palette,
+        .state = state,
+        .page = page,
+    };
+
+    auto drawActiveWorkspace = [&]() -> Result<void> {
+        switch (page) {
+        case EditorUiPreviewWorkspacePage::Scene: {
+            auto contextToolbar = DrawContextToolbar(context, layout.contextToolbar);
+            if (contextToolbar.IsErr()) {
+                return contextToolbar;
+            }
+            auto toolRail = DrawToolRail(context, layout.toolRail);
+            if (toolRail.IsErr()) {
+                return toolRail;
+            }
+            auto contextDeck = DrawContextDeck(context, layout.contextDeck);
+            if (contextDeck.IsErr()) {
+                return contextDeck;
+            }
+            auto viewport = DrawViewport(context, layout);
+            if (viewport.IsErr()) {
+                return viewport;
+            }
+            return DrawRightSide(context, layout);
+        }
+        case EditorUiPreviewWorkspacePage::Materials:
+            return DrawMaterialWorkspace(context, layout);
+        case EditorUiPreviewWorkspacePage::Animation:
+            return DrawAnimationWorkspace(context, layout);
+        case EditorUiPreviewWorkspacePage::Profiler:
+            return DrawProfilerWorkspace(context, layout);
+        }
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor UI preview workspace page is invalid",
+                                 ErrorSubsystem::Editor);
+    };
+
+    auto activeWorkspace = drawActiveWorkspace();
+    if (activeWorkspace.IsErr()) {
+        return activeWorkspace;
+    }
+    auto tray = DrawWorkTray(context, layout);
+    if (tray.IsErr()) {
+        return tray;
+    }
+    DrawStatusBar(context, layout.statusBar);
+    return Result<void>::Ok();
+}
+
+} // namespace duct::editor

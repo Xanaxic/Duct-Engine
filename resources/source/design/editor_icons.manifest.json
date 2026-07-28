@@ -177,6 +177,279 @@
       "atlas": "duct_editor_icons"
     },
     {
+      "role": "EditorChevronDown",
+      "displayName": "Editor Chevron Down",
+      "class": "icon",
+      "source": "icons/20/icon-editor-chevron-down-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorChevronRight",
+      "displayName": "Editor Chevron Right",
+      "class": "icon",
+      "source": "icons/20/icon-editor-chevron-right-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorMore",
+      "displayName": "Editor More",
+      "class": "icon",
+      "source": "icons/20/icon-editor-more-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorSearch",
+      "displayName": "Editor Search",
+      "class": "icon",
+      "source": "icons/20/icon-editor-search-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorSettings",
+      "displayName": "Editor Settings",
+      "class": "icon",
+      "source": "icons/20/icon-editor-settings-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorProjectFolder",
+      "displayName": "Editor Project Folder",
+      "class": "icon",
+      "source": "icons/20/icon-editor-folder-node-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorObject",
+      "displayName": "Editor Object",
+      "class": "icon",
+      "source": "icons/20/icon-editor-object-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorGeometry",
+      "displayName": "Editor Geometry",
+      "class": "icon",
+      "source": "icons/20/icon-editor-geometry-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorWorld",
+      "displayName": "Editor World",
+      "class": "icon",
+      "source": "icons/20/icon-editor-world-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorPivot",
+      "displayName": "Editor Pivot",
+      "class": "icon",
+      "source": "icons/20/icon-editor-pivot-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorGridSnap",
+      "displayName": "Editor Grid Snap",
+      "class": "icon",
+      "source": "icons/20/icon-editor-grid-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorAngleSnap",
+      "displayName": "Editor Angle Snap",
+      "class": "icon",
+      "source": "icons/20/icon-editor-angle-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorVertex",
+      "displayName": "Editor Vertex",
+      "class": "icon",
+      "source": "icons/20/icon-editor-vertex-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorSurfaceSnap",
+      "displayName": "Editor Surface Snap",
+      "class": "icon",
+      "source": "icons/20/icon-editor-surface-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorXRay",
+      "displayName": "Editor X-Ray",
+      "class": "icon",
+      "source": "icons/20/icon-editor-xray-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorLock",
+      "displayName": "Editor Lock",
+      "class": "icon",
+      "source": "icons/20/icon-editor-lock-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorSelect",
+      "displayName": "Editor Select",
+      "class": "icon",
+      "source": "icons/20/icon-editor-select-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorMove",
+      "displayName": "Editor Move",
+      "class": "icon",
+      "source": "icons/20/icon-editor-move-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorRotate",
+      "displayName": "Editor Rotate",
+      "class": "icon",
+      "source": "icons/20/icon-editor-rotate-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorScale",
+      "displayName": "Editor Scale",
+      "class": "icon",
+      "source": "icons/20/icon-editor-scale-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorCreateGeometry",
+      "displayName": "Editor Create Geometry",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorMesh",
+      "displayName": "Editor Mesh",
+      "class": "icon",
+      "source": "icons/20/icon-editor-mesh-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorMaterialTool",
+      "displayName": "Editor Material Tool",
+      "class": "icon",
+      "source": "icons/20/icon-materials-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorEntity",
+      "displayName": "Editor Entity",
+      "class": "icon",
+      "source": "icons/20/icon-editor-entity-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorLight",
+      "displayName": "Editor Light",
+      "class": "icon",
+      "source": "icons/20/icon-editor-light-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorVolume",
+      "displayName": "Editor Volume",
+      "class": "icon",
+      "source": "icons/20/icon-editor-volume-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorSpline",
+      "displayName": "Editor Spline",
+      "class": "icon",
+      "source": "icons/20/icon-animation-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorView",
+      "displayName": "Editor View",
+      "class": "icon",
+      "source": "icons/20/icon-editor-view-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorShading",
+      "displayName": "Editor Shading",
+      "class": "icon",
+      "source": "icons/20/icon-editor-shading-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorVisibility",
+      "displayName": "Editor Visibility",
+      "class": "icon",
+      "source": "icons/20/icon-editor-eye-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorCamera",
+      "displayName": "Editor Camera",
+      "class": "icon",
+      "source": "icons/20/icon-editor-camera-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorViewportLayout",
+      "displayName": "Editor Viewport Layout",
+      "class": "icon",
+      "source": "icons/20/icon-editor-layout-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorPanel",
+      "displayName": "Editor Panel",
+      "class": "icon",
+      "source": "icons/20/icon-editor-panel-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorFolderNode",
+      "displayName": "Editor Folder Node",
+      "class": "icon",
+      "source": "icons/20/icon-editor-folder-node-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorPrefab",
+      "displayName": "Editor Prefab",
+      "class": "icon",
+      "source": "icons/20/icon-editor-prefab-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorConsole",
+      "displayName": "Editor Console",
+      "class": "icon",
+      "source": "icons/20/icon-editor-console-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorPlay",
+      "displayName": "Editor Play",
+      "class": "icon",
+      "source": "icons/20/icon-editor-play-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorPause",
+      "displayName": "Editor Pause",
+      "class": "icon",
+      "source": "icons/20/icon-editor-pause-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorStop",
+      "displayName": "Editor Stop",
+      "class": "icon",
+      "source": "icons/20/icon-editor-stop-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
       "role": "ProjectManagerSettings",
       "displayName": "Project Manager Settings",
       "class": "icon",
