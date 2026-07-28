@@ -7,6 +7,57 @@
 
 namespace duct::editor {
 
+auto EditorUiPreviewCoordinateSpace::Create(float scale) -> Result<EditorUiPreviewCoordinateSpace> {
+    if (!std::isfinite(scale) || scale <= 0.0F || scale > 8.0F) {
+        return Result<EditorUiPreviewCoordinateSpace>::Err(
+            ErrorCode::InvalidData,
+            "Editor UI preview coordinate scale must be finite and in (0,8]",
+            ErrorSubsystem::Editor);
+    }
+    return Result<EditorUiPreviewCoordinateSpace>::Ok(EditorUiPreviewCoordinateSpace{scale});
+}
+
+auto EditorUiPreviewCoordinateSpace::ToOutput(float value) const noexcept -> float {
+    return value * scale_;
+}
+
+auto EditorUiPreviewCoordinateSpace::ToOutput(EditorUiPreviewPoint point) const noexcept
+    -> EditorUiPreviewPoint {
+    return {.x = ToOutput(point.x), .y = ToOutput(point.y)};
+}
+
+auto EditorUiPreviewCoordinateSpace::ToOutput(const EditorUiPreviewRect& rect) const noexcept
+    -> EditorUiPreviewRect {
+    return {
+        .x = ToOutput(rect.x),
+        .y = ToOutput(rect.y),
+        .width = ToOutput(rect.width),
+        .height = ToOutput(rect.height),
+    };
+}
+
+auto ScaleEditorUiPreviewMetrics(const EditorUiPreviewMetrics& metrics, float scale)
+    -> Result<EditorUiPreviewMetrics> {
+    if (!std::isfinite(scale) || scale <= 0.0F || scale > 8.0F) {
+        return Result<EditorUiPreviewMetrics>::Err(
+            ErrorCode::InvalidData, "Editor UI preview metric scale must be finite and in (0,8]",
+            ErrorSubsystem::Editor);
+    }
+    EditorUiPreviewMetrics scaled = metrics;
+    scaled.titleBarHeight *= scale;
+    scaled.globalToolbarHeight *= scale;
+    scaled.contextToolbarHeight *= scale;
+    scaled.toolRailWidth *= scale;
+    scaled.contextDeckWidth *= scale;
+    scaled.rightPanelWidth *= scale;
+    scaled.workTrayHeight *= scale;
+    scaled.statusBarHeight *= scale;
+    scaled.viewportToolbarHeight *= scale;
+    scaled.viewportCellGap *= scale;
+    scaled.rightPanelSplitterHeight *= scale;
+    return Result<EditorUiPreviewMetrics>::Ok(scaled);
+}
+
 auto BuildEditorUiPreviewViewportCells(const EditorUiPreviewRect& viewport, float gap)
     -> Result<std::array<EditorUiPreviewRect, 4>> {
     using Cells = std::array<EditorUiPreviewRect, 4>;
@@ -68,8 +119,7 @@ auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
     layout.contextDeck = {metrics.toolRailWidth, workspaceY, metrics.contextDeckWidth,
                           contentHeight};
     layout.viewport = {viewportX, workspaceY, viewportWidth, contentHeight};
-    auto cellsResult =
-        BuildEditorUiPreviewViewportCells(layout.viewport, metrics.viewportCellGap);
+    auto cellsResult = BuildEditorUiPreviewViewportCells(layout.viewport, metrics.viewportCellGap);
     if (cellsResult.IsErr()) {
         return Result<EditorUiPreviewLayout>::Err(std::move(cellsResult).TakeError());
     }

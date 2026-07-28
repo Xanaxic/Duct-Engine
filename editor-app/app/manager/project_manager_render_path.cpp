@@ -1,6 +1,7 @@
 #include "project_manager_render_path.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
+#include "editor-app/app/preview/editor_ui_preview_scale.h"
 #include "editor-app/app/preview/editor_ui_preview_surface.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "engine/ui/dgui/dgui_frame.h"
@@ -14,6 +15,7 @@
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
+#include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -46,6 +48,61 @@ namespace {
 constexpr log::Category kLogCategory{"ProjectManager"};
 constexpr render::OwnerThreadToken kProjectManagerRenderOwner{1};
 constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
+
+[[nodiscard]] auto ResolvePreviewScale(app::EngineContext& engine, EditorUiPreviewScaleMode mode)
+    -> Result<EditorUiPreviewScale> {
+    if (engine.window == nullptr || engine.platform == nullptr) {
+        return Result<EditorUiPreviewScale>::Err(
+            ErrorCode::NotInitialized, "Editor UI preview scale requires platform and window",
+            ErrorSubsystem::Editor);
+    }
+    auto systemScale = engine.window->GetDisplayScale();
+    if (systemScale.IsErr()) {
+        return duct::PropagateError(std::move(systemScale).TakeError(),
+                                    "Editor UI preview system scale");
+    }
+    auto windowPosition = engine.window->GetPosition();
+    if (windowPosition.IsErr()) {
+        return duct::PropagateError(std::move(windowPosition).TakeError(),
+                                    "Editor UI preview window position");
+    }
+    auto windowSize = engine.window->GetLogicalSize();
+    if (windowSize.IsErr()) {
+        return duct::PropagateError(std::move(windowSize).TakeError(),
+                                    "Editor UI preview window size");
+    }
+    auto displays = engine.platform->GetDisplays();
+    if (displays.IsErr()) {
+        return duct::PropagateError(std::move(displays).TakeError(),
+                                    "Editor UI preview display topology");
+    }
+    const std::int64_t centerX = static_cast<std::int64_t>(windowPosition.Unwrap().x) +
+                                 static_cast<std::int64_t>(windowSize.Unwrap().first) / 2;
+    const std::int64_t centerY = static_cast<std::int64_t>(windowPosition.Unwrap().y) +
+                                 static_cast<std::int64_t>(windowSize.Unwrap().second) / 2;
+    for (const auto& display : displays.Unwrap()) {
+        const std::int64_t left = display.bounds.x;
+        const std::int64_t top = display.bounds.y;
+        const std::int64_t right = left + display.bounds.width;
+        const std::int64_t bottom = top + display.bounds.height;
+        if (centerX < left || centerX >= right || centerY < top || centerY >= bottom) {
+            continue;
+        }
+        const double physicalHeight =
+            static_cast<double>(display.bounds.height) * static_cast<double>(display.dpiScale);
+        if (!std::isfinite(physicalHeight) || physicalHeight < 1.0 ||
+            physicalHeight > static_cast<double>(std::numeric_limits<std::uint32_t>::max())) {
+            return Result<EditorUiPreviewScale>::Err(
+                ErrorCode::InvalidData, "Editor UI preview display has invalid physical height",
+                ErrorSubsystem::Editor);
+        }
+        return ResolveEditorUiPreviewScale(
+            mode, systemScale.Unwrap(), static_cast<std::uint32_t>(std::llround(physicalHeight)));
+    }
+    return Result<EditorUiPreviewScale>::Err(
+        ErrorCode::InvalidData, "Editor UI preview window center is outside display topology",
+        ErrorSubsystem::Editor);
+}
 
 [[nodiscard]] auto VisualTargetGeometryKindId(ProjectManagerVisualTargetGeometryKind kind) noexcept
     -> std::string_view {
@@ -195,6 +252,7 @@ struct ProjectManagerRenderPath::Impl {
 
     std::unique_ptr<ProjectManagerSurfaceRoute> surfaceRoute;
     bool editorUiPreview = false;
+    EditorUiPreviewScaleMode editorUiPreviewScaleMode = EditorUiPreviewScaleMode::Auto;
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario surfaceScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTargetSnapshot> pendingVisualTargetSnapshot;
@@ -215,11 +273,20 @@ struct ProjectManagerRenderPath::Impl {
                                      duct::ErrorSubsystem::Editor);
         }
 
+        float initialDpiScale = 0.0F;
+        if (editorUiPreview) {
+            auto previewScale = ResolvePreviewScale(engine, editorUiPreviewScaleMode);
+            if (previewScale.IsErr()) {
+                return Result<void>::Err(std::move(previewScale).TakeError());
+            }
+            initialDpiScale = previewScale.Unwrap().effectiveScale;
+        }
         auto initialized = uiHost->Initialize(
             engine, EditorProductUiHostDesc{
                         .shaderDir = shaderDir,
                         .framesInFlight = setupDesc.framesInFlight.maxFramesInFlight,
                         .ownerName = "ProjectManager",
+                        .initialDpiScale = initialDpiScale,
                     });
         if (initialized.IsErr()) {
             ResetProductUiState();
@@ -283,21 +350,31 @@ struct ProjectManagerRenderPath::Impl {
         if (uiHost == nullptr || !uiHost->IsInitialized()) {
             return Result<void>::Ok();
         }
-        auto dpiScale = engine.window->GetDisplayScale();
-        if (dpiScale.IsErr()) {
-            return duct::PropagateError(std::move(dpiScale).TakeError(),
-                                        "ProjectManager dpi scale");
+        float desiredDpiScale = 0.0F;
+        if (editorUiPreview) {
+            auto previewScale = ResolvePreviewScale(engine, editorUiPreviewScaleMode);
+            if (previewScale.IsErr()) {
+                return Result<void>::Err(std::move(previewScale).TakeError());
+            }
+            desiredDpiScale = previewScale.Unwrap().effectiveScale;
+        } else {
+            auto dpiScale = engine.window->GetDisplayScale();
+            if (dpiScale.IsErr()) {
+                return duct::PropagateError(std::move(dpiScale).TakeError(),
+                                            "ProjectManager dpi scale");
+            }
+            desiredDpiScale = dpiScale.Unwrap();
         }
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
-        const bool dpiChanged = std::abs(dpiScale.Unwrap() - uiHost->DpiScale()) > 0.01F;
+        const bool dpiChanged = std::abs(desiredDpiScale - uiHost->DpiScale()) > 0.01F;
         if (rebuildPending || dpiChanged) {
             if (!rebuildPending) {
-                auto requested = uiHost->RequestDpiRebuild(dpiScale.Unwrap());
+                auto requested = uiHost->RequestDpiRebuild(desiredDpiScale);
                 if (requested.IsErr()) {
                     return duct::PropagateError(std::move(requested).TakeError(),
                                                 "ProjectManager DPI rebuild request");
                 }
-                pendingDpiScale = dpiScale.Unwrap();
+                pendingDpiScale = desiredDpiScale;
             }
             if (!pendingDpiScale.has_value()) {
                 return Result<void>::Err(
@@ -330,7 +407,8 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto& dguiFrame = dguiFrameResult.Unwrap().get();
         if (editorUiPreview) {
-            return DrawEditorUiPreviewSurface(engine, chromeController, dguiFrame);
+            return DrawEditorUiPreviewSurface(engine, chromeController, dguiFrame,
+                                              editorUiPreviewScaleMode, uiHost->DpiScale());
         }
         const bool customChrome =
             chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;

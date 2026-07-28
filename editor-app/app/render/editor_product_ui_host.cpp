@@ -455,8 +455,9 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
         backend_ = std::make_unique<imgui_backend::ImGuiBackend>();
     }
 
-    auto backendInfo = InitializeEditorProductUiBackend(*backend_, engine, desc_.framesInFlight,
-                                                        desc_.shaderDir, desc_.ownerName);
+    auto backendInfo = InitializeEditorProductUiBackend(
+        *backend_, engine, desc_.framesInFlight, desc_.shaderDir, desc_.ownerName,
+        requestedDpiScale_ > 0.0F ? requestedDpiScale_ : desc_.initialDpiScale);
     if (backendInfo.IsErr()) {
         return Result<void>::Err(std::move(backendInfo).TakeError());
     }

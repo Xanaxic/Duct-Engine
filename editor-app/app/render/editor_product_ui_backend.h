@@ -28,7 +28,7 @@ struct EditorProductUiBackendInitResult {
 [[nodiscard]] auto
 InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine,
                                  std::uint32_t framesInFlight, std::string_view shaderDir,
-                                 std::string_view ownerName)
+                                 std::string_view ownerName, float dpiScaleOverride = 0.0F)
     -> Result<EditorProductUiBackendInitResult>;
 
 } // namespace duct::editor

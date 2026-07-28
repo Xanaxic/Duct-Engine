@@ -21,6 +21,7 @@ enum class EditorUiPreviewWorkspacePage : std::uint8_t {
 
 [[nodiscard]] auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame,
                                                 const EditorUiPreviewLayout& layout,
-                                                EditorUiPreviewWorkspacePage page) -> Result<void>;
+                                                EditorUiPreviewWorkspacePage page, float uiScale)
+    -> Result<void>;
 
 } // namespace duct::editor

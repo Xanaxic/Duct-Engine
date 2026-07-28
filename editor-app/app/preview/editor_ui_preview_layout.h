@@ -13,6 +13,26 @@ struct EditorUiPreviewRect {
     float height = 0.0F;
 };
 
+struct EditorUiPreviewPoint {
+    float x = 0.0F;
+    float y = 0.0F;
+};
+
+class EditorUiPreviewCoordinateSpace {
+  public:
+    [[nodiscard]] static auto Create(float scale) -> Result<EditorUiPreviewCoordinateSpace>;
+
+    [[nodiscard]] auto ToOutput(float value) const noexcept -> float;
+    [[nodiscard]] auto ToOutput(EditorUiPreviewPoint point) const noexcept -> EditorUiPreviewPoint;
+    [[nodiscard]] auto ToOutput(const EditorUiPreviewRect& rect) const noexcept
+        -> EditorUiPreviewRect;
+
+  private:
+    explicit EditorUiPreviewCoordinateSpace(float scale) noexcept : scale_(scale) {}
+
+    float scale_ = 1.0F;
+};
+
 struct EditorUiPreviewMetrics {
     float titleBarHeight = 44.0F;
     float globalToolbarHeight = 34.0F;
@@ -49,6 +69,9 @@ struct EditorUiPreviewLayout {
     EditorUiPreviewRect statusBar;
 };
 
+[[nodiscard]] auto ScaleEditorUiPreviewMetrics(const EditorUiPreviewMetrics& metrics, float scale)
+    -> Result<EditorUiPreviewMetrics>;
+
 [[nodiscard]] auto
 BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
                            const EditorUiPreviewMetrics& metrics = EditorUiPreviewMetrics{})
@@ -57,9 +80,9 @@ BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
 // Exposed so callers that resize the viewport after layout (e.g. the Scene page
 // reclaiming the collapsed context deck) can rebuild the cells instead of shifting
 // stale ones.
-[[nodiscard]] auto BuildEditorUiPreviewViewportCells(
-    const EditorUiPreviewRect& viewport,
-    float gap = EditorUiPreviewMetrics{}.viewportCellGap)
+[[nodiscard]] auto
+BuildEditorUiPreviewViewportCells(const EditorUiPreviewRect& viewport,
+                                  float gap = EditorUiPreviewMetrics{}.viewportCellGap)
     -> Result<std::array<EditorUiPreviewRect, 4>>;
 
 } // namespace duct::editor

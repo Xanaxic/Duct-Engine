@@ -45,6 +45,9 @@ struct EditorProductUiHostDesc {
     std::uint32_t framesInFlight = 0;
     ui_theme::UiThemeId themeId = ui_theme::UiThemeId::PreviewGraphite;
     std::string ownerName;
+    // Zero follows the window display scale. A positive value is an explicit
+    // effective scale for app-owned accessibility/resolution policies.
+    float initialDpiScale = 0.0F;
 };
 
 struct EditorProductUiEventResult {

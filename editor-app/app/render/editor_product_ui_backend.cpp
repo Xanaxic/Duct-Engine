@@ -8,6 +8,7 @@
 #include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -26,7 +27,8 @@ namespace {
 
 auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
                                       app::EngineContext& engine, std::uint32_t framesInFlight,
-                                      std::string_view shaderDir, std::string_view ownerName)
+                                      std::string_view shaderDir, std::string_view ownerName,
+                                      float dpiScaleOverride)
     -> Result<EditorProductUiBackendInitResult> {
     if (engine.window == nullptr || engine.rhiDevice == nullptr || engine.vfs == nullptr) {
         return Result<EditorProductUiBackendInitResult>::Err(
@@ -49,13 +51,23 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     }
     const auto targetInfo = targetInfoResult.Unwrap();
 
-    auto dpiScale = engine.window->GetDisplayScale();
-    if (dpiScale.IsErr()) {
-        return duct::PropagateError(std::move(dpiScale).TakeError(),
-                                    Prefix(ownerName, "dpi scale"));
+    float dpiScale = dpiScaleOverride;
+    if (dpiScaleOverride == 0.0F) {
+        auto displayScale = engine.window->GetDisplayScale();
+        if (displayScale.IsErr()) {
+            return duct::PropagateError(std::move(displayScale).TakeError(),
+                                        Prefix(ownerName, "dpi scale"));
+        }
+        dpiScale = displayScale.Unwrap();
+    } else if (!std::isfinite(dpiScaleOverride) || dpiScaleOverride < 0.0F ||
+               dpiScaleOverride > 8.0F) {
+        return Result<EditorProductUiBackendInitResult>::Err(
+            ErrorCode::InvalidData,
+            Prefix(ownerName, "dpi scale override must be finite and in (0,8]"),
+            duct::ErrorSubsystem::Editor);
     }
 
-    auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
+    auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale);
     if (fontAssets.IsErr()) {
         return Result<EditorProductUiBackendInitResult>::Err(std::move(fontAssets).TakeError());
     }
@@ -105,7 +117,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     return Result<EditorProductUiBackendInitResult>::Ok(EditorProductUiBackendInitResult{
         .iconAtlases = std::move(iconAtlases),
         .texturePolicy = BuildEditorUiTexturePolicyDesc(),
-        .dpiScale = dpiScale.Unwrap(),
+        .dpiScale = dpiScale,
         .framesInFlight = framesInFlight,
     });
 }
