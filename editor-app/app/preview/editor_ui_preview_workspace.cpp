@@ -102,7 +102,7 @@ enum class PreviewTransportState : std::uint8_t {
 
 struct PreviewState {
     std::size_t mode = 0;
-    std::size_t selectedTool = 1;
+    std::size_t selectedTool = 0;
     std::size_t sceneTab = 0;
     std::size_t trayTab = 0;
     std::size_t consoleFilter = 0;
@@ -121,6 +121,36 @@ struct PreviewState {
     std::size_t profilerFrame = 1217;
     bool contextDeckOpen = true;
     bool trayOpen = true;
+    bool spaceLocal = false;
+    bool pivotCenter = false;
+    std::size_t gridSize = 1;
+    std::size_t angleStep = 3;
+    std::size_t inputMode = 0;
+    std::size_t selectionScope = 0;
+    std::size_t constraint = 3;
+    std::size_t createOrigin = 0;
+    std::size_t createParent = 0;
+    std::size_t createPlacement = 0;
+    std::size_t createCategory = 0;
+    std::size_t createType = 0;
+    std::array<std::array<bool, 4>, 6> toolSections{{
+        {true, true, true, true},
+        {true, true, true, true},
+        {true, true, true, true},
+        {true, true, true, true},
+        {true, true, true, true},
+        {true, true, true, true},
+    }};
+    std::array<float, 6> deckScroll{};
+    std::array<bool, 6> selectionFilters{true, true, true, true, true, true};
+    bool selectThrough = false;
+    bool ignoreLocked = true;
+    bool marqueeContain = false;
+    bool preserveOffset = true;
+    bool scaleUniform = false;
+    bool linkAxes = true;
+    bool preserveTransform = true;
+    bool autoSelectCreated = true;
     bool surfaceAlign = false;
     bool duplicateOnDrag = true;
     bool gridSnap = true;
@@ -376,6 +406,27 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
     -> Result<void> {
     DrawPanelHeaderSurface(context, toolbar);
 
+    struct Availability {
+        bool space;
+        bool pivot;
+        bool grid;
+        bool angle;
+        bool vertex;
+        bool surface;
+        bool lock;
+    };
+    constexpr std::array kAvailability{
+        Availability{false, false, false, false, false, false, true},
+        Availability{true, true, true, false, true, true, true},
+        Availability{true, true, false, true, false, false, true},
+        Availability{true, true, false, false, false, false, true},
+        Availability{true, false, true, true, true, true, true},
+        Availability{false, false, true, false, true, true, true},
+    };
+    const Availability availability =
+        kAvailability[std::min(context.state.selectedTool, kAvailability.size() - 1)];
+    const ImU32 disabledText = WithAlpha(context.palette.textMuted, 90);
+
     float x = toolbar.x + 4.0F;
     const float y = toolbar.y + 1.5F;
     const EditorUiPreviewRect objectTab{x, y, 82.0F, 28.0F};
@@ -388,135 +439,139 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
     if (objectResult.Unwrap()) {
         context.state.mode = 0;
     }
-    x += 84.0F;
-    const EditorUiPreviewRect geometryTab{x, y, 92.0F, 28.0F};
-    auto geometryResult =
-        DrawModeTab(context, "context-mode-geometry", geometryTab, "GEOMETRY",
-                    ui_theme::EditorIconRole::EditorGeometry, context.state.mode == 1);
-    if (geometryResult.IsErr()) {
-        return Result<void>::Err(std::move(geometryResult).TakeError());
-    }
-    if (geometryResult.Unwrap()) {
-        context.state.mode = 1;
-    }
-    x += 98.0F;
+    x += 88.0F;
     DrawToolbarDivider(context, x, toolbar);
     x += 8.0F;
 
-    TextVerticalCenter(context.drawList, {x, y, 56.0F, 28.0F}, "Transform",
-                       context.palette.textMuted, 0.0F, 9.0F);
-    x += 55.0F;
     const EditorUiPreviewRect spaceGroup{x, y + 3.0F, 81.0F, 22.0F};
     DrawInsetSurface(context, spaceGroup);
-    [[maybe_unused]] const bool spaceWorldClicked =
-        DrawTextButton(context, "space-world", {x + 1.0F, y + 4.0F, 43.0F, 20.0F}, "World", true);
-    [[maybe_unused]] const bool spaceLocalClicked =
-        DrawTextButton(context, "space-local", {x + 45.0F, y + 4.0F, 35.0F, 20.0F}, "Local");
+    if (availability.space) {
+        if (DrawTextButton(context, "space-world", {x + 1.0F, y + 4.0F, 43.0F, 20.0F},
+                           "World", !context.state.spaceLocal)) {
+            context.state.spaceLocal = false;
+        }
+        if (DrawTextButton(context, "space-local", {x + 45.0F, y + 4.0F, 35.0F, 20.0F},
+                           "Local", context.state.spaceLocal)) {
+            context.state.spaceLocal = true;
+        }
+    } else {
+        TextCentered(context.drawList, {x + 1.0F, y + 4.0F, 43.0F, 20.0F}, "World",
+                     disabledText, 9.0F);
+        TextCentered(context.drawList, {x + 45.0F, y + 4.0F, 35.0F, 20.0F}, "Local",
+                     disabledText, 9.0F);
+    }
     x += 87.0F;
-    TextVerticalCenter(context.drawList, {x, y, 34.0F, 28.0F}, "Pivot", context.palette.textMuted,
-                       0.0F, 9.0F);
-    x += 31.0F;
     const EditorUiPreviewRect pivotGroup{x, y + 3.0F, 91.0F, 22.0F};
     DrawInsetSurface(context, pivotGroup);
     const EditorUiPreviewRect pivotButton{x + 1.0F, y + 4.0F, 47.0F, 20.0F};
-    const Interaction pivotInteraction = Hit("pivot-mode", pivotButton);
-    DrawButtonBackground(context, pivotButton, pivotInteraction, true);
+    const Interaction pivotInteraction = availability.pivot ? Hit("pivot-mode", pivotButton)
+                                                            : Interaction{};
+    if (pivotInteraction.clicked) {
+        context.state.pivotCenter = false;
+    }
+    DrawButtonBackground(context, pivotButton, pivotInteraction,
+                         availability.pivot && !context.state.pivotCenter);
     auto pivotIcon = Icon(context, ui_theme::EditorIconRole::EditorPivot,
-                          {pivotButton.x + 5.0F, pivotButton.y + 3.0F, 14.0F, 14.0F},
-                          context.palette.accentHigh);
+                           {pivotButton.x + 5.0F, pivotButton.y + 3.0F, 14.0F, 14.0F},
+                           availability.pivot ? context.palette.accentHigh : disabledText);
     if (pivotIcon.IsErr()) {
         return pivotIcon;
     }
-    TextVerticalCenter(context.drawList, pivotButton, "Pivot", context.palette.text, 22.0F, 9.0F);
-    [[maybe_unused]] const bool pivotCenterClicked =
-        DrawTextButton(context, "pivot-center", {x + 49.0F, y + 4.0F, 41.0F, 20.0F}, "Center");
+    TextVerticalCenter(context.drawList, pivotButton, "Pivot",
+                       availability.pivot ? context.palette.text : disabledText, 22.0F, 9.0F);
+    if (availability.pivot &&
+        DrawTextButton(context, "pivot-center", {x + 49.0F, y + 4.0F, 41.0F, 20.0F}, "Center",
+                       context.state.pivotCenter)) {
+        context.state.pivotCenter = true;
+    } else if (!availability.pivot) {
+        TextCentered(context.drawList, {x + 49.0F, y + 4.0F, 41.0F, 20.0F}, "Center",
+                     disabledText, 9.0F);
+    }
     x += 99.0F;
     DrawToolbarDivider(context, x, toolbar);
     x += 8.0F;
 
-    const EditorUiPreviewRect gridButton{x, y + 2.0F, 27.0F, 25.0F};
-    auto gridResult =
-        DrawIconButton(context, "grid-snap", gridButton, ui_theme::EditorIconRole::EditorGridSnap,
-                       context.state.gridSnap, context.palette.accentHigh, 18.0F);
+    auto drawToggleIcon = [&](const char* id, ui_theme::EditorIconRole role, bool enabled,
+                              bool& value) -> Result<void> {
+        const EditorUiPreviewRect rect{x, y + 2.0F, 27.0F, 25.0F};
+        const Interaction interaction = enabled ? Hit(id, rect) : Interaction{};
+        if (interaction.clicked) {
+            value = !value;
+        }
+        DrawButtonBackground(context, rect, interaction, enabled && value);
+        return Icon(context, role, {rect.x + 4.5F, rect.y + 3.5F, 18.0F, 18.0F},
+                    enabled ? (value ? context.palette.accentHigh : 0xFFFFFFFFU) : disabledText);
+    };
+
+    auto gridResult = drawToggleIcon("grid-snap", ui_theme::EditorIconRole::EditorGridSnap,
+                                     availability.grid, context.state.gridSnap);
     if (gridResult.IsErr()) {
-        return Result<void>::Err(std::move(gridResult).TakeError());
-    }
-    if (gridResult.Unwrap()) {
-        context.state.gridSnap = !context.state.gridSnap;
+        return gridResult;
     }
     x += 29.0F;
     const EditorUiPreviewRect gridValue{x, y + 3.0F, 62.0F, 23.0F};
     DrawInsetSurface(context, gridValue);
-    TextVerticalCenter(context.drawList, gridValue, "16 cm", context.palette.text, 9.0F, 10.0F);
+    constexpr std::array<std::string_view, 4> kGridSizes{"8 cm", "16 cm", "32 cm", "64 cm"};
+    const Interaction gridValueHit = availability.grid ? Hit("grid-size", gridValue) : Interaction{};
+    if (gridValueHit.clicked) {
+        context.state.gridSize = (context.state.gridSize + 1) % kGridSizes.size();
+    }
+    TextVerticalCenter(context.drawList, gridValue, kGridSizes[context.state.gridSize],
+                       availability.grid ? context.palette.text : disabledText, 9.0F, 10.0F);
     auto gridChevron =
         Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-             {gridValue.x + gridValue.width - 17.0F, gridValue.y + 5.0F, 12.0F, 12.0F},
-             context.palette.textSecondary);
+              {gridValue.x + gridValue.width - 17.0F, gridValue.y + 5.0F, 12.0F, 12.0F},
+              availability.grid ? context.palette.textSecondary : disabledText);
     if (gridChevron.IsErr()) {
         return gridChevron;
     }
     x += 66.0F;
-    auto angleResult = DrawIconButton(context, "angle-snap", {x, y + 2.0F, 27.0F, 25.0F},
-                                      ui_theme::EditorIconRole::EditorAngleSnap,
-                                      context.state.angleSnap, context.palette.accentHigh, 18.0F);
+    auto angleResult = drawToggleIcon("angle-snap", ui_theme::EditorIconRole::EditorAngleSnap,
+                                      availability.angle, context.state.angleSnap);
     if (angleResult.IsErr()) {
-        return Result<void>::Err(std::move(angleResult).TakeError());
+        return angleResult;
     }
-    if (angleResult.Unwrap()) {
-        context.state.angleSnap = !context.state.angleSnap;
+    x += 29.0F;
+    const EditorUiPreviewRect angleValue{x, y + 3.0F, 49.0F, 23.0F};
+    DrawInsetSurface(context, angleValue);
+    constexpr std::array<std::string_view, 7> kAngleSteps{"1°", "5°", "10°", "15°",
+                                                          "30°", "45°", "90°"};
+    const Interaction angleValueHit =
+        availability.angle ? Hit("angle-step", angleValue) : Interaction{};
+    if (angleValueHit.clicked) {
+        context.state.angleStep = (context.state.angleStep + 1) % kAngleSteps.size();
     }
-    x += 30.0F;
-    auto vertexResult = DrawIconButton(context, "vertex-snap", {x, y + 2.0F, 27.0F, 25.0F},
-                                       ui_theme::EditorIconRole::EditorVertex,
-                                       context.state.vertexSnap, context.palette.accentHigh, 18.0F);
+    TextVerticalCenter(context.drawList, angleValue, kAngleSteps[context.state.angleStep],
+                       availability.angle ? context.palette.text : disabledText, 8.0F, 10.0F);
+    x += 52.0F;
+    auto vertexResult = drawToggleIcon("vertex-snap", ui_theme::EditorIconRole::EditorVertex,
+                                       availability.vertex, context.state.vertexSnap);
     if (vertexResult.IsErr()) {
-        return Result<void>::Err(std::move(vertexResult).TakeError());
-    }
-    if (vertexResult.Unwrap()) {
-        context.state.vertexSnap = !context.state.vertexSnap;
+        return vertexResult;
     }
     x += 30.0F;
-    auto surfaceResult =
-        DrawIconButton(context, "surface-snap", {x, y + 2.0F, 27.0F, 25.0F},
-                       ui_theme::EditorIconRole::EditorSurfaceSnap, context.state.surfaceSnap,
-                       context.palette.accentHigh, 18.0F);
+    auto surfaceResult = drawToggleIcon("surface-snap", ui_theme::EditorIconRole::EditorSurfaceSnap,
+                                        availability.surface, context.state.surfaceSnap);
     if (surfaceResult.IsErr()) {
-        return Result<void>::Err(std::move(surfaceResult).TakeError());
+        return surfaceResult;
     }
-    if (surfaceResult.Unwrap()) {
-        context.state.surfaceSnap = !context.state.surfaceSnap;
-    }
-    x += 35.0F;
+    x += 30.0F;
     DrawToolbarDivider(context, x, toolbar);
     x += 8.0F;
 
-    auto xrayResult = DrawIconButton(context, "xray", {x, y + 2.0F, 27.0F, 25.0F},
-                                     ui_theme::EditorIconRole::EditorXRay, context.state.xray,
-                                     context.palette.accentHigh, 18.0F);
-    if (xrayResult.IsErr()) {
-        return Result<void>::Err(std::move(xrayResult).TakeError());
-    }
-    if (xrayResult.Unwrap()) {
-        context.state.xray = !context.state.xray;
-    }
-    x += 30.0F;
-    auto lockResult =
-        DrawIconButton(context, "lock-selection", {x, y + 2.0F, 27.0F, 25.0F},
-                       ui_theme::EditorIconRole::EditorLock, context.state.lockSelection,
-                       context.palette.accentHigh, 18.0F);
+    auto lockResult = drawToggleIcon("lock-selection", ui_theme::EditorIconRole::EditorLock,
+                                     availability.lock, context.state.lockSelection);
     if (lockResult.IsErr()) {
-        return Result<void>::Err(std::move(lockResult).TakeError());
-    }
-    if (lockResult.Unwrap()) {
-        context.state.lockSelection = !context.state.lockSelection;
+        return lockResult;
     }
 
-    constexpr std::string_view kStatus = "OBJECT · WORLD";
-    const ImVec2 statusSize = Measure(kStatus, 9.0F);
+    const std::string status =
+        std::string("OBJECT · ") + (context.state.spaceLocal ? "LOCAL" : "WORLD");
+    const ImVec2 statusSize = Measure(status, 9.0F);
     Text(context.drawList,
          {toolbar.x + toolbar.width - statusSize.x - 10.0F,
-          toolbar.y + (toolbar.height - statusSize.y) * 0.5F},
-         kStatus, context.palette.textMuted, 9.0F);
+           toolbar.y + (toolbar.height - statusSize.y) * 0.5F},
+         status, context.palette.textMuted, 9.0F);
     return Result<void>::Ok();
 }
 
@@ -530,29 +585,17 @@ struct SceneToolDescriptor {
 
 constexpr std::array kSceneTools{
     SceneToolDescriptor{ui_theme::EditorIconRole::EditorSelect, "Select Tool", "Q",
-                        "Click or drag marquee"},
+                        "Click or drag to select"},
     SceneToolDescriptor{ui_theme::EditorIconRole::EditorMove, "Move Tool", "W",
                         "Drag an axis or plane"},
     SceneToolDescriptor{ui_theme::EditorIconRole::EditorRotate, "Rotate Tool", "E",
-                        "Drag a ring · Shift precision"},
+                        "Drag a rotation ring"},
     SceneToolDescriptor{ui_theme::EditorIconRole::EditorScale, "Scale Tool", "R",
-                        "Drag a handle · Shift uniform"},
+                        "Drag an axis or center handle"},
     SceneToolDescriptor{ui_theme::EditorIconRole::EditorPivot, "Pivot Tool", "Insert",
                         "Edit the object pivot"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorCreateGeometry, "Blockout Tool", "Shift B",
-                        "Place a primitive blockout", true},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorMesh, "Mesh Tool", "M",
-                        "Edit mesh components"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorMaterialTool, "Material Tool", "Shift M",
-                        "Assign material slots"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorEntity, "Entity Tool", "Shift E",
-                        "Create an empty entity", true},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorLight, "Light Tool", "Shift L",
-                        "Place a light"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorVolume, "Volume Tool", "Shift V",
-                        "Place a gameplay volume"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorSpline, "Spline Tool", "Shift S",
-                        "Draw spline control points"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorCreateGeometry, "Create Tool", "Shift+A",
+                        "Choose an object and place it", true},
 };
 
 struct PageToolDescriptor {
@@ -594,6 +637,25 @@ constexpr std::array kProfilerTools{
     VerticalLine(context.drawList, rail.x + rail.width - 1.0F, rail.y, rail.y + rail.height,
                  WithAlpha(context.palette.borderStrong, 112));
 
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!io.WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) {
+            context.state.selectedTool = 0;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_W, false)) {
+            context.state.selectedTool = 1;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_E, false)) {
+            context.state.selectedTool = 2;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_R, false)) {
+            context.state.selectedTool = 3;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_Insert, false)) {
+            context.state.selectedTool = 4;
+        } else if (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_A, false)) {
+            context.state.selectedTool = 5;
+        }
+    }
+
+    std::optional<std::size_t> hoveredTool;
+    float hoveredToolY = rail.y;
     float y = rail.y + 4.0F;
     for (std::size_t index = 0; index < kSceneTools.size(); ++index) {
         if (kSceneTools[index].separatorBefore) {
@@ -605,6 +667,10 @@ constexpr std::array kProfilerTools{
         ImGui::PushID(static_cast<int>(index));
         const Interaction interaction = Hit("tool-rail-item", button);
         ImGui::PopID();
+        if (interaction.hovered) {
+            hoveredTool = index;
+            hoveredToolY = button.y;
+        }
         if (interaction.clicked) {
             context.state.selectedTool = index;
         }
@@ -627,6 +693,22 @@ constexpr std::array kProfilerTools{
             return iconResult;
         }
         y += 31.0F;
+    }
+
+    if (hoveredTool.has_value()) {
+        const auto& tool = kSceneTools[*hoveredTool];
+        ImDrawList& foreground = *ImGui::GetForegroundDrawList();
+        const EditorUiPreviewRect tooltip{rail.x + rail.width + 7.0F, hoveredToolY, 174.0F, 43.0F};
+        Fill(foreground, tooltip, Srgb(24, 24, 23, 248), 2.0F);
+        Stroke(foreground, tooltip, WithAlpha(context.palette.borderStrong, 210), 2.0F);
+        Text(foreground, {tooltip.x + 9.0F, tooltip.y + 6.0F}, tool.label,
+             context.palette.text, 10.0F);
+        const ImVec2 shortcutSize = Measure(tool.shortcut, 9.0F);
+        Text(foreground,
+             {tooltip.x + tooltip.width - shortcutSize.x - 9.0F, tooltip.y + 7.0F},
+             tool.shortcut, context.palette.accentHigh, 9.0F);
+        Text(foreground, {tooltip.x + 9.0F, tooltip.y + 23.0F}, tool.hint,
+             context.palette.textMuted, 8.0F);
     }
 
     const EditorUiPreviewRect panelButton{rail.x + 2.0F, rail.y + rail.height - 33.0F, 29.0F,
@@ -774,6 +856,55 @@ void DrawDeckRowLabel(DrawContext& context, float x, float y, std::string_view l
                    WithAlpha(context.palette.divider, 110));
 }
 
+void DrawSceneDeckRowLabel(DrawContext& context, const EditorUiPreviewRect& deck, float y,
+                           std::string_view label) {
+    TextVerticalCenter(context.drawList, {deck.x + 10.0F, y, 76.0F, 25.0F}, label,
+                       context.palette.textMuted, 0.0F, 8.0F);
+}
+
+void DrawSceneDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, float y,
+                            const char* id, std::string_view label, bool& value) {
+    DrawSceneDeckRowLabel(context, deck, y, label);
+    const EditorUiPreviewRect toggle{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+    const Interaction interaction = Hit(id, toggle);
+    if (interaction.clicked) {
+        value = !value;
+    }
+    DrawSwitch(context, toggle, value);
+}
+
+[[nodiscard]] auto
+DrawSceneDeckCycleRow(DrawContext& context, const EditorUiPreviewRect& deck, float y,
+                      const char* id, std::string_view label,
+                      std::span<const std::string_view> values, std::size_t& selected)
+    -> Result<void> {
+    DrawSceneDeckRowLabel(context, deck, y, label);
+    const EditorUiPreviewRect field{deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F};
+    const Interaction interaction = Hit(id, field);
+    if (interaction.clicked && !values.empty()) {
+        selected = (selected + 1) % values.size();
+    }
+    DrawField(context, field, values[std::min(selected, values.size() - 1)]);
+    return Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
+                {field.x + field.width - 17.0F, field.y + 5.0F, 12.0F, 12.0F},
+                context.palette.textSecondary);
+}
+
+void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& deck, float y,
+                             std::array<std::string_view, 3> values) {
+    constexpr std::array<std::string_view, 3> kAxes{"X", "Y", "Z"};
+    const std::array colors{Srgb(238, 91, 91), Srgb(103, 201, 110), Srgb(91, 145, 225)};
+    float x = deck.x + 9.0F;
+    for (std::size_t index = 0; index < kAxes.size(); ++index) {
+        const EditorUiPreviewRect field{x, y + 2.0F, 62.0F, 22.0F};
+        DrawInsetSurface(context, field);
+        TextVerticalCenter(context.drawList, field, kAxes[index], colors[index], 5.0F, 9.0F);
+        TextVerticalCenter(context.drawList, field, values[index], context.palette.text, 16.0F,
+                           9.0F);
+        x += 67.0F;
+    }
+}
+
 constexpr float kContextStripHeight = 28.0F;
 
 [[nodiscard]] auto DrawContextDeck(DrawContext& context, const EditorUiPreviewRect& deck,
@@ -814,234 +945,419 @@ constexpr float kContextStripHeight = 28.0F;
     if (toolIcon.IsErr()) {
         return toolIcon;
     }
-    TextVerticalCenter(context.drawList, {deck.x + 37.0F, y, 75.0F, kContextStripHeight},
+    TextVerticalCenter(context.drawList, {deck.x + 37.0F, y, 118.0F, kContextStripHeight},
                        activeTool.label, context.palette.text, 0.0F, 10.0F);
-    const std::string toolHint =
-        std::string(activeTool.shortcut) + "  ·  " + std::string(activeTool.hint);
-    TextVerticalCenter(context.drawList,
-                       {deck.x + 112.0F, y, deck.width - 119.0F, kContextStripHeight}, toolHint,
-                       context.palette.textMuted, 0.0F, 8.0F);
+    const ImVec2 shortcutSize = Measure(activeTool.shortcut, 8.0F);
+    Text(context.drawList,
+         {deck.x + deck.width - shortcutSize.x - 10.0F,
+          y + (kContextStripHeight - shortcutSize.y) * 0.5F},
+         activeTool.shortcut, context.palette.textMuted, 8.0F);
     y += kContextStripHeight;
 
-    if (context.state.selectedTool == 0) {
-        DrawSectionHeader(context, deck.x, y, deck.width, "SELECTION");
-        y += 25.0F;
-        DrawDeckRowLabel(context, deck.x, y, "Operation");
-        auto operation = DrawDropDownField(
-            context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Replace");
-        if (operation.IsErr()) {
-            return operation;
-        }
-        y += 25.0F;
-        DrawDeckRowLabel(context, deck.x, y, "Marquee");
-        auto marquee = DrawDropDownField(
-            context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Touching");
-        if (marquee.IsErr()) {
-            return marquee;
-        }
-        y += 25.0F;
-        DrawDeckRowLabel(context, deck.x, y, "Filter");
-        auto filter = DrawDropDownField(
-            context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "All Objects");
-        if (filter.IsErr()) {
-            return filter;
-        }
-        y += 25.0F;
-        DrawDeckRowLabel(context, deck.x, y, "Through Geometry");
-        const EditorUiPreviewRect xraySwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
-        const Interaction xrayHit = Hit("selection-through-geometry", xraySwitch);
-        if (xrayHit.clicked) {
-            context.state.xray = !context.state.xray;
-        }
-        DrawSwitch(context, xraySwitch, context.state.xray);
-        y += 25.0F;
-        DrawDeckRowLabel(context, deck.x, y, "Lock Selection");
-        const EditorUiPreviewRect lockSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
-        const Interaction lockHit = Hit("selection-lock", lockSwitch);
-        if (lockHit.clicked) {
-            context.state.lockSelection = !context.state.lockSelection;
-        }
-        DrawSwitch(context, lockSwitch, context.state.lockSelection);
-        y += 29.0F;
+    const std::size_t tool = std::min(context.state.selectedTool, kSceneTools.size() - 1);
+    const float contentTop = y;
+    if (ImGui::IsMouseHoveringRect({deck.x, contentTop},
+                                   {deck.x + deck.width, deck.y + deck.height})) {
+        context.state.deckScroll[tool] =
+            std::clamp(context.state.deckScroll[tool] - ImGui::GetIO().MouseWheel * 28.0F, 0.0F,
+                       420.0F);
+    }
+    y -= context.state.deckScroll[tool];
+    context.drawList.PushClipRect({deck.x, contentTop},
+                                  {deck.x + deck.width, deck.y + deck.height}, true);
+    ImGui::PushID(static_cast<int>(tool));
 
-        DrawSectionHeader(context, deck.x, y, deck.width, "SELECTION SET");
-        y += 29.0F;
-        constexpr std::array<std::string_view, 3> kSetActions{"Store", "Recall", "Clear"};
-        float buttonX = deck.x + 9.0F;
-        for (std::size_t index = 0; index < kSetActions.size(); ++index) {
-            ImGui::PushID(static_cast<int>(index));
-            [[maybe_unused]] const bool clicked = DrawTextButton(
-                context, "selection-set-action", {buttonX, y, 64.0F, 24.0F}, kSetActions[index]);
-            ImGui::PopID();
-            buttonX += 68.0F;
-        }
-        y += 34.0F;
-        const EditorUiPreviewRect hint{deck.x + 9.0F, y, deck.width - 18.0F, 47.0F};
-        DrawInsetSurface(context, hint);
-        Text(context.drawList, {hint.x + 8.0F, hint.y + 8.0F},
-             "LMB replace · Shift add · Alt remove", context.palette.textMuted, 8.0F);
-        Text(context.drawList, {hint.x + 8.0F, hint.y + 25.0F},
-             "Double-click selects the connected assembly.", context.palette.textMuted, 8.0F);
-        return Result<void>::Ok();
-    }
-
-    if (context.state.selectedTool >= 5) {
-        constexpr std::array<std::string_view, 7> kActiveAssets{
-            "Cube / Blockout", "SM_CoolingTank_B", "M_PaintedSteel_Worn", "Empty Entity",
-            "Area Light",      "Trigger Volume",   "Linear Spline",
-        };
-        constexpr std::array<std::string_view, 7> kActions{
-            "PLACE",       "EDIT MESH",    "ASSIGN",      "CREATE ENTITY",
-            "PLACE LIGHT", "PLACE VOLUME", "DRAW SPLINE",
-        };
-        const std::size_t toolIndex =
-            std::min(context.state.selectedTool - 5, kActiveAssets.size() - 1);
-
-        DrawSectionHeader(context, deck.x, y, deck.width, "TOOL SETTINGS");
-        y += 25.0F;
-        DrawDeckRowLabel(context, deck.x, y, "Active Asset");
-        auto asset =
-            DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
-                              kActiveAssets[toolIndex]);
-        if (asset.IsErr()) {
-            return asset;
-        }
-        y += 25.0F;
-        DrawDeckRowLabel(context, deck.x, y, "Placement");
-        auto placement = DrawDropDownField(
-            context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Surface");
-        if (placement.IsErr()) {
-            return placement;
-        }
-        y += 25.0F;
-        DrawDeckRowLabel(context, deck.x, y, "Align To Surface");
-        const EditorUiPreviewRect alignSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
-        const Interaction alignHit = Hit("placement-align", alignSwitch);
-        if (alignHit.clicked) {
-            context.state.surfaceAlign = !context.state.surfaceAlign;
-        }
-        DrawSwitch(context, alignSwitch, context.state.surfaceAlign);
-        y += 25.0F;
-        DrawDeckRowLabel(context, deck.x, y, "Grid Snap");
-        const EditorUiPreviewRect snapSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
-        const Interaction snapHit = Hit("placement-grid-snap", snapSwitch);
-        if (snapHit.clicked) {
-            context.state.gridSnap = !context.state.gridSnap;
-        }
-        DrawSwitch(context, snapSwitch, context.state.gridSnap);
-        y += 31.0F;
-
-        DrawSectionHeader(context, deck.x, y, deck.width, "ACTION");
-        y += 31.0F;
-        [[maybe_unused]] const bool actionClicked = DrawTextButton(
-            context, "placement-action", {deck.x + 9.0F, y, deck.width - 18.0F, 28.0F},
-            kActions[toolIndex], true);
-        y += 38.0F;
-        const EditorUiPreviewRect hint{deck.x + 9.0F, y, deck.width - 18.0F, 47.0F};
-        DrawInsetSurface(context, hint);
-        Text(context.drawList, {hint.x + 8.0F, hint.y + 8.0F}, "LMB confirms · RMB cancels",
-             context.palette.textMuted, 8.0F);
-        Text(context.drawList, {hint.x + 8.0F, hint.y + 25.0F}, "Hold Shift to place another item.",
-             context.palette.textMuted, 8.0F);
-        return Result<void>::Ok();
-    }
-
-    DrawSectionHeader(context, deck.x, y, deck.width, "TOOL OPTIONS");
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Space");
-    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "World");
-    auto spaceChevron =
-        Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-             {deck.x + deck.width - 26.0F, y + 7.0F, 12.0F, 12.0F}, context.palette.textSecondary);
-    if (spaceChevron.IsErr()) {
-        return spaceChevron;
-    }
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Constraint");
-    constexpr std::array<std::string_view, 4> kConstraints{"X", "Y", "Z", "Free"};
-    float constraintX = deck.x + 88.0F;
-    for (std::size_t index = 0; index < kConstraints.size(); ++index) {
-        const float width = index == 3 ? 38.0F : 25.0F;
-        [[maybe_unused]] const bool constraintClicked =
-            DrawTextButton(context, kConstraints[index].data(),
-                           {constraintX, y + 2.0F, width, 22.0F}, kConstraints[index], index == 3);
-        constraintX += width + 2.0F;
-    }
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Surface Align");
-    const EditorUiPreviewRect surfaceSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
-    const Interaction surfaceHit = Hit("surface-align", surfaceSwitch);
-    if (surfaceHit.clicked) {
-        context.state.surfaceAlign = !context.state.surfaceAlign;
-    }
-    DrawSwitch(context, surfaceSwitch, context.state.surfaceAlign);
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Alt Drag Duplicate");
-    const EditorUiPreviewRect duplicateSwitch{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
-    const Interaction duplicateHit = Hit("alt-drag-duplicate", duplicateSwitch);
-    if (duplicateHit.clicked) {
-        context.state.duplicateOnDrag = !context.state.duplicateOnDrag;
-    }
-    DrawSwitch(context, duplicateSwitch, context.state.duplicateOnDrag);
-    y += 28.0F;
-
-    DrawSectionHeader(context, deck.x, y, deck.width, "PRECISE INPUT");
-    y += 25.0F;
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kAxes{
-        std::pair{"X", "128.00"}, std::pair{"Y", "0.00"}, std::pair{"Z", "64.00"}};
-    const std::array kAxisColors{Srgb(238, 91, 91), Srgb(103, 201, 110), Srgb(91, 145, 225)};
-    float axisX = deck.x + 9.0F;
-    for (std::size_t index = 0; index < kAxes.size(); ++index) {
-        const EditorUiPreviewRect field{axisX, y + 2.0F, 62.0F, 22.0F};
-        DrawInsetSurface(context, field);
-        TextVerticalCenter(context.drawList, field, kAxes[index].first, kAxisColors[index], 5.0F,
-                           9.0F);
-        TextVerticalCenter(context.drawList, field, kAxes[index].second, context.palette.text,
-                           16.0F, 9.0F);
-        axisX += 67.0F;
-    }
-    y += 27.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Unit");
-    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Centimeters");
-    auto unitChevron =
-        Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-             {deck.x + deck.width - 26.0F, y + 7.0F, 12.0F, 12.0F}, context.palette.textSecondary);
-    if (unitChevron.IsErr()) {
-        return unitChevron;
-    }
-    y += 29.0F;
-
-    DrawSectionHeader(context, deck.x, y, deck.width, "SNAPPING");
-    y += 25.0F;
-    struct SnapRow {
-        std::string_view label;
-        bool* value;
-    };
-    const std::array snapRows{
-        SnapRow{"Grid · 16 cm", &context.state.gridSnap},
-        SnapRow{"Angle · 15°", &context.state.angleSnap},
-        SnapRow{"Vertex", &context.state.vertexSnap},
-        SnapRow{"Surface", &context.state.surfaceSnap},
-    };
-    for (std::size_t index = 0; index < snapRows.size(); ++index) {
-        DrawDeckRowLabel(context, deck.x, y, snapRows[index].label);
-        const EditorUiPreviewRect toggle{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction toggleHit = Hit("deck-snap", toggle);
+    auto beginSection = [&](std::size_t section, std::string_view label) {
+        y += 4.0F;
+        DrawSectionHeader(context, deck.x, y, deck.width, label);
+        ImGui::PushID(static_cast<int>(section));
+        const Interaction interaction = Hit("section-toggle", {deck.x, y, deck.width, 25.0F});
         ImGui::PopID();
-        if (toggleHit.clicked) {
-            *snapRows[index].value = !*snapRows[index].value;
+        if (interaction.clicked) {
+            context.state.toolSections[tool][section] =
+                !context.state.toolSections[tool][section];
         }
-        DrawSwitch(context, toggle, *snapRows[index].value);
         y += 25.0F;
+        return context.state.toolSections[tool][section];
+    };
+    auto cycle = [&](const char* id, std::string_view label,
+                     std::span<const std::string_view> values,
+                     std::size_t& selected) -> Result<void> {
+        auto result = DrawSceneDeckCycleRow(context, deck, y, id, label, values, selected);
+        y += 25.0F;
+        return result;
+    };
+    auto toggle = [&](const char* id, std::string_view label, bool& value) {
+        DrawSceneDeckToggleRow(context, deck, y, id, label, value);
+        y += 25.0F;
+    };
+    auto help = [&](std::initializer_list<std::string_view> lines) {
+        const float height = 12.0F + static_cast<float>(lines.size()) * 16.0F;
+        const EditorUiPreviewRect box{deck.x + 9.0F, y + 6.0F, deck.width - 18.0F, height};
+        DrawInsetSurface(context, box);
+        float lineY = box.y + 7.0F;
+        for (const auto line : lines) {
+            Text(context.drawList, {box.x + 8.0F, lineY}, line, context.palette.textMuted, 8.0F);
+            lineY += 16.0F;
+        }
+        y += height + 12.0F;
+    };
+    constexpr std::array<std::string_view, 3> kSpaces{"World", "Local", "Parent"};
+    constexpr std::array<std::string_view, 2> kPivotModes{"Pivot", "Center"};
+    constexpr std::array<std::string_view, 2> kInputModes{"Delta", "Absolute"};
+    constexpr std::array<std::string_view, 4> kConstraints{"X", "Y", "Z", "Free"};
+    std::size_t spaceIndex = context.state.spaceLocal ? 1 : 0;
+    std::size_t pivotIndex = context.state.pivotCenter ? 1 : 0;
+
+    if (tool == 0) {
+        if (beginSection(0, "TOOL OPTIONS")) {
+            constexpr std::array<std::string_view, 3> kScopes{"Object", "Prefab Root", "Parent"};
+            auto result = cycle("selection-scope", "Selection Scope", kScopes,
+                                context.state.selectionScope);
+            if (result.IsErr()) {
+                ImGui::PopID();
+                context.drawList.PopClipRect();
+                return result;
+            }
+            DrawSceneDeckRowLabel(context, deck, y, "Marquee Mode");
+            if (DrawTextButton(context, "marquee-intersect",
+                               {deck.x + 88.0F, y + 2.0F, 62.0F, 22.0F}, "Intersect",
+                               !context.state.marqueeContain)) {
+                context.state.marqueeContain = false;
+            }
+            if (DrawTextButton(context, "marquee-contain",
+                               {deck.x + 152.0F, y + 2.0F, 61.0F, 22.0F}, "Contain",
+                               context.state.marqueeContain)) {
+                context.state.marqueeContain = true;
+            }
+            y += 25.0F;
+            toggle("select-through", "Select Through", context.state.selectThrough);
+            toggle("ignore-locked", "Ignore Locked", context.state.ignoreLocked);
+            constexpr std::array<std::string_view, 6> kFilters{"Geometry", "Prefab", "Light",
+                                                               "Camera", "Volume", "Empty"};
+            for (std::size_t i = 0; i < kFilters.size(); ++i) {
+                DrawSceneDeckRowLabel(context, deck, y, kFilters[i]);
+                const EditorUiPreviewRect filterToggle{
+                    deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+                ImGui::PushID(static_cast<int>(i));
+                const Interaction filterHit = Hit("selection-filter", filterToggle);
+                ImGui::PopID();
+                if (filterHit.clicked) {
+                    context.state.selectionFilters[i] = !context.state.selectionFilters[i];
+                }
+                DrawSwitch(context, filterToggle, context.state.selectionFilters[i]);
+                y += 25.0F;
+            }
+        }
+        if (beginSection(3, "HELP")) {
+            help({"LMB select", "Shift add · Alt remove",
+                  "Drag empty space for marquee selection"});
+        }
+    } else if (tool >= 1 && tool <= 4) {
+        if (beginSection(0, "TOOL OPTIONS")) {
+            auto result = cycle("space", "Space", kSpaces, spaceIndex);
+            if (result.IsErr()) {
+                ImGui::PopID();
+                context.drawList.PopClipRect();
+                return result;
+            }
+            context.state.spaceLocal = spaceIndex == 1;
+            if (tool != 4) {
+                result = cycle("pivot-mode", "Pivot Mode", kPivotModes, pivotIndex);
+                if (result.IsErr()) {
+                    ImGui::PopID();
+                    context.drawList.PopClipRect();
+                    return result;
+                }
+                context.state.pivotCenter = pivotIndex == 1;
+            }
+            if (tool == 1 || (tool == 3 && !context.state.scaleUniform)) {
+                result = cycle("constraint", "Constraint", kConstraints, context.state.constraint);
+                if (result.IsErr()) {
+                    ImGui::PopID();
+                    context.drawList.PopClipRect();
+                    return result;
+                }
+            } else if (tool == 3) {
+                DrawSceneDeckRowLabel(context, deck, y, "Constraint");
+                const EditorUiPreviewRect disabledField{
+                    deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F};
+                DrawInsetSurface(context, disabledField);
+                TextVerticalCenter(context.drawList, disabledField, "Free",
+                                   WithAlpha(context.palette.textMuted, 90), 7.0F, 10.0F);
+                context.state.constraint = 3;
+                y += 25.0F;
+            }
+            if (tool == 1) {
+                toggle("surface-align", "Surface Align", context.state.surfaceAlign);
+                toggle("alt-drag-duplicate", "Alt Drag Duplicate",
+                       context.state.duplicateOnDrag);
+            } else if (tool == 3) {
+                toggle("scale-uniform", "Uniform Scale", context.state.scaleUniform);
+            } else if (tool == 4) {
+                toggle("preserve-transform", "Preserve Transform",
+                       context.state.preserveTransform);
+                constexpr std::array<std::string_view, 4> kPivotActions{
+                    "CENTER TO BOUNDS", "CENTER TO SELECTION", "ALIGN TO OBJECT", "RESET PIVOT"};
+                for (std::size_t i = 0; i < kPivotActions.size(); ++i) {
+                    ImGui::PushID(static_cast<int>(i));
+                    [[maybe_unused]] const bool clicked = DrawTextButton(
+                        context, "pivot-action",
+                        {deck.x + 9.0F + static_cast<float>(i % 2) * 104.0F,
+                         y + static_cast<float>(i / 2) * 26.0F, 100.0F, 23.0F},
+                        kPivotActions[i]);
+                    ImGui::PopID();
+                }
+                y += 54.0F;
+            }
+        }
+        if (beginSection(1, "PRECISE INPUT")) {
+            if (tool != 4) {
+                constexpr std::array<std::string_view, 2> kScaleInputs{"Factor", "Percent"};
+                auto result = cycle("input-mode", "Input Mode",
+                                    tool == 3 ? std::span<const std::string_view>(kScaleInputs)
+                                              : std::span<const std::string_view>(kInputModes),
+                                    context.state.inputMode);
+                if (result.IsErr()) {
+                    ImGui::PopID();
+                    context.drawList.PopClipRect();
+                    return result;
+                }
+            }
+            const bool percent = tool == 3 && context.state.inputMode == 1;
+            const std::string_view base = tool == 3 ? (percent ? "100%" : "1.00") : "0.00";
+            DrawSceneDeckAxisFields(context, deck, y, {base, base, base});
+            y += 27.0F;
+            if (tool == 3) {
+                toggle("link-axes", "Link Axes", context.state.linkAxes);
+            }
+            [[maybe_unused]] const bool apply = DrawTextButton(
+                context, "apply-input", {deck.x + deck.width - 72.0F, y + 3.0F, 63.0F, 23.0F},
+                tool == 3 ? "RESET / APPLY" : "APPLY", true);
+            y += 31.0F;
+        }
+        if (beginSection(2, "SNAPPING")) {
+            if (tool == 2) {
+                toggle("angle-snap", "Angle Snap", context.state.angleSnap);
+                constexpr std::array<std::string_view, 7> kSteps{"1°", "5°", "10°", "15°",
+                                                                 "30°", "45°", "90°"};
+                auto result = cycle("angle-step", "Increment", kSteps, context.state.angleStep);
+                if (result.IsErr()) {
+                    ImGui::PopID();
+                    context.drawList.PopClipRect();
+                    return result;
+                }
+            } else if (tool == 3) {
+                toggle("scale-snap", "Scale Snap", context.state.animationSnap);
+                DrawSceneDeckRowLabel(context, deck, y, "Increment");
+                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                          "10%");
+                y += 25.0F;
+            } else {
+                toggle("grid-snap", "Grid", context.state.gridSnap);
+                if (tool == 4) {
+                    toggle("angle-snap", "Angle", context.state.angleSnap);
+                }
+                toggle("vertex-snap", "Vertex", context.state.vertexSnap);
+                toggle("surface-snap", "Surface", context.state.surfaceSnap);
+                if (tool == 1) {
+                    toggle("preserve-offset", "Preserve Offset", context.state.preserveOffset);
+                }
+            }
+        }
+        if (beginSection(3, "HELP")) {
+            if (tool == 1) {
+                help({"LMB drag gizmo", "Shift precision", "Alt drag duplicate"});
+            } else if (tool == 2) {
+                help({"LMB drag ring", "Shift precision", "Ctrl snap temporarily"});
+            } else if (tool == 3) {
+                help({"Drag center for uniform scale", "Drag axis for non-uniform scale",
+                      "Shift precision"});
+            } else {
+                help({"Drag pivot gizmo", "Hold V for vertex snap",
+                      "Reset restores original pivot"});
+            }
+        }
+    } else {
+        if (beginSection(0, "TOOL OPTIONS")) {
+            constexpr std::array<std::string_view, 5> kCategories{"Primitive", "Scene", "Light",
+                                                                  "Utility", "Asset"};
+            for (std::size_t i = 0; i < kCategories.size(); ++i) {
+                const EditorUiPreviewRect categoryButton{
+                    deck.x + 9.0F + static_cast<float>(i % 3) * 68.0F,
+                    y + 2.0F + static_cast<float>(i / 3) * 25.0F, 65.0F, 22.0F};
+                ImGui::PushID(static_cast<int>(i));
+                if (DrawTextButton(context, "create-category", categoryButton, kCategories[i],
+                                   context.state.createCategory == i)) {
+                    context.state.createCategory = i;
+                    context.state.createType = 0;
+                }
+                ImGui::PopID();
+            }
+            y += 55.0F;
+            constexpr std::array<std::array<std::string_view, 4>, 5> kTypes{{
+                {"Box", "Plane", "Sphere", "Cylinder"},
+                {"Empty", "Camera", "", ""},
+                {"Directional", "Point", "Spot", "Area"},
+                {"Volume", "Spline", "", ""},
+                {"Mesh", "Prefab", "", ""},
+            }};
+            constexpr std::array<std::array<ui_theme::EditorIconRole, 4>, 5> kTypeIcons{{
+                {ui_theme::EditorIconRole::EditorCreateBox,
+                 ui_theme::EditorIconRole::EditorCreatePlane,
+                 ui_theme::EditorIconRole::EditorCreateSphere,
+                 ui_theme::EditorIconRole::EditorCreateCylinder},
+                {ui_theme::EditorIconRole::EditorEntity, ui_theme::EditorIconRole::EditorCamera,
+                 ui_theme::EditorIconRole::EditorObject, ui_theme::EditorIconRole::EditorObject},
+                {ui_theme::EditorIconRole::EditorLight, ui_theme::EditorIconRole::EditorLight,
+                 ui_theme::EditorIconRole::EditorLight, ui_theme::EditorIconRole::EditorLight},
+                {ui_theme::EditorIconRole::EditorVolume, ui_theme::EditorIconRole::EditorSpline,
+                 ui_theme::EditorIconRole::EditorObject, ui_theme::EditorIconRole::EditorObject},
+                {ui_theme::EditorIconRole::EditorMesh, ui_theme::EditorIconRole::EditorPrefab,
+                 ui_theme::EditorIconRole::EditorObject, ui_theme::EditorIconRole::EditorObject},
+            }};
+            for (std::size_t i = 0; i < 4; ++i) {
+                const auto label = kTypes[context.state.createCategory][i];
+                if (label.empty()) {
+                    continue;
+                }
+                const EditorUiPreviewRect typeButton{
+                    deck.x + 9.0F + static_cast<float>(i % 2) * 104.0F,
+                    y + static_cast<float>(i / 2) * 37.0F, 100.0F, 34.0F};
+                ImGui::PushID(static_cast<int>(i));
+                const Interaction typeInteraction = Hit("create-type", typeButton);
+                if (typeInteraction.clicked) {
+                    context.state.createType = i;
+                }
+                ImGui::PopID();
+                const bool selected = context.state.createType == i;
+                DrawButtonBackground(context, typeButton, typeInteraction, selected, true);
+                auto typeIcon =
+                    Icon(context, kTypeIcons[context.state.createCategory][i],
+                         {typeButton.x + 7.0F, typeButton.y + 7.0F, 20.0F, 20.0F},
+                         selected ? context.palette.accentHigh : 0xFFFFFFFFU);
+                if (typeIcon.IsErr()) {
+                    ImGui::PopID();
+                    context.drawList.PopClipRect();
+                    return typeIcon;
+                }
+                TextVerticalCenter(context.drawList, typeButton, label,
+                                   selected ? context.palette.text
+                                            : context.palette.textSecondary,
+                                   33.0F, 9.0F);
+            }
+            y += 78.0F;
+            constexpr std::array<std::string_view, 2> kPlacement{"Click", "Drag"};
+            auto result =
+                cycle("placement", "Placement", kPlacement, context.state.createPlacement);
+            if (result.IsErr()) {
+                ImGui::PopID();
+                context.drawList.PopClipRect();
+                return result;
+            }
+            constexpr std::array<std::string_view, 3> kOrigins{"Center", "Base", "Corner"};
+            result = cycle("origin", "Origin", kOrigins, context.state.createOrigin);
+            if (result.IsErr()) {
+                ImGui::PopID();
+                context.drawList.PopClipRect();
+                return result;
+            }
+            constexpr std::array<std::string_view, 3> kParents{
+                "Scene Root", "Selected Object", "Selected Folder"};
+            result = cycle("parent", "Parent", kParents, context.state.createParent);
+            if (result.IsErr()) {
+                ImGui::PopID();
+                context.drawList.PopClipRect();
+                return result;
+            }
+            toggle("create-align", "Align to Surface", context.state.surfaceAlign);
+            toggle("create-auto-select", "Auto Select Created",
+                   context.state.autoSelectCreated);
+        }
+        if (beginSection(1, "PRECISE INPUT")) {
+            const std::size_t category = context.state.createCategory;
+            const std::size_t type = context.state.createType;
+            if (category == 0 && type == 0) {
+                DrawSceneDeckAxisFields(context, deck, y, {"100", "100", "100"});
+                y += 27.0F;
+                DrawSceneDeckRowLabel(context, deck, y, "Material");
+                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                          "Default Material  ...");
+                y += 25.0F;
+            } else if (category == 0 && type == 1) {
+                DrawSceneDeckRowLabel(context, deck, y, "Width");
+                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                          "100");
+                y += 25.0F;
+                DrawSceneDeckRowLabel(context, deck, y, "Length");
+                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                          "100");
+                y += 25.0F;
+            } else if (category == 0 && type == 2) {
+                DrawSceneDeckRowLabel(context, deck, y, "Radius");
+                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                          "50");
+                y += 25.0F;
+            } else if (category == 0 && type == 3) {
+                constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kCylinder{
+                    std::pair{"Radius", "50"}, std::pair{"Height", "100"},
+                    std::pair{"Sides", "16"}};
+                for (const auto& [label, value] : kCylinder) {
+                    DrawSceneDeckRowLabel(context, deck, y, label);
+                    DrawField(context,
+                              {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, value);
+                    y += 25.0F;
+                }
+            } else if (category == 1 || category == 2) {
+                DrawSceneDeckRowLabel(context, deck, y, "Name");
+                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                          category == 1 ? (type == 0 ? "Empty" : "Camera") : "New Light");
+                y += 25.0F;
+            } else if (category == 3 && type == 0) {
+                constexpr std::array<std::string_view, 3> kVolumeShapes{"Box", "Sphere",
+                                                                         "Capsule"};
+                static std::size_t volumeShape = 0;
+                auto result = cycle("volume-shape", "Shape", kVolumeShapes, volumeShape);
+                if (result.IsErr()) {
+                    ImGui::PopID();
+                    context.drawList.PopClipRect();
+                    return result;
+                }
+                DrawSceneDeckAxisFields(context, deck, y, {"100", "100", "100"});
+                y += 27.0F;
+            } else if (category == 3) {
+                DrawSceneDeckRowLabel(context, deck, y, "Spline Mode");
+                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                          "Open");
+                y += 25.0F;
+                DrawSceneDeckRowLabel(context, deck, y, "Tangent Mode");
+                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                          "Auto");
+                y += 25.0F;
+            } else {
+                DrawSceneDeckRowLabel(context, deck, y,
+                                      type == 0 ? "Mesh Asset" : "Prefab Asset");
+                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
+                          type == 0 ? "Select Mesh  ..." : "Select Prefab  ...");
+                y += 25.0F;
+                Text(context.drawList, {deck.x + 9.0F, y + 4.0F},
+                     "Click, drag from Assets, clear, or locate", context.palette.textMuted,
+                     8.0F);
+                y += 25.0F;
+            }
+        }
+        if (beginSection(2, "SNAPPING")) {
+            toggle("create-grid", "Grid", context.state.gridSnap);
+            toggle("create-vertex", "Vertex", context.state.vertexSnap);
+            toggle("create-surface", "Surface", context.state.surfaceSnap);
+        }
+        if (beginSection(3, "HELP")) {
+            help({"Choose an object type", "LMB place", "Esc cancel"});
+        }
     }
 
-    const EditorUiPreviewRect hint{deck.x + 9.0F, y + 8.0F, deck.width - 18.0F, 47.0F};
-    DrawInsetSurface(context, hint);
-    Text(context.drawList, {hint.x + 8.0F, hint.y + 8.0F}, "LMB select · Shift add · Alt remove",
-         context.palette.textMuted, 8.0F);
-    Text(context.drawList, {hint.x + 8.0F, hint.y + 25.0F},
-         "Drag empty space for marquee selection.", context.palette.textMuted, 8.0F);
+    ImGui::PopID();
+    context.drawList.PopClipRect();
     return Result<void>::Ok();
 }
 
@@ -1657,26 +1973,6 @@ void SceneCircle(ImDrawList& drawList, const SceneMapper& mapper, float x, float
     return Result<void>::Ok();
 }
 
-void DrawViewCube(DrawContext& context, const EditorUiPreviewRect& scene) {
-    const float x = scene.x + scene.width - 56.0F;
-    const float y = scene.y + 10.0F;
-    const std::array<ImVec2, 4> left{ImVec2{x, y + 16.0F}, ImVec2{x + 24.0F, y + 30.0F},
-                                     ImVec2{x + 24.0F, y + 47.0F}, ImVec2{x, y + 33.0F}};
-    context.drawList.AddConvexPolyFilled(left.data(), static_cast<int>(left.size()),
-                                         Srgb(67, 80, 82));
-    const std::array<ImVec2, 4> right{ImVec2{x + 24.0F, y + 30.0F}, ImVec2{x + 48.0F, y + 16.0F},
-                                      ImVec2{x + 48.0F, y + 33.0F}, ImVec2{x + 24.0F, y + 47.0F}};
-    context.drawList.AddConvexPolyFilled(right.data(), static_cast<int>(right.size()),
-                                         Srgb(82, 96, 98));
-    const std::array<ImVec2, 4> top{ImVec2{x, y + 16.0F}, ImVec2{x + 24.0F, y + 2.0F},
-                                    ImVec2{x + 48.0F, y + 16.0F}, ImVec2{x + 24.0F, y + 30.0F}};
-    context.drawList.AddConvexPolyFilled(top.data(), static_cast<int>(top.size()),
-                                         Srgb(120, 135, 137));
-    Text(context.drawList, {x + 18.0F, y + 9.0F}, "TOP", context.palette.text, 6.0F);
-    Text(context.drawList, {x + 3.0F, y + 27.0F}, "LEFT", context.palette.textSecondary, 5.0F);
-    Text(context.drawList, {x + 29.0F, y + 27.0F}, "FRONT", context.palette.textSecondary, 5.0F);
-}
-
 void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& scene) {
     const EditorUiPreviewRect hud{scene.x + 8.0F, scene.y + scene.height - 28.0F, 226.0F, 20.0F};
     Fill(context.drawList, hud, Srgb(10, 12, 11, 210), 3.0F);
@@ -1736,7 +2032,6 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& scene) {
     if (shadingIcon.IsErr()) {
         return shadingIcon;
     }
-    DrawViewCube(context, scene);
     DrawViewportHud(context, scene);
     return Result<void>::Ok();
 }
@@ -3294,10 +3589,10 @@ constexpr std::array kPreviewAssets{
     }
 
     const float drawerHeight = std::clamp(layout.viewport.height * 0.36F, 238.0F, 300.0F);
-    const EditorUiPreviewRect drawer{layout.viewport.x, layout.workTray.y - drawerHeight,
-                                     layout.viewport.width, drawerHeight};
+    const EditorUiPreviewRect drawer{
+        layout.viewport.x, layout.workTray.y + layout.workTray.height - drawerHeight,
+        layout.viewport.width, drawerHeight};
     Fill(context.drawList, drawer, context.palette.panel);
-    Stroke(context.drawList, drawer, context.palette.borderStrong);
     HorizontalLine(context.drawList, drawer.x, drawer.x + drawer.width, drawer.y,
                    context.palette.shadow, 2.0F);
     auto tabs = DrawDrawerTabs(context, drawer);
@@ -3306,10 +3601,16 @@ constexpr std::array kPreviewAssets{
     }
 
     const std::size_t activeTab = std::min(context.state.trayTab, kWorkTrayTabs.size() - 1);
-    if (activeTab == 0) {
-        return DrawAssetBrowserDrawer(context, drawer);
+    auto content = activeTab == 0 ? DrawAssetBrowserDrawer(context, drawer)
+                                  : DrawLogDrawer(context, drawer, activeTab == 1);
+    if (content.IsErr()) {
+        return content;
     }
-    return DrawLogDrawer(context, drawer, activeTab == 1);
+    VerticalLine(context.drawList, drawer.x, drawer.y, drawer.y + drawer.height,
+                 WithAlpha(context.palette.borderStrong, 124));
+    VerticalLine(context.drawList, drawer.x + drawer.width, drawer.y, drawer.y + drawer.height,
+                 WithAlpha(context.palette.borderStrong, 124));
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawWorkTray(DrawContext& context, const EditorUiPreviewLayout& layout)
@@ -3317,6 +3618,24 @@ constexpr std::array kPreviewAssets{
     auto drawer = DrawWorkTrayDrawer(context, layout);
     if (drawer.IsErr()) {
         return drawer;
+    }
+    if (context.state.trayOpen) {
+        const float drawerRight = layout.viewport.x + layout.viewport.width;
+        const float trayRight = layout.workTray.x + layout.workTray.width;
+        Fill(context.drawList,
+             {layout.workTray.x, layout.workTray.y,
+              layout.viewport.x - layout.workTray.x, layout.workTray.height},
+             context.palette.panel);
+        Fill(context.drawList,
+             {drawerRight, layout.workTray.y, trayRight - drawerRight,
+              layout.workTray.height},
+             context.palette.panel);
+        const ImU32 divider = WithAlpha(context.palette.borderStrong, 124);
+        VerticalLine(context.drawList, layout.viewport.x, layout.workTray.y,
+                     layout.workTray.y + layout.workTray.height, divider);
+        VerticalLine(context.drawList, drawerRight, layout.workTray.y,
+                     layout.workTray.y + layout.workTray.height, divider);
+        return Result<void>::Ok();
     }
     const EditorUiPreviewRect& tray = layout.workTray;
     DrawPanelHeaderSurface(context, tray);
@@ -3372,6 +3691,10 @@ constexpr std::array kPreviewAssets{
                                      context.palette.warning);
     Text(context.drawList, {tasksX, tray.y + (tray.height - tasksSize.y) * 0.5F}, kTasks,
          context.palette.textMuted, 8.0F);
+    const ImU32 divider = WithAlpha(context.palette.borderStrong, 124);
+    VerticalLine(context.drawList, layout.viewport.x, tray.y, tray.y + tray.height, divider);
+    VerticalLine(context.drawList, layout.viewport.x + layout.viewport.width, tray.y,
+                 tray.y + tray.height, divider);
     return Result<void>::Ok();
 }
 

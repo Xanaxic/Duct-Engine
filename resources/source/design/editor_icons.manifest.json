@@ -324,6 +324,34 @@
       "atlas": "duct_editor_icons"
     },
     {
+      "role": "EditorCreateBox",
+      "displayName": "Editor Create Box",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-box-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorCreatePlane",
+      "displayName": "Editor Create Plane",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-plane-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorCreateSphere",
+      "displayName": "Editor Create Sphere",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-sphere-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorCreateCylinder",
+      "displayName": "Editor Create Cylinder",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-cylinder-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
       "role": "EditorMesh",
       "displayName": "Editor Mesh",
       "class": "icon",
