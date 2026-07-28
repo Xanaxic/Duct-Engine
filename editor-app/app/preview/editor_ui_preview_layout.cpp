@@ -46,6 +46,7 @@ auto ScaleEditorUiPreviewMetrics(const EditorUiPreviewMetrics& metrics, float sc
     EditorUiPreviewMetrics scaled = metrics;
     scaled.titleBarHeight *= scale;
     scaled.globalToolbarHeight *= scale;
+    scaled.workspaceGap *= scale;
     scaled.contextToolbarHeight *= scale;
     scaled.toolRailWidth *= scale;
     scaled.contextDeckWidth *= scale;
@@ -83,11 +84,11 @@ auto BuildEditorUiPreviewViewportCells(const EditorUiPreviewRect& viewport, floa
 auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
                                 const EditorUiPreviewMetrics& metrics)
     -> Result<EditorUiPreviewLayout> {
-    const float fixedWidth =
-        metrics.toolRailWidth + metrics.contextDeckWidth + metrics.rightPanelWidth;
+    const float fixedWidth = metrics.toolRailWidth + metrics.contextDeckWidth +
+                             metrics.rightPanelWidth + metrics.workspaceGap * 5.0F;
     const float fixedHeight = metrics.titleBarHeight + metrics.globalToolbarHeight +
                               metrics.contextToolbarHeight + metrics.workTrayHeight +
-                              metrics.statusBarHeight;
+                              metrics.statusBarHeight + metrics.workspaceGap * 4.0F;
     if (!std::isfinite(logicalWidth) || !std::isfinite(logicalHeight) ||
         logicalWidth <= fixedWidth || logicalHeight <= fixedHeight) {
         return Result<EditorUiPreviewLayout>::Err(
@@ -96,15 +97,22 @@ auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
             ErrorSubsystem::Editor);
     }
 
-    const float workspaceY =
-        metrics.titleBarHeight + metrics.globalToolbarHeight + metrics.contextToolbarHeight;
+    const float globalToolbarBottom = metrics.titleBarHeight + metrics.globalToolbarHeight;
+    const float contextToolbarY = globalToolbarBottom + metrics.workspaceGap;
+    const float workspaceY = contextToolbarY + metrics.contextToolbarHeight + metrics.workspaceGap;
     const float statusY = logicalHeight - metrics.statusBarHeight;
-    const float trayY = statusY - metrics.workTrayHeight;
-    const float contentHeight = trayY - workspaceY;
-    const float viewportX = metrics.toolRailWidth + metrics.contextDeckWidth;
-    const float rightX = logicalWidth - metrics.rightPanelWidth;
-    const float viewportWidth = rightX - viewportX;
-    const float sceneHeight = std::max(0.0F, (contentHeight - metrics.rightPanelSplitterHeight) *
+    const float workspaceBottom = statusY - metrics.workspaceGap;
+    const float trayY = workspaceBottom - metrics.workTrayHeight;
+    const float contentBottom = trayY - metrics.workspaceGap;
+    const float contentHeight = contentBottom - workspaceY;
+    const float toolRailX = metrics.workspaceGap;
+    const float contextDeckX = toolRailX + metrics.toolRailWidth + metrics.workspaceGap;
+    const float viewportX = contextDeckX + metrics.contextDeckWidth + metrics.workspaceGap;
+    const float rightX = logicalWidth - metrics.workspaceGap - metrics.rightPanelWidth;
+    const float viewportRight = rightX - metrics.workspaceGap;
+    const float viewportWidth = viewportRight - viewportX;
+    const float rightPanelHeight = workspaceBottom - workspaceY;
+    const float sceneHeight = std::max(0.0F, (rightPanelHeight - metrics.rightPanelSplitterHeight) *
                                                  metrics.scenePanelRatio);
     const float inspectorY = workspaceY + sceneHeight + metrics.rightPanelSplitterHeight;
 
@@ -112,12 +120,14 @@ auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
     layout.titleBar = {0.0F, 0.0F, logicalWidth, metrics.titleBarHeight};
     layout.globalToolbar = {0.0F, metrics.titleBarHeight, logicalWidth,
                             metrics.globalToolbarHeight};
-    layout.contextToolbar = {0.0F, metrics.titleBarHeight + metrics.globalToolbarHeight,
-                             logicalWidth, metrics.contextToolbarHeight};
-    layout.toolRail = {0.0F, workspaceY, metrics.toolRailWidth,
-                       contentHeight + metrics.workTrayHeight};
-    layout.contextDeck = {metrics.toolRailWidth, workspaceY, metrics.contextDeckWidth,
-                          contentHeight};
+    layout.workspaceBackground = {0.0F, globalToolbarBottom, logicalWidth,
+                                  statusY - globalToolbarBottom};
+    layout.contextToolbar = {metrics.workspaceGap, contextToolbarY,
+                             logicalWidth - metrics.workspaceGap * 2.0F,
+                             metrics.contextToolbarHeight};
+    layout.toolRail = {toolRailX, workspaceY, metrics.toolRailWidth, workspaceBottom - workspaceY};
+    layout.contextDeck = {contextDeckX, workspaceY, metrics.contextDeckWidth,
+                          workspaceBottom - workspaceY};
     layout.viewport = {viewportX, workspaceY, viewportWidth, contentHeight};
     auto cellsResult = BuildEditorUiPreviewViewportCells(layout.viewport, metrics.viewportCellGap);
     if (cellsResult.IsErr()) {
@@ -128,9 +138,9 @@ auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
     layout.scenePanel = {rightX, workspaceY, metrics.rightPanelWidth, sceneHeight};
     layout.rightPanelSplitter = {rightX, workspaceY + sceneHeight, metrics.rightPanelWidth,
                                  metrics.rightPanelSplitterHeight};
-    layout.contextInspector = {rightX, inspectorY, metrics.rightPanelWidth, statusY - inspectorY};
-    layout.workTray = {metrics.toolRailWidth, trayY, rightX - metrics.toolRailWidth,
-                       metrics.workTrayHeight};
+    layout.contextInspector = {rightX, inspectorY, metrics.rightPanelWidth,
+                               workspaceBottom - inspectorY};
+    layout.workTray = {viewportX, trayY, viewportWidth, metrics.workTrayHeight};
     layout.statusBar = {0.0F, statusY, logicalWidth, metrics.statusBarHeight};
     return Result<EditorUiPreviewLayout>::Ok(layout);
 }

@@ -431,11 +431,42 @@ void VerticalLine(PreviewDrawList& drawList, float x, float y0, float y1, ImU32 
     drawList.AddLine({std::floor(x), y0}, {std::floor(x), y1}, color, thickness);
 }
 
+constexpr float kWorkspacePanelRounding = 3.0F;
+
+void DrawWorkspacePanelShadow(DrawContext& context, const EditorUiPreviewRect& rect) {
+    if (rect.width <= 0.0F || rect.height <= 0.0F) {
+        return;
+    }
+    const std::array<std::pair<float, ImU32>, 3> shadowLayers{
+        std::pair{3.0F, Srgb(0, 0, 0, 18)},
+        std::pair{2.0F, Srgb(0, 0, 0, 24)},
+        std::pair{1.0F, Srgb(0, 0, 0, 34)},
+    };
+    for (const auto& [spread, color] : shadowLayers) {
+        Fill(context.drawList,
+             {rect.x - spread, rect.y - spread, rect.width + spread * 2.0F,
+              rect.height + spread * 2.0F},
+             color, kWorkspacePanelRounding + spread);
+    }
+}
+
+void DrawWorkspacePanelFrame(DrawContext& context, const EditorUiPreviewRect& rect) {
+    if (rect.width <= 0.0F || rect.height <= 0.0F) {
+        return;
+    }
+    Stroke(context.drawList, rect, Srgb(34, 34, 34, 112), kWorkspacePanelRounding);
+}
+
 void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
-    context.drawList.AddRectFilledMultiColor(Min(rect), Max(rect), Srgb(24, 24, 23),
-                                             Srgb(24, 24, 23), context.palette.toolbar,
-                                             context.palette.toolbar);
-    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
+    Fill(context.drawList, rect, context.palette.toolbar, kWorkspacePanelRounding);
+    if (rect.width > kWorkspacePanelRounding * 2.0F) {
+        context.drawList.AddRectFilledMultiColor(
+            {rect.x + kWorkspacePanelRounding, rect.y},
+            {rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height}, Srgb(24, 24, 23),
+            Srgb(24, 24, 23), context.palette.toolbar, context.palette.toolbar);
+    }
+    HorizontalLine(context.drawList, rect.x + kWorkspacePanelRounding,
+                   rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height - 1.0F,
                    WithAlpha(context.palette.divider, 118));
 }
 
@@ -840,9 +871,7 @@ constexpr std::array kProfilerTools{
 
 [[nodiscard]] auto DrawToolRail(DrawContext& context, const EditorUiPreviewRect& rail)
     -> Result<void> {
-    Fill(context.drawList, rail, context.palette.chrome);
-    VerticalLine(context.drawList, rail.x + rail.width - 1.0F, rail.y, rail.y + rail.height,
-                 WithAlpha(context.palette.borderStrong, 112));
+    Fill(context.drawList, rail, context.palette.chrome, kWorkspacePanelRounding);
 
     const ImGuiIO& io = ImGui::GetIO();
     if (!io.WantTextInput) {
@@ -937,9 +966,7 @@ constexpr std::array kProfilerTools{
                                     std::span<const PageToolDescriptor> tools,
                                     std::size_t& selectedTool, const char* stableId)
     -> Result<void> {
-    Fill(context.drawList, rail, context.palette.chrome);
-    VerticalLine(context.drawList, rail.x + rail.width - 1.0F, rail.y, rail.y + rail.height,
-                 WithAlpha(context.palette.borderStrong, 112));
+    Fill(context.drawList, rail, context.palette.chrome, kWorkspacePanelRounding);
 
     ImGui::PushID(stableId);
     float y = rail.y + 4.0F;
@@ -1194,9 +1221,7 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
 
 [[nodiscard]] auto DrawContextDeck(DrawContext& context, const EditorUiPreviewRect& deck,
                                    float headerHeight) -> Result<void> {
-    Fill(context.drawList, deck, context.palette.panel);
-    VerticalLine(context.drawList, deck.x + deck.width, deck.y, deck.y + deck.height,
-                 WithAlpha(context.palette.border, 190));
+    Fill(context.drawList, deck, context.palette.panel, kWorkspacePanelRounding);
 
     const SceneToolDescriptor& activeTool =
         kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
@@ -1615,9 +1640,7 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
                                         std::string_view header, ui_theme::EditorIconRole iconRole,
                                         std::string_view toolLabel, std::string_view hint, float& y)
     -> Result<void> {
-    Fill(context.drawList, deck, context.palette.panel);
-    VerticalLine(context.drawList, deck.x + deck.width - 1.0F, deck.y, deck.y + deck.height,
-                 WithAlpha(context.palette.borderStrong, 124));
+    Fill(context.drawList, deck, context.palette.panel, kWorkspacePanelRounding);
 
     constexpr float kHeaderHeight = 27.0F;
     DrawPanelHeaderSurface(context, {deck.x, deck.y, deck.width, kHeaderHeight});
@@ -2310,7 +2333,7 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
 
 [[nodiscard]] auto DrawViewport(DrawContext& context, const EditorUiPreviewLayout& layout,
                                 float occludedBottom) -> Result<void> {
-    Fill(context.drawList, layout.viewport, context.palette.canvas);
+    Fill(context.drawList, layout.viewport, context.palette.canvas, kWorkspacePanelRounding);
 
     const std::size_t cellCount = context.state.viewportQuad ? layout.viewportCells.size() : 1U;
     const ImU32 cellBorder = WithAlpha(context.palette.borderStrong, 110);
@@ -2341,7 +2364,8 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
         }
 
         Stroke(context.drawList, cell,
-               active && context.state.viewportQuad ? context.palette.accent : cellBorder, 0.0F);
+               active && context.state.viewportQuad ? context.palette.accent : cellBorder,
+               context.state.viewportQuad ? 0.0F : kWorkspacePanelRounding);
 
         auto viewControls = DrawViewportViewControls(context, cell, kViewportCellLabels[index],
                                                      active, transportRect);
@@ -2381,7 +2405,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 [[nodiscard]] auto DrawMaterialWorkspaceCanvas(DrawContext& context,
                                                const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    Fill(context.drawList, layout.viewport, context.palette.canvas);
+    Fill(context.drawList, layout.viewport, context.palette.canvas, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, layout.viewportToolbar);
     TextVerticalCenter(context, layout.viewportToolbar, "M_PaintedSteel_Worn", context.palette.text,
                        10.0F, kFontBody);
@@ -2487,7 +2511,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 [[nodiscard]] auto DrawMaterialRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
     const EditorUiPreviewRect& parameters = layout.scenePanel;
-    Fill(context.drawList, parameters, context.palette.panel);
+    Fill(context.drawList, parameters, context.palette.panel, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, {parameters.x, parameters.y, parameters.width, 27.0F});
     TextVerticalCenter(context, {parameters.x, parameters.y, parameters.width, 27.0F},
                        "MATERIAL PARAMETERS", context.palette.textSecondary, 10.0F,
@@ -2509,13 +2533,8 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         y += 28.0F;
     }
 
-    Fill(context.drawList, layout.rightPanelSplitter, context.palette.shadow);
-    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
-                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
-                   layout.rightPanelSplitter.y + 1.0F, context.palette.borderStrong);
-
     const EditorUiPreviewRect& inspector = layout.contextInspector;
-    Fill(context.drawList, inspector, context.palette.panel);
+    Fill(context.drawList, inspector, context.palette.panel, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
     TextVerticalCenter(context, {inspector.x, inspector.y, inspector.width, 27.0F},
                        "NODE INSPECTOR", context.palette.textSecondary, 10.0F, kFontPanelTitle);
@@ -2555,7 +2574,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 [[nodiscard]] auto DrawAnimationWorkspaceCanvas(DrawContext& context,
                                                 const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    Fill(context.drawList, layout.viewport, context.palette.canvas);
+    Fill(context.drawList, layout.viewport, context.palette.canvas, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, layout.viewportToolbar);
     TextVerticalCenter(context, layout.viewportToolbar, "AN_Foundry_Idle", context.palette.text,
                        10.0F, kFontBody);
@@ -2730,7 +2749,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 [[nodiscard]] auto DrawAnimationRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
     const EditorUiPreviewRect& tracks = layout.scenePanel;
-    Fill(context.drawList, tracks, context.palette.panel);
+    Fill(context.drawList, tracks, context.palette.panel, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, {tracks.x, tracks.y, tracks.width, 27.0F});
     TextVerticalCenter(context, {tracks.x, tracks.y, tracks.width, 27.0F}, "RIG TRACKS",
                        context.palette.textSecondary, 10.0F, kFontPanelTitle);
@@ -2764,13 +2783,8 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         y += 26.0F;
     }
 
-    Fill(context.drawList, layout.rightPanelSplitter, context.palette.shadow);
-    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
-                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
-                   layout.rightPanelSplitter.y + 1.0F, context.palette.borderStrong);
-
     const EditorUiPreviewRect& inspector = layout.contextInspector;
-    Fill(context.drawList, inspector, context.palette.panel);
+    Fill(context.drawList, inspector, context.palette.panel, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
     TextVerticalCenter(context, {inspector.x, inspector.y, inspector.width, 27.0F}, "KEY INSPECTOR",
                        context.palette.textSecondary, 10.0F, kFontPanelTitle);
@@ -2803,7 +2817,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 [[nodiscard]] auto DrawProfilerWorkspaceCanvas(DrawContext& context,
                                                const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    Fill(context.drawList, layout.viewport, context.palette.canvas);
+    Fill(context.drawList, layout.viewport, context.palette.canvas, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, layout.viewportToolbar);
     TextVerticalCenter(context, layout.viewportToolbar, "FRAME CAPTURE · Editor",
                        context.palette.text, 10.0F, kFontBody);
@@ -2923,7 +2937,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 [[nodiscard]] auto DrawProfilerRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
     const EditorUiPreviewRect& hotspots = layout.scenePanel;
-    Fill(context.drawList, hotspots, context.palette.panel);
+    Fill(context.drawList, hotspots, context.palette.panel, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, {hotspots.x, hotspots.y, hotspots.width, 27.0F});
     TextVerticalCenter(context, {hotspots.x, hotspots.y, hotspots.width, 27.0F}, "HOTSPOTS",
                        context.palette.textSecondary, 10.0F, kFontPanelTitle);
@@ -2957,13 +2971,8 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         y += 28.0F;
     }
 
-    Fill(context.drawList, layout.rightPanelSplitter, context.palette.shadow);
-    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
-                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
-                   layout.rightPanelSplitter.y + 1.0F, context.palette.borderStrong);
-
     const EditorUiPreviewRect& inspector = layout.contextInspector;
-    Fill(context.drawList, inspector, context.palette.panel);
+    Fill(context.drawList, inspector, context.palette.panel, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
     TextVerticalCenter(context, {inspector.x, inspector.y, inspector.width, 27.0F},
                        "FRAME INSPECTOR", context.palette.textSecondary, 10.0F, kFontPanelTitle);
@@ -3175,9 +3184,9 @@ void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& r
     const ImU32 gradientBlack = Srgb(0, 0, 0, 38);
     const ImU32 dividerBlack = Srgb(0, 0, 0, 51);
 
-    context.drawList.AddRectFilledMultiColor(
-        {dividerX - kDividerGradientWidth, rect.y}, {dividerX, rect.y + rect.height},
-        transparentBlack, gradientBlack, gradientBlack, transparentBlack);
+    context.drawList.AddRectFilledMultiColor({dividerX - kDividerGradientWidth, rect.y},
+                                             {dividerX, rect.y + rect.height}, transparentBlack,
+                                             gradientBlack, gradientBlack, transparentBlack);
     Fill(context.drawList, {dividerX, rect.y, kDividerWidth, rect.height}, dividerBlack);
     context.drawList.AddRectFilledMultiColor(
         {dividerX + kDividerWidth, rect.y},
@@ -3186,8 +3195,8 @@ void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& r
 }
 
 void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, float y, float width,
-                                 std::string_view label, bool& expanded,
-                                 const EditorUiPreviewRect& interactionClip) {
+                                std::string_view label, bool& expanded,
+                                const EditorUiPreviewRect& interactionClip) {
     const EditorUiPreviewRect header{x, y, width, kInspectorSectionHeaderHeight};
     const EditorUiPreviewRect surface{x + 3.0F, y + 1.5F, width - 6.0F, 24.0F};
     const float hitLeft = std::max(header.x, interactionClip.x);
@@ -3198,8 +3207,7 @@ void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, f
         std::min(header.y + header.height, interactionClip.y + interactionClip.height);
     Interaction interaction{};
     if (hitRight > hitLeft && hitBottom > hitTop) {
-        interaction = Hit(context, id,
-                          {hitLeft, hitTop, hitRight - hitLeft, hitBottom - hitTop});
+        interaction = Hit(context, id, {hitLeft, hitTop, hitRight - hitLeft, hitBottom - hitTop});
     }
     if (interaction.clicked) {
         expanded = !expanded;
@@ -3214,26 +3222,25 @@ void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, f
         {surface.x + surface.width, surface.y + surface.height + 3.0F}, softShadow, softShadow,
         transparentBlack, transparentBlack);
     context.drawList.AddRectFilledMultiColor(
-        {header.x, surface.y}, {surface.x, surface.y + surface.height}, transparentBlack, softShadow,
-        softShadow, transparentBlack);
+        {header.x, surface.y}, {surface.x, surface.y + surface.height}, transparentBlack,
+        softShadow, softShadow, transparentBlack);
+    context.drawList.AddRectFilledMultiColor({surface.x + surface.width, surface.y},
+                                             {header.x + header.width, surface.y + surface.height},
+                                             softShadow, transparentBlack, transparentBlack,
+                                             softShadow);
+    context.drawList.AddRectFilledMultiColor({header.x, surface.y - 3.0F}, {surface.x, surface.y},
+                                             transparentBlack, transparentBlack, softShadow,
+                                             transparentBlack);
+    context.drawList.AddRectFilledMultiColor({surface.x + surface.width, surface.y - 3.0F},
+                                             {header.x + header.width, surface.y}, transparentBlack,
+                                             transparentBlack, transparentBlack, softShadow);
     context.drawList.AddRectFilledMultiColor(
-        {surface.x + surface.width, surface.y}, {header.x + header.width,
-                                                surface.y + surface.height},
-        softShadow, transparentBlack, transparentBlack, softShadow);
-    context.drawList.AddRectFilledMultiColor(
-        {header.x, surface.y - 3.0F}, {surface.x, surface.y}, transparentBlack, transparentBlack,
-        softShadow, transparentBlack);
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x + surface.width, surface.y - 3.0F}, {header.x + header.width, surface.y},
-        transparentBlack, transparentBlack, transparentBlack, softShadow);
-    context.drawList.AddRectFilledMultiColor(
-        {header.x, surface.y + surface.height},
-        {surface.x, surface.y + surface.height + 3.0F},
+        {header.x, surface.y + surface.height}, {surface.x, surface.y + surface.height + 3.0F},
         transparentBlack, softShadow, transparentBlack, transparentBlack);
     context.drawList.AddRectFilledMultiColor(
         {surface.x + surface.width, surface.y + surface.height},
-        {header.x + header.width, surface.y + surface.height + 3.0F}, softShadow,
-        transparentBlack, transparentBlack, transparentBlack);
+        {header.x + header.width, surface.y + surface.height + 3.0F}, softShadow, transparentBlack,
+        transparentBlack, transparentBlack);
     if (interaction.pressed) {
         Fill(context.drawList, surface, context.palette.surfaceActive);
     } else if (interaction.hovered) {
@@ -3245,30 +3252,30 @@ void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, f
     const ImU32 innerGlow = Srgb(34, 34, 34);
     const float surfaceRight = surface.x + surface.width;
     const float surfaceBottom = surface.y + surface.height;
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x + 1.0F, surface.y}, {surfaceRight - 1.0F, surface.y + 1.0F}, innerGlow,
-        innerGlow, transparentWhite, transparentWhite);
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x + 1.0F, surfaceBottom - 1.0F}, {surfaceRight - 1.0F, surfaceBottom},
-        transparentWhite, transparentWhite, innerGlow, innerGlow);
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x, surface.y + 1.0F}, {surface.x + 1.0F, surfaceBottom - 1.0F}, innerGlow,
-        transparentWhite, transparentWhite, innerGlow);
-    context.drawList.AddRectFilledMultiColor(
-        {surfaceRight - 1.0F, surface.y + 1.0F}, {surfaceRight, surfaceBottom - 1.0F},
-        transparentWhite, innerGlow, innerGlow, transparentWhite);
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x, surface.y}, {surface.x + 1.0F, surface.y + 1.0F}, innerGlow, innerGlow,
-        transparentWhite, innerGlow);
-    context.drawList.AddRectFilledMultiColor(
-        {surfaceRight - 1.0F, surface.y}, {surfaceRight, surface.y + 1.0F}, innerGlow, innerGlow,
-        innerGlow, transparentWhite);
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x, surfaceBottom - 1.0F}, {surface.x + 1.0F, surfaceBottom}, innerGlow,
-        transparentWhite, innerGlow, innerGlow);
-    context.drawList.AddRectFilledMultiColor(
-        {surfaceRight - 1.0F, surfaceBottom - 1.0F}, {surfaceRight, surfaceBottom},
-        transparentWhite, innerGlow, innerGlow, innerGlow);
+    context.drawList.AddRectFilledMultiColor({surface.x + 1.0F, surface.y},
+                                             {surfaceRight - 1.0F, surface.y + 1.0F}, innerGlow,
+                                             innerGlow, transparentWhite, transparentWhite);
+    context.drawList.AddRectFilledMultiColor({surface.x + 1.0F, surfaceBottom - 1.0F},
+                                             {surfaceRight - 1.0F, surfaceBottom}, transparentWhite,
+                                             transparentWhite, innerGlow, innerGlow);
+    context.drawList.AddRectFilledMultiColor({surface.x, surface.y + 1.0F},
+                                             {surface.x + 1.0F, surfaceBottom - 1.0F}, innerGlow,
+                                             transparentWhite, transparentWhite, innerGlow);
+    context.drawList.AddRectFilledMultiColor({surfaceRight - 1.0F, surface.y + 1.0F},
+                                             {surfaceRight, surfaceBottom - 1.0F}, transparentWhite,
+                                             innerGlow, innerGlow, transparentWhite);
+    context.drawList.AddRectFilledMultiColor({surface.x, surface.y},
+                                             {surface.x + 1.0F, surface.y + 1.0F}, innerGlow,
+                                             innerGlow, transparentWhite, innerGlow);
+    context.drawList.AddRectFilledMultiColor({surfaceRight - 1.0F, surface.y},
+                                             {surfaceRight, surface.y + 1.0F}, innerGlow, innerGlow,
+                                             innerGlow, transparentWhite);
+    context.drawList.AddRectFilledMultiColor({surface.x, surfaceBottom - 1.0F},
+                                             {surface.x + 1.0F, surfaceBottom}, innerGlow,
+                                             transparentWhite, innerGlow, innerGlow);
+    context.drawList.AddRectFilledMultiColor({surfaceRight - 1.0F, surfaceBottom - 1.0F},
+                                             {surfaceRight, surfaceBottom}, transparentWhite,
+                                             innerGlow, innerGlow, innerGlow);
     if (expanded) {
         Fill(context.drawList,
              {x + 8.0F, y + (kInspectorSectionHeaderHeight - 10.0F) * 0.5F, 1.0F, 10.0F},
@@ -3322,10 +3329,10 @@ void DrawInspectorCheckbox(DrawContext& context, const EditorUiPreviewRect& rect
                            bool indeterminate = false) {
     DrawInspectorInsetSurface(context, rect, 2.0F);
     if (checked) {
-        context.drawList.AddLine({rect.x + 4.0F, rect.y + 8.0F},
-                                 {rect.x + 7.0F, rect.y + 11.0F}, context.palette.accentHigh, 1.5F);
-        context.drawList.AddLine({rect.x + 7.0F, rect.y + 11.0F},
-                                 {rect.x + 12.0F, rect.y + 5.0F}, context.palette.accentHigh, 1.5F);
+        context.drawList.AddLine({rect.x + 4.0F, rect.y + 8.0F}, {rect.x + 7.0F, rect.y + 11.0F},
+                                 context.palette.accentHigh, 1.5F);
+        context.drawList.AddLine({rect.x + 7.0F, rect.y + 11.0F}, {rect.x + 12.0F, rect.y + 5.0F},
+                                 context.palette.accentHigh, 1.5F);
     } else if (indeterminate) {
         Fill(context.drawList, {rect.x + 6.0F, rect.y + 6.0F, 4.0F, 4.0F},
              context.palette.textMuted);
@@ -3349,11 +3356,10 @@ void DrawInspectorUtilityButton(DrawContext& context, const EditorUiPreviewRect&
 
 void DrawInspectorMeshThumbnail(DrawContext& context, const EditorUiPreviewRect& rect) {
     DrawInspectorInsetSurface(context, rect);
-    const EditorUiPreviewRect mesh{rect.x + rect.width * 0.38F, rect.y + 8.0F,
-                                   rect.width * 0.24F, rect.height - 16.0F};
+    const EditorUiPreviewRect mesh{rect.x + rect.width * 0.38F, rect.y + 8.0F, rect.width * 0.24F,
+                                   rect.height - 16.0F};
     context.drawList.AddRectFilledMultiColor(Min(mesh), Max(mesh), Srgb(101, 112, 113),
-                                             Srgb(48, 55, 56), Srgb(25, 29, 30),
-                                             Srgb(62, 70, 71));
+                                             Srgb(48, 55, 56), Srgb(25, 29, 30), Srgb(62, 70, 71));
     Stroke(context.drawList, mesh, context.palette.borderStrong);
     VerticalLine(context.drawList, mesh.x + mesh.width * 0.35F, mesh.y + 3.0F,
                  mesh.y + mesh.height - 3.0F, WithAlpha(context.palette.textSecondary, 100));
@@ -3377,7 +3383,7 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 
 [[nodiscard]] auto DrawInspector(DrawContext& context, const EditorUiPreviewRect& inspector)
     -> Result<void> {
-    Fill(context.drawList, inspector, context.palette.panel);
+    Fill(context.drawList, inspector, context.palette.panel, kWorkspacePanelRounding);
     DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
     TextVerticalCenter(context, {inspector.x, inspector.y, inspector.width, 27.0F},
                        "CONTEXT INSPECTOR", context.palette.textSecondary, 10.0F, kFontPanelTitle);
@@ -3391,9 +3397,9 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     float y = inspector.y + 27.0F;
     const EditorUiPreviewRect identity{inspector.x, y, inspector.width, 57.0F};
     DrawRaisedSurface(context, identity, context.palette.raised, 0.0F, false);
-    auto meshIcon = Icon(context, ui_theme::EditorIconRole::EditorMesh,
-                         {inspector.x + 11.0F, y + 16.0F, 18.0F, 18.0F},
-                         context.palette.accentHigh);
+    auto meshIcon =
+        Icon(context, ui_theme::EditorIconRole::EditorMesh,
+             {inspector.x + 11.0F, y + 16.0F, 18.0F, 18.0F}, context.palette.accentHigh);
     if (meshIcon.IsErr()) {
         return meshIcon;
     }
@@ -3401,9 +3407,8 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
          kFontBody);
     Text(context, {inspector.x + 38.0F, y + 31.0F}, "Static Mesh Actor", context.palette.textMuted,
          kFontBody);
-    DrawInspectorDropdownField(context,
-                               {inspector.x + inspector.width - 91.0F, y + 10.0F, 61.0F, 23.0F},
-                               "Static");
+    DrawInspectorDropdownField(
+        context, {inspector.x + inspector.width - 91.0F, y + 10.0F, 61.0F, 23.0F}, "Static");
     auto lock = Icon(context, ui_theme::EditorIconRole::EditorLock,
                      {inspector.x + inspector.width - 23.0F, y + 15.0F, 14.0F, 14.0F},
                      context.palette.textMuted);
@@ -3415,9 +3420,8 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     auto sectionExpanded = [&](InspectorSection section) -> bool& {
         return context.state.inspectorSections[static_cast<std::size_t>(section)];
     };
-    const EditorUiPreviewRect sectionsViewport{
-        inspector.x, y, inspector.width,
-        std::max(0.0F, inspector.y + inspector.height - y)};
+    const EditorUiPreviewRect sectionsViewport{inspector.x, y, inspector.width,
+                                               std::max(0.0F, inspector.y + inspector.height - y)};
     float sectionContentHeight =
         kInspectorSectionHeaderHeight * static_cast<float>(kInspectorSectionCount);
     for (std::size_t index = 0; index < kInspectorSectionCount; ++index) {
@@ -3425,14 +3429,12 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
             sectionContentHeight += kInspectorSectionBodyHeights[index];
         }
     }
-    float maxInspectorScroll =
-        std::max(0.0F, sectionContentHeight - sectionsViewport.height);
+    float maxInspectorScroll = std::max(0.0F, sectionContentHeight - sectionsViewport.height);
     constexpr float kScrollbarGutterWidth = 11.0F;
     const bool scrollbarVisible = maxInspectorScroll > 0.0F;
-    const float sectionWidth =
-        inspector.width - (scrollbarVisible ? kScrollbarGutterWidth : 0.0F);
-    const EditorUiPreviewRect sectionsContentViewport{
-        sectionsViewport.x, sectionsViewport.y, sectionWidth, sectionsViewport.height};
+    const float sectionWidth = inspector.width - (scrollbarVisible ? kScrollbarGutterWidth : 0.0F);
+    const EditorUiPreviewRect sectionsContentViewport{sectionsViewport.x, sectionsViewport.y,
+                                                      sectionWidth, sectionsViewport.height};
     context.state.inspectorScroll =
         std::clamp(context.state.inspectorScroll, 0.0F, maxInspectorScroll);
     const EditorUiPreviewRect outputViewport = context.drawList.ToOutput(sectionsViewport);
@@ -3484,8 +3486,8 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
         constexpr float kBodyHeight =
             kInspectorSectionBodyHeights[static_cast<std::size_t>(InspectorSection::StaticMesh)];
         DrawInspectorSectionBody(context, {inspector.x, y, sectionWidth, kBodyHeight});
-        TextVerticalCenter(context, {inspector.x, y, kInspectorLabelColumnWidth, kBodyHeight}, "Mesh",
-                           context.palette.textMuted, 12.0F, kFontBody);
+        TextVerticalCenter(context, {inspector.x, y, kInspectorLabelColumnWidth, kBodyHeight},
+                           "Mesh", context.palette.textMuted, 12.0F, kFontBody);
         const float contentX = inspector.x + kInspectorLabelColumnWidth + 9.0F;
         const EditorUiPreviewRect thumbnail{contentX, y + 8.0F, 55.0F, 62.0F};
         DrawInspectorMeshThumbnail(context, thumbnail);
@@ -3540,8 +3542,8 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
         const float segmentWidth = contentWidth / 3.0F;
         constexpr std::array<std::string_view, 3> kMobility{"Static", "Stationary", "Movable"};
         for (std::size_t index = 0; index < kMobility.size(); ++index) {
-            const EditorUiPreviewRect segment{
-                contentX + static_cast<float>(index) * segmentWidth, y + 2.0F, segmentWidth, 21.0F};
+            const EditorUiPreviewRect segment{contentX + static_cast<float>(index) * segmentWidth,
+                                              y + 2.0F, segmentWidth, 21.0F};
             DrawInspectorInsetSurface(context, segment, 2.0F);
             if (index == 2) {
                 Fill(context.drawList, segment, context.palette.accent);
@@ -3618,9 +3620,9 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
         std::clamp(context.state.inspectorScroll, 0.0F, maxInspectorScroll);
     if (maxInspectorScroll > 0.0F) {
         constexpr float kScrollbarWidth = 6.0F;
-        const EditorUiPreviewRect track{
-            inspector.x + inspector.width - kScrollbarWidth - 2.0F, sectionsViewport.y + 4.0F,
-            kScrollbarWidth, std::max(0.0F, sectionsViewport.height - 8.0F)};
+        const EditorUiPreviewRect track{inspector.x + inspector.width - kScrollbarWidth - 2.0F,
+                                        sectionsViewport.y + 4.0F, kScrollbarWidth,
+                                        std::max(0.0F, sectionsViewport.height - 8.0F)};
         const float thumbHeight =
             std::max(28.0F, track.height * sectionsViewport.height / sectionContentHeight);
         const float thumbTravel = std::max(0.0F, track.height - thumbHeight);
@@ -3648,15 +3650,7 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 
 [[nodiscard]] auto DrawRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    Fill(context.drawList, layout.scenePanel, context.palette.panel);
-    VerticalLine(context.drawList, layout.scenePanel.x, layout.scenePanel.y,
-                 layout.contextInspector.y + layout.contextInspector.height,
-                 context.palette.border);
-    context.drawList.AddRectFilledMultiColor(
-        {layout.scenePanel.x + 1.0F, layout.scenePanel.y},
-        {layout.scenePanel.x + 3.0F, layout.contextInspector.y + layout.contextInspector.height},
-        WithAlpha(context.palette.shadow, 104), WithAlpha(context.palette.shadow, 0),
-        WithAlpha(context.palette.shadow, 0), WithAlpha(context.palette.shadow, 104));
+    Fill(context.drawList, layout.scenePanel, context.palette.panel, kWorkspacePanelRounding);
     auto tabs = DrawSceneTabs(context, layout.scenePanel);
     if (tabs.IsErr()) {
         return tabs;
@@ -3665,16 +3659,6 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     if (tree.IsErr()) {
         return tree;
     }
-    Fill(context.drawList, layout.rightPanelSplitter, context.palette.panel);
-    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
-                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
-                   layout.rightPanelSplitter.y, context.palette.border);
-    context.drawList.AddRectFilledMultiColor(
-        {layout.rightPanelSplitter.x, layout.rightPanelSplitter.y + 1.0F},
-        {layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
-         layout.rightPanelSplitter.y + layout.rightPanelSplitter.height},
-        WithAlpha(context.palette.shadow, 104), WithAlpha(context.palette.shadow, 104),
-        WithAlpha(context.palette.shadow, 0), WithAlpha(context.palette.shadow, 0));
     return DrawInspector(context, layout.contextInspector);
 }
 
@@ -4296,9 +4280,8 @@ constexpr std::array kPreviewAssets{
     const float drawerHeight = std::clamp(layout.viewport.height * 0.36F, 238.0F, 300.0F);
     const EditorUiPreviewRect drawer{layout.viewport.x, WorkTrayDrawerTop(context, layout),
                                      layout.viewport.width, drawerHeight};
-    Fill(context.drawList, drawer, context.palette.panel);
-    HorizontalLine(context.drawList, drawer.x, drawer.x + drawer.width, drawer.y,
-                   context.palette.shadow, 2.0F);
+    DrawWorkspacePanelShadow(context, drawer);
+    Fill(context.drawList, drawer, context.palette.panel, kWorkspacePanelRounding);
     auto tabs = DrawDrawerTabs(context, drawer);
     if (tabs.IsErr()) {
         return tabs;
@@ -4310,10 +4293,7 @@ constexpr std::array kPreviewAssets{
     if (content.IsErr()) {
         return content;
     }
-    VerticalLine(context.drawList, drawer.x, drawer.y, drawer.y + drawer.height,
-                 WithAlpha(context.palette.borderStrong, 124));
-    VerticalLine(context.drawList, drawer.x + drawer.width, drawer.y, drawer.y + drawer.height,
-                 WithAlpha(context.palette.borderStrong, 124));
+    DrawWorkspacePanelFrame(context, drawer);
     return Result<void>::Ok();
 }
 
@@ -4333,11 +4313,6 @@ constexpr std::array kPreviewAssets{
         Fill(context.drawList,
              {drawerRight, layout.workTray.y, trayRight - drawerRight, layout.workTray.height},
              context.palette.panel);
-        const ImU32 divider = WithAlpha(context.palette.borderStrong, 124);
-        VerticalLine(context.drawList, layout.viewport.x, layout.workTray.y,
-                     layout.workTray.y + layout.workTray.height, divider);
-        VerticalLine(context.drawList, drawerRight, layout.workTray.y,
-                     layout.workTray.y + layout.workTray.height, divider);
         return Result<void>::Ok();
     }
     const EditorUiPreviewRect& tray = layout.workTray;
@@ -4390,10 +4365,6 @@ constexpr std::array kPreviewAssets{
                                      context.palette.warning);
     Text(context, {tasksX, tray.y + (tray.height - tasksSize.y) * 0.5F}, kTasks,
          context.palette.textMuted, kFontAnnotation);
-    const ImU32 divider = WithAlpha(context.palette.borderStrong, 124);
-    VerticalLine(context.drawList, layout.viewport.x, tray.y, tray.y + tray.height, divider);
-    VerticalLine(context.drawList, layout.viewport.x + layout.viewport.width, tray.y,
-                 tray.y + tray.height, divider);
     return Result<void>::Ok();
 }
 
@@ -4536,12 +4507,14 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     const bool contextDeckOpenForFrame = state.contextDeckOpen;
     EditorUiPreviewLayout activeLayout = layout;
     if (page == EditorUiPreviewWorkspacePage::Scene && !contextDeckOpenForFrame) {
-        const float reclaimedWidth = activeLayout.contextDeck.width;
+        const float reclaimedWidth = activeLayout.viewport.x - activeLayout.contextDeck.x;
         activeLayout.contextDeck.width = 0.0F;
-        activeLayout.viewport.x -= reclaimedWidth;
+        activeLayout.viewport.x = activeLayout.contextDeck.x;
         activeLayout.viewport.width += reclaimedWidth;
-        activeLayout.viewportToolbar.x -= reclaimedWidth;
+        activeLayout.viewportToolbar.x = activeLayout.contextDeck.x;
         activeLayout.viewportToolbar.width += reclaimedWidth;
+        activeLayout.workTray.x = activeLayout.viewport.x;
+        activeLayout.workTray.width = activeLayout.viewport.width;
         // Cells are derived from the viewport, so they have to be rebuilt against the
         // reclaimed width rather than shifted — a shift would keep the old cell size.
         auto cellsResult = BuildEditorUiPreviewViewportCells(activeLayout.viewport);
@@ -4549,6 +4522,16 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
             return Result<void>::Err(std::move(cellsResult).TakeError());
         }
         activeLayout.viewportCells = cellsResult.Unwrap();
+    }
+
+    Fill(context.drawList, activeLayout.workspaceBackground, Srgb(12, 12, 12));
+    const std::array workspacePanels{
+        activeLayout.contextToolbar, activeLayout.toolRail,   activeLayout.contextDeck,
+        activeLayout.viewport,       activeLayout.scenePanel, activeLayout.contextInspector,
+        activeLayout.workTray,
+    };
+    for (const auto& panel : workspacePanels) {
+        DrawWorkspacePanelShadow(context, panel);
     }
 
     auto drawActiveWorkspace = [&]() -> Result<void> {
@@ -4592,10 +4575,14 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     if (activeWorkspace.IsErr()) {
         return activeWorkspace;
     }
+    for (std::size_t index = 0; index + 1 < workspacePanels.size(); ++index) {
+        DrawWorkspacePanelFrame(context, workspacePanels[index]);
+    }
     auto tray = DrawWorkTray(context, activeLayout);
     if (tray.IsErr()) {
         return tray;
     }
+    DrawWorkspacePanelFrame(context, activeLayout.workTray);
     DrawStatusBar(context, activeLayout.statusBar);
     return Result<void>::Ok();
 }
