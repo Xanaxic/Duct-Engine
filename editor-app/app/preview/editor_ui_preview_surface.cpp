@@ -29,6 +29,8 @@ namespace duct::editor {
 namespace {
 
 struct PreviewChromePalette {
+    math::float4 borderLinear{};
+    math::float4 shadowLinear{};
     ImU32 background = 0;
     ImU32 toolbar = 0;
     ImU32 border = 0;
@@ -50,6 +52,9 @@ struct PreviewChromeGeometry {
     EditorUiPreviewRect maximize;
     EditorUiPreviewRect close;
 };
+
+constexpr float kEditorShellPrimaryDividerX = 167.0F;
+constexpr float kEditorShellPrimaryContentX = 177.0F;
 
 [[nodiscard]] auto Contains(const EditorUiPreviewRect& rect, const ImVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.y >= rect.y && point.x < rect.x + rect.width &&
@@ -103,8 +108,8 @@ void AddRegion(platform::WindowHitTestProvider& provider, platform::WindowHitTes
     constexpr float kDocumentWidth = 360.0F;
     const float documentX = (width - kDocumentWidth) * 0.5F;
     return {
-        .brand = {0.0F, 0.0F, 166.0F, kHeight},
-        .menus = {166.0F, 0.0F, 324.0F, kHeight},
+        .brand = {0.0F, 0.0F, kEditorShellPrimaryDividerX, kHeight},
+        .menus = {kEditorShellPrimaryDividerX, 0.0F, 324.0F, kHeight},
         .document = {documentX, 0.0F, kDocumentWidth, kHeight},
         .project = {projectX, 6.0F, kProjectWidth, 32.0F},
         .minimize = {minimizeX, 0.0F, kButtonWidth, kHeight},
@@ -155,26 +160,45 @@ void FillChromeRegion(ImDrawList& drawList, const EditorUiPreviewRect& rect, ImU
                                      kShadowBottom);
 }
 
+constexpr float kMinimumReadableFontSize = 11.0F;
+
+[[nodiscard]] auto ReadableFontSize(float fontSize) noexcept -> float {
+    return std::max(fontSize, kMinimumReadableFontSize);
+}
+
+[[nodiscard]] auto SnapTextPosition(ImVec2 position) noexcept -> ImVec2 {
+    const float framebufferScale = ImGui::GetIO().DisplayFramebufferScale.x;
+    if (!std::isfinite(framebufferScale) || framebufferScale <= 0.0F) {
+        return position;
+    }
+    return {std::round(position.x * framebufferScale) / framebufferScale,
+            std::round(position.y * framebufferScale) / framebufferScale};
+}
+
 [[nodiscard]] auto MeasureText(std::string_view text, float fontSize) -> ImVec2 {
-    return ImGui::GetFont()->CalcTextSizeA(fontSize, 10000.0F, 0.0F, text.data(),
+    return ImGui::GetFont()->CalcTextSizeA(ReadableFontSize(fontSize), 10000.0F, 0.0F, text.data(),
                                            text.data() + text.size());
+}
+
+void DrawText(ImDrawList& drawList, ImVec2 position, std::string_view text, ImU32 color,
+              float fontSize) {
+    drawList.AddText(ImGui::GetFont(), ReadableFontSize(fontSize), SnapTextPosition(position), color,
+                     text.data(), text.data() + text.size());
 }
 
 void DrawLabel(ImDrawList& drawList, const EditorUiPreviewRect& rect, std::string_view text,
                ImU32 color, float leftInset = 10.0F, float fontSize = 15.5F) {
     const ImVec2 textSize = MeasureText(text, fontSize);
-    drawList.AddText(ImGui::GetFont(), fontSize,
-                     {rect.x + leftInset, rect.y + (rect.height - textSize.y) * 0.5F}, color,
-                     text.data(), text.data() + text.size());
+    DrawText(drawList, {rect.x + leftInset, rect.y + (rect.height - textSize.y) * 0.5F}, text,
+             color, fontSize);
 }
 
 void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewRect& rect, std::string_view text,
                        ImU32 color, float fontSize = 15.5F) {
     const ImVec2 size = MeasureText(text, fontSize);
-    drawList.AddText(
-        ImGui::GetFont(), fontSize,
-        {rect.x + (rect.width - size.x) * 0.5F, rect.y + (rect.height - size.y) * 0.5F}, color,
-        text.data(), text.data() + text.size());
+    DrawText(drawList,
+             {rect.x + (rect.width - size.x) * 0.5F, rect.y + (rect.height - size.y) * 0.5F}, text,
+             color, fontSize);
 }
 
 [[nodiscard]] auto InvisibleRectButton(const char* id, const EditorUiPreviewRect& rect) -> bool {
@@ -217,18 +241,28 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewRect& rect, st
             return Result<PreviewChromePalette>::Err(std::move(result).TakeError());
         }
     }
+    auto borderLinear = ui_theme::TryColor(*ui->theme, ui_theme::UiColorRole::Border);
+    if (borderLinear.IsErr()) {
+        return Result<PreviewChromePalette>::Err(std::move(borderLinear).TakeError());
+    }
+    palette.borderLinear = borderLinear.Unwrap();
+    auto shadowLinear = ui_theme::TryColor(*ui->theme, ui_theme::UiColorRole::NavigationShadow);
+    if (shadowLinear.IsErr()) {
+        return Result<PreviewChromePalette>::Err(std::move(shadowLinear).TakeError());
+    }
+    palette.shadowLinear = shadowLinear.Unwrap();
 
     // Preview-only art direction. Keep Project Manager's shared token contract and
     // authored-sRGB -> linear runtime conversion intact while testing the Editor chassis.
     palette.background = PackSrgb(9, 9, 8);
-    palette.toolbar = PackSrgb(13, 13, 12);
+    palette.toolbar = PackSrgb(16, 16, 16);
     palette.border = PackSrgb(42, 42, 40);
     palette.text = PackSrgb(209, 209, 205);
     palette.secondary = PackSrgb(148, 148, 144);
     palette.accent = PackSrgb(244, 112, 24);
     palette.accentHovered = PackSrgb(255, 137, 40);
-    palette.control = PackSrgb(18, 18, 17);
-    palette.controlHover = PackSrgb(27, 27, 26);
+    palette.control = palette.toolbar;
+    palette.controlHover = PackSrgb(24, 24, 24);
     palette.dangerHover = PackSrgb(134, 39, 46);
     return Result<PreviewChromePalette>::Ok(palette);
 }
@@ -255,9 +289,9 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewRect& rect, st
 
 void DrawToolbarSeparator(ImDrawList& drawList, float x, const EditorUiPreviewRect& toolbar,
                           ImU32 color) {
-    const float pixelAlignedX = std::floor(x) + 0.5F;
+    const float pixelAlignedX = std::floor(x);
     drawList.AddLine({pixelAlignedX, toolbar.y + 8.0F},
-                     {pixelAlignedX, toolbar.y + toolbar.height - 8.0F}, color, 0.5F);
+                     {pixelAlignedX, toolbar.y + toolbar.height - 8.0F}, color, 1.0F);
 }
 
 // Baked graphite icons carry their own shading and cannot be recoloured, so an
@@ -303,18 +337,13 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
                                      const PreviewChromePalette& palette,
                                      EditorUiPreviewWorkspacePage& activeWorkspacePage)
     -> Result<void> {
-    drawList.AddRectFilledMultiColor(ToMin(toolbar), ToMax(toolbar), PackSrgb(18, 18, 17),
-                                     PackSrgb(18, 18, 17), palette.toolbar, palette.toolbar);
+    drawList.AddRectFilled(ToMin(toolbar), ToMax(toolbar), palette.toolbar);
     constexpr float kChromeShadowHeight = 4.0F;
     constexpr ImU32 kChromeShadowTop = IM_COL32(0, 0, 0, 112);
     constexpr ImU32 kChromeShadowBottom = IM_COL32(0, 0, 0, 0);
     drawList.AddRectFilledMultiColor(
         {toolbar.x, toolbar.y}, {toolbar.x + toolbar.width, toolbar.y + kChromeShadowHeight},
         kChromeShadowTop, kChromeShadowTop, kChromeShadowBottom, kChromeShadowBottom);
-    drawList.AddLine({toolbar.x, toolbar.y + toolbar.height - 0.5F},
-                     {toolbar.x + toolbar.width, toolbar.y + toolbar.height - 0.5F},
-                     WithAlpha(palette.border, 180), 1.0F);
-
     auto canvasResult = dgui::DguiCanvas::Create(frame);
     if (canvasResult.IsErr()) {
         return Result<void>::Err(std::move(canvasResult).TakeError());
@@ -327,7 +356,9 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
     constexpr float kIconSize = 20.0F;
     constexpr float kButtonGap = 2.0F;
     constexpr float kGroupGap = 9.0F;
-    const ImU32 separatorColor = WithAlpha(palette.border, 180);
+    auto separatorLinear = palette.borderLinear;
+    separatorLinear.w = 180.0F / 255.0F;
+    const ImU32 separatorColor = dgui::PackColor(separatorLinear);
     float leftX = toolbar.x + 8.0F;
     const float buttonY = toolbar.y + (toolbar.height - kButtonSize) * 0.5F;
     const std::array fileRoles{
@@ -380,7 +411,7 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
     }
     const float leftGroupEnd = leftX - kButtonGap;
     leftX = leftGroupEnd + kGroupGap;
-    DrawToolbarSeparator(drawList, leftX - 4.5F, toolbar, separatorColor);
+    DrawToolbarSeparator(drawList, kEditorShellPrimaryDividerX, toolbar, separatorColor);
 
     struct WorkspaceTab {
         std::string_view label;
@@ -396,7 +427,7 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
     constexpr float kWorkspaceTabWidth = 108.0F;
     constexpr float kWorkspaceTabRounding = 1.5F;
 
-    float tabX = leftX + 5.0F;
+    float tabX = kEditorShellPrimaryContentX;
     const float tabY = toolbar.y + 4.0F;
     constexpr float kTabHeight = 25.0F;
     for (std::size_t index = 0; index < workspaceTabs.size(); ++index) {
@@ -442,10 +473,10 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
         if (iconDrawn.IsErr()) {
             return iconDrawn;
         }
-        drawList.AddText(ImGui::GetFont(), kWorkspaceFontSize,
-                         {contentX + kWorkspaceIconSize + kWorkspaceIconGap,
-                          tabRect.y + (tabRect.height - textSize.y) * 0.5F + pressedOffset},
-                         tabText, tab.label.data(), tab.label.data() + tab.label.size());
+        DrawText(drawList,
+                 {contentX + kWorkspaceIconSize + kWorkspaceIconGap,
+                  tabRect.y + (tabRect.height - textSize.y) * 0.5F + pressedOffset},
+                 tab.label, tabText, kWorkspaceFontSize);
         if (active) {
             drawList.AddLine({tabRect.x, toolbar.y + 0.5F},
                              {tabRect.x + tabRect.width, toolbar.y + 0.5F}, palette.accent, 1.0F);
@@ -629,10 +660,12 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
             return drawn;
         }
     }
-    const float separatorX = chrome.brand.x + chrome.brand.width - 3.5F;
-    drawList.AddLine({separatorX, chrome.brand.y + 0.5F},
-                     {separatorX, chrome.brand.y + chrome.brand.height - 0.5F},
-                     WithAlpha(palette.border, 180), 0.5F);
+    const float separatorX = std::floor(chrome.brand.x + chrome.brand.width);
+    auto brandSeparatorLinear = palette.borderLinear;
+    brandSeparatorLinear.w = 180.0F / 255.0F;
+    drawList.AddLine({separatorX, chrome.brand.y},
+                     {separatorX, chrome.brand.y + chrome.brand.height - 1.0F},
+                     dgui::PackColor(brandSeparatorLinear), 1.0F);
 
     const ImU32 projectIconTint =
         Contains(chrome.project, mouse) ? palette.text : palette.secondary;
@@ -732,7 +765,8 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
                      chromePalette.border, 1.5F);
     DrawLabel(drawList, chromeGeometry.menus,
               "File   Edit   Create   Scene   Build   Debug   Tools   Window   Help",
-              chromePalette.secondary, 6.0F);
+              chromePalette.secondary,
+              kEditorShellPrimaryContentX - chromeGeometry.menus.x);
     DrawCenteredLabel(drawList, chromeGeometry.document, "foundry_blockout.ductscene  *",
                       chromePalette.secondary, 13.0F);
     DrawLabel(drawList, chromeGeometry.project, "Foundry Prototype", chromePalette.text, 31.0F,
@@ -749,6 +783,18 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
         ImGui::End();
         return workspace;
     }
+    constexpr float kGlobalToolbarShadowHeight = 8.0F;
+    auto globalToolbarShadowTop = chromePalette.shadowLinear;
+    globalToolbarShadowTop.w = 224.0F / 255.0F;
+    auto globalToolbarShadowBottom = chromePalette.shadowLinear;
+    globalToolbarShadowBottom.w = 0.0F;
+    const float globalToolbarBottom = layout.globalToolbar.y + layout.globalToolbar.height;
+    drawList.AddRectFilledMultiColor(
+        {layout.globalToolbar.x, globalToolbarBottom},
+        {layout.globalToolbar.x + layout.globalToolbar.width,
+         globalToolbarBottom + kGlobalToolbarShadowHeight},
+        dgui::PackColor(globalToolbarShadowTop), dgui::PackColor(globalToolbarShadowTop),
+        dgui::PackColor(globalToolbarShadowBottom), dgui::PackColor(globalToolbarShadowBottom));
 
     auto maximizedResult = engine.window->IsMaximized();
     if (maximizedResult.IsErr()) {
