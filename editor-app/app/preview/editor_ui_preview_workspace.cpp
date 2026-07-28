@@ -53,6 +53,7 @@ struct WorkspacePalette {
     ImU32 text = Srgb(209, 209, 205);
     ImU32 textSecondary = Srgb(153, 153, 149);
     ImU32 textMuted = Srgb(96, 96, 92);
+    ImU32 textOnAccent = Srgb(255, 255, 255);
     ImU32 accent = Srgb(244, 112, 24);
     ImU32 accentHigh = Srgb(255, 137, 40);
     ImU32 accentBorder = Srgb(123, 52, 10);
@@ -82,10 +83,32 @@ struct WorkspacePalette {
         target = dgui::PackColor(color.Unwrap());
         return Result<void>::Ok();
     };
-    std::array<Result<void>, 3> colorResults = {
+    std::array colorResults = {
+        assign(palette.chrome, ui_theme::UiColorRole::SurfaceChrome),
+        assign(palette.canvas, ui_theme::UiColorRole::SurfaceCanvas),
+        assign(palette.panel, ui_theme::UiColorRole::SurfacePanel),
+        assign(palette.toolbar, ui_theme::UiColorRole::SurfaceToolbar),
+        assign(palette.raised, ui_theme::UiColorRole::SurfaceRaised),
+        assign(palette.raisedHover, ui_theme::UiColorRole::SurfaceRaisedHover),
+        assign(palette.control, ui_theme::UiColorRole::SurfaceControl),
+        assign(palette.controlHover, ui_theme::UiColorRole::SurfaceControlHover),
+        assign(palette.inset, ui_theme::UiColorRole::SurfaceInset),
         assign(palette.border, ui_theme::UiColorRole::Border),
         assign(palette.borderStrong, ui_theme::UiColorRole::BorderStrong),
         assign(palette.divider, ui_theme::UiColorRole::Divider),
+        assign(palette.text, ui_theme::UiColorRole::TextPrimary),
+        assign(palette.textSecondary, ui_theme::UiColorRole::TextSecondary),
+        assign(palette.textMuted, ui_theme::UiColorRole::TextDisabled),
+        assign(palette.textOnAccent, ui_theme::UiColorRole::TextOnAccent),
+        assign(palette.accent, ui_theme::UiColorRole::Accent),
+        assign(palette.accentHigh, ui_theme::UiColorRole::AccentHovered),
+        assign(palette.accentBorder, ui_theme::UiColorRole::AccentActive),
+        assign(palette.surfaceActive, ui_theme::UiColorRole::SurfaceActive),
+        assign(palette.surfaceSelected, ui_theme::UiColorRole::SurfaceSelected),
+        assign(palette.shadow, ui_theme::UiColorRole::NavigationShadow),
+        assign(palette.success, ui_theme::UiColorRole::Success),
+        assign(palette.warning, ui_theme::UiColorRole::Warning),
+        assign(palette.error, ui_theme::UiColorRole::Error),
     };
     for (auto& result : colorResults) {
         if (result.IsErr()) {
@@ -639,20 +662,19 @@ struct SceneToolDescriptor {
 };
 
 constexpr std::array kSceneTools{
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorSelect, "Select Tool", "Q",
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorSelect, "Select", "Q",
                         "Click or drag to select"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorMove, "Move Tool", "W",
-                        "Drag an axis or plane"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorRotate, "Rotate Tool", "E",
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorMove, "Move", "W", "Drag an axis or plane"},
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorRotate, "Rotate", "E",
                         "Drag a rotation ring"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorScale, "Scale Tool", "R",
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorScale, "Scale", "R",
                         "Drag an axis or center handle"},
     // Combined gizmo: move, rotate and scale handles on one widget.
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorMove, "Transform Tool", "T",
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorTransform, "Transform", "T",
                         "Move, rotate and scale on one gizmo"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorPivot, "Pivot Tool", "Insert",
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorPivot, "Pivot", "Insert",
                         "Edit the object pivot"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorCreateGeometry, "Create Tool", "Shift+A",
+    SceneToolDescriptor{ui_theme::EditorIconRole::EditorCreateGeometry, "Create", "Shift+A",
                         "Choose an object and place it", true},
 };
 static_assert(kSceneTools.size() == kSceneToolCount,
@@ -739,18 +761,17 @@ constexpr std::array kProfilerTools{
         }
         const bool selected = context.state.selectedTool == index;
         if (selected) {
-            DrawRaisedSurface(context, button, context.palette.surfaceSelected);
-            Stroke(context.drawList, button, context.palette.accentBorder, 1.5F);
+            Fill(context.drawList, button, context.palette.surfaceSelected, 1.0F);
             Fill(context.drawList, {button.x, button.y, 2.0F, button.height},
                  context.palette.accent);
         } else if (interaction.hovered) {
-            DrawRaisedSurface(context, button, context.palette.raisedHover);
+            Fill(context.drawList, button, context.palette.raisedHover, 1.0F);
         }
         auto iconResult =
-            Icon(context, kSceneTools[index].role,
-                 {button.x + 4.5F, button.y + 4.5F, 20.0F, 20.0F},
+            Icon(context, kSceneTools[index].role, {button.x + 5.5F, button.y + 5.5F, 18.0F, 18.0F},
                  selected ? context.palette.accentHigh
-                          : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU));
+                          : (interaction.hovered ? context.palette.text
+                                                 : context.palette.textSecondary));
         if (iconResult.IsErr()) {
             return iconResult;
         }
@@ -763,11 +784,10 @@ constexpr std::array kProfilerTools{
         const EditorUiPreviewRect tooltip{rail.x + rail.width + 7.0F, hoveredToolY, 174.0F, 43.0F};
         Fill(foreground, tooltip, Srgb(24, 24, 23, 248), 2.0F);
         Stroke(foreground, tooltip, WithAlpha(context.palette.borderStrong, 210), 2.0F);
-        Text(foreground, {tooltip.x + 9.0F, tooltip.y + 6.0F}, tool.label,
-             context.palette.text, kFontBody);
+        Text(foreground, {tooltip.x + 9.0F, tooltip.y + 6.0F}, tool.label, context.palette.text,
+             kFontBody);
         const ImVec2 shortcutSize = Measure(tool.shortcut, kFontBody);
-        Text(foreground,
-             {tooltip.x + tooltip.width - shortcutSize.x - 9.0F, tooltip.y + 7.0F},
+        Text(foreground, {tooltip.x + tooltip.width - shortcutSize.x - 9.0F, tooltip.y + 7.0F},
              tool.shortcut, context.palette.accentHigh, kFontBody);
         Text(foreground, {tooltip.x + 9.0F, tooltip.y + 23.0F}, tool.hint,
              context.palette.textMuted, kFontAnnotation);
@@ -775,10 +795,9 @@ constexpr std::array kProfilerTools{
 
     const EditorUiPreviewRect panelButton{rail.x + 2.0F, rail.y + rail.height - 33.0F, 29.0F,
                                           29.0F};
-    auto panelResult = DrawIconButton(context, "toggle-context-deck", panelButton,
-                                      ui_theme::EditorIconRole::EditorPanel,
-                                      context.state.contextDeckOpen,
-                                      context.palette.accentHigh, 19.0F);
+    auto panelResult = DrawIconButton(
+        context, "toggle-context-deck", panelButton, ui_theme::EditorIconRole::EditorPanel,
+        context.state.contextDeckOpen, context.palette.accentHigh, 19.0F);
     if (panelResult.IsErr()) {
         return Result<void>::Err(std::move(panelResult).TakeError());
     }
@@ -813,18 +832,17 @@ constexpr std::array kProfilerTools{
         }
         const bool selected = selectedTool == index;
         if (selected) {
-            DrawRaisedSurface(context, button, context.palette.surfaceSelected);
-            Stroke(context.drawList, button, context.palette.accentBorder, 1.5F);
+            Fill(context.drawList, button, context.palette.surfaceSelected, 1.0F);
             Fill(context.drawList, {button.x, button.y, 2.0F, button.height},
                  context.palette.accent);
         } else if (interaction.hovered) {
-            DrawRaisedSurface(context, button, context.palette.raisedHover);
+            Fill(context.drawList, button, context.palette.raisedHover, 1.0F);
         }
-        auto iconResult = Icon(
-            context, tools[index].role,
-            {button.x + 4.5F, button.y + 4.5F, 20.0F, 20.0F},
-            selected ? context.palette.accentHigh
-                     : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU));
+        auto iconResult =
+            Icon(context, tools[index].role, {button.x + 5.5F, button.y + 5.5F, 18.0F, 18.0F},
+                 selected ? context.palette.accentHigh
+                          : (interaction.hovered ? context.palette.text
+                                                 : context.palette.textSecondary));
         if (iconResult.IsErr()) {
             ImGui::PopID();
             return iconResult;
@@ -884,27 +902,92 @@ void DrawSectionHeader(DrawContext& context, float x, float y, float width,
                        29.0F, kFontPanelTitle);
 }
 
+void DrawDeckSectionHeader(DrawContext& context, float x, float y, float width,
+                           std::string_view label, bool expanded) {
+    constexpr float kHeight = 22.0F;
+    const float chevronX = x + 12.0F;
+    const float chevronY = y + kHeight * 0.5F;
+    if (expanded) {
+        context.drawList.AddLine({chevronX - 3.0F, chevronY - 2.0F}, {chevronX, chevronY + 1.0F},
+                                 context.palette.textMuted, 1.0F);
+        context.drawList.AddLine({chevronX, chevronY + 1.0F}, {chevronX + 3.0F, chevronY - 2.0F},
+                                 context.palette.textMuted, 1.0F);
+    } else {
+        context.drawList.AddLine({chevronX - 1.0F, chevronY - 3.0F}, {chevronX + 2.0F, chevronY},
+                                 context.palette.textMuted, 1.0F);
+        context.drawList.AddLine({chevronX + 2.0F, chevronY}, {chevronX - 1.0F, chevronY + 3.0F},
+                                 context.palette.textMuted, 1.0F);
+    }
+
+    TextVerticalCenter(context.drawList, {x, y, width, kHeight}, label,
+                       context.palette.textSecondary, 22.0F, kFontPanelTitle);
+    const float labelEnd = x + 22.0F + Measure(label, kFontPanelTitle).x + 9.0F;
+    context.drawList.AddRectFilledMultiColor(
+        {labelEnd, y + kHeight - 2.0F}, {x + width - 9.0F, y + kHeight},
+        WithAlpha(context.palette.borderStrong, 18), WithAlpha(context.palette.borderStrong, 18),
+        WithAlpha(context.palette.shadow, 104), WithAlpha(context.palette.shadow, 104));
+}
+
 void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enabled) {
-    // A deck section shows up to six of these at once. Painting the track, the border
-    // and the knob in accent put 18 orange elements in one column and drowned out the
-    // region's real focus, so "on" is carried by a light knob against a lifted track:
-    // still unambiguous, but it spends no accent budget.
-    Fill(context.drawList, rect, enabled ? context.palette.raisedHover : context.palette.inset,
-         8.0F);
-    Stroke(context.drawList, rect, enabled ? context.palette.borderStrong : context.palette.border,
-           8.0F);
-    HorizontalLine(context.drawList, rect.x + 7.0F, rect.x + rect.width - 7.0F, rect.y + 1.0F,
-                   WithAlpha(context.palette.shadow, 220));
-    const float knobX = enabled ? rect.x + rect.width - 8.0F : rect.x + 8.0F;
-    context.drawList.AddCircleFilled({knobX, rect.y + rect.height * 0.5F}, 5.0F,
-                                     enabled ? context.palette.text : context.palette.textMuted);
-    context.drawList.AddCircle({knobX, rect.y + rect.height * 0.5F}, 5.0F,
-                               enabled ? WithAlpha(context.palette.text, 90)
-                                       : context.palette.borderStrong);
+    const EditorUiPreviewRect box{rect.x + rect.width - 14.0F,
+                                  rect.y + (rect.height - 14.0F) * 0.5F, 14.0F, 14.0F};
+    Fill(context.drawList, box, context.palette.inset, 1.0F);
+    Stroke(context.drawList, box, WithAlpha(context.palette.border, 190), 1.0F);
+    HorizontalLine(context.drawList, box.x + 1.0F, box.x + box.width - 1.0F, box.y + 1.0F,
+                   WithAlpha(context.palette.shadow, 190));
+    if (enabled) {
+        context.drawList.AddLine({box.x + 3.0F, box.y + 7.0F}, {box.x + 6.0F, box.y + 10.0F},
+                                 context.palette.accent, 1.5F);
+        context.drawList.AddLine({box.x + 6.0F, box.y + 10.0F}, {box.x + 11.0F, box.y + 4.0F},
+                                 context.palette.accentHigh, 1.5F);
+    }
+}
+
+void DrawDeckInsetControlSurface(DrawContext& context, const EditorUiPreviewRect& rect,
+                                 float rounding = 1.0F) {
+    Fill(context.drawList, rect, context.palette.inset, rounding);
+    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 178), rounding);
+    const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
+    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                   rect.y + 1.0F, WithAlpha(context.palette.shadow, 210));
+    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                   rect.y + rect.height - 1.0F, WithAlpha(context.palette.borderStrong, 24));
+}
+
+void DrawDeckField(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view value) {
+    DrawDeckInsetControlSurface(context, rect);
+    TextVerticalCenter(context.drawList, rect, value, context.palette.text, 7.0F, kFontBody);
+}
+
+[[nodiscard]] auto DrawDeckSegmentButton(DrawContext& context, const char* id,
+                                         const EditorUiPreviewRect& rect, std::string_view label,
+                                         bool active) -> bool {
+    const Interaction interaction = Hit(id, rect);
+    if (active && !interaction.pressed) {
+        context.drawList.AddRectFilledMultiColor(
+            Min(rect), Max(rect), context.palette.accent, context.palette.accent,
+            context.palette.accentBorder, context.palette.accentBorder);
+        HorizontalLine(context.drawList, rect.x + 1.0F, rect.x + rect.width - 1.0F, rect.y + 1.0F,
+                       WithAlpha(context.palette.accentHigh, 170));
+        HorizontalLine(context.drawList, rect.x + 1.0F, rect.x + rect.width - 1.0F,
+                       rect.y + rect.height - 1.0F, WithAlpha(context.palette.shadow, 120));
+        Stroke(context.drawList, rect, context.palette.accentBorder, 1.0F);
+    } else if (active && interaction.pressed) {
+        Fill(context.drawList, rect, context.palette.accentBorder, 1.0F);
+        HorizontalLine(context.drawList, rect.x + 1.0F, rect.x + rect.width - 1.0F, rect.y + 1.0F,
+                       WithAlpha(context.palette.shadow, 180));
+    } else if (interaction.hovered) {
+        Fill(context.drawList, rect, context.palette.controlHover, 1.0F);
+    }
+    TextCentered(context.drawList, rect, label,
+                 active ? context.palette.textOnAccent : context.palette.textSecondary, kFontBody);
+    return interaction.clicked;
 }
 
 void DrawField(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view value) {
-    DrawInsetSurface(context, rect);
+    Fill(context.drawList, rect, context.palette.control, 1.0F);
+    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
+                   context.palette.borderStrong);
     TextVerticalCenter(context.drawList, rect, value, context.palette.text, 7.0F, kFontBody);
 }
 
@@ -927,8 +1010,6 @@ constexpr float kDeckControlHeight = 22.0F;
 void DrawDeckRowLabel(DrawContext& context, float x, float y, std::string_view label) {
     TextVerticalCenter(context.drawList, {x, y, 74.0F, 25.0F}, label, context.palette.textMuted,
                        8.0F, kFontBody);
-    HorizontalLine(context.drawList, x + 8.0F, x + 80.0F, y + 24.0F,
-                   WithAlpha(context.palette.divider, 110));
 }
 
 void DrawSceneDeckRowLabel(DrawContext& context, const EditorUiPreviewRect& deck, float y,
@@ -948,18 +1029,17 @@ void DrawSceneDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& dec
     DrawSwitch(context, toggle, value);
 }
 
-[[nodiscard]] auto
-DrawSceneDeckCycleRow(DrawContext& context, const EditorUiPreviewRect& deck, float y,
-                      const char* id, std::string_view label,
-                      std::span<const std::string_view> values, std::size_t& selected)
-    -> Result<void> {
+[[nodiscard]] auto DrawSceneDeckCycleRow(DrawContext& context, const EditorUiPreviewRect& deck,
+                                         float y, const char* id, std::string_view label,
+                                         std::span<const std::string_view> values,
+                                         std::size_t& selected) -> Result<void> {
     DrawSceneDeckRowLabel(context, deck, y, label);
     const EditorUiPreviewRect field{deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F};
     const Interaction interaction = Hit(id, field);
     if (interaction.clicked && !values.empty()) {
         selected = (selected + 1) % values.size();
     }
-    DrawField(context, field, values[std::min(selected, values.size() - 1)]);
+    DrawDeckField(context, field, values[std::min(selected, values.size() - 1)]);
     return Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
                 {field.x + field.width - 17.0F, field.y + 5.0F, 12.0F, 12.0F},
                 context.palette.textSecondary);
@@ -979,7 +1059,7 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
     float x = deck.x + kDeckInset;
     for (std::size_t index = 0; index < kAxes.size(); ++index) {
         const EditorUiPreviewRect field{x, y + 2.0F, fieldWidth, kDeckControlHeight};
-        DrawInsetSurface(context, field);
+        DrawDeckInsetControlSurface(context, field);
         TextVerticalCenter(context.drawList, field, kAxes[index], colors[index], 6.0F,
                            kFontAnnotation);
         TextVerticalCenter(context.drawList, field, values[index], context.palette.text, 17.0F,
@@ -988,22 +1068,27 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
     }
 }
 
-constexpr float kContextStripHeight = 28.0F;
-
 [[nodiscard]] auto DrawContextDeck(DrawContext& context, const EditorUiPreviewRect& deck,
                                    float headerHeight) -> Result<void> {
     Fill(context.drawList, deck, context.palette.panel);
     VerticalLine(context.drawList, deck.x + deck.width, deck.y, deck.y + deck.height,
-                 WithAlpha(context.palette.borderStrong, 124));
+                 WithAlpha(context.palette.border, 190));
 
+    const SceneToolDescriptor& activeTool =
+        kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
     const EditorUiPreviewRect header{deck.x, deck.y, deck.width, headerHeight};
     DrawPanelHeaderSurface(context, header);
     const Interaction headerInteraction = Hit("collapse-context-deck", header);
     if (headerInteraction.clicked) {
         context.state.contextDeckOpen = false;
     }
-    TextVerticalCenter(context.drawList, header,
-                       "CONTEXT DECK", context.palette.textSecondary, 10.0F, kFontPanelTitle);
+    TextVerticalCenter(context.drawList, header, activeTool.label, context.palette.text, 10.0F,
+                       kFontPanelTitle);
+    const ImVec2 shortcutSize = Measure(activeTool.shortcut, kFontAnnotation);
+    Text(context.drawList,
+         {deck.x + deck.width - shortcutSize.x - 28.0F,
+          deck.y + (headerHeight - shortcutSize.y) * 0.5F},
+         activeTool.shortcut, context.palette.textMuted, kFontAnnotation);
     const ImU32 collapseColor =
         headerInteraction.hovered ? context.palette.textSecondary : context.palette.textMuted;
     const ImVec2 collapseCenter{deck.x + deck.width - 13.0F, deck.y + 13.0F};
@@ -1014,53 +1099,30 @@ constexpr float kContextStripHeight = 28.0F;
                              1.0F);
 
     float y = deck.y + headerHeight;
-    const EditorUiPreviewRect identity{deck.x, y, deck.width, kContextStripHeight};
-    Fill(context.drawList, identity, context.palette.raised);
-    HorizontalLine(context.drawList, identity.x, identity.x + identity.width,
-                   identity.y + identity.height - 1.0F,
-                   WithAlpha(context.palette.shadow, 240));
-    const SceneToolDescriptor& activeTool =
-        kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
-    const EditorUiPreviewRect identityIcon{deck.x + 7.0F, y + 3.0F, 22.0F, 22.0F};
-    DrawInsetSurface(context, identityIcon);
-    auto toolIcon = Icon(context, activeTool.role,
-                         {identityIcon.x + 3.0F, identityIcon.y + 3.0F, 16.0F, 16.0F});
-    if (toolIcon.IsErr()) {
-        return toolIcon;
-    }
-    TextVerticalCenter(context.drawList, {deck.x + 37.0F, y, 118.0F, kContextStripHeight},
-                       activeTool.label, context.palette.text, 0.0F, kFontBody);
-    const ImVec2 shortcutSize = Measure(activeTool.shortcut, kFontAnnotation);
-    Text(context.drawList,
-         {deck.x + deck.width - shortcutSize.x - 10.0F,
-          y + (kContextStripHeight - shortcutSize.y) * 0.5F},
-         activeTool.shortcut, context.palette.textMuted, kFontAnnotation);
-    y += kContextStripHeight;
 
     const std::size_t tool = std::min(context.state.selectedTool, kSceneTools.size() - 1);
     const float contentTop = y;
     if (ImGui::IsMouseHoveringRect({deck.x, contentTop},
                                    {deck.x + deck.width, deck.y + deck.height})) {
-        context.state.deckScroll[tool] =
-            std::clamp(context.state.deckScroll[tool] - ImGui::GetIO().MouseWheel * 28.0F, 0.0F,
-                       420.0F);
+        context.state.deckScroll[tool] = std::clamp(
+            context.state.deckScroll[tool] - ImGui::GetIO().MouseWheel * 28.0F, 0.0F, 420.0F);
     }
     y -= context.state.deckScroll[tool];
-    context.drawList.PushClipRect({deck.x, contentTop},
-                                  {deck.x + deck.width, deck.y + deck.height}, true);
+    context.drawList.PushClipRect({deck.x, contentTop}, {deck.x + deck.width, deck.y + deck.height},
+                                  true);
     ImGui::PushID(static_cast<int>(tool));
 
     auto beginSection = [&](std::size_t section, std::string_view label) {
-        y += 4.0F;
-        DrawSectionHeader(context, deck.x, y, deck.width, label);
+        y += 3.0F;
         ImGui::PushID(static_cast<int>(section));
-        const Interaction interaction = Hit("section-toggle", {deck.x, y, deck.width, 25.0F});
+        const Interaction interaction = Hit("section-toggle", {deck.x, y, deck.width, 22.0F});
         ImGui::PopID();
         if (interaction.clicked) {
-            context.state.toolSections[tool][section] =
-                !context.state.toolSections[tool][section];
+            context.state.toolSections[tool][section] = !context.state.toolSections[tool][section];
         }
-        y += 25.0F;
+        DrawDeckSectionHeader(context, deck.x, y, deck.width, label,
+                              context.state.toolSections[tool][section]);
+        y += 22.0F;
         return context.state.toolSections[tool][section];
     };
     auto cycle = [&](const char* id, std::string_view label,
@@ -1075,54 +1137,52 @@ constexpr float kContextStripHeight = 28.0F;
         y += 25.0F;
     };
     auto help = [&](std::initializer_list<std::string_view> lines) {
-        const float height = 12.0F + static_cast<float>(lines.size()) * 16.0F;
-        const EditorUiPreviewRect box{deck.x + 9.0F, y + 6.0F, deck.width - 18.0F, height};
-        DrawInsetSurface(context, box);
-        float lineY = box.y + 7.0F;
+        const float height = 7.0F + static_cast<float>(lines.size()) * 15.0F;
+        float lineY = y + 6.0F;
         for (const auto line : lines) {
-            Text(context.drawList, {box.x + 8.0F, lineY}, line, context.palette.textMuted,
+            Text(context.drawList, {deck.x + 12.0F, lineY}, line, context.palette.textMuted,
                  kFontAnnotation);
-            lineY += 16.0F;
+            lineY += 15.0F;
         }
-        y += height + 12.0F;
+        y += height;
     };
-    constexpr std::array<std::string_view, 3> kSpaces{"World", "Local", "Parent"};
-    constexpr std::array<std::string_view, 2> kPivotModes{"Pivot", "Center"};
     constexpr std::array<std::string_view, 2> kInputModes{"Delta", "Absolute"};
     constexpr std::array<std::string_view, 4> kConstraints{"X", "Y", "Z", "Free"};
-    std::size_t spaceIndex = context.state.spaceLocal ? 1 : 0;
-    std::size_t pivotIndex = context.state.pivotCenter ? 1 : 0;
 
     if (Is(tool, SceneTool::Select)) {
         if (beginSection(0, "TOOL OPTIONS")) {
             constexpr std::array<std::string_view, 3> kScopes{"Object", "Prefab Root", "Parent"};
-            auto result = cycle("selection-scope", "Selection Scope", kScopes,
-                                context.state.selectionScope);
+            auto result =
+                cycle("selection-scope", "Selection Scope", kScopes, context.state.selectionScope);
             if (result.IsErr()) {
                 ImGui::PopID();
                 context.drawList.PopClipRect();
                 return result;
             }
             DrawSceneDeckRowLabel(context, deck, y, "Marquee Mode");
-            if (DrawTextButton(context, "marquee-intersect",
-                               {deck.x + 88.0F, y + 2.0F, 66.0F, 22.0F}, "Intersect",
-                               !context.state.marqueeContain)) {
+            const EditorUiPreviewRect marqueeGroup{deck.x + 88.0F, y + 2.0F, deck.width - 98.0F,
+                                                   22.0F};
+            DrawDeckInsetControlSurface(context, marqueeGroup);
+            if (DrawDeckSegmentButton(context, "marquee-intersect",
+                                      {marqueeGroup.x, marqueeGroup.y, 66.0F, marqueeGroup.height},
+                                      "Intersect", !context.state.marqueeContain)) {
                 context.state.marqueeContain = false;
             }
-            if (DrawTextButton(context, "marquee-contain",
-                               {deck.x + 156.0F, y + 2.0F, 61.0F, 22.0F}, "Contain",
-                               context.state.marqueeContain)) {
+            if (DrawDeckSegmentButton(context, "marquee-contain",
+                                      {marqueeGroup.x + 67.0F, marqueeGroup.y,
+                                       marqueeGroup.width - 67.0F, marqueeGroup.height},
+                                      "Contain", context.state.marqueeContain)) {
                 context.state.marqueeContain = true;
             }
             y += 25.0F;
             toggle("select-through", "Select Through", context.state.selectThrough);
             toggle("ignore-locked", "Ignore Locked", context.state.ignoreLocked);
             constexpr std::array<std::string_view, 6> kFilters{"Geometry", "Prefab", "Light",
-                                                               "Camera", "Volume", "Empty"};
+                                                               "Camera",   "Volume", "Empty"};
             for (std::size_t i = 0; i < kFilters.size(); ++i) {
                 DrawSceneDeckRowLabel(context, deck, y, kFilters[i]);
-                const EditorUiPreviewRect filterToggle{
-                    deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
+                const EditorUiPreviewRect filterToggle{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F,
+                                                       16.0F};
                 ImGui::PushID(static_cast<int>(i));
                 const Interaction filterHit = Hit("selection-filter", filterToggle);
                 ImGui::PopID();
@@ -1134,31 +1194,16 @@ constexpr float kContextStripHeight = 28.0F;
             }
         }
         if (beginSection(3, "HELP")) {
-            help({"LMB select", "Shift add · Alt remove",
-                  "Drag empty space for marquee selection"});
+            help(
+                {"LMB select", "Shift add · Alt remove", "Drag empty space for marquee selection"});
         }
     } else if (tool >= static_cast<std::size_t>(SceneTool::Move) &&
                tool <= static_cast<std::size_t>(SceneTool::Pivot)) {
         if (beginSection(0, "TOOL OPTIONS")) {
-            auto result = cycle("space", "Space", kSpaces, spaceIndex);
-            if (result.IsErr()) {
-                ImGui::PopID();
-                context.drawList.PopClipRect();
-                return result;
-            }
-            context.state.spaceLocal = spaceIndex == 1;
-            if (!Is(tool, SceneTool::Pivot)) {
-                result = cycle("pivot-mode", "Pivot Mode", kPivotModes, pivotIndex);
-                if (result.IsErr()) {
-                    ImGui::PopID();
-                    context.drawList.PopClipRect();
-                    return result;
-                }
-                context.state.pivotCenter = pivotIndex == 1;
-            }
             if (Is(tool, SceneTool::Move) || Is(tool, SceneTool::Transform) ||
                 (Is(tool, SceneTool::Scale) && !context.state.scaleUniform)) {
-                result = cycle("constraint", "Constraint", kConstraints, context.state.constraint);
+                auto result =
+                    cycle("constraint", "Constraint", kConstraints, context.state.constraint);
                 if (result.IsErr()) {
                     ImGui::PopID();
                     context.drawList.PopClipRect();
@@ -1168,7 +1213,11 @@ constexpr float kContextStripHeight = 28.0F;
                 DrawSceneDeckRowLabel(context, deck, y, "Constraint");
                 const EditorUiPreviewRect disabledField{
                     deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F};
-                DrawInsetSurface(context, disabledField);
+                Fill(context.drawList, disabledField, context.palette.control, 1.0F);
+                HorizontalLine(context.drawList, disabledField.x,
+                               disabledField.x + disabledField.width,
+                               disabledField.y + disabledField.height - 1.0F,
+                               context.palette.border);
                 TextVerticalCenter(context.drawList, disabledField, "Free",
                                    WithAlpha(context.palette.textMuted, 90), 7.0F, kFontBody);
                 context.state.constraint = 3;
@@ -1221,10 +1270,7 @@ constexpr float kContextStripHeight = 28.0F;
             if (Is(tool, SceneTool::Scale)) {
                 toggle("link-axes", "Link Axes", context.state.linkAxes);
             }
-            [[maybe_unused]] const bool apply = DrawTextButton(
-                context, "apply-input", {deck.x + deck.width - 72.0F, y + 3.0F, 63.0F, 23.0F},
-                Is(tool, SceneTool::Scale) ? "RESET / APPLY" : "APPLY", true);
-            y += 31.0F;
+            y += 4.0F;
         }
         if (beginSection(2, "SNAPPING")) {
             if (Is(tool, SceneTool::Rotate)) {
@@ -2990,34 +3036,59 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
     return Result<void>::Ok();
 }
 
+void DrawInspectorInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
+                               float rounding = 1.0F) {
+    Fill(context.drawList, rect, context.palette.inset, rounding);
+    Stroke(context.drawList, rect, context.palette.border, rounding);
+    const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
+    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                   rect.y + 1.0F, WithAlpha(context.palette.shadow, 138));
+    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                   rect.y + rect.height - 1.0F, WithAlpha(context.palette.borderStrong, 24));
+}
+
+void DrawInspectorField(DrawContext& context, const EditorUiPreviewRect& rect,
+                        std::string_view value) {
+    DrawInspectorInsetSurface(context, rect);
+    TextVerticalCenter(context.drawList, rect, value, context.palette.text, 7.0F, kFontBody);
+}
+
+constexpr float kInspectorSectionHeaderHeight = 30.0F;
+
 void DrawInspectorSectionHeader(DrawContext& context, float x, float y, float width,
                                 std::string_view label, bool collapsed) {
-    DrawPanelHeaderSurface(context, {x, y, width, 25.0F});
-    Fill(context.drawList, {x + 7.0F, y + 6.0F, 2.0F, 13.0F},
-         collapsed ? WithAlpha(context.palette.borderStrong, 150)
-                   : WithAlpha(context.palette.accent, 170),
-         1.0F);
+    const EditorUiPreviewRect header{x, y, width, kInspectorSectionHeaderHeight};
+    Fill(context.drawList, header, context.palette.toolbar);
+    context.drawList.AddRectFilledMultiColor(
+        {x, y + kInspectorSectionHeaderHeight - 2.0F},
+        {x + width, y + kInspectorSectionHeaderHeight}, WithAlpha(context.palette.borderStrong, 18),
+        WithAlpha(context.palette.borderStrong, 18), WithAlpha(context.palette.shadow, 96),
+        WithAlpha(context.palette.shadow, 96));
+    if (!collapsed) {
+        Fill(context.drawList,
+             {x + 8.0F, y + (kInspectorSectionHeaderHeight - 10.0F) * 0.5F, 1.0F, 10.0F},
+             WithAlpha(context.palette.accent, 210));
+    }
+    const float chevronY = y + kInspectorSectionHeaderHeight * 0.5F;
     if (collapsed) {
-        context.drawList.AddLine({x + 15.0F, y + 9.0F}, {x + 18.0F, y + 12.0F},
+        context.drawList.AddLine({x + 15.0F, chevronY - 3.0F}, {x + 18.0F, chevronY},
                                  context.palette.textMuted, 1.0F);
-        context.drawList.AddLine({x + 18.0F, y + 12.0F}, {x + 15.0F, y + 15.0F},
+        context.drawList.AddLine({x + 18.0F, chevronY}, {x + 15.0F, chevronY + 3.0F},
                                  context.palette.textMuted, 1.0F);
     } else {
-        context.drawList.AddLine({x + 14.0F, y + 10.0F}, {x + 17.0F, y + 13.0F},
+        context.drawList.AddLine({x + 14.0F, chevronY - 2.0F}, {x + 17.0F, chevronY + 1.0F},
                                  context.palette.textMuted, 1.0F);
-        context.drawList.AddLine({x + 17.0F, y + 13.0F}, {x + 20.0F, y + 10.0F},
+        context.drawList.AddLine({x + 17.0F, chevronY + 1.0F}, {x + 20.0F, chevronY - 2.0F},
                                  context.palette.textMuted, 1.0F);
     }
-    TextVerticalCenter(context.drawList, {x, y, width, 25.0F}, label, context.palette.textSecondary,
-                       29.0F, kFontPanelTitle);
+    TextVerticalCenter(context.drawList, header, label, context.palette.textSecondary, 29.0F,
+                       kFontPanelTitle);
 }
 
 void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
                           std::string_view label, const std::array<std::string_view, 3>& values) {
     TextVerticalCenter(context.drawList, {x, y, 76.0F, 27.0F}, label, context.palette.textMuted,
                        8.0F, kFontBody);
-    HorizontalLine(context.drawList, x + 8.0F, x + 77.0F, y + 26.0F,
-                   WithAlpha(context.palette.divider, 110));
     // Axis markers, not emphasis: X used the accent itself, which made every Transform
     // row compete with the region's actual selection highlight. Muted to match the deck.
     const std::array kAxisColors{Srgb(186, 96, 96), Srgb(104, 160, 108), Srgb(98, 130, 186)};
@@ -3026,7 +3097,7 @@ void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
     for (std::size_t index = 0; index < values.size(); ++index) {
         const EditorUiPreviewRect field{startX + static_cast<float>(index) * (fieldWidth + 3.0F),
                                         y + 2.0F, fieldWidth, 23.0F};
-        DrawInsetSurface(context, field);
+        DrawInspectorInsetSurface(context, field);
         Fill(context.drawList, {field.x + 4.0F, field.y + 4.0F, 2.0F, field.height - 8.0F},
              kAxisColors[index], 1.0F);
         TextVerticalCenter(context.drawList, field, values[index], context.palette.text, 10.0F,
@@ -3070,7 +3141,7 @@ void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
     y += 54.0F;
 
     DrawInspectorSectionHeader(context, inspector.x, y, inspector.width, "TRANSFORM", false);
-    y += 25.0F;
+    y += kInspectorSectionHeaderHeight;
     DrawInspectorAxisRow(context, inspector.x, y, inspector.width, "Position",
                          {"416.00", "-128.00", "64.00"});
     y += 27.0F;
@@ -3082,11 +3153,11 @@ void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
     y += 29.0F;
 
     DrawInspectorSectionHeader(context, inspector.x, y, inspector.width, "PREFAB", false);
-    y += 25.0F;
+    y += kInspectorSectionHeaderHeight;
     TextVerticalCenter(context.drawList, {inspector.x, y, 78.0F, 27.0F}, "Source",
                        context.palette.textMuted, 8.0F, kFontBody);
-    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
-              "PF_CoolingTank_02");
+    DrawInspectorField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
+                       "PF_CoolingTank_02");
     y += 27.0F;
     TextVerticalCenter(context.drawList, {inspector.x, y, 118.0F, 25.0F}, "Instance Overrides",
                        context.palette.textMuted, 8.0F, kFontBody);
@@ -3097,14 +3168,14 @@ void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
     y += 27.0F;
 
     DrawInspectorSectionHeader(context, inspector.x, y, inspector.width, "MESH RENDERER", false);
-    y += 25.0F;
+    y += kInspectorSectionHeaderHeight;
     TextVerticalCenter(context.drawList, {inspector.x, y, 78.0F, 27.0F}, "Mesh",
                        context.palette.textMuted, 8.0F, kFontBody);
-    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
-              "SM_CoolingTank_B");
+    DrawInspectorField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
+                       "SM_CoolingTank_B");
     y += 29.0F;
     const EditorUiPreviewRect material{inspector.x + 8.0F, y, inspector.width - 16.0F, 43.0F};
-    DrawInsetSurface(context, material);
+    DrawInspectorInsetSurface(context, material);
     const EditorUiPreviewRect thumb{material.x + 5.0F, material.y + 5.0F, 32.0F, 32.0F};
     context.drawList.AddRectFilledMultiColor(Min(thumb), Max(thumb), Srgb(112, 132, 136),
                                              Srgb(54, 68, 72), Srgb(31, 39, 41), Srgb(20, 25, 26));
@@ -3117,7 +3188,7 @@ void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
     constexpr std::array<std::string_view, 3> kCollapsed{"COLLISION", "RENDERING", "TAGS"};
     for (const auto label : kCollapsed) {
         DrawInspectorSectionHeader(context, inspector.x, y, inspector.width, label, true);
-        y += 25.0F;
+        y += kInspectorSectionHeaderHeight;
     }
     return Result<void>::Ok();
 }
@@ -3127,7 +3198,12 @@ void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
     Fill(context.drawList, layout.scenePanel, context.palette.panel);
     VerticalLine(context.drawList, layout.scenePanel.x, layout.scenePanel.y,
                  layout.contextInspector.y + layout.contextInspector.height,
-                 WithAlpha(context.palette.borderStrong, 100));
+                 context.palette.border);
+    context.drawList.AddRectFilledMultiColor(
+        {layout.scenePanel.x + 1.0F, layout.scenePanel.y},
+        {layout.scenePanel.x + 3.0F, layout.contextInspector.y + layout.contextInspector.height},
+        WithAlpha(context.palette.shadow, 104), WithAlpha(context.palette.shadow, 0),
+        WithAlpha(context.palette.shadow, 0), WithAlpha(context.palette.shadow, 104));
     auto tabs = DrawSceneTabs(context, layout.scenePanel);
     if (tabs.IsErr()) {
         return tabs;
@@ -3136,13 +3212,16 @@ void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
     if (tree.IsErr()) {
         return tree;
     }
-    Fill(context.drawList, layout.rightPanelSplitter, context.palette.shadow);
+    Fill(context.drawList, layout.rightPanelSplitter, context.palette.panel);
     HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
                    layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
-                   layout.rightPanelSplitter.y + 1.0F, context.palette.borderStrong);
-    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
-                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
-                   layout.rightPanelSplitter.y + 2.0F, WithAlpha(context.palette.borderStrong, 92));
+                   layout.rightPanelSplitter.y, context.palette.border);
+    context.drawList.AddRectFilledMultiColor(
+        {layout.rightPanelSplitter.x, layout.rightPanelSplitter.y + 1.0F},
+        {layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
+         layout.rightPanelSplitter.y + layout.rightPanelSplitter.height},
+        WithAlpha(context.palette.shadow, 104), WithAlpha(context.palette.shadow, 104),
+        WithAlpha(context.palette.shadow, 0), WithAlpha(context.palette.shadow, 0));
     return DrawInspector(context, layout.contextInspector);
 }
 

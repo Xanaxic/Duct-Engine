@@ -317,6 +317,13 @@
       "atlas": "duct_editor_icons"
     },
     {
+      "role": "EditorTransform",
+      "displayName": "Editor Transform",
+      "class": "icon",
+      "source": "icons/20/icon-editor-transform-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
       "role": "EditorCreateGeometry",
       "displayName": "Editor Create Geometry",
       "class": "icon",
