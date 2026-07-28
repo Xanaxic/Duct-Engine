@@ -50,7 +50,7 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
     }
 
     std::vector<UiFontAssetDesc> fonts;
-    fonts.reserve(8);
+    fonts.reserve(10);
     fonts.push_back(UiFontAssetDesc{
         .family = "Inter",
         .style = "SemiBold",
@@ -80,6 +80,22 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
         .style = "Regular",
         .path = interRegular.Unwrap(),
         .sizePx = 12.0F * dpiScale,
+    });
+    // Dense editor chrome needs body/annotation steps below the 12px launcher minimum.
+    // These must exist as baked entries: the renderer does not advertise
+    // ImGuiBackendFlags_RendererHasTextures, so the atlas is uploaded once and an
+    // unbaked size would rasterise glyphs that never reach the GPU.
+    fonts.push_back(UiFontAssetDesc{
+        .family = "Inter",
+        .style = "Regular",
+        .path = interRegular.Unwrap(),
+        .sizePx = 11.0F * dpiScale,
+    });
+    fonts.push_back(UiFontAssetDesc{
+        .family = "Inter",
+        .style = "Regular",
+        .path = interRegular.Unwrap(),
+        .sizePx = 10.0F * dpiScale,
     });
     // Product surfaces may use these larger typography steps directly. Keep them as
     // independently baked fonts: scaling a smaller static-atlas glyph makes the whole UI soft.

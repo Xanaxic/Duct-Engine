@@ -2,6 +2,8 @@
 
 #include "engine/core/error/result.h"
 
+#include <array>
+
 namespace duct::editor {
 
 struct EditorUiPreviewRect {
@@ -21,6 +23,7 @@ struct EditorUiPreviewMetrics {
     float workTrayHeight = 29.0F;
     float statusBarHeight = 22.0F;
     float viewportToolbarHeight = 28.0F;
+    float viewportCellGap = 2.0F;
     float rightPanelSplitterHeight = 3.0F;
     float scenePanelRatio = 0.42F;
 };
@@ -32,6 +35,12 @@ struct EditorUiPreviewLayout {
     EditorUiPreviewRect toolRail;
     EditorUiPreviewRect contextDeck;
     EditorUiPreviewRect viewport;
+    // Quad split of `viewport`: top-left, top-right, bottom-left, bottom-right.
+    // Always populated; the Scene page picks between `viewport` and these cells.
+    std::array<EditorUiPreviewRect, 4> viewportCells{};
+    // Retained for the Materials / Animation / Profiler pages, which still draw a
+    // header bar over their canvas.  The Scene viewport no longer uses it: its
+    // controls are overlays on the rendered image instead of a second chrome layer.
     EditorUiPreviewRect viewportToolbar;
     EditorUiPreviewRect scenePanel;
     EditorUiPreviewRect rightPanelSplitter;
@@ -44,5 +53,13 @@ struct EditorUiPreviewLayout {
 BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
                            const EditorUiPreviewMetrics& metrics = EditorUiPreviewMetrics{})
     -> Result<EditorUiPreviewLayout>;
+
+// Exposed so callers that resize the viewport after layout (e.g. the Scene page
+// reclaiming the collapsed context deck) can rebuild the cells instead of shifting
+// stale ones.
+[[nodiscard]] auto BuildEditorUiPreviewViewportCells(
+    const EditorUiPreviewRect& viewport,
+    float gap = EditorUiPreviewMetrics{}.viewportCellGap)
+    -> Result<std::array<EditorUiPreviewRect, 4>>;
 
 } // namespace duct::editor
