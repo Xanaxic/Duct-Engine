@@ -3159,7 +3159,7 @@ void DrawInspectorField(DrawContext& context, const EditorUiPreviewRect& rect,
     TextVerticalCenter(context, rect, value, context.palette.text, 7.0F, kFontBody);
 }
 
-constexpr float kInspectorSectionHeaderHeight = 30.0F;
+constexpr float kInspectorSectionHeaderHeight = 27.0F;
 constexpr float kInspectorLabelColumnWidth = 112.0F;
 
 void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& rect) {
@@ -3185,26 +3185,76 @@ void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& r
 void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, float y, float width,
                                  std::string_view label, bool& expanded) {
     const EditorUiPreviewRect header{x, y, width, kInspectorSectionHeaderHeight};
+    const EditorUiPreviewRect surface{x + 3.0F, y + 1.5F, width - 6.0F, 24.0F};
     const Interaction interaction = Hit(context, id, header);
     if (interaction.clicked) {
         expanded = !expanded;
     }
+    const ImU32 transparentBlack = Srgb(0, 0, 0, 0);
+    const ImU32 softShadow = Srgb(0, 0, 0, 44);
+    context.drawList.AddRectFilledMultiColor(
+        {surface.x, surface.y - 3.0F}, {surface.x + surface.width, surface.y}, transparentBlack,
+        transparentBlack, softShadow, softShadow);
+    context.drawList.AddRectFilledMultiColor(
+        {surface.x, surface.y + surface.height},
+        {surface.x + surface.width, surface.y + surface.height + 3.0F}, softShadow, softShadow,
+        transparentBlack, transparentBlack);
+    context.drawList.AddRectFilledMultiColor(
+        {header.x, surface.y}, {surface.x, surface.y + surface.height}, transparentBlack, softShadow,
+        softShadow, transparentBlack);
+    context.drawList.AddRectFilledMultiColor(
+        {surface.x + surface.width, surface.y}, {header.x + header.width,
+                                                surface.y + surface.height},
+        softShadow, transparentBlack, transparentBlack, softShadow);
+    context.drawList.AddRectFilledMultiColor(
+        {header.x, surface.y - 3.0F}, {surface.x, surface.y}, transparentBlack, transparentBlack,
+        softShadow, transparentBlack);
+    context.drawList.AddRectFilledMultiColor(
+        {surface.x + surface.width, surface.y - 3.0F}, {header.x + header.width, surface.y},
+        transparentBlack, transparentBlack, transparentBlack, softShadow);
+    context.drawList.AddRectFilledMultiColor(
+        {header.x, surface.y + surface.height},
+        {surface.x, surface.y + surface.height + 3.0F},
+        transparentBlack, softShadow, transparentBlack, transparentBlack);
+    context.drawList.AddRectFilledMultiColor(
+        {surface.x + surface.width, surface.y + surface.height},
+        {header.x + header.width, surface.y + surface.height + 3.0F}, softShadow,
+        transparentBlack, transparentBlack, transparentBlack);
     if (interaction.pressed) {
-        Fill(context.drawList, header, context.palette.surfaceActive);
+        Fill(context.drawList, surface, context.palette.surfaceActive);
     } else if (interaction.hovered) {
-        Fill(context.drawList, header, context.palette.raisedHover);
+        Fill(context.drawList, surface, context.palette.raisedHover);
     } else {
-        Fill(context.drawList, header, Srgb(32, 32, 32));
+        Fill(context.drawList, surface, Srgb(32, 32, 32));
     }
+    const ImU32 transparentWhite = Srgb(34, 34, 34, 0);
+    const ImU32 innerGlow = Srgb(34, 34, 34);
+    const float surfaceRight = surface.x + surface.width;
+    const float surfaceBottom = surface.y + surface.height;
     context.drawList.AddRectFilledMultiColor(
-        {x, y}, {x + width, y + 3.0F}, WithAlpha(context.palette.shadow, 128),
-        WithAlpha(context.palette.shadow, 128), WithAlpha(context.palette.shadow, 0),
-        WithAlpha(context.palette.shadow, 0));
+        {surface.x + 1.0F, surface.y}, {surfaceRight - 1.0F, surface.y + 1.0F}, innerGlow,
+        innerGlow, transparentWhite, transparentWhite);
     context.drawList.AddRectFilledMultiColor(
-        {x, y + kInspectorSectionHeaderHeight - 3.0F},
-        {x + width, y + kInspectorSectionHeaderHeight}, WithAlpha(context.palette.shadow, 0),
-        WithAlpha(context.palette.shadow, 0), WithAlpha(context.palette.shadow, 128),
-        WithAlpha(context.palette.shadow, 128));
+        {surface.x + 1.0F, surfaceBottom - 1.0F}, {surfaceRight - 1.0F, surfaceBottom},
+        transparentWhite, transparentWhite, innerGlow, innerGlow);
+    context.drawList.AddRectFilledMultiColor(
+        {surface.x, surface.y + 1.0F}, {surface.x + 1.0F, surfaceBottom - 1.0F}, innerGlow,
+        transparentWhite, transparentWhite, innerGlow);
+    context.drawList.AddRectFilledMultiColor(
+        {surfaceRight - 1.0F, surface.y + 1.0F}, {surfaceRight, surfaceBottom - 1.0F},
+        transparentWhite, innerGlow, innerGlow, transparentWhite);
+    context.drawList.AddRectFilledMultiColor(
+        {surface.x, surface.y}, {surface.x + 1.0F, surface.y + 1.0F}, innerGlow, innerGlow,
+        transparentWhite, innerGlow);
+    context.drawList.AddRectFilledMultiColor(
+        {surfaceRight - 1.0F, surface.y}, {surfaceRight, surface.y + 1.0F}, innerGlow, innerGlow,
+        innerGlow, transparentWhite);
+    context.drawList.AddRectFilledMultiColor(
+        {surface.x, surfaceBottom - 1.0F}, {surface.x + 1.0F, surfaceBottom}, innerGlow,
+        transparentWhite, innerGlow, innerGlow);
+    context.drawList.AddRectFilledMultiColor(
+        {surfaceRight - 1.0F, surfaceBottom - 1.0F}, {surfaceRight, surfaceBottom},
+        transparentWhite, innerGlow, innerGlow, innerGlow);
     if (expanded) {
         Fill(context.drawList,
              {x + 8.0F, y + (kInspectorSectionHeaderHeight - 10.0F) * 0.5F, 1.0F, 10.0F},
