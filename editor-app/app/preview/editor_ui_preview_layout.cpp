@@ -128,9 +128,8 @@ auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
     layout.scenePanel = {rightX, workspaceY, metrics.rightPanelWidth, sceneHeight};
     layout.rightPanelSplitter = {rightX, workspaceY + sceneHeight, metrics.rightPanelWidth,
                                  metrics.rightPanelSplitterHeight};
-    layout.contextInspector = {rightX, inspectorY, metrics.rightPanelWidth, trayY - inspectorY};
-    // The reference HTML deliberately spans the tray across context deck, viewport, and right side.
-    layout.workTray = {metrics.toolRailWidth, trayY, logicalWidth - metrics.toolRailWidth,
+    layout.contextInspector = {rightX, inspectorY, metrics.rightPanelWidth, statusY - inspectorY};
+    layout.workTray = {metrics.toolRailWidth, trayY, rightX - metrics.toolRailWidth,
                        metrics.workTrayHeight};
     layout.statusBar = {0.0F, statusY, logicalWidth, metrics.statusBarHeight};
     return Result<EditorUiPreviewLayout>::Ok(layout);

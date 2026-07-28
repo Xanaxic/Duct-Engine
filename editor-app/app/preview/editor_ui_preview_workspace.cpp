@@ -204,6 +204,7 @@ struct PreviewState {
     // by tool — unrelated to kSceneToolCount.
     std::array<bool, 6> selectionFilters{true, true, true, true, true, true};
     std::array<bool, kInspectorSectionCount> inspectorSections{true, true, true, true, true, true};
+    float inspectorScroll = 0.0F;
     bool selectThrough = false;
     bool ignoreLocked = true;
     bool marqueeContain = false;
@@ -3143,7 +3144,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 }
 
 void DrawInspectorInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
-                               float rounding = 1.0F) {
+                               float rounding = 2.0F) {
     Fill(context.drawList, rect, context.palette.inset, rounding);
     Stroke(context.drawList, rect, context.palette.border, rounding);
     const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
@@ -3161,6 +3162,8 @@ void DrawInspectorField(DrawContext& context, const EditorUiPreviewRect& rect,
 
 constexpr float kInspectorSectionHeaderHeight = 27.0F;
 constexpr float kInspectorLabelColumnWidth = 112.0F;
+constexpr std::array<float, kInspectorSectionCount> kInspectorSectionBodyHeights{
+    83.0F, 82.0F, 82.0F, 119.0F, 96.0F, 52.0F};
 
 void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& rect) {
     Fill(context.drawList, rect, Srgb(26, 26, 26));
@@ -3183,10 +3186,21 @@ void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& r
 }
 
 void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, float y, float width,
-                                 std::string_view label, bool& expanded) {
+                                 std::string_view label, bool& expanded,
+                                 const EditorUiPreviewRect& interactionClip) {
     const EditorUiPreviewRect header{x, y, width, kInspectorSectionHeaderHeight};
     const EditorUiPreviewRect surface{x + 3.0F, y + 1.5F, width - 6.0F, 24.0F};
-    const Interaction interaction = Hit(context, id, header);
+    const float hitLeft = std::max(header.x, interactionClip.x);
+    const float hitTop = std::max(header.y, interactionClip.y);
+    const float hitRight =
+        std::min(header.x + header.width, interactionClip.x + interactionClip.width);
+    const float hitBottom =
+        std::min(header.y + header.height, interactionClip.y + interactionClip.height);
+    Interaction interaction{};
+    if (hitRight > hitLeft && hitBottom > hitTop) {
+        interaction = Hit(context, id,
+                          {hitLeft, hitTop, hitRight - hitLeft, hitBottom - hitTop});
+    }
     if (interaction.clicked) {
         expanded = !expanded;
     }
@@ -3306,7 +3320,7 @@ void DrawInspectorDropdownField(DrawContext& context, const EditorUiPreviewRect&
 
 void DrawInspectorCheckbox(DrawContext& context, const EditorUiPreviewRect& rect, bool checked,
                            bool indeterminate = false) {
-    DrawInspectorInsetSurface(context, rect, 1.0F);
+    DrawInspectorInsetSurface(context, rect, 2.0F);
     if (checked) {
         context.drawList.AddLine({rect.x + 4.0F, rect.y + 8.0F},
                                  {rect.x + 7.0F, rect.y + 11.0F}, context.palette.accentHigh, 1.5F);
@@ -3320,8 +3334,17 @@ void DrawInspectorCheckbox(DrawContext& context, const EditorUiPreviewRect& rect
 
 void DrawInspectorUtilityButton(DrawContext& context, const EditorUiPreviewRect& rect,
                                 std::string_view glyph) {
-    DrawInspectorInsetSurface(context, rect, 1.0F);
+    DrawInspectorInsetSurface(context, rect, 2.0F);
     TextCentered(context, rect, glyph, context.palette.textSecondary, kFontBody);
+}
+
+[[nodiscard]] auto DrawInspectorTransformLock(DrawContext& context, float x, float y)
+    -> Result<void> {
+    const EditorUiPreviewRect button{x + kInspectorLabelColumnWidth - 25.0F, y + 4.0F, 19.0F,
+                                     19.0F};
+    DrawInspectorInsetSurface(context, button, 2.0F);
+    return Icon(context, ui_theme::EditorIconRole::EditorLock,
+                {button.x + 3.0F, button.y + 3.0F, 13.0F, 13.0F}, context.palette.textMuted);
 }
 
 void DrawInspectorMeshThumbnail(DrawContext& context, const EditorUiPreviewRect& rect) {
@@ -3392,24 +3415,61 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     auto sectionExpanded = [&](InspectorSection section) -> bool& {
         return context.state.inspectorSections[static_cast<std::size_t>(section)];
     };
+    const EditorUiPreviewRect sectionsViewport{
+        inspector.x, y, inspector.width,
+        std::max(0.0F, inspector.y + inspector.height - y)};
+    float sectionContentHeight =
+        kInspectorSectionHeaderHeight * static_cast<float>(kInspectorSectionCount);
+    for (std::size_t index = 0; index < kInspectorSectionCount; ++index) {
+        if (context.state.inspectorSections[index]) {
+            sectionContentHeight += kInspectorSectionBodyHeights[index];
+        }
+    }
+    float maxInspectorScroll =
+        std::max(0.0F, sectionContentHeight - sectionsViewport.height);
+    constexpr float kScrollbarGutterWidth = 11.0F;
+    const bool scrollbarVisible = maxInspectorScroll > 0.0F;
+    const float sectionWidth =
+        inspector.width - (scrollbarVisible ? kScrollbarGutterWidth : 0.0F);
+    const EditorUiPreviewRect sectionsContentViewport{
+        sectionsViewport.x, sectionsViewport.y, sectionWidth, sectionsViewport.height};
+    context.state.inspectorScroll =
+        std::clamp(context.state.inspectorScroll, 0.0F, maxInspectorScroll);
+    const EditorUiPreviewRect outputViewport = context.drawList.ToOutput(sectionsViewport);
+    if (maxInspectorScroll > 0.0F &&
+        ImGui::IsMouseHoveringRect(Min(outputViewport), Max(outputViewport))) {
+        context.state.inspectorScroll =
+            std::clamp(context.state.inspectorScroll - ImGui::GetIO().MouseWheel * 34.0F, 0.0F,
+                       maxInspectorScroll);
+    }
+    context.drawList.PushClipRect(Min(sectionsContentViewport), Max(sectionsContentViewport), true);
+    y = sectionsViewport.y - context.state.inspectorScroll;
+
     bool& transformExpanded = sectionExpanded(InspectorSection::Transform);
-    DrawInspectorSectionHeader(context, "inspector-transform", inspector.x, y, inspector.width,
-                               "TRANSFORM", transformExpanded);
+    DrawInspectorSectionHeader(context, "inspector-transform", inspector.x, y, sectionWidth,
+                               "TRANSFORM", transformExpanded, sectionsContentViewport);
     y += kInspectorSectionHeaderHeight;
     if (transformExpanded) {
-        DrawInspectorSectionBody(context, {inspector.x, y, inspector.width, 83.0F});
-        DrawInspectorAxisRow(context, inspector.x, y, inspector.width, "Location",
+        constexpr float kBodyHeight =
+            kInspectorSectionBodyHeights[static_cast<std::size_t>(InspectorSection::Transform)];
+        DrawInspectorSectionBody(context, {inspector.x, y, sectionWidth, kBodyHeight});
+        DrawInspectorAxisRow(context, inspector.x, y, sectionWidth, "Location",
                              {"-1240.0", "320.0", "180.0"});
+        auto locationLock = DrawInspectorTransformLock(context, inspector.x, y);
+        if (locationLock.IsErr()) {
+            return locationLock;
+        }
         y += 27.0F;
-        DrawInspectorAxisRow(context, inspector.x, y, inspector.width, "Rotation",
+        DrawInspectorAxisRow(context, inspector.x, y, sectionWidth, "Rotation",
                              {"0.0°", "90.0°", "0.0°"});
+        auto rotationLock = DrawInspectorTransformLock(context, inspector.x, y);
+        if (rotationLock.IsErr()) {
+            return rotationLock;
+        }
         y += 27.0F;
-        DrawInspectorAxisRow(context, inspector.x, y, inspector.width, "Scale",
+        DrawInspectorAxisRow(context, inspector.x, y, sectionWidth, "Scale",
                              {"1.00", "1.00", "1.00"});
-        auto scaleLock =
-            Icon(context, ui_theme::EditorIconRole::EditorLock,
-                 {inspector.x + kInspectorLabelColumnWidth - 22.0F, y + 7.0F, 13.0F, 13.0F},
-                 context.palette.textMuted);
+        auto scaleLock = DrawInspectorTransformLock(context, inspector.x, y);
         if (scaleLock.IsErr()) {
             return scaleLock;
         }
@@ -3417,12 +3477,13 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     }
 
     bool& staticMeshExpanded = sectionExpanded(InspectorSection::StaticMesh);
-    DrawInspectorSectionHeader(context, "inspector-static-mesh", inspector.x, y, inspector.width,
-                               "STATIC MESH", staticMeshExpanded);
+    DrawInspectorSectionHeader(context, "inspector-static-mesh", inspector.x, y, sectionWidth,
+                               "STATIC MESH", staticMeshExpanded, sectionsViewport);
     y += kInspectorSectionHeaderHeight;
     if (staticMeshExpanded) {
-        constexpr float kBodyHeight = 82.0F;
-        DrawInspectorSectionBody(context, {inspector.x, y, inspector.width, kBodyHeight});
+        constexpr float kBodyHeight =
+            kInspectorSectionBodyHeights[static_cast<std::size_t>(InspectorSection::StaticMesh)];
+        DrawInspectorSectionBody(context, {inspector.x, y, sectionWidth, kBodyHeight});
         TextVerticalCenter(context, {inspector.x, y, kInspectorLabelColumnWidth, kBodyHeight}, "Mesh",
                            context.palette.textMuted, 12.0F, kFontBody);
         const float contentX = inspector.x + kInspectorLabelColumnWidth + 9.0F;
@@ -3430,7 +3491,7 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
         DrawInspectorMeshThumbnail(context, thumbnail);
         const float fieldX = thumbnail.x + thumbnail.width + 8.0F;
         DrawInspectorDropdownField(
-            context, {fieldX, y + 8.0F, inspector.x + inspector.width - fieldX - 9.0F, 23.0F},
+            context, {fieldX, y + 8.0F, inspector.x + sectionWidth - fieldX - 9.0F, 23.0F},
             "SM_Duct_Module_A");
         DrawInspectorUtilityButton(context, {fieldX, y + 39.0F, 23.0F, 23.0F}, "↻");
         DrawInspectorUtilityButton(context, {fieldX + 29.0F, y + 39.0F, 23.0F, 23.0F}, "▧");
@@ -3438,12 +3499,13 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     }
 
     bool& materialsExpanded = sectionExpanded(InspectorSection::Materials);
-    DrawInspectorSectionHeader(context, "inspector-materials", inspector.x, y, inspector.width,
-                               "MATERIALS", materialsExpanded);
+    DrawInspectorSectionHeader(context, "inspector-materials", inspector.x, y, sectionWidth,
+                               "MATERIALS", materialsExpanded, sectionsViewport);
     y += kInspectorSectionHeaderHeight;
     if (materialsExpanded) {
-        constexpr float kBodyHeight = 82.0F;
-        DrawInspectorSectionBody(context, {inspector.x, y, inspector.width, kBodyHeight});
+        constexpr float kBodyHeight =
+            kInspectorSectionBodyHeights[static_cast<std::size_t>(InspectorSection::Materials)];
+        DrawInspectorSectionBody(context, {inspector.x, y, sectionWidth, kBodyHeight});
         TextVerticalCenter(context, {inspector.x, y, kInspectorLabelColumnWidth, kBodyHeight},
                            "Element 0", context.palette.textMuted, 12.0F, kFontBody);
         const float contentX = inspector.x + kInspectorLabelColumnWidth + 9.0F;
@@ -3451,7 +3513,7 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
         DrawInspectorMaterialThumbnail(context, thumbnail);
         const float fieldX = thumbnail.x + thumbnail.width + 8.0F;
         DrawInspectorDropdownField(
-            context, {fieldX, y + 8.0F, inspector.x + inspector.width - fieldX - 9.0F, 23.0F},
+            context, {fieldX, y + 8.0F, inspector.x + sectionWidth - fieldX - 9.0F, 23.0F},
             "M_Metal_Worn");
         DrawInspectorUtilityButton(context, {fieldX, y + 39.0F, 23.0F, 23.0F}, "↻");
         DrawInspectorUtilityButton(context, {fieldX + 29.0F, y + 39.0F, 23.0F, 23.0F}, "▧");
@@ -3460,26 +3522,27 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     }
 
     const float contentX = inspector.x + kInspectorLabelColumnWidth + 9.0F;
-    const float contentWidth = inspector.width - kInspectorLabelColumnWidth - 18.0F;
+    const float contentWidth = sectionWidth - kInspectorLabelColumnWidth - 18.0F;
     auto drawPropertyLabel = [&](float rowY, std::string_view label) {
         TextVerticalCenter(context, {inspector.x, rowY, kInspectorLabelColumnWidth, 23.0F}, label,
                            context.palette.textMuted, 12.0F, kFontBody);
     };
 
     bool& lightingExpanded = sectionExpanded(InspectorSection::Lighting);
-    DrawInspectorSectionHeader(context, "inspector-lighting", inspector.x, y, inspector.width,
-                               "LIGHTING", lightingExpanded);
+    DrawInspectorSectionHeader(context, "inspector-lighting", inspector.x, y, sectionWidth,
+                               "LIGHTING", lightingExpanded, sectionsViewport);
     y += kInspectorSectionHeaderHeight;
     if (lightingExpanded) {
-        constexpr float kBodyHeight = 119.0F;
-        DrawInspectorSectionBody(context, {inspector.x, y, inspector.width, kBodyHeight});
+        constexpr float kBodyHeight =
+            kInspectorSectionBodyHeights[static_cast<std::size_t>(InspectorSection::Lighting)];
+        DrawInspectorSectionBody(context, {inspector.x, y, sectionWidth, kBodyHeight});
         drawPropertyLabel(y, "Mobility");
         const float segmentWidth = contentWidth / 3.0F;
         constexpr std::array<std::string_view, 3> kMobility{"Static", "Stationary", "Movable"};
         for (std::size_t index = 0; index < kMobility.size(); ++index) {
             const EditorUiPreviewRect segment{
                 contentX + static_cast<float>(index) * segmentWidth, y + 2.0F, segmentWidth, 21.0F};
-            DrawInspectorInsetSurface(context, segment, 0.0F);
+            DrawInspectorInsetSurface(context, segment, 2.0F);
             if (index == 2) {
                 Fill(context.drawList, segment, context.palette.accent);
                 Stroke(context.drawList, segment, context.palette.accentHigh);
@@ -3504,12 +3567,13 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     }
 
     bool& renderingExpanded = sectionExpanded(InspectorSection::Rendering);
-    DrawInspectorSectionHeader(context, "inspector-rendering", inspector.x, y, inspector.width,
-                               "RENDERING", renderingExpanded);
+    DrawInspectorSectionHeader(context, "inspector-rendering", inspector.x, y, sectionWidth,
+                               "RENDERING", renderingExpanded, sectionsViewport);
     y += kInspectorSectionHeaderHeight;
     if (renderingExpanded) {
-        constexpr float kBodyHeight = 96.0F;
-        DrawInspectorSectionBody(context, {inspector.x, y, inspector.width, kBodyHeight});
+        constexpr float kBodyHeight =
+            kInspectorSectionBodyHeights[static_cast<std::size_t>(InspectorSection::Rendering)];
+        DrawInspectorSectionBody(context, {inspector.x, y, sectionWidth, kBodyHeight});
         drawPropertyLabel(y, "Visible");
         DrawInspectorCheckbox(context, {contentX, y + 3.0F, 17.0F, 17.0F}, true);
         y += 23.0F;
@@ -3525,12 +3589,13 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     }
 
     bool& tagsExpanded = sectionExpanded(InspectorSection::Tags);
-    DrawInspectorSectionHeader(context, "inspector-tags", inspector.x, y, inspector.width, "TAGS",
-                               tagsExpanded);
+    DrawInspectorSectionHeader(context, "inspector-tags", inspector.x, y, sectionWidth, "TAGS",
+                               tagsExpanded, sectionsViewport);
     y += kInspectorSectionHeaderHeight;
     if (tagsExpanded) {
-        constexpr float kBodyHeight = 52.0F;
-        DrawInspectorSectionBody(context, {inspector.x, y, inspector.width, kBodyHeight});
+        constexpr float kBodyHeight =
+            kInspectorSectionBodyHeights[static_cast<std::size_t>(InspectorSection::Tags)];
+        DrawInspectorSectionBody(context, {inspector.x, y, sectionWidth, kBodyHeight});
         drawPropertyLabel(y + 12.0F, "Tags");
         const EditorUiPreviewRect environment{contentX, y + 14.0F, 80.0F, 24.0F};
         const EditorUiPreviewRect industrial{environment.x + environment.width + 6.0F,
@@ -3543,7 +3608,40 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
         TextCentered(context, environment, "Environment", context.palette.textSecondary, kFontBody);
         TextCentered(context, industrial, "Industrial", context.palette.textSecondary, kFontBody);
         TextCentered(context, add, "+", context.palette.textSecondary, kFontBody);
-        y += kInspectorSectionHeaderHeight;
+        y += kBodyHeight;
+    }
+    context.drawList.PopClipRect();
+
+    sectionContentHeight = y + context.state.inspectorScroll - sectionsViewport.y;
+    maxInspectorScroll = std::max(0.0F, sectionContentHeight - sectionsViewport.height);
+    context.state.inspectorScroll =
+        std::clamp(context.state.inspectorScroll, 0.0F, maxInspectorScroll);
+    if (maxInspectorScroll > 0.0F) {
+        constexpr float kScrollbarWidth = 6.0F;
+        const EditorUiPreviewRect track{
+            inspector.x + inspector.width - kScrollbarWidth - 2.0F, sectionsViewport.y + 4.0F,
+            kScrollbarWidth, std::max(0.0F, sectionsViewport.height - 8.0F)};
+        const float thumbHeight =
+            std::max(28.0F, track.height * sectionsViewport.height / sectionContentHeight);
+        const float thumbTravel = std::max(0.0F, track.height - thumbHeight);
+        const float thumbOffset =
+            thumbTravel * (context.state.inspectorScroll / maxInspectorScroll);
+        const EditorUiPreviewRect thumb{track.x, track.y + thumbOffset, track.width, thumbHeight};
+        Fill(context.drawList, track, Srgb(12, 12, 12, 150), 3.0F);
+        const Interaction thumbInteraction = Hit(context, "inspector-scroll-thumb", thumb);
+        if (thumbInteraction.pressed && thumbTravel > 0.0F) {
+            const float outputScale = context.drawList.ToOutput(1.0F);
+            const float logicalMouseDelta =
+                outputScale > 0.0F ? ImGui::GetIO().MouseDelta.y / outputScale : 0.0F;
+            context.state.inspectorScroll =
+                std::clamp(context.state.inspectorScroll +
+                               logicalMouseDelta * maxInspectorScroll / thumbTravel,
+                           0.0F, maxInspectorScroll);
+        }
+        Fill(context.drawList, thumb,
+             thumbInteraction.hovered ? Srgb(92, 92, 92, 220) : Srgb(70, 70, 70, 200), 3.0F);
+    } else {
+        context.state.inspectorScroll = 0.0F;
     }
     return Result<void>::Ok();
 }
