@@ -31,22 +31,22 @@ inline void DrawRaisedSurface(ImDrawList& drawList, const RaisedSurfaceDesc& des
         drawList.AddRectFilled(desc.min, desc.max, desc.tintColor, desc.rounding);
     }
 
-    int topDelta = 5;
-    int leftDelta = 2;
-    int bottomDelta = -6;
-    int rightDelta = -4;
+    int topDelta = 7;
+    int leftDelta = 3;
+    int bottomDelta = -7;
+    int rightDelta = -5;
     int centerDelta = 0;
     if (desc.state == RaisedSurfaceState::Hovered) {
-        topDelta = 6;
-        leftDelta = 3;
-        bottomDelta = -5;
-        rightDelta = -3;
+        topDelta = 8;
+        leftDelta = 4;
+        bottomDelta = -6;
+        rightDelta = -4;
         centerDelta = 1;
     } else if (desc.state == RaisedSurfaceState::Pressed) {
         topDelta = -6;
         leftDelta = -4;
         bottomDelta = 5;
-        rightDelta = 2;
+        rightDelta = 3;
         centerDelta = -1;
     }
 
@@ -54,9 +54,6 @@ inline void DrawRaisedSurface(ImDrawList& drawList, const RaisedSurfaceDesc& des
         drawList.AddRectFilled(desc.min, desc.max,
                                MakeSrgbDeltaOverlay(desc.baseColor, centerDelta), desc.rounding);
     }
-    drawList.AddRect(desc.min, desc.max, MakeSrgbDeltaOverlay(desc.baseColor, -2), desc.rounding,
-                     0, 1.0F);
-
     const float left = std::floor(desc.min.x) + 0.5F;
     const float top = std::floor(desc.min.y) + 0.5F;
     const float right = std::ceil(desc.max.x) - 0.5F;
@@ -75,7 +72,7 @@ inline void DrawRaisedSurface(ImDrawList& drawList, const RaisedSurfaceDesc& des
     if (desc.state != RaisedSurfaceState::Pressed) {
         const float shadowY = std::ceil(desc.max.y) + 0.5F;
         drawList.AddLine({left + cornerInset, shadowY}, {right - cornerInset, shadowY},
-                         MakeSrgbDeltaOverlay(desc.baseColor, -3), 1.0F);
+                         MakeSrgbDeltaOverlay(desc.baseColor, -4), 1.0F);
     }
 }
 

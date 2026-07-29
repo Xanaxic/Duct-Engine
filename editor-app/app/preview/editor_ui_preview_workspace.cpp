@@ -532,18 +532,11 @@ void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU3
 }
 
 void DrawInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
-                      float rounding = 1.5F) {
+                      float rounding = 2.0F) {
     static const auto kInsetTone = preview_detail::MakeExactSrgbSurfaceTone(18, 18, 18);
     preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kInsetTone,
                                          rounding);
-    Stroke(context.drawList, rect, context.palette.border, rounding);
-    const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
-    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                   rect.y + 1.0F, WithAlpha(context.palette.shadow, 246));
-    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                   rect.y + rect.height - 1.0F, WithAlpha(context.palette.borderStrong, 52));
-    VerticalLine(context.drawList, rect.x + rect.width - 1.0F, rect.y + edgeInset,
-                 rect.y + rect.height - edgeInset, WithAlpha(context.palette.borderStrong, 38));
+    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 190), rounding);
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, const char* id, const EditorUiPreviewRect& rect)
@@ -602,8 +595,7 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
                                ui_theme::EditorIconRole iconRole, bool active) -> Result<bool> {
     const Interaction interaction = Hit(context, id, rect);
     if (active) {
-        DrawFlatSurface(context, rect, context.palette.surfaceSelected);
-        Stroke(context.drawList, rect, context.palette.accentBorder, 1.5F);
+        DrawFlatSurface(context, rect, context.palette.raised);
         HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
                        context.palette.accent, 2.0F);
     } else if (interaction.hovered) {
@@ -614,7 +606,7 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
     const float startX = rect.x + (rect.width - contentWidth) * 0.5F;
     auto iconResult =
         Icon(context, iconRole, {startX, rect.y + (rect.height - 15.0F) * 0.5F, 15.0F, 15.0F},
-             active ? context.palette.accentHigh : 0xFFFFFFFFU);
+             active ? context.palette.text : 0xFFFFFFFFU);
     if (iconResult.IsErr()) {
         return Result<bool>::Err(std::move(iconResult).TakeError());
     }
@@ -626,12 +618,10 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
 [[nodiscard]] auto DrawIconButton(DrawContext& context, const char* id,
                                   const EditorUiPreviewRect& rect,
                                   ui_theme::EditorIconRole iconRole, bool active = false,
-                                  ImU32 activeTint = 0, float iconSize = 18.0F) -> Result<bool> {
+                                  float iconSize = 18.0F) -> Result<bool> {
     const Interaction interaction = Hit(context, id, rect);
     DrawButtonBackground(context, rect, interaction, active);
-    const ImU32 tint = active && activeTint != 0
-                           ? activeTint
-                           : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU);
+    const ImU32 tint = interaction.hovered ? context.palette.text : 0xFFFFFFFFU;
     auto iconResult = Icon(context, iconRole,
                            {rect.x + (rect.width - iconSize) * 0.5F,
                             rect.y + (rect.height - iconSize) * 0.5F, iconSize, iconSize},
@@ -972,7 +962,7 @@ constexpr std::array kProfilerTools{
         }
         auto iconResult =
             Icon(context, kSceneTools[index].role, {button.x + 5.5F, button.y + 5.5F, 18.0F, 18.0F},
-                 selected ? context.palette.accentHigh
+                 selected ? context.palette.text
                           : (interaction.hovered ? context.palette.text
                                                  : context.palette.textSecondary));
         if (iconResult.IsErr()) {
@@ -1000,9 +990,8 @@ constexpr std::array kProfilerTools{
 
     const EditorUiPreviewRect panelButton{rail.x + 2.0F, rail.y + rail.height - 33.0F, 29.0F,
                                           29.0F};
-    auto panelResult = DrawIconButton(
-        context, "toggle-context-deck", panelButton, ui_theme::EditorIconRole::EditorPanel,
-        context.state.contextDeckOpen, context.palette.accentHigh, 19.0F);
+    auto panelResult = DrawIconButton(context, "toggle-context-deck", panelButton,
+                                      ui_theme::EditorIconRole::EditorContextDeck, false, 19.0F);
     if (panelResult.IsErr()) {
         return Result<void>::Err(std::move(panelResult).TakeError());
     }
@@ -1043,7 +1032,7 @@ constexpr std::array kProfilerTools{
         }
         auto iconResult =
             Icon(context, tools[index].role, {button.x + 5.5F, button.y + 5.5F, 18.0F, 18.0F},
-                 selected ? context.palette.accentHigh
+                 selected ? context.palette.text
                           : (interaction.hovered ? context.palette.text
                                                  : context.palette.textSecondary));
         if (iconResult.IsErr()) {
@@ -1147,16 +1136,11 @@ void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enab
 }
 
 void DrawDeckInsetControlSurface(DrawContext& context, const EditorUiPreviewRect& rect,
-                                 float rounding = 1.0F) {
+                                 float rounding = 2.0F) {
     static const auto kInsetTone = preview_detail::MakeExactSrgbSurfaceTone(18, 18, 18);
     preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kInsetTone,
                                          rounding);
-    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 178), rounding);
-    const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
-    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                   rect.y + 1.0F, WithAlpha(context.palette.shadow, 210));
-    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                   rect.y + rect.height - 1.0F, WithAlpha(context.palette.borderStrong, 24));
+    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 190), rounding);
 }
 
 void DrawDeckField(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view value) {
@@ -1571,7 +1555,7 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
                 DrawButtonBackground(context, typeButton, typeInteraction, selected, true);
                 auto typeIcon = Icon(context, kTypeIcons[context.state.createCategory][i],
                                      {typeButton.x + 7.0F, typeButton.y + 7.0F, 20.0F, 20.0F},
-                                     selected ? context.palette.accentHigh : 0xFFFFFFFFU);
+                                     selected ? context.palette.text : 0xFFFFFFFFU);
                 if (typeIcon.IsErr()) {
                     ImGui::PopID();
                     context.drawList.PopClipRect();
@@ -2827,7 +2811,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         }
         auto icon = Icon(context, ui_theme::EditorIconRole::EditorAnimation,
                          {row.x + 10.0F, row.y + 5.0F, 16.0F, 16.0F},
-                         active ? context.palette.accentHigh : 0xFFFFFFFFU);
+                         active ? context.palette.text : 0xFFFFFFFFU);
         if (icon.IsErr()) {
             return icon;
         }
@@ -3198,9 +3182,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
             }
         }
         if (rows[index].selected) {
-            // Selection is this region's one accent: the left bar carries it, so the row
-            // needs no second orange edge on top of the tinted fill.
-            Fill(context.drawList, row, context.palette.surfaceSelected);
+            Fill(context.drawList, row, context.palette.raised);
             Fill(context.drawList, {row.x, row.y, 2.0F, row.height}, context.palette.accent);
         } else if (interaction.hovered) {
             // Tree rows are content, not raised controls. Match the inspector section's
@@ -3219,7 +3201,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         }
         auto rowIcon =
             Icon(context, rows[index].icon, {row.x + indent + 15.0F, row.y + 4.0F, 15.0F, 15.0F},
-                 rows[index].selected ? context.palette.accentHigh : 0xFFFFFFFFU);
+                 rows[index].selected ? context.palette.textSecondary : 0xFFFFFFFFU);
         if (rowIcon.IsErr()) {
             return rowIcon;
         }
@@ -3249,12 +3231,7 @@ void DrawInspectorInsetSurface(DrawContext& context, const EditorUiPreviewRect& 
     static const auto kInsetTone = preview_detail::MakeExactSrgbSurfaceTone(18, 18, 18);
     preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kInsetTone,
                                          rounding);
-    Stroke(context.drawList, rect, context.palette.border, rounding);
-    const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
-    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                   rect.y + 1.0F, WithAlpha(context.palette.shadow, 138));
-    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                   rect.y + rect.height - 1.0F, WithAlpha(context.palette.borderStrong, 24));
+    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 190), rounding);
 }
 
 void DrawInspectorField(DrawContext& context, const EditorUiPreviewRect& rect,
@@ -3481,7 +3458,7 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     Fill(context.drawList, identity, context.palette.raised);
     auto meshIcon =
         Icon(context, ui_theme::EditorIconRole::EditorMesh,
-             {inspector.x + 11.0F, y + 16.0F, 18.0F, 18.0F}, context.palette.accentHigh);
+             {inspector.x + 11.0F, y + 16.0F, 18.0F, 18.0F}, context.palette.textSecondary);
     if (meshIcon.IsErr()) {
         return meshIcon;
     }
@@ -3871,7 +3848,7 @@ constexpr std::array kWorkTrayTabs{
         }
         auto icon = Icon(
             context, tab.icon, {tabRect.x + 8.0F, tabRect.y + 6.0F, 14.0F, 14.0F},
-            active ? context.palette.accentHigh
+            active ? context.palette.text
                    : (interaction.hovered ? context.palette.text : context.palette.textSecondary));
         if (icon.IsErr()) {
             ImGui::PopID();
@@ -3905,9 +3882,26 @@ constexpr std::array kWorkTrayTabs{
                                           bool persistentSurface) -> Result<void> {
     const Interaction interaction = Hit(context, id, rect);
     if (persistentSurface) {
-        DrawFlatSurface(context, rect,
-                        interaction.hovered ? context.palette.raisedHover
-                                            : context.palette.control);
+        const ImU32 fill = interaction.pressed ? context.palette.surfaceSelected
+                                               : (interaction.hovered ? context.palette.raisedHover
+                                                                      : context.palette.raised);
+        Fill(context.drawList, rect, fill, 2.0F);
+        Stroke(context.drawList, rect, WithAlpha(context.palette.borderStrong, 148), 2.0F);
+        const float edgeInset = 2.0F;
+        if (interaction.pressed) {
+            HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                           rect.y + 1.0F, WithAlpha(context.palette.shadow, 150));
+        } else {
+            HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                           rect.y + 1.0F, WithAlpha(context.palette.borderStrong, 120));
+            VerticalLine(context.drawList, rect.x + 1.0F, rect.y + edgeInset,
+                         rect.y + rect.height - edgeInset,
+                         WithAlpha(context.palette.borderStrong, 72));
+            HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
+                           rect.y + rect.height - 1.0F, WithAlpha(context.palette.shadow, 112));
+            VerticalLine(context.drawList, rect.x + rect.width - 1.0F, rect.y + edgeInset,
+                         rect.y + rect.height - edgeInset, WithAlpha(context.palette.shadow, 72));
+        }
     } else if (interaction.hovered || interaction.pressed) {
         Fill(context.drawList, rect,
              interaction.pressed ? context.palette.surfaceSelected : context.palette.raisedHover,
@@ -3925,8 +3919,11 @@ constexpr std::array kWorkTrayTabs{
         iconSize,
         iconSize,
     };
-    auto icon = Icon(context, iconRole, iconRect,
-                     interaction.hovered ? context.palette.text : context.palette.textSecondary);
+    const ImU32 iconTint =
+        iconRole == ui_theme::EditorIconRole::EditorAssetAdd
+            ? context.palette.accentHigh
+            : (interaction.hovered ? context.palette.text : context.palette.textSecondary);
+    auto icon = Icon(context, iconRole, iconRect, iconTint);
     if (icon.IsErr()) {
         return icon;
     }
@@ -4101,7 +4098,7 @@ constexpr std::array kWorkTrayTabs{
         }
         auto folder = Icon(context, ui_theme::EditorIconRole::EditorFolderNode,
                            {row.x + indent + 13.0F, row.y + 3.0F, 13.0F, 13.0F},
-                           selected ? context.palette.accentHigh : 0xFFFFFFFFU);
+                           selected ? context.palette.textSecondary : 0xFFFFFFFFU);
         if (folder.IsErr()) {
             ImGui::PopID();
             return folder;
@@ -4456,7 +4453,7 @@ constexpr std::array kPreviewAssets{
             }
             auto iconResult =
                 Icon(context, descriptor.icon, {tab.x + 8.0F, tab.y + 6.0F, 14.0F, 14.0F},
-                     selected ? context.palette.accentHigh
+                     selected ? context.palette.text
                               : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU));
             if (iconResult.IsErr()) {
                 return iconResult;

@@ -464,7 +464,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
             drawList, preview_detail::RaisedSurfaceDesc{
                           .min = ToMin(tabRect),
                           .max = ToMax(tabRect),
-                          .baseColor = active ? PackSrgb(33, 23, 16) : PackSrgb(33, 33, 32),
+                          .baseColor = active ? PackSrgb(35, 25, 18) : PackSrgb(35, 35, 34),
                           .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
                           .rounding = workspaceTabRounding,
                           .state = surfaceState,

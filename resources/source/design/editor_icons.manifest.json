@@ -436,6 +436,13 @@
       "atlas": "duct_editor_icons"
     },
     {
+      "role": "EditorContextDeck",
+      "displayName": "Editor Context Deck",
+      "class": "icon",
+      "source": "icons/20/icon-editor-context-deck-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
       "role": "EditorPanel",
       "displayName": "Editor Panel",
       "class": "icon",
