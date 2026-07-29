@@ -122,16 +122,16 @@ struct WorkspacePalette {
     // Preview-only PM/AI tonal profile. Srgb() performs the authored-sRGB to linear
     // conversion before these colors reach the draw list.
     palette.panel = Srgb(28, 28, 28);
-    palette.toolbar = Srgb(28, 28, 28);
-    palette.raised = Srgb(34, 34, 34);
-    palette.raisedHover = Srgb(42, 42, 42);
+    palette.toolbar = Srgb(30, 30, 30);
+    palette.raised = Srgb(33, 33, 33);
+    palette.raisedHover = Srgb(38, 38, 38);
     palette.control = Srgb(22, 22, 22);
     palette.controlHover = Srgb(29, 29, 29);
     palette.inset = Srgb(18, 18, 18);
     palette.border = Srgb(40, 40, 40);
     palette.borderStrong = Srgb(52, 52, 52);
-    palette.divider = Srgb(35, 35, 35);
-    palette.surfaceActive = Srgb(28, 28, 28);
+    palette.divider = Srgb(38, 38, 38);
+    palette.surfaceActive = Srgb(30, 30, 30);
 
     return Result<WorkspacePalette>::Ok(palette);
 }
@@ -504,12 +504,12 @@ void DrawWorkspacePanelFrame(DrawContext& context, const EditorUiPreviewRect& re
     if (rect.width <= 0.0F || rect.height <= 0.0F) {
         return;
     }
-    Stroke(context.drawList, rect, Srgb(34, 34, 34, 112), kWorkspacePanelRounding);
+    Stroke(context.drawList, rect, Srgb(40, 40, 40, 150), kWorkspacePanelRounding);
 }
 
 void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
-    static const auto kPanelTone = preview_detail::MakeExactSrgbSurfaceTone(29, 29, 29);
-    static const auto kToolbarTone = preview_detail::MakeExactSrgbSurfaceTone(27, 27, 27);
+    static const auto kPanelTone = preview_detail::MakeExactSrgbSurfaceTone(31, 31, 31);
+    static const auto kToolbarTone = preview_detail::MakeExactSrgbSurfaceTone(29, 29, 29);
     preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kToolbarTone,
                                          kWorkspacePanelRounding);
     if (rect.width > kWorkspacePanelRounding * 2.0F) {
@@ -520,7 +520,7 @@ void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rec
     }
     HorizontalLine(context.drawList, rect.x + kWorkspacePanelRounding,
                    rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height - 1.0F,
-                   WithAlpha(context.palette.divider, 72));
+                   WithAlpha(context.palette.divider, 128));
 }
 
 void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
@@ -533,7 +533,9 @@ void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU3
 
 void DrawInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
                       float rounding = 1.5F) {
-    Fill(context.drawList, rect, context.palette.inset, rounding);
+    static const auto kInsetTone = preview_detail::MakeExactSrgbSurfaceTone(18, 18, 18);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kInsetTone,
+                                         rounding);
     Stroke(context.drawList, rect, context.palette.border, rounding);
     const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
     HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
@@ -4645,7 +4647,11 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         activeLayout.viewportCells = cellsResult.Unwrap();
     }
 
-    Fill(context.drawList, activeLayout.workspaceBackground, Srgb(12, 12, 12));
+    static const auto kWorkspaceSubstrateTone =
+        preview_detail::MakeExactSrgbSurfaceTone(20, 20, 19);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(activeLayout.workspaceBackground),
+                                         Max(activeLayout.workspaceBackground),
+                                         kWorkspaceSubstrateTone);
     const EditorUiPreviewRect rightColumnPanel{
         activeLayout.scenePanel.x, activeLayout.scenePanel.y, activeLayout.scenePanel.width,
         activeLayout.contextInspector.y + activeLayout.contextInspector.height -

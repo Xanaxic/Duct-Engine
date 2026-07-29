@@ -464,7 +464,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
             drawList, preview_detail::RaisedSurfaceDesc{
                           .min = ToMin(tabRect),
                           .max = ToMax(tabRect),
-                          .baseColor = active ? PackSrgb(28, 18, 12) : palette.globalToolbar,
+                          .baseColor = active ? PackSrgb(33, 23, 16) : PackSrgb(33, 33, 32),
                           .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
                           .rounding = workspaceTabRounding,
                           .state = surfaceState,
@@ -889,7 +889,7 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
     }
     constexpr float kGlobalToolbarShadowHeight = 3.0F;
     auto globalToolbarShadowTop = chromePalette.shadowLinear;
-    globalToolbarShadowTop.w = 96.0F / 255.0F;
+    globalToolbarShadowTop.w = 56.0F / 255.0F;
     auto globalToolbarShadowBottom = chromePalette.shadowLinear;
     globalToolbarShadowBottom.w = 0.0F;
     const float globalToolbarBottom = layout.globalToolbar.y + layout.globalToolbar.height;
