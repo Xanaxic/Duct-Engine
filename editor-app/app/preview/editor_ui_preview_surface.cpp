@@ -276,10 +276,6 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& ty
             return Result<PreviewChromePalette>::Err(std::move(result).TakeError());
         }
     }
-    // Preview-only PM/AI tonal profile. PackSrgb keeps the authored sRGB value on the
-    // renderer's linear-color path.
-    palette.globalToolbar = PackSrgb(28, 28, 28);
-
     auto shadowLinear = ui_theme::TryColor(*ui->theme, ui_theme::UiColorRole::NavigationShadow);
     if (shadowLinear.IsErr()) {
         return Result<PreviewChromePalette>::Err(std::move(shadowLinear).TakeError());
@@ -353,9 +349,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
                   const PreviewChromePalette& palette, const EditorUiPreviewTypography& typography,
                   EditorUiPreviewWorkspacePage& activeWorkspacePage,
                   EditorUiPreviewScaleMode& scaleMode, float uiScale) -> Result<void> {
-    static const auto kGlobalToolbarTone = preview_detail::MakeExactSrgbSurfaceTone(29, 29, 28);
-    preview_detail::DrawExactSrgbSurface(drawList, ToMin(toolbar), ToMax(toolbar),
-                                         kGlobalToolbarTone);
+    drawList.AddRectFilled(ToMin(toolbar), ToMax(toolbar), palette.globalToolbar);
     auto canvasResult = dgui::DguiCanvas::Create(frame);
     if (canvasResult.IsErr()) {
         return Result<void>::Err(std::move(canvasResult).TakeError());

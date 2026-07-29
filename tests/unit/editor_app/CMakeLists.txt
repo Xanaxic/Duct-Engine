@@ -217,6 +217,14 @@ duct_add_gtest(duct_test_editor_ui_preview_scale
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_ui_preview_theme
+    SOURCES test_editor_ui_preview_theme.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_project_session
     SOURCES test_editor_project_session.cpp
     LIBS

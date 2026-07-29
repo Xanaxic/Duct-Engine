@@ -41,31 +41,33 @@ namespace {
 }
 
 struct WorkspacePalette {
-    ImU32 chrome = Srgb(9, 9, 8);
-    ImU32 canvas = Srgb(13, 13, 12);
-    ImU32 panel = Srgb(19, 19, 18);
-    ImU32 toolbar = Srgb(16, 16, 15);
-    ImU32 raised = Srgb(23, 23, 22);
-    ImU32 raisedHover = Srgb(30, 30, 29);
-    ImU32 control = Srgb(21, 21, 20);
-    ImU32 controlHover = Srgb(29, 29, 28);
-    ImU32 inset = Srgb(12, 12, 11);
-    ImU32 border = Srgb(42, 42, 40);
-    ImU32 borderStrong = Srgb(57, 57, 54);
-    ImU32 divider = Srgb(33, 33, 31);
-    ImU32 text = Srgb(209, 209, 205);
-    ImU32 textSecondary = Srgb(153, 153, 149);
-    ImU32 textMuted = Srgb(96, 96, 92);
-    ImU32 textOnAccent = Srgb(255, 255, 255);
-    ImU32 accent = Srgb(244, 112, 24);
-    ImU32 accentHigh = Srgb(255, 137, 40);
-    ImU32 accentBorder = Srgb(123, 52, 10);
-    ImU32 surfaceActive = Srgb(23, 23, 22);
-    ImU32 surfaceSelected = Srgb(30, 20, 13);
-    ImU32 shadow = Srgb(2, 2, 2);
-    ImU32 success = Srgb(65, 188, 110);
-    ImU32 warning = Srgb(218, 159, 58);
-    ImU32 error = Srgb(226, 81, 91);
+    ImU32 chrome = 0;
+    ImU32 canvas = 0;
+    ImU32 browser = 0;
+    ImU32 panel = 0;
+    ImU32 toolbar = 0;
+    ImU32 raised = 0;
+    ImU32 raisedHover = 0;
+    ImU32 control = 0;
+    ImU32 controlHover = 0;
+    ImU32 inset = 0;
+    ImU32 popup = 0;
+    ImU32 border = 0;
+    ImU32 borderStrong = 0;
+    ImU32 divider = 0;
+    ImU32 text = 0;
+    ImU32 textSecondary = 0;
+    ImU32 textMuted = 0;
+    ImU32 textOnAccent = 0;
+    ImU32 accent = 0;
+    ImU32 accentHigh = 0;
+    ImU32 accentBorder = 0;
+    ImU32 surfaceActive = 0;
+    ImU32 surfaceSelected = 0;
+    ImU32 shadow = 0;
+    ImU32 success = 0;
+    ImU32 warning = 0;
+    ImU32 error = 0;
 };
 
 [[nodiscard]] auto ResolveWorkspacePalette(const dgui::DguiFrame& frame)
@@ -89,6 +91,7 @@ struct WorkspacePalette {
     std::array colorResults = {
         assign(palette.chrome, ui_theme::UiColorRole::SurfaceChrome),
         assign(palette.canvas, ui_theme::UiColorRole::SurfaceCanvas),
+        assign(palette.browser, ui_theme::UiColorRole::SurfaceChrome),
         assign(palette.panel, ui_theme::UiColorRole::SurfacePanel),
         assign(palette.toolbar, ui_theme::UiColorRole::SurfaceToolbar),
         assign(palette.raised, ui_theme::UiColorRole::SurfaceRaised),
@@ -96,6 +99,7 @@ struct WorkspacePalette {
         assign(palette.control, ui_theme::UiColorRole::SurfaceControl),
         assign(palette.controlHover, ui_theme::UiColorRole::SurfaceControlHover),
         assign(palette.inset, ui_theme::UiColorRole::SurfaceInset),
+        assign(palette.popup, ui_theme::UiColorRole::SurfacePopup),
         assign(palette.border, ui_theme::UiColorRole::Border),
         assign(palette.borderStrong, ui_theme::UiColorRole::BorderStrong),
         assign(palette.divider, ui_theme::UiColorRole::Divider),
@@ -118,20 +122,6 @@ struct WorkspacePalette {
             return Result<WorkspacePalette>::Err(std::move(result).TakeError());
         }
     }
-
-    // Preview-only PM/AI tonal profile. Srgb() performs the authored-sRGB to linear
-    // conversion before these colors reach the draw list.
-    palette.panel = Srgb(28, 28, 28);
-    palette.toolbar = Srgb(30, 30, 30);
-    palette.raised = Srgb(33, 33, 33);
-    palette.raisedHover = Srgb(38, 38, 38);
-    palette.control = Srgb(22, 22, 22);
-    palette.controlHover = Srgb(29, 29, 29);
-    palette.inset = Srgb(18, 18, 18);
-    palette.border = Srgb(40, 40, 40);
-    palette.borderStrong = Srgb(52, 52, 52);
-    palette.divider = Srgb(38, 38, 38);
-    palette.surfaceActive = Srgb(30, 30, 30);
 
     return Result<WorkspacePalette>::Ok(palette);
 }
@@ -504,23 +494,29 @@ void DrawWorkspacePanelFrame(DrawContext& context, const EditorUiPreviewRect& re
     if (rect.width <= 0.0F || rect.height <= 0.0F) {
         return;
     }
-    Stroke(context.drawList, rect, Srgb(40, 40, 40, 150), kWorkspacePanelRounding);
+    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 150), kWorkspacePanelRounding);
 }
 
 void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
-    static const auto kPanelTone = preview_detail::MakeExactSrgbSurfaceTone(31, 31, 31);
-    static const auto kToolbarTone = preview_detail::MakeExactSrgbSurfaceTone(29, 29, 29);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kToolbarTone,
-                                         kWorkspacePanelRounding);
-    if (rect.width > kWorkspacePanelRounding * 2.0F) {
-        preview_detail::DrawExactSrgbGradient(
-            context.drawList, {rect.x + kWorkspacePanelRounding, rect.y},
-            {rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height}, kPanelTone,
-            kToolbarTone);
+    Fill(context.drawList, rect, context.palette.raised, kWorkspacePanelRounding);
+    if (rect.height > kWorkspacePanelRounding) {
+        context.drawList.AddRectFilledMultiColor(
+            {rect.x, rect.y + kWorkspacePanelRounding},
+            {rect.x + rect.width, rect.y + rect.height},
+            context.palette.raised, context.palette.raised, context.palette.toolbar,
+            context.palette.toolbar);
     }
-    HorizontalLine(context.drawList, rect.x + kWorkspacePanelRounding,
-                   rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height - 1.0F,
+    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
                    WithAlpha(context.palette.divider, 128));
+}
+
+void DrawDownwardSurfaceShadow(DrawContext& context, const EditorUiPreviewRect& rect,
+                               float height = 5.0F, std::uint8_t topAlpha = 112) {
+    const EditorUiPreviewRect shadow{rect.x, rect.y + rect.height, rect.width, height};
+    context.drawList.AddRectFilledMultiColor(
+        Min(shadow), Max(shadow), WithAlpha(context.palette.shadow, topAlpha),
+        WithAlpha(context.palette.shadow, topAlpha), WithAlpha(context.palette.shadow, 0),
+        WithAlpha(context.palette.shadow, 0));
 }
 
 void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
@@ -533,9 +529,7 @@ void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU3
 
 void DrawInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
                       float rounding = 2.0F) {
-    static const auto kInsetTone = preview_detail::MakeExactSrgbSurfaceTone(18, 18, 18);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kInsetTone,
-                                         rounding);
+    Fill(context.drawList, rect, context.palette.inset, rounding);
     Stroke(context.drawList, rect, WithAlpha(context.palette.border, 190), rounding);
 }
 
@@ -618,10 +612,11 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
 [[nodiscard]] auto DrawIconButton(DrawContext& context, const char* id,
                                   const EditorUiPreviewRect& rect,
                                   ui_theme::EditorIconRole iconRole, bool active = false,
-                                  float iconSize = 18.0F) -> Result<bool> {
+                                  float iconSize = 18.0F, ImU32 restingTint = 0xFFFFFFFFU)
+    -> Result<bool> {
     const Interaction interaction = Hit(context, id, rect);
     DrawButtonBackground(context, rect, interaction, active);
-    const ImU32 tint = interaction.hovered ? context.palette.text : 0xFFFFFFFFU;
+    const ImU32 tint = interaction.hovered ? context.palette.text : restingTint;
     auto iconResult = Icon(context, iconRole,
                            {rect.x + (rect.width - iconSize) * 0.5F,
                             rect.y + (rect.height - iconSize) * 0.5F, iconSize, iconSize},
@@ -649,7 +644,8 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
 
 [[nodiscard]] auto DrawContextToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
     -> Result<void> {
-    DrawPanelHeaderSurface(context, toolbar);
+    Fill(context.drawList, toolbar, context.palette.toolbar);
+    DrawDownwardSurfaceShadow(context, toolbar, 3.0F, 56);
 
     struct Availability {
         bool space;
@@ -911,7 +907,7 @@ constexpr std::array kProfilerTools{
 
 [[nodiscard]] auto DrawToolRail(DrawContext& context, const EditorUiPreviewRect& rail)
     -> Result<void> {
-    Fill(context.drawList, rail, context.palette.chrome, kWorkspacePanelRounding);
+    Fill(context.drawList, rail, context.palette.toolbar, kWorkspacePanelRounding);
 
     const ImGuiIO& io = ImGui::GetIO();
     if (!io.WantTextInput) {
@@ -938,7 +934,7 @@ constexpr std::array kProfilerTools{
     for (std::size_t index = 0; index < kSceneTools.size(); ++index) {
         if (kSceneTools[index].separatorBefore) {
             HorizontalRecessedDivider(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F,
-                                      y + 2.0F, context.palette.chrome);
+                                      y + 2.0F, context.palette.toolbar);
             y += 7.0F;
         }
         const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
@@ -976,7 +972,7 @@ constexpr std::array kProfilerTools{
         PreviewDrawList foreground{*ImGui::GetForegroundDrawList(),
                                    context.drawList.CoordinateSpace()};
         const EditorUiPreviewRect tooltip{rail.x + rail.width + 7.0F, hoveredToolY, 174.0F, 43.0F};
-        Fill(foreground, tooltip, Srgb(24, 24, 23, 248), 2.0F);
+        Fill(foreground, tooltip, WithAlpha(context.palette.popup, 248), 2.0F);
         Stroke(foreground, tooltip, WithAlpha(context.palette.borderStrong, 210), 2.0F);
         Text(context, foreground, {tooltip.x + 9.0F, tooltip.y + 6.0F}, tool.label,
              context.palette.text, kFontBody);
@@ -990,8 +986,11 @@ constexpr std::array kProfilerTools{
 
     const EditorUiPreviewRect panelButton{rail.x + 2.0F, rail.y + rail.height - 33.0F, 29.0F,
                                           29.0F};
-    auto panelResult = DrawIconButton(context, "toggle-context-deck", panelButton,
-                                      ui_theme::EditorIconRole::EditorContextDeck, false, 19.0F);
+    const auto contextDeckIcon = context.state.contextDeckOpen
+                                     ? ui_theme::EditorIconRole::EditorContextDeck
+                                     : ui_theme::EditorIconRole::EditorContextDeckCollapsed;
+    auto panelResult = DrawIconButton(context, "toggle-context-deck", panelButton, contextDeckIcon,
+                                      false, 19.0F, context.palette.textSecondary);
     if (panelResult.IsErr()) {
         return Result<void>::Err(std::move(panelResult).TakeError());
     }
@@ -1005,14 +1004,14 @@ constexpr std::array kProfilerTools{
                                     std::span<const PageToolDescriptor> tools,
                                     std::size_t& selectedTool, const char* stableId)
     -> Result<void> {
-    Fill(context.drawList, rail, context.palette.chrome, kWorkspacePanelRounding);
+    Fill(context.drawList, rail, context.palette.toolbar, kWorkspacePanelRounding);
 
     ImGui::PushID(stableId);
     float y = rail.y + 4.0F;
     for (std::size_t index = 0; index < tools.size(); ++index) {
         if (tools[index].separatorBefore) {
             HorizontalRecessedDivider(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F,
-                                      y + 2.0F, context.palette.chrome);
+                                      y + 2.0F, context.palette.toolbar);
             y += 7.0F;
         }
         const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
@@ -1137,9 +1136,7 @@ void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enab
 
 void DrawDeckInsetControlSurface(DrawContext& context, const EditorUiPreviewRect& rect,
                                  float rounding = 2.0F) {
-    static const auto kInsetTone = preview_detail::MakeExactSrgbSurfaceTone(18, 18, 18);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kInsetTone,
-                                         rounding);
+    Fill(context.drawList, rect, context.palette.inset, rounding);
     Stroke(context.drawList, rect, WithAlpha(context.palette.border, 190), rounding);
 }
 
@@ -1255,14 +1252,13 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
 
 [[nodiscard]] auto DrawContextDeck(DrawContext& context, const EditorUiPreviewRect& deck,
                                    float headerHeight) -> Result<void> {
-    static const auto kContextDeckTone = preview_detail::MakeExactSrgbSurfaceTone(25, 25, 25);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(deck), Max(deck), kContextDeckTone,
-                                         kWorkspacePanelRounding);
+    Fill(context.drawList, deck, context.palette.panel, kWorkspacePanelRounding);
 
     const SceneToolDescriptor& activeTool =
         kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
     const EditorUiPreviewRect header{deck.x, deck.y, deck.width, headerHeight};
     DrawPanelHeaderSurface(context, header);
+    DrawDownwardSurfaceShadow(context, header);
     const Interaction headerInteraction = Hit(context, "collapse-context-deck", header);
     if (headerInteraction.clicked) {
         context.state.contextDeckOpen = false;
@@ -1676,9 +1672,7 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
                                         std::string_view header, ui_theme::EditorIconRole iconRole,
                                         std::string_view toolLabel, std::string_view hint, float& y)
     -> Result<void> {
-    static const auto kContextDeckTone = preview_detail::MakeExactSrgbSurfaceTone(25, 25, 25);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(deck), Max(deck), kContextDeckTone,
-                                         kWorkspacePanelRounding);
+    Fill(context.drawList, deck, context.palette.panel, kWorkspacePanelRounding);
 
     constexpr float kHeaderHeight = 27.0F;
     DrawPanelHeaderSurface(context, {deck.x, deck.y, deck.width, kHeaderHeight});
@@ -3035,9 +3029,11 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 
 [[nodiscard]] auto DrawSceneTabs(DrawContext& context, const EditorUiPreviewRect& panel)
     -> Result<void> {
-    DrawPanelHeaderSurface(context, {panel.x, panel.y, panel.width, 27.0F});
+    const EditorUiPreviewRect header{panel.x, panel.y, panel.width, 27.0F};
+    DrawPanelHeaderSurface(context, header);
+    DrawDownwardSurfaceShadow(context, header);
     constexpr std::array<std::string_view, 3> kTabs{"Scene", "Layers", "Sets"};
-    float x = panel.x + 3.0F;
+    float x = panel.x;
     for (std::size_t index = 0; index < kTabs.size(); ++index) {
         const EditorUiPreviewRect tab{x, panel.y, 62.0F, 27.0F};
         ImGui::PushID(static_cast<int>(index));
@@ -3055,7 +3051,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
             DrawFlatSurface(context, tab, context.palette.raisedHover, 2.0F);
         }
         TextCentered(context, tab, kTabs[index],
-                     active ? context.palette.text : context.palette.textMuted, kFontAnnotation);
+                     active ? context.palette.text : context.palette.textSecondary, kFontAnnotation);
         if (active) {
             HorizontalLine(context.drawList, tab.x, tab.x + tab.width, tab.y + tab.height - 1.0F,
                            context.palette.accent, 2.0F);
@@ -3228,9 +3224,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 
 void DrawInspectorInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
                                float rounding = 2.0F) {
-    static const auto kInsetTone = preview_detail::MakeExactSrgbSurfaceTone(18, 18, 18);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kInsetTone,
-                                         rounding);
+    Fill(context.drawList, rect, context.palette.inset, rounding);
     Stroke(context.drawList, rect, WithAlpha(context.palette.border, 190), rounding);
 }
 
@@ -3246,12 +3240,11 @@ constexpr std::array<float, kInspectorSectionCount> kInspectorSectionBodyHeights
     83.0F, 82.0F, 82.0F, 119.0F, 96.0F, 52.0F};
 
 void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& rect) {
-    static const auto kPanelTone = preview_detail::MakeExactSrgbSurfaceTone(29, 29, 29);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kPanelTone);
+    Fill(context.drawList, rect, context.palette.panel);
 
     const float dividerX = rect.x + kInspectorLabelColumnWidth;
     VerticalRecessedDivider(context.drawList, dividerX, rect.y, rect.y + rect.height,
-                            kPanelTone.base);
+                            context.palette.panel);
 }
 
 void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, float y, float width,
@@ -3301,39 +3294,38 @@ void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, f
         {surface.x + surface.width, surface.y + surface.height},
         {header.x + header.width, surface.y + surface.height + 3.0F}, softShadow, transparentBlack,
         transparentBlack, transparentBlack);
-    static const auto kActiveTone = preview_detail::MakeExactSrgbSurfaceTone(28, 28, 28);
-    static const auto kHoverTone = preview_detail::MakeExactSrgbSurfaceTone(42, 42, 42);
-    static const auto kRestTone = preview_detail::MakeExactSrgbSurfaceTone(36, 36, 36);
-    const auto& surfaceTone =
-        interaction.pressed ? kActiveTone : (interaction.hovered ? kHoverTone : kRestTone);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(surface), Max(surface), surfaceTone);
-    const ImU32 transparentWhite = Srgb(34, 34, 34, 0);
-    const ImU32 innerGlow = Srgb(34, 34, 34);
+    const ImU32 surfaceTone =
+        interaction.pressed
+            ? context.palette.toolbar
+            : (interaction.hovered ? context.palette.raised : context.palette.surfaceActive);
+    Fill(context.drawList, surface, surfaceTone);
+    const ImU32 transparentBorder = WithAlpha(context.palette.border, 0);
+    const ImU32 innerGlow = WithAlpha(context.palette.border, 96);
     const float surfaceRight = surface.x + surface.width;
     const float surfaceBottom = surface.y + surface.height;
     context.drawList.AddRectFilledMultiColor({surface.x + 1.0F, surface.y},
                                              {surfaceRight - 1.0F, surface.y + 1.0F}, innerGlow,
-                                             innerGlow, transparentWhite, transparentWhite);
-    context.drawList.AddRectFilledMultiColor({surface.x + 1.0F, surfaceBottom - 1.0F},
-                                             {surfaceRight - 1.0F, surfaceBottom}, transparentWhite,
-                                             transparentWhite, innerGlow, innerGlow);
+                                             innerGlow, transparentBorder, transparentBorder);
+    context.drawList.AddRectFilledMultiColor(
+        {surface.x + 1.0F, surfaceBottom - 1.0F}, {surfaceRight - 1.0F, surfaceBottom},
+        transparentBorder, transparentBorder, innerGlow, innerGlow);
     context.drawList.AddRectFilledMultiColor({surface.x, surface.y + 1.0F},
                                              {surface.x + 1.0F, surfaceBottom - 1.0F}, innerGlow,
-                                             transparentWhite, transparentWhite, innerGlow);
-    context.drawList.AddRectFilledMultiColor({surfaceRight - 1.0F, surface.y + 1.0F},
-                                             {surfaceRight, surfaceBottom - 1.0F}, transparentWhite,
-                                             innerGlow, innerGlow, transparentWhite);
+                                             transparentBorder, transparentBorder, innerGlow);
+    context.drawList.AddRectFilledMultiColor(
+        {surfaceRight - 1.0F, surface.y + 1.0F}, {surfaceRight, surfaceBottom - 1.0F},
+        transparentBorder, innerGlow, innerGlow, transparentBorder);
     context.drawList.AddRectFilledMultiColor({surface.x, surface.y},
                                              {surface.x + 1.0F, surface.y + 1.0F}, innerGlow,
-                                             innerGlow, transparentWhite, innerGlow);
+                                             innerGlow, transparentBorder, innerGlow);
     context.drawList.AddRectFilledMultiColor({surfaceRight - 1.0F, surface.y},
                                              {surfaceRight, surface.y + 1.0F}, innerGlow, innerGlow,
-                                             innerGlow, transparentWhite);
+                                             innerGlow, transparentBorder);
     context.drawList.AddRectFilledMultiColor({surface.x, surfaceBottom - 1.0F},
                                              {surface.x + 1.0F, surfaceBottom}, innerGlow,
-                                             transparentWhite, innerGlow, innerGlow);
+                                             transparentBorder, innerGlow, innerGlow);
     context.drawList.AddRectFilledMultiColor({surfaceRight - 1.0F, surfaceBottom - 1.0F},
-                                             {surfaceRight, surfaceBottom}, transparentWhite,
+                                             {surfaceRight, surfaceBottom}, transparentBorder,
                                              innerGlow, innerGlow, innerGlow);
     if (expanded) {
         Fill(context.drawList,
@@ -3443,7 +3435,8 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 [[nodiscard]] auto DrawInspector(DrawContext& context, const EditorUiPreviewRect& inspector)
     -> Result<void> {
     Fill(context.drawList, inspector, context.palette.panel, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
+    const EditorUiPreviewRect header{inspector.x, inspector.y, inspector.width, 27.0F};
+    DrawPanelHeaderSurface(context, header);
     TextVerticalCenter(context, {inspector.x, inspector.y, inspector.width, 27.0F},
                        "CONTEXT INSPECTOR", context.palette.textSecondary, 10.0F, kFontPanelTitle);
     auto more = Icon(context, ui_theme::EditorIconRole::EditorMore,
@@ -3455,7 +3448,8 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 
     float y = inspector.y + 27.0F;
     const EditorUiPreviewRect identity{inspector.x, y, inspector.width, 57.0F};
-    Fill(context.drawList, identity, context.palette.raised);
+    Fill(context.drawList, identity, context.palette.panel);
+    DrawDownwardSurfaceShadow(context, header);
     auto meshIcon =
         Icon(context, ui_theme::EditorIconRole::EditorMesh,
              {inspector.x + 11.0F, y + 16.0F, 18.0F, 18.0F}, context.palette.textSecondary);
@@ -3709,10 +3703,17 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 
 [[nodiscard]] auto DrawRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    static const auto kScenePanelTone = preview_detail::MakeExactSrgbSurfaceTone(25, 25, 25);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(layout.scenePanel),
-                                         Max(layout.scenePanel), kScenePanelTone,
-                                         kWorkspacePanelRounding);
+    const EditorUiPreviewRect parent{
+        layout.scenePanel.x,
+        layout.scenePanel.y,
+        layout.scenePanel.width,
+        layout.contextInspector.y + layout.contextInspector.height - layout.scenePanel.y,
+    };
+    Fill(context.drawList, parent, context.palette.canvas, kWorkspacePanelRounding);
+    DrawWorkspacePanelShadow(context, layout.scenePanel);
+    DrawWorkspacePanelShadow(context, layout.contextInspector);
+
+    Fill(context.drawList, layout.scenePanel, context.palette.browser, kWorkspacePanelRounding);
     auto tabs = DrawSceneTabs(context, layout.scenePanel);
     if (tabs.IsErr()) {
         return tabs;
@@ -3721,12 +3722,14 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     if (tree.IsErr()) {
         return tree;
     }
-    Fill(context.drawList, layout.rightPanelSplitter, context.palette.panel);
-    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
-                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
-                   layout.rightPanelSplitter.y + layout.rightPanelSplitter.height * 0.5F,
-                   context.palette.divider);
-    return DrawInspector(context, layout.contextInspector);
+    DrawWorkspacePanelFrame(context, layout.scenePanel);
+
+    auto inspector = DrawInspector(context, layout.contextInspector);
+    if (inspector.IsErr()) {
+        return inspector;
+    }
+    DrawWorkspacePanelFrame(context, layout.contextInspector);
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawMaterialWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
@@ -3952,7 +3955,7 @@ constexpr std::array kWorkTrayTabs{
 
 [[nodiscard]] auto DrawAssetBrowserToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
     -> Result<void> {
-    DrawPanelHeaderSurface(context, toolbar);
+    Fill(context.drawList, toolbar, context.palette.toolbar);
     float x = toolbar.x + 6.0F;
     constexpr float kButtonHeight = 25.0F;
     const float buttonY = toolbar.y + (toolbar.height - kButtonHeight) * 0.5F;
@@ -4049,7 +4052,7 @@ constexpr std::array kWorkTrayTabs{
 
 [[nodiscard]] auto DrawAssetSourceTree(DrawContext& context, const EditorUiPreviewRect& tree)
     -> Result<void> {
-    Fill(context.drawList, tree, context.palette.panel);
+    Fill(context.drawList, tree, context.palette.browser);
     VerticalLine(context.drawList, tree.x + tree.width - 1.0F, tree.y, tree.y + tree.height,
                  context.palette.divider);
     Text(context, {tree.x + 9.0F, tree.y + 8.0F}, "SOURCES", context.palette.textMuted,
@@ -4190,7 +4193,9 @@ constexpr std::array kPreviewAssets{
 [[nodiscard]] auto DrawAssetGrid(DrawContext& context, const EditorUiPreviewRect& grid)
     -> Result<void> {
     Fill(context.drawList, grid, context.palette.canvas);
-    DrawPanelHeaderSurface(context, {grid.x, grid.y, grid.width, 24.0F});
+    Fill(context.drawList, {grid.x, grid.y, grid.width, 24.0F}, context.palette.browser);
+    HorizontalLine(context.drawList, grid.x, grid.x + grid.width, grid.y + 23.0F,
+                   WithAlpha(context.palette.divider, 128));
     TextVerticalCenter(context, {grid.x, grid.y, 160.0F, 24.0F}, "TESTCHAMBER  ·  12 ITEMS",
                        context.palette.textMuted, 9.0F, kFontBody);
     TextVerticalCenter(context, {grid.x + grid.width - 138.0F, grid.y, 130.0F, 24.0F},
@@ -4259,8 +4264,18 @@ constexpr std::array kPreviewAssets{
     if (tree.IsErr()) {
         return tree;
     }
-    return DrawAssetGrid(context,
-                         {body.x + kTreeWidth, body.y, body.width - kTreeWidth, body.height});
+    auto grid = DrawAssetGrid(
+        context, {body.x + kTreeWidth, body.y, body.width - kTreeWidth, body.height});
+    if (grid.IsErr()) {
+        return grid;
+    }
+    constexpr float kToolbarShadowHeight = 4.0F;
+    const EditorUiPreviewRect toolbarShadow{body.x, body.y, body.width, kToolbarShadowHeight};
+    context.drawList.AddRectFilledMultiColor(
+        Min(toolbarShadow), Max(toolbarShadow), WithAlpha(context.palette.shadow, 88),
+        WithAlpha(context.palette.shadow, 88), WithAlpha(context.palette.shadow, 0),
+        WithAlpha(context.palette.shadow, 0));
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawLogDrawer(DrawContext& context, const EditorUiPreviewRect& drawer,
@@ -4395,7 +4410,7 @@ constexpr std::array kPreviewAssets{
     const EditorUiPreviewRect drawer{layout.viewport.x, WorkTrayDrawerTop(context, layout),
                                      layout.viewport.width, drawerHeight};
     DrawWorkspacePanelShadow(context, drawer);
-    Fill(context.drawList, drawer, context.palette.panel, kWorkspacePanelRounding);
+    Fill(context.drawList, drawer, context.palette.browser, kWorkspacePanelRounding);
     auto tabs = DrawDrawerTabs(context, drawer);
     if (tabs.IsErr()) {
         return tabs;
@@ -4407,6 +4422,9 @@ constexpr std::array kPreviewAssets{
     if (content.IsErr()) {
         return content;
     }
+    constexpr float kChromeHeight = 29.0F;
+    DrawDownwardSurfaceShadow(
+        context, {drawer.x, drawer.y, drawer.width, kChromeHeight});
     DrawWorkspacePanelFrame(context, drawer);
     return Result<void>::Ok();
 }
@@ -4644,18 +4662,10 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         activeLayout.viewportCells = cellsResult.Unwrap();
     }
 
-    static const auto kWorkspaceSubstrateTone =
-        preview_detail::MakeExactSrgbSurfaceTone(20, 20, 19);
-    preview_detail::DrawExactSrgbSurface(context.drawList, Min(activeLayout.workspaceBackground),
-                                         Max(activeLayout.workspaceBackground),
-                                         kWorkspaceSubstrateTone);
-    const EditorUiPreviewRect rightColumnPanel{
-        activeLayout.scenePanel.x, activeLayout.scenePanel.y, activeLayout.scenePanel.width,
-        activeLayout.contextInspector.y + activeLayout.contextInspector.height -
-            activeLayout.scenePanel.y};
+    Fill(context.drawList, activeLayout.workspaceBackground, context.palette.canvas);
     const std::array workspacePanels{
         activeLayout.contextToolbar, activeLayout.toolRail, activeLayout.contextDeck,
-        activeLayout.viewport,       rightColumnPanel,      activeLayout.workTray,
+        activeLayout.viewport,       activeLayout.workTray,
     };
     for (const auto& panel : workspacePanels) {
         DrawWorkspacePanelShadow(context, panel);
@@ -4702,7 +4712,7 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     if (activeWorkspace.IsErr()) {
         return activeWorkspace;
     }
-    for (std::size_t index = 0; index + 1 < workspacePanels.size(); ++index) {
+    for (std::size_t index = 1; index + 1 < workspacePanels.size(); ++index) {
         DrawWorkspacePanelFrame(context, workspacePanels[index]);
     }
     auto tray = DrawWorkTray(context, activeLayout);

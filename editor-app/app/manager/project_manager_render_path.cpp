@@ -3,6 +3,7 @@
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/preview/editor_ui_preview_scale.h"
 #include "editor-app/app/preview/editor_ui_preview_surface.h"
+#include "editor-app/app/preview/editor_ui_preview_theme.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
@@ -263,6 +264,25 @@ struct ProjectManagerRenderPath::Impl {
 
     void ResetProductUiState() noexcept { haveLastTime = false; }
 
+    [[nodiscard]] auto ApplyEditorUiPreviewTheme() -> Result<void> {
+        if (!editorUiPreview) {
+            return Result<void>::Ok();
+        }
+        if (uiHost == nullptr || !uiHost->IsInitialized()) {
+            return Result<void>::Err(
+                ErrorCode::NotInitialized,
+                "Editor UI preview theme requires an initialized Product UI Host",
+                duct::ErrorSubsystem::Editor);
+        }
+        auto theme = MakeEditorUiPreviewThemeSource();
+        auto applied = uiHost->UiRuntime().ReapplyTheme(theme);
+        if (applied.IsErr()) {
+            return duct::PropagateError(std::move(applied).TakeError(),
+                                        "Editor UI preview theme apply");
+        }
+        return Result<void>::Ok();
+    }
+
     [[nodiscard]] auto EnsureProductUiHostInitialized(app::EngineContext& engine) -> Result<void> {
         if (uiHost != nullptr && uiHost->IsInitialized()) {
             return EnsureUiHostRetirementSubscription();
@@ -291,6 +311,10 @@ struct ProjectManagerRenderPath::Impl {
         if (initialized.IsErr()) {
             ResetProductUiState();
             return initialized;
+        }
+        auto previewTheme = ApplyEditorUiPreviewTheme();
+        if (previewTheme.IsErr()) {
+            return previewTheme;
         }
 
         auto subscriber = EnsureUiHostRetirementSubscription();
@@ -391,6 +415,10 @@ struct ProjectManagerRenderPath::Impl {
             if (rebuilt.IsErr()) {
                 return duct::PropagateError(std::move(rebuilt).TakeError(),
                                             "ProjectManager DPI rebuild");
+            }
+            auto previewTheme = ApplyEditorUiPreviewTheme();
+            if (previewTheme.IsErr()) {
+                return previewTheme;
             }
             pendingDpiScale.reset();
             return Result<void>::Ok();

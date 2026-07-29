@@ -36,8 +36,10 @@ class EditorUiPreviewCoordinateSpace {
 struct EditorUiPreviewMetrics {
     float titleBarHeight = 44.0F;
     float globalToolbarHeight = 34.0F;
+    float contextToolbarTopGap = 1.0F;
     float workspaceGap = 4.0F;
     float contextToolbarHeight = 31.0F;
+    float contextToolbarBottomGap = 2.0F;
     float toolRailWidth = 33.0F;
     float contextDeckWidth = 226.0F;
     float rightPanelWidth = 334.0F;
@@ -46,7 +48,7 @@ struct EditorUiPreviewMetrics {
     float viewportToolbarHeight = 28.0F;
     float viewportCellGap = 2.0F;
     float rightPanelSplitterHeight = 4.0F;
-    float scenePanelRatio = 0.42F;
+    float scenePanelRatio = 0.32F;
 };
 
 struct EditorUiPreviewLayout {

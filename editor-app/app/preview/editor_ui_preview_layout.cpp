@@ -46,8 +46,10 @@ auto ScaleEditorUiPreviewMetrics(const EditorUiPreviewMetrics& metrics, float sc
     EditorUiPreviewMetrics scaled = metrics;
     scaled.titleBarHeight *= scale;
     scaled.globalToolbarHeight *= scale;
+    scaled.contextToolbarTopGap *= scale;
     scaled.workspaceGap *= scale;
     scaled.contextToolbarHeight *= scale;
+    scaled.contextToolbarBottomGap *= scale;
     scaled.toolRailWidth *= scale;
     scaled.contextDeckWidth *= scale;
     scaled.rightPanelWidth *= scale;
@@ -88,7 +90,8 @@ auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
                              metrics.rightPanelWidth + metrics.workspaceGap * 5.0F;
     const float fixedHeight = metrics.titleBarHeight + metrics.globalToolbarHeight +
                               metrics.contextToolbarHeight + metrics.workTrayHeight +
-                              metrics.statusBarHeight + metrics.workspaceGap * 4.0F;
+                              metrics.statusBarHeight + metrics.contextToolbarTopGap +
+                              metrics.contextToolbarBottomGap + metrics.workspaceGap * 2.0F;
     if (!std::isfinite(logicalWidth) || !std::isfinite(logicalHeight) ||
         logicalWidth <= fixedWidth || logicalHeight <= fixedHeight) {
         return Result<EditorUiPreviewLayout>::Err(
@@ -98,8 +101,9 @@ auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
     }
 
     const float globalToolbarBottom = metrics.titleBarHeight + metrics.globalToolbarHeight;
-    const float contextToolbarY = globalToolbarBottom + metrics.workspaceGap;
-    const float workspaceY = contextToolbarY + metrics.contextToolbarHeight + metrics.workspaceGap;
+    const float contextToolbarY = globalToolbarBottom + metrics.contextToolbarTopGap;
+    const float workspaceY =
+        contextToolbarY + metrics.contextToolbarHeight + metrics.contextToolbarBottomGap;
     const float statusY = logicalHeight - metrics.statusBarHeight;
     const float workspaceBottom = statusY - metrics.workspaceGap;
     const float trayY = workspaceBottom - metrics.workTrayHeight;

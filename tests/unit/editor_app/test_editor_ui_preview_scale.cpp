@@ -61,10 +61,12 @@ TEST(EditorUiPreviewScale, AuthoredMetricsRemainExactAtOneHundredPercent) {
 
     ASSERT_TRUE(scaled.IsOk());
     EXPECT_FLOAT_EQ(scaled.Unwrap().titleBarHeight, 44.0F);
+    EXPECT_FLOAT_EQ(scaled.Unwrap().contextToolbarTopGap, 1.0F);
     EXPECT_FLOAT_EQ(scaled.Unwrap().workspaceGap, 4.0F);
+    EXPECT_FLOAT_EQ(scaled.Unwrap().contextToolbarBottomGap, 2.0F);
     EXPECT_FLOAT_EQ(scaled.Unwrap().contextDeckWidth, 226.0F);
     EXPECT_FLOAT_EQ(scaled.Unwrap().rightPanelWidth, 334.0F);
-    EXPECT_FLOAT_EQ(scaled.Unwrap().scenePanelRatio, 0.42F);
+    EXPECT_FLOAT_EQ(scaled.Unwrap().scenePanelRatio, 0.32F);
 }
 
 TEST(EditorUiPreviewScale, FixedMetricsScaleWithoutChangingPanelRatio) {
@@ -74,30 +76,35 @@ TEST(EditorUiPreviewScale, FixedMetricsScaleWithoutChangingPanelRatio) {
 
     ASSERT_TRUE(scaled.IsOk());
     EXPECT_FLOAT_EQ(scaled.Unwrap().titleBarHeight, 55.0F);
+    EXPECT_FLOAT_EQ(scaled.Unwrap().contextToolbarTopGap, 1.25F);
     EXPECT_FLOAT_EQ(scaled.Unwrap().workspaceGap, 5.0F);
+    EXPECT_FLOAT_EQ(scaled.Unwrap().contextToolbarBottomGap, 2.5F);
     EXPECT_FLOAT_EQ(scaled.Unwrap().contextDeckWidth, 282.5F);
     EXPECT_FLOAT_EQ(scaled.Unwrap().rightPanelWidth, 417.5F);
-    EXPECT_FLOAT_EQ(scaled.Unwrap().scenePanelRatio, 0.42F);
+    EXPECT_FLOAT_EQ(scaled.Unwrap().scenePanelRatio, 0.32F);
 }
 
-TEST(EditorUiPreviewScale, WorkspacePanelsUseIndependentFourPixelGutters) {
+TEST(EditorUiPreviewScale, WorkspacePanelsUseDedicatedChromeStackGapsAndFourPixelGutters) {
     auto layoutResult = BuildEditorUiPreviewLayout(1920.0F, 1080.0F);
 
     ASSERT_TRUE(layoutResult.IsOk());
     const auto& layout = layoutResult.Unwrap();
     EXPECT_FLOAT_EQ(layout.contextToolbar.x, 4.0F);
-    EXPECT_FLOAT_EQ(layout.contextToolbar.y, 82.0F);
+    EXPECT_FLOAT_EQ(layout.contextToolbar.y, 79.0F);
     EXPECT_FLOAT_EQ(layout.contextToolbar.width, 1912.0F);
     EXPECT_FLOAT_EQ(layout.toolRail.x, 4.0F);
-    EXPECT_FLOAT_EQ(layout.toolRail.y, 117.0F);
+    EXPECT_FLOAT_EQ(layout.toolRail.y, 112.0F);
+    EXPECT_FLOAT_EQ(
+        layout.contextToolbar.y - (layout.globalToolbar.y + layout.globalToolbar.height), 1.0F);
+    EXPECT_FLOAT_EQ(layout.toolRail.y - (layout.contextToolbar.y + layout.contextToolbar.height),
+                    2.0F);
     EXPECT_FLOAT_EQ(layout.contextDeck.x - (layout.toolRail.x + layout.toolRail.width), 4.0F);
     EXPECT_FLOAT_EQ(layout.viewport.x - (layout.contextDeck.x + layout.contextDeck.width), 4.0F);
     EXPECT_FLOAT_EQ(layout.scenePanel.x - (layout.viewport.x + layout.viewport.width), 4.0F);
     EXPECT_FLOAT_EQ(layout.workTray.y - (layout.viewport.y + layout.viewport.height), 4.0F);
     EXPECT_FLOAT_EQ(layout.workTray.x, layout.viewport.x);
     EXPECT_FLOAT_EQ(layout.workTray.width, layout.viewport.width);
-    EXPECT_FLOAT_EQ(layout.contextDeck.y + layout.contextDeck.height,
-                    layout.statusBar.y - 4.0F);
+    EXPECT_FLOAT_EQ(layout.contextDeck.y + layout.contextDeck.height, layout.statusBar.y - 4.0F);
     EXPECT_FLOAT_EQ(layout.contextInspector.y - (layout.scenePanel.y + layout.scenePanel.height),
                     4.0F);
     EXPECT_FLOAT_EQ(layout.statusBar.y - (layout.workTray.y + layout.workTray.height), 4.0F);
