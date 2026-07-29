@@ -464,61 +464,22 @@ void VerticalLine(PreviewDrawList& drawList, float x, float y0, float y1, ImU32 
 
 void HorizontalRecessedDivider(PreviewDrawList& drawList, float x0, float x1, float y,
                                ImU32 baseColor) {
-    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Horizontal, y, x0, x1,
-                                baseColor);
+    HorizontalLine(drawList, x0, x1, y,
+                   preview_detail::MakeSrgbDeltaOverlay(baseColor, -5));
 }
 
 void VerticalRecessedDivider(PreviewDrawList& drawList, float x, float y0, float y1,
                              ImU32 baseColor) {
-    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Vertical, x, y0, y1, baseColor);
+    VerticalLine(drawList, x, y0, y1,
+                 preview_detail::MakeSrgbDeltaOverlay(baseColor, -5));
 }
 
 constexpr float kWorkspacePanelRounding = 3.0F;
 
-void DrawWorkspacePanelShadow(DrawContext& context, const EditorUiPreviewRect& rect) {
-    if (rect.width <= 0.0F || rect.height <= 0.0F) {
-        return;
-    }
-    const std::array<std::pair<float, ImU32>, 3> shadowLayers{
-        std::pair{3.0F, Srgb(0, 0, 0, 18)},
-        std::pair{2.0F, Srgb(0, 0, 0, 24)},
-        std::pair{1.0F, Srgb(0, 0, 0, 34)},
-    };
-    for (const auto& [spread, color] : shadowLayers) {
-        Fill(context.drawList,
-             {rect.x - spread, rect.y - spread, rect.width + spread * 2.0F,
-              rect.height + spread * 2.0F},
-             color, kWorkspacePanelRounding + spread);
-    }
-}
-
-void DrawWorkspacePanelFrame(DrawContext& context, const EditorUiPreviewRect& rect) {
-    if (rect.width <= 0.0F || rect.height <= 0.0F) {
-        return;
-    }
-    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 150), kWorkspacePanelRounding);
-}
-
 void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
-    Fill(context.drawList, rect, context.palette.raised, kWorkspacePanelRounding);
-    if (rect.height > kWorkspacePanelRounding) {
-        context.drawList.AddRectFilledMultiColor(
-            {rect.x, rect.y + kWorkspacePanelRounding},
-            {rect.x + rect.width, rect.y + rect.height},
-            context.palette.raised, context.palette.raised, context.palette.toolbar,
-            context.palette.toolbar);
-    }
+    Fill(context.drawList, rect, context.palette.toolbar, kWorkspacePanelRounding);
     HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
-                   WithAlpha(context.palette.divider, 128));
-}
-
-void DrawDownwardSurfaceShadow(DrawContext& context, const EditorUiPreviewRect& rect,
-                               float height = 5.0F, std::uint8_t topAlpha = 112) {
-    const EditorUiPreviewRect shadow{rect.x, rect.y + rect.height, rect.width, height};
-    context.drawList.AddRectFilledMultiColor(
-        Min(shadow), Max(shadow), WithAlpha(context.palette.shadow, topAlpha),
-        WithAlpha(context.palette.shadow, topAlpha), WithAlpha(context.palette.shadow, 0),
-        WithAlpha(context.palette.shadow, 0));
+                   WithAlpha(context.palette.divider, 72));
 }
 
 void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
@@ -647,7 +608,6 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
 [[nodiscard]] auto DrawContextToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
     -> Result<void> {
     Fill(context.drawList, toolbar, context.palette.toolbar);
-    DrawDownwardSurfaceShadow(context, toolbar, 3.0F, 56);
 
     struct Availability {
         bool space;
@@ -1083,7 +1043,11 @@ constexpr std::array kProfilerTools{
 
 void DrawSectionHeader(DrawContext& context, float x, float y, float width,
                        std::string_view label) {
-    DrawPanelHeaderSurface(context, {x, y, width, 25.0F});
+    const EditorUiPreviewRect header{x, y, width, 25.0F};
+    Fill(context.drawList, header, context.palette.raised);
+    HorizontalLine(context.drawList, header.x, header.x + header.width,
+                   header.y + header.height - 1.0F,
+                   WithAlpha(context.palette.divider, 64));
     // Section markers repeat several times per deck, so they are structure, not emphasis.
     Fill(context.drawList, {x + 7.0F, y + 6.0F, 2.0F, 13.0F},
          WithAlpha(context.palette.borderStrong, 190), 1.0F);
@@ -1115,10 +1079,8 @@ void DrawDeckSectionHeader(DrawContext& context, float x, float y, float width,
     TextVerticalCenter(context, {x, y, width, kHeight}, label, context.palette.textSecondary, 22.0F,
                        kFontPanelTitle);
     const float labelEnd = x + 22.0F + Measure(context, label, kFontPanelTitle).x + 9.0F;
-    context.drawList.AddRectFilledMultiColor(
-        {labelEnd, y + kHeight - 2.0F}, {x + width - 9.0F, y + kHeight},
-        WithAlpha(context.palette.borderStrong, 18), WithAlpha(context.palette.borderStrong, 18),
-        WithAlpha(context.palette.shadow, 104), WithAlpha(context.palette.shadow, 104));
+    HorizontalLine(context.drawList, labelEnd, x + width - 9.0F, y + kHeight - 1.0F,
+                   WithAlpha(context.palette.divider, 60));
 }
 
 void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enabled) {
@@ -1260,7 +1222,6 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
         kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
     const EditorUiPreviewRect header{deck.x, deck.y, deck.width, headerHeight};
     DrawPanelHeaderSurface(context, header);
-    DrawDownwardSurfaceShadow(context, header);
     const Interaction headerInteraction = Hit(context, "collapse-context-deck", header);
     if (headerInteraction.clicked) {
         context.state.contextDeckOpen = false;
@@ -3033,7 +2994,6 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
     -> Result<void> {
     const EditorUiPreviewRect header{panel.x, panel.y, panel.width, 27.0F};
     DrawPanelHeaderSurface(context, header);
-    DrawDownwardSurfaceShadow(context, header);
     constexpr std::array<std::string_view, 3> kTabs{"Scene", "Layers", "Sets"};
     float x = panel.x;
     for (std::size_t index = 0; index < kTabs.size(); ++index) {
@@ -3451,7 +3411,6 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     float y = inspector.y + 27.0F;
     const EditorUiPreviewRect identity{inspector.x, y, inspector.width, 57.0F};
     Fill(context.drawList, identity, context.palette.panel);
-    DrawDownwardSurfaceShadow(context, header);
     auto meshIcon =
         Icon(context, ui_theme::EditorIconRole::EditorMesh,
              {inspector.x + 11.0F, y + 16.0F, 18.0F, 18.0F}, context.palette.textSecondary);
@@ -3712,8 +3671,6 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
         layout.contextInspector.y + layout.contextInspector.height - layout.scenePanel.y,
     };
     Fill(context.drawList, parent, context.palette.canvas, kWorkspacePanelRounding);
-    DrawWorkspacePanelShadow(context, layout.scenePanel);
-    DrawWorkspacePanelShadow(context, layout.contextInspector);
 
     Fill(context.drawList, layout.scenePanel, context.palette.browser, kWorkspacePanelRounding);
     auto tabs = DrawSceneTabs(context, layout.scenePanel);
@@ -3724,13 +3681,11 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     if (tree.IsErr()) {
         return tree;
     }
-    DrawWorkspacePanelFrame(context, layout.scenePanel);
 
     auto inspector = DrawInspector(context, layout.contextInspector);
     if (inspector.IsErr()) {
         return inspector;
     }
-    DrawWorkspacePanelFrame(context, layout.contextInspector);
     return Result<void>::Ok();
 }
 
@@ -4502,7 +4457,6 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     Fill(context.drawList, header, context.palette.raised);
     HorizontalLine(context.drawList, header.x, header.x + header.width,
                    header.y + header.height - 1.0F, WithAlpha(context.palette.divider, 175));
-    DrawDownwardSurfaceShadow(context, header, 3.0F, 48);
     const Interaction headerInteraction = Hit(context, "asset-sources-toggle", header);
     if (headerInteraction.clicked) {
         state.sourcesOpen = !state.sourcesOpen;
@@ -5021,7 +4975,6 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
                          : context.palette.divider,
                      splitterInteraction.hovered || splitterInteraction.pressed ? 2.0F : 1.0F);
     }
-    DrawDownwardSurfaceShadow(context, toolbar, 4.0F, 88);
     DrawAssetAddMenu(context, drawer);
     DrawAssetControlMenus(context, drawer);
     return Result<void>::Ok();
@@ -5175,7 +5128,6 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
             std::clamp(context.state.trayDrawerHeight - logicalDelta, 220.0F,
                        std::max(220.0F, layout.viewport.height - 96.0F));
     }
-    DrawWorkspacePanelShadow(context, drawer);
     Fill(context.drawList, drawer, context.palette.browser, kWorkspacePanelRounding);
     auto tabs = DrawDrawerTabs(context, drawer);
     if (tabs.IsErr()) {
@@ -5188,10 +5140,6 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
     if (content.IsErr()) {
         return content;
     }
-    constexpr float kChromeHeight = 29.0F;
-    DrawDownwardSurfaceShadow(
-        context, {drawer.x, drawer.y, drawer.width, kChromeHeight});
-    DrawWorkspacePanelFrame(context, drawer);
     HorizontalLine(context.drawList, drawer.x + 2.0F, drawer.x + drawer.width - 2.0F, drawer.y,
                    resizeInteraction.hovered || resizeInteraction.pressed
                        ? context.palette.accent
@@ -5434,17 +5382,6 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     }
 
     Fill(context.drawList, activeLayout.workspaceBackground, context.palette.canvas);
-    const std::array workspacePanels{
-        activeLayout.contextToolbar, activeLayout.toolRail, activeLayout.contextDeck,
-        activeLayout.viewport,       activeLayout.workTray,
-    };
-    for (std::size_t index = 0; index < workspacePanels.size(); ++index) {
-        if (context.state.trayOpen && index + 1 == workspacePanels.size()) {
-            continue;
-        }
-        DrawWorkspacePanelShadow(context, workspacePanels[index]);
-    }
-
     auto drawActiveWorkspace = [&]() -> Result<void> {
         switch (page) {
         case EditorUiPreviewWorkspacePage::Scene: {
@@ -5486,15 +5423,9 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     if (activeWorkspace.IsErr()) {
         return activeWorkspace;
     }
-    for (std::size_t index = 1; index + 1 < workspacePanels.size(); ++index) {
-        DrawWorkspacePanelFrame(context, workspacePanels[index]);
-    }
     auto tray = DrawWorkTray(context, activeLayout);
     if (tray.IsErr()) {
         return tray;
-    }
-    if (!context.state.trayOpen) {
-        DrawWorkspacePanelFrame(context, activeLayout.workTray);
     }
     DrawStatusBar(context, activeLayout.statusBar);
     return Result<void>::Ok();

@@ -159,19 +159,8 @@ void AddRegion(platform::WindowHitTestProvider& provider, platform::WindowHitTes
     return chrome.SubmitHitTestProvider(window, std::move(provider));
 }
 
-void FillChromeRegion(ImDrawList& drawList, const EditorUiPreviewRect& rect, ImU32 fill,
-                      math::float4 shadowLinear) {
+void FillChromeRegion(ImDrawList& drawList, const EditorUiPreviewRect& rect, ImU32 fill) {
     drawList.AddRectFilled(ToMin(rect), ToMax(rect), fill);
-    constexpr float kShadowHeight = 3.0F;
-    const ImVec2 shadowMin{rect.x, rect.y + rect.height - kShadowHeight};
-    const ImVec2 shadowMax{rect.x + rect.width, rect.y + rect.height};
-    auto shadowTop = shadowLinear;
-    shadowTop.w = 0.0F;
-    auto shadowBottom = shadowLinear;
-    shadowBottom.w = 72.0F / 255.0F;
-    drawList.AddRectFilledMultiColor(shadowMin, shadowMax, dgui::PackColor(shadowTop),
-                                     dgui::PackColor(shadowTop), dgui::PackColor(shadowBottom),
-                                     dgui::PackColor(shadowBottom));
 }
 
 // Text sizes must come from this set only: the ImGui backend uses the legacy static
@@ -851,8 +840,7 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
     static EditorUiPreviewWorkspacePage activeWorkspacePage = EditorUiPreviewWorkspacePage::Scene;
     ImDrawList& drawList = *ImGui::GetWindowDrawList();
     drawList.AddRectFilled({0.0F, 0.0F}, io.DisplaySize, chromePalette.background);
-    FillChromeRegion(drawList, layout.titleBar, chromePalette.background,
-                     chromePalette.shadowLinear);
+    FillChromeRegion(drawList, layout.titleBar, chromePalette.background);
 
     const bool projectHovered = Contains(chromeGeometry.project, ImGui::GetIO().MousePos);
     drawList.AddRectFilled(ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
@@ -881,19 +869,6 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
         ImGui::End();
         return workspace;
     }
-    constexpr float kGlobalToolbarShadowHeight = 3.0F;
-    auto globalToolbarShadowTop = chromePalette.shadowLinear;
-    globalToolbarShadowTop.w = 56.0F / 255.0F;
-    auto globalToolbarShadowBottom = chromePalette.shadowLinear;
-    globalToolbarShadowBottom.w = 0.0F;
-    const float globalToolbarBottom = layout.globalToolbar.y + layout.globalToolbar.height;
-    drawList.AddRectFilledMultiColor(
-        {layout.globalToolbar.x, globalToolbarBottom},
-        {layout.globalToolbar.x + layout.globalToolbar.width,
-         globalToolbarBottom + kGlobalToolbarShadowHeight},
-        dgui::PackColor(globalToolbarShadowTop), dgui::PackColor(globalToolbarShadowTop),
-        dgui::PackColor(globalToolbarShadowBottom), dgui::PackColor(globalToolbarShadowBottom));
-
     auto maximizedResult = engine.window->IsMaximized();
     if (maximizedResult.IsErr()) {
         ImGui::End();
