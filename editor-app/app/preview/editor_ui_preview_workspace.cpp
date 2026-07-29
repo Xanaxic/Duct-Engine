@@ -1,5 +1,6 @@
 #include "editor_ui_preview_workspace.h"
 
+#include "editor_ui_preview_asset_browser.h"
 #include "editor_ui_preview_divider.h"
 #include "editor_ui_preview_layout.h"
 #include "editor_ui_preview_typography.h"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -170,8 +172,7 @@ struct PreviewState {
     std::size_t trayTab = 0;
     std::size_t consoleFilter = 0;
     std::size_t outputFilter = 0;
-    std::size_t assetFolder = 4;
-    std::size_t selectedAsset = 6;
+    EditorUiPreviewAssetBrowserState assetBrowser;
     std::size_t materialView = 0;
     std::size_t materialTool = 0;
     std::size_t materialNode = 2;
@@ -184,6 +185,7 @@ struct PreviewState {
     std::size_t profilerFrame = 1217;
     bool contextDeckOpen = true;
     bool trayOpen = true;
+    float trayDrawerHeight = 300.0F;
     bool viewportQuad = false;
     std::size_t activeViewportCell = 0;
     bool spaceLocal = false;
@@ -3879,241 +3881,6 @@ constexpr std::array kWorkTrayTabs{
     return closeIcon;
 }
 
-[[nodiscard]] auto DrawAssetCommandButton(DrawContext& context, const char* id,
-                                          const EditorUiPreviewRect& rect,
-                                          ui_theme::EditorIconRole iconRole, std::string_view label,
-                                          bool persistentSurface) -> Result<void> {
-    const Interaction interaction = Hit(context, id, rect);
-    if (persistentSurface) {
-        const ImU32 fill = interaction.pressed ? context.palette.surfaceSelected
-                                               : (interaction.hovered ? context.palette.raisedHover
-                                                                      : context.palette.raised);
-        Fill(context.drawList, rect, fill, 2.0F);
-        Stroke(context.drawList, rect, WithAlpha(context.palette.borderStrong, 148), 2.0F);
-        const float edgeInset = 2.0F;
-        if (interaction.pressed) {
-            HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                           rect.y + 1.0F, WithAlpha(context.palette.shadow, 150));
-        } else {
-            HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                           rect.y + 1.0F, WithAlpha(context.palette.borderStrong, 120));
-            VerticalLine(context.drawList, rect.x + 1.0F, rect.y + edgeInset,
-                         rect.y + rect.height - edgeInset,
-                         WithAlpha(context.palette.borderStrong, 72));
-            HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                           rect.y + rect.height - 1.0F, WithAlpha(context.palette.shadow, 112));
-            VerticalLine(context.drawList, rect.x + rect.width - 1.0F, rect.y + edgeInset,
-                         rect.y + rect.height - edgeInset, WithAlpha(context.palette.shadow, 72));
-        }
-    } else if (interaction.hovered || interaction.pressed) {
-        Fill(context.drawList, rect,
-             interaction.pressed ? context.palette.surfaceSelected : context.palette.raisedHover,
-             1.5F);
-    }
-    float iconSize = 14.0F;
-    if (iconRole == ui_theme::EditorIconRole::EditorAssetAdd) {
-        iconSize = 17.0F;
-    } else if (iconRole == ui_theme::EditorIconRole::EditorAssetImport) {
-        iconSize = 15.0F;
-    }
-    const EditorUiPreviewRect iconRect{
-        rect.x + 7.0F,
-        rect.y + (rect.height - iconSize) * 0.5F,
-        iconSize,
-        iconSize,
-    };
-    const ImU32 iconTint =
-        iconRole == ui_theme::EditorIconRole::EditorAssetAdd
-            ? context.palette.accentHigh
-            : (interaction.hovered ? context.palette.text : context.palette.textSecondary);
-    auto icon = Icon(context, iconRole, iconRect, iconTint);
-    if (icon.IsErr()) {
-        return icon;
-    }
-    TextVerticalCenter(context, {rect.x, rect.y, rect.width, rect.height}, label,
-                       interaction.hovered ? context.palette.text : context.palette.textSecondary,
-                       27.0F, kFontBody);
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawAssetNavigationButton(DrawContext& context, const char* id,
-                                             const EditorUiPreviewRect& rect,
-                                             ui_theme::EditorIconRole iconRole) -> Result<void> {
-    constexpr float kAssetActionIconSize = 14.0F;
-    const Interaction interaction = Hit(context, id, rect);
-    if (interaction.hovered || interaction.pressed) {
-        Fill(context.drawList, rect,
-             interaction.pressed ? context.palette.surfaceSelected : context.palette.raisedHover,
-             1.5F);
-    }
-    return Icon(context, iconRole,
-                {rect.x + (rect.width - kAssetActionIconSize) * 0.5F,
-                 rect.y + (rect.height - kAssetActionIconSize) * 0.5F, kAssetActionIconSize,
-                 kAssetActionIconSize},
-                interaction.hovered ? context.palette.text : context.palette.textSecondary);
-}
-
-[[nodiscard]] auto DrawAssetBrowserToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
-    -> Result<void> {
-    Fill(context.drawList, toolbar, context.palette.toolbar);
-    float x = toolbar.x + 6.0F;
-    constexpr float kButtonHeight = 25.0F;
-    const float buttonY = toolbar.y + (toolbar.height - kButtonHeight) * 0.5F;
-
-    struct CommandDescriptor {
-        const char* id = nullptr;
-        std::string_view label;
-        ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorNew;
-        float width = 0.0F;
-        bool persistentSurface = false;
-    };
-    constexpr std::array kCommands{
-        CommandDescriptor{"asset-add", "Add", ui_theme::EditorIconRole::EditorAssetAdd, 57.0F,
-                          true},
-        CommandDescriptor{"asset-import", "Import", ui_theme::EditorIconRole::EditorAssetImport,
-                          68.0F, false},
-        CommandDescriptor{"asset-save-all", "Save All", ui_theme::EditorIconRole::EditorSave, 76.0F,
-                          false},
-    };
-    for (const auto& command : kCommands) {
-        auto result =
-            DrawAssetCommandButton(context, command.id, {x, buttonY, command.width, kButtonHeight},
-                                   command.icon, command.label, command.persistentSurface);
-        if (result.IsErr()) {
-            return result;
-        }
-        x += command.width + 4.0F;
-    }
-
-    constexpr float kNavigationButtonWidth = 25.0F;
-    auto back = DrawAssetNavigationButton(context, "asset-history-back",
-                                          {x, buttonY, kNavigationButtonWidth, kButtonHeight},
-                                          ui_theme::EditorIconRole::EditorHistoryBack);
-    if (back.IsErr()) {
-        return back;
-    }
-    x += kNavigationButtonWidth + 2.0F;
-    auto forward = DrawAssetNavigationButton(context, "asset-history-forward",
-                                             {x, buttonY, kNavigationButtonWidth, kButtonHeight},
-                                             ui_theme::EditorIconRole::EditorHistoryForward);
-    if (forward.IsErr()) {
-        return forward;
-    }
-    x += kNavigationButtonWidth + 4.0F;
-
-    VerticalRecessedDivider(context.drawList, x + 2.0F, toolbar.y + 7.0F,
-                            toolbar.y + toolbar.height - 7.0F, context.palette.toolbar);
-    x += 13.0F;
-    constexpr std::array<std::string_view, 3> kBreadcrumb{"Content", "Environment", "TestChamber"};
-    for (std::size_t index = 0; index < kBreadcrumb.size(); ++index) {
-        const ImVec2 size = Measure(context, kBreadcrumb[index], kFontBody);
-        Text(context, {x, toolbar.y + 12.0F}, kBreadcrumb[index],
-             index + 1 == kBreadcrumb.size() ? context.palette.text : context.palette.textSecondary,
-             kFontBody);
-        x += size.x + 8.0F;
-        if (index + 1 < kBreadcrumb.size()) {
-            auto separator =
-                Icon(context, ui_theme::EditorIconRole::EditorBreadcrumbRight,
-                     {x - 4.0F, toolbar.y + 11.0F, 10.0F, 10.0F}, context.palette.textMuted);
-            if (separator.IsErr()) {
-                return separator;
-            }
-            x += 6.0F;
-        }
-    }
-
-    const EditorUiPreviewRect search{toolbar.x + toolbar.width - 222.0F, toolbar.y + 5.0F, 162.0F,
-                                     24.0F};
-    DrawInsetSurface(context, search);
-    auto searchIcon =
-        Icon(context, ui_theme::EditorIconRole::EditorSearch,
-             {search.x + 6.0F, search.y + 6.0F, 12.0F, 12.0F}, context.palette.textMuted);
-    if (searchIcon.IsErr()) {
-        return searchIcon;
-    }
-    TextVerticalCenter(context, search, "Search TestChamber...", context.palette.textMuted, 24.0F,
-                       kFontBody);
-    constexpr std::array kAssetViewIcons{
-        ui_theme::EditorIconRole::EditorAssetFilter,
-        ui_theme::EditorIconRole::EditorAssetTile,
-        ui_theme::EditorIconRole::EditorAssetList,
-    };
-    float viewIconX = toolbar.x + toolbar.width - 53.0F;
-    for (const auto role : kAssetViewIcons) {
-        auto icon = Icon(context, role, {viewIconX, toolbar.y + 9.5F, 14.0F, 14.0F},
-                         context.palette.textSecondary);
-        if (icon.IsErr()) {
-            return icon;
-        }
-        viewIconX += 17.0F;
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawAssetSourceTree(DrawContext& context, const EditorUiPreviewRect& tree)
-    -> Result<void> {
-    Fill(context.drawList, tree, context.palette.browser);
-    VerticalLine(context.drawList, tree.x + tree.width - 1.0F, tree.y, tree.y + tree.height,
-                 context.palette.divider);
-    Text(context, {tree.x + 9.0F, tree.y + 8.0F}, "SOURCES", context.palette.textMuted,
-         kFontAnnotation);
-
-    struct FolderDescriptor {
-        std::string_view label;
-        std::size_t depth = 0;
-        bool expanded = false;
-    };
-    constexpr std::array kFolders{
-        FolderDescriptor{"Favorites", 0, false},   FolderDescriptor{"Foundry Prototype", 0, true},
-        FolderDescriptor{"Content", 1, true},      FolderDescriptor{"Environment", 2, true},
-        FolderDescriptor{"TestChamber", 3, false}, FolderDescriptor{"Materials", 3, false},
-        FolderDescriptor{"Meshes", 3, false},      FolderDescriptor{"Textures", 3, false},
-        FolderDescriptor{"Blueprints", 2, false},  FolderDescriptor{"Props", 2, false},
-        FolderDescriptor{"UI", 2, false},
-    };
-
-    ImGui::PushID("asset-source-tree");
-    for (std::size_t index = 0; index < kFolders.size(); ++index) {
-        const float rowY = tree.y + 25.0F + static_cast<float>(index) * 20.0F;
-        const EditorUiPreviewRect row{tree.x + 3.0F, rowY, tree.width - 7.0F, 19.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "source-folder", row);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            context.state.assetFolder = index;
-        }
-        const bool selected = context.state.assetFolder == index;
-        if (selected) {
-            Fill(context.drawList, row, context.palette.surfaceSelected, 1.5F);
-            Fill(context.drawList, {row.x, row.y + 2.0F, 2.0F, row.height - 4.0F},
-                 context.palette.accent, 1.0F);
-        } else if (interaction.hovered) {
-            Fill(context.drawList, row, context.palette.raisedHover, 1.5F);
-        }
-        const float indent = 7.0F + static_cast<float>(kFolders[index].depth) * 13.0F;
-        auto chevron = Icon(context,
-                            kFolders[index].expanded ? ui_theme::EditorIconRole::EditorChevronDown
-                                                     : ui_theme::EditorIconRole::EditorChevronRight,
-                            {row.x + indent, row.y + 5.0F, 9.0F, 9.0F}, context.palette.textMuted);
-        if (chevron.IsErr()) {
-            ImGui::PopID();
-            return chevron;
-        }
-        auto folder = Icon(context, ui_theme::EditorIconRole::EditorFolderNode,
-                           {row.x + indent + 13.0F, row.y + 3.0F, 13.0F, 13.0F},
-                           selected ? context.palette.textSecondary : 0xFFFFFFFFU);
-        if (folder.IsErr()) {
-            ImGui::PopID();
-            return folder;
-        }
-        TextVerticalCenter(context, row, kFolders[index].label,
-                           selected ? context.palette.text : context.palette.textSecondary,
-                           indent + 31.0F, kFontBody);
-    }
-    ImGui::PopID();
-    return Result<void>::Ok();
-}
-
 enum class AssetPreviewKind : std::uint8_t {
     Mesh,
     Prefab,
@@ -4124,36 +3891,741 @@ enum class AssetPreviewKind : std::uint8_t {
 struct AssetCardDescriptor {
     std::string_view label;
     std::string_view type;
+    std::string_view extension;
+    std::string_view size;
+    std::string_view modified;
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
     AssetPreviewKind preview = AssetPreviewKind::Mesh;
 };
 
 constexpr std::array kPreviewAssets{
-    AssetCardDescriptor{"SM_WallPanel_A01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
-                        AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_WallPanel_A02", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
-                        AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_Floor_Plate_01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
-                        AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_Ceiling_Duct_01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
-                        AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_Column_01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
-                        AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_Pipe_Bundle_01", "STATIC MESH", ui_theme::EditorIconRole::EditorMesh,
-                        AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"PR_Duct_Module_01", "PREFAB", ui_theme::EditorIconRole::EditorPrefab,
-                        AssetPreviewKind::Prefab},
-    AssetCardDescriptor{"PR_Catwalk_01", "PREFAB", ui_theme::EditorIconRole::EditorPrefab,
-                        AssetPreviewKind::Prefab},
-    AssetCardDescriptor{"M_Metal_Gunmetal", "MATERIAL",
-                        ui_theme::EditorIconRole::EditorMaterialTool, AssetPreviewKind::Material},
-    AssetCardDescriptor{"M_Metal_Worn", "MATERIAL", ui_theme::EditorIconRole::EditorMaterialTool,
+    AssetCardDescriptor{"SM_WallPanel_A01", "Static Mesh", ".mesh", "1.8 MB", "Today 10:42",
+                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_WallPanel_A02", "Static Mesh", ".mesh", "1.7 MB", "Today 10:38",
+                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_Floor_Plate_01", "Static Mesh", ".mesh", "2.1 MB", "Yesterday",
+                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_Ceiling_Duct_01", "Static Mesh", ".mesh", "2.6 MB", "Yesterday",
+                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_Column_01", "Static Mesh", ".mesh", "980 KB", "Jul 28",
+                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"SM_Pipe_Bundle_01", "Static Mesh", ".mesh", "3.4 MB", "Jul 28",
+                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
+    AssetCardDescriptor{"PR_Duct_Module_01", "Prefab", ".prefab", "84 KB", "Today 11:04",
+                        ui_theme::EditorIconRole::EditorPrefab, AssetPreviewKind::Prefab},
+    AssetCardDescriptor{"PR_Catwalk_01", "Prefab", ".prefab", "72 KB", "Today 09:26",
+                        ui_theme::EditorIconRole::EditorPrefab, AssetPreviewKind::Prefab},
+    AssetCardDescriptor{"M_Metal_Gunmetal", "Material", ".material", "32 KB", "Jul 27",
+                        ui_theme::EditorIconRole::EditorMaterialTool,
                         AssetPreviewKind::Material},
-    AssetCardDescriptor{"T_Dirt_Grunge", "TEXTURE", ui_theme::EditorIconRole::EditorShading,
-                        AssetPreviewKind::Texture},
-    AssetCardDescriptor{"T_Emissive_Orange", "TEXTURE", ui_theme::EditorIconRole::EditorShading,
-                        AssetPreviewKind::Texture},
+    AssetCardDescriptor{"M_Metal_Worn", "Material", ".material", "36 KB", "Jul 27",
+                        ui_theme::EditorIconRole::EditorMaterialTool,
+                        AssetPreviewKind::Material},
+    AssetCardDescriptor{"T_Dirt_Grunge", "Texture", ".texture", "4.0 MB", "Jul 26",
+                        ui_theme::EditorIconRole::EditorShading, AssetPreviewKind::Texture},
+    AssetCardDescriptor{"T_Emissive_Orange", "Texture", ".texture", "2.0 MB", "Jul 26",
+                        ui_theme::EditorIconRole::EditorShading, AssetPreviewKind::Texture},
 };
+
+constexpr std::size_t kNoAssetFolder = std::numeric_limits<std::size_t>::max();
+
+struct AssetFolderDescriptor {
+    std::string_view label;
+    std::size_t parent = kNoAssetFolder;
+    std::size_t depth = 0;
+    bool hasChildren = false;
+};
+
+constexpr std::array kAssetFolders{
+    AssetFolderDescriptor{"Favorites", kNoAssetFolder, 0, false},
+    AssetFolderDescriptor{"Content", kNoAssetFolder, 0, true},
+    AssetFolderDescriptor{"Environment", 1, 1, true},
+    AssetFolderDescriptor{"TestChamber", 2, 2, false},
+    AssetFolderDescriptor{"Materials", 1, 1, false},
+    AssetFolderDescriptor{"Meshes", 1, 1, false},
+    AssetFolderDescriptor{"Textures", 1, 1, false},
+    AssetFolderDescriptor{"Blueprints", 1, 1, false},
+    AssetFolderDescriptor{"Props", 1, 1, false},
+    AssetFolderDescriptor{"UI", 1, 1, false},
+    AssetFolderDescriptor{"Recent", kNoAssetFolder, 0, false},
+};
+
+struct VisibleAssetSet {
+    std::array<std::size_t, kPreviewAssets.size()> indices{};
+    std::size_t count = 0;
+};
+
+[[nodiscard]] auto AssetMatchesFolder(std::size_t assetIndex, std::size_t folder) -> bool {
+    const auto kind = kPreviewAssets[assetIndex].preview;
+    switch (folder) {
+    case 0:
+        return assetIndex == 6 || assetIndex == 8 || assetIndex == 11;
+    case 4:
+        return kind == AssetPreviewKind::Material;
+    case 5:
+        return kind == AssetPreviewKind::Mesh;
+    case 6:
+        return kind == AssetPreviewKind::Texture;
+    case 8:
+        return kind == AssetPreviewKind::Prefab;
+    case 9:
+        return false;
+    case 10:
+        return assetIndex >= 6;
+    default:
+        return true;
+    }
+}
+
+[[nodiscard]] auto AssetMatchesFilter(const AssetCardDescriptor& asset,
+                                      EditorUiPreviewAssetFilter filter) -> bool {
+    switch (filter) {
+    case EditorUiPreviewAssetFilter::All:
+        return true;
+    case EditorUiPreviewAssetFilter::StaticMesh:
+        return asset.preview == AssetPreviewKind::Mesh;
+    case EditorUiPreviewAssetFilter::Prefab:
+        return asset.preview == AssetPreviewKind::Prefab;
+    case EditorUiPreviewAssetFilter::Material:
+        return asset.preview == AssetPreviewKind::Material;
+    case EditorUiPreviewAssetFilter::Texture:
+        return asset.preview == AssetPreviewKind::Texture;
+    }
+    return false;
+}
+
+[[nodiscard]] auto ContainsCaseInsensitive(std::string_view value, std::string_view query) -> bool {
+    if (query.empty()) {
+        return true;
+    }
+    return std::search(value.begin(), value.end(), query.begin(), query.end(),
+                       [](char left, char right) {
+                           return std::tolower(static_cast<unsigned char>(left)) ==
+                                  std::tolower(static_cast<unsigned char>(right));
+                       }) != value.end();
+}
+
+[[nodiscard]] auto ResolveVisibleAssets(const EditorUiPreviewAssetBrowserState& state)
+    -> VisibleAssetSet {
+    VisibleAssetSet visible{};
+    for (std::size_t index = 0; index < kPreviewAssets.size(); ++index) {
+        const auto& asset = kPreviewAssets[index];
+        if (!AssetMatchesFolder(index, state.folder) ||
+            !AssetMatchesFilter(asset, state.filter) ||
+            (!ContainsCaseInsensitive(asset.label, state.search) &&
+             !ContainsCaseInsensitive(asset.type, state.search))) {
+            continue;
+        }
+        visible.indices[visible.count++] = index;
+    }
+    std::sort(visible.indices.begin(), visible.indices.begin() + visible.count,
+              [&](std::size_t left, std::size_t right) {
+                  const auto& a = kPreviewAssets[left];
+                  const auto& b = kPreviewAssets[right];
+                  if (state.sort == EditorUiPreviewAssetSort::Type && a.type != b.type) {
+                      return a.type < b.type;
+                  }
+                  return a.label < b.label;
+              });
+    return visible;
+}
+
+[[nodiscard]] auto DrawAssetCommandButton(DrawContext& context, const char* id,
+                                          const EditorUiPreviewRect& rect,
+                                          ui_theme::EditorIconRole iconRole, std::string_view label,
+                                          bool persistentSurface) -> Result<bool> {
+    const Interaction interaction = Hit(context, id, rect);
+    if (persistentSurface) {
+        const ImU32 fill = interaction.pressed ? context.palette.surfaceSelected
+                                               : (interaction.hovered ? context.palette.raisedHover
+                                                                      : context.palette.raised);
+        Fill(context.drawList, rect, fill, 2.0F);
+        Stroke(context.drawList, rect, WithAlpha(context.palette.borderStrong, 148), 2.0F);
+    } else if (interaction.hovered || interaction.pressed) {
+        Fill(context.drawList, rect,
+             interaction.pressed ? context.palette.surfaceSelected : context.palette.raisedHover,
+             1.5F);
+    }
+    const float iconSize =
+        iconRole == ui_theme::EditorIconRole::EditorAssetAdd ? 17.0F : 15.0F;
+    auto icon =
+        Icon(context, iconRole,
+             {rect.x + 7.0F, rect.y + (rect.height - iconSize) * 0.5F, iconSize, iconSize},
+             iconRole == ui_theme::EditorIconRole::EditorAssetAdd
+                 ? context.palette.accentHigh
+                 : (interaction.hovered ? context.palette.text : context.palette.textSecondary));
+    if (icon.IsErr()) {
+        return Result<bool>::Err(std::move(icon).TakeError());
+    }
+    TextVerticalCenter(context, rect, label,
+                       interaction.hovered ? context.palette.text : context.palette.textSecondary,
+                       27.0F, kFontBody);
+    return Result<bool>::Ok(interaction.clicked);
+}
+
+[[nodiscard]] auto DrawAssetNavigationButton(DrawContext& context, const char* id,
+                                             const EditorUiPreviewRect& rect,
+                                             ui_theme::EditorIconRole iconRole, bool enabled)
+    -> Result<bool> {
+    constexpr float kIconSize = 14.0F;
+    const Interaction interaction = Hit(context, id, rect);
+    if (enabled && (interaction.hovered || interaction.pressed)) {
+        Fill(context.drawList, rect,
+             interaction.pressed ? context.palette.surfaceSelected : context.palette.raisedHover,
+             1.5F);
+    }
+    auto icon = Icon(context, iconRole,
+                     {rect.x + (rect.width - kIconSize) * 0.5F,
+                      rect.y + (rect.height - kIconSize) * 0.5F, kIconSize, kIconSize},
+                     enabled ? (interaction.hovered ? context.palette.text
+                                                    : context.palette.textSecondary)
+                             : context.palette.textMuted);
+    if (icon.IsErr()) {
+        return Result<bool>::Err(std::move(icon).TakeError());
+    }
+    return Result<bool>::Ok(enabled && interaction.clicked);
+}
+
+[[nodiscard]] auto DrawAssetLabeledControl(DrawContext& context, const char* id,
+                                           const EditorUiPreviewRect& rect,
+                                           std::string_view label, bool active = false,
+                                           bool dropDown = false) -> Result<bool> {
+    const Interaction interaction = Hit(context, id, rect);
+    const ImU32 fill = active ? context.palette.surfaceSelected
+                              : (interaction.hovered ? context.palette.raisedHover
+                                                     : context.palette.control);
+    Fill(context.drawList, rect, fill, 2.0F);
+    Stroke(context.drawList, rect,
+           active ? context.palette.accent : WithAlpha(context.palette.border, 180), 2.0F);
+    const ImU32 textColor =
+        active ? context.palette.text
+               : (interaction.hovered ? context.palette.text : context.palette.textSecondary);
+    if (dropDown) {
+        TextVerticalCenter(context, rect, label, textColor, 7.0F, kFontBody);
+        auto chevron =
+            Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
+                 {rect.x + rect.width - 15.0F, rect.y + 7.0F, 10.0F, 10.0F},
+                 interaction.hovered ? context.palette.text : context.palette.textMuted);
+        if (chevron.IsErr()) {
+            return Result<bool>::Err(std::move(chevron).TakeError());
+        }
+    } else {
+        TextCentered(context, rect, label, textColor, kFontBody);
+    }
+    return Result<bool>::Ok(interaction.clicked);
+}
+
+[[nodiscard]] auto DrawAssetIconToggle(DrawContext& context, const char* id,
+                                       const EditorUiPreviewRect& rect,
+                                       ui_theme::EditorIconRole iconRole, bool active)
+    -> Result<bool> {
+    const Interaction interaction = Hit(context, id, rect);
+    const ImU32 fill = active ? context.palette.surfaceSelected
+                              : (interaction.hovered ? context.palette.raisedHover
+                                                     : context.palette.control);
+    Fill(context.drawList, rect, fill, 2.0F);
+    Stroke(context.drawList, rect,
+           active ? context.palette.accent : WithAlpha(context.palette.border, 165), 2.0F);
+    auto icon =
+        Icon(context, iconRole, {rect.x + 6.0F, rect.y + 6.0F, rect.width - 12.0F,
+                                 rect.height - 12.0F},
+             active ? context.palette.text
+                    : (interaction.hovered ? context.palette.text
+                                           : context.palette.textSecondary));
+    if (icon.IsErr()) {
+        return Result<bool>::Err(std::move(icon).TakeError());
+    }
+    return Result<bool>::Ok(interaction.clicked);
+}
+
+void DrawAssetThumbnailSlider(DrawContext& context, const char* id,
+                              const EditorUiPreviewRect& rect, std::size_t& value) {
+    value = std::min<std::size_t>(value, 2);
+    const Interaction interaction = Hit(context, id, rect);
+    const float trackX0 = rect.x + 10.0F;
+    const float trackX1 = rect.x + rect.width - 10.0F;
+    const float trackY = rect.y + rect.height * 0.5F;
+    const float fraction = static_cast<float>(value) / 2.0F;
+    const float thumbX = trackX0 + (trackX1 - trackX0) * fraction;
+    HorizontalLine(context.drawList, trackX0, trackX1, trackY,
+                   WithAlpha(context.palette.borderStrong, 190), 2.0F);
+    HorizontalLine(context.drawList, trackX0, thumbX, trackY, context.palette.accent, 2.0F);
+    context.drawList.AddCircleFilled({thumbX, trackY}, interaction.hovered ? 4.0F : 3.5F,
+                                     interaction.pressed ? context.palette.accentHigh
+                                                         : context.palette.accent,
+                                     16);
+    if (interaction.clicked || interaction.pressed) {
+        const auto output = context.drawList.ToOutput(rect);
+        const float outputTrackX0 = output.x + context.drawList.ToOutput(10.0F);
+        const float outputTrackX1 =
+            output.x + output.width - context.drawList.ToOutput(10.0F);
+        const float mouseFraction =
+            std::clamp((ImGui::GetIO().MousePos.x - outputTrackX0) /
+                           std::max(1.0F, outputTrackX1 - outputTrackX0),
+                       0.0F, 1.0F);
+        value = static_cast<std::size_t>(std::lround(mouseFraction * 2.0F));
+    }
+}
+
+struct AssetToolbarControlLayout {
+    bool compact = false;
+    EditorUiPreviewRect search;
+    EditorUiPreviewRect filter;
+    EditorUiPreviewRect filterClear;
+    EditorUiPreviewRect sort;
+    EditorUiPreviewRect grid;
+    EditorUiPreviewRect list;
+    EditorUiPreviewRect size;
+};
+
+[[nodiscard]] auto BuildAssetToolbarControlLayout(const EditorUiPreviewRect& toolbar,
+                                                  bool filterActive)
+    -> AssetToolbarControlLayout {
+    constexpr float kHeight = 24.0F;
+    constexpr float kGap = 4.0F;
+    const bool compact = toolbar.width < 850.0F;
+    const float searchWidth = compact ? 100.0F : 150.0F;
+    const float filterWidth = compact ? 30.0F : 100.0F;
+    constexpr float kFilterClearWidth = 20.0F;
+    const float sortWidth = compact ? 82.0F : 98.0F;
+    const float viewWidth = compact ? 26.0F : 28.0F;
+    const float sizeWidth = compact ? 58.0F : 74.0F;
+    const float controlsWidth = searchWidth + filterWidth + sortWidth + viewWidth * 2.0F +
+                                sizeWidth + kGap * 5.0F;
+    float x = std::max(toolbar.x + 6.0F, toolbar.x + toolbar.width - controlsWidth - 6.0F);
+    const float y = toolbar.y + 3.0F;
+    AssetToolbarControlLayout layout{};
+    layout.compact = compact;
+    layout.search = {x, y, searchWidth, kHeight};
+    x += searchWidth + kGap;
+    const bool showClear = filterActive && !compact;
+    layout.filter = {x, y, showClear ? filterWidth - kFilterClearWidth : filterWidth, kHeight};
+    layout.filterClear = {x + filterWidth - kFilterClearWidth, y,
+                          showClear ? kFilterClearWidth : 0.0F, kHeight};
+    x += filterWidth + kGap;
+    layout.sort = {x, y, sortWidth, kHeight};
+    x += sortWidth + kGap;
+    layout.grid = {x, y, viewWidth, kHeight};
+    x += viewWidth + kGap;
+    layout.list = {x, y, viewWidth, kHeight};
+    x += viewWidth + kGap;
+    layout.size = {x, y, sizeWidth, kHeight};
+    return layout;
+}
+
+void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
+                                const EditorUiPreviewRect& gutter, float viewportHeight,
+                                float contentHeight, float& scrollOffset) {
+    Fill(context.drawList, gutter, context.palette.inset);
+    VerticalLine(context.drawList, gutter.x, gutter.y, gutter.y + gutter.height,
+                 WithAlpha(context.palette.divider, 150));
+    const float maxScroll = std::max(0.0F, contentHeight - viewportHeight);
+    if (maxScroll <= 0.0F) {
+        scrollOffset = 0.0F;
+        return;
+    }
+    scrollOffset = std::clamp(scrollOffset, 0.0F, maxScroll);
+    const float thumbHeight =
+        std::max(24.0F, gutter.height * viewportHeight / std::max(contentHeight, 1.0F));
+    const float travel = std::max(0.0F, gutter.height - thumbHeight);
+    const float thumbY = gutter.y + travel * (scrollOffset / maxScroll);
+    const EditorUiPreviewRect thumb{gutter.x + 2.0F, thumbY, gutter.width - 4.0F, thumbHeight};
+    ImGui::PushID(id);
+    const Interaction interaction = Hit(context, "thumb", thumb);
+    ImGui::PopID();
+    if (interaction.pressed && travel > 0.0F) {
+        const float outputScale = context.drawList.ToOutput(1.0F);
+        const float logicalDelta =
+            outputScale > 0.0F ? ImGui::GetIO().MouseDelta.y / outputScale : 0.0F;
+        scrollOffset =
+            std::clamp(scrollOffset + logicalDelta * maxScroll / travel, 0.0F, maxScroll);
+    }
+    Fill(context.drawList, thumb,
+         interaction.hovered ? context.palette.borderStrong : context.palette.border, 3.0F);
+}
+
+[[nodiscard]] auto FolderIsVisible(const EditorUiPreviewAssetBrowserState& state,
+                                   std::size_t folder) -> bool {
+    std::size_t parent = kAssetFolders[folder].parent;
+    while (parent != kNoAssetFolder) {
+        if (!state.folderExpanded[parent]) {
+            return false;
+        }
+        parent = kAssetFolders[parent].parent;
+    }
+    return true;
+}
+
+[[nodiscard]] auto DrawAssetBrowserToolbar(DrawContext& context,
+                                           const EditorUiPreviewRect& toolbar) -> Result<void> {
+    auto& state = context.state.assetBrowser;
+    Fill(context.drawList, toolbar, context.palette.raised);
+    HorizontalLine(context.drawList, toolbar.x, toolbar.x + toolbar.width,
+                   toolbar.y + toolbar.height - 1.0F, WithAlpha(context.palette.divider, 170));
+    constexpr float kButtonHeight = 24.0F;
+    const float firstRowY = toolbar.y + 3.0F;
+    float x = toolbar.x + 6.0F;
+    const AssetToolbarControlLayout controls = BuildAssetToolbarControlLayout(
+        toolbar, state.filter != EditorUiPreviewAssetFilter::All);
+
+    auto add = controls.compact
+                   ? DrawAssetIconToggle(context, "asset-add",
+                                         {x, firstRowY, 28.0F, kButtonHeight},
+                                         ui_theme::EditorIconRole::EditorAssetAdd,
+                                         state.addMenuOpen)
+                   : DrawAssetCommandButton(
+                         context, "asset-add", {x, firstRowY, 57.0F, kButtonHeight},
+                         ui_theme::EditorIconRole::EditorAssetAdd, "Add", true);
+    if (add.IsErr()) {
+        return Result<void>::Err(std::move(add).TakeError());
+    }
+    if (add.Unwrap()) {
+        state.addMenuOpen = !state.addMenuOpen;
+        state.filterMenuOpen = false;
+        state.sortMenuOpen = false;
+    }
+    x += controls.compact ? 32.0F : 61.0F;
+    auto import =
+        controls.compact
+            ? DrawAssetIconToggle(context, "asset-import",
+                                  {x, firstRowY, 28.0F, kButtonHeight},
+                                  ui_theme::EditorIconRole::EditorAssetImport, false)
+            : DrawAssetCommandButton(
+                  context, "asset-import", {x, firstRowY, 68.0F, kButtonHeight},
+                  ui_theme::EditorIconRole::EditorAssetImport, "Import", false);
+    if (import.IsErr()) {
+        return Result<void>::Err(std::move(import).TakeError());
+    }
+    if (import.Unwrap()) {
+        state.actionStatus = "Import dialog requested";
+        state.addMenuOpen = false;
+        state.filterMenuOpen = false;
+        state.sortMenuOpen = false;
+    }
+    x += controls.compact ? 36.0F : 77.0F;
+    VerticalRecessedDivider(context.drawList, x, firstRowY + 3.0F,
+                            firstRowY + kButtonHeight - 3.0F, context.palette.toolbar);
+    x += 8.0F;
+
+    auto back = DrawAssetNavigationButton(
+        context, "asset-back", {x, firstRowY, 24.0F, kButtonHeight},
+        ui_theme::EditorIconRole::EditorHistoryBack, CanNavigateEditorUiPreviewAssetBack(state));
+    if (back.IsErr()) {
+        return Result<void>::Err(std::move(back).TakeError());
+    }
+    if (back.Unwrap()) {
+        NavigateEditorUiPreviewAssetBack(state);
+    }
+    x += 26.0F;
+    auto forward = DrawAssetNavigationButton(
+        context, "asset-forward", {x, firstRowY, 24.0F, kButtonHeight},
+        ui_theme::EditorIconRole::EditorHistoryForward,
+        CanNavigateEditorUiPreviewAssetForward(state));
+    if (forward.IsErr()) {
+        return Result<void>::Err(std::move(forward).TakeError());
+    }
+    if (forward.Unwrap()) {
+        NavigateEditorUiPreviewAssetForward(state);
+    }
+    x += 26.0F;
+    const std::size_t parent = kAssetFolders[state.folder].parent;
+    auto up = DrawAssetNavigationButton(
+        context, "asset-up", {x, firstRowY, 24.0F, kButtonHeight},
+        ui_theme::EditorIconRole::EditorFolderUp, parent != kNoAssetFolder);
+    if (up.IsErr()) {
+        return Result<void>::Err(std::move(up).TakeError());
+    }
+    if (up.Unwrap() && parent != kNoAssetFolder) {
+        NavigateEditorUiPreviewAssetFolder(state, parent);
+    }
+    x += 32.0F;
+
+    if (!controls.compact) {
+        std::array<std::size_t, 4> breadcrumb{};
+        std::size_t breadcrumbCount = 0;
+        for (std::size_t folder = state.folder;
+             folder != kNoAssetFolder && breadcrumbCount < breadcrumb.size();
+             folder = kAssetFolders[folder].parent) {
+            breadcrumb[breadcrumbCount++] = folder;
+        }
+        for (std::size_t reverse = breadcrumbCount; reverse > 0; --reverse) {
+            const std::size_t folder = breadcrumb[reverse - 1];
+            const auto label = kAssetFolders[folder].label;
+            const ImVec2 labelSize = Measure(context, label, kFontBody);
+            const EditorUiPreviewRect segment{x, firstRowY, labelSize.x + 8.0F, kButtonHeight};
+            ImGui::PushID(static_cast<int>(folder));
+            const Interaction breadcrumbInteraction = Hit(context, "asset-breadcrumb", segment);
+            ImGui::PopID();
+            if (breadcrumbInteraction.clicked) {
+                NavigateEditorUiPreviewAssetFolder(state, folder);
+            }
+            TextVerticalCenter(context, segment, label,
+                               folder == state.folder ? context.palette.text
+                                                      : context.palette.textSecondary,
+                               4.0F, kFontBody);
+            x += segment.width;
+            if (reverse > 1) {
+                auto separator = Icon(context, ui_theme::EditorIconRole::EditorBreadcrumbRight,
+                                      {x, firstRowY + 7.0F, 10.0F, 10.0F},
+                                      context.palette.textMuted);
+                if (separator.IsErr()) {
+                    return separator;
+                }
+                x += 12.0F;
+            }
+        }
+    }
+
+    const bool filterActive = state.filter != EditorUiPreviewAssetFilter::All;
+    const EditorUiPreviewRect search = controls.search;
+    DrawInsetSurface(context, search);
+    const Interaction searchInteraction = Hit(context, "asset-search", search);
+    if (searchInteraction.clicked) {
+        state.searchFocused = true;
+        state.addMenuOpen = false;
+    }
+    if (state.searchFocused) {
+        const ImGuiIO& io = ImGui::GetIO();
+        for (const ImWchar character : io.InputQueueCharacters) {
+            if (character >= 32 && character < 127 && state.search.size() < 48) {
+                state.search.push_back(static_cast<char>(character));
+                state.contentScroll = 0.0F;
+            }
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false) && !state.search.empty()) {
+            state.search.pop_back();
+            state.contentScroll = 0.0F;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+            ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
+            state.searchFocused = false;
+        }
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !searchInteraction.hovered &&
+            !searchInteraction.clicked) {
+            state.searchFocused = false;
+        }
+    }
+    auto searchIcon =
+        Icon(context, ui_theme::EditorIconRole::EditorSearch,
+             {search.x + 6.0F, search.y + 6.0F, 12.0F, 12.0F}, context.palette.textMuted);
+    if (searchIcon.IsErr()) {
+        return searchIcon;
+    }
+    const std::string_view searchLabel =
+        state.search.empty() ? std::string_view{"Search assets..."} : std::string_view{state.search};
+    TextVerticalCenter(context, search, searchLabel,
+                       state.search.empty() ? context.palette.textMuted : context.palette.text,
+                       24.0F, kFontBody);
+    if (state.searchFocused) {
+        const float caretX = std::min(search.x + search.width - 7.0F,
+                                      search.x + 24.0F + Measure(context, state.search, kFontBody).x);
+        VerticalLine(context.drawList, caretX, search.y + 5.0F, search.y + 19.0F,
+                     context.palette.text);
+    }
+    constexpr std::array<std::string_view, 5> kFilterLabels{
+        "Filter", "Mesh", "Prefab", "Material", "Texture"};
+    auto filter =
+        controls.compact
+            ? DrawAssetIconToggle(context, "asset-filter", controls.filter,
+                                  ui_theme::EditorIconRole::EditorAssetFilter, filterActive)
+            : DrawAssetLabeledControl(context, "asset-filter", controls.filter,
+                                      kFilterLabels[static_cast<std::size_t>(state.filter)],
+                                      filterActive, true);
+    if (filter.IsErr()) {
+        return Result<void>::Err(std::move(filter).TakeError());
+    }
+    if (filter.Unwrap()) {
+        state.filterMenuOpen = !state.filterMenuOpen;
+        state.sortMenuOpen = false;
+        state.addMenuOpen = false;
+    }
+    if (filterActive && controls.filterClear.width > 0.0F) {
+        auto clear = DrawAssetLabeledControl(context, "asset-filter-clear", controls.filterClear,
+                                             "x", true);
+        if (clear.IsErr()) {
+            return Result<void>::Err(std::move(clear).TakeError());
+        }
+        if (clear.Unwrap()) {
+            state.filter = EditorUiPreviewAssetFilter::All;
+            state.filterMenuOpen = false;
+            state.contentScroll = 0.0F;
+        }
+    }
+    const std::string sortLabel =
+        state.sort == EditorUiPreviewAssetSort::Name ? "Sort: Name" : "Sort: Type";
+    auto sort = DrawAssetLabeledControl(context, "asset-sort", controls.sort, sortLabel, false,
+                                        true);
+    if (sort.IsErr()) {
+        return Result<void>::Err(std::move(sort).TakeError());
+    }
+    if (sort.Unwrap()) {
+        state.sortMenuOpen = !state.sortMenuOpen;
+        state.filterMenuOpen = false;
+        state.addMenuOpen = false;
+    }
+    auto grid = DrawAssetIconToggle(context, "asset-grid-view", controls.grid,
+                                    ui_theme::EditorIconRole::EditorAssetTile,
+                                    state.viewMode == EditorUiPreviewAssetViewMode::Grid);
+    if (grid.IsErr()) {
+        return Result<void>::Err(std::move(grid).TakeError());
+    }
+    if (grid.Unwrap()) {
+        state.viewMode = EditorUiPreviewAssetViewMode::Grid;
+        state.contentScroll = 0.0F;
+    }
+    auto list = DrawAssetIconToggle(context, "asset-list-view", controls.list,
+                                    ui_theme::EditorIconRole::EditorAssetList,
+                                    state.viewMode == EditorUiPreviewAssetViewMode::List);
+    if (list.IsErr()) {
+        return Result<void>::Err(std::move(list).TakeError());
+    }
+    if (list.Unwrap()) {
+        state.viewMode = EditorUiPreviewAssetViewMode::List;
+        state.contentScroll = 0.0F;
+    }
+    const std::size_t previousThumbnailSize = state.thumbnailSize;
+    DrawAssetThumbnailSlider(context, "asset-thumbnail-size", controls.size,
+                             state.thumbnailSize);
+    if (state.thumbnailSize != previousThumbnailSize) {
+        state.contentScroll = 0.0F;
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawAssetSourceTree(DrawContext& context, const EditorUiPreviewRect& tree)
+    -> Result<void> {
+    auto& state = context.state.assetBrowser;
+    Fill(context.drawList, tree, context.palette.browser);
+    VerticalLine(context.drawList, tree.x + tree.width - 1.0F, tree.y, tree.y + tree.height,
+                 context.palette.divider);
+    const EditorUiPreviewRect header{tree.x, tree.y, tree.width, 25.0F};
+    Fill(context.drawList, header, context.palette.raised);
+    HorizontalLine(context.drawList, header.x, header.x + header.width,
+                   header.y + header.height - 1.0F, WithAlpha(context.palette.divider, 175));
+    DrawDownwardSurfaceShadow(context, header, 3.0F, 48);
+    const Interaction headerInteraction = Hit(context, "asset-sources-toggle", header);
+    if (headerInteraction.clicked) {
+        state.sourcesOpen = !state.sourcesOpen;
+        state.sourceScroll = 0.0F;
+    }
+    if (!state.sourcesOpen) {
+        auto expand =
+            Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
+                 {header.x + 8.0F, header.y + 7.0F, 11.0F, 11.0F},
+                 context.palette.textSecondary);
+        if (expand.IsErr()) {
+            return expand;
+        }
+        return Result<void>::Ok();
+    }
+    Text(context, {tree.x + 9.0F, tree.y + 8.0F}, "SOURCES", context.palette.textMuted,
+         kFontAnnotation);
+    auto collapse =
+        Icon(context, ui_theme::EditorIconRole::EditorChevronLeft,
+             {tree.x + tree.width - 19.0F, tree.y + 7.0F, 11.0F, 11.0F},
+             context.palette.textSecondary);
+    if (collapse.IsErr()) {
+        return collapse;
+    }
+
+    std::array<std::size_t, kAssetFolders.size()> visibleFolders{};
+    std::size_t visibleCount = 0;
+    for (std::size_t index = 0; index < kAssetFolders.size(); ++index) {
+        if (FolderIsVisible(state, index)) {
+            visibleFolders[visibleCount++] = index;
+        }
+    }
+    constexpr float kRowHeight = 29.0F;
+    constexpr float kScrollbarWidth = 11.0F;
+    const EditorUiPreviewRect viewport{tree.x, tree.y + 25.0F, tree.width,
+                                       std::max(0.0F, tree.height - 25.0F)};
+    const float contentHeight = static_cast<float>(visibleCount) * kRowHeight;
+    const bool scrollbarVisible = contentHeight > viewport.height;
+    const float rowWidth =
+        tree.width - 1.0F - (scrollbarVisible ? kScrollbarWidth : 0.0F);
+    const float maxScroll = std::max(0.0F, contentHeight - viewport.height);
+    state.sourceScroll = std::clamp(state.sourceScroll, 0.0F, maxScroll);
+    const auto outputViewport = context.drawList.ToOutput(viewport);
+    if (ImGui::IsMouseHoveringRect(Min(outputViewport), Max(outputViewport))) {
+        state.sourceScroll =
+            std::clamp(state.sourceScroll - ImGui::GetIO().MouseWheel * 28.0F, 0.0F, maxScroll);
+    }
+
+    context.drawList.PushClipRect(Min(viewport), Max(viewport), true);
+    ImGui::PushID("asset-source-tree");
+    const bool popupOpen = state.addMenuOpen || state.filterMenuOpen || state.sortMenuOpen;
+    for (std::size_t visibleIndex = 0; visibleIndex < visibleCount; ++visibleIndex) {
+        const std::size_t index = visibleFolders[visibleIndex];
+        const auto& folder = kAssetFolders[index];
+        const float rowY =
+            viewport.y + static_cast<float>(visibleIndex) * kRowHeight - state.sourceScroll;
+        const EditorUiPreviewRect row{tree.x + 3.0F, rowY, rowWidth - 6.0F, 28.0F};
+        if (row.y + row.height < viewport.y || row.y > viewport.y + viewport.height) {
+            continue;
+        }
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction =
+            popupOpen ? Interaction{} : Hit(context, "source-folder", row);
+        ImGui::PopID();
+        const bool selected = state.folder == index;
+        if (selected) {
+            Fill(context.drawList, row, context.palette.surfaceSelected, 1.5F);
+            Fill(context.drawList, {row.x, row.y + 2.0F, 2.0F, row.height - 4.0F},
+                 context.palette.accent, 1.0F);
+        } else if (interaction.hovered) {
+            Fill(context.drawList, row, context.palette.raisedHover, 1.5F);
+        }
+        const float indent = 7.0F + static_cast<float>(folder.depth) * 15.0F;
+        bool chevronClicked = false;
+        if (folder.hasChildren) {
+            const EditorUiPreviewRect chevronRect{row.x + indent, row.y + 8.5F, 11.0F, 11.0F};
+            ImGui::PushID(static_cast<int>(index));
+            const Interaction chevronInteraction = Hit(context, "folder-chevron", chevronRect);
+            ImGui::PopID();
+            if (chevronInteraction.clicked) {
+                state.folderExpanded[index] = !state.folderExpanded[index];
+                chevronClicked = true;
+            }
+            auto chevron =
+                Icon(context,
+                     state.folderExpanded[index] ? ui_theme::EditorIconRole::EditorChevronDown
+                                                 : ui_theme::EditorIconRole::EditorChevronRight,
+                     chevronRect, context.palette.textMuted);
+            if (chevron.IsErr()) {
+                ImGui::PopID();
+                context.drawList.PopClipRect();
+                return chevron;
+            }
+        }
+        if (interaction.clicked && !chevronClicked) {
+            NavigateEditorUiPreviewAssetFolder(state, index);
+        }
+        auto folderIcon =
+            Icon(context, ui_theme::EditorIconRole::EditorAssetFolder,
+                 {row.x + indent + 16.0F, row.y + 2.0F, 24.0F, 24.0F},
+                 Srgb(255, 254, 86));
+        if (folderIcon.IsErr()) {
+            ImGui::PopID();
+            context.drawList.PopClipRect();
+            return folderIcon;
+        }
+        TextVerticalCenter(context, row, folder.label,
+                           selected ? context.palette.text : context.palette.textSecondary,
+                           indent + 45.0F, kFontBody);
+    }
+    ImGui::PopID();
+    context.drawList.PopClipRect();
+    if (scrollbarVisible) {
+        DrawAssetVerticalScrollbar(
+            context, "asset-source-scroll",
+            {tree.x + tree.width - kScrollbarWidth - 1.0F, viewport.y, kScrollbarWidth,
+             viewport.height},
+            viewport.height, contentHeight, state.sourceScroll);
+    }
+    VerticalLine(context.drawList, tree.x + tree.width - 1.0F, tree.y,
+                 tree.y + tree.height, context.palette.divider);
+    return Result<void>::Ok();
+}
 
 [[nodiscard]] auto DrawAssetPreview(DrawContext& context, const EditorUiPreviewRect& preview,
                                     const AssetCardDescriptor& asset) -> Result<void> {
@@ -4190,91 +4662,368 @@ constexpr std::array kPreviewAssets{
                              ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto DrawAssetGrid(DrawContext& context, const EditorUiPreviewRect& grid)
-    -> Result<void> {
-    Fill(context.drawList, grid, context.palette.canvas);
-    Fill(context.drawList, {grid.x, grid.y, grid.width, 24.0F}, context.palette.browser);
-    HorizontalLine(context.drawList, grid.x, grid.x + grid.width, grid.y + 23.0F,
-                   WithAlpha(context.palette.divider, 128));
-    TextVerticalCenter(context, {grid.x, grid.y, 160.0F, 24.0F}, "TESTCHAMBER  ·  12 ITEMS",
-                       context.palette.textMuted, 9.0F, kFontBody);
-    TextVerticalCenter(context, {grid.x + grid.width - 138.0F, grid.y, 130.0F, 24.0F},
-                       "Name  ·  Asset Type", context.palette.textMuted, 0.0F, kFontBody);
+[[nodiscard]] auto DrawAssetContent(DrawContext& context, const EditorUiPreviewRect& content,
+                                    const VisibleAssetSet& visible) -> Result<void> {
+    auto& state = context.state.assetBrowser;
+    Fill(context.drawList, content, context.palette.canvas);
+    const float headerHeight =
+        state.viewMode == EditorUiPreviewAssetViewMode::List ? 50.0F : 25.0F;
+    const EditorUiPreviewRect header{content.x, content.y, content.width, headerHeight};
+    Fill(context.drawList, header, context.palette.browser);
+    HorizontalLine(context.drawList, header.x, header.x + header.width,
+                   header.y + header.height - 1.0F, WithAlpha(context.palette.divider, 128));
+    float countLabelOffset = 9.0F;
+    if (!state.sourcesOpen) {
+        const EditorUiPreviewRect expandButton{header.x + 4.0F, header.y + 3.0F, 19.0F, 19.0F};
+        const Interaction expandInteraction =
+            Hit(context, "asset-sources-expand", expandButton);
+        if (expandInteraction.hovered) {
+            Fill(context.drawList, expandButton, context.palette.raisedHover, 2.0F);
+        }
+        auto expand =
+            Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
+                 {expandButton.x + 4.0F, expandButton.y + 4.0F, 11.0F, 11.0F},
+                 context.palette.textSecondary);
+        if (expand.IsErr()) {
+            return expand;
+        }
+        if (expandInteraction.clicked) {
+            state.sourcesOpen = true;
+            state.sourceScroll = 0.0F;
+        }
+        VerticalLine(context.drawList, header.x + 28.0F, header.y + 4.0F,
+                     header.y + header.height - 4.0F,
+                     WithAlpha(context.palette.divider, 128));
+        countLabelOffset = 36.0F;
+    }
+    const std::string countLabel = std::string(kAssetFolders[state.folder].label) + " · " +
+                                   std::to_string(visible.count) + " assets";
+    TextVerticalCenter(context, header, countLabel, context.palette.textSecondary,
+                       countLabelOffset, kFontBody);
+    if (state.viewMode == EditorUiPreviewAssetViewMode::Grid) {
+        const std::string rightLabel =
+            state.sort == EditorUiPreviewAssetSort::Name ? "Sort: Name · Group: None"
+                                                        : "Sort: Type · Group: None";
+        const ImVec2 size = Measure(context, rightLabel, kFontBody);
+        TextVerticalCenter(context, header, rightLabel, context.palette.textMuted,
+                           header.width - size.x - 9.0F, kFontBody);
+    } else {
+        const EditorUiPreviewRect columns{header.x, header.y + 25.0F, header.width, 25.0F};
+        HorizontalLine(context.drawList, columns.x, columns.x + columns.width, columns.y,
+                       WithAlpha(context.palette.divider, 96));
+        TextVerticalCenter(context, {columns.x, columns.y, columns.width * 0.48F, columns.height},
+                           "Name", context.palette.textMuted, 9.0F, kFontAnnotation);
+        TextVerticalCenter(context,
+                           {columns.x + columns.width * 0.48F, columns.y,
+                            columns.width * 0.18F, columns.height},
+                           "Type", context.palette.textMuted, 0.0F, kFontAnnotation);
+        TextVerticalCenter(context,
+                           {columns.x + columns.width * 0.66F, columns.y,
+                            columns.width * 0.12F, columns.height},
+                           "Size", context.palette.textMuted, 0.0F, kFontAnnotation);
+        TextVerticalCenter(context,
+                           {columns.x + columns.width * 0.78F, columns.y,
+                            columns.width * 0.22F, columns.height},
+                           "Modified", context.palette.textMuted, 0.0F, kFontAnnotation);
+    }
 
-    constexpr float kCardWidth = 112.0F;
-    constexpr float kCardHeight = 96.0F;
-    constexpr float kGap = 7.0F;
-    const float availableWidth = std::max(kCardWidth, grid.width - 16.0F);
-    const std::size_t columns = std::max<std::size_t>(
-        1, static_cast<std::size_t>((availableWidth + kGap) / (kCardWidth + kGap)));
-    const float availableHeight = std::max(kCardHeight, grid.height - 31.0F);
-    const std::size_t rows = std::max<std::size_t>(
-        1, static_cast<std::size_t>((availableHeight + kGap) / (kCardHeight + kGap)));
-    const std::size_t visibleAssets = std::min(kPreviewAssets.size(), columns * rows);
-    ImGui::PushID("asset-grid");
-    for (std::size_t index = 0; index < visibleAssets; ++index) {
-        const std::size_t column = index % columns;
-        const std::size_t row = index / columns;
-        const EditorUiPreviewRect card{
-            grid.x + 8.0F + static_cast<float>(column) * (kCardWidth + kGap),
-            grid.y + 31.0F + static_cast<float>(row) * (kCardHeight + kGap), kCardWidth,
-            kCardHeight};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "asset-card", card);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            context.state.selectedAsset = index;
-        }
-        const bool selected = context.state.selectedAsset == index;
-        Fill(context.drawList, card,
-             selected
-                 ? context.palette.surfaceSelected
-                 : (interaction.hovered ? context.palette.raisedHover : context.palette.raised),
-             1.5F);
-        Stroke(context.drawList, card, selected ? context.palette.accent : context.palette.border,
-               1.5F, selected ? 1.2F : 1.0F);
-        const EditorUiPreviewRect preview{card.x + 4.0F, card.y + 4.0F, card.width - 8.0F, 57.0F};
-        auto previewResult = DrawAssetPreview(context, preview, kPreviewAssets[index]);
-        if (previewResult.IsErr()) {
+    const EditorUiPreviewRect viewport{
+        content.x, content.y + headerHeight, content.width,
+        std::max(0.0F, content.height - headerHeight),
+    };
+    const auto layout = ComputeEditorUiPreviewAssetContentLayout(
+        viewport.width, viewport.height, visible.count, state.viewMode, state.thumbnailSize);
+    state.contentScroll = std::clamp(state.contentScroll, 0.0F, layout.maxScroll);
+    const auto outputViewport = context.drawList.ToOutput(viewport);
+    if (ImGui::IsMouseHoveringRect(Min(outputViewport), Max(outputViewport))) {
+        state.contentScroll = std::clamp(state.contentScroll - ImGui::GetIO().MouseWheel * 36.0F,
+                                         0.0F, layout.maxScroll);
+    }
+
+    const EditorUiPreviewRect itemViewport{viewport.x, viewport.y, layout.contentWidth,
+                                           viewport.height};
+    context.drawList.PushClipRect(Min(itemViewport), Max(itemViewport), true);
+    ImGui::PushID("asset-content");
+    const bool popupOpen = state.addMenuOpen || state.filterMenuOpen || state.sortMenuOpen;
+    if (state.viewMode == EditorUiPreviewAssetViewMode::Grid) {
+        constexpr float kGap = 7.0F;
+        for (std::size_t visibleIndex = 0; visibleIndex < visible.count; ++visibleIndex) {
+            const std::size_t column = visibleIndex % layout.columns;
+            const std::size_t row = visibleIndex / layout.columns;
+            const EditorUiPreviewRect card{
+                itemViewport.x + 8.0F +
+                    static_cast<float>(column) * (layout.itemWidth + kGap),
+                itemViewport.y + 8.0F + static_cast<float>(row) * (layout.itemHeight + kGap) -
+                    state.contentScroll,
+                layout.itemWidth,
+                layout.itemHeight,
+            };
+            if (card.y + card.height < itemViewport.y ||
+                card.y > itemViewport.y + itemViewport.height) {
+                continue;
+            }
+            const std::size_t assetIndex = visible.indices[visibleIndex];
+            const auto& asset = kPreviewAssets[assetIndex];
+            ImGui::PushID(static_cast<int>(assetIndex));
+            const Interaction interaction =
+                popupOpen ? Interaction{} : Hit(context, "asset-card", card);
             ImGui::PopID();
-            return previewResult;
+            if (interaction.clicked) {
+                state.selectedAsset = assetIndex;
+                state.actionStatus.clear();
+            }
+            const bool selected = state.selectedAsset == assetIndex;
+            Fill(context.drawList, card,
+                 selected ? context.palette.surfaceSelected
+                          : (interaction.hovered ? context.palette.raisedHover
+                                                 : context.palette.raised),
+                 1.5F);
+            Stroke(context.drawList, card,
+                   selected ? context.palette.accent : context.palette.border, 1.5F,
+                   selected ? 1.2F : 1.0F);
+            const float previewHeight = std::max(38.0F, card.height - 35.0F);
+            auto preview = DrawAssetPreview(
+                context, {card.x + 4.0F, card.y + 4.0F, card.width - 8.0F, previewHeight}, asset);
+            if (preview.IsErr()) {
+                ImGui::PopID();
+                context.drawList.PopClipRect();
+                return preview;
+            }
+            Text(context, {card.x + 5.0F, card.y + previewHeight + 9.0F}, asset.label,
+                 selected ? context.palette.text : context.palette.textSecondary, kFontBody);
+            Text(context, {card.x + 5.0F, card.y + previewHeight + 24.0F}, asset.type,
+                 selected ? context.palette.accentHigh : context.palette.textMuted,
+                 kFontAnnotation);
         }
-        Text(context, {card.x + 5.0F, card.y + 66.0F}, kPreviewAssets[index].label,
-             selected ? context.palette.text : context.palette.textSecondary, kFontBody);
-        Text(context, {card.x + 5.0F, card.y + 82.0F}, kPreviewAssets[index].type,
-             selected ? context.palette.accentHigh : context.palette.textMuted, kFontAnnotation);
+    } else {
+        for (std::size_t visibleIndex = 0; visibleIndex < visible.count; ++visibleIndex) {
+            const EditorUiPreviewRect row{
+                itemViewport.x,
+                itemViewport.y + static_cast<float>(visibleIndex) * layout.itemHeight -
+                    state.contentScroll,
+                itemViewport.width,
+                layout.itemHeight,
+            };
+            if (row.y + row.height < itemViewport.y ||
+                row.y > itemViewport.y + itemViewport.height) {
+                continue;
+            }
+            const std::size_t assetIndex = visible.indices[visibleIndex];
+            const auto& asset = kPreviewAssets[assetIndex];
+            ImGui::PushID(static_cast<int>(assetIndex));
+            const Interaction interaction =
+                popupOpen ? Interaction{} : Hit(context, "asset-row", row);
+            ImGui::PopID();
+            if (interaction.clicked) {
+                state.selectedAsset = assetIndex;
+                state.actionStatus.clear();
+            }
+            const bool selected = state.selectedAsset == assetIndex;
+            if (selected) {
+                Fill(context.drawList, row, context.palette.surfaceSelected);
+                Fill(context.drawList, {row.x, row.y + 2.0F, 2.0F, row.height - 4.0F},
+                     context.palette.accent);
+            } else if (interaction.hovered) {
+                Fill(context.drawList, row, context.palette.raisedHover);
+            }
+            auto icon =
+                Icon(context, asset.icon, {row.x + 8.0F, row.y + 4.0F, 16.0F, 16.0F},
+                     selected ? context.palette.text : 0xFFFFFFFFU);
+            if (icon.IsErr()) {
+                ImGui::PopID();
+                context.drawList.PopClipRect();
+                return icon;
+            }
+            TextVerticalCenter(context, {row.x, row.y, row.width * 0.48F, row.height}, asset.label,
+                               selected ? context.palette.text : context.palette.textSecondary,
+                               31.0F, kFontBody);
+            TextVerticalCenter(context,
+                               {row.x + row.width * 0.48F, row.y, row.width * 0.18F, row.height},
+                               asset.type, context.palette.textSecondary, 0.0F, kFontBody);
+            TextVerticalCenter(context,
+                               {row.x + row.width * 0.66F, row.y, row.width * 0.12F, row.height},
+                               asset.size, context.palette.textMuted, 0.0F, kFontBody);
+            TextVerticalCenter(context,
+                               {row.x + row.width * 0.78F, row.y, row.width * 0.22F, row.height},
+                               asset.modified, context.palette.textMuted, 0.0F, kFontBody);
+            HorizontalLine(context.drawList, row.x, row.x + row.width,
+                           row.y + row.height - 1.0F, WithAlpha(context.palette.divider, 80));
+        }
     }
     ImGui::PopID();
+    context.drawList.PopClipRect();
+
+    if (layout.scrollbarVisible) {
+        const float scrollbarWidth =
+            std::max(1.0F, viewport.width - layout.contentWidth - 1.0F);
+        DrawAssetVerticalScrollbar(
+            context, "asset-content-scroll",
+            {viewport.x + layout.contentWidth, viewport.y,
+             scrollbarWidth, viewport.height},
+            viewport.height, layout.contentHeight, state.contentScroll);
+    }
+    VerticalLine(context.drawList, viewport.x + viewport.width - 1.0F, viewport.y,
+                 viewport.y + viewport.height, context.palette.divider);
     return Result<void>::Ok();
+}
+
+void DrawAssetControlMenus(DrawContext& context, const EditorUiPreviewRect& drawer) {
+    auto& state = context.state.assetBrowser;
+    const EditorUiPreviewRect toolbar{drawer.x, drawer.y + 29.0F, drawer.width, 29.0F};
+    const AssetToolbarControlLayout controls = BuildAssetToolbarControlLayout(
+        toolbar, state.filter != EditorUiPreviewAssetFilter::All);
+    constexpr float kItemHeight = 23.0F;
+    if (state.filterMenuOpen) {
+        constexpr std::array<std::string_view, 5> kLabels{
+            "All assets", "Static Mesh", "Prefab", "Material", "Texture"};
+        const EditorUiPreviewRect menu{controls.filter.x, toolbar.y + toolbar.height + 2.0F,
+                                       120.0F,
+                                       6.0F + kItemHeight * static_cast<float>(kLabels.size())};
+        Fill(context.drawList, menu, context.palette.popup, 2.0F);
+        Stroke(context.drawList, menu, context.palette.borderStrong, 2.0F);
+        ImGui::PushID("asset-filter-menu");
+        for (std::size_t index = 0; index < kLabels.size(); ++index) {
+            const EditorUiPreviewRect item{menu.x + 3.0F,
+                                           menu.y + 3.0F +
+                                               static_cast<float>(index) * kItemHeight,
+                                           menu.width - 6.0F, kItemHeight};
+            ImGui::PushID(static_cast<int>(index));
+            const Interaction interaction = Hit(context, "item", item);
+            ImGui::PopID();
+            const bool selected = static_cast<std::size_t>(state.filter) == index;
+            if (selected || interaction.hovered) {
+                Fill(context.drawList, item,
+                     selected ? context.palette.surfaceSelected : context.palette.raisedHover,
+                     1.0F);
+            }
+            TextVerticalCenter(context, item, kLabels[index],
+                               selected ? context.palette.text : context.palette.textSecondary,
+                               7.0F, kFontBody);
+            if (interaction.clicked) {
+                state.filter = static_cast<EditorUiPreviewAssetFilter>(index);
+                state.filterMenuOpen = false;
+                state.contentScroll = 0.0F;
+            }
+        }
+        ImGui::PopID();
+    }
+    if (state.sortMenuOpen) {
+        constexpr std::array<std::string_view, 2> kLabels{"Name", "Asset Type"};
+        const EditorUiPreviewRect menu{controls.sort.x, toolbar.y + toolbar.height + 2.0F,
+                                       controls.sort.width,
+                                       6.0F + kItemHeight * static_cast<float>(kLabels.size())};
+        Fill(context.drawList, menu, context.palette.popup, 2.0F);
+        Stroke(context.drawList, menu, context.palette.borderStrong, 2.0F);
+        ImGui::PushID("asset-sort-menu");
+        for (std::size_t index = 0; index < kLabels.size(); ++index) {
+            const EditorUiPreviewRect item{menu.x + 3.0F,
+                                           menu.y + 3.0F +
+                                               static_cast<float>(index) * kItemHeight,
+                                           menu.width - 6.0F, kItemHeight};
+            ImGui::PushID(static_cast<int>(index));
+            const Interaction interaction = Hit(context, "item", item);
+            ImGui::PopID();
+            const bool selected = static_cast<std::size_t>(state.sort) == index;
+            if (selected || interaction.hovered) {
+                Fill(context.drawList, item,
+                     selected ? context.palette.surfaceSelected : context.palette.raisedHover,
+                     1.0F);
+            }
+            TextVerticalCenter(context, item, kLabels[index],
+                               selected ? context.palette.text : context.palette.textSecondary,
+                               7.0F, kFontBody);
+            if (interaction.clicked) {
+                state.sort = static_cast<EditorUiPreviewAssetSort>(index);
+                state.sortMenuOpen = false;
+            }
+        }
+        ImGui::PopID();
+    }
+}
+
+void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
+    auto& state = context.state.assetBrowser;
+    if (!state.addMenuOpen) {
+        return;
+    }
+    const EditorUiPreviewRect menu{drawer.x + 6.0F, drawer.y + 60.0F, 154.0F, 82.0F};
+    Fill(context.drawList, menu, context.palette.popup, 2.0F);
+    Stroke(context.drawList, menu, context.palette.borderStrong, 2.0F);
+    constexpr std::array<std::string_view, 3> kItems{"New Folder", "New Material",
+                                                     "New Prefab"};
+    for (std::size_t index = 0; index < kItems.size(); ++index) {
+        const EditorUiPreviewRect item{menu.x + 3.0F,
+                                       menu.y + 3.0F + static_cast<float>(index) * 25.0F,
+                                       menu.width - 6.0F, 24.0F};
+        ImGui::PushID(static_cast<int>(index));
+        const Interaction interaction = Hit(context, "asset-add-item", item);
+        ImGui::PopID();
+        if (interaction.hovered) {
+            Fill(context.drawList, item, context.palette.raisedHover, 1.0F);
+        }
+        TextVerticalCenter(context, item, kItems[index], context.palette.textSecondary, 8.0F,
+                           kFontBody);
+        if (interaction.clicked) {
+            state.actionStatus = std::string(kItems[index]) + " requested";
+            state.addMenuOpen = false;
+        }
+    }
 }
 
 [[nodiscard]] auto DrawAssetBrowserDrawer(DrawContext& context, const EditorUiPreviewRect& drawer)
     -> Result<void> {
     constexpr float kHeaderHeight = 29.0F;
-    constexpr float kToolbarHeight = 34.0F;
-    auto toolbar = DrawAssetBrowserToolbar(
-        context, {drawer.x, drawer.y + kHeaderHeight, drawer.width, kToolbarHeight});
-    if (toolbar.IsErr()) {
-        return toolbar;
+    constexpr float kToolbarHeight = 29.0F;
+    const EditorUiPreviewRect toolbar{drawer.x, drawer.y + kHeaderHeight, drawer.width,
+                                      kToolbarHeight};
+    auto toolbarResult = DrawAssetBrowserToolbar(context, toolbar);
+    if (toolbarResult.IsErr()) {
+        return toolbarResult;
     }
-    const EditorUiPreviewRect body{drawer.x, drawer.y + kHeaderHeight + kToolbarHeight,
-                                   drawer.width, drawer.height - kHeaderHeight - kToolbarHeight};
-    constexpr float kTreeWidth = 190.0F;
-    auto tree = DrawAssetSourceTree(context, {body.x, body.y, kTreeWidth, body.height});
-    if (tree.IsErr()) {
-        return tree;
+    const EditorUiPreviewRect body{drawer.x, toolbar.y + toolbar.height, drawer.width,
+                                   drawer.y + drawer.height - (toolbar.y + toolbar.height)};
+    auto& browserState = context.state.assetBrowser;
+    const float maximumTreeWidth =
+        std::max(180.0F, std::min(360.0F, body.width - 260.0F));
+    browserState.sourcesWidth =
+        std::clamp(browserState.sourcesWidth, 180.0F, maximumTreeWidth);
+    const float treeWidth = browserState.sourcesOpen ? browserState.sourcesWidth : 0.0F;
+    if (browserState.sourcesOpen) {
+        auto tree = DrawAssetSourceTree(context, {body.x, body.y, treeWidth, body.height});
+        if (tree.IsErr()) {
+            return tree;
+        }
     }
-    auto grid = DrawAssetGrid(
-        context, {body.x + kTreeWidth, body.y, body.width - kTreeWidth, body.height});
-    if (grid.IsErr()) {
-        return grid;
+    const VisibleAssetSet visible = ResolveVisibleAssets(context.state.assetBrowser);
+    auto content =
+        DrawAssetContent(context, {body.x + treeWidth, body.y, body.width - treeWidth, body.height},
+                         visible);
+    if (content.IsErr()) {
+        return content;
     }
-    constexpr float kToolbarShadowHeight = 4.0F;
-    const EditorUiPreviewRect toolbarShadow{body.x, body.y, body.width, kToolbarShadowHeight};
-    context.drawList.AddRectFilledMultiColor(
-        Min(toolbarShadow), Max(toolbarShadow), WithAlpha(context.palette.shadow, 88),
-        WithAlpha(context.palette.shadow, 88), WithAlpha(context.palette.shadow, 0),
-        WithAlpha(context.palette.shadow, 0));
+    if (browserState.sourcesOpen) {
+        const float dividerX = body.x + treeWidth;
+        const EditorUiPreviewRect splitter{dividerX - 3.0F, body.y, 6.0F, body.height};
+        const Interaction splitterInteraction = Hit(context, "asset-sources-resize", splitter);
+        if (splitterInteraction.hovered || splitterInteraction.pressed) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        }
+        if (splitterInteraction.pressed) {
+            const float outputScale = context.drawList.ToOutput(1.0F);
+            const float logicalDelta =
+                outputScale > 0.0F ? ImGui::GetIO().MouseDelta.x / outputScale : 0.0F;
+            browserState.sourcesWidth =
+                std::clamp(browserState.sourcesWidth + logicalDelta, 180.0F, maximumTreeWidth);
+        }
+        VerticalLine(context.drawList, dividerX, body.y, body.y + body.height,
+                     splitterInteraction.hovered || splitterInteraction.pressed
+                         ? context.palette.accent
+                         : context.palette.divider,
+                     splitterInteraction.hovered || splitterInteraction.pressed ? 2.0F : 1.0F);
+    }
+    DrawDownwardSurfaceShadow(context, toolbar, 4.0F, 88);
+    DrawAssetAddMenu(context, drawer);
+    DrawAssetControlMenus(context, drawer);
     return Result<void>::Ok();
 }
 
@@ -4396,7 +5145,9 @@ constexpr std::array kPreviewAssets{
     if (!context.state.trayOpen) {
         return std::numeric_limits<float>::infinity();
     }
-    const float drawerHeight = std::clamp(layout.viewport.height * 0.36F, 238.0F, 300.0F);
+    const float drawerHeight =
+        std::clamp(context.state.trayDrawerHeight, 220.0F,
+                   std::max(220.0F, layout.viewport.height - 96.0F));
     return layout.workTray.y + layout.workTray.height - drawerHeight;
 }
 
@@ -4406,9 +5157,24 @@ constexpr std::array kPreviewAssets{
         return Result<void>::Ok();
     }
 
-    const float drawerHeight = std::clamp(layout.viewport.height * 0.36F, 238.0F, 300.0F);
+    const float drawerHeight =
+        std::clamp(context.state.trayDrawerHeight, 220.0F,
+                   std::max(220.0F, layout.viewport.height - 96.0F));
     const EditorUiPreviewRect drawer{layout.viewport.x, WorkTrayDrawerTop(context, layout),
                                      layout.viewport.width, drawerHeight};
+    const EditorUiPreviewRect resizeHandle{drawer.x, drawer.y - 3.0F, drawer.width, 7.0F};
+    const Interaction resizeInteraction = Hit(context, "work-tray-resize", resizeHandle);
+    if (resizeInteraction.hovered || resizeInteraction.pressed) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+    }
+    if (resizeInteraction.pressed) {
+        const float outputScale = context.drawList.ToOutput(1.0F);
+        const float logicalDelta =
+            outputScale > 0.0F ? ImGui::GetIO().MouseDelta.y / outputScale : 0.0F;
+        context.state.trayDrawerHeight =
+            std::clamp(context.state.trayDrawerHeight - logicalDelta, 220.0F,
+                       std::max(220.0F, layout.viewport.height - 96.0F));
+    }
     DrawWorkspacePanelShadow(context, drawer);
     Fill(context.drawList, drawer, context.palette.browser, kWorkspacePanelRounding);
     auto tabs = DrawDrawerTabs(context, drawer);
@@ -4426,6 +5192,11 @@ constexpr std::array kPreviewAssets{
     DrawDownwardSurfaceShadow(
         context, {drawer.x, drawer.y, drawer.width, kChromeHeight});
     DrawWorkspacePanelFrame(context, drawer);
+    HorizontalLine(context.drawList, drawer.x + 2.0F, drawer.x + drawer.width - 2.0F, drawer.y,
+                   resizeInteraction.hovered || resizeInteraction.pressed
+                       ? context.palette.accent
+                       : WithAlpha(context.palette.borderStrong, 165),
+                   resizeInteraction.hovered || resizeInteraction.pressed ? 2.0F : 1.0F);
     return Result<void>::Ok();
 }
 
@@ -4667,8 +5438,11 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         activeLayout.contextToolbar, activeLayout.toolRail, activeLayout.contextDeck,
         activeLayout.viewport,       activeLayout.workTray,
     };
-    for (const auto& panel : workspacePanels) {
-        DrawWorkspacePanelShadow(context, panel);
+    for (std::size_t index = 0; index < workspacePanels.size(); ++index) {
+        if (context.state.trayOpen && index + 1 == workspacePanels.size()) {
+            continue;
+        }
+        DrawWorkspacePanelShadow(context, workspacePanels[index]);
     }
 
     auto drawActiveWorkspace = [&]() -> Result<void> {
@@ -4719,7 +5493,9 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     if (tray.IsErr()) {
         return tray;
     }
-    DrawWorkspacePanelFrame(context, activeLayout.workTray);
+    if (!context.state.trayOpen) {
+        DrawWorkspacePanelFrame(context, activeLayout.workTray);
+    }
     DrawStatusBar(context, activeLayout.statusBar);
     return Result<void>::Ok();
 }

@@ -184,6 +184,13 @@
       "atlas": "duct_editor_icons"
     },
     {
+      "role": "EditorChevronLeft",
+      "displayName": "Editor Chevron Left",
+      "class": "icon",
+      "source": "icons/20/icon-editor-chevron-left-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
       "role": "EditorChevronRight",
       "displayName": "Editor Chevron Right",
       "class": "icon",
@@ -464,6 +471,13 @@
       "atlas": "duct_editor_icons"
     },
     {
+      "role": "EditorAssetFolder",
+      "displayName": "Editor Asset Folder",
+      "class": "icon",
+      "source": "icons/20/icon-editor-asset-folder-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
       "role": "EditorPrefab",
       "displayName": "Editor Prefab",
       "class": "icon",
@@ -510,6 +524,13 @@
       "displayName": "Editor Breadcrumb Right",
       "class": "icon",
       "source": "icons/20/icon-editor-breadcrumb-right-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorFolderUp",
+      "displayName": "Editor Folder Up",
+      "class": "icon",
+      "source": "icons/20/icon-editor-folder-up-20-regular.svg",
       "atlas": "duct_editor_icons"
     },
     {
