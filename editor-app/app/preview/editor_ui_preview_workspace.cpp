@@ -118,6 +118,21 @@ struct WorkspacePalette {
             return Result<WorkspacePalette>::Err(std::move(result).TakeError());
         }
     }
+
+    // Preview-only PM/AI tonal profile. Srgb() performs the authored-sRGB to linear
+    // conversion before these colors reach the draw list.
+    palette.panel = Srgb(28, 28, 28);
+    palette.toolbar = Srgb(28, 28, 28);
+    palette.raised = Srgb(34, 34, 34);
+    palette.raisedHover = Srgb(42, 42, 42);
+    palette.control = Srgb(22, 22, 22);
+    palette.controlHover = Srgb(29, 29, 29);
+    palette.inset = Srgb(18, 18, 18);
+    palette.border = Srgb(40, 40, 40);
+    palette.borderStrong = Srgb(52, 52, 52);
+    palette.divider = Srgb(35, 35, 35);
+    palette.surfaceActive = Srgb(28, 28, 28);
+
     return Result<WorkspacePalette>::Ok(palette);
 }
 
@@ -494,16 +509,20 @@ void DrawWorkspacePanelFrame(DrawContext& context, const EditorUiPreviewRect& re
 }
 
 void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
-    Fill(context.drawList, rect, context.palette.toolbar, kWorkspacePanelRounding);
+    static const auto kPanelTone = preview_detail::MakeExactSrgbSurfaceTone(29, 29, 29);
+    static const auto kToolbarTone = preview_detail::MakeExactSrgbSurfaceTone(27, 27, 27);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kToolbarTone,
+                                         kWorkspacePanelRounding);
     if (rect.width > kWorkspacePanelRounding * 2.0F) {
-        context.drawList.AddRectFilledMultiColor(
+        preview_detail::DrawExactSrgbGradient(
+            context.drawList,
             {rect.x + kWorkspacePanelRounding, rect.y},
-            {rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height}, Srgb(24, 24, 23),
-            Srgb(24, 24, 23), context.palette.toolbar, context.palette.toolbar);
+            {rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height},
+            kPanelTone, kToolbarTone);
     }
     HorizontalLine(context.drawList, rect.x + kWorkspacePanelRounding,
                    rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height - 1.0F,
-                   WithAlpha(context.palette.divider, 118));
+                   WithAlpha(context.palette.divider, 72));
 }
 
 void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
@@ -1131,7 +1150,9 @@ void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enab
 
 void DrawDeckInsetControlSurface(DrawContext& context, const EditorUiPreviewRect& rect,
                                  float rounding = 1.0F) {
-    Fill(context.drawList, rect, context.palette.inset, rounding);
+    static const auto kInsetTone = preview_detail::MakeExactSrgbSurfaceTone(18, 18, 18);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kInsetTone,
+                                         rounding);
     Stroke(context.drawList, rect, WithAlpha(context.palette.border, 178), rounding);
     const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
     HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
@@ -1171,9 +1192,7 @@ void DrawDeckField(DrawContext& context, const EditorUiPreviewRect& rect, std::s
 }
 
 void DrawField(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view value) {
-    Fill(context.drawList, rect, context.palette.control, 1.0F);
-    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
-                   context.palette.borderStrong);
+    DrawDeckInsetControlSurface(context, rect);
     TextVerticalCenter(context, rect, value, context.palette.text, 7.0F, kFontBody);
 }
 
@@ -1254,7 +1273,9 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
 
 [[nodiscard]] auto DrawContextDeck(DrawContext& context, const EditorUiPreviewRect& deck,
                                    float headerHeight) -> Result<void> {
-    Fill(context.drawList, deck, context.palette.panel, kWorkspacePanelRounding);
+    static const auto kContextDeckTone = preview_detail::MakeExactSrgbSurfaceTone(25, 25, 25);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(deck), Max(deck), kContextDeckTone,
+                                         kWorkspacePanelRounding);
 
     const SceneToolDescriptor& activeTool =
         kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
@@ -1673,7 +1694,9 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
                                         std::string_view header, ui_theme::EditorIconRole iconRole,
                                         std::string_view toolLabel, std::string_view hint, float& y)
     -> Result<void> {
-    Fill(context.drawList, deck, context.palette.panel, kWorkspacePanelRounding);
+    static const auto kContextDeckTone = preview_detail::MakeExactSrgbSurfaceTone(25, 25, 25);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(deck), Max(deck), kContextDeckTone,
+                                         kWorkspacePanelRounding);
 
     constexpr float kHeaderHeight = 27.0F;
     DrawPanelHeaderSurface(context, {deck.x, deck.y, deck.width, kHeaderHeight});
@@ -3225,7 +3248,9 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 
 void DrawInspectorInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
                                float rounding = 2.0F) {
-    Fill(context.drawList, rect, context.palette.inset, rounding);
+    static const auto kInsetTone = preview_detail::MakeExactSrgbSurfaceTone(18, 18, 18);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kInsetTone,
+                                         rounding);
     Stroke(context.drawList, rect, context.palette.border, rounding);
     const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
     HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
@@ -3246,11 +3271,12 @@ constexpr std::array<float, kInspectorSectionCount> kInspectorSectionBodyHeights
     83.0F, 82.0F, 82.0F, 119.0F, 96.0F, 52.0F};
 
 void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& rect) {
-    const ImU32 bodyColor = Srgb(26, 26, 26);
-    Fill(context.drawList, rect, bodyColor);
+    static const auto kPanelTone = preview_detail::MakeExactSrgbSurfaceTone(29, 29, 29);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(rect), Max(rect), kPanelTone);
 
     const float dividerX = rect.x + kInspectorLabelColumnWidth;
-    VerticalRecessedDivider(context.drawList, dividerX, rect.y, rect.y + rect.height, bodyColor);
+    VerticalRecessedDivider(context.drawList, dividerX, rect.y, rect.y + rect.height,
+                            kPanelTone.base);
 }
 
 void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, float y, float width,
@@ -3300,13 +3326,12 @@ void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, f
         {surface.x + surface.width, surface.y + surface.height},
         {header.x + header.width, surface.y + surface.height + 3.0F}, softShadow, transparentBlack,
         transparentBlack, transparentBlack);
-    if (interaction.pressed) {
-        Fill(context.drawList, surface, context.palette.surfaceActive);
-    } else if (interaction.hovered) {
-        Fill(context.drawList, surface, context.palette.raisedHover);
-    } else {
-        Fill(context.drawList, surface, Srgb(32, 32, 32));
-    }
+    static const auto kActiveTone = preview_detail::MakeExactSrgbSurfaceTone(28, 28, 28);
+    static const auto kHoverTone = preview_detail::MakeExactSrgbSurfaceTone(42, 42, 42);
+    static const auto kRestTone = preview_detail::MakeExactSrgbSurfaceTone(36, 36, 36);
+    const auto& surfaceTone =
+        interaction.pressed ? kActiveTone : (interaction.hovered ? kHoverTone : kRestTone);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(surface), Max(surface), surfaceTone);
     const ImU32 transparentWhite = Srgb(34, 34, 34, 0);
     const ImU32 innerGlow = Srgb(34, 34, 34);
     const float surfaceRight = surface.x + surface.width;
@@ -3709,7 +3734,10 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 
 [[nodiscard]] auto DrawRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    Fill(context.drawList, layout.scenePanel, context.palette.panel, kWorkspacePanelRounding);
+    static const auto kScenePanelTone = preview_detail::MakeExactSrgbSurfaceTone(25, 25, 25);
+    preview_detail::DrawExactSrgbSurface(context.drawList, Min(layout.scenePanel),
+                                         Max(layout.scenePanel), kScenePanelTone,
+                                         kWorkspacePanelRounding);
     auto tabs = DrawSceneTabs(context, layout.scenePanel);
     if (tabs.IsErr()) {
         return tabs;

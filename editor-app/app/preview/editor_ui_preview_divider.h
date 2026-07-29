@@ -6,7 +6,9 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <utility>
 
 namespace duct::editor::preview_detail {
@@ -15,6 +17,88 @@ enum class DividerOrientation : std::uint8_t {
     Horizontal,
     Vertical,
 };
+
+struct ExactSrgbSurfaceTone {
+    ImU32 base = 0;
+    ImU32 correction = 0;
+};
+
+[[nodiscard]] inline auto MakeExactSrgbSurfaceTone(std::uint8_t red, std::uint8_t green,
+                                                   std::uint8_t blue) noexcept
+    -> ExactSrgbSurfaceTone {
+    const std::array targetLinear{
+        ui_theme::Srgb8ChannelToLinear(red),
+        ui_theme::Srgb8ChannelToLinear(green),
+        ui_theme::Srgb8ChannelToLinear(blue),
+    };
+    std::array<ImU32, 3> baseChannels{};
+    float baseError = 0.0F;
+    for (std::size_t index = 0; index < targetLinear.size(); ++index) {
+        baseChannels[index] = static_cast<ImU32>(
+            std::round(targetLinear[index] * 255.0F));
+        const float resolved = static_cast<float>(baseChannels[index]) / 255.0F;
+        const float error = resolved - targetLinear[index];
+        baseError += error * error;
+    }
+
+    const ImU32 base = IM_COL32(baseChannels[0], baseChannels[1], baseChannels[2], 255);
+    if (baseError <= std::numeric_limits<float>::epsilon()) {
+        return {.base = base, .correction = 0};
+    }
+
+    float bestError = baseError;
+    std::array<ImU32, 3> bestOverlay{};
+    ImU32 bestAlpha = 0;
+    for (ImU32 alphaByte = 1; alphaByte <= 255; ++alphaByte) {
+        const float alpha = static_cast<float>(alphaByte) / 255.0F;
+        float candidateError = 0.0F;
+        std::array<ImU32, 3> candidateOverlay{};
+        for (std::size_t index = 0; index < targetLinear.size(); ++index) {
+            const float baseLinear = static_cast<float>(baseChannels[index]) / 255.0F;
+            const float idealOverlay =
+                (targetLinear[index] - baseLinear * (1.0F - alpha)) / alpha;
+            const float clampedOverlay =
+                idealOverlay < 0.0F ? 0.0F : (idealOverlay > 1.0F ? 1.0F : idealOverlay);
+            candidateOverlay[index] =
+                static_cast<ImU32>(std::round(clampedOverlay * 255.0F));
+            const float resolved =
+                baseLinear * (1.0F - alpha) +
+                static_cast<float>(candidateOverlay[index]) / 255.0F * alpha;
+            const float error = resolved - targetLinear[index];
+            candidateError += error * error;
+        }
+        if (candidateError < bestError) {
+            bestError = candidateError;
+            bestOverlay = candidateOverlay;
+            bestAlpha = alphaByte;
+        }
+    }
+
+    return {
+        .base = base,
+        .correction = bestAlpha == 0
+                          ? 0
+                          : IM_COL32(bestOverlay[0], bestOverlay[1], bestOverlay[2], bestAlpha),
+    };
+}
+
+template <typename DrawList>
+inline void DrawExactSrgbSurface(DrawList& drawList, ImVec2 min, ImVec2 max,
+                                 const ExactSrgbSurfaceTone& tone, float rounding = 0.0F) {
+    drawList.AddRectFilled(min, max, tone.base, rounding);
+    if (((tone.correction >> IM_COL32_A_SHIFT) & 0xFFU) != 0U) {
+        drawList.AddRectFilled(min, max, tone.correction, rounding);
+    }
+}
+
+template <typename DrawList>
+inline void DrawExactSrgbGradient(DrawList& drawList, ImVec2 min, ImVec2 max,
+                                  const ExactSrgbSurfaceTone& top,
+                                  const ExactSrgbSurfaceTone& bottom) {
+    drawList.AddRectFilledMultiColor(min, max, top.base, top.base, bottom.base, bottom.base);
+    drawList.AddRectFilledMultiColor(min, max, top.correction, top.correction, bottom.correction,
+                                     bottom.correction);
+}
 
 [[nodiscard]] inline auto MakeSrgbDeltaOverlay(ImU32 packedLinearBase,
                                                 int srgbDelta) noexcept -> ImU32 {

@@ -35,6 +35,7 @@ namespace {
 struct PreviewChromePalette {
     math::float4 shadowLinear{};
     ImU32 background = 0;
+    ImU32 globalToolbar = 0;
     ImU32 toolbar = 0;
     ImU32 raisedHover = 0;
     ImU32 inset = 0;
@@ -252,6 +253,7 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& ty
     };
     std::array colorResults = {
         assign(palette.background, ui_theme::UiColorRole::SurfaceChrome),
+        assign(palette.globalToolbar, ui_theme::UiColorRole::SurfacePanel),
         assign(palette.toolbar, ui_theme::UiColorRole::SurfaceToolbar),
         assign(palette.raisedHover, ui_theme::UiColorRole::SurfaceRaisedHover),
         assign(palette.inset, ui_theme::UiColorRole::SurfaceInset),
@@ -274,6 +276,10 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& ty
             return Result<PreviewChromePalette>::Err(std::move(result).TakeError());
         }
     }
+    // Preview-only PM/AI tonal profile. PackSrgb keeps the authored sRGB value on the
+    // renderer's linear-color path.
+    palette.globalToolbar = PackSrgb(28, 28, 28);
+
     auto shadowLinear = ui_theme::TryColor(*ui->theme, ui_theme::UiColorRole::NavigationShadow);
     if (shadowLinear.IsErr()) {
         return Result<PreviewChromePalette>::Err(std::move(shadowLinear).TakeError());
@@ -347,7 +353,10 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
                   const PreviewChromePalette& palette, const EditorUiPreviewTypography& typography,
                   EditorUiPreviewWorkspacePage& activeWorkspacePage,
                   EditorUiPreviewScaleMode& scaleMode, float uiScale) -> Result<void> {
-    drawList.AddRectFilled(ToMin(toolbar), ToMax(toolbar), palette.toolbar);
+    static const auto kGlobalToolbarTone =
+        preview_detail::MakeExactSrgbSurfaceTone(29, 29, 28);
+    preview_detail::DrawExactSrgbSurface(drawList, ToMin(toolbar), ToMax(toolbar),
+                                         kGlobalToolbarTone);
     auto canvasResult = dgui::DguiCanvas::Create(frame);
     if (canvasResult.IsErr()) {
         return Result<void>::Err(std::move(canvasResult).TakeError());
@@ -388,7 +397,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     }
 
     leftX += groupGap - buttonGap;
-    DrawToolbarSeparator(drawList, leftX - scaled(4.5F), toolbar, palette.toolbar);
+    DrawToolbarSeparator(drawList, leftX - scaled(4.5F), toolbar, palette.globalToolbar);
     const std::array historyRoles{
         ui_theme::EditorIconRole::EditorUndo,
         ui_theme::EditorIconRole::EditorRedo,
@@ -413,7 +422,8 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     }
     const float leftGroupEnd = leftX - buttonGap;
     leftX = leftGroupEnd + groupGap;
-    DrawToolbarSeparator(drawList, scaled(kEditorShellPrimaryDividerX), toolbar, palette.toolbar);
+    DrawToolbarSeparator(drawList, scaled(kEditorShellPrimaryDividerX), toolbar,
+                         palette.globalToolbar);
 
     struct WorkspaceTab {
         std::string_view label;
@@ -454,7 +464,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
             preview_detail::RaisedSurfaceDesc{
                 .min = ToMin(tabRect),
                 .max = ToMax(tabRect),
-                .baseColor = active ? PackSrgb(28, 18, 12) : palette.toolbar,
+                .baseColor = active ? PackSrgb(28, 18, 12) : palette.globalToolbar,
                 .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
                 .rounding = workspaceTabRounding,
                 .state = surfaceState,
@@ -493,7 +503,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     }
 
     const float debugSeparatorX = tabX + scaled(5.0F);
-    DrawToolbarSeparator(drawList, debugSeparatorX, toolbar, palette.toolbar);
+    DrawToolbarSeparator(drawList, debugSeparatorX, toolbar, palette.globalToolbar);
     static std::size_t selectedDebugConfiguration = 0;
     static bool debugSessionActive = false;
     constexpr std::array<std::string_view, 3> kDebugConfigurations{"Debug", "Development",
@@ -846,7 +856,7 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
     const auto typography = typographyResult.Unwrap();
     static EditorUiPreviewWorkspacePage activeWorkspacePage = EditorUiPreviewWorkspacePage::Scene;
     ImDrawList& drawList = *ImGui::GetWindowDrawList();
-    drawList.AddRectFilled({0.0F, 0.0F}, io.DisplaySize, PackSrgb(5, 5, 4));
+    drawList.AddRectFilled({0.0F, 0.0F}, io.DisplaySize, chromePalette.background);
     FillChromeRegion(drawList, layout.titleBar, chromePalette.background,
                      chromePalette.shadowLinear);
 
