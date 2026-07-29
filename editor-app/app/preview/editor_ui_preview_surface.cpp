@@ -1,6 +1,8 @@
 #include "editor_ui_preview_surface.h"
 
+#include "editor_ui_preview_divider.h"
 #include "editor_ui_preview_layout.h"
+#include "editor_ui_preview_relief.h"
 #include "editor_ui_preview_scale.h"
 #include "editor_ui_preview_typography.h"
 #include "editor_ui_preview_workspace.h"
@@ -31,7 +33,6 @@ namespace duct::editor {
 namespace {
 
 struct PreviewChromePalette {
-    math::float4 borderLinear{};
     math::float4 shadowLinear{};
     ImU32 background = 0;
     ImU32 toolbar = 0;
@@ -273,11 +274,6 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& ty
             return Result<PreviewChromePalette>::Err(std::move(result).TakeError());
         }
     }
-    auto borderLinear = ui_theme::TryColor(*ui->theme, ui_theme::UiColorRole::Border);
-    if (borderLinear.IsErr()) {
-        return Result<PreviewChromePalette>::Err(std::move(borderLinear).TakeError());
-    }
-    palette.borderLinear = borderLinear.Unwrap();
     auto shadowLinear = ui_theme::TryColor(*ui->theme, ui_theme::UiColorRole::NavigationShadow);
     if (shadowLinear.IsErr()) {
         return Result<PreviewChromePalette>::Err(std::move(shadowLinear).TakeError());
@@ -308,10 +304,10 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& ty
 }
 
 void DrawToolbarSeparator(ImDrawList& drawList, float x, const EditorUiPreviewRect& toolbar,
-                          ImU32 color) {
-    const float pixelAlignedX = std::floor(x);
-    drawList.AddLine({pixelAlignedX, toolbar.y + 8.0F},
-                     {pixelAlignedX, toolbar.y + toolbar.height - 8.0F}, color, 0.5F);
+                          ImU32 baseColor) {
+    preview_detail::DrawRecessedDivider(
+        drawList, preview_detail::DividerOrientation::Vertical, x, toolbar.y + 8.0F,
+        toolbar.y + toolbar.height - 8.0F, baseColor);
 }
 
 // Baked graphite icons carry their own shading and cannot be recoloured, so an
@@ -365,9 +361,6 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     const float iconSize = scaled(20.0F);
     const float buttonGap = scaled(2.0F);
     const float groupGap = scaled(9.0F);
-    auto separatorLinear = palette.borderLinear;
-    separatorLinear.w = 180.0F / 255.0F;
-    const ImU32 separatorColor = dgui::PackColor(separatorLinear);
     float leftX = toolbar.x + scaled(8.0F);
     const float buttonY = toolbar.y + (toolbar.height - buttonSize) * 0.5F;
     const std::array fileRoles{
@@ -395,7 +388,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     }
 
     leftX += groupGap - buttonGap;
-    DrawToolbarSeparator(drawList, leftX - scaled(4.5F), toolbar, separatorColor);
+    DrawToolbarSeparator(drawList, leftX - scaled(4.5F), toolbar, palette.toolbar);
     const std::array historyRoles{
         ui_theme::EditorIconRole::EditorUndo,
         ui_theme::EditorIconRole::EditorRedo,
@@ -420,7 +413,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     }
     const float leftGroupEnd = leftX - buttonGap;
     leftX = leftGroupEnd + groupGap;
-    DrawToolbarSeparator(drawList, scaled(kEditorShellPrimaryDividerX), toolbar, separatorColor);
+    DrawToolbarSeparator(drawList, scaled(kEditorShellPrimaryDividerX), toolbar, palette.toolbar);
 
     struct WorkspaceTab {
         std::string_view label;
@@ -450,13 +443,22 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         ImGui::PopID();
 
         const bool active = index == static_cast<std::size_t>(activeWorkspacePage);
-        if (active) {
-            drawList.AddRectFilled(ToMin(tabRect), ToMax(tabRect), palette.surfaceSelected,
-                                   workspaceTabRounding);
-        } else if (hovered) {
-            drawList.AddRectFilled(ToMin(tabRect), ToMax(tabRect), palette.raisedHover,
-                                   workspaceTabRounding);
-        }
+        const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        const float pressedOffset = pressed ? scaled(1.0F) : 0.0F;
+        const auto surfaceState =
+            pressed ? preview_detail::RaisedSurfaceState::Pressed
+                    : (hovered ? preview_detail::RaisedSurfaceState::Hovered
+                               : preview_detail::RaisedSurfaceState::Rest);
+        preview_detail::DrawRaisedSurface(
+            drawList,
+            preview_detail::RaisedSurfaceDesc{
+                .min = ToMin(tabRect),
+                .max = ToMax(tabRect),
+                .baseColor = active ? PackSrgb(28, 18, 12) : palette.toolbar,
+                .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
+                .rounding = workspaceTabRounding,
+                .state = surfaceState,
+            });
         const ImU32 tabText =
             active ? palette.accent : (hovered ? palette.text : palette.secondary);
         const float workspaceIconSize = scaled(20.0F);
@@ -467,7 +469,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         const float contentX = tabRect.x + (tabRect.width - contentWidth) * 0.5F;
         const EditorUiPreviewRect iconRect{
             contentX,
-            tabRect.y + (tabRect.height - workspaceIconSize) * 0.5F,
+            tabRect.y + (tabRect.height - workspaceIconSize) * 0.5F + pressedOffset,
             workspaceIconSize,
             workspaceIconSize,
         };
@@ -478,18 +480,20 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         }
         DrawText(drawList, typography,
                  {contentX + workspaceIconSize + workspaceIconGap,
-                  tabRect.y + (tabRect.height - textSize.y) * 0.5F},
+                  tabRect.y + (tabRect.height - textSize.y) * 0.5F + pressedOffset},
                  tab.label, tabText, kWorkspaceFontSize, uiScale);
         if (active) {
-            drawList.AddLine({tabRect.x, toolbar.y + toolbar.height - 1.0F},
-                             {tabRect.x + tabRect.width, toolbar.y + toolbar.height - 1.0F},
-                             palette.accent, 1.0F);
+            drawList.AddLine({tabRect.x, toolbar.y + 0.5F},
+                             {tabRect.x + tabRect.width, toolbar.y + 0.5F}, palette.accent, 1.0F);
+            drawList.AddLine({tabRect.x, toolbar.y + toolbar.height - 0.5F},
+                             {tabRect.x + tabRect.width, toolbar.y + toolbar.height - 0.5F},
+                             palette.accent, 2.0F);
         }
         tabX += workspaceTabWidth + tabGap;
     }
 
     const float debugSeparatorX = tabX + scaled(5.0F);
-    DrawToolbarSeparator(drawList, debugSeparatorX, toolbar, separatorColor);
+    DrawToolbarSeparator(drawList, debugSeparatorX, toolbar, palette.toolbar);
     static std::size_t selectedDebugConfiguration = 0;
     static bool debugSessionActive = false;
     constexpr std::array<std::string_view, 3> kDebugConfigurations{"Debug", "Development",
@@ -718,11 +722,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         }
     }
     const float separatorX = std::floor(chrome.brand.x + chrome.brand.width);
-    auto brandSeparatorLinear = palette.borderLinear;
-    brandSeparatorLinear.w = 180.0F / 255.0F;
-    drawList.AddLine({separatorX, chrome.brand.y},
-                     {separatorX, chrome.brand.y + chrome.brand.height - 1.0F},
-                     dgui::PackColor(brandSeparatorLinear), 1.0F);
+    preview_detail::DrawRecessedDivider(
+        drawList, preview_detail::DividerOrientation::Vertical, separatorX, chrome.brand.y,
+        chrome.brand.y + chrome.brand.height, palette.background);
 
     const ImU32 projectIconTint =
         Contains(chrome.project, mouse) ? palette.text : palette.secondary;

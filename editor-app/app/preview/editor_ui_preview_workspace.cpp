@@ -1,5 +1,6 @@
 #include "editor_ui_preview_workspace.h"
 
+#include "editor_ui_preview_divider.h"
 #include "editor_ui_preview_layout.h"
 #include "editor_ui_preview_typography.h"
 
@@ -283,6 +284,21 @@ class PreviewDrawList {
                                           lowerRight, lowerLeft);
     }
 
+    void AddRecessedDivider(preview_detail::DividerOrientation orientation, float position,
+                            float start, float end, ImU32 baseColor) {
+        if (orientation == preview_detail::DividerOrientation::Vertical) {
+            const ImVec2 outputStart = ToOutput(ImVec2{position, start});
+            const ImVec2 outputEnd = ToOutput(ImVec2{position, end});
+            preview_detail::DrawRecessedDivider(drawList_, orientation, outputStart.x,
+                                                 outputStart.y, outputEnd.y, baseColor);
+        } else {
+            const ImVec2 outputStart = ToOutput(ImVec2{start, position});
+            const ImVec2 outputEnd = ToOutput(ImVec2{end, position});
+            preview_detail::DrawRecessedDivider(drawList_, orientation, outputStart.y,
+                                                 outputStart.x, outputEnd.x, baseColor);
+        }
+    }
+
     void AddCircle(const ImVec2& center, float radius, ImU32 color, int segments = 0,
                    float thickness = 1.0F) {
         drawList_.AddCircle(ToOutput(center), ToOutput(radius), color, segments,
@@ -437,6 +453,18 @@ void HorizontalLine(PreviewDrawList& drawList, float x0, float x1, float y, ImU3
 void VerticalLine(PreviewDrawList& drawList, float x, float y0, float y1, ImU32 color,
                   float thickness = 1.0F) {
     drawList.AddLine({std::floor(x), y0}, {std::floor(x), y1}, color, thickness);
+}
+
+void HorizontalRecessedDivider(PreviewDrawList& drawList, float x0, float x1, float y,
+                               ImU32 baseColor) {
+    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Horizontal, y, x0, x1,
+                               baseColor);
+}
+
+void VerticalRecessedDivider(PreviewDrawList& drawList, float x, float y0, float y1,
+                             ImU32 baseColor) {
+    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Vertical, x, y0, y1,
+                               baseColor);
 }
 
 constexpr float kWorkspacePanelRounding = 3.0F;
@@ -606,8 +634,8 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
 }
 
 void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect& toolbar) {
-    VerticalLine(context.drawList, x, toolbar.y + 5.0F, toolbar.y + toolbar.height - 5.0F,
-                 context.palette.divider);
+    VerticalRecessedDivider(context.drawList, x, toolbar.y + 5.0F,
+                            toolbar.y + toolbar.height - 5.0F, context.palette.toolbar);
 }
 
 [[nodiscard]] auto DrawContextToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
@@ -900,8 +928,9 @@ constexpr std::array kProfilerTools{
     float y = rail.y + 4.0F;
     for (std::size_t index = 0; index < kSceneTools.size(); ++index) {
         if (kSceneTools[index].separatorBefore) {
-            HorizontalLine(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F, y + 2.0F,
-                           WithAlpha(context.palette.borderStrong, 92));
+            HorizontalRecessedDivider(context.drawList, rail.x + 5.0F,
+                                      rail.x + rail.width - 6.0F, y + 2.0F,
+                                      context.palette.chrome);
             y += 7.0F;
         }
         const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
@@ -975,8 +1004,9 @@ constexpr std::array kProfilerTools{
     float y = rail.y + 4.0F;
     for (std::size_t index = 0; index < tools.size(); ++index) {
         if (tools[index].separatorBefore) {
-            HorizontalLine(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F, y + 2.0F,
-                           WithAlpha(context.palette.borderStrong, 92));
+            HorizontalRecessedDivider(context.drawList, rail.x + 5.0F,
+                                      rail.x + rail.width - 6.0F, y + 2.0F,
+                                      context.palette.chrome);
             y += 7.0F;
         }
         const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
@@ -1712,8 +1742,8 @@ void DrawDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, fl
         std::pair{"Utility", "11"}};
     for (const auto& [label, count] : kCategories) {
         const EditorUiPreviewRect row{deck.x + 9.0F, y, deck.width - 18.0F, 23.0F};
-        HorizontalLine(context.drawList, row.x, row.x + row.width, row.y + row.height - 1.0F,
-                       WithAlpha(context.palette.divider, 110));
+        HorizontalRecessedDivider(context.drawList, row.x, row.x + row.width,
+                                  row.y + row.height - 1.0F, context.palette.panel);
         auto chevron = Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
                             {row.x + 2.0F, row.y + 6.0F, 11.0F, 11.0F}, context.palette.textMuted);
         if (chevron.IsErr()) {
@@ -2527,8 +2557,8 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
     };
     for (const auto& [label, value] : kParameters) {
         const EditorUiPreviewRect row{parameters.x + 8.0F, y, parameters.width - 16.0F, 28.0F};
-        HorizontalLine(context.drawList, row.x, row.x + row.width, row.y + row.height - 1.0F,
-                       WithAlpha(context.palette.divider, 105));
+        HorizontalRecessedDivider(context.drawList, row.x, row.x + row.width,
+                                  row.y + row.height - 1.0F, context.palette.panel);
         TextVerticalCenter(context, row, label, context.palette.textSecondary, 0.0F, kFontBody);
         const ImVec2 valueSize = Measure(context, value, kFontBody);
         Text(context, {row.x + row.width - valueSize.x, row.y + (row.height - valueSize.y) * 0.5F},
@@ -2959,8 +2989,8 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
     float y = hotspots.y + 34.0F;
     for (std::size_t index = 0; index < labels.size(); ++index) {
         const EditorUiPreviewRect row{hotspots.x + 8.0F, y, hotspots.width - 16.0F, 28.0F};
-        HorizontalLine(context.drawList, row.x, row.x + row.width, row.y + row.height - 1.0F,
-                       WithAlpha(context.palette.divider, 105));
+        HorizontalRecessedDivider(context.drawList, row.x, row.x + row.width,
+                                  row.y + row.height - 1.0F, context.palette.panel);
         TextVerticalCenter(context, row, labels[index],
                            index == 0 ? context.palette.text : context.palette.textSecondary, 0.0F,
                            kFontBody);
@@ -3216,23 +3246,11 @@ constexpr std::array<float, kInspectorSectionCount> kInspectorSectionBodyHeights
     83.0F, 82.0F, 82.0F, 119.0F, 96.0F, 52.0F};
 
 void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& rect) {
-    Fill(context.drawList, rect, Srgb(26, 26, 26));
+    const ImU32 bodyColor = Srgb(26, 26, 26);
+    Fill(context.drawList, rect, bodyColor);
 
-    constexpr float kDividerGradientWidth = 2.0F;
-    constexpr float kDividerWidth = 0.5F;
     const float dividerX = rect.x + kInspectorLabelColumnWidth;
-    const ImU32 transparentBlack = Srgb(0, 0, 0, 0);
-    const ImU32 gradientBlack = Srgb(0, 0, 0, 38);
-    const ImU32 dividerBlack = Srgb(0, 0, 0, 51);
-
-    context.drawList.AddRectFilledMultiColor({dividerX - kDividerGradientWidth, rect.y},
-                                             {dividerX, rect.y + rect.height}, transparentBlack,
-                                             gradientBlack, gradientBlack, transparentBlack);
-    Fill(context.drawList, {dividerX, rect.y, kDividerWidth, rect.height}, dividerBlack);
-    context.drawList.AddRectFilledMultiColor(
-        {dividerX + kDividerWidth, rect.y},
-        {dividerX + kDividerWidth + kDividerGradientWidth, rect.y + rect.height}, gradientBlack,
-        transparentBlack, transparentBlack, gradientBlack);
+    VerticalRecessedDivider(context.drawList, dividerX, rect.y, rect.y + rect.height, bodyColor);
 }
 
 void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, float y, float width,
@@ -3940,8 +3958,8 @@ constexpr std::array kWorkTrayTabs{
     }
     x += kNavigationButtonWidth + 4.0F;
 
-    VerticalLine(context.drawList, x + 2.0F, toolbar.y + 7.0F, toolbar.y + toolbar.height - 7.0F,
-                 context.palette.divider);
+    VerticalRecessedDivider(context.drawList, x + 2.0F, toolbar.y + 7.0F,
+                            toolbar.y + toolbar.height - 7.0F, context.palette.toolbar);
     x += 13.0F;
     constexpr std::array<std::string_view, 3> kBreadcrumb{"Content", "Environment", "TestChamber"};
     for (std::size_t index = 0; index < kBreadcrumb.size(); ++index) {
@@ -4421,8 +4439,8 @@ void DrawStatusSegment(DrawContext& context, float& x, const EditorUiPreviewRect
     Text(context, {x + horizontalPadding, status.y + (status.height - size.y) * 0.5F}, label, color,
          fontSize);
     x += size.x + horizontalPadding * 2.0F;
-    VerticalLine(context.drawList, x, status.y + 4.0F, status.y + status.height - 4.0F,
-                 context.palette.divider);
+    VerticalRecessedDivider(context.drawList, x, status.y + 4.0F,
+                            status.y + status.height - 4.0F, context.palette.chrome);
 }
 
 void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {
@@ -4508,8 +4526,8 @@ void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {
         const std::size_t index = reverseIndex - 1;
         const ImVec2 size = Measure(context, kRightSegments[index], kFontBody);
         rightX -= size.x + 16.0F;
-        VerticalLine(context.drawList, rightX, status.y + 4.0F, status.y + status.height - 4.0F,
-                     context.palette.divider);
+        VerticalRecessedDivider(context.drawList, rightX, status.y + 4.0F,
+                                status.y + status.height - 4.0F, context.palette.chrome);
         Text(context, {rightX + 8.0F, status.y + (status.height - size.y) * 0.5F},
              kRightSegments[index], kRightColors[index], kFontBody);
     }
