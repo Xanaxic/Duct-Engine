@@ -21,8 +21,10 @@ standards:
 
 `duct_ui_runtime` 是每帧 UI service view 的 owner。它初始化并持有 `UiThemeRuntimeStore`、
 raster `UiIconRegistry`、UI texture policy 和 backend-owned icon/texture snapshots，
-然后借出只读 `UiDrawContext`。它不创建 native context、不运行 frame loop、不拥有 GPU
-texture 生命周期，也不决定产品页面或 workflow。
+然后借出 `UiDrawContext`。draw context 除只读 theme/icon/texture service 外，还借出当前
+generation 的字体 resolver 与 DPI scale，供 app-local raw preview 解析额外的已烘焙字号；
+正式产品 surface 仍通过 theme font role 消费字体。runtime 不创建 native context、不运行
+frame loop、不拥有 GPU texture 生命周期，也不决定产品页面或 workflow。
 
 ## 依赖
 
@@ -58,8 +60,9 @@ DguiFrame::Begin(UiDrawContext)
 app/widget/surface 使用 DGUI
 ```
 
-backend teardown 前必须结束所有借用的 draw context；DGUI 和 product surface 不得反向拥有
-runtime 或 backend。
+backend teardown 或 DPI generation rebuild 前必须结束所有借用的 draw context；字体 resolver
+和 DPI scale 只在当前 runtime generation 内有效，DGUI 和 product surface 不得反向拥有 runtime
+或 backend。
 
 ## 设计决策
 

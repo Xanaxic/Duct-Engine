@@ -2,6 +2,7 @@
 
 #include "editor_ui_preview_layout.h"
 #include "editor_ui_preview_scale.h"
+#include "editor_ui_preview_typography.h"
 #include "editor_ui_preview_workspace.h"
 
 #include "engine/application/engine_context.h"
@@ -181,37 +182,46 @@ constexpr float kFontChromeLabel = 12.0F;
 constexpr float kFontChromeAnnotation = 11.0F;
 
 [[nodiscard]] auto SnapTextPosition(ImVec2 position) noexcept -> ImVec2 {
-    const float framebufferScale = ImGui::GetIO().DisplayFramebufferScale.x;
-    if (!std::isfinite(framebufferScale) || framebufferScale <= 0.0F) {
-        return position;
+    const ImVec2 framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
+    if (std::isfinite(framebufferScale.x) && framebufferScale.x > 0.0F) {
+        position.x = std::round(position.x * framebufferScale.x) / framebufferScale.x;
     }
-    return {std::round(position.x * framebufferScale) / framebufferScale,
-            std::round(position.y * framebufferScale) / framebufferScale};
+    if (std::isfinite(framebufferScale.y) && framebufferScale.y > 0.0F) {
+        position.y = std::round(position.y * framebufferScale.y) / framebufferScale.y;
+    }
+    return position;
 }
 
-[[nodiscard]] auto MeasureText(std::string_view text, float fontSize, float uiScale) -> ImVec2 {
-    return ImGui::GetFont()->CalcTextSizeA(fontSize * uiScale, 10000.0F, 0.0F, text.data(),
-                                           text.data() + text.size());
+[[nodiscard]] auto MeasureText(const EditorUiPreviewTypography& typography, std::string_view text,
+                               float fontSize, float uiScale) -> ImVec2 {
+    ImFont* font = typography.FontForLogicalSize(fontSize);
+    IM_ASSERT(font != nullptr);
+    return font->CalcTextSizeA(fontSize * uiScale, 10000.0F, 0.0F, text.data(),
+                               text.data() + text.size());
 }
 
-void DrawText(ImDrawList& drawList, ImVec2 position, std::string_view text, ImU32 color,
-              float fontSize, float uiScale) {
-    drawList.AddText(ImGui::GetFont(), fontSize * uiScale, SnapTextPosition(position), color,
-                     text.data(), text.data() + text.size());
+void DrawText(ImDrawList& drawList, const EditorUiPreviewTypography& typography, ImVec2 position,
+              std::string_view text, ImU32 color, float fontSize, float uiScale) {
+    ImFont* font = typography.FontForLogicalSize(fontSize);
+    IM_ASSERT(font != nullptr);
+    drawList.AddText(font, fontSize * uiScale, SnapTextPosition(position), color, text.data(),
+                     text.data() + text.size());
 }
 
-void DrawLabel(ImDrawList& drawList, const EditorUiPreviewRect& rect, std::string_view text,
-               ImU32 color, float uiScale, float leftInset = 10.0F,
-               float fontSize = kFontChromeLabel) {
-    const ImVec2 textSize = MeasureText(text, fontSize, uiScale);
-    DrawText(drawList, {rect.x + leftInset * uiScale, rect.y + (rect.height - textSize.y) * 0.5F},
-             text, color, fontSize, uiScale);
+void DrawLabel(ImDrawList& drawList, const EditorUiPreviewTypography& typography,
+               const EditorUiPreviewRect& rect, std::string_view text, ImU32 color, float uiScale,
+               float leftInset = 10.0F, float fontSize = kFontChromeLabel) {
+    const ImVec2 textSize = MeasureText(typography, text, fontSize, uiScale);
+    DrawText(drawList, typography,
+             {rect.x + leftInset * uiScale, rect.y + (rect.height - textSize.y) * 0.5F}, text,
+             color, fontSize, uiScale);
 }
 
-void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewRect& rect, std::string_view text,
-                       ImU32 color, float uiScale, float fontSize = kFontChromeLabel) {
-    const ImVec2 size = MeasureText(text, fontSize, uiScale);
-    DrawText(drawList,
+void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& typography,
+                       const EditorUiPreviewRect& rect, std::string_view text, ImU32 color,
+                       float uiScale, float fontSize = kFontChromeLabel) {
+    const ImVec2 size = MeasureText(typography, text, fontSize, uiScale);
+    DrawText(drawList, typography,
              {rect.x + (rect.width - size.x) * 0.5F, rect.y + (rect.height - size.y) * 0.5F}, text,
              color, fontSize, uiScale);
 }
@@ -336,12 +346,11 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
     }
 }
 
-[[nodiscard]] auto DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList,
-                                     const EditorUiPreviewRect& toolbar,
-                                     const PreviewChromePalette& palette,
-                                     EditorUiPreviewWorkspacePage& activeWorkspacePage,
-                                     EditorUiPreviewScaleMode& scaleMode, float uiScale)
-    -> Result<void> {
+[[nodiscard]] auto
+DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPreviewRect& toolbar,
+                  const PreviewChromePalette& palette, const EditorUiPreviewTypography& typography,
+                  EditorUiPreviewWorkspacePage& activeWorkspacePage,
+                  EditorUiPreviewScaleMode& scaleMode, float uiScale) -> Result<void> {
     drawList.AddRectFilled(ToMin(toolbar), ToMax(toolbar), palette.toolbar);
     auto canvasResult = dgui::DguiCanvas::Create(frame);
     if (canvasResult.IsErr()) {
@@ -453,7 +462,7 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
         const float workspaceIconSize = scaled(20.0F);
         const float workspaceIconGap = scaled(6.0F);
         constexpr float kWorkspaceFontSize = kFontChromeLabel;
-        const ImVec2 textSize = MeasureText(tab.label, kWorkspaceFontSize, uiScale);
+        const ImVec2 textSize = MeasureText(typography, tab.label, kWorkspaceFontSize, uiScale);
         const float contentWidth = workspaceIconSize + workspaceIconGap + textSize.x;
         const float contentX = tabRect.x + (tabRect.width - contentWidth) * 0.5F;
         const EditorUiPreviewRect iconRect{
@@ -467,7 +476,7 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
         if (iconDrawn.IsErr()) {
             return iconDrawn;
         }
-        DrawText(drawList,
+        DrawText(drawList, typography,
                  {contentX + workspaceIconSize + workspaceIconGap,
                   tabRect.y + (tabRect.height - textSize.y) * 0.5F},
                  tab.label, tabText, kWorkspaceFontSize, uiScale);
@@ -530,7 +539,7 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
         ImGui::OpenPopup("debug-configuration-popup");
     }
 
-    DrawLabel(drawList,
+    DrawLabel(drawList, typography,
               {debugTarget.x + scaled(8.0F), debugTarget.y + debugPressedOffset, scaled(78.0F),
                debugTarget.height},
               kDebugConfigurations[selectedDebugConfiguration], palette.text, uiScale, 0.0F,
@@ -574,7 +583,7 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
                 ImGui::CloseCurrentPopup();
             }
             ImGui::PopID();
-            DrawLabel(popupDrawList, row, kDebugConfigurations[index],
+            DrawLabel(popupDrawList, typography, row, kDebugConfigurations[index],
                       selected ? palette.accent : (hovered ? palette.text : palette.secondary),
                       uiScale, 12.0F, kFontChromeAnnotation);
         }
@@ -587,8 +596,9 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
         const float statusX = debugTarget.x + debugTarget.width + 12.0F;
         drawList.AddCircleFilled({statusX + 3.0F, toolbar.y + toolbar.height * 0.5F}, 3.0F,
                                  palette.success);
-        DrawLabel(drawList, {statusX + scaled(11.0F), toolbar.y, scaled(84.0F), toolbar.height},
-                  "RUNNING", palette.success, uiScale, 0.0F, kFontChromeAnnotation);
+        DrawLabel(drawList, typography,
+                  {statusX + scaled(11.0F), toolbar.y, scaled(84.0F), toolbar.height}, "RUNNING",
+                  palette.success, uiScale, 0.0F, kFontChromeAnnotation);
     }
 
     const EditorUiPreviewRect settingsButton{toolbar.x + toolbar.width - scaled(36.0F),
@@ -654,7 +664,7 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
                 ImGui::CloseCurrentPopup();
             }
             ImGui::PopID();
-            DrawLabel(popupDrawList, row, kScaleLabels[index],
+            DrawLabel(popupDrawList, typography, row, kScaleLabels[index],
                       selected ? palette.accent : (hovered ? palette.text : palette.secondary),
                       uiScale, 12.0F, kFontChromeAnnotation);
         }
@@ -826,6 +836,12 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
         return Result<void>::Err(std::move(chromePaletteResult).TakeError());
     }
     const auto chromePalette = chromePaletteResult.Unwrap();
+    auto typographyResult = ResolveEditorUiPreviewTypography(dguiFrame.Context());
+    if (typographyResult.IsErr()) {
+        ImGui::End();
+        return Result<void>::Err(std::move(typographyResult).TakeError());
+    }
+    const auto typography = typographyResult.Unwrap();
     static EditorUiPreviewWorkspacePage activeWorkspacePage = EditorUiPreviewWorkspacePage::Scene;
     ImDrawList& drawList = *ImGui::GetWindowDrawList();
     drawList.AddRectFilled({0.0F, 0.0F}, io.DisplaySize, PackSrgb(5, 5, 4));
@@ -837,17 +853,18 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
                            projectHovered ? chromePalette.controlHover : chromePalette.inset, 1.5F);
     drawList.AddRect(ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
                      WithAlpha(chromePalette.border, 170), 1.5F);
-    DrawLabel(drawList, chromeGeometry.menus,
+    DrawLabel(drawList, typography, chromeGeometry.menus,
               "File   Edit   Create   Scene   Build   Debug   Tools   Window   Help",
               chromePalette.secondary, uiScale,
               kEditorShellPrimaryContentX * uiScale - chromeGeometry.menus.x);
-    DrawCenteredLabel(drawList, chromeGeometry.document, "foundry_blockout.ductscene  *",
-                      chromePalette.secondary, uiScale, kFontChromeTitle);
-    DrawLabel(drawList, chromeGeometry.project, "Foundry Prototype", chromePalette.text, uiScale,
-              31.0F, 12.0F);
+    DrawCenteredLabel(drawList, typography, chromeGeometry.document,
+                      "foundry_blockout.ductscene  *", chromePalette.secondary, uiScale,
+                      kFontChromeTitle);
+    DrawLabel(drawList, typography, chromeGeometry.project, "Foundry Prototype", chromePalette.text,
+              uiScale, 31.0F, 12.0F);
 
     auto globalToolbar = DrawGlobalToolbar(dguiFrame, drawList, layout.globalToolbar, chromePalette,
-                                           activeWorkspacePage, scaleMode, uiScale);
+                                           typography, activeWorkspacePage, scaleMode, uiScale);
     if (globalToolbar.IsErr()) {
         ImGui::End();
         return globalToolbar;

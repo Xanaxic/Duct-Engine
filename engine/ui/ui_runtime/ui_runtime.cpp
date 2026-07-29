@@ -133,8 +133,10 @@ auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
     }
     return Result<UiDrawContext>::Ok(UiDrawContext{
         .theme = &themeStore_,
+        .fontResolver = fontResolver_,
         .icons = &iconRegistry_,
         .texturePolicy = &texturePolicy_,
+        .dpiScale = dpiScale_,
     });
 }
 

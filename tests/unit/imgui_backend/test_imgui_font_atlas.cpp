@@ -259,19 +259,22 @@ TEST(BuildDuctGraphiteFontAssets, ResolvesRepoFontsThroughVfs) {
     auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 2.0F);
 
     ASSERT_TRUE(fonts.IsOk()) << fonts.GetError().Message();
-    ASSERT_EQ(fonts.Unwrap().size(), 8u);
+    ASSERT_EQ(fonts.Unwrap().size(), 11u);
     EXPECT_EQ(fonts.Unwrap()[0].family, "Inter");
     EXPECT_EQ(fonts.Unwrap()[0].style, "SemiBold");
     EXPECT_FLOAT_EQ(fonts.Unwrap()[0].sizePx, 56.0F);
-    EXPECT_EQ(fonts.Unwrap()[5].family, "Inter");
-    EXPECT_EQ(fonts.Unwrap()[5].style, "Medium");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[5].sizePx, 48.0F);
-    EXPECT_EQ(fonts.Unwrap()[6].family, "Inter");
-    EXPECT_EQ(fonts.Unwrap()[6].style, "Regular");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[6].sizePx, 38.0F);
-    EXPECT_EQ(fonts.Unwrap()[7].family, "JetBrains Mono");
-    EXPECT_EQ(fonts.Unwrap()[7].style, "Regular");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[7].sizePx, 26.0F);
+    EXPECT_EQ(fonts.Unwrap()[4].family, "Inter");
+    EXPECT_EQ(fonts.Unwrap()[4].style, "Regular");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[4].sizePx, 26.0F);
+    EXPECT_EQ(fonts.Unwrap()[8].family, "Inter");
+    EXPECT_EQ(fonts.Unwrap()[8].style, "Medium");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[8].sizePx, 48.0F);
+    EXPECT_EQ(fonts.Unwrap()[9].family, "Inter");
+    EXPECT_EQ(fonts.Unwrap()[9].style, "Regular");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[9].sizePx, 38.0F);
+    EXPECT_EQ(fonts.Unwrap()[10].family, "JetBrains Mono");
+    EXPECT_EQ(fonts.Unwrap()[10].style, "Regular");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[10].sizePx, 26.0F);
 }
 
 TEST(BuildDuctGraphiteFontAssets, InvalidDpiReturnsErr) {

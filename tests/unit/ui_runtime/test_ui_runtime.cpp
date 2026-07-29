@@ -79,8 +79,10 @@ TEST(EditorUiRuntime, GraphiteThemeAndDrawContextResolve) {
     auto draw = runtime.CreateDrawContext();
     ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
     EXPECT_EQ(draw.Unwrap().theme, &runtime.ThemeStore());
+    EXPECT_EQ(draw.Unwrap().fontResolver, &fonts);
     EXPECT_EQ(draw.Unwrap().icons, &runtime.IconRegistry());
     EXPECT_EQ(draw.Unwrap().texturePolicy, &runtime.TexturePolicy());
+    EXPECT_FLOAT_EQ(draw.Unwrap().dpiScale, 1.0F);
 }
 
 TEST(EditorUiRuntime, ResetAllowsReinitialization) {

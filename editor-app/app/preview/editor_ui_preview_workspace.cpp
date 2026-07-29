@@ -1,6 +1,7 @@
 #include "editor_ui_preview_workspace.h"
 
 #include "editor_ui_preview_layout.h"
+#include "editor_ui_preview_typography.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -158,6 +159,8 @@ struct PreviewState {
     std::size_t mode = 0;
     std::size_t selectedTool = 0;
     std::size_t sceneTab = 0;
+    std::array<bool, 12> sceneTreeExpanded{true, true, true, true, true, true,
+                                           true, true, true, true, true, true};
     std::size_t trayTab = 0;
     std::size_t consoleFilter = 0;
     std::size_t outputFilter = 0;
@@ -321,7 +324,17 @@ class PreviewDrawList {
             outputClip = {min.x, min.y, max.x, max.y};
             outputClipPointer = &outputClip;
         }
-        drawList_.AddText(font, ToOutput(fontSize), ToOutput(position), color, textBegin, textEnd,
+        ImVec2 outputPosition = ToOutput(position);
+        const ImVec2 framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
+        if (std::isfinite(framebufferScale.x) && framebufferScale.x > 0.0F) {
+            outputPosition.x =
+                std::round(outputPosition.x * framebufferScale.x) / framebufferScale.x;
+        }
+        if (std::isfinite(framebufferScale.y) && framebufferScale.y > 0.0F) {
+            outputPosition.y =
+                std::round(outputPosition.y * framebufferScale.y) / framebufferScale.y;
+        }
+        drawList_.AddText(font, ToOutput(fontSize), outputPosition, color, textBegin, textEnd,
                           ToOutput(wrapWidth), outputClipPointer);
     }
 
@@ -340,6 +353,7 @@ struct DrawContext {
     PreviewDrawList drawList;
     dgui::DguiCanvas& canvas;
     const dgui::DguiContext& dguiContext;
+    const EditorUiPreviewTypography& typography;
     const WorkspacePalette& palette;
     PreviewState& state;
     EditorUiPreviewWorkspacePage page = EditorUiPreviewWorkspacePage::Scene;
@@ -368,27 +382,21 @@ constexpr float kFontPanelTitle = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
 
-[[nodiscard]] auto SnapTextPosition(ImVec2 position) noexcept -> ImVec2 {
-    const float framebufferScale = ImGui::GetIO().DisplayFramebufferScale.x;
-    if (!std::isfinite(framebufferScale) || framebufferScale <= 0.0F) {
-        return position;
-    }
-    return {std::round(position.x * framebufferScale) / framebufferScale,
-            std::round(position.y * framebufferScale) / framebufferScale};
-}
-
 [[nodiscard]] auto Measure(const DrawContext& context, std::string_view text, float fontSize)
     -> ImVec2 {
-    (void)context;
-    return ImGui::GetFont()->CalcTextSizeA(fontSize, 10000.0F, 0.0F, text.data(),
-                                           text.data() + text.size());
+    ImFont* font = context.typography.FontForLogicalSize(fontSize);
+    IM_ASSERT(font != nullptr);
+    const float outputScale = context.drawList.ToOutput(1.0F);
+    const ImVec2 outputSize = font->CalcTextSizeA(fontSize * outputScale, 10000.0F, 0.0F,
+                                                  text.data(), text.data() + text.size());
+    return {outputSize.x / outputScale, outputSize.y / outputScale};
 }
 
 void Text(DrawContext& context, PreviewDrawList& drawList, ImVec2 position, std::string_view text,
           ImU32 color, float fontSize = kFontBody) {
-    (void)context;
-    drawList.AddText(ImGui::GetFont(), fontSize, SnapTextPosition(position), color, text.data(),
-                     text.data() + text.size());
+    ImFont* font = context.typography.FontForLogicalSize(fontSize);
+    IM_ASSERT(font != nullptr);
+    drawList.AddText(font, fontSize, position, color, text.data(), text.data() + text.size());
 }
 
 void Text(DrawContext& context, ImVec2 position, std::string_view text, ImU32 color,
@@ -470,17 +478,12 @@ void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rec
                    WithAlpha(context.palette.divider, 118));
 }
 
-void DrawRaisedSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
-                       float rounding = 1.5F, bool border = true) {
+void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
+                     float rounding = 1.5F, bool border = true) {
     Fill(context.drawList, rect, fill, rounding);
     if (border) {
-        Stroke(context.drawList, rect, context.palette.border, rounding);
+        Stroke(context.drawList, rect, WithAlpha(context.palette.border, 132), rounding);
     }
-    const float edgeInset = rounding > 0.0F ? rounding : 0.0F;
-    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                   rect.y + 1.0F, WithAlpha(context.palette.borderStrong, 62));
-    HorizontalLine(context.drawList, rect.x + edgeInset, rect.x + rect.width - edgeInset,
-                   rect.y + rect.height - 1.0F, WithAlpha(context.palette.shadow, 240));
 }
 
 void DrawInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
@@ -538,12 +541,12 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
                            rect.y + rect.height - 1.0F, WithAlpha(context.palette.accent, 120));
         }
     } else if (active) {
-        DrawRaisedSurface(context, rect, context.palette.surfaceSelected);
+        DrawFlatSurface(context, rect, context.palette.surfaceSelected);
         Stroke(context.drawList, rect, context.palette.accentBorder, 1.5F);
     } else if (interaction.hovered) {
-        DrawRaisedSurface(context, rect, context.palette.raisedHover);
+        DrawFlatSurface(context, rect, context.palette.raisedHover);
     } else if (drawRestingBorder) {
-        DrawRaisedSurface(context, rect, context.palette.raised);
+        DrawFlatSurface(context, rect, context.palette.raised);
     }
 }
 
@@ -552,12 +555,12 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
                                ui_theme::EditorIconRole iconRole, bool active) -> Result<bool> {
     const Interaction interaction = Hit(context, id, rect);
     if (active) {
-        DrawRaisedSurface(context, rect, context.palette.surfaceSelected);
+        DrawFlatSurface(context, rect, context.palette.surfaceSelected);
         Stroke(context.drawList, rect, context.palette.accentBorder, 1.5F);
         HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
                        context.palette.accent, 2.0F);
     } else if (interaction.hovered) {
-        DrawRaisedSurface(context, rect, context.palette.raisedHover);
+        DrawFlatSurface(context, rect, context.palette.raisedHover);
     }
     const ImVec2 textSize = Measure(context, label, kFontBody);
     const float contentWidth = 15.0F + 6.0F + textSize.x;
@@ -1655,7 +1658,7 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
 
     y = deck.y + kHeaderHeight;
     const EditorUiPreviewRect identity{deck.x, y, deck.width, 56.0F};
-    DrawRaisedSurface(context, identity, context.palette.raised, 0.0F, false);
+    DrawFlatSurface(context, identity, context.palette.raised, 0.0F, false);
     const EditorUiPreviewRect identityIcon{deck.x + 10.0F, y + 9.0F, 38.0F, 38.0F};
     DrawInsetSurface(context, identityIcon);
     auto icon =
@@ -2386,7 +2389,7 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
 
 void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view title,
                       std::string_view subtitle, bool selected) {
-    DrawRaisedSurface(context, rect, context.palette.panel, 2.0F);
+    DrawFlatSurface(context, rect, context.palette.panel, 2.0F);
     if (selected) {
         Stroke(context.drawList, rect, context.palette.accent, 2.0F, 1.0F);
     }
@@ -2544,7 +2547,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
     const std::size_t nodeIndex = std::min(context.state.materialNode, kNodeNames.size() - 1);
     y = inspector.y + 35.0F;
     const EditorUiPreviewRect identity{inspector.x + 8.0F, y, inspector.width - 16.0F, 48.0F};
-    DrawRaisedSurface(context, identity, context.palette.raised);
+    DrawFlatSurface(context, identity, context.palette.raised);
     auto nodeIcon = Icon(context, ui_theme::EditorIconRole::EditorMaterialTool,
                          {identity.x + 9.0F, identity.y + 11.0F, 26.0F, 26.0F});
     if (nodeIcon.IsErr()) {
@@ -3014,7 +3017,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
             HorizontalLine(context.drawList, tab.x + 2.0F, tab.x + tab.width - 2.0F, tab.y + 1.0F,
                            WithAlpha(context.palette.accent, 82));
         } else if (interaction.hovered) {
-            DrawRaisedSurface(context, tab, context.palette.raisedHover, 2.0F);
+            DrawFlatSurface(context, tab, context.palette.raisedHover, 2.0F);
         }
         TextCentered(context, tab, kTabs[index],
                      active ? context.palette.text : context.palette.textMuted, kFontAnnotation);
@@ -3102,25 +3105,63 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         rows = kSetRows;
     }
 
+    const auto sceneRowVisible = [&](std::size_t rowIndex) {
+        if (activeTab != 0 || rows[rowIndex].depth == 0) {
+            return true;
+        }
+        int requiredParentDepth = rows[rowIndex].depth - 1;
+        for (std::size_t ancestor = rowIndex; ancestor-- > 0 && requiredParentDepth >= 0;) {
+            if (rows[ancestor].depth != requiredParentDepth) {
+                continue;
+            }
+            if (!context.state.sceneTreeExpanded[ancestor]) {
+                return false;
+            }
+            --requiredParentDepth;
+        }
+        return requiredParentDepth < 0;
+    };
+
     float y = panel.y + 59.0F;
     for (std::size_t index = 0; index < rows.size(); ++index) {
+        if (!sceneRowVisible(index)) {
+            continue;
+        }
         const EditorUiPreviewRect row{panel.x, y, panel.width, 23.0F};
         ImGui::PushID(static_cast<int>(index));
         const Interaction interaction = Hit(context, "scene-tree-row", row);
         ImGui::PopID();
+        const float indent = 8.0F + static_cast<float>(rows[index].depth) * 14.0F;
+        const EditorUiPreviewRect chevronRect{row.x + indent, row.y + 6.0F, 11.0F, 11.0F};
+        if (activeTab == 0 && rows[index].folder) {
+            const auto outputChevron = context.drawList.ToOutput(chevronRect);
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            const bool chevronClicked = interaction.clicked && mouse.x >= outputChevron.x &&
+                                        mouse.x < outputChevron.x + outputChevron.width &&
+                                        mouse.y >= outputChevron.y &&
+                                        mouse.y < outputChevron.y + outputChevron.height;
+            const bool rowDoubleClicked =
+                interaction.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+            if (chevronClicked || rowDoubleClicked) {
+                context.state.sceneTreeExpanded[index] = !context.state.sceneTreeExpanded[index];
+            }
+        }
         if (rows[index].selected) {
             // Selection is this region's one accent: the left bar carries it, so the row
             // needs no second orange edge on top of the tinted fill.
             Fill(context.drawList, row, context.palette.surfaceSelected);
             Fill(context.drawList, {row.x, row.y, 2.0F, row.height}, context.palette.accent);
         } else if (interaction.hovered) {
-            DrawRaisedSurface(context, row, context.palette.raisedHover, 0.0F, false);
+            // Tree rows are content, not raised controls. Match the inspector section's
+            // restrained layering: a small flat tone shift is enough for hover feedback.
+            Fill(context.drawList, row, context.palette.raisedHover);
         }
-        const float indent = 8.0F + static_cast<float>(rows[index].depth) * 14.0F;
         if (rows[index].folder) {
-            auto chevron =
-                Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-                     {row.x + indent, row.y + 6.0F, 11.0F, 11.0F}, context.palette.textMuted);
+            const bool expanded = activeTab != 0 || context.state.sceneTreeExpanded[index];
+            auto chevron = Icon(context,
+                                expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                                         : ui_theme::EditorIconRole::EditorChevronRight,
+                                chevronRect, context.palette.textMuted);
             if (chevron.IsErr()) {
                 return chevron;
             }
@@ -3396,7 +3437,7 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 
     float y = inspector.y + 27.0F;
     const EditorUiPreviewRect identity{inspector.x, y, inspector.width, 57.0F};
-    DrawRaisedSurface(context, identity, context.palette.raised, 0.0F, false);
+    Fill(context.drawList, identity, context.palette.raised);
     auto meshIcon =
         Icon(context, ui_theme::EditorIconRole::EditorMesh,
              {inspector.x + 11.0F, y + 16.0F, 18.0F, 18.0F}, context.palette.accentHigh);
@@ -3659,6 +3700,11 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     if (tree.IsErr()) {
         return tree;
     }
+    Fill(context.drawList, layout.rightPanelSplitter, context.palette.panel);
+    HorizontalLine(context.drawList, layout.rightPanelSplitter.x,
+                   layout.rightPanelSplitter.x + layout.rightPanelSplitter.width,
+                   layout.rightPanelSplitter.y + layout.rightPanelSplitter.height * 0.5F,
+                   context.palette.divider);
     return DrawInspector(context, layout.contextInspector);
 }
 
@@ -3777,7 +3823,7 @@ constexpr std::array kWorkTrayTabs{
             HorizontalLine(context.drawList, tabRect.x + 2.0F, tabRect.x + tabRect.width - 2.0F,
                            tabRect.y + tabRect.height - 1.0F, context.palette.accent, 2.0F);
         } else if (interaction.hovered) {
-            DrawRaisedSurface(context, tabRect, context.palette.raisedHover);
+            DrawFlatSurface(context, tabRect, context.palette.raisedHover);
         }
         auto icon = Icon(context, tab.icon, {tabRect.x + 8.0F, tabRect.y + 6.0F, 14.0F, 14.0F},
                          active ? context.palette.accentHigh
@@ -3799,7 +3845,7 @@ constexpr std::array kWorkTrayTabs{
         context.state.trayOpen = false;
     }
     if (close.hovered) {
-        DrawRaisedSurface(context, closeButton, context.palette.raisedHover);
+        DrawFlatSurface(context, closeButton, context.palette.raisedHover);
     }
     auto closeIcon = Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
                           {closeButton.x + 7.0F, closeButton.y + 7.0F, 12.0F, 12.0F},
@@ -3814,9 +3860,9 @@ constexpr std::array kWorkTrayTabs{
                                           bool persistentSurface) -> Result<void> {
     const Interaction interaction = Hit(context, id, rect);
     if (persistentSurface) {
-        DrawRaisedSurface(context, rect,
-                          interaction.hovered ? context.palette.raisedHover
-                                              : context.palette.control);
+        DrawFlatSurface(context, rect,
+                        interaction.hovered ? context.palette.raisedHover
+                                            : context.palette.control);
     } else if (interaction.hovered || interaction.pressed) {
         Fill(context.drawList, rect,
              interaction.pressed ? context.palette.surfaceSelected : context.palette.raisedHover,
@@ -4486,6 +4532,11 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     }
     auto canvas = std::move(canvasResult).Unwrap();
     static PreviewState state;
+    auto typographyResult = ResolveEditorUiPreviewTypography(dguiFrame.Context());
+    if (typographyResult.IsErr()) {
+        return Result<void>::Err(std::move(typographyResult).TakeError());
+    }
+    const auto typography = typographyResult.Unwrap();
     auto paletteResult = ResolveWorkspacePalette(dguiFrame);
     if (paletteResult.IsErr()) {
         return Result<void>::Err(std::move(paletteResult).TakeError());
@@ -4499,6 +4550,7 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         .drawList = PreviewDrawList{*ImGui::GetWindowDrawList(), coordinateSpace.Unwrap()},
         .canvas = canvas,
         .dguiContext = dguiFrame.Context(),
+        .typography = typography,
         .palette = palette,
         .state = state,
         .page = page,
@@ -4525,10 +4577,13 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     }
 
     Fill(context.drawList, activeLayout.workspaceBackground, Srgb(12, 12, 12));
+    const EditorUiPreviewRect rightColumnPanel{
+        activeLayout.scenePanel.x, activeLayout.scenePanel.y, activeLayout.scenePanel.width,
+        activeLayout.contextInspector.y + activeLayout.contextInspector.height -
+            activeLayout.scenePanel.y};
     const std::array workspacePanels{
-        activeLayout.contextToolbar, activeLayout.toolRail,   activeLayout.contextDeck,
-        activeLayout.viewport,       activeLayout.scenePanel, activeLayout.contextInspector,
-        activeLayout.workTray,
+        activeLayout.contextToolbar, activeLayout.toolRail, activeLayout.contextDeck,
+        activeLayout.viewport,       rightColumnPanel,      activeLayout.workTray,
     };
     for (const auto& panel : workspacePanels) {
         DrawWorkspacePanelShadow(context, panel);
