@@ -315,21 +315,10 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
     const ImVec2 max = ToMax(button);
     if (pressed) {
         drawList.AddRectFilled(min, max, palette.inset, kCommandButtonRounding);
-        drawList.AddLine({button.x + 2.0F, button.y + 1.0F},
-                         {button.x + button.width - 2.0F, button.y + 1.0F},
-                         WithAlpha(palette.shadow, 210), 1.0F);
-        drawList.AddLine({button.x + 2.0F, button.y + button.height - 1.5F},
-                         {button.x + button.width - 2.0F, button.y + button.height - 1.5F},
-                         WithAlpha(palette.borderStrong, 38), 1.0F);
-        drawList.AddRect(min, max, WithAlpha(palette.border, 170), kCommandButtonRounding);
         return;
     }
     if (hovered) {
         drawList.AddRectFilled(min, max, palette.raisedHover, kCommandButtonRounding);
-        drawList.AddLine({button.x + 2.0F, button.y + 1.5F},
-                         {button.x + button.width - 2.0F, button.y + 1.5F},
-                         WithAlpha(palette.borderStrong, 36), 1.0F);
-        drawList.AddRect(min, max, WithAlpha(palette.border, 150), kCommandButtonRounding);
     }
 }
 
@@ -477,10 +466,12 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
                  tab.label, tabText, kWorkspaceFontSize, uiScale);
         if (active) {
             drawList.AddLine({tabRect.x, toolbar.y + 0.5F},
-                             {tabRect.x + tabRect.width, toolbar.y + 0.5F}, palette.accent, 1.0F);
-            drawList.AddLine({tabRect.x, toolbar.y + toolbar.height - 0.5F},
-                             {tabRect.x + tabRect.width, toolbar.y + toolbar.height - 0.5F},
-                             palette.accent, 2.0F);
+                             {tabRect.x + tabRect.width, toolbar.y + 0.5F},
+                             WithAlpha(palette.accent, 150), 1.0F);
+            const float bottomAccentY = toolbar.y + toolbar.height - scaled(2.0F);
+            drawList.AddLine({tabRect.x, bottomAccentY},
+                             {tabRect.x + tabRect.width, bottomAccentY}, palette.accent,
+                             scaled(2.0F));
         }
         tabX += workspaceTabWidth + tabGap;
     }

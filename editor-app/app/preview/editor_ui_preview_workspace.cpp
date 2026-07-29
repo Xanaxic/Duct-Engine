@@ -47,6 +47,7 @@ struct WorkspacePalette {
     ImU32 canvas = 0;
     ImU32 browser = 0;
     ImU32 panel = 0;
+    ImU32 contextToolbar = 0;
     ImU32 toolbar = 0;
     ImU32 raised = 0;
     ImU32 raisedHover = 0;
@@ -93,8 +94,9 @@ struct WorkspacePalette {
     std::array colorResults = {
         assign(palette.chrome, ui_theme::UiColorRole::SurfaceChrome),
         assign(palette.canvas, ui_theme::UiColorRole::SurfaceCanvas),
-        assign(palette.browser, ui_theme::UiColorRole::SurfaceChrome),
+        assign(palette.browser, ui_theme::UiColorRole::SurfacePreview),
         assign(palette.panel, ui_theme::UiColorRole::SurfacePanel),
+        assign(palette.contextToolbar, ui_theme::UiColorRole::SurfaceMetadata),
         assign(palette.toolbar, ui_theme::UiColorRole::SurfaceToolbar),
         assign(palette.raised, ui_theme::UiColorRole::SurfaceRaised),
         assign(palette.raisedHover, ui_theme::UiColorRole::SurfaceRaisedHover),
@@ -464,36 +466,38 @@ void VerticalLine(PreviewDrawList& drawList, float x, float y0, float y1, ImU32 
 
 void HorizontalRecessedDivider(PreviewDrawList& drawList, float x0, float x1, float y,
                                ImU32 baseColor) {
-    HorizontalLine(drawList, x0, x1, y,
-                   preview_detail::MakeSrgbDeltaOverlay(baseColor, -5));
+    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Horizontal, y, x0, x1,
+                                baseColor);
 }
 
 void VerticalRecessedDivider(PreviewDrawList& drawList, float x, float y0, float y1,
                              ImU32 baseColor) {
-    VerticalLine(drawList, x, y0, y1,
-                 preview_detail::MakeSrgbDeltaOverlay(baseColor, -5));
+    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Vertical, x, y0, y1,
+                                baseColor);
 }
 
 constexpr float kWorkspacePanelRounding = 3.0F;
 
 void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
     Fill(context.drawList, rect, context.palette.toolbar, kWorkspacePanelRounding);
-    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
-                   WithAlpha(context.palette.divider, 72));
+}
+
+void DrawContextToolbarSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
+    Fill(context.drawList, rect, context.palette.contextToolbar);
 }
 
 void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
                      float rounding = 1.5F, bool border = true) {
     Fill(context.drawList, rect, fill, rounding);
     if (border) {
-        Stroke(context.drawList, rect, WithAlpha(context.palette.border, 132), rounding);
+        Stroke(context.drawList, rect, WithAlpha(context.palette.border, 84), rounding);
     }
 }
 
 void DrawInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
                       float rounding = 2.0F) {
     Fill(context.drawList, rect, context.palette.inset, rounding);
-    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 190), rounding);
+    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 96), rounding);
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, const char* id, const EditorUiPreviewRect& rect)
@@ -535,13 +539,14 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
         DrawInsetSurface(context, rect);
         if (active) {
             HorizontalLine(context.drawList, rect.x + 3.0F, rect.x + rect.width - 3.0F,
-                           rect.y + rect.height - 1.0F, WithAlpha(context.palette.accent, 120));
+                           rect.y + rect.height - 2.0F, context.palette.accent, 2.0F);
         }
     } else if (active) {
-        DrawFlatSurface(context, rect, context.palette.surfaceSelected);
-        Stroke(context.drawList, rect, context.palette.accentBorder, 1.5F);
+        Fill(context.drawList, rect, context.palette.surfaceSelected, 1.5F);
+        HorizontalLine(context.drawList, rect.x + 3.0F, rect.x + rect.width - 3.0F,
+                       rect.y + rect.height - 2.0F, context.palette.accent, 2.0F);
     } else if (interaction.hovered) {
-        DrawFlatSurface(context, rect, context.palette.raisedHover);
+        Fill(context.drawList, rect, context.palette.raisedHover, 1.5F);
     } else if (drawRestingBorder) {
         DrawFlatSurface(context, rect, context.palette.raised);
     }
@@ -552,11 +557,9 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
                                ui_theme::EditorIconRole iconRole, bool active) -> Result<bool> {
     const Interaction interaction = Hit(context, id, rect);
     if (active) {
-        DrawFlatSurface(context, rect, context.palette.raised);
-        HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
-                       context.palette.accent, 2.0F);
+        Fill(context.drawList, rect, context.palette.surfaceSelected, 1.5F);
     } else if (interaction.hovered) {
-        DrawFlatSurface(context, rect, context.palette.raisedHover);
+        Fill(context.drawList, rect, context.palette.raisedHover, 1.5F);
     }
     const ImVec2 textSize = Measure(context, label, kFontBody);
     const float contentWidth = 15.0F + 6.0F + textSize.x;
@@ -607,7 +610,7 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
 
 [[nodiscard]] auto DrawContextToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
     -> Result<void> {
-    Fill(context.drawList, toolbar, context.palette.toolbar);
+    DrawContextToolbarSurface(context, toolbar);
 
     struct Availability {
         bool space;
@@ -1012,7 +1015,7 @@ constexpr std::array kProfilerTools{
                                        std::span<const std::string_view> modes,
                                        std::size_t& activeMode, std::string_view status)
     -> Result<void> {
-    DrawPanelHeaderSurface(context, toolbar);
+    DrawContextToolbarSurface(context, toolbar);
     auto icon = Icon(context, pageIcon, {toolbar.x + 8.0F, toolbar.y + 6.0F, 18.0F, 18.0F});
     if (icon.IsErr()) {
         return icon;
@@ -1045,9 +1048,6 @@ void DrawSectionHeader(DrawContext& context, float x, float y, float width,
                        std::string_view label) {
     const EditorUiPreviewRect header{x, y, width, 25.0F};
     Fill(context.drawList, header, context.palette.raised);
-    HorizontalLine(context.drawList, header.x, header.x + header.width,
-                   header.y + header.height - 1.0F,
-                   WithAlpha(context.palette.divider, 64));
     // Section markers repeat several times per deck, so they are structure, not emphasis.
     Fill(context.drawList, {x + 7.0F, y + 6.0F, 2.0F, 13.0F},
          WithAlpha(context.palette.borderStrong, 190), 1.0F);
@@ -1078,18 +1078,13 @@ void DrawDeckSectionHeader(DrawContext& context, float x, float y, float width,
 
     TextVerticalCenter(context, {x, y, width, kHeight}, label, context.palette.textSecondary, 22.0F,
                        kFontPanelTitle);
-    const float labelEnd = x + 22.0F + Measure(context, label, kFontPanelTitle).x + 9.0F;
-    HorizontalLine(context.drawList, labelEnd, x + width - 9.0F, y + kHeight - 1.0F,
-                   WithAlpha(context.palette.divider, 60));
 }
 
 void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enabled) {
     const EditorUiPreviewRect box{rect.x + rect.width - 14.0F,
                                   rect.y + (rect.height - 14.0F) * 0.5F, 14.0F, 14.0F};
     Fill(context.drawList, box, context.palette.inset, 1.0F);
-    Stroke(context.drawList, box, WithAlpha(context.palette.border, 190), 1.0F);
-    HorizontalLine(context.drawList, box.x + 1.0F, box.x + box.width - 1.0F, box.y + 1.0F,
-                   WithAlpha(context.palette.shadow, 190));
+    Stroke(context.drawList, box, WithAlpha(context.palette.border, 96), 1.0F);
     if (enabled) {
         context.drawList.AddLine({box.x + 3.0F, box.y + 7.0F}, {box.x + 6.0F, box.y + 10.0F},
                                  context.palette.accent, 1.5F);
@@ -1101,7 +1096,7 @@ void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enab
 void DrawDeckInsetControlSurface(DrawContext& context, const EditorUiPreviewRect& rect,
                                  float rounding = 2.0F) {
     Fill(context.drawList, rect, context.palette.inset, rounding);
-    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 190), rounding);
+    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 96), rounding);
 }
 
 void DrawDeckField(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view value) {
@@ -1114,18 +1109,9 @@ void DrawDeckField(DrawContext& context, const EditorUiPreviewRect& rect, std::s
                                          bool active) -> bool {
     const Interaction interaction = Hit(context, id, rect);
     if (active && !interaction.pressed) {
-        context.drawList.AddRectFilledMultiColor(
-            Min(rect), Max(rect), context.palette.accent, context.palette.accent,
-            context.palette.accentBorder, context.palette.accentBorder);
-        HorizontalLine(context.drawList, rect.x + 1.0F, rect.x + rect.width - 1.0F, rect.y + 1.0F,
-                       WithAlpha(context.palette.accentHigh, 170));
-        HorizontalLine(context.drawList, rect.x + 1.0F, rect.x + rect.width - 1.0F,
-                       rect.y + rect.height - 1.0F, WithAlpha(context.palette.shadow, 120));
-        Stroke(context.drawList, rect, context.palette.accentBorder, 1.0F);
+        Fill(context.drawList, rect, context.palette.accent, 1.0F);
     } else if (active && interaction.pressed) {
         Fill(context.drawList, rect, context.palette.accentBorder, 1.0F);
-        HorizontalLine(context.drawList, rect.x + 1.0F, rect.x + rect.width - 1.0F, rect.y + 1.0F,
-                       WithAlpha(context.palette.shadow, 180));
     } else if (interaction.hovered) {
         Fill(context.drawList, rect, context.palette.controlHover, 1.0F);
     }
@@ -1704,8 +1690,8 @@ void DrawDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, fl
         std::pair{"Utility", "11"}};
     for (const auto& [label, count] : kCategories) {
         const EditorUiPreviewRect row{deck.x + 9.0F, y, deck.width - 18.0F, 23.0F};
-        HorizontalRecessedDivider(context.drawList, row.x, row.x + row.width,
-                                  row.y + row.height - 1.0F, context.palette.panel);
+        HorizontalLine(context.drawList, row.x, row.x + row.width,
+                       row.y + row.height - 1.0F, WithAlpha(context.palette.divider, 64));
         auto chevron = Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
                             {row.x + 2.0F, row.y + 6.0F, 11.0F, 11.0F}, context.palette.textMuted);
         if (chevron.IsErr()) {
@@ -2519,8 +2505,8 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
     };
     for (const auto& [label, value] : kParameters) {
         const EditorUiPreviewRect row{parameters.x + 8.0F, y, parameters.width - 16.0F, 28.0F};
-        HorizontalRecessedDivider(context.drawList, row.x, row.x + row.width,
-                                  row.y + row.height - 1.0F, context.palette.panel);
+        HorizontalLine(context.drawList, row.x, row.x + row.width,
+                       row.y + row.height - 1.0F, WithAlpha(context.palette.divider, 64));
         TextVerticalCenter(context, row, label, context.palette.textSecondary, 0.0F, kFontBody);
         const ImVec2 valueSize = Measure(context, value, kFontBody);
         Text(context, {row.x + row.width - valueSize.x, row.y + (row.height - valueSize.y) * 0.5F},
@@ -2951,8 +2937,8 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
     float y = hotspots.y + 34.0F;
     for (std::size_t index = 0; index < labels.size(); ++index) {
         const EditorUiPreviewRect row{hotspots.x + 8.0F, y, hotspots.width - 16.0F, 28.0F};
-        HorizontalRecessedDivider(context.drawList, row.x, row.x + row.width,
-                                  row.y + row.height - 1.0F, context.palette.panel);
+        HorizontalLine(context.drawList, row.x, row.x + row.width,
+                       row.y + row.height - 1.0F, WithAlpha(context.palette.divider, 64));
         TextVerticalCenter(context, row, labels[index],
                            index == 0 ? context.palette.text : context.palette.textSecondary, 0.0F,
                            kFontBody);
@@ -3007,17 +2993,11 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         const bool active = context.state.sceneTab == index;
         if (active) {
             Fill(context.drawList, tab, context.palette.surfaceSelected, 2.0F);
-            HorizontalLine(context.drawList, tab.x + 2.0F, tab.x + tab.width - 2.0F, tab.y + 1.0F,
-                           WithAlpha(context.palette.accent, 82));
         } else if (interaction.hovered) {
-            DrawFlatSurface(context, tab, context.palette.raisedHover, 2.0F);
+            Fill(context.drawList, tab, context.palette.raisedHover, 2.0F);
         }
         TextCentered(context, tab, kTabs[index],
                      active ? context.palette.text : context.palette.textSecondary, kFontAnnotation);
-        if (active) {
-            HorizontalLine(context.drawList, tab.x, tab.x + tab.width, tab.y + tab.height - 1.0F,
-                           context.palette.accent, 2.0F);
-        }
         x += 64.0F;
     }
     auto more = Icon(context, ui_theme::EditorIconRole::EditorMore,
@@ -3187,7 +3167,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
 void DrawInspectorInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
                                float rounding = 2.0F) {
     Fill(context.drawList, rect, context.palette.inset, rounding);
-    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 190), rounding);
+    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 96), rounding);
 }
 
 void DrawInspectorField(DrawContext& context, const EditorUiPreviewRect& rect,
@@ -3205,8 +3185,8 @@ void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& r
     Fill(context.drawList, rect, context.palette.panel);
 
     const float dividerX = rect.x + kInspectorLabelColumnWidth;
-    VerticalRecessedDivider(context.drawList, dividerX, rect.y, rect.y + rect.height,
-                            context.palette.panel);
+    VerticalLine(context.drawList, dividerX, rect.y, rect.y + rect.height,
+                 WithAlpha(context.palette.divider, 72));
 }
 
 void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, float y, float width,
@@ -3801,10 +3781,8 @@ constexpr std::array kWorkTrayTabs{
         const bool active = context.state.trayTab == index;
         if (active) {
             Fill(context.drawList, tabRect, context.palette.surfaceSelected, 1.5F);
-            HorizontalLine(context.drawList, tabRect.x + 2.0F, tabRect.x + tabRect.width - 2.0F,
-                           tabRect.y + tabRect.height - 1.0F, context.palette.accent, 2.0F);
         } else if (interaction.hovered) {
-            DrawFlatSurface(context, tabRect, context.palette.raisedHover);
+            Fill(context.drawList, tabRect, context.palette.raisedHover, 1.5F);
         }
         auto icon = Icon(
             context, tab.icon, {tabRect.x + 8.0F, tabRect.y + 6.0F, 14.0F, 14.0F},
@@ -3995,7 +3973,6 @@ struct VisibleAssetSet {
                                                : (interaction.hovered ? context.palette.raisedHover
                                                                       : context.palette.raised);
         Fill(context.drawList, rect, fill, 2.0F);
-        Stroke(context.drawList, rect, WithAlpha(context.palette.borderStrong, 148), 2.0F);
     } else if (interaction.hovered || interaction.pressed) {
         Fill(context.drawList, rect,
              interaction.pressed ? context.palette.surfaceSelected : context.palette.raisedHover,
@@ -4050,8 +4027,11 @@ struct VisibleAssetSet {
                               : (interaction.hovered ? context.palette.raisedHover
                                                      : context.palette.control);
     Fill(context.drawList, rect, fill, 2.0F);
-    Stroke(context.drawList, rect,
-           active ? context.palette.accent : WithAlpha(context.palette.border, 180), 2.0F);
+    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 72), 2.0F);
+    if (active) {
+        HorizontalLine(context.drawList, rect.x + 3.0F, rect.x + rect.width - 3.0F,
+                       rect.y + rect.height - 2.0F, context.palette.accent, 2.0F);
+    }
     const ImU32 textColor =
         active ? context.palette.text
                : (interaction.hovered ? context.palette.text : context.palette.textSecondary);
@@ -4078,9 +4058,13 @@ struct VisibleAssetSet {
     const ImU32 fill = active ? context.palette.surfaceSelected
                               : (interaction.hovered ? context.palette.raisedHover
                                                      : context.palette.control);
-    Fill(context.drawList, rect, fill, 2.0F);
-    Stroke(context.drawList, rect,
-           active ? context.palette.accent : WithAlpha(context.palette.border, 165), 2.0F);
+    if (active || interaction.hovered || interaction.pressed) {
+        Fill(context.drawList, rect, fill, 2.0F);
+    }
+    if (active) {
+        HorizontalLine(context.drawList, rect.x + 3.0F, rect.x + rect.width - 3.0F,
+                       rect.y + rect.height - 2.0F, context.palette.accent, 2.0F);
+    }
     auto icon =
         Icon(context, iconRole, {rect.x + 6.0F, rect.y + 6.0F, rect.width - 12.0F,
                                  rect.height - 12.0F},
@@ -4215,8 +4199,6 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
                                            const EditorUiPreviewRect& toolbar) -> Result<void> {
     auto& state = context.state.assetBrowser;
     Fill(context.drawList, toolbar, context.palette.raised);
-    HorizontalLine(context.drawList, toolbar.x, toolbar.x + toolbar.width,
-                   toolbar.y + toolbar.height - 1.0F, WithAlpha(context.palette.divider, 170));
     constexpr float kButtonHeight = 24.0F;
     const float firstRowY = toolbar.y + 3.0F;
     float x = toolbar.x + 6.0F;
@@ -4372,6 +4354,8 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
                        state.search.empty() ? context.palette.textMuted : context.palette.text,
                        24.0F, kFontBody);
     if (state.searchFocused) {
+        HorizontalLine(context.drawList, search.x + 3.0F, search.x + search.width - 3.0F,
+                       search.y + search.height - 2.0F, context.palette.accent, 1.0F);
         const float caretX = std::min(search.x + search.width - 7.0F,
                                       search.x + 24.0F + Measure(context, state.search, kFontBody).x);
         VerticalLine(context.drawList, caretX, search.y + 5.0F, search.y + 19.0F,
@@ -4451,12 +4435,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     -> Result<void> {
     auto& state = context.state.assetBrowser;
     Fill(context.drawList, tree, context.palette.browser);
-    VerticalLine(context.drawList, tree.x + tree.width - 1.0F, tree.y, tree.y + tree.height,
-                 context.palette.divider);
     const EditorUiPreviewRect header{tree.x, tree.y, tree.width, 25.0F};
-    Fill(context.drawList, header, context.palette.raised);
-    HorizontalLine(context.drawList, header.x, header.x + header.width,
-                   header.y + header.height - 1.0F, WithAlpha(context.palette.divider, 175));
     const Interaction headerInteraction = Hit(context, "asset-sources-toggle", header);
     if (headerInteraction.clicked) {
         state.sourcesOpen = !state.sourcesOpen;
@@ -4576,15 +4555,12 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
              viewport.height},
             viewport.height, contentHeight, state.sourceScroll);
     }
-    VerticalLine(context.drawList, tree.x + tree.width - 1.0F, tree.y,
-                 tree.y + tree.height, context.palette.divider);
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawAssetPreview(DrawContext& context, const EditorUiPreviewRect& preview,
                                     const AssetCardDescriptor& asset) -> Result<void> {
     Fill(context.drawList, preview, context.palette.inset, 1.0F);
-    Stroke(context.drawList, preview, context.palette.divider, 1.0F);
     const ImVec2 center{preview.x + preview.width * 0.5F, preview.y + preview.height * 0.5F};
     switch (asset.preview) {
     case AssetPreviewKind::Material:
@@ -4624,8 +4600,6 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         state.viewMode == EditorUiPreviewAssetViewMode::List ? 50.0F : 25.0F;
     const EditorUiPreviewRect header{content.x, content.y, content.width, headerHeight};
     Fill(context.drawList, header, context.palette.browser);
-    HorizontalLine(context.drawList, header.x, header.x + header.width,
-                   header.y + header.height - 1.0F, WithAlpha(context.palette.divider, 128));
     float countLabelOffset = 9.0F;
     if (!state.sourcesOpen) {
         const EditorUiPreviewRect expandButton{header.x + 4.0F, header.y + 3.0F, 19.0F, 19.0F};
@@ -4732,9 +4706,9 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
                           : (interaction.hovered ? context.palette.raisedHover
                                                  : context.palette.raised),
                  1.5F);
-            Stroke(context.drawList, card,
-                   selected ? context.palette.accent : context.palette.border, 1.5F,
-                   selected ? 1.2F : 1.0F);
+            if (selected) {
+                Stroke(context.drawList, card, context.palette.accent, 1.5F, 1.5F);
+            }
             const float previewHeight = std::max(38.0F, card.height - 35.0F);
             auto preview = DrawAssetPreview(
                 context, {card.x + 4.0F, card.y + 4.0F, card.width - 8.0F, previewHeight}, asset);
@@ -4746,8 +4720,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
             Text(context, {card.x + 5.0F, card.y + previewHeight + 9.0F}, asset.label,
                  selected ? context.palette.text : context.palette.textSecondary, kFontBody);
             Text(context, {card.x + 5.0F, card.y + previewHeight + 24.0F}, asset.type,
-                 selected ? context.palette.accentHigh : context.palette.textMuted,
-                 kFontAnnotation);
+                 context.palette.textMuted, kFontAnnotation);
         }
     } else {
         for (std::size_t visibleIndex = 0; visibleIndex < visible.count; ++visibleIndex) {
@@ -4816,8 +4789,6 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
              scrollbarWidth, viewport.height},
             viewport.height, layout.contentHeight, state.contentScroll);
     }
-    VerticalLine(context.drawList, viewport.x + viewport.width - 1.0F, viewport.y,
-                 viewport.y + viewport.height, context.palette.divider);
     return Result<void>::Ok();
 }
 
@@ -4969,11 +4940,13 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
             browserState.sourcesWidth =
                 std::clamp(browserState.sourcesWidth + logicalDelta, 180.0F, maximumTreeWidth);
         }
-        VerticalLine(context.drawList, dividerX, body.y, body.y + body.height,
-                     splitterInteraction.hovered || splitterInteraction.pressed
-                         ? context.palette.accent
-                         : context.palette.divider,
-                     splitterInteraction.hovered || splitterInteraction.pressed ? 2.0F : 1.0F);
+        if (splitterInteraction.hovered || splitterInteraction.pressed) {
+            VerticalLine(context.drawList, dividerX, body.y, body.y + body.height,
+                         context.palette.accent, 2.0F);
+        } else {
+            VerticalLine(context.drawList, dividerX, body.y, body.y + body.height,
+                         WithAlpha(context.palette.divider, 96));
+        }
     }
     DrawAssetAddMenu(context, drawer);
     DrawAssetControlMenus(context, drawer);

@@ -21,16 +21,16 @@ auto MakeEditorUiPreviewThemeSource() -> ui_theme::UiThemeSourceTokens {
 
     // Preview-only graphite surface ramp. Values are intentionally spaced far
     // enough to preserve hierarchy across large, adjacent editor regions.
-    SetColor(theme, ui_theme::UiColorRole::SurfaceChrome, 0x17);
+    SetColor(theme, ui_theme::UiColorRole::SurfaceChrome, 0x12);
     SetColor(theme, ui_theme::UiColorRole::SurfaceCanvas, 0x14);
-    SetColor(theme, ui_theme::UiColorRole::SurfacePanel, 0x1E);
+    SetColor(theme, ui_theme::UiColorRole::SurfacePanel, 0x20);
     SetColor(theme, ui_theme::UiColorRole::SurfaceToolbar, 0x1C);
     SetColor(theme, ui_theme::UiColorRole::SurfaceRaised, 0x26);
     SetColor(theme, ui_theme::UiColorRole::SurfaceRaisedHover, 0x34);
     SetColor(theme, ui_theme::UiColorRole::SurfaceControl, 0x20);
     SetColor(theme, ui_theme::UiColorRole::SurfaceControlHover, 0x2A);
     SetColor(theme, ui_theme::UiColorRole::SurfaceInset, 0x0F);
-    SetColor(theme, ui_theme::UiColorRole::SurfacePreview, 0x14);
+    SetColor(theme, ui_theme::UiColorRole::SurfacePreview, 0x1A);
     SetColor(theme, ui_theme::UiColorRole::SurfaceThumbnail, 0x0F);
     SetColor(theme, ui_theme::UiColorRole::Border, 0x38);
     SetColor(theme, ui_theme::UiColorRole::BorderStrong, 0x50);
@@ -39,12 +39,12 @@ auto MakeEditorUiPreviewThemeSource() -> ui_theme::UiThemeSourceTokens {
     SetColor(theme, ui_theme::UiColorRole::SurfacePopupBorder, 0x50);
     SetColor(theme, ui_theme::UiColorRole::SurfaceSearch, 0x10);
     SetColor(theme, ui_theme::UiColorRole::SurfacePathField, 0x12);
-    SetColor(theme, ui_theme::UiColorRole::SurfaceMetadata, 0x19);
+    SetColor(theme, ui_theme::UiColorRole::SurfaceMetadata, 0x18);
     SetColor(theme, ui_theme::UiColorRole::SurfaceStatusBar, 0x10);
-    SetColor(theme, ui_theme::UiColorRole::Divider, 0x38);
-    SetColor(theme, ui_theme::UiColorRole::TextPrimary, 0xC8);
-    SetColor(theme, ui_theme::UiColorRole::TextSecondary, 0x98);
-    SetColor(theme, ui_theme::UiColorRole::TextDisabled, 0x68);
+    SetColor(theme, ui_theme::UiColorRole::Divider, 0x32);
+    SetColor(theme, ui_theme::UiColorRole::TextPrimary, 0xD0);
+    SetColor(theme, ui_theme::UiColorRole::TextSecondary, 0xA8);
+    SetColor(theme, ui_theme::UiColorRole::TextDisabled, 0x78);
 
     return theme;
 }
