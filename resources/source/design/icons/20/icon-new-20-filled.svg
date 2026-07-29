@@ -1,18 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg"
-     width="20"
-     height="20"
-     viewBox="0 0 20 20">
-  <!-- Graphite ramp shared with the workspace icons: #3A3E42 .. #C8CCD0, lit upper-left. -->
-  <!-- Main forged face -->
-  <path fill="#8B8F93" d="M4 2.5H11.5L15.5 6.5V16.5H4Z"/>
-  <!-- Left edge catches the light -->
-  <path fill="#ABAFB3" d="M4 2.5H5.1V16.5H4Z"/>
-  <!-- Lower and right cut face -->
-  <path fill="#4A4E52" d="M14.4 6.5H15.5V16.5H4V15.4H14.4Z"/>
-  <!-- Corner fold, top face -->
-  <path fill="#C8CCD0" d="M11.5 2.5L15.5 6.5H11.5Z"/>
-  <!-- Fold crease -->
-  <path fill="#9CA0A4" d="M11.5 6.5H15.5L13.5 4.5Z"/>
-  <!-- Command mark: single punched cut, kept crisp at 20px -->
-  <path fill="#3A3E42" d="M9.2 8.2H10.9V10.65H13.35V12.35H10.9V14.8H9.2V12.35H6.75V10.65H9.2Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24">
+  <path d="M0 0h24v24H0z" fill="none"/>
+  <g fill="none" fill-rule="evenodd">
+    <path d="m12.593 23.258l-.011.002l-.071.035l-.02.004l-.014-.004l-.071-.035q-.016-.005-.024.005l-.004.01l-.017.428l.005.02l.01.013l.104.074l.015.004l.012-.004l.104-.074l.012-.016l.004-.017l-.017-.427q-.004-.016-.017-.018m.265-.113l-.013.002l-.185.093l-.01.01l-.003.011l.018.43l.005.012l.008.007l.201.093q.019.005.029-.008l.004-.014l-.034-.614q-.005-.018-.02-.022m-.715.002a.02.02 0 0 0-.027.006l-.006.014l-.034.614q.001.018.017.024l.015-.002l.201-.093l.01-.008l.004-.011l.017-.43l-.003-.012l-.01-.01z"/>
+    <path fill="#FFFFFF" d="M12 2v6.5a1.5 1.5 0 0 0 1.356 1.493L13.5 10H20v10a2 2 0 0 1-1.85 1.995L18 22H6a2 2 0 0 1-1.995-1.85L4 20V4a2 2 0 0 1 1.85-1.995L6 2zm0 9.5a1 1 0 0 0-.993.883L11 12.5V14H9.5a1 1 0 0 0-.117 1.993L9.5 16H11v1.5a1 1 0 0 0 1.993.117L13 17.5V16h1.5a1 1 0 0 0 .117-1.993L14.5 14H13v-1.5a1 1 0 0 0-1-1m2-9.457a2 2 0 0 1 .877.43l.123.113L19.414 7a2 2 0 0 1 .502.84l.04.16H14z"/>
+  </g>
 </svg>

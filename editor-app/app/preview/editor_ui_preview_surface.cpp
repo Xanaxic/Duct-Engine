@@ -311,9 +311,9 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& ty
 
 void DrawToolbarSeparator(ImDrawList& drawList, float x, const EditorUiPreviewRect& toolbar,
                           ImU32 baseColor) {
-    preview_detail::DrawRecessedDivider(
-        drawList, preview_detail::DividerOrientation::Vertical, x, toolbar.y + 8.0F,
-        toolbar.y + toolbar.height - 8.0F, baseColor);
+    preview_detail::DrawRecessedDivider(drawList, preview_detail::DividerOrientation::Vertical, x,
+                                        toolbar.y + 8.0F, toolbar.y + toolbar.height - 8.0F,
+                                        baseColor);
 }
 
 // Baked graphite icons carry their own shading and cannot be recoloured, so an
@@ -353,8 +353,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
                   const PreviewChromePalette& palette, const EditorUiPreviewTypography& typography,
                   EditorUiPreviewWorkspacePage& activeWorkspacePage,
                   EditorUiPreviewScaleMode& scaleMode, float uiScale) -> Result<void> {
-    static const auto kGlobalToolbarTone =
-        preview_detail::MakeExactSrgbSurfaceTone(29, 29, 28);
+    static const auto kGlobalToolbarTone = preview_detail::MakeExactSrgbSurfaceTone(29, 29, 28);
     preview_detail::DrawExactSrgbSurface(drawList, ToMin(toolbar), ToMax(toolbar),
                                          kGlobalToolbarTone);
     auto canvasResult = dgui::DguiCanvas::Create(frame);
@@ -367,9 +366,12 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
 
     const auto scaled = [uiScale](float value) noexcept { return value * uiScale; };
     const float buttonSize = scaled(28.0F);
-    const float iconSize = scaled(20.0F);
+    const float fileIconSize = scaled(15.0F);
+    const float historyIconSize = scaled(16.0F);
     const float buttonGap = scaled(2.0F);
     const float groupGap = scaled(9.0F);
+    const ImU32 actionIconRest = PackSrgb(154, 158, 157);
+    const ImU32 actionIconActive = PackSrgb(218, 220, 216);
     float leftX = toolbar.x + scaled(8.0F);
     const float buttonY = toolbar.y + (toolbar.height - buttonSize) * 0.5F;
     const std::array fileRoles{
@@ -383,13 +385,13 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
         DrawCommandButtonSurface(drawList, button, hovered, pressed, palette);
         const EditorUiPreviewRect icon{
-            button.x + (button.width - iconSize) * 0.5F,
-            button.y + (button.height - iconSize) * 0.5F,
-            iconSize,
-            iconSize,
+            button.x + (button.width - fileIconSize) * 0.5F,
+            button.y + (button.height - fileIconSize) * 0.5F,
+            fileIconSize,
+            fileIconSize,
         };
         auto drawn =
-            DrawAtlasIcon(canvas, context, role, icon, hovered ? kBakedIconActive : kBakedIconRest);
+            DrawAtlasIcon(canvas, context, role, icon, hovered ? actionIconActive : actionIconRest);
         if (drawn.IsErr()) {
             return drawn;
         }
@@ -408,13 +410,13 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
         DrawCommandButtonSurface(drawList, button, hovered, pressed, palette);
         const EditorUiPreviewRect icon{
-            button.x + (button.width - iconSize) * 0.5F,
-            button.y + (button.height - iconSize) * 0.5F,
-            iconSize,
-            iconSize,
+            button.x + (button.width - historyIconSize) * 0.5F,
+            button.y + (button.height - historyIconSize) * 0.5F,
+            historyIconSize,
+            historyIconSize,
         };
         auto drawn =
-            DrawAtlasIcon(canvas, context, role, icon, hovered ? kBakedIconActive : kBakedIconRest);
+            DrawAtlasIcon(canvas, context, role, icon, hovered ? actionIconActive : actionIconRest);
         if (drawn.IsErr()) {
             return drawn;
         }
@@ -455,20 +457,18 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         const bool active = index == static_cast<std::size_t>(activeWorkspacePage);
         const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
         const float pressedOffset = pressed ? scaled(1.0F) : 0.0F;
-        const auto surfaceState =
-            pressed ? preview_detail::RaisedSurfaceState::Pressed
-                    : (hovered ? preview_detail::RaisedSurfaceState::Hovered
-                               : preview_detail::RaisedSurfaceState::Rest);
+        const auto surfaceState = pressed ? preview_detail::RaisedSurfaceState::Pressed
+                                          : (hovered ? preview_detail::RaisedSurfaceState::Hovered
+                                                     : preview_detail::RaisedSurfaceState::Rest);
         preview_detail::DrawRaisedSurface(
-            drawList,
-            preview_detail::RaisedSurfaceDesc{
-                .min = ToMin(tabRect),
-                .max = ToMax(tabRect),
-                .baseColor = active ? PackSrgb(28, 18, 12) : palette.globalToolbar,
-                .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
-                .rounding = workspaceTabRounding,
-                .state = surfaceState,
-            });
+            drawList, preview_detail::RaisedSurfaceDesc{
+                          .min = ToMin(tabRect),
+                          .max = ToMax(tabRect),
+                          .baseColor = active ? PackSrgb(28, 18, 12) : palette.globalToolbar,
+                          .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
+                          .rounding = workspaceTabRounding,
+                          .state = surfaceState,
+                      });
         const ImU32 tabText =
             active ? palette.accent : (hovered ? palette.text : palette.secondary);
         const float workspaceIconSize = scaled(20.0F);
@@ -732,9 +732,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         }
     }
     const float separatorX = std::floor(chrome.brand.x + chrome.brand.width);
-    preview_detail::DrawRecessedDivider(
-        drawList, preview_detail::DividerOrientation::Vertical, separatorX, chrome.brand.y,
-        chrome.brand.y + chrome.brand.height, palette.background);
+    preview_detail::DrawRecessedDivider(drawList, preview_detail::DividerOrientation::Vertical,
+                                        separatorX, chrome.brand.y,
+                                        chrome.brand.y + chrome.brand.height, palette.background);
 
     const ImU32 projectIconTint =
         Contains(chrome.project, mouse) ? palette.text : palette.secondary;

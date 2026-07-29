@@ -305,12 +305,12 @@ class PreviewDrawList {
             const ImVec2 outputStart = ToOutput(ImVec2{position, start});
             const ImVec2 outputEnd = ToOutput(ImVec2{position, end});
             preview_detail::DrawRecessedDivider(drawList_, orientation, outputStart.x,
-                                                 outputStart.y, outputEnd.y, baseColor);
+                                                outputStart.y, outputEnd.y, baseColor);
         } else {
             const ImVec2 outputStart = ToOutput(ImVec2{start, position});
             const ImVec2 outputEnd = ToOutput(ImVec2{end, position});
             preview_detail::DrawRecessedDivider(drawList_, orientation, outputStart.y,
-                                                 outputStart.x, outputEnd.x, baseColor);
+                                                outputStart.x, outputEnd.x, baseColor);
         }
     }
 
@@ -473,13 +473,12 @@ void VerticalLine(PreviewDrawList& drawList, float x, float y0, float y1, ImU32 
 void HorizontalRecessedDivider(PreviewDrawList& drawList, float x0, float x1, float y,
                                ImU32 baseColor) {
     drawList.AddRecessedDivider(preview_detail::DividerOrientation::Horizontal, y, x0, x1,
-                               baseColor);
+                                baseColor);
 }
 
 void VerticalRecessedDivider(PreviewDrawList& drawList, float x, float y0, float y1,
                              ImU32 baseColor) {
-    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Vertical, x, y0, y1,
-                               baseColor);
+    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Vertical, x, y0, y1, baseColor);
 }
 
 constexpr float kWorkspacePanelRounding = 3.0F;
@@ -515,10 +514,9 @@ void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rec
                                          kWorkspacePanelRounding);
     if (rect.width > kWorkspacePanelRounding * 2.0F) {
         preview_detail::DrawExactSrgbGradient(
-            context.drawList,
-            {rect.x + kWorkspacePanelRounding, rect.y},
-            {rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height},
-            kPanelTone, kToolbarTone);
+            context.drawList, {rect.x + kWorkspacePanelRounding, rect.y},
+            {rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height}, kPanelTone,
+            kToolbarTone);
     }
     HorizontalLine(context.drawList, rect.x + kWorkspacePanelRounding,
                    rect.x + rect.width - kWorkspacePanelRounding, rect.y + rect.height - 1.0F,
@@ -947,9 +945,8 @@ constexpr std::array kProfilerTools{
     float y = rail.y + 4.0F;
     for (std::size_t index = 0; index < kSceneTools.size(); ++index) {
         if (kSceneTools[index].separatorBefore) {
-            HorizontalRecessedDivider(context.drawList, rail.x + 5.0F,
-                                      rail.x + rail.width - 6.0F, y + 2.0F,
-                                      context.palette.chrome);
+            HorizontalRecessedDivider(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F,
+                                      y + 2.0F, context.palette.chrome);
             y += 7.0F;
         }
         const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
@@ -1023,9 +1020,8 @@ constexpr std::array kProfilerTools{
     float y = rail.y + 4.0F;
     for (std::size_t index = 0; index < tools.size(); ++index) {
         if (tools[index].separatorBefore) {
-            HorizontalRecessedDivider(context.drawList, rail.x + 5.0F,
-                                      rail.x + rail.width - 6.0F, y + 2.0F,
-                                      context.palette.chrome);
+            HorizontalRecessedDivider(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F,
+                                      y + 2.0F, context.palette.chrome);
             y += 7.0F;
         }
         const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
@@ -3843,9 +3839,9 @@ struct WorkTrayTabDescriptor {
 };
 
 constexpr std::array kWorkTrayTabs{
-    WorkTrayTabDescriptor{"Asset Browser", ui_theme::EditorIconRole::EditorFolderNode, 112.0F},
+    WorkTrayTabDescriptor{"Asset Browser", ui_theme::EditorIconRole::EditorAssetBrowser, 112.0F},
     WorkTrayTabDescriptor{"Console", ui_theme::EditorIconRole::EditorConsole, 82.0F},
-    WorkTrayTabDescriptor{"Output", ui_theme::EditorIconRole::EditorConsole, 78.0F},
+    WorkTrayTabDescriptor{"Output", ui_theme::EditorIconRole::EditorOutput, 78.0F},
 };
 
 [[nodiscard]] auto DrawDrawerTabs(DrawContext& context, const EditorUiPreviewRect& drawer)
@@ -3871,9 +3867,10 @@ constexpr std::array kWorkTrayTabs{
         } else if (interaction.hovered) {
             DrawFlatSurface(context, tabRect, context.palette.raisedHover);
         }
-        auto icon = Icon(context, tab.icon, {tabRect.x + 8.0F, tabRect.y + 6.0F, 14.0F, 14.0F},
-                         active ? context.palette.accentHigh
-                                : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU));
+        auto icon = Icon(
+            context, tab.icon, {tabRect.x + 8.0F, tabRect.y + 6.0F, 14.0F, 14.0F},
+            active ? context.palette.accentHigh
+                   : (interaction.hovered ? context.palette.text : context.palette.textSecondary));
         if (icon.IsErr()) {
             ImGui::PopID();
             return icon;
@@ -3914,8 +3911,20 @@ constexpr std::array kWorkTrayTabs{
              interaction.pressed ? context.palette.surfaceSelected : context.palette.raisedHover,
              1.5F);
     }
-    auto icon = Icon(context, iconRole, {rect.x + 7.0F, rect.y + 6.0F, 14.0F, 14.0F},
-                     interaction.hovered ? context.palette.text : 0xFFFFFFFFU);
+    float iconSize = 14.0F;
+    if (iconRole == ui_theme::EditorIconRole::EditorAssetAdd) {
+        iconSize = 17.0F;
+    } else if (iconRole == ui_theme::EditorIconRole::EditorAssetImport) {
+        iconSize = 15.0F;
+    }
+    const EditorUiPreviewRect iconRect{
+        rect.x + 7.0F,
+        rect.y + (rect.height - iconSize) * 0.5F,
+        iconSize,
+        iconSize,
+    };
+    auto icon = Icon(context, iconRole, iconRect,
+                     interaction.hovered ? context.palette.text : context.palette.textSecondary);
     if (icon.IsErr()) {
         return icon;
     }
@@ -3928,6 +3937,7 @@ constexpr std::array kWorkTrayTabs{
 [[nodiscard]] auto DrawAssetNavigationButton(DrawContext& context, const char* id,
                                              const EditorUiPreviewRect& rect,
                                              ui_theme::EditorIconRole iconRole) -> Result<void> {
+    constexpr float kAssetActionIconSize = 14.0F;
     const Interaction interaction = Hit(context, id, rect);
     if (interaction.hovered || interaction.pressed) {
         Fill(context.drawList, rect,
@@ -3935,7 +3945,9 @@ constexpr std::array kWorkTrayTabs{
              1.5F);
     }
     return Icon(context, iconRole,
-                {rect.x + 5.0F, rect.y + 5.0F, rect.width - 10.0F, rect.height - 10.0F},
+                {rect.x + (rect.width - kAssetActionIconSize) * 0.5F,
+                 rect.y + (rect.height - kAssetActionIconSize) * 0.5F, kAssetActionIconSize,
+                 kAssetActionIconSize},
                 interaction.hovered ? context.palette.text : context.palette.textSecondary);
 }
 
@@ -3954,9 +3966,10 @@ constexpr std::array kWorkTrayTabs{
         bool persistentSurface = false;
     };
     constexpr std::array kCommands{
-        CommandDescriptor{"asset-add", "Add", ui_theme::EditorIconRole::EditorNew, 57.0F, true},
-        CommandDescriptor{"asset-import", "Import", ui_theme::EditorIconRole::EditorOpen, 68.0F,
-                          false},
+        CommandDescriptor{"asset-add", "Add", ui_theme::EditorIconRole::EditorAssetAdd, 57.0F,
+                          true},
+        CommandDescriptor{"asset-import", "Import", ui_theme::EditorIconRole::EditorAssetImport,
+                          68.0F, false},
         CommandDescriptor{"asset-save-all", "Save All", ui_theme::EditorIconRole::EditorSave, 76.0F,
                           false},
     };
@@ -3973,14 +3986,14 @@ constexpr std::array kWorkTrayTabs{
     constexpr float kNavigationButtonWidth = 25.0F;
     auto back = DrawAssetNavigationButton(context, "asset-history-back",
                                           {x, buttonY, kNavigationButtonWidth, kButtonHeight},
-                                          ui_theme::EditorIconRole::EditorUndo);
+                                          ui_theme::EditorIconRole::EditorHistoryBack);
     if (back.IsErr()) {
         return back;
     }
     x += kNavigationButtonWidth + 2.0F;
     auto forward = DrawAssetNavigationButton(context, "asset-history-forward",
                                              {x, buttonY, kNavigationButtonWidth, kButtonHeight},
-                                             ui_theme::EditorIconRole::EditorRedo);
+                                             ui_theme::EditorIconRole::EditorHistoryForward);
     if (forward.IsErr()) {
         return forward;
     }
@@ -3997,13 +4010,17 @@ constexpr std::array kWorkTrayTabs{
              kFontBody);
         x += size.x + 8.0F;
         if (index + 1 < kBreadcrumb.size()) {
-            Text(context, {x - 3.0F, toolbar.y + 12.0F}, ">", context.palette.textMuted,
-                 kFontAnnotation);
-            x += 4.0F;
+            auto separator =
+                Icon(context, ui_theme::EditorIconRole::EditorBreadcrumbRight,
+                     {x - 4.0F, toolbar.y + 11.0F, 10.0F, 10.0F}, context.palette.textMuted);
+            if (separator.IsErr()) {
+                return separator;
+            }
+            x += 6.0F;
         }
     }
 
-    const EditorUiPreviewRect search{toolbar.x + toolbar.width - 222.0F, toolbar.y + 5.0F, 184.0F,
+    const EditorUiPreviewRect search{toolbar.x + toolbar.width - 222.0F, toolbar.y + 5.0F, 162.0F,
                                      24.0F};
     DrawInsetSurface(context, search);
     auto searchIcon =
@@ -4014,15 +4031,21 @@ constexpr std::array kWorkTrayTabs{
     }
     TextVerticalCenter(context, search, "Search TestChamber...", context.palette.textMuted, 24.0F,
                        kFontBody);
-    auto layoutIcon = Icon(context, ui_theme::EditorIconRole::EditorViewportLayout,
-                           {toolbar.x + toolbar.width - 30.0F, toolbar.y + 10.0F, 13.0F, 13.0F},
-                           context.palette.textSecondary);
-    if (layoutIcon.IsErr()) {
-        return layoutIcon;
+    constexpr std::array kAssetViewIcons{
+        ui_theme::EditorIconRole::EditorAssetFilter,
+        ui_theme::EditorIconRole::EditorAssetTile,
+        ui_theme::EditorIconRole::EditorAssetList,
+    };
+    float viewIconX = toolbar.x + toolbar.width - 53.0F;
+    for (const auto role : kAssetViewIcons) {
+        auto icon = Icon(context, role, {viewIconX, toolbar.y + 9.5F, 14.0F, 14.0F},
+                         context.palette.textSecondary);
+        if (icon.IsErr()) {
+            return icon;
+        }
+        viewIconX += 17.0F;
     }
-    return Icon(context, ui_theme::EditorIconRole::EditorMore,
-                {toolbar.x + toolbar.width - 15.0F, toolbar.y + 10.0F, 13.0F, 13.0F},
-                context.palette.textMuted);
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawAssetSourceTree(DrawContext& context, const EditorUiPreviewRect& tree)
@@ -4467,8 +4490,8 @@ void DrawStatusSegment(DrawContext& context, float& x, const EditorUiPreviewRect
     Text(context, {x + horizontalPadding, status.y + (status.height - size.y) * 0.5F}, label, color,
          fontSize);
     x += size.x + horizontalPadding * 2.0F;
-    VerticalRecessedDivider(context.drawList, x, status.y + 4.0F,
-                            status.y + status.height - 4.0F, context.palette.chrome);
+    VerticalRecessedDivider(context.drawList, x, status.y + 4.0F, status.y + status.height - 4.0F,
+                            context.palette.chrome);
 }
 
 void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {

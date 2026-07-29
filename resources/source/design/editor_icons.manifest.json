@@ -464,6 +464,76 @@
       "atlas": "duct_editor_icons"
     },
     {
+      "role": "EditorOutput",
+      "displayName": "Editor Output",
+      "class": "icon",
+      "source": "icons/20/icon-editor-output-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorAssetBrowser",
+      "displayName": "Editor Asset Browser",
+      "class": "icon",
+      "source": "icons/20/icon-editor-asset-browser-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorAssetAdd",
+      "displayName": "Editor Asset Add",
+      "class": "icon",
+      "source": "icons/20/icon-editor-asset-add-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorAssetImport",
+      "displayName": "Editor Asset Import",
+      "class": "icon",
+      "source": "icons/20/icon-import-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorBreadcrumbRight",
+      "displayName": "Editor Breadcrumb Right",
+      "class": "icon",
+      "source": "icons/20/icon-editor-breadcrumb-right-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorHistoryBack",
+      "displayName": "Editor History Back",
+      "class": "icon",
+      "source": "icons/20/icon-editor-history-back-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorHistoryForward",
+      "displayName": "Editor History Forward",
+      "class": "icon",
+      "source": "icons/20/icon-editor-history-forward-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorAssetList",
+      "displayName": "Editor Asset List",
+      "class": "icon",
+      "source": "icons/20/icon-editor-list-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorAssetTile",
+      "displayName": "Editor Asset Tile",
+      "class": "icon",
+      "source": "icons/20/icon-editor-tile-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorAssetFilter",
+      "displayName": "Editor Asset Filter",
+      "class": "icon",
+      "source": "icons/20/icon-editor-filter-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
       "role": "EditorPlay",
       "displayName": "Editor Play",
       "class": "icon",
