@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x164` | `298883e478bfecf763ac1433683c8745b9a2aa73c1b2dc8d338708191cfc9b56` |
+| `duct_editor_icons` | `512x164` | `28b2635343b476bdea8ea753d7d175a8bd13a010d5409ed4f5ddcc4f7aa5cc18` |
 
 ## Role Mapping
 
@@ -38,7 +38,7 @@
 | `EditorScene` | `1x` | `duct_editor_icons` | Editor Scene | `icon` | `resources/source/design/icons/20/icon-scene-20-filled.svg` | `d3378a85a64c201e5f5cd21b7350cf0efe3a0e99b87415acc745b50f295aafb5` | `198,0,20,20` |
 | `EditorMaterials` | `1x` | `duct_editor_icons` | Editor Materials | `icon` | `resources/source/design/icons/20/icon-materials-20-filled.svg` | `b19be6d07ccb92312887f1a4863d095ac19cc498f25cecabe2bea6bb4408fac1` | `220,0,20,20` |
 | `EditorAnimation` | `1x` | `duct_editor_icons` | Editor Animation | `icon` | `resources/source/design/icons/20/icon-animation-20-filled.svg` | `08a9ed2ef03e1e890a92a0d7715416b5f8b8c027446b68fbcfed271dc23fac96` | `242,0,20,20` |
-| `EditorProfiler` | `1x` | `duct_editor_icons` | Editor Profiler | `icon` | `resources/source/design/icons/20/icon-profiler-20-filled.svg` | `985430912e3c24e969bd7b3068bba9c750c5fb467acc5d1f288a10a2b3ce46c8` | `264,0,20,20` |
+| `EditorProfiler` | `1x` | `duct_editor_icons` | Editor Profiler | `icon` | `resources/source/design/icons/20/icon-profiler-20-filled.svg` | `33393e03c68aab7ac6809c249cf18160da9c3dbb06faecff93315690689dd2f0` | `264,0,20,20` |
 | `EditorRun` | `1x` | `duct_editor_icons` | Editor Run | `icon` | `resources/source/design/icons/20/icon-run-20-filled.svg` | `7ea8b06037224c6682e8d1ee32ab58b94e199d662b057bb3edc4bb3bebfc8f60` | `286,0,20,20` |
 | `EditorChevronDown` | `1x` | `duct_editor_icons` | Editor Chevron Down | `icon` | `resources/source/design/icons/20/icon-editor-chevron-down-20-regular.svg` | `d30e4e7cd311d34a6b8b5b837acc02316f4256a876672e79d1a82f92bda9630b` | `308,0,20,20` |
 | `EditorChevronLeft` | `1x` | `duct_editor_icons` | Editor Chevron Left | `icon` | `resources/source/design/icons/20/icon-editor-chevron-left-20-regular.svg` | `407bcbbadbeeabdbc2f35896b44b65591ce8a1ca7f081de6ec069f9c78a2450b` | `330,0,20,20` |

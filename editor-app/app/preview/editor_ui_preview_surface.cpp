@@ -414,8 +414,8 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     const float workspaceTabRounding = scaled(1.5F);
 
     float tabX = scaled(kEditorShellPrimaryContentX);
-    const float tabY = toolbar.y + scaled(4.0F);
-    const float tabHeight = scaled(25.0F);
+    const float tabY = toolbar.y + scaled(3.0F);
+    const float tabHeight = scaled(28.0F);
     for (std::size_t index = 0; index < workspaceTabs.size(); ++index) {
         const auto& tab = workspaceTabs[index];
         const EditorUiPreviewRect tabRect{tabX, tabY, workspaceTabWidth, tabHeight};
@@ -436,14 +436,14 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
             drawList, preview_detail::RaisedSurfaceDesc{
                           .min = ToMin(tabRect),
                           .max = ToMax(tabRect),
-                          .baseColor = active ? PackSrgb(35, 25, 18) : PackSrgb(35, 35, 34),
+                          .baseColor = active ? PackSrgb(35, 25, 18) : PackSrgb(42, 42, 41),
                           .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
                           .rounding = workspaceTabRounding,
                           .state = surfaceState,
                       });
         const ImU32 tabText =
             active ? palette.accent : (hovered ? palette.text : palette.secondary);
-        const float workspaceIconSize = scaled(20.0F);
+        const float workspaceIconSize = scaled(21.0F);
         const float workspaceIconGap = scaled(6.0F);
         constexpr float kWorkspaceFontSize = kFontChromeLabel;
         const ImVec2 textSize = MeasureText(typography, tab.label, kWorkspaceFontSize, uiScale);
@@ -465,9 +465,6 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
                   tabRect.y + (tabRect.height - textSize.y) * 0.5F + pressedOffset},
                  tab.label, tabText, kWorkspaceFontSize, uiScale);
         if (active) {
-            drawList.AddLine({tabRect.x, toolbar.y + 0.5F},
-                             {tabRect.x + tabRect.width, toolbar.y + 0.5F},
-                             WithAlpha(palette.accent, 150), 1.0F);
             const float bottomAccentY = toolbar.y + toolbar.height - scaled(2.0F);
             drawList.AddLine({tabRect.x, bottomAccentY},
                              {tabRect.x + tabRect.width, bottomAccentY}, palette.accent,
