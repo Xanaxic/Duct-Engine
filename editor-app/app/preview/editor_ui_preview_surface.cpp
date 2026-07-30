@@ -707,21 +707,23 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
                                         separatorX, chrome.brand.y,
                                         chrome.brand.y + chrome.brand.height, palette.background);
 
+    const bool projectHovered = Contains(chrome.project, mouse);
     const ImU32 projectIconTint =
-        Contains(chrome.project, mouse) ? palette.text : palette.secondary;
-    auto projectFolder =
-        DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorProjectFolder,
-                      {chrome.project.x + 10.0F * uiScale, chrome.project.y + 9.0F * uiScale,
-                       14.0F * uiScale, 14.0F * uiScale},
+        WithAlpha(projectHovered ? palette.accentHovered : palette.accent,
+                  projectHovered ? 240 : 205);
+    auto projectIcon =
+        DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorProject,
+                      {chrome.project.x + 9.0F * uiScale, chrome.project.y + 8.0F * uiScale,
+                       16.0F * uiScale, 16.0F * uiScale},
                       projectIconTint);
-    if (projectFolder.IsErr()) {
-        return projectFolder;
+    if (projectIcon.IsErr()) {
+        return projectIcon;
     }
     auto projectChevron =
         DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorChevronDown,
                       {chrome.project.x + chrome.project.width - 20.0F * uiScale,
                        chrome.project.y + 10.0F * uiScale, 12.0F * uiScale, 12.0F * uiScale},
-                      projectIconTint);
+                      projectHovered ? palette.text : palette.secondary);
     if (projectChevron.IsErr()) {
         return projectChevron;
     }
@@ -832,7 +834,7 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
 
     const bool projectHovered = Contains(chromeGeometry.project, ImGui::GetIO().MousePos);
     drawList.AddRectFilled(ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
-                           projectHovered ? chromePalette.controlHover : chromePalette.inset, 1.5F);
+                           projectHovered ? chromePalette.controlHover : chromePalette.control, 1.5F);
     drawList.AddRect(ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
                      WithAlpha(chromePalette.border, 170), 1.5F);
     DrawLabel(drawList, typography, chromeGeometry.menus,

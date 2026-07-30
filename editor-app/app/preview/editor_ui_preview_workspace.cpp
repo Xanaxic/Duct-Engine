@@ -173,6 +173,12 @@ struct PreviewState {
     std::size_t sceneTab = 0;
     std::array<bool, 12> sceneTreeExpanded{true, true, true, true, true, true,
                                            true, true, true, true, true, true};
+    std::array<std::array<bool, 12>, 3> sceneTreeVisible{{
+        {true, true, true, true, true, true, true, true, true, true, true, true},
+        {true, true, true, true, true, true, true, true, true, true, true, true},
+        {true, true, true, true, true, true, true, true, true, true, true, true},
+    }};
+    std::array<std::array<bool, 12>, 3> sceneTreeLocked{};
     std::size_t trayTab = 0;
     std::size_t consoleFilter = 0;
     std::size_t outputFilter = 0;
@@ -419,6 +425,14 @@ constexpr float kFontAnnotation = 10.0F;
     return {outputSize.x / outputScale, outputSize.y / outputScale};
 }
 
+[[nodiscard]] auto Measure(const DrawContext& context, ImFont& font, std::string_view text,
+                           float fontSize) -> ImVec2 {
+    const float outputScale = context.drawList.ToOutput(1.0F);
+    const ImVec2 outputSize = font.CalcTextSizeA(fontSize * outputScale, 10000.0F, 0.0F, text.data(),
+                                                 text.data() + text.size());
+    return {outputSize.x / outputScale, outputSize.y / outputScale};
+}
+
 void Text(DrawContext& context, PreviewDrawList& drawList, ImVec2 position, std::string_view text,
           ImU32 color, float fontSize = kFontBody) {
     ImFont* font = context.typography.FontForLogicalSize(fontSize);
@@ -429,6 +443,12 @@ void Text(DrawContext& context, PreviewDrawList& drawList, ImVec2 position, std:
 void Text(DrawContext& context, ImVec2 position, std::string_view text, ImU32 color,
           float fontSize = kFontBody) {
     Text(context, context.drawList, position, text, color, fontSize);
+}
+
+void Text(DrawContext& context, ImFont& font, ImVec2 position, std::string_view text, ImU32 color,
+          float fontSize) {
+    context.drawList.AddText(&font, fontSize, position, color, text.data(),
+                             text.data() + text.size());
 }
 
 void TextCentered(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view text,
@@ -710,8 +730,8 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
         separate();
     }
 
-    auto drawToggleIcon = [&](const char* id, ui_theme::EditorIconRole role,
-                              bool& value) -> Result<void> {
+    auto drawToggleIcon = [&](const char* id, ui_theme::EditorIconRole role, bool& value,
+                              ImU32 restingTint = 0xFFFFFFFFU) -> Result<void> {
         const EditorUiPreviewRect rect{x, y + 2.0F, 27.0F, 25.0F};
         const Interaction interaction = Hit(context, id, rect);
         if (interaction.clicked) {
@@ -721,7 +741,7 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
         // background from DrawButtonBackground rather than by tinting each icon accent.
         DrawButtonBackground(context, rect, interaction, value);
         return Icon(context, role, {rect.x + 4.5F, rect.y + 3.5F, 18.0F, 18.0F},
-                    value ? context.palette.text : 0xFFFFFFFFU);
+                    value ? context.palette.text : restingTint);
     };
 
     if (availability.grid) {
@@ -796,8 +816,11 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
 
     if (availability.lock) {
         flushDivider();
-        auto lockResult = drawToggleIcon("lock-selection", ui_theme::EditorIconRole::EditorLock,
-                                         context.state.lockSelection);
+        auto lockResult = drawToggleIcon(
+            "lock-selection",
+            context.state.lockSelection ? ui_theme::EditorIconRole::EditorLock
+                                        : ui_theme::EditorIconRole::EditorUnlock,
+            context.state.lockSelection, WithAlpha(context.palette.textMuted, 96));
         if (lockResult.IsErr()) {
             return lockResult;
         }
@@ -1067,8 +1090,9 @@ void DrawSectionHeader(DrawContext& context, float x, float y, float width,
 void DrawDeckSectionHeader(DrawContext& context, float x, float y, float width,
                            std::string_view label, bool expanded) {
     constexpr float kHeight = 22.0F;
-    const float chevronX = x + 12.0F;
-    const float chevronY = y + kHeight * 0.5F;
+    const EditorUiPreviewRect header{x, y, width, kHeight};
+    const float chevronX = header.x + 12.0F;
+    const float chevronY = header.y + header.height * 0.5F;
     if (expanded) {
         context.drawList.AddLine({chevronX - 3.0F, chevronY - 2.0F}, {chevronX, chevronY + 1.0F},
                                  context.palette.textMuted, 1.0F);
@@ -1081,8 +1105,12 @@ void DrawDeckSectionHeader(DrawContext& context, float x, float y, float width,
                                  context.palette.textMuted, 1.0F);
     }
 
-    TextVerticalCenter(context, {x, y, width, kHeight}, label, context.palette.textSecondary, 22.0F,
-                       kFontPanelTitle);
+    ImFont* sectionFont = context.typography.deckSectionTitle;
+    IM_ASSERT(sectionFont != nullptr);
+    const ImVec2 labelSize = Measure(context, *sectionFont, label, kFontPanelTitle);
+    Text(context, *sectionFont,
+         {header.x + 22.0F, header.y + (header.height - labelSize.y) * 0.5F}, label,
+         context.palette.textSecondary, kFontPanelTitle);
 }
 
 void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enabled) {
@@ -2814,37 +2842,41 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         ui_theme::EditorIconRole icon;
     };
     constexpr std::array kSceneRows{
-        TreeRow{"Foundry Blockout", 0, true, false, ui_theme::EditorIconRole::EditorFolderNode},
-        TreeRow{"Architecture", 1, true, false, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Foundry Blockout", 0, true, false, ui_theme::EditorIconRole::EditorSceneRoot},
+        TreeRow{"Architecture", 1, true, false, ui_theme::EditorIconRole::EditorCollection},
         TreeRow{"Main Hall", 2, false, false, ui_theme::EditorIconRole::EditorObject},
         TreeRow{"Loading Platform", 2, false, false, ui_theme::EditorIconRole::EditorGeometry},
         TreeRow{"Catwalk_A", 2, false, false, ui_theme::EditorIconRole::EditorGeometry},
-        TreeRow{"Props", 1, true, false, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Props", 1, true, false, ui_theme::EditorIconRole::EditorCollection},
         TreeRow{"Cooling Tank 02", 2, false, true, ui_theme::EditorIconRole::EditorPrefab},
         TreeRow{"Crate Stack A", 2, false, false, ui_theme::EditorIconRole::EditorPrefab},
-        TreeRow{"Lighting", 1, true, false, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Lighting", 1, true, false, ui_theme::EditorIconRole::EditorCollection},
         TreeRow{"Sun_Key", 2, false, false, ui_theme::EditorIconRole::EditorLight},
         TreeRow{"Area_Warm_01", 2, false, false, ui_theme::EditorIconRole::EditorLight},
-        TreeRow{"Gameplay", 1, true, false, ui_theme::EditorIconRole::EditorFolderNode},
+        TreeRow{"Gameplay", 1, true, false, ui_theme::EditorIconRole::EditorCollection},
     };
     // Layers are visibility/lock buckets for level partitioning: every object belongs
     // to exactly one, and a layer carries no transform.  Names are partition names.
     constexpr std::array kLayerRows{
-        TreeRow{"Default · 9", 0, false, false, ui_theme::EditorIconRole::EditorPanel},
-        TreeRow{"Architecture · 18", 0, false, true, ui_theme::EditorIconRole::EditorFolderNode},
-        TreeRow{"Props · 27", 0, false, false, ui_theme::EditorIconRole::EditorFolderNode},
-        TreeRow{"Lighting · 5", 0, false, false, ui_theme::EditorIconRole::EditorLight},
-        TreeRow{"Gameplay · 12", 0, false, false, ui_theme::EditorIconRole::EditorEntity},
-        TreeRow{"Blockout Notes · 4", 0, false, false, ui_theme::EditorIconRole::EditorObject},
+        TreeRow{"Default · 9", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
+        TreeRow{"Architecture · 18", 0, false, true, ui_theme::EditorIconRole::EditorLayer},
+        TreeRow{"Props · 27", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
+        TreeRow{"Lighting · 5", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
+        TreeRow{"Gameplay · 12", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
+        TreeRow{"Blockout Notes · 4", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
     };
     // Sets are named selections: store a selection now, restore it later.  No transform,
     // and an object may belong to several.  Names must read as saved selections, not as
     // hierarchy groups — "Tank Assembly" would read as a group and blur the distinction.
     constexpr std::array kSetRows{
-        TreeRow{"Last Selection · 8", 0, false, true, ui_theme::EditorIconRole::EditorObject},
-        TreeRow{"Review Queue · 3", 0, false, false, ui_theme::EditorIconRole::EditorObject},
-        TreeRow{"Trim Pass · 12", 0, false, false, ui_theme::EditorIconRole::EditorObject},
-        TreeRow{"Lightmap Recook · 6", 0, false, false, ui_theme::EditorIconRole::EditorObject},
+        TreeRow{"Last Selection · 8", 0, false, true,
+                ui_theme::EditorIconRole::EditorSelectionSet},
+        TreeRow{"Review Queue · 3", 0, false, false,
+                ui_theme::EditorIconRole::EditorSelectionSet},
+        TreeRow{"Trim Pass · 12", 0, false, false,
+                ui_theme::EditorIconRole::EditorSelectionSet},
+        TreeRow{"Lightmap Recook · 6", 0, false, false,
+                ui_theme::EditorIconRole::EditorSelectionSet},
     };
     std::span<const TreeRow> rows = kSceneRows;
     if (activeTab == 1) {
@@ -2852,6 +2884,8 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
     } else if (activeTab == 2) {
         rows = kSetRows;
     }
+    auto& rowVisibility = context.state.sceneTreeVisible[activeTab];
+    auto& rowLocks = context.state.sceneTreeLocked[activeTab];
 
     const auto sceneRowVisible = [&](std::size_t rowIndex) {
         if (activeTab != 0 || rows[rowIndex].depth == 0) {
@@ -2876,9 +2910,20 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
             continue;
         }
         const EditorUiPreviewRect row{panel.x, y, panel.width, 23.0F};
+        const EditorUiPreviewRect rowContent{row.x, row.y, row.width - 48.0F, row.height};
+        const EditorUiPreviewRect eyeRect{row.x + row.width - 40.0F, row.y + 5.0F, 13.0F, 13.0F};
+        const EditorUiPreviewRect lockRect{row.x + row.width - 21.0F, row.y + 5.0F, 13.0F, 13.0F};
         ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "scene-tree-row", row);
+        const Interaction interaction = Hit(context, "scene-tree-row", rowContent);
+        const Interaction eyeInteraction = Hit(context, "scene-tree-visibility", eyeRect);
+        const Interaction lockInteraction = Hit(context, "scene-tree-lock", lockRect);
         ImGui::PopID();
+        if (eyeInteraction.clicked) {
+            rowVisibility[index] = !rowVisibility[index];
+        }
+        if (lockInteraction.clicked) {
+            rowLocks[index] = !rowLocks[index];
+        }
         const float indent = 8.0F + static_cast<float>(rows[index].depth) * 14.0F;
         const EditorUiPreviewRect chevronRect{row.x + indent, row.y + 6.0F, 11.0F, 11.0F};
         if (activeTab == 0 && rows[index].folder) {
@@ -2914,7 +2959,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         }
         auto rowIcon =
             Icon(context, rows[index].icon, {row.x + indent + 15.0F, row.y + 4.0F, 15.0F, 15.0F},
-                 rows[index].selected ? context.palette.textSecondary : 0xFFFFFFFFU);
+                 rows[index].selected ? context.palette.text : context.palette.textSecondary);
         if (rowIcon.IsErr()) {
             return rowIcon;
         }
@@ -2922,15 +2967,29 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
                            rows[index].selected ? context.palette.text
                                                 : context.palette.textSecondary,
                            indent + 35.0F, kFontBody);
-        auto eye = Icon(context, ui_theme::EditorIconRole::EditorVisibility,
-                        {row.x + row.width - 38.0F, row.y + 6.0F, 11.0F, 11.0F},
-                        context.palette.textMuted);
+        const bool visible = rowVisibility[index];
+        auto eye = Icon(
+            context,
+            visible ? ui_theme::EditorIconRole::EditorVisibility
+                    : ui_theme::EditorIconRole::EditorVisibilityOff,
+            eyeRect,
+            visible ? (eyeInteraction.hovered ? context.palette.text
+                                              : context.palette.textMuted)
+                    : (eyeInteraction.hovered ? context.palette.textSecondary
+                                              : WithAlpha(context.palette.textMuted, 88)));
         if (eye.IsErr()) {
             return eye;
         }
-        auto lock = Icon(context, ui_theme::EditorIconRole::EditorLock,
-                         {row.x + row.width - 19.0F, row.y + 6.0F, 11.0F, 11.0F},
-                         context.palette.textMuted);
+        const bool locked = rowLocks[index];
+        auto lock = Icon(
+            context,
+            locked ? ui_theme::EditorIconRole::EditorLock
+                   : ui_theme::EditorIconRole::EditorUnlock,
+            lockRect,
+            locked ? (lockInteraction.hovered ? context.palette.text
+                                              : context.palette.textSecondary)
+                   : (lockInteraction.hovered ? context.palette.textSecondary
+                                              : WithAlpha(context.palette.textMuted, 72)));
         if (lock.IsErr()) {
             return lock;
         }
@@ -2960,8 +3019,8 @@ void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& r
     Fill(context.drawList, rect, context.palette.panel);
 
     const float dividerX = rect.x + kInspectorLabelColumnWidth;
-    VerticalLine(context.drawList, dividerX, rect.y, rect.y + rect.height,
-                 WithAlpha(context.palette.divider, 72));
+    VerticalRecessedDivider(context.drawList, dividerX, rect.y, rect.y + rect.height,
+                            context.palette.panel);
 }
 
 void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, float y, float width,
@@ -4016,7 +4075,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     }
     x += controls.compact ? 36.0F : 77.0F;
     VerticalRecessedDivider(context.drawList, x, firstRowY + 3.0F,
-                            firstRowY + kButtonHeight - 3.0F, context.palette.toolbar);
+                            firstRowY + kButtonHeight - 3.0F, context.palette.raised);
     x += 8.0F;
 
     auto back = DrawAssetNavigationButton(
@@ -4335,7 +4394,8 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
 
 [[nodiscard]] auto DrawAssetPreview(DrawContext& context, const EditorUiPreviewRect& preview,
                                     const AssetCardDescriptor& asset) -> Result<void> {
-    Fill(context.drawList, preview, context.palette.thumbnail, 2.0F);
+    constexpr float kThumbnailRounding = 3.0F;
+    Fill(context.drawList, preview, context.palette.thumbnail, kThumbnailRounding);
     const ImVec2 center{preview.x + preview.width * 0.5F, preview.y + preview.height * 0.5F};
     switch (asset.preview) {
     case AssetPreviewKind::Material:
@@ -4348,8 +4408,13 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     case AssetPreviewKind::Texture: {
         const ImU32 bright =
             asset.label == "T_Emissive_Orange" ? context.palette.accent : Srgb(66, 61, 53);
-        context.drawList.AddRectFilledMultiColor(Min(preview), Max(preview), Srgb(18, 18, 17),
-                                                 Srgb(38, 37, 34), Srgb(12, 12, 11), bright);
+        // Keep texture content inside the same rounded silhouette as every other
+        // thumbnail. The inset glow preserves the light-to-dark texture cue
+        // without a square gradient quad covering the rounded background.
+        Fill(context.drawList,
+             {preview.x + preview.width * 0.42F, preview.y + 1.0F,
+              preview.width * 0.58F - 1.0F, preview.height - 2.0F},
+             WithAlpha(bright, 190), 2.0F);
         for (int line = 1; line < 4; ++line) {
             const float lineX = preview.x + preview.width * static_cast<float>(line) / 4.0F;
             VerticalLine(context.drawList, lineX, preview.y + 3.0F,
@@ -4458,6 +4523,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     const bool popupOpen = state.addMenuOpen || state.filterMenuOpen || state.sortMenuOpen;
     if (state.viewMode == EditorUiPreviewAssetViewMode::Grid) {
         constexpr float kGap = 10.0F;
+        constexpr float kCardRounding = 4.0F;
         for (std::size_t visibleIndex = 0; visibleIndex < visible.count; ++visibleIndex) {
             const std::size_t column = visibleIndex % layout.columns;
             const std::size_t row = visibleIndex / layout.columns;
@@ -4488,9 +4554,9 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
                  selected ? context.palette.surfaceSelected
                           : (interaction.hovered ? context.palette.raisedHover
                                                  : context.palette.raised),
-                 1.5F);
+                 kCardRounding);
             if (selected) {
-                Stroke(context.drawList, card, context.palette.accent, 1.5F, 1.5F);
+                Stroke(context.drawList, card, context.palette.accent, kCardRounding, 1.5F);
             }
             const float previewHeight = std::max(38.0F, card.height - 38.0F);
             auto preview = DrawAssetPreview(
@@ -5183,6 +5249,25 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     if (tray.IsErr()) {
         return tray;
     }
+
+    const float workspaceTop = activeLayout.toolRail.y;
+    const float workspaceBottom = activeLayout.toolRail.y + activeLayout.toolRail.height;
+    VerticalRecessedDivider(
+        context.drawList, activeLayout.toolRail.x + activeLayout.toolRail.width + 1.0F,
+        workspaceTop, workspaceBottom, context.palette.canvas);
+    if (activeLayout.contextDeck.width > 0.0F) {
+        VerticalRecessedDivider(
+            context.drawList, activeLayout.contextDeck.x + activeLayout.contextDeck.width + 1.0F,
+            workspaceTop, workspaceBottom, context.palette.canvas);
+    }
+    VerticalRecessedDivider(
+        context.drawList, activeLayout.viewport.x + activeLayout.viewport.width + 1.0F,
+        workspaceTop, workspaceBottom, context.palette.canvas);
+    HorizontalRecessedDivider(
+        context.drawList, activeLayout.rightPanelSplitter.x,
+        activeLayout.rightPanelSplitter.x + activeLayout.rightPanelSplitter.width,
+        activeLayout.rightPanelSplitter.y + 1.0F, context.palette.canvas);
+
     DrawStatusBar(context, activeLayout.statusBar);
     return Result<void>::Ok();
 }

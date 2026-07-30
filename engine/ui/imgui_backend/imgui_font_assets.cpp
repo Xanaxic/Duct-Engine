@@ -50,7 +50,7 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
     }
 
     std::vector<UiFontAssetDesc> fonts;
-    fonts.reserve(11);
+    fonts.reserve(12);
     fonts.push_back(UiFontAssetDesc{
         .family = "Inter",
         .style = "SemiBold",
@@ -122,6 +122,14 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
         .style = "Regular",
         .path = jetBrainsMono.Unwrap(),
         .sizePx = 13.0F * dpiScale,
+    });
+    // Dense Context Deck foldout headings need a real semibold atlas entry.
+    // Scaling a different static-atlas weight would not produce the intended hierarchy.
+    fonts.push_back(UiFontAssetDesc{
+        .family = "Inter",
+        .style = "SemiBold",
+        .path = interSemiBold.Unwrap(),
+        .sizePx = 12.0F * dpiScale,
     });
     return Result<std::vector<UiFontAssetDesc>>::Ok(std::move(fonts));
 }

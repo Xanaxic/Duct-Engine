@@ -132,7 +132,7 @@ inline void DrawExactSrgbGradient(DrawList& drawList, ImVec2 min, ImVec2 max,
 
 inline void DrawRecessedDivider(ImDrawList& drawList, DividerOrientation orientation,
                                 float position, float start, float end, ImU32 packedLinearBase) {
-    constexpr std::array kSrgbProfile{-1, -4, 3, 1};
+    constexpr std::array kSrgbProfile{-2, -8, 6, 2};
     const float alignedPosition = std::floor(position);
     const float alignedStart = std::floor(start);
     const float alignedEnd = std::ceil(end);

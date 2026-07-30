@@ -259,7 +259,7 @@ TEST(BuildDuctGraphiteFontAssets, ResolvesRepoFontsThroughVfs) {
     auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 2.0F);
 
     ASSERT_TRUE(fonts.IsOk()) << fonts.GetError().Message();
-    ASSERT_EQ(fonts.Unwrap().size(), 11u);
+    ASSERT_EQ(fonts.Unwrap().size(), 12u);
     EXPECT_EQ(fonts.Unwrap()[0].family, "Inter");
     EXPECT_EQ(fonts.Unwrap()[0].style, "SemiBold");
     EXPECT_FLOAT_EQ(fonts.Unwrap()[0].sizePx, 56.0F);
@@ -275,6 +275,9 @@ TEST(BuildDuctGraphiteFontAssets, ResolvesRepoFontsThroughVfs) {
     EXPECT_EQ(fonts.Unwrap()[10].family, "JetBrains Mono");
     EXPECT_EQ(fonts.Unwrap()[10].style, "Regular");
     EXPECT_FLOAT_EQ(fonts.Unwrap()[10].sizePx, 26.0F);
+    EXPECT_EQ(fonts.Unwrap()[11].family, "Inter");
+    EXPECT_EQ(fonts.Unwrap()[11].style, "SemiBold");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[11].sizePx, 24.0F);
 }
 
 TEST(BuildDuctGraphiteFontAssets, InvalidDpiReturnsErr) {

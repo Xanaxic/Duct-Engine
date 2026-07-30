@@ -13,6 +13,7 @@ namespace duct::editor {
 struct EditorUiPreviewTypography {
     ImFont* chromeTitle = nullptr;
     ImFont* panelTitle = nullptr;
+    ImFont* deckSectionTitle = nullptr;
     ImFont* body = nullptr;
     ImFont* annotation = nullptr;
 

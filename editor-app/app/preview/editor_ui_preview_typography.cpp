@@ -24,7 +24,8 @@ constexpr float kAnnotationSize = 10.0F;
 constexpr float kSizeEpsilon = 0.01F;
 
 [[nodiscard]] auto ResolveNativePreviewFont(const ui_runtime::UiDrawContext& ui, float logicalSize,
-                                            std::string_view role) -> Result<ImFont*> {
+                                            std::string_view style, std::string_view role)
+    -> Result<ImFont*> {
     if (ui.fontResolver == nullptr || !std::isfinite(ui.dpiScale) || ui.dpiScale <= 0.0F) {
         return Result<ImFont*>::Err(
             ErrorCode::InvalidData,
@@ -34,7 +35,7 @@ constexpr float kSizeEpsilon = 0.01F;
 
     ui_theme::UiFontSpec request{
         .family = "Inter",
-        .style = "Regular",
+        .style = std::string(style),
         .sizePx = logicalSize * ui.dpiScale,
     };
     auto binding = ui.fontResolver->ResolveFont(request);
@@ -89,18 +90,27 @@ auto ResolveEditorUiPreviewTypography(const dgui::DguiContext& context)
     }
 
     EditorUiPreviewTypography typography{};
-    const std::array requests{
-        std::pair{&typography.chromeTitle, std::pair{kChromeTitleSize, "chrome title"}},
-        std::pair{&typography.panelTitle, std::pair{kPanelTitleSize, "panel title"}},
-        std::pair{&typography.body, std::pair{kBodySize, "body"}},
-        std::pair{&typography.annotation, std::pair{kAnnotationSize, "annotation"}},
+    struct FontRequest {
+        ImFont** target = nullptr;
+        float logicalSize = 0.0F;
+        std::string_view style{};
+        std::string_view role{};
     };
-    for (const auto& [target, request] : requests) {
-        auto font = ResolveNativePreviewFont(*ui, request.first, request.second);
+    const std::array requests{
+        FontRequest{&typography.chromeTitle, kChromeTitleSize, "Regular", "chrome title"},
+        FontRequest{&typography.panelTitle, kPanelTitleSize, "Regular", "panel title"},
+        FontRequest{&typography.deckSectionTitle, kPanelTitleSize, "SemiBold",
+                    "deck section title"},
+        FontRequest{&typography.body, kBodySize, "Regular", "body"},
+        FontRequest{&typography.annotation, kAnnotationSize, "Regular", "annotation"},
+    };
+    for (const FontRequest& request : requests) {
+        auto font =
+            ResolveNativePreviewFont(*ui, request.logicalSize, request.style, request.role);
         if (font.IsErr()) {
             return Result<EditorUiPreviewTypography>::Err(std::move(font).TakeError());
         }
-        *target = font.Unwrap();
+        *request.target = font.Unwrap();
     }
     return Result<EditorUiPreviewTypography>::Ok(typography);
 }

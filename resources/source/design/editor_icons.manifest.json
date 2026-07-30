@@ -215,14 +215,14 @@
       "role": "EditorSettings",
       "displayName": "Editor Settings",
       "class": "icon",
-      "source": "icons/20/icon-editor-settings-20-regular.svg",
+      "source": "icons/20/icon-editor-settings-20-filled.svg",
       "atlas": "duct_editor_icons"
     },
     {
-      "role": "EditorProjectFolder",
-      "displayName": "Editor Project Folder",
+      "role": "EditorProject",
+      "displayName": "Editor Project",
       "class": "icon",
-      "source": "icons/20/icon-editor-folder-node-20-filled.svg",
+      "source": "icons/20/icon-editor-project-20-filled.svg",
       "atlas": "duct_editor_icons"
     },
     {
@@ -293,6 +293,13 @@
       "displayName": "Editor Lock",
       "class": "icon",
       "source": "icons/20/icon-editor-lock-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorUnlock",
+      "displayName": "Editor Unlock",
+      "class": "icon",
+      "source": "icons/20/icon-editor-unlock-20-filled.svg",
       "atlas": "duct_editor_icons"
     },
     {
@@ -425,7 +432,14 @@
       "role": "EditorVisibility",
       "displayName": "Editor Visibility",
       "class": "icon",
-      "source": "icons/20/icon-editor-eye-20-filled.svg",
+      "source": "icons/20/icon-editor-visibility-20-regular.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorVisibilityOff",
+      "displayName": "Editor Visibility Off",
+      "class": "icon",
+      "source": "icons/20/icon-editor-visibility-off-20-regular.svg",
       "atlas": "duct_editor_icons"
     },
     {
@@ -464,10 +478,31 @@
       "atlas": "duct_editor_icons"
     },
     {
-      "role": "EditorFolderNode",
-      "displayName": "Editor Folder Node",
+      "role": "EditorSceneRoot",
+      "displayName": "Editor Scene Root",
       "class": "icon",
-      "source": "icons/20/icon-editor-folder-node-20-filled.svg",
+      "source": "icons/20/icon-editor-scene-root-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorCollection",
+      "displayName": "Editor Collection",
+      "class": "icon",
+      "source": "icons/20/icon-editor-collection-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorLayer",
+      "displayName": "Editor Layer",
+      "class": "icon",
+      "source": "icons/20/icon-editor-layer-20-filled.svg",
+      "atlas": "duct_editor_icons"
+    },
+    {
+      "role": "EditorSelectionSet",
+      "displayName": "Editor Selection Set",
+      "class": "icon",
+      "source": "icons/20/icon-editor-selection-set-20-filled.svg",
       "atlas": "duct_editor_icons"
     },
     {
