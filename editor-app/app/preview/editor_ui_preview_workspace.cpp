@@ -54,6 +54,7 @@ struct WorkspacePalette {
     ImU32 control = 0;
     ImU32 controlHover = 0;
     ImU32 inset = 0;
+    ImU32 thumbnail = 0;
     ImU32 popup = 0;
     ImU32 border = 0;
     ImU32 borderStrong = 0;
@@ -103,6 +104,7 @@ struct WorkspacePalette {
         assign(palette.control, ui_theme::UiColorRole::SurfaceControl),
         assign(palette.controlHover, ui_theme::UiColorRole::SurfaceControlHover),
         assign(palette.inset, ui_theme::UiColorRole::SurfaceInset),
+        assign(palette.thumbnail, ui_theme::UiColorRole::SurfaceThumbnail),
         assign(palette.popup, ui_theme::UiColorRole::SurfacePopup),
         assign(palette.border, ui_theme::UiColorRole::Border),
         assign(palette.borderStrong, ui_theme::UiColorRole::BorderStrong),
@@ -480,6 +482,9 @@ constexpr float kWorkspacePanelRounding = 3.0F;
 
 void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
     Fill(context.drawList, rect, context.palette.toolbar, kWorkspacePanelRounding);
+    // Headers must read as a separate strip, not blend into the panel body below.
+    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
+                   WithAlpha(context.palette.shadow, 160));
 }
 
 void DrawContextToolbarSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
@@ -1859,262 +1864,31 @@ void DrawDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, fl
     return Result<void>::Ok();
 }
 
-class SceneMapper {
-  public:
-    explicit SceneMapper(const EditorUiPreviewRect& rect)
-        : rect_(rect), scale_(std::max(rect.width / 1200.0F, rect.height / 720.0F)),
-          offsetX_(rect.x + (rect.width - 1200.0F * scale_) * 0.5F),
-          offsetY_(rect.y + (rect.height - 720.0F * scale_) * 0.5F) {}
-
-    [[nodiscard]] auto Point(float x, float y) const noexcept -> ImVec2 {
-        return {offsetX_ + x * scale_, offsetY_ + y * scale_};
-    }
-
-    [[nodiscard]] auto Scale(float value) const noexcept -> float { return value * scale_; }
-
-  private:
-    EditorUiPreviewRect rect_;
-    float scale_ = 1.0F;
-    float offsetX_ = 0.0F;
-    float offsetY_ = 0.0F;
-};
-
-template <std::size_t Size>
-void Polygon(PreviewDrawList& drawList, const SceneMapper& mapper,
-             const std::array<ImVec2, Size>& points, ImU32 color) {
-    std::array<ImVec2, Size> mapped{};
-    for (std::size_t index = 0; index < points.size(); ++index) {
-        mapped[index] = mapper.Point(points[index].x, points[index].y);
-    }
-    drawList.AddConvexPolyFilled(mapped.data(), static_cast<int>(mapped.size()), color);
-}
-
-void SceneLine(PreviewDrawList& drawList, const SceneMapper& mapper, float x0, float y0, float x1,
-               float y1, ImU32 color, float thickness = 1.0F) {
-    drawList.AddLine(mapper.Point(x0, y0), mapper.Point(x1, y1), color,
-                     std::max(1.0F, mapper.Scale(thickness)));
-}
-
-void SceneCircle(PreviewDrawList& drawList, const SceneMapper& mapper, float x, float y,
-                 float radius, ImU32 color) {
-    drawList.AddCircleFilled(mapper.Point(x, y), mapper.Scale(radius), color);
-}
-
-[[maybe_unused]] void DrawFoundryScene(DrawContext& context, const EditorUiPreviewRect& scene) {
+// Neutral stand-in for the rendered frame: a soft gradient with a horizon and a
+// perspective floor grid, so an empty viewport reads as a scene, not a hole.
+void DrawViewportBackdrop(DrawContext& context, const EditorUiPreviewRect& cell) {
     PreviewDrawList& drawList = context.drawList;
-    const SceneMapper map(scene);
-    drawList.PushClipRect(Min(scene), Max(scene), true);
-    drawList.AddRectFilledMultiColor(Min(scene), Max(scene), Srgb(13, 17, 18), Srgb(13, 17, 18),
-                                     Srgb(6, 8, 9), Srgb(6, 8, 9));
-    Fill(drawList, {scene.x, scene.y, scene.width, std::min(66.0F, scene.height * 0.1F)},
-         Srgb(3, 5, 6, 210));
+    drawList.PushClipRect(Min(cell), Max(cell), true);
+    const float right = cell.x + cell.width;
+    const float bottom = cell.y + cell.height;
+    const float horizonY = cell.y + cell.height * 0.42F;
+    drawList.AddRectFilledMultiColor({cell.x, cell.y}, {right, horizonY}, Srgb(33, 36, 38),
+                                     Srgb(33, 36, 38), Srgb(26, 29, 31), Srgb(26, 29, 31));
+    drawList.AddRectFilledMultiColor({cell.x, horizonY}, {right, bottom}, Srgb(24, 27, 29),
+                                     Srgb(24, 27, 29), Srgb(17, 19, 21), Srgb(17, 19, 21));
 
-    Polygon(drawList, map,
-            std::array{ImVec2{0, 118}, ImVec2{394, 175}, ImVec2{394, 386}, ImVec2{0, 554}},
-            Srgb(18, 19, 20));
-    Polygon(drawList, map,
-            std::array{ImVec2{0, 132}, ImVec2{355, 184}, ImVec2{355, 221}, ImVec2{0, 188}},
-            Srgb(50, 52, 53, 92));
-    constexpr std::array<float, 4> kLeftPosts{62.0F, 148.0F, 238.0F, 328.0F};
-    constexpr std::array<float, 4> kLeftBottom{520.0F, 483.0F, 444.0F, 405.0F};
-    for (std::size_t index = 0; index < kLeftPosts.size(); ++index) {
-        SceneLine(drawList, map, kLeftPosts[index], 128.0F + static_cast<float>(index) * 14.0F,
-                  kLeftPosts[index], kLeftBottom[index], Srgb(45, 49, 51, 150), 3.0F);
+    const ImU32 gridColor = Srgb(58, 63, 66, 84);
+    const ImVec2 vanish{cell.x + cell.width * 0.5F, horizonY};
+    constexpr int kRadialLines = 13;
+    for (int line = 0; line < kRadialLines; ++line) {
+        const float t =
+            static_cast<float>(line) / static_cast<float>(kRadialLines - 1) * 2.0F - 1.0F;
+        drawList.AddLine(vanish, {vanish.x + t * cell.width * 1.4F, bottom}, gridColor, 1.0F);
     }
-    SceneLine(drawList, map, -10, 212, 390, 243, Srgb(7, 10, 11, 245), 10.0F);
-    SceneLine(drawList, map, -10, 344, 390, 316, Srgb(7, 10, 11, 245), 10.0F);
-
-    Polygon(drawList, map,
-            std::array{ImVec2{811, 169}, ImVec2{1200, 102}, ImVec2{1200, 565}, ImVec2{811, 388}},
-            Srgb(17, 19, 20));
-    Polygon(drawList, map,
-            std::array{ImVec2{850, 180}, ImVec2{1200, 124}, ImVec2{1200, 192}, ImVec2{850, 219}},
-            Srgb(49, 52, 53, 82));
-    constexpr std::array<float, 4> kRightPosts{882.0F, 970.0F, 1064.0F, 1158.0F};
-    constexpr std::array<float, 4> kRightTop{165.0F, 151.0F, 133.0F, 115.0F};
-    constexpr std::array<float, 4> kRightBottom{421.0F, 459.0F, 502.0F, 545.0F};
-    for (std::size_t index = 0; index < kRightPosts.size(); ++index) {
-        SceneLine(drawList, map, kRightPosts[index], kRightTop[index], kRightPosts[index],
-                  kRightBottom[index], Srgb(43, 47, 49, 145), 3.0F);
+    for (float y = horizonY + 6.0F, step = 7.0F; y < bottom; y += step, step *= 1.45F) {
+        drawList.AddLine({cell.x, y}, {right, y}, gridColor, 1.0F);
     }
-    SceneLine(drawList, map, 836, 223, 1200, 194, Srgb(6, 9, 10), 10.0F);
-    SceneLine(drawList, map, 836, 314, 1200, 352, Srgb(6, 9, 10), 10.0F);
-
-    Polygon(drawList, map,
-            std::array{ImVec2{394, 175}, ImVec2{811, 169}, ImVec2{811, 388}, ImVec2{394, 386}},
-            Srgb(11, 14, 15));
-    SceneLine(drawList, map, 394, 183, 811, 178, Srgb(44, 48, 50, 105), 2.0F);
-    SceneLine(drawList, map, 394, 378, 811, 380, Srgb(3, 5, 6), 8.0F);
-    constexpr std::array<float, 5> kBulkheadPosts{418.0F, 504.0F, 602.0F, 700.0F, 786.0F};
-    for (const float post : kBulkheadPosts) {
-        SceneLine(drawList, map, post, 178, post, 382, Srgb(31, 36, 38, 135), 2.0F);
-    }
-
-    const ImVec2 turbineCenter = map.Point(602, 273);
-    drawList.AddCircleFilled(turbineCenter, map.Scale(91), Srgb(5, 7, 8));
-    drawList.AddCircle(turbineCenter, map.Scale(92), Srgb(50, 55, 57), 64,
-                       std::max(1.0F, map.Scale(4.0F)));
-    drawList.AddCircle(turbineCenter, map.Scale(73), Srgb(27, 32, 34), 64,
-                       std::max(1.0F, map.Scale(5.0F)));
-    drawList.AddCircle(turbineCenter, map.Scale(29), Srgb(62, 68, 70), 48,
-                       std::max(1.0F, map.Scale(3.0F)));
-    constexpr float kTurn = 6.2831853F;
-    for (int blade = 0; blade < 10; ++blade) {
-        const float angle = kTurn * static_cast<float>(blade) / 10.0F;
-        const ImVec2 inner =
-            map.Point(602.0F + std::cos(angle) * 31.0F, 273.0F + std::sin(angle) * 31.0F);
-        const ImVec2 outer = map.Point(602.0F + std::cos(angle + 0.18F) * 68.0F,
-                                       273.0F + std::sin(angle + 0.18F) * 68.0F);
-        drawList.AddLine(inner, outer, Srgb(39, 45, 47), std::max(1.0F, map.Scale(6.0F)));
-    }
-    drawList.AddCircleFilled(turbineCenter, map.Scale(12), Srgb(72, 78, 80));
-    drawList.AddCircleFilled(turbineCenter, map.Scale(5), Srgb(18, 22, 23));
-
-    SceneLine(drawList, map, 405, 202, 799, 198, Srgb(4, 6, 7), 7.0F);
-    SceneLine(drawList, map, 405, 347, 799, 350, Srgb(4, 6, 7), 8.0F);
-    constexpr std::array<float, 6> kTrussPoints{427.0F, 494.0F, 561.0F, 628.0F, 695.0F, 762.0F};
-    for (std::size_t index = 0; index + 1 < kTrussPoints.size(); ++index) {
-        const float x0 = kTrussPoints[index];
-        const float x1 = kTrussPoints[index + 1];
-        SceneLine(drawList, map, x0, 202, x1, 233, Srgb(34, 39, 41, 160), 2.0F);
-        SceneLine(drawList, map, x0, 233, x1, 202, Srgb(34, 39, 41, 160), 2.0F);
-    }
-
-    SceneLine(drawList, map, 402, 360, 812, 362, Srgb(53, 58, 60, 190), 4.0F);
-    SceneLine(drawList, map, 402, 333, 812, 335, Srgb(42, 47, 49, 180), 2.0F);
-    constexpr std::array<float, 8> kRailPosts{414.0F, 468.0F, 522.0F, 576.0F,
-                                              630.0F, 684.0F, 738.0F, 792.0F};
-    for (const float post : kRailPosts) {
-        SceneLine(drawList, map, post, 333, post, 362, Srgb(47, 52, 54, 185), 2.0F);
-    }
-
-    SceneLine(drawList, map, 858, 244, 1098, 223, Srgb(49, 54, 56, 180), 5.0F);
-    SceneLine(drawList, map, 858, 263, 1098, 244, Srgb(20, 24, 25, 220), 3.0F);
-    SceneLine(drawList, map, 1032, 153, 1032, 354, Srgb(61, 66, 68, 165), 5.0F);
-    SceneLine(drawList, map, 1060, 148, 1060, 366, Srgb(34, 39, 41, 190), 4.0F);
-
-    // Sparse warm work lights break the graphite chassis without turning the viewport orange.
-    SceneLine(drawList, map, 334, 188, 364, 188, Srgb(246, 143, 62), 3.0F);
-    SceneLine(drawList, map, 937, 168, 967, 168, Srgb(248, 145, 58), 3.0F);
-
-    Polygon(drawList, map,
-            std::array{ImVec2{0, 720}, ImVec2{1200, 720}, ImVec2{811, 383}, ImVec2{394, 383}},
-            Srgb(7, 8, 9));
-    constexpr std::array<float, 12> kFloorEnds{50.0F,  150.0F, 250.0F, 350.0F, 450.0F,  550.0F,
-                                               650.0F, 750.0F, 850.0F, 950.0F, 1050.0F, 1150.0F};
-    for (const float floorEnd : kFloorEnds) {
-        SceneLine(drawList, map, 600, 375, floorEnd, 720, Srgb(38, 41, 43, 94), 1.0F);
-    }
-    constexpr std::array<std::array<float, 3>, 7> kFloorRows{
-        std::array{383.0F, 823.0F, 397.0F}, std::array{349.0F, 851.0F, 419.0F},
-        std::array{313.0F, 883.0F, 444.0F}, std::array{270.0F, 920.0F, 474.0F},
-        std::array{218.0F, 966.0F, 511.0F}, std::array{151.0F, 1025.0F, 559.0F},
-        std::array{64.0F, 1107.0F, 622.0F}};
-    for (const auto& row : kFloorRows) {
-        SceneLine(drawList, map, row[0], row[2], row[1], row[2], Srgb(38, 41, 43, 94), 1.0F);
-    }
-    SceneLine(drawList, map, 600, 375, 600, 720, Srgb(191, 76, 22, 110), 1.4F);
-    SceneLine(drawList, map, 0, 535, 1200, 535, Srgb(55, 70, 73, 74), 1.2F);
-
-    drawList.AddEllipseFilled(map.Point(651, 527), {map.Scale(98), map.Scale(27)},
-                              Srgb(1, 2, 2, 170));
-    Polygon(drawList, map,
-            std::array{ImVec2{392, 399}, ImVec2{470, 380}, ImVec2{538, 402}, ImVec2{456, 425}},
-            Srgb(76, 84, 86));
-    Polygon(drawList, map,
-            std::array{ImVec2{392, 399}, ImVec2{456, 425}, ImVec2{456, 512}, ImVec2{392, 479}},
-            Srgb(34, 41, 43));
-    Polygon(drawList, map,
-            std::array{ImVec2{456, 425}, ImVec2{538, 402}, ImVec2{538, 484}, ImVec2{456, 512}},
-            Srgb(50, 58, 61));
-
-    Polygon(drawList, map,
-            std::array{ImVec2{787, 413}, ImVec2{849, 397}, ImVec2{901, 416}, ImVec2{835, 435}},
-            Srgb(85, 74, 54));
-    Polygon(drawList, map,
-            std::array{ImVec2{787, 413}, ImVec2{835, 435}, ImVec2{835, 491}, ImVec2{787, 466}},
-            Srgb(43, 40, 33));
-    Polygon(drawList, map,
-            std::array{ImVec2{835, 435}, ImVec2{901, 416}, ImVec2{901, 470}, ImVec2{835, 491}},
-            Srgb(62, 57, 44));
-
-    Polygon(drawList, map,
-            std::array{ImVec2{186, 474}, ImVec2{254, 447}, ImVec2{286, 460}, ImVec2{216, 489}},
-            Srgb(65, 74, 77));
-    Polygon(drawList, map,
-            std::array{ImVec2{186, 474}, ImVec2{216, 489}, ImVec2{216, 553}, ImVec2{186, 536}},
-            Srgb(31, 38, 40));
-    Polygon(drawList, map,
-            std::array{ImVec2{216, 489}, ImVec2{286, 460}, ImVec2{286, 522}, ImVec2{216, 553}},
-            Srgb(45, 53, 56));
-
-    Polygon(drawList, map,
-            std::array{ImVec2{460, 565}, ImVec2{538, 532}, ImVec2{573, 550}, ImVec2{491, 586}},
-            Srgb(70, 60, 42));
-    Polygon(drawList, map,
-            std::array{ImVec2{460, 565}, ImVec2{491, 586}, ImVec2{491, 626}, ImVec2{460, 604}},
-            Srgb(35, 32, 27));
-    Polygon(drawList, map,
-            std::array{ImVec2{491, 586}, ImVec2{573, 550}, ImVec2{573, 589}, ImVec2{491, 626}},
-            Srgb(52, 47, 36));
-
-    const ImU32 kFrameColor = Srgb(73, 82, 84, 190);
-    SceneLine(drawList, map, 902, 384, 902, 226, kFrameColor, 9.0F);
-    SceneLine(drawList, map, 925, 384, 925, 226, kFrameColor, 9.0F);
-    SceneLine(drawList, map, 902, 252, 994, 252, kFrameColor, 9.0F);
-    SceneLine(drawList, map, 902, 300, 994, 300, kFrameColor, 9.0F);
-    SceneLine(drawList, map, 910, 239, 986, 287, Srgb(44, 51, 53), 4.0F);
-    SceneLine(drawList, map, 910, 287, 986, 239, Srgb(44, 51, 53), 4.0F);
-    SceneLine(drawList, map, 298, 377, 298, 251, kFrameColor, 8.0F);
-    SceneLine(drawList, map, 319, 377, 319, 251, kFrameColor, 8.0F);
-    SceneLine(drawList, map, 298, 274, 374, 274, kFrameColor, 8.0F);
-    SceneLine(drawList, map, 298, 317, 374, 317, kFrameColor, 8.0F);
-    SceneLine(drawList, map, 305, 262, 367, 306, Srgb(42, 49, 51), 4.0F);
-    SceneLine(drawList, map, 305, 306, 367, 262, Srgb(42, 49, 51), 4.0F);
-
-    SceneCircle(drawList, map, 328, 232, 5, Srgb(240, 136, 53));
-    SceneCircle(drawList, map, 947, 212, 5, Srgb(240, 136, 53));
-
-    Polygon(drawList, map,
-            std::array{ImVec2{585, 391}, ImVec2{671, 366}, ImVec2{745, 400}, ImVec2{654, 429}},
-            Srgb(73, 82, 84));
-    Polygon(drawList, map,
-            std::array{ImVec2{585, 391}, ImVec2{654, 429}, ImVec2{654, 548}, ImVec2{585, 504}},
-            Srgb(34, 42, 44));
-    Polygon(drawList, map,
-            std::array{ImVec2{654, 429}, ImVec2{745, 400}, ImVec2{745, 516}, ImVec2{654, 548}},
-            Srgb(51, 60, 63));
-    const ImU32 kSelection = Srgb(244, 112, 24);
-    SceneLine(drawList, map, 585, 391, 671, 366, kSelection, 2.0F);
-    SceneLine(drawList, map, 671, 366, 745, 400, kSelection, 2.0F);
-    SceneLine(drawList, map, 745, 400, 745, 516, kSelection, 2.0F);
-    SceneLine(drawList, map, 745, 516, 654, 548, kSelection, 2.0F);
-    SceneLine(drawList, map, 654, 548, 585, 504, kSelection, 2.0F);
-    SceneLine(drawList, map, 585, 504, 585, 391, kSelection, 2.0F);
-    SceneLine(drawList, map, 585, 391, 654, 429, kSelection, 2.0F);
-    SceneLine(drawList, map, 654, 429, 745, 400, kSelection, 2.0F);
-    SceneLine(drawList, map, 654, 429, 654, 548, kSelection, 2.0F);
-    SceneLine(drawList, map, 596, 408, 644, 435, Srgb(167, 184, 185, 110), 1.2F);
-    SceneLine(drawList, map, 667, 431, 732, 411, Srgb(167, 184, 185, 110), 1.2F);
-    Polygon(drawList, map,
-            std::array{ImVec2{676, 454}, ImVec2{717, 454}, ImVec2{717, 479}, ImVec2{676, 479}},
-            Srgb(42, 54, 56));
-    SceneCircle(drawList, map, 687, 466, 4, Srgb(231, 126, 39));
-    SceneCircle(drawList, map, 702, 466, 4, Srgb(110, 135, 144));
-
-    SceneCircle(drawList, map, 664, 418, 7, Srgb(216, 223, 221));
-    SceneLine(drawList, map, 664, 418, 740, 418, Srgb(226, 79, 79), 4.0F);
-    Polygon(drawList, map, std::array{ImVec2{740, 418}, ImVec2{728, 412}, ImVec2{728, 424}},
-            Srgb(240, 107, 107));
-    SceneLine(drawList, map, 664, 418, 630, 357, Srgb(95, 189, 103), 4.0F);
-    Polygon(drawList, map, std::array{ImVec2{630, 357}, ImVec2{631, 371}, ImVec2{641, 365}},
-            Srgb(114, 208, 121));
-    SceneLine(drawList, map, 664, 418, 634, 464, Srgb(76, 142, 224), 4.0F);
-    Polygon(drawList, map, std::array{ImVec2{634, 464}, ImVec2{636, 451}, ImVec2{645, 457}},
-            Srgb(102, 164, 237));
-    drawList.AddCircle(map.Point(664, 418), map.Scale(18), Srgb(240, 164, 81, 204), 24,
-                       std::max(1.0F, map.Scale(1.2F)));
-
+    drawList.AddLine({cell.x, horizonY}, {right, horizonY}, Srgb(64, 70, 73, 90), 1.0F);
     drawList.PopClipRect();
 }
 
@@ -2325,6 +2099,7 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
         const EditorUiPreviewRect cell =
             context.state.viewportQuad ? layout.viewportCells[index] : layout.viewport;
         const bool active = index == activeCell;
+        DrawViewportBackdrop(context, cell);
 
         // Clicking anywhere in a cell makes it the active one.  Registered before the
         // overlay controls so those keep priority on their own rects.
@@ -3120,7 +2895,7 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
             }
         }
         if (rows[index].selected) {
-            Fill(context.drawList, row, context.palette.raised);
+            Fill(context.drawList, row, context.palette.surfaceSelected);
             Fill(context.drawList, {row.x, row.y, 2.0F, row.height}, context.palette.accent);
         } else if (interaction.hovered) {
             // Tree rows are content, not raised controls. Match the inspector section's
@@ -4536,7 +4311,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         auto folderIcon =
             Icon(context, ui_theme::EditorIconRole::EditorAssetFolder,
                  {row.x + indent + 16.0F, row.y + 2.0F, 24.0F, 24.0F},
-                 Srgb(255, 254, 86));
+                 Srgb(201, 164, 73));
         if (folderIcon.IsErr()) {
             ImGui::PopID();
             context.drawList.PopClipRect();
@@ -4560,7 +4335,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
 
 [[nodiscard]] auto DrawAssetPreview(DrawContext& context, const EditorUiPreviewRect& preview,
                                     const AssetCardDescriptor& asset) -> Result<void> {
-    Fill(context.drawList, preview, context.palette.inset, 1.0F);
+    Fill(context.drawList, preview, context.palette.thumbnail, 2.0F);
     const ImVec2 center{preview.x + preview.width * 0.5F, preview.y + preview.height * 0.5F};
     switch (asset.preview) {
     case AssetPreviewKind::Material:
@@ -4584,9 +4359,17 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         return Result<void>::Ok();
     }
     case AssetPreviewKind::Mesh:
-    case AssetPreviewKind::Prefab:
-        return Icon(context, asset.icon, {center.x - 19.0F, center.y - 19.0F, 38.0F, 38.0F},
+    case AssetPreviewKind::Prefab: {
+        // Icon-only cards carry a muted per-type strip so mesh/prefab tiles are
+        // distinguishable at a glance without another loud color.
+        const ImU32 typeStrip = asset.preview == AssetPreviewKind::Mesh
+                                    ? Srgb(91, 132, 172, 200)
+                                    : Srgb(79, 163, 160, 200);
+        Fill(context.drawList,
+             {preview.x, preview.y + preview.height - 3.0F, preview.width, 3.0F}, typeStrip);
+        return Icon(context, asset.icon, {center.x - 16.0F, center.y - 18.0F, 32.0F, 32.0F},
                     0xFFFFFFFFU);
+    }
     }
     return Result<void>::Err(ErrorCode::InvalidData, "Asset preview kind is invalid",
                              ErrorSubsystem::Editor);
@@ -4674,14 +4457,14 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     ImGui::PushID("asset-content");
     const bool popupOpen = state.addMenuOpen || state.filterMenuOpen || state.sortMenuOpen;
     if (state.viewMode == EditorUiPreviewAssetViewMode::Grid) {
-        constexpr float kGap = 7.0F;
+        constexpr float kGap = 10.0F;
         for (std::size_t visibleIndex = 0; visibleIndex < visible.count; ++visibleIndex) {
             const std::size_t column = visibleIndex % layout.columns;
             const std::size_t row = visibleIndex / layout.columns;
             const EditorUiPreviewRect card{
-                itemViewport.x + 8.0F +
+                itemViewport.x + 10.0F +
                     static_cast<float>(column) * (layout.itemWidth + kGap),
-                itemViewport.y + 8.0F + static_cast<float>(row) * (layout.itemHeight + kGap) -
+                itemViewport.y + 10.0F + static_cast<float>(row) * (layout.itemHeight + kGap) -
                     state.contentScroll,
                 layout.itemWidth,
                 layout.itemHeight,
@@ -4709,7 +4492,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
             if (selected) {
                 Stroke(context.drawList, card, context.palette.accent, 1.5F, 1.5F);
             }
-            const float previewHeight = std::max(38.0F, card.height - 35.0F);
+            const float previewHeight = std::max(38.0F, card.height - 38.0F);
             auto preview = DrawAssetPreview(
                 context, {card.x + 4.0F, card.y + 4.0F, card.width - 8.0F, previewHeight}, asset);
             if (preview.IsErr()) {
@@ -4717,9 +4500,9 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
                 context.drawList.PopClipRect();
                 return preview;
             }
-            Text(context, {card.x + 5.0F, card.y + previewHeight + 9.0F}, asset.label,
+            Text(context, {card.x + 5.0F, card.y + previewHeight + 7.0F}, asset.label,
                  selected ? context.palette.text : context.palette.textSecondary, kFontBody);
-            Text(context, {card.x + 5.0F, card.y + previewHeight + 24.0F}, asset.type,
+            Text(context, {card.x + 5.0F, card.y + previewHeight + 22.0F}, asset.type,
                  context.palette.textMuted, kFontAnnotation);
         }
     } else {

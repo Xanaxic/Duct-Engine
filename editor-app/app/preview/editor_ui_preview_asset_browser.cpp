@@ -8,7 +8,7 @@ namespace duct::editor {
 namespace {
 
 constexpr float kScrollbarWidth = 11.0F;
-constexpr float kGridGap = 7.0F;
+constexpr float kGridGap = 10.0F;
 constexpr std::array<float, 3> kThumbnailWidths{88.0F, 112.0F, 140.0F};
 constexpr float kListRowHeight = 24.0F;
 
@@ -18,16 +18,16 @@ constexpr float kListRowHeight = 24.0F;
     EditorUiPreviewAssetContentLayout layout{};
     layout.contentWidth = std::max(1.0F, width);
     layout.itemWidth = kThumbnailWidths[std::min(thumbnailSize, kThumbnailWidths.size() - 1)];
-    layout.itemHeight = layout.itemWidth * 0.62F + 35.0F;
-    const float usableWidth = std::max(layout.itemWidth, layout.contentWidth - 16.0F);
+    layout.itemHeight = layout.itemWidth * 0.62F + 38.0F;
+    const float usableWidth = std::max(layout.itemWidth, layout.contentWidth - 20.0F);
     layout.columns = std::max<std::size_t>(
         1, static_cast<std::size_t>((usableWidth + kGridGap) / (layout.itemWidth + kGridGap)));
     const std::size_t rows =
         itemCount == 0 ? 0 : (itemCount + layout.columns - 1) / layout.columns;
     layout.contentHeight =
         rows == 0 ? 0.0F
-                  : 8.0F + static_cast<float>(rows) * (layout.itemHeight + kGridGap) - kGridGap +
-                        8.0F;
+                  : 10.0F + static_cast<float>(rows) * (layout.itemHeight + kGridGap) - kGridGap +
+                        10.0F;
     return layout;
 }
 
