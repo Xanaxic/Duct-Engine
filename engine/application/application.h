@@ -54,6 +54,9 @@ struct ApplicationDesc {
     std::optional<std::filesystem::path> engineResourceRoot;
     bool enableRendering = true;
     bool renderPathRequiresEngineResources = false;
+    // Optional presentation capability required by capture/diagnostic render paths. Product
+    // paths leave this disabled; enabling it requires the primary swapchain to support CopySrc.
+    bool requireSwapchainTransferSource = false;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
     platform::WindowSystemPreference windowSystemPreference =
         platform::WindowSystemPreference::Automatic;

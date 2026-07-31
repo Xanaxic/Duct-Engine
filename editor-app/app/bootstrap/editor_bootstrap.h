@@ -42,6 +42,10 @@ struct EditorBootstrapDesc {
     std::optional<std::filesystem::path> engineResourceRoot;
     // Dev-only app-local editor workspace visual experiment.
     bool editorUiPreview = false;
+    // App-private raw GPU capture output for the Editor UI visual harness.
+    std::optional<std::filesystem::path> editorUiPreviewCaptureOutput;
+    // Optional harness-owned arm file. Capture waits until this path exists.
+    std::optional<std::filesystem::path> editorUiPreviewCaptureArmFile;
     // Dev-only deterministic Project Manager scenario. The formal entry uses the same renderer.
     bool pmVisualPreview = false;
     // App-private synchronization for the visual capture harness.

@@ -126,6 +126,8 @@ struct EditorProjectManagerLaunchDesc {
 
 struct EditorUiPreviewLaunchDesc {
     std::optional<std::filesystem::path> engineResourceRoot;
+    std::optional<std::filesystem::path> visualCaptureOutput;
+    std::optional<std::filesystem::path> visualCaptureArmFile;
 };
 
 /// Build and run the editor application: injects EditorRenderPath via

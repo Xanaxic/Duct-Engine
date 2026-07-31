@@ -338,12 +338,19 @@ auto RunEditorUiPreview(const EditorUiPreviewLaunchDesc& launchDesc) -> duct::Re
                              "Editor UI preview is unavailable in release editor builds",
                              ErrorSubsystem::Editor);
 #else
+    if (launchDesc.visualCaptureArmFile.has_value() &&
+        !launchDesc.visualCaptureOutput.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor UI capture arm file requires an Editor UI capture output",
+                                 ErrorSubsystem::Editor);
+    }
     const platform::WindowChromeMode windowChromeMode = DefaultProjectManagerWindowChromeMode();
     app::ApplicationDesc desc;
     desc.configPath = "config/project_manager.toml";
     desc.projectPath.reset();
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
+    desc.requireSwapchainTransferSource = launchDesc.visualCaptureOutput.has_value();
     desc.windowChromeMode = windowChromeMode;
     desc.windowSystemPreference = DefaultProjectManagerWindowSystemPreference();
     desc.windowSizeConstraints = platform::WindowSizeConstraints{
@@ -354,10 +361,13 @@ auto RunEditorUiPreview(const EditorUiPreviewLaunchDesc& launchDesc) -> duct::Re
         .accessibleHorizontalSpan = 64,
     };
     desc.renderPathFactory =
-        [windowChromeMode](
+        [windowChromeMode, visualCaptureOutput = launchDesc.visualCaptureOutput,
+         visualCaptureArmFile = launchDesc.visualCaptureArmFile](
             app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
         ProjectManagerRenderPathDesc pathDesc{
             .editorUiPreview = true,
+            .editorUiPreviewCaptureOutput = visualCaptureOutput,
+            .editorUiPreviewCaptureArmFile = visualCaptureArmFile,
             .windowChromeMode = windowChromeMode,
         };
         auto pathResult = ProjectManagerRenderPath::Create(

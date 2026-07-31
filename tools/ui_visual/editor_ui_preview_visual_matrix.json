@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "capture_contract": "app-owned-gpu-readback",
+  "baselines": [
+    {
+      "id": "scene-default__dpi100__maximized__2560x1392",
+      "scenario": "scene-default",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "53AEE6BF990E0C2CF71860DCF5400FA28D3E9DF24331EC47CDD7CF80354CD82B",
+      "png_sha256": "05F859EDB470A9FDEFA4992CC0FD64B9A60B39540D1116DECCA1636C5E831927",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/scene-default__dpi100__maximized__2560x1392.png"
+    }
+  ]
+}

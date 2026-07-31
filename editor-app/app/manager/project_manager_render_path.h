@@ -41,6 +41,10 @@ struct ProjectManagerRenderPathDesc {
     // Dev-only editor workspace visual experiment. Reuses the proven UI-only render lifecycle
     // but draws an app-local raw ImGui surface instead of the Project Manager route.
     bool editorUiPreview = false;
+    // Dev-only app-owned GPU capture destination. Presence enables the capture seam.
+    std::optional<std::filesystem::path> editorUiPreviewCaptureOutput;
+    // Optional harness-owned arm file. Capture waits until this path exists.
+    std::optional<std::filesystem::path> editorUiPreviewCaptureArmFile;
     ProjectManagerLaunchRequestSink* launchRequestSink = nullptr;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
 };

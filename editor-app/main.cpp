@@ -159,6 +159,34 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstr
             outArgs.editorUiPreview = true;
             continue;
         }
+        if (arg == DUCT_NATIVE_ARG("--editor-preview-capture-output")) {
+            if (i + 1 >= argc) {
+                std::cerr << "--editor-preview-capture-output requires a path\n";
+                return false;
+            }
+            auto captureOutput = ParsePathArgument(argv[++i]);
+            if (captureOutput.IsErr()) {
+                std::cerr << captureOutput.GetError().Message() << '\n';
+                return false;
+            }
+            outArgs.editorUiPreview = true;
+            outArgs.editorUiPreviewCaptureOutput = std::move(captureOutput).Unwrap();
+            continue;
+        }
+        if (arg == DUCT_NATIVE_ARG("--editor-preview-capture-arm-file")) {
+            if (i + 1 >= argc) {
+                std::cerr << "--editor-preview-capture-arm-file requires a path\n";
+                return false;
+            }
+            auto armFile = ParsePathArgument(argv[++i]);
+            if (armFile.IsErr()) {
+                std::cerr << armFile.GetError().Message() << '\n';
+                return false;
+            }
+            outArgs.editorUiPreview = true;
+            outArgs.editorUiPreviewCaptureArmFile = std::move(armFile).Unwrap();
+            continue;
+        }
         if (arg == DUCT_NATIVE_ARG("--pm-visual-preview")) {
             outArgs.pmVisualPreview = true;
             continue;
@@ -247,6 +275,8 @@ int main(int argc, char** argv) {
         launchArgs.editorUiPreview
             ? duct::editor::RunEditorUiPreview(duct::editor::EditorUiPreviewLaunchDesc{
                   .engineResourceRoot = launchArgs.engineResourceRoot,
+                  .visualCaptureOutput = launchArgs.editorUiPreviewCaptureOutput,
+                  .visualCaptureArmFile = launchArgs.editorUiPreviewCaptureArmFile,
               })
             : duct::editor::RunEditorBootstrap(launchArgs);
     if (result.IsErr()) {

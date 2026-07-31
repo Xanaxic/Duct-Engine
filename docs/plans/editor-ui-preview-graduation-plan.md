@@ -1,0 +1,193 @@
+# Editor UI Preview 正式化迁移计划
+
+Status: in progress; G0 capture foundation established
+
+Branch: `codex/editor-ui-preview`
+
+## 1. 结论
+
+迁移目标不是“用 DGUI 重画一个相似版本”，而是让当前批准的 Preview 视觉实现逐块成为正式
+Editor 的唯一实现。
+
+采用受控替换路线：
+
+1. 先冻结可验证的视觉真值；
+2. 补齐 DGUI 当前缺失的底层能力；
+3. 把视觉算法抽成 Duct-owned widgets；
+4. 把页面组合拆成无业务 IO 的 surfaces；
+5. Preview 和正式 Editor 共用同一套 widgets/surfaces；
+6. 视觉与交互通过后，正式入口切换并删除旧 Preview renderer。
+
+禁止两种做法：
+
+- 把 5700 行文件按函数机械切成多个仍然直接调用 ImGui 的文件；
+- 用现有通用控件近似替换，再靠人工反复调到“差不多”。
+
+## 2. 当前问题
+
+- `editor_ui_preview_workspace.cpp` 同时持有绘制算法、布局、交互、临时 UI 状态、假业务数据和
+  页面组合。
+- Preview 仍直接调用 Dear ImGui / `ImDrawList`；当前架构检查会报告 261 条 native UI 边界
+  违规。
+- 当前 DGUI Canvas 和输入合同不足以无损承接 Preview：缺少渐变矩形、Bezier、椭圆、凸多边形、
+  前景绘制，以及完整的滚轮、拖拽、光标、键盘事件合同。
+- 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
+- Editor Preview 尚无 Project Manager 那样的自动截图矩阵，无法证明重构没有视觉退化。
+
+## 3. 最终运行路径
+
+```text
+Platform events
+  -> ImGui backend
+  -> DGUI primitives / interaction
+  -> editor_widgets
+  -> editor_surfaces
+  -> EditorShell / EditorWorkbench
+  -> real services and commands
+```
+
+所有权固定如下：
+
+| 层 | 负责 | 不负责 |
+|---|---|---|
+| DGUI | native 绘制、命中、focus、clip、scroll、drag、输入转换 | Editor 语义和页面布局 |
+| editor_widgets | 被批准的控件视觉、局部布局、局部交互结果 | 业务数据和 IO |
+| editor_surfaces | 页面组合、响应式规则、ViewModel 校验、Intent 聚合 | filesystem、scene command、应用生命周期 |
+| EditorWorkbench/App | 真实数据、持久 UI 状态、命令执行、错误反馈 | 控件像素绘制 |
+| Preview route | 固定测试数据、场景切换、视觉捕获 | 产品 IO 和另一套 renderer |
+
+正式数据流采用三个明确合同：
+
+- `EditorWorkspaceViewModel`：当前帧只读数据；
+- `EditorWorkspaceUiState`：tab、展开状态、scroll、splitter、popup 等持久 UI 状态；
+- `EditorWorkspaceIntent`：选择、导航、修改属性、执行命令等用户意图。
+
+Preview 用固定 fixture 构造同样的 ViewModel 和 UiState；正式 Workbench 用真实服务构造它们并
+执行 Intent。两条入口不得各自维护一套绘制代码。
+
+## 4. 视觉不降级合同
+
+### 4.1 视觉真值
+
+迁移前建立 Editor Preview baseline matrix，至少覆盖：
+
+- 100% 与 150% DPI；
+- restored 与 maximized；
+- Scene / Materials / Animation / Profiler；
+- 默认、hover、pressed、selected、focused、disabled；
+- Context Deck 开关、Scene/Layers/Sets、Inspector section 展开折叠；
+- Asset Browser 的 grid/list、目录收折、splitter 拖拽、需要和不需要 scrollbar 两种状态。
+
+基准更新必须由用户明确批准；测试不得自动刷新基准，也不得用扩大容差隐藏差异。
+
+### 4.2 视觉算法归属
+
+- 颜色角色和全局字体进入正式 Editor theme source；不得修改 Project Manager 主题来调 Editor。
+- 控件高度、局部内边距、线宽、圆角、文字基线、图标尺寸进入对应 widget style/metrics。
+- 不把所有 1–4 px 细节塞进全局 Theme，也不在 Surface 中散落 magic number。
+- Inspector Section 的多层 relief 是明确的专用 variant；其他组件禁止复用。
+- recessed divider 只用于短小工具组分隔；大区域继续依靠 surface 色阶，不恢复白色闭合边框。
+- splitter、scrollbar、asset card、tab、header 等批准过的几何和状态必须成为可测试合同。
+
+## 5. 实现批次
+
+### G0 — 冻结证据，不改 UI
+
+- 新增 Editor Preview 捕获脚本、场景矩阵、baseline manifest 和截图目录。
+- 建立颜色、字号、几何、分割线、阴影和交互状态 ledger。
+- 为纯布局算法补数值测试，特别是 Asset Browser、splitter 和非 overlay scrollbar。
+
+完成门：当前 Preview 可重复生成同一套视觉证据。
+
+当前检查点：默认 Scene 已改用 app-owned GPU readback 捕获。主视觉基准来自当前真实
+2560×1440 显示器的最大化工作区：100% DPI、client/framebuffer 2560×1392；三次独立启动的
+像素 SHA-256 完全一致。1920×1080 与其余场景、交互状态矩阵仍待补齐。
+
+### G1 — 补齐 DGUI 能力
+
+只增加 Preview 已经真实使用的能力：
+
+- Canvas：multicolor fill、outline circle、ellipse、Bezier、convex polygon、foreground layer；
+- Interaction：wheel、mouse delta、drag lifecycle、cursor、常用键和文本输入事件；
+- Layout：可占位 scrollbar、splitter、裁剪和稳定坐标转换；
+- 明确 DIP、framebuffer pixel 和 sRGB8 的转换及 pixel snapping。
+
+完成门：DGUI 单元测试通过；上层 public header 不暴露任何 ImGui 类型。
+
+### G2 — 建立 Editor Visual Kit
+
+按视觉语义提取，而不是按截图区域随意切函数：
+
+- surface/header/divider/relief；
+- workspace tab、local tab、toolbar button、tool rail；
+- field、dropdown、toggle、checkbox、segmented control；
+- tree row、property row、inspector section；
+- asset card、breadcrumb、search/filter/sort、grid/list、thumbnail slider；
+- splitter 和非 overlay scrollbar。
+
+每个 widget 接受显式 model/style，返回 typed interaction；不得持有业务对象或全局 Preview
+状态。
+
+完成门：每个视觉状态有确定几何测试，并进入截图矩阵。
+
+### G3 — 拆分无状态 Surfaces
+
+建议拆成：
+
+- workspace shell / global toolbar / context toolbar；
+- scene viewport / context deck / tool rail；
+- hierarchy / scene tabs；
+- inspector；
+- asset browser / console / output；
+- materials；
+- animation；
+- profiler。
+
+Surface 只组织 widgets，并返回 Intent。先由 Preview adapter 调用；每迁移一块，就删除原文件中
+对应的旧绘制函数，禁止同一区域保留两套 renderer。
+
+完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
+widgets/surfaces 绘制。
+
+### G4 — 接入正式 Editor
+
+- Workbench 从真实 document、selection、asset、viewport、command 服务构造 ViewModel。
+- UiState 由正式 workspace owner 持有，进入布局持久化时再定义版本化 schema。
+- Intent 映射到现有 command/service；不存在的产品能力显式 disabled 或返回错误，不用假数据兜底。
+- 固定顶层 chrome 与工作区骨架；主要区域只通过批准的 splitter 调整。
+- 若未来确实需要 docking，只为明确的可停靠区域增加，不让 native dockspace 重新接管全部视觉。
+
+完成门：正常 Editor 和 Preview 对同一状态产生同一组件树与视觉结果。
+
+### G5 — 切换与清理
+
+- 默认 Editor 入口切到新 workspace surfaces。
+- 删除 Preview 内的 native draw wrapper、静态大状态和旧 renderer。
+- 删除 `editor-app` 对 `imgui::imgui` 的 Preview 临时链接。
+- 删除架构检查临时豁免。
+- native UI boundary checker、构建、单元测试和视觉矩阵全部通过。
+
+## 6. 提交顺序
+
+1. `test(editor-ui): freeze preview visual matrix`
+2. `feat(dgui): close editor preview canvas and interaction gaps`
+3. `feat(editor-widgets): add approved editor visual kit`
+4. `refactor(editor-ui): migrate workspace shell and scene surfaces`
+5. `refactor(editor-ui): migrate inspector and hierarchy surfaces`
+6. `refactor(editor-ui): migrate asset browser surface`
+7. `refactor(editor-ui): migrate materials animation and profiler surfaces`
+8. `feat(editor): connect workspace surfaces to product state and intents`
+9. `refactor(editor-ui): remove native preview renderer`
+
+每个提交都必须保持 Preview 可启动，并通过对应的视觉矩阵；不能等全部拆完后再统一修视觉。
+
+## 7. 首个执行范围
+
+第一轮只做 G0 和 G1 的设计闭合：
+
+1. 建立视觉状态清单与捕获入口；
+2. 把 Preview 使用到的 native primitive / input 逐项映射到 DGUI 缺口；
+3. 定义新增 DGUI public contract 和测试；
+4. 不拆 workspace，不改正式 Editor，不调整任何已批准颜色和布局。
+
+这一轮通过后，再开始第一个纵向切片：workspace chrome + 两层 toolbar + context toolbar。

@@ -1,6 +1,7 @@
 #include "project_manager_render_path.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
+#include "editor-app/app/preview/editor_ui_preview_capture.h"
 #include "editor-app/app/preview/editor_ui_preview_scale.h"
 #include "editor-app/app/preview/editor_ui_preview_surface.h"
 #include "editor-app/app/preview/editor_ui_preview_theme.h"
@@ -253,6 +254,7 @@ struct ProjectManagerRenderPath::Impl {
 
     std::unique_ptr<ProjectManagerSurfaceRoute> surfaceRoute;
     bool editorUiPreview = false;
+    std::unique_ptr<EditorUiPreviewCapture> editorUiPreviewCapture;
     EditorUiPreviewScaleMode editorUiPreviewScaleMode = EditorUiPreviewScaleMode::Auto;
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario surfaceScenario = ProjectManagerPreviewScenario::Projects;
@@ -522,6 +524,18 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
             "Editor UI preview cannot be combined with Project Manager launch state",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.editorUiPreviewCaptureOutput.has_value() && !desc.editorUiPreview) {
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            ErrorCode::InvalidData, "Editor UI capture output requires Editor UI preview mode",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.editorUiPreviewCaptureArmFile.has_value() &&
+        !desc.editorUiPreviewCaptureOutput.has_value()) {
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            ErrorCode::InvalidData,
+            "Editor UI capture arm file requires an Editor UI capture output",
+            duct::ErrorSubsystem::Editor);
+    }
     auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
         return duct::PropagateError(std::move(setupDescResult).TakeError(),
@@ -571,6 +585,16 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->shaderDir = shaderDir;
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->editorUiPreview = desc.editorUiPreview;
+    if (desc.editorUiPreviewCaptureOutput.has_value()) {
+        auto capture =
+            EditorUiPreviewCapture::Create(std::move(*desc.editorUiPreviewCaptureOutput),
+                                           std::move(desc.editorUiPreviewCaptureArmFile));
+        if (capture.IsErr()) {
+            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+                std::move(capture).TakeError());
+        }
+        path->impl_->editorUiPreviewCapture = std::move(capture).Unwrap();
+    }
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
     const auto surfaceScenario =
         desc.visualPreview ? desc.visualPreviewScenario : ProjectManagerPreviewScenario::Projects;
@@ -823,6 +847,17 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
     if (attachment.IsErr()) {
         return discardFinalizedUiFrameError(std::move(attachment).TakeError());
     }
+    if (impl_->editorUiPreviewCapture != nullptr) {
+        if (context.engine.rhiDevice == nullptr) {
+            return discardFinalizedUiFrame(ErrorCode::NotInitialized,
+                                           "Editor UI capture requires an initialized RHI device");
+        }
+        auto capturePass = impl_->editorUiPreviewCapture->AppendCapturePass(
+            *context.engine.rhiDevice, builder, backbuffer, primaryTarget->target, acquiredInfo);
+        if (capturePass.IsErr()) {
+            return discardFinalizedUiFrameError(std::move(capturePass).TakeError());
+        }
+    }
     return Result<void>::Ok();
 }
 
@@ -862,6 +897,9 @@ void ProjectManagerRenderPath::Shutdown(app::RenderPathShutdownContext context) 
                            std::string(drained.GetError().Message()).c_str());
             std::terminate();
         }
+        if (impl_->editorUiPreviewCapture != nullptr) {
+            impl_->editorUiPreviewCapture->Shutdown(*engine.rhiDevice);
+        }
         if (impl_->uiHostRetirementSubscriberRegistered) {
             auto unregistered =
                 impl_->lifecycle->UnregisterRetirementSubscriber(impl_->uiHost.get());
@@ -898,6 +936,18 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager already has an active lifecycle frame",
                                  duct::ErrorSubsystem::Editor);
+    }
+    if (impl_->editorUiPreviewCapture != nullptr &&
+        impl_->editorUiPreviewCapture->NeedsReadback()) {
+        auto drained = impl_->DrainUiFramesForTransition(engine);
+        if (drained.IsErr()) {
+            return duct::PropagateError(std::move(drained).TakeError(),
+                                        "Editor UI capture GPU drain");
+        }
+        auto captured = impl_->editorUiPreviewCapture->CompleteReadback(*engine.rhiDevice);
+        if (captured.IsErr()) {
+            return captured;
+        }
     }
     auto transitions = impl_->PrepareUiTransitionsBeforeRenderFrame(engine);
     if (transitions.IsErr()) {
@@ -1074,6 +1124,9 @@ auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
                       << " scenario=" << ProjectManagerPreviewScenarioId(impl_->surfaceScenario)
                       << '\n'
                       << std::flush;
+        }
+        if (impl_->editorUiPreviewCapture != nullptr) {
+            impl_->editorUiPreviewCapture->NotifyPresentSucceeded();
         }
     }
     return present;
