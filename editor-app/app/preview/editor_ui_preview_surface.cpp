@@ -4,6 +4,7 @@
 #include "editor_ui_preview_layout.h"
 #include "editor_ui_preview_relief.h"
 #include "editor_ui_preview_scale.h"
+#include "editor_ui_preview_session.h"
 #include "editor_ui_preview_typography.h"
 #include "editor_ui_preview_workspace.h"
 
@@ -325,8 +326,8 @@ void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& b
 [[nodiscard]] auto
 DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPreviewRect& toolbar,
                   const PreviewChromePalette& palette, const EditorUiPreviewTypography& typography,
-                  EditorUiPreviewWorkspacePage& activeWorkspacePage,
-                  EditorUiPreviewScaleMode& scaleMode, float uiScale) -> Result<void> {
+                  EditorUiPreviewSurfaceState& state, EditorUiPreviewScaleMode& scaleMode,
+                  float uiScale) -> Result<void> {
     drawList.AddRectFilled(ToMin(toolbar), ToMax(toolbar), palette.globalToolbar);
     auto canvasResult = dgui::DguiCanvas::Create(frame);
     if (canvasResult.IsErr()) {
@@ -422,11 +423,11 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         const bool hovered = Contains(tabRect, mouse);
         ImGui::PushID(static_cast<int>(index));
         if (InvisibleRectButton("workspace-tab", tabRect)) {
-            activeWorkspacePage = static_cast<EditorUiPreviewWorkspacePage>(index);
+            state.activeWorkspacePage = static_cast<EditorUiPreviewWorkspacePage>(index);
         }
         ImGui::PopID();
 
-        const bool active = index == static_cast<std::size_t>(activeWorkspacePage);
+        const bool active = index == static_cast<std::size_t>(state.activeWorkspacePage);
         const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
         const float pressedOffset = pressed ? scaled(1.0F) : 0.0F;
         const auto surfaceState = pressed ? preview_detail::RaisedSurfaceState::Pressed
@@ -466,17 +467,14 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
                  tab.label, tabText, kWorkspaceFontSize, uiScale);
         if (active) {
             const float bottomAccentY = toolbar.y + toolbar.height - scaled(2.0F);
-            drawList.AddLine({tabRect.x, bottomAccentY},
-                             {tabRect.x + tabRect.width, bottomAccentY}, palette.accent,
-                             scaled(2.0F));
+            drawList.AddLine({tabRect.x, bottomAccentY}, {tabRect.x + tabRect.width, bottomAccentY},
+                             palette.accent, scaled(2.0F));
         }
         tabX += workspaceTabWidth + tabGap;
     }
 
     const float debugSeparatorX = tabX + scaled(5.0F);
     DrawToolbarSeparator(drawList, debugSeparatorX, toolbar, palette.globalToolbar);
-    static std::size_t selectedDebugConfiguration = 0;
-    static bool debugSessionActive = false;
     constexpr std::array<std::string_view, 3> kDebugConfigurations{"Debug", "Development",
                                                                    "Release"};
     const EditorUiPreviewRect debugRun{debugSeparatorX + scaled(9.0F), toolbar.y + scaled(4.0F),
@@ -484,7 +482,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     const bool debugRunHovered = Contains(debugRun, mouse);
     const bool debugRunPressed = debugRunHovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
     const float debugRunPressedOffset = debugRunPressed ? 1.0F : 0.0F;
-    if (debugSessionActive) {
+    if (state.debugSessionActive) {
         drawList.AddRectFilled(ToMin(debugRun), ToMax(debugRun), PackSrgb(42, 24, 25),
                                kCommandButtonRounding);
         drawList.AddRect(ToMin(debugRun), ToMax(debugRun), PackSrgb(108, 48, 52),
@@ -495,11 +493,11 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     const bool debugRunClicked = InvisibleRectButton("debug-run-button", debugRun);
     ImGui::PopID();
     if (debugRunClicked) {
-        debugSessionActive = !debugSessionActive;
+        state.debugSessionActive = !state.debugSessionActive;
     }
-    const auto debugRole = debugSessionActive ? ui_theme::EditorIconRole::EditorStop
-                                              : ui_theme::EditorIconRole::EditorRun;
-    const ImU32 runTint = debugSessionActive ? palette.error : 0xFFFFFFFFU;
+    const auto debugRole = state.debugSessionActive ? ui_theme::EditorIconRole::EditorStop
+                                                    : ui_theme::EditorIconRole::EditorRun;
+    const ImU32 runTint = state.debugSessionActive ? palette.error : 0xFFFFFFFFU;
     auto debugIcon =
         DrawAtlasIcon(canvas, context, debugRole,
                       {debugRun.x + scaled(4.0F), debugRun.y + scaled(4.0F) + debugRunPressedOffset,
@@ -527,7 +525,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     DrawLabel(drawList, typography,
               {debugTarget.x + scaled(8.0F), debugTarget.y + debugPressedOffset, scaled(78.0F),
                debugTarget.height},
-              kDebugConfigurations[selectedDebugConfiguration], palette.text, uiScale, 0.0F,
+              kDebugConfigurations[state.selectedDebugConfiguration], palette.text, uiScale, 0.0F,
               kFontChromeLabel);
     auto debugChevron = DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorChevronDown,
                                       {debugTarget.x + debugTarget.width - scaled(18.0F),
@@ -553,7 +551,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         for (std::size_t index = 0; index < kDebugConfigurations.size(); ++index) {
             const EditorUiPreviewRect row{
                 popupOrigin.x, popupOrigin.y + static_cast<float>(index) * 28.0F, 184.0F, 27.0F};
-            const bool selected = selectedDebugConfiguration == index;
+            const bool selected = state.selectedDebugConfiguration == index;
             const bool hovered = Contains(row, ImGui::GetIO().MousePos);
             if (selected) {
                 popupDrawList.AddRectFilled(ToMin(row), ToMax(row), palette.surfaceSelected, 1.5F);
@@ -564,7 +562,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
             }
             ImGui::PushID(static_cast<int>(index));
             if (InvisibleRectButton("debug-configuration-row", row)) {
-                selectedDebugConfiguration = index;
+                state.selectedDebugConfiguration = index;
                 ImGui::CloseCurrentPopup();
             }
             ImGui::PopID();
@@ -577,7 +575,7 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(3);
 
-    if (debugSessionActive) {
+    if (state.debugSessionActive) {
         const float statusX = debugTarget.x + debugTarget.width + 12.0F;
         drawList.AddCircleFilled({statusX + 3.0F, toolbar.y + toolbar.height * 0.5F}, 3.0F,
                                  palette.success);
@@ -708,9 +706,8 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
                                         chrome.brand.y + chrome.brand.height, palette.background);
 
     const bool projectHovered = Contains(chrome.project, mouse);
-    const ImU32 projectIconTint =
-        WithAlpha(projectHovered ? palette.accentHovered : palette.accent,
-                  projectHovered ? 240 : 205);
+    const ImU32 projectIconTint = WithAlpha(projectHovered ? palette.accentHovered : palette.accent,
+                                            projectHovered ? 240 : 205);
     auto projectIcon =
         DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorProject,
                       {chrome.project.x + 9.0F * uiScale, chrome.project.y + 8.0F * uiScale,
@@ -758,7 +755,8 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
 auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
                                 EditorChromeController& chromeController,
                                 dgui::DguiFrame& dguiFrame, EditorUiPreviewScaleMode& scaleMode,
-                                float effectiveDpiScale) -> Result<void> {
+                                float effectiveDpiScale, EditorUiPreviewSession& session)
+    -> Result<void> {
     if (engine.window == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "Editor UI preview requires a window",
                                  ErrorSubsystem::Editor);
@@ -827,14 +825,14 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
         return Result<void>::Err(std::move(typographyResult).TakeError());
     }
     const auto typography = typographyResult.Unwrap();
-    static EditorUiPreviewWorkspacePage activeWorkspacePage = EditorUiPreviewWorkspacePage::Scene;
     ImDrawList& drawList = *ImGui::GetWindowDrawList();
     drawList.AddRectFilled({0.0F, 0.0F}, io.DisplaySize, chromePalette.background);
     FillChromeRegion(drawList, layout.titleBar, chromePalette.background);
 
     const bool projectHovered = Contains(chromeGeometry.project, ImGui::GetIO().MousePos);
     drawList.AddRectFilled(ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
-                           projectHovered ? chromePalette.controlHover : chromePalette.control, 1.5F);
+                           projectHovered ? chromePalette.controlHover : chromePalette.control,
+                           1.5F);
     drawList.AddRect(ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
                      WithAlpha(chromePalette.border, 170), 1.5F);
     DrawLabel(drawList, typography, chromeGeometry.menus,
@@ -848,13 +846,14 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
               uiScale, 31.0F, 12.0F);
 
     auto globalToolbar = DrawGlobalToolbar(dguiFrame, drawList, layout.globalToolbar, chromePalette,
-                                           typography, activeWorkspacePage, scaleMode, uiScale);
+                                           typography, session.surface, scaleMode, uiScale);
     if (globalToolbar.IsErr()) {
         ImGui::End();
         return globalToolbar;
     }
-    auto workspace =
-        DrawEditorUiPreviewWorkspace(dguiFrame, workspaceLayout, activeWorkspacePage, uiScale);
+    auto workspace = DrawEditorUiPreviewWorkspace(dguiFrame, workspaceLayout,
+                                                  session.surface.activeWorkspacePage, uiScale,
+                                                  session.workspace);
     if (workspace.IsErr()) {
         ImGui::End();
         return workspace;

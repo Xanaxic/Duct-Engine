@@ -1,6 +1,6 @@
 # Editor UI Preview 正式化迁移计划
 
-Status: in progress; G0 capture foundation established
+Status: in progress; G0 capture and Preview Session foundations established
 
 Branch: `codex/editor-ui-preview`
 
@@ -102,6 +102,10 @@ Preview 用固定 fixture 构造同样的 ViewModel 和 UiState；正式 Workben
 当前检查点：默认 Scene 已改用 app-owned GPU readback 捕获。主视觉基准来自当前真实
 2560×1440 显示器的最大化工作区：100% DPI、client/framebuffer 2560×1392；三次独立启动的
 像素 SHA-256 完全一致。1920×1080 与其余场景、交互状态矩阵仍待补齐。
+
+Preview 路由现已唯一拥有 `EditorUiPreviewSession`。Surface / Workspace 的跨帧 UI 状态通过该
+Session 显式传递，渲染函数不再持有可变函数静态状态；正式 Project Manager 路径不创建 Session。
+迁移后的 2560×1392 默认 Scene 与原基线逐像素一致。
 
 ### G1 — 补齐 DGUI 能力
 

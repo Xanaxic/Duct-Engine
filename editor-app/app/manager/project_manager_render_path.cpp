@@ -3,6 +3,7 @@
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/preview/editor_ui_preview_capture.h"
 #include "editor-app/app/preview/editor_ui_preview_scale.h"
+#include "editor-app/app/preview/editor_ui_preview_session.h"
 #include "editor-app/app/preview/editor_ui_preview_surface.h"
 #include "editor-app/app/preview/editor_ui_preview_theme.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
@@ -254,6 +255,7 @@ struct ProjectManagerRenderPath::Impl {
 
     std::unique_ptr<ProjectManagerSurfaceRoute> surfaceRoute;
     bool editorUiPreview = false;
+    std::unique_ptr<EditorUiPreviewSession> editorUiPreviewSession;
     std::unique_ptr<EditorUiPreviewCapture> editorUiPreviewCapture;
     EditorUiPreviewScaleMode editorUiPreviewScaleMode = EditorUiPreviewScaleMode::Auto;
     bool visualPreviewCaptureSync = false;
@@ -437,8 +439,14 @@ struct ProjectManagerRenderPath::Impl {
         }
         auto& dguiFrame = dguiFrameResult.Unwrap().get();
         if (editorUiPreview) {
+            if (editorUiPreviewSession == nullptr) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Editor UI preview render path has no session owner",
+                                         ErrorSubsystem::Editor);
+            }
             return DrawEditorUiPreviewSurface(engine, chromeController, dguiFrame,
-                                              editorUiPreviewScaleMode, uiHost->DpiScale());
+                                              editorUiPreviewScaleMode, uiHost->DpiScale(),
+                                              *editorUiPreviewSession);
         }
         const bool customChrome =
             chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
@@ -585,6 +593,9 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->shaderDir = shaderDir;
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->editorUiPreview = desc.editorUiPreview;
+    if (desc.editorUiPreview) {
+        path->impl_->editorUiPreviewSession = std::make_unique<EditorUiPreviewSession>();
+    }
     if (desc.editorUiPreviewCaptureOutput.has_value()) {
         auto capture =
             EditorUiPreviewCapture::Create(std::move(*desc.editorUiPreviewCaptureOutput),

@@ -64,6 +64,7 @@ set(DUCT_EDITOR_APP_SOURCES
     preview/editor_ui_preview_theme.cpp
     preview/editor_ui_preview_typography.h
     preview/editor_ui_preview_typography.cpp
+    preview/editor_ui_preview_session.h
     preview/editor_ui_preview_workspace.h
     preview/editor_ui_preview_workspace.cpp
     preview/editor_ui_preview_surface.h

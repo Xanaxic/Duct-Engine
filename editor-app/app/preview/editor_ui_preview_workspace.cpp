@@ -3,6 +3,7 @@
 #include "editor_ui_preview_asset_browser.h"
 #include "editor_ui_preview_divider.h"
 #include "editor_ui_preview_layout.h"
+#include "editor_ui_preview_session.h"
 #include "editor_ui_preview_typography.h"
 
 #include "engine/core/error/error_code.h"
@@ -132,12 +133,6 @@ struct WorkspacePalette {
     return Result<WorkspacePalette>::Ok(palette);
 }
 
-enum class PreviewTransportState : std::uint8_t {
-    Stopped,
-    Playing,
-    Paused,
-};
-
 // Scene tool indices.  The context deck and toolbar branch on these, so they are
 // named rather than written as bare literals: inserting a tool shifts every index
 // after it, and silent renumbering is how a branch ends up driving the wrong tool.
@@ -150,7 +145,7 @@ enum class SceneTool : std::size_t {
     Pivot = 5,
     Create = 6,
 };
-constexpr std::size_t kSceneToolCount = 7;
+constexpr std::size_t kSceneToolCount = kEditorUiPreviewSceneToolCount;
 
 [[nodiscard]] constexpr auto Is(std::size_t tool, SceneTool which) noexcept -> bool {
     return tool == static_cast<std::size_t>(which);
@@ -166,112 +161,7 @@ enum class InspectorSection : std::size_t {
     Count,
 };
 constexpr std::size_t kInspectorSectionCount = static_cast<std::size_t>(InspectorSection::Count);
-
-struct ConsoleTranscriptEntry {
-    std::string context;
-    std::string command;
-    std::string response;
-};
-
-struct PreviewState {
-    std::size_t mode = 0;
-    std::size_t selectedTool = 0;
-    std::size_t sceneTab = 0;
-    std::array<bool, 12> sceneTreeExpanded{true, true, true, true, true, true,
-                                           true, true, true, true, true, true};
-    std::array<std::array<bool, 12>, 3> sceneTreeVisible{{
-        {true, true, true, true, true, true, true, true, true, true, true, true},
-        {true, true, true, true, true, true, true, true, true, true, true, true},
-        {true, true, true, true, true, true, true, true, true, true, true, true},
-    }};
-    std::array<std::array<bool, 12>, 3> sceneTreeLocked{};
-    std::size_t trayTab = 0;
-    std::size_t consoleContext = 0;
-    std::size_t outputSeverity = 0;
-    std::size_t outputChannel = 0;
-    int consoleHistoryCursor = -1;
-    bool consolePaused = false;
-    bool consoleWrap = true;
-    bool outputPaused = false;
-    bool outputAutoScroll = true;
-    bool outputCleared = false;
-    bool outputErrorExpanded = false;
-    bool outputSourceOpened = false;
-    std::array<char, 192> consoleCommand{};
-    std::array<char, 96> consoleSearch{};
-    std::array<char, 96> outputSearch{};
-    std::vector<std::string> consoleHistory{"stat fps", "reload_shader duct_surface"};
-    std::vector<ConsoleTranscriptEntry> consoleTranscript{
-        {"Editor", "stat fps", "FPS: 117.3"},
-        {"Editor", "reload_shader duct_surface", "Shader compiled successfully in 183 ms"},
-    };
-    EditorUiPreviewAssetBrowserState assetBrowser;
-    std::size_t materialView = 0;
-    std::size_t materialTool = 0;
-    std::size_t materialNode = 2;
-    std::size_t animationView = 0;
-    std::size_t animationTool = 0;
-    std::size_t animationTrack = 1;
-    std::size_t animationFrame = 48;
-    std::size_t profilerDomain = 0;
-    std::size_t profilerTool = 0;
-    std::size_t profilerFrame = 1217;
-    bool contextDeckOpen = true;
-    bool trayOpen = true;
-    float trayDrawerHeight = 300.0F;
-    bool viewportQuad = false;
-    std::size_t activeViewportCell = 0;
-    bool spaceLocal = false;
-    bool pivotCenter = false;
-    std::size_t gridSize = 1;
-    std::size_t angleStep = 3;
-    std::size_t inputMode = 0;
-    std::size_t selectionScope = 0;
-    std::size_t constraint = 3;
-    std::size_t createOrigin = 0;
-    std::size_t createParent = 0;
-    std::size_t createPlacement = 0;
-    std::size_t createCategory = 0;
-    std::size_t createType = 0;
-    // Indexed by selected tool — must stay sized to kSceneToolCount.
-    std::array<std::array<bool, 4>, kSceneToolCount> toolSections{{
-        {true, true, true, true},
-        {true, true, true, true},
-        {true, true, true, true},
-        {true, true, true, true},
-        {true, true, true, true},
-        {true, true, true, true},
-        {true, true, true, true},
-    }};
-    std::array<float, kSceneToolCount> deckScroll{};
-    // Indexed by object-type filter (Geometry/Prefab/Light/Camera/Volume/Empty), not
-    // by tool — unrelated to kSceneToolCount.
-    std::array<bool, 6> selectionFilters{true, true, true, true, true, true};
-    std::array<bool, kInspectorSectionCount> inspectorSections{true, true, true, true, true, true};
-    float inspectorScroll = 0.0F;
-    bool selectThrough = false;
-    bool ignoreLocked = true;
-    bool marqueeContain = false;
-    bool preserveOffset = true;
-    bool scaleUniform = false;
-    bool linkAxes = true;
-    bool preserveTransform = true;
-    bool autoSelectCreated = true;
-    bool surfaceAlign = false;
-    bool duplicateOnDrag = true;
-    bool gridSnap = true;
-    bool angleSnap = true;
-    bool vertexSnap = false;
-    bool surfaceSnap = false;
-    bool xray = false;
-    bool lockSelection = false;
-    bool materialLivePreview = true;
-    bool materialTwoSided = false;
-    bool animationAutoKey = true;
-    bool animationSnap = true;
-    bool profilerCapturing = false;
-    PreviewTransportState transport = PreviewTransportState::Stopped;
-};
+static_assert(kInspectorSectionCount == kEditorUiPreviewInspectorSectionCount);
 
 void ReplaceConsoleInput(ImGuiInputTextCallbackData& data, std::string_view value) {
     data.DeleteChars(0, data.BufTextLen);
@@ -282,7 +172,7 @@ int ConsoleInputCallback(ImGuiInputTextCallbackData* data) {
     if (data == nullptr || data->UserData == nullptr) {
         return 0;
     }
-    auto& state = *static_cast<PreviewState*>(data->UserData);
+    auto& state = *static_cast<EditorUiPreviewWorkspaceState*>(data->UserData);
     if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
         constexpr std::array<std::string_view, 6> kCommands{
             "stat fps", "reload_shader duct_surface",   "help", "clear",
@@ -341,7 +231,7 @@ int ConsoleInputCallback(ImGuiInputTextCallbackData* data) {
     return std::string(context) + ": unknown command '" + std::string(command) + "' · type help";
 }
 
-void ExecuteConsoleCommand(PreviewState& state) {
+void ExecuteConsoleCommand(EditorUiPreviewWorkspaceState& state) {
     std::string command = state.consoleCommand.data();
     const std::size_t first = command.find_first_not_of(" \t");
     if (first == std::string::npos) {
@@ -360,7 +250,7 @@ void ExecuteConsoleCommand(PreviewState& state) {
         constexpr std::array<std::string_view, 3> kContexts{"Editor", "Game", "Script"};
         const std::string_view context =
             kContexts[std::min(state.consoleContext, kContexts.size() - 1)];
-        state.consoleTranscript.push_back(ConsoleTranscriptEntry{
+        state.consoleTranscript.push_back(EditorUiPreviewConsoleTranscriptEntry{
             std::string(context),
             command,
             ConsoleCommandResult(command, context),
@@ -507,7 +397,7 @@ struct DrawContext {
     const dgui::DguiContext& dguiContext;
     const EditorUiPreviewTypography& typography;
     const WorkspacePalette& palette;
-    PreviewState& state;
+    EditorUiPreviewWorkspaceState& state;
     EditorUiPreviewWorkspacePage page = EditorUiPreviewWorkspacePage::Scene;
 };
 
@@ -982,8 +872,8 @@ constexpr std::array kSceneTools{
                         "Choose an object and place it", true},
 };
 static_assert(kSceneTools.size() == kSceneToolCount,
-              "kSceneToolCount must match kSceneTools; the per-tool state arrays in PreviewState "
-              "are sized from it and would go out of bounds.");
+              "kSceneToolCount must match kSceneTools; the per-tool state arrays in "
+              "EditorUiPreviewWorkspaceState are sized from it and would go out of bounds.");
 
 struct PageToolDescriptor {
     ui_theme::EditorIconRole role;
@@ -1655,9 +1545,9 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
                     typeIconRole == ui_theme::EditorIconRole::EditorEntity
                         ? 0xFFFFFFFFU
                         : (selected ? context.palette.text : context.palette.textSecondary);
-                auto typeIcon = Icon(context, typeIconRole,
-                                     {typeButton.x + 7.0F, typeButton.y + 7.0F, 20.0F, 20.0F},
-                                     typeIconTint);
+                auto typeIcon =
+                    Icon(context, typeIconRole,
+                         {typeButton.x + 7.0F, typeButton.y + 7.0F, 20.0F, 20.0F}, typeIconTint);
                 if (typeIcon.IsErr()) {
                     ImGui::PopID();
                     context.drawList.PopClipRect();
@@ -1732,8 +1622,8 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
                 y += 25.0F;
             } else if (category == 3 && type == 0) {
                 constexpr std::array<std::string_view, 3> kVolumeShapes{"Box", "Sphere", "Capsule"};
-                static std::size_t volumeShape = 0;
-                auto result = cycle("volume-shape", "Shape", kVolumeShapes, volumeShape);
+                auto result =
+                    cycle("volume-shape", "Shape", kVolumeShapes, context.state.volumeShape);
                 if (result.IsErr()) {
                     ImGui::PopID();
                     context.drawList.PopClipRect();
@@ -2179,18 +2069,19 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
         ImGui::PopID();
         if (interaction.clicked) {
             if (index == 0) {
-                context.state.transport = PreviewTransportState::Playing;
-            } else if (index == 1 && context.state.transport != PreviewTransportState::Stopped) {
-                context.state.transport = PreviewTransportState::Paused;
+                context.state.transport = EditorUiPreviewTransportState::Playing;
+            } else if (index == 1 &&
+                       context.state.transport != EditorUiPreviewTransportState::Stopped) {
+                context.state.transport = EditorUiPreviewTransportState::Paused;
             } else if (index == 2) {
-                context.state.transport = PreviewTransportState::Stopped;
+                context.state.transport = EditorUiPreviewTransportState::Stopped;
             }
         }
         const bool active =
-            (index == 0 && context.state.transport == PreviewTransportState::Playing) ||
-            (index == 1 && context.state.transport == PreviewTransportState::Paused);
+            (index == 0 && context.state.transport == EditorUiPreviewTransportState::Playing) ||
+            (index == 1 && context.state.transport == EditorUiPreviewTransportState::Paused);
         const bool disabledPause =
-            index == 1 && context.state.transport == PreviewTransportState::Stopped;
+            index == 1 && context.state.transport == EditorUiPreviewTransportState::Stopped;
         ImU32 tint = transportTints[index];
         if (disabledPause) {
             tint = context.palette.textMuted;
@@ -2475,19 +2366,20 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         ImGui::PopID();
         if (interaction.clicked) {
             if (index == 0) {
-                context.state.transport = PreviewTransportState::Playing;
-            } else if (index == 1 && context.state.transport != PreviewTransportState::Stopped) {
-                context.state.transport = PreviewTransportState::Paused;
+                context.state.transport = EditorUiPreviewTransportState::Playing;
+            } else if (index == 1 &&
+                       context.state.transport != EditorUiPreviewTransportState::Stopped) {
+                context.state.transport = EditorUiPreviewTransportState::Paused;
             } else if (index == 2) {
-                context.state.transport = PreviewTransportState::Stopped;
+                context.state.transport = EditorUiPreviewTransportState::Stopped;
             }
         }
         const bool active =
-            (index == 0 && context.state.transport == PreviewTransportState::Playing) ||
-            (index == 1 && context.state.transport == PreviewTransportState::Paused);
+            (index == 0 && context.state.transport == EditorUiPreviewTransportState::Playing) ||
+            (index == 1 && context.state.transport == EditorUiPreviewTransportState::Paused);
         DrawButtonBackground(context, button, interaction, active);
         const bool disabled =
-            index == 1 && context.state.transport == PreviewTransportState::Stopped;
+            index == 1 && context.state.transport == EditorUiPreviewTransportState::Stopped;
         auto icon = Icon(context, roles[index], {button.x + 5.0F, button.y + 5.0F, 15.0F, 15.0F},
                          disabled ? context.palette.textMuted : tints[index]);
         if (icon.IsErr()) {
@@ -3623,9 +3515,9 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     -> Result<void> {
     constexpr std::array<std::string_view, 2> kModes{"Dope Sheet", "Curves"};
     const std::string status =
-        context.state.transport == PreviewTransportState::Playing
+        context.state.transport == EditorUiPreviewTransportState::Playing
             ? "PLAYING · 30 FPS"
-            : (context.state.transport == PreviewTransportState::Paused
+            : (context.state.transport == EditorUiPreviewTransportState::Paused
                    ? "PAUSED · FRAME " + std::to_string(context.state.animationFrame)
                    : "STOPPED · FRAME " + std::to_string(context.state.animationFrame));
     auto toolbar = DrawPageModeToolbar(context, layout.contextToolbar, "ANIMATION",
@@ -5016,7 +4908,7 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
     HorizontalLine(context.drawList, inputBar.x, inputBar.x + inputBar.width, inputBar.y,
                    WithAlpha(context.palette.divider, 150));
 
-    std::vector<const ConsoleTranscriptEntry*> visibleEntries;
+    std::vector<const EditorUiPreviewConsoleTranscriptEntry*> visibleEntries;
     const std::string_view query{state.consoleSearch.data()};
     for (const auto& entry : state.consoleTranscript) {
         if (ContainsCaseInsensitive(entry.command, query) ||
@@ -5501,9 +5393,9 @@ void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {
         DrawStatusSegment(context, x, status, tool.label, context.palette.textMuted);
         DrawStatusSegment(context, x, status, "World  Grid 16 cm  Angle 15°",
                           context.palette.textMuted);
-        if (context.state.transport == PreviewTransportState::Playing) {
+        if (context.state.transport == EditorUiPreviewTransportState::Playing) {
             readyLabel = "Simulation Running";
-        } else if (context.state.transport == PreviewTransportState::Paused) {
+        } else if (context.state.transport == EditorUiPreviewTransportState::Paused) {
             readyLabel = "Simulation Paused";
             readyColor = context.palette.warning;
         }
@@ -5531,12 +5423,12 @@ void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {
         DrawStatusSegment(context, x, status, "AN_Foundry_Idle", context.palette.textSecondary);
         DrawStatusSegment(context, x, status, kTracks[track], context.palette.textMuted);
         DrawStatusSegment(context, x, status, frame, context.palette.textMuted);
-        readyLabel =
-            context.state.transport == PreviewTransportState::Playing
-                ? "Animation Playing"
-                : (context.state.transport == PreviewTransportState::Paused ? "Animation Paused"
-                                                                            : "Clip Ready");
-        readyColor = context.state.transport == PreviewTransportState::Paused
+        readyLabel = context.state.transport == EditorUiPreviewTransportState::Playing
+                         ? "Animation Playing"
+                         : (context.state.transport == EditorUiPreviewTransportState::Paused
+                                ? "Animation Paused"
+                                : "Clip Ready");
+        readyColor = context.state.transport == EditorUiPreviewTransportState::Paused
                          ? context.palette.warning
                          : context.palette.success;
         break;
@@ -5585,14 +5477,13 @@ void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {
 } // namespace
 
 auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPreviewLayout& layout,
-                                  EditorUiPreviewWorkspacePage page, float uiScale)
-    -> Result<void> {
+                                  EditorUiPreviewWorkspacePage page, float uiScale,
+                                  EditorUiPreviewWorkspaceState& state) -> Result<void> {
     auto canvasResult = dgui::DguiCanvas::Create(dguiFrame);
     if (canvasResult.IsErr()) {
         return Result<void>::Err(std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    static PreviewState state;
     auto typographyResult = ResolveEditorUiPreviewTypography(dguiFrame.Context());
     if (typographyResult.IsErr()) {
         return Result<void>::Err(std::move(typographyResult).TakeError());

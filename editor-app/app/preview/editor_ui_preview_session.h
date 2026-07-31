@@ -1,0 +1,147 @@
+#pragma once
+
+#include "editor_ui_preview_asset_browser.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace duct::editor {
+
+inline constexpr std::size_t kEditorUiPreviewSceneToolCount = 7;
+inline constexpr std::size_t kEditorUiPreviewInspectorSectionCount = 6;
+
+enum class EditorUiPreviewWorkspacePage : std::uint8_t {
+    Scene,
+    Materials,
+    Animation,
+    Profiler,
+};
+
+enum class EditorUiPreviewTransportState : std::uint8_t {
+    Stopped,
+    Playing,
+    Paused,
+};
+
+struct EditorUiPreviewConsoleTranscriptEntry {
+    std::string context;
+    std::string command;
+    std::string response;
+};
+
+// Persistent state owned by the preview route. Per-frame geometry and transient interaction
+// observations remain in the renderer and must not be added here.
+struct EditorUiPreviewWorkspaceState {
+    std::size_t mode = 0;
+    std::size_t selectedTool = 0;
+    std::size_t sceneTab = 0;
+    std::array<bool, 12> sceneTreeExpanded{true, true, true, true, true, true,
+                                           true, true, true, true, true, true};
+    std::array<std::array<bool, 12>, 3> sceneTreeVisible{{
+        {true, true, true, true, true, true, true, true, true, true, true, true},
+        {true, true, true, true, true, true, true, true, true, true, true, true},
+        {true, true, true, true, true, true, true, true, true, true, true, true},
+    }};
+    std::array<std::array<bool, 12>, 3> sceneTreeLocked{};
+    std::size_t trayTab = 0;
+    std::size_t consoleContext = 0;
+    std::size_t outputSeverity = 0;
+    std::size_t outputChannel = 0;
+    int consoleHistoryCursor = -1;
+    bool consolePaused = false;
+    bool consoleWrap = true;
+    bool outputPaused = false;
+    bool outputAutoScroll = true;
+    bool outputCleared = false;
+    bool outputErrorExpanded = false;
+    bool outputSourceOpened = false;
+    std::array<char, 192> consoleCommand{};
+    std::array<char, 96> consoleSearch{};
+    std::array<char, 96> outputSearch{};
+    std::vector<std::string> consoleHistory{"stat fps", "reload_shader duct_surface"};
+    std::vector<EditorUiPreviewConsoleTranscriptEntry> consoleTranscript{
+        {"Editor", "stat fps", "FPS: 117.3"},
+        {"Editor", "reload_shader duct_surface", "Shader compiled successfully in 183 ms"},
+    };
+    EditorUiPreviewAssetBrowserState assetBrowser;
+    std::size_t materialView = 0;
+    std::size_t materialTool = 0;
+    std::size_t materialNode = 2;
+    std::size_t animationView = 0;
+    std::size_t animationTool = 0;
+    std::size_t animationTrack = 1;
+    std::size_t animationFrame = 48;
+    std::size_t profilerDomain = 0;
+    std::size_t profilerTool = 0;
+    std::size_t profilerFrame = 1217;
+    bool contextDeckOpen = true;
+    bool trayOpen = true;
+    float trayDrawerHeight = 300.0F;
+    bool viewportQuad = false;
+    std::size_t activeViewportCell = 0;
+    bool spaceLocal = false;
+    bool pivotCenter = false;
+    std::size_t gridSize = 1;
+    std::size_t angleStep = 3;
+    std::size_t inputMode = 0;
+    std::size_t selectionScope = 0;
+    std::size_t constraint = 3;
+    std::size_t createOrigin = 0;
+    std::size_t createParent = 0;
+    std::size_t createPlacement = 0;
+    std::size_t createCategory = 0;
+    std::size_t createType = 0;
+    std::size_t volumeShape = 0;
+    std::array<std::array<bool, 4>, kEditorUiPreviewSceneToolCount> toolSections{{
+        {true, true, true, true},
+        {true, true, true, true},
+        {true, true, true, true},
+        {true, true, true, true},
+        {true, true, true, true},
+        {true, true, true, true},
+        {true, true, true, true},
+    }};
+    std::array<float, kEditorUiPreviewSceneToolCount> deckScroll{};
+    std::array<bool, 6> selectionFilters{true, true, true, true, true, true};
+    std::array<bool, kEditorUiPreviewInspectorSectionCount> inspectorSections{true, true, true,
+                                                                              true, true, true};
+    float inspectorScroll = 0.0F;
+    bool selectThrough = false;
+    bool ignoreLocked = true;
+    bool marqueeContain = false;
+    bool preserveOffset = true;
+    bool scaleUniform = false;
+    bool linkAxes = true;
+    bool preserveTransform = true;
+    bool autoSelectCreated = true;
+    bool surfaceAlign = false;
+    bool duplicateOnDrag = true;
+    bool gridSnap = true;
+    bool angleSnap = true;
+    bool vertexSnap = false;
+    bool surfaceSnap = false;
+    bool xray = false;
+    bool lockSelection = false;
+    bool materialLivePreview = true;
+    bool materialTwoSided = false;
+    bool animationAutoKey = true;
+    bool animationSnap = true;
+    bool profilerCapturing = false;
+    EditorUiPreviewTransportState transport = EditorUiPreviewTransportState::Stopped;
+};
+
+struct EditorUiPreviewSurfaceState {
+    EditorUiPreviewWorkspacePage activeWorkspacePage = EditorUiPreviewWorkspacePage::Scene;
+    std::size_t selectedDebugConfiguration = 0;
+    bool debugSessionActive = false;
+};
+
+struct EditorUiPreviewSession {
+    EditorUiPreviewSurfaceState surface;
+    EditorUiPreviewWorkspaceState workspace;
+};
+
+} // namespace duct::editor
