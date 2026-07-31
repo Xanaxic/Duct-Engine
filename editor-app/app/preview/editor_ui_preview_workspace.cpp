@@ -849,7 +849,7 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
     }
 
     auto drawToggleIcon = [&](const char* id, ui_theme::EditorIconRole role, bool& value,
-                              ImU32 restingTint = 0xFFFFFFFFU) -> Result<void> {
+                              ImU32 restingTint = 0U) -> Result<void> {
         const EditorUiPreviewRect rect{x, y + 2.0F, 27.0F, 25.0F};
         const Interaction interaction = Hit(context, id, rect);
         if (interaction.clicked) {
@@ -858,8 +858,10 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
         // Several snap toggles can be on at once, so "on" is carried by the pressed
         // background from DrawButtonBackground rather than by tinting each icon accent.
         DrawButtonBackground(context, rect, interaction, value);
+        const ImU32 resolvedRestingTint =
+            restingTint == 0U ? context.palette.textSecondary : restingTint;
         return Icon(context, role, {rect.x + 4.5F, rect.y + 3.5F, 18.0F, 18.0F},
-                    value ? context.palette.text : restingTint);
+                    value ? context.palette.text : resolvedRestingTint);
     };
 
     if (availability.grid) {
@@ -1648,9 +1650,14 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
                 ImGui::PopID();
                 const bool selected = context.state.createType == i;
                 DrawButtonBackground(context, typeButton, typeInteraction, selected, true);
-                auto typeIcon = Icon(context, kTypeIcons[context.state.createCategory][i],
+                const auto typeIconRole = kTypeIcons[context.state.createCategory][i];
+                const ImU32 typeIconTint =
+                    typeIconRole == ui_theme::EditorIconRole::EditorEntity
+                        ? 0xFFFFFFFFU
+                        : (selected ? context.palette.text : context.palette.textSecondary);
+                auto typeIcon = Icon(context, typeIconRole,
                                      {typeButton.x + 7.0F, typeButton.y + 7.0F, 20.0F, 20.0F},
-                                     selected ? context.palette.text : 0xFFFFFFFFU);
+                                     typeIconTint);
                 if (typeIcon.IsErr()) {
                     ImGui::PopID();
                     context.drawList.PopClipRect();

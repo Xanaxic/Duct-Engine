@@ -1,4 +1,7 @@
-<svg width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-  <defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7c8b90"/><stop offset="1" stop-color="#55636a"/></linearGradient><radialGradient id="r" cx="35%" cy="28%" r="72%"><stop stop-color="#d4dcdf"/><stop offset=".4" stop-color="#93a3a9"/><stop offset="1" stop-color="#4a585e"/></radialGradient></defs>
-  <path d="M4 7h4l1.5-2h5L16 7h4v12H4z" fill="url(#s)"/><circle cx="12" cy="13" r="4" fill="#3a464b" stroke="#a9b8bd"/><circle cx="12" cy="13" r="2" fill="url(#r)"/>
+<svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+  <path d="M2.5 6.5h4l1.2-1.7h4.6l1.2 1.7h4v10h-15Z" fill="none"
+        stroke="#fff" stroke-opacity=".86" stroke-width="1.35" stroke-linejoin="miter"/>
+  <circle cx="10" cy="11.4" r="3.2" fill="none" stroke="#fff" stroke-opacity=".72"
+          stroke-width="1.35"/>
+  <circle cx="10" cy="11.4" r="1" fill="#fff" fill-opacity=".58"/>
 </svg>
