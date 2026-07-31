@@ -154,6 +154,11 @@ auto DguiCanvas::ValidateActiveCanvas(std::string_view operation) const -> Resul
 
 auto DguiCanvas::MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
     -> Result<DguiVec2> {
+    return MeasureText(font, font.sizePx, text);
+}
+
+auto DguiCanvas::MeasureText(const ui_theme::UiFontBinding& font, float drawSizePx,
+                             std::string_view text) const -> Result<DguiVec2> {
     auto active = ValidateActiveCanvas("DGUI canvas text measurement");
     if (active.IsErr()) {
         return Result<DguiVec2>::Err(std::move(active).TakeError());
@@ -162,8 +167,13 @@ auto DguiCanvas::MeasureText(const ui_theme::UiFontBinding& font, std::string_vi
     if (nativeFont.IsErr()) {
         return Result<DguiVec2>::Err(std::move(nativeFont).TakeError());
     }
+    if (!std::isfinite(drawSizePx) || drawSizePx <= 0.0F) {
+        return Result<DguiVec2>::Err(ErrorCode::InvalidData,
+                                     "DGUI canvas text measurement size must be positive",
+                                     duct::ErrorSubsystem::Editor);
+    }
     return Result<DguiVec2>::Ok(ToDguiVec2(nativeFont.Unwrap()->CalcTextSizeA(
-        font.sizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));
+        drawSizePx, FLT_MAX, 0.0F, text.data(), text.data() + text.size())));
 }
 
 auto DguiCanvas::FramebufferScale() const noexcept -> float {
@@ -325,6 +335,11 @@ auto DguiCanvas::AddCircleFilled(DguiVec2 center, float radius, DguiColor color)
 
 auto DguiCanvas::AddText(const ui_theme::UiFontBinding& font, DguiVec2 position, DguiColor color,
                          std::string_view text) -> Result<void> {
+    return AddText(font, font.sizePx, position, color, text);
+}
+
+auto DguiCanvas::AddText(const ui_theme::UiFontBinding& font, float drawSizePx, DguiVec2 position,
+                         DguiColor color, std::string_view text) -> Result<void> {
     auto active = ValidateActiveCanvas("DGUI canvas text");
     if (active.IsErr()) {
         return active;
@@ -333,7 +348,11 @@ auto DguiCanvas::AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
     if (resolved.IsErr()) {
         return Result<void>::Err(std::move(resolved).TakeError());
     }
-    ImGui::GetWindowDrawList()->AddText(resolved.Unwrap(), font.sizePx, ToImVec2(position), color,
+    if (!std::isfinite(drawSizePx) || drawSizePx <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas text size must be positive",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    ImGui::GetWindowDrawList()->AddText(resolved.Unwrap(), drawSizePx, ToImVec2(position), color,
                                         text.data(), text.data() + text.size());
     return Result<void>::Ok();
 }

@@ -118,6 +118,11 @@ Session 显式传递，渲染函数不再持有可变函数静态状态；正式
 
 完成门：DGUI 单元测试通过；上层 public header 不暴露任何 ImGui 类型。
 
+当前检查点：顶层 `EditorUiPreviewSurface` 已迁移到 DGUI Window/Canvas/HitTarget/Popup；共享
+recessed-divider 算法已成为 native-free 色带数据，raised-surface 通过 Canvas 提交。Workspace 与临时
+native-font bridge 留在下一批。Preview 目录的 raw native include owner 从 5 个降到 2 个，UI boundary
+报告从 261 项降到 249 项；2560×1392 默认 Scene 三次独立 GPU 捕获与 G0 baseline 逐字节一致。
+
 ### G2 — 建立 Editor Visual Kit
 
 按视觉语义提取，而不是按截图区域随意切函数：

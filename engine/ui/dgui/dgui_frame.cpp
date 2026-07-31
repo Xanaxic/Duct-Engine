@@ -709,6 +709,8 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
         flags |= ImGuiWindowFlags_NoMove;
     if (desc.noBringToFront)
         flags |= ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if (desc.noNavigation)
+        flags |= ImGuiWindowFlags_NoNav;
     if (desc.noScrollbar)
         flags |= ImGuiWindowFlags_NoScrollbar;
     if (desc.noScrollWithMouse)

@@ -268,17 +268,17 @@ class ScopedControlFont final {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateModalPopupDesc(const DguiPopupDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidatePopupDesc(const DguiPopupDesc& desc) -> Result<void> {
     if (!std::isfinite(desc.initialSize.x) || !std::isfinite(desc.initialSize.y) ||
         desc.initialSize.x < 0.0F || desc.initialSize.y < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI modal popup initial size must be finite and non-negative",
+                                 "DGUI popup initial size must be finite and non-negative",
                                  duct::ErrorSubsystem::Editor);
     }
     if ((desc.initialSize.x == 0.0F) != (desc.initialSize.y == 0.0F)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "DGUI modal popup initial size must provide both dimensions or neither dimension",
+            "DGUI popup initial size must provide both dimensions or neither dimension",
             duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -757,13 +757,36 @@ auto DguiPopupScope::Begin(const DguiContext& context, const DguiPopupDesc& desc
     if (validId.IsErr()) {
         return Result<DguiPopupScope>::Err(std::move(validId).TakeError());
     }
+    auto validDesc = ValidatePopupDesc(desc);
+    if (validDesc.IsErr()) {
+        return Result<DguiPopupScope>::Err(std::move(validDesc).TakeError());
+    }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
         return Result<DguiPopupScope>::Err(std::move(valid).TakeError());
     }
+    ImGuiWindowFlags flags = ImGuiWindowFlags_None;
+    if (desc.noCollapse) {
+        flags |= ImGuiWindowFlags_NoCollapse;
+    }
+    if (desc.noSavedState) {
+        flags |= ImGuiWindowFlags_NoSavedSettings;
+    }
+    if (desc.noTitleBar) {
+        flags |= ImGuiWindowFlags_NoTitleBar;
+    }
+    if (desc.noMove) {
+        flags |= ImGuiWindowFlags_NoMove;
+    }
+    if (desc.autoResize) {
+        flags |= ImGuiWindowFlags_AlwaysAutoResize;
+    }
+    if (desc.initialSize.x > 0.0F) {
+        ImGui::SetNextWindowSize(ToImVec2(desc.initialSize), ImGuiCond_Appearing);
+    }
     DguiPopupScope scope;
     scope.context_ = &context;
-    scope.interaction_.visible = ImGui::BeginPopup(std::string(desc.stableId).c_str());
+    scope.interaction_.visible = ImGui::BeginPopup(std::string(desc.stableId).c_str(), flags);
     if (scope.interaction_.visible) {
         auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Popup, true);
         if (scopeId.IsErr()) {
@@ -781,7 +804,7 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
     if (validId.IsErr()) {
         return Result<DguiPopupScope>::Err(std::move(validId).TakeError());
     }
-    auto validDesc = ValidateModalPopupDesc(desc);
+    auto validDesc = ValidatePopupDesc(desc);
     if (validDesc.IsErr()) {
         return Result<DguiPopupScope>::Err(std::move(validDesc).TakeError());
     }

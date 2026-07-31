@@ -99,6 +99,8 @@ class DguiCanvas final {
 
     [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
         -> Result<DguiVec2>;
+    [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, float drawSizePx,
+                                   std::string_view text) const -> Result<DguiVec2>;
     [[nodiscard]] auto FramebufferScale() const noexcept -> float;
     [[nodiscard]] auto CursorScreenPosition() const noexcept -> DguiVec2;
     [[nodiscard]] auto ContentRegionAvailable() const noexcept -> DguiVec2;
@@ -122,6 +124,9 @@ class DguiCanvas final {
         -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
                                DguiColor color, std::string_view text) -> Result<void>;
+    [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, float drawSizePx,
+                               DguiVec2 position, DguiColor color, std::string_view text)
+        -> Result<void>;
     [[nodiscard]] auto AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position,
                                       DguiColor color, std::string_view text, DguiVec2 clipMin,
                                       DguiVec2 clipMax) -> Result<void>;

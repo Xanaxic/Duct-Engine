@@ -315,13 +315,17 @@ class PreviewDrawList {
         if (orientation == preview_detail::DividerOrientation::Vertical) {
             const ImVec2 outputStart = ToOutput(ImVec2{position, start});
             const ImVec2 outputEnd = ToOutput(ImVec2{position, end});
-            preview_detail::DrawRecessedDivider(drawList_, orientation, outputStart.x,
-                                                outputStart.y, outputEnd.y, baseColor);
+            for (const auto& band : preview_detail::BuildRecessedDivider(
+                     orientation, outputStart.x, outputStart.y, outputEnd.y, baseColor)) {
+                drawList_.AddRectFilled({band.minX, band.minY}, {band.maxX, band.maxY}, band.color);
+            }
         } else {
             const ImVec2 outputStart = ToOutput(ImVec2{start, position});
             const ImVec2 outputEnd = ToOutput(ImVec2{end, position});
-            preview_detail::DrawRecessedDivider(drawList_, orientation, outputStart.y,
-                                                outputStart.x, outputEnd.x, baseColor);
+            for (const auto& band : preview_detail::BuildRecessedDivider(
+                     orientation, outputStart.y, outputStart.x, outputEnd.x, baseColor)) {
+                drawList_.AddRectFilled({band.minX, band.minY}, {band.maxX, band.maxY}, band.color);
+            }
         }
     }
 

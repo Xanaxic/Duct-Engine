@@ -52,13 +52,16 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   返回 `InvalidData`。pending native dock layout 也绑定同一 runtime generation，不能泄漏到重建后的
   context。
 - `DguiWindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
-  behavior 以 Duct-owned descriptor 表达。
+  behavior（包括无导航的全屏 custom-chrome root）以 Duct-owned descriptor 表达；普通 Popup
+  同样通过 descriptor 明确 no-move/no-title/no-saved-state 等 host 行为，不由产品层传 native flags。
 - `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动
   `DguiFrame` 创建并绑定其 serial。Canvas 负责 bespoke surface 所需的 geometry draw、font
   binding、opaque texture、受控 hit-target 和 clip RAII scope；control、layout、popup/modal/child
   scope 与键盘查询由 `dgui_controls` 提供，并返回 `Result` / typed result，不允许裸
   `void`/`bool` native-style escape。上层不得手动 Push/Pop、Begin/End 或读取 native
   last-item 状态。
+- Canvas text primitive 将 opaque font binding 与本次 draw size 分开表达，使 DPI 已解析的字体资源
+  可以在 bespoke surface 的独立逻辑坐标缩放中保持批准过的字形尺寸，而不伪造或改写 font binding。
 - `DguiTextInputDesc` 保留调用方提供固定缓冲区的兼容合同；需要无业务容量上限的单行文本时使用
   `DguiDynamicTextInputDesc`，由调用方拥有 `std::string`，DGUI 在 private native callback 中同步扩容。
   vcpkg 的 Dear ImGui 必须启用 `wchar32`，避免编辑非 BMP Unicode code point 时损坏 UTF-8 数据；

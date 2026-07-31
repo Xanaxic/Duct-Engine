@@ -180,6 +180,7 @@ struct DguiWindowDesc {
     bool noResize = false;
     bool noMove = false;
     bool noBringToFront = false;
+    bool noNavigation = false;
     bool noScrollbar = false;
     bool noScrollWithMouse = false;
     bool noWindowPadding = false;

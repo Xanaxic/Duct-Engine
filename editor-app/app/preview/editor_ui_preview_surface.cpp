@@ -20,12 +20,11 @@
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
-#include <imgui.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -35,24 +34,24 @@ namespace {
 
 struct PreviewChromePalette {
     math::float4 shadowLinear{};
-    ImU32 background = 0;
-    ImU32 globalToolbar = 0;
-    ImU32 toolbar = 0;
-    ImU32 raisedHover = 0;
-    ImU32 inset = 0;
-    ImU32 border = 0;
-    ImU32 borderStrong = 0;
-    ImU32 shadow = 0;
-    ImU32 text = 0;
-    ImU32 secondary = 0;
-    ImU32 accent = 0;
-    ImU32 accentHovered = 0;
-    ImU32 surfaceSelected = 0;
-    ImU32 control = 0;
-    ImU32 controlHover = 0;
-    ImU32 dangerHover = 0;
-    ImU32 success = 0;
-    ImU32 error = 0;
+    dgui::DguiColor background = 0;
+    dgui::DguiColor globalToolbar = 0;
+    dgui::DguiColor toolbar = 0;
+    dgui::DguiColor raisedHover = 0;
+    dgui::DguiColor inset = 0;
+    dgui::DguiColor border = 0;
+    dgui::DguiColor borderStrong = 0;
+    dgui::DguiColor shadow = 0;
+    dgui::DguiColor text = 0;
+    dgui::DguiColor secondary = 0;
+    dgui::DguiColor accent = 0;
+    dgui::DguiColor accentHovered = 0;
+    dgui::DguiColor surfaceSelected = 0;
+    dgui::DguiColor control = 0;
+    dgui::DguiColor controlHover = 0;
+    dgui::DguiColor dangerHover = 0;
+    dgui::DguiColor success = 0;
+    dgui::DguiColor error = 0;
 };
 
 struct PreviewChromeGeometry {
@@ -68,25 +67,25 @@ struct PreviewChromeGeometry {
 constexpr float kEditorShellPrimaryDividerX = 167.0F;
 constexpr float kEditorShellPrimaryContentX = 177.0F;
 
-[[nodiscard]] auto Contains(const EditorUiPreviewRect& rect, const ImVec2 point) noexcept -> bool {
-    return point.x >= rect.x && point.y >= rect.y && point.x < rect.x + rect.width &&
-           point.y < rect.y + rect.height;
+[[nodiscard]] auto ToMin(const EditorUiPreviewRect& rect) noexcept -> dgui::DguiVec2 {
+    return {.x = rect.x, .y = rect.y};
 }
 
-[[nodiscard]] auto ToMin(const EditorUiPreviewRect& rect) noexcept -> ImVec2 {
-    return {rect.x, rect.y};
+[[nodiscard]] auto ToMax(const EditorUiPreviewRect& rect) noexcept -> dgui::DguiVec2 {
+    return {.x = rect.x + rect.width, .y = rect.y + rect.height};
 }
 
-[[nodiscard]] auto ToMax(const EditorUiPreviewRect& rect) noexcept -> ImVec2 {
-    return {rect.x + rect.width, rect.y + rect.height};
+[[nodiscard]] auto ToDguiRect(const EditorUiPreviewRect& rect) noexcept -> dgui::DguiRect {
+    return {.min = ToMin(rect), .max = ToMax(rect)};
 }
 
-[[nodiscard]] auto WithAlpha(ImU32 color, std::uint8_t alpha) noexcept -> ImU32 {
-    return (color & 0x00FFFFFFU) | (static_cast<ImU32>(alpha) << 24U);
+[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
+    -> dgui::DguiColor {
+    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 
 [[nodiscard]] auto PackSrgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue,
-                            std::uint8_t alpha = 255) noexcept -> ImU32 {
+                            std::uint8_t alpha = 255) noexcept -> dgui::DguiColor {
     return dgui::PackColor(
         ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
 }
@@ -160,8 +159,9 @@ void AddRegion(platform::WindowHitTestProvider& provider, platform::WindowHitTes
     return chrome.SubmitHitTestProvider(window, std::move(provider));
 }
 
-void FillChromeRegion(ImDrawList& drawList, const EditorUiPreviewRect& rect, ImU32 fill) {
-    drawList.AddRectFilled(ToMin(rect), ToMax(rect), fill);
+[[nodiscard]] auto FillChromeRegion(dgui::DguiCanvas& canvas, const EditorUiPreviewRect& rect,
+                                    dgui::DguiColor fill) -> Result<void> {
+    return canvas.AddRectFilled(ToMin(rect), ToMax(rect), fill);
 }
 
 // Text sizes must come from this set only: the ImGui backend uses the legacy static
@@ -173,54 +173,67 @@ constexpr float kFontChromeTitle = 13.0F;
 constexpr float kFontChromeLabel = 12.0F;
 constexpr float kFontChromeAnnotation = 11.0F;
 
-[[nodiscard]] auto SnapTextPosition(ImVec2 position) noexcept -> ImVec2 {
-    const ImVec2 framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
-    if (std::isfinite(framebufferScale.x) && framebufferScale.x > 0.0F) {
-        position.x = std::round(position.x * framebufferScale.x) / framebufferScale.x;
-    }
-    if (std::isfinite(framebufferScale.y) && framebufferScale.y > 0.0F) {
-        position.y = std::round(position.y * framebufferScale.y) / framebufferScale.y;
+[[nodiscard]] auto SnapTextPosition(dgui::DguiVec2 position, float framebufferScale) noexcept
+    -> dgui::DguiVec2 {
+    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
+        position.x = std::round(position.x * framebufferScale) / framebufferScale;
+        position.y = std::round(position.y * framebufferScale) / framebufferScale;
     }
     return position;
 }
 
-[[nodiscard]] auto MeasureText(const EditorUiPreviewTypography& typography, std::string_view text,
-                               float fontSize, float uiScale) -> ImVec2 {
-    ImFont* font = typography.FontForLogicalSize(fontSize);
-    IM_ASSERT(font != nullptr);
-    return font->CalcTextSizeA(fontSize * uiScale, 10000.0F, 0.0F, text.data(),
-                               text.data() + text.size());
+[[nodiscard]] auto MeasureText(dgui::DguiCanvas& canvas,
+                               const EditorUiPreviewTypography& typography, std::string_view text,
+                               float fontSize, float uiScale) -> Result<dgui::DguiVec2> {
+    const auto* font = typography.BindingForLogicalSize(fontSize);
+    if (font == nullptr) {
+        return Result<dgui::DguiVec2>::Err(ErrorCode::InvalidData,
+                                           "Editor UI preview requested an unavailable font size",
+                                           ErrorSubsystem::Editor);
+    }
+    return canvas.MeasureText(*font, fontSize * uiScale, text);
 }
 
-void DrawText(ImDrawList& drawList, const EditorUiPreviewTypography& typography, ImVec2 position,
-              std::string_view text, ImU32 color, float fontSize, float uiScale) {
-    ImFont* font = typography.FontForLogicalSize(fontSize);
-    IM_ASSERT(font != nullptr);
-    drawList.AddText(font, fontSize * uiScale, SnapTextPosition(position), color, text.data(),
-                     text.data() + text.size());
+[[nodiscard]] auto DrawText(dgui::DguiCanvas& canvas, const EditorUiPreviewTypography& typography,
+                            dgui::DguiVec2 position, std::string_view text, dgui::DguiColor color,
+                            float fontSize, float uiScale) -> Result<void> {
+    const auto* font = typography.BindingForLogicalSize(fontSize);
+    if (font == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor UI preview requested an unavailable font size",
+                                 ErrorSubsystem::Editor);
+    }
+    return canvas.AddText(*font, fontSize * uiScale,
+                          SnapTextPosition(position, canvas.FramebufferScale()), color, text);
 }
 
-void DrawLabel(ImDrawList& drawList, const EditorUiPreviewTypography& typography,
-               const EditorUiPreviewRect& rect, std::string_view text, ImU32 color, float uiScale,
-               float leftInset = 10.0F, float fontSize = kFontChromeLabel) {
-    const ImVec2 textSize = MeasureText(typography, text, fontSize, uiScale);
-    DrawText(drawList, typography,
-             {rect.x + leftInset * uiScale, rect.y + (rect.height - textSize.y) * 0.5F}, text,
-             color, fontSize, uiScale);
+[[nodiscard]] auto DrawLabel(dgui::DguiCanvas& canvas, const EditorUiPreviewTypography& typography,
+                             const EditorUiPreviewRect& rect, std::string_view text,
+                             dgui::DguiColor color, float uiScale, float leftInset = 10.0F,
+                             float fontSize = kFontChromeLabel) -> Result<void> {
+    auto textSize = MeasureText(canvas, typography, text, fontSize, uiScale);
+    if (textSize.IsErr()) {
+        return Result<void>::Err(std::move(textSize).TakeError());
+    }
+    return DrawText(canvas, typography,
+                    {.x = rect.x + leftInset * uiScale,
+                     .y = rect.y + (rect.height - textSize.Unwrap().y) * 0.5F},
+                    text, color, fontSize, uiScale);
 }
 
-void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& typography,
-                       const EditorUiPreviewRect& rect, std::string_view text, ImU32 color,
-                       float uiScale, float fontSize = kFontChromeLabel) {
-    const ImVec2 size = MeasureText(typography, text, fontSize, uiScale);
-    DrawText(drawList, typography,
-             {rect.x + (rect.width - size.x) * 0.5F, rect.y + (rect.height - size.y) * 0.5F}, text,
-             color, fontSize, uiScale);
-}
-
-[[nodiscard]] auto InvisibleRectButton(const char* id, const EditorUiPreviewRect& rect) -> bool {
-    ImGui::SetCursorScreenPos(ToMin(rect));
-    return ImGui::InvisibleButton(id, {rect.width, rect.height});
+[[nodiscard]] auto DrawCenteredLabel(dgui::DguiCanvas& canvas,
+                                     const EditorUiPreviewTypography& typography,
+                                     const EditorUiPreviewRect& rect, std::string_view text,
+                                     dgui::DguiColor color, float uiScale,
+                                     float fontSize = kFontChromeLabel) -> Result<void> {
+    auto size = MeasureText(canvas, typography, text, fontSize, uiScale);
+    if (size.IsErr()) {
+        return Result<void>::Err(std::move(size).TakeError());
+    }
+    return DrawText(canvas, typography,
+                    {.x = rect.x + (rect.width - size.Unwrap().x) * 0.5F,
+                     .y = rect.y + (rect.height - size.Unwrap().y) * 0.5F},
+                    text, color, fontSize, uiScale);
 }
 
 [[nodiscard]] auto ResolvePreviewChromePalette(dgui::DguiFrame& frame)
@@ -233,7 +246,7 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& ty
     }
 
     PreviewChromePalette palette{};
-    auto assign = [&](ImU32& target, ui_theme::UiColorRole role) -> Result<void> {
+    auto assign = [&](dgui::DguiColor& target, ui_theme::UiColorRole role) -> Result<void> {
         auto color = ui_theme::TryColor(*ui->theme, role);
         if (color.IsErr()) {
             return Result<void>::Err(std::move(color).TakeError());
@@ -277,7 +290,7 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& ty
 
 [[nodiscard]] auto DrawAtlasIcon(dgui::DguiCanvas& canvas, const dgui::DguiContext& context,
                                  ui_theme::EditorIconRole role, const EditorUiPreviewRect& rect,
-                                 ImU32 tint) -> Result<void> {
+                                 dgui::DguiColor tint) -> Result<void> {
     const auto* ui = context.Ui();
     if (ui == nullptr || ui->icons == nullptr || !ui->icons->IsInitialized()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -295,47 +308,54 @@ void DrawCenteredLabel(ImDrawList& drawList, const EditorUiPreviewTypography& ty
                            tint);
 }
 
-void DrawToolbarSeparator(ImDrawList& drawList, float x, const EditorUiPreviewRect& toolbar,
-                          ImU32 baseColor) {
-    preview_detail::DrawRecessedDivider(drawList, preview_detail::DividerOrientation::Vertical, x,
-                                        toolbar.y + 8.0F, toolbar.y + toolbar.height - 8.0F,
-                                        baseColor);
+[[nodiscard]] auto DrawToolbarSeparator(dgui::DguiCanvas& canvas, float x,
+                                        const EditorUiPreviewRect& toolbar,
+                                        dgui::DguiColor baseColor) -> Result<void> {
+    for (const auto& band : preview_detail::BuildRecessedDivider(
+             preview_detail::DividerOrientation::Vertical, x, toolbar.y + 8.0F,
+             toolbar.y + toolbar.height - 8.0F, baseColor)) {
+        auto drawn =
+            canvas.AddRectFilled({band.minX, band.minY}, {band.maxX, band.maxY}, band.color);
+        if (drawn.IsErr()) {
+            return drawn;
+        }
+    }
+    return Result<void>::Ok();
 }
 
 // Baked graphite icons carry their own shading and cannot be recoloured, so an
 // icon reads its interactive state as a brightness lift rather than a hue shift.
 // Keep their tints on the same authored-sRGB -> linear runtime path as the PM.
-const ImU32 kBakedIconRest = PackSrgb(206, 206, 202);
-const ImU32 kBakedIconActive = PackSrgb(242, 242, 238);
+const dgui::DguiColor kBakedIconRest = PackSrgb(206, 206, 202);
+const dgui::DguiColor kBakedIconActive = PackSrgb(242, 242, 238);
 
 constexpr float kCommandButtonRounding = 1.5F;
 
-void DrawCommandButtonSurface(ImDrawList& drawList, const EditorUiPreviewRect& button, bool hovered,
-                              bool pressed, const PreviewChromePalette& palette) {
-    const ImVec2 min = ToMin(button);
-    const ImVec2 max = ToMax(button);
+[[nodiscard]] auto DrawCommandButtonSurface(dgui::DguiCanvas& canvas,
+                                            const EditorUiPreviewRect& button, bool hovered,
+                                            bool pressed, const PreviewChromePalette& palette)
+    -> Result<void> {
+    const auto min = ToMin(button);
+    const auto max = ToMax(button);
     if (pressed) {
-        drawList.AddRectFilled(min, max, palette.inset, kCommandButtonRounding);
-        return;
+        return canvas.AddRectFilled(min, max, palette.inset, kCommandButtonRounding);
     }
     if (hovered) {
-        drawList.AddRectFilled(min, max, palette.raisedHover, kCommandButtonRounding);
+        return canvas.AddRectFilled(min, max, palette.raisedHover, kCommandButtonRounding);
     }
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto
-DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPreviewRect& toolbar,
-                  const PreviewChromePalette& palette, const EditorUiPreviewTypography& typography,
-                  EditorUiPreviewSurfaceState& state, EditorUiPreviewScaleMode& scaleMode,
-                  float uiScale) -> Result<void> {
-    drawList.AddRectFilled(ToMin(toolbar), ToMax(toolbar), palette.globalToolbar);
-    auto canvasResult = dgui::DguiCanvas::Create(frame);
-    if (canvasResult.IsErr()) {
-        return Result<void>::Err(std::move(canvasResult).TakeError());
+DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
+                  const EditorUiPreviewRect& toolbar, const PreviewChromePalette& palette,
+                  const EditorUiPreviewTypography& typography, EditorUiPreviewSurfaceState& state,
+                  EditorUiPreviewScaleMode& scaleMode, float uiScale) -> Result<void> {
+    auto toolbarFill = canvas.AddRectFilled(ToMin(toolbar), ToMax(toolbar), palette.globalToolbar);
+    if (toolbarFill.IsErr()) {
+        return toolbarFill;
     }
-    auto canvas = std::move(canvasResult).Unwrap();
     const auto& context = frame.Context();
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
 
     const auto scaled = [uiScale](float value) noexcept { return value * uiScale; };
     const float buttonSize = scaled(28.0F);
@@ -343,8 +363,8 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     const float historyIconSize = scaled(16.0F);
     const float buttonGap = scaled(2.0F);
     const float groupGap = scaled(9.0F);
-    const ImU32 actionIconRest = PackSrgb(154, 158, 157);
-    const ImU32 actionIconActive = PackSrgb(218, 220, 216);
+    const dgui::DguiColor actionIconRest = PackSrgb(154, 158, 157);
+    const dgui::DguiColor actionIconActive = PackSrgb(218, 220, 216);
     float leftX = toolbar.x + scaled(8.0F);
     const float buttonY = toolbar.y + (toolbar.height - buttonSize) * 0.5F;
     const std::array fileRoles{
@@ -352,11 +372,22 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         ui_theme::EditorIconRole::EditorOpen,
         ui_theme::EditorIconRole::EditorSave,
     };
-    for (const auto role : fileRoles) {
+    constexpr std::array<std::string_view, 3> kFileButtonIds{
+        "preview.file.new", "preview.file.open", "preview.file.save"};
+    for (std::size_t index = 0; index < fileRoles.size(); ++index) {
+        const auto role = fileRoles[index];
         const EditorUiPreviewRect button{leftX, buttonY, buttonSize, buttonSize};
-        const bool hovered = Contains(button, mouse);
-        const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-        DrawCommandButtonSurface(drawList, button, hovered, pressed, palette);
+        auto interaction =
+            canvas.HitTarget({.id = {.value = kFileButtonIds[index]}, .rect = ToDguiRect(button)});
+        if (interaction.IsErr()) {
+            return Result<void>::Err(std::move(interaction).TakeError());
+        }
+        const bool hovered = interaction.Unwrap().hovered;
+        const bool pressed = interaction.Unwrap().active;
+        auto buttonSurface = DrawCommandButtonSurface(canvas, button, hovered, pressed, palette);
+        if (buttonSurface.IsErr()) {
+            return buttonSurface;
+        }
         const EditorUiPreviewRect icon{
             button.x + (button.width - fileIconSize) * 0.5F,
             button.y + (button.height - fileIconSize) * 0.5F,
@@ -372,16 +403,31 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     }
 
     leftX += groupGap - buttonGap;
-    DrawToolbarSeparator(drawList, leftX - scaled(4.5F), toolbar, palette.globalToolbar);
+    auto fileSeparator =
+        DrawToolbarSeparator(canvas, leftX - scaled(4.5F), toolbar, palette.globalToolbar);
+    if (fileSeparator.IsErr()) {
+        return fileSeparator;
+    }
     const std::array historyRoles{
         ui_theme::EditorIconRole::EditorUndo,
         ui_theme::EditorIconRole::EditorRedo,
     };
-    for (const auto role : historyRoles) {
+    constexpr std::array<std::string_view, 2> kHistoryButtonIds{"preview.history.undo",
+                                                                "preview.history.redo"};
+    for (std::size_t index = 0; index < historyRoles.size(); ++index) {
+        const auto role = historyRoles[index];
         const EditorUiPreviewRect button{leftX, buttonY, buttonSize, buttonSize};
-        const bool hovered = Contains(button, mouse);
-        const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-        DrawCommandButtonSurface(drawList, button, hovered, pressed, palette);
+        auto interaction = canvas.HitTarget(
+            {.id = {.value = kHistoryButtonIds[index]}, .rect = ToDguiRect(button)});
+        if (interaction.IsErr()) {
+            return Result<void>::Err(std::move(interaction).TakeError());
+        }
+        const bool hovered = interaction.Unwrap().hovered;
+        const bool pressed = interaction.Unwrap().active;
+        auto buttonSurface = DrawCommandButtonSurface(canvas, button, hovered, pressed, palette);
+        if (buttonSurface.IsErr()) {
+            return buttonSurface;
+        }
         const EditorUiPreviewRect icon{
             button.x + (button.width - historyIconSize) * 0.5F,
             button.y + (button.height - historyIconSize) * 0.5F,
@@ -397,8 +443,11 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     }
     const float leftGroupEnd = leftX - buttonGap;
     leftX = leftGroupEnd + groupGap;
-    DrawToolbarSeparator(drawList, scaled(kEditorShellPrimaryDividerX), toolbar,
-                         palette.globalToolbar);
+    auto shellSeparator = DrawToolbarSeparator(canvas, scaled(kEditorShellPrimaryDividerX), toolbar,
+                                               palette.globalToolbar);
+    if (shellSeparator.IsErr()) {
+        return shellSeparator;
+    }
 
     struct WorkspaceTab {
         std::string_view label;
@@ -410,6 +459,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         WorkspaceTab{"Animation", ui_theme::EditorIconRole::EditorAnimation},
         WorkspaceTab{"Profiler", ui_theme::EditorIconRole::EditorProfiler},
     };
+    constexpr std::array<std::string_view, 4> kWorkspaceTabIds{
+        "preview.workspace.scene", "preview.workspace.materials", "preview.workspace.animation",
+        "preview.workspace.profiler"};
     const float tabGap = scaled(4.0F);
     const float workspaceTabWidth = scaled(108.0F);
     const float workspaceTabRounding = scaled(1.5F);
@@ -420,35 +472,44 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     for (std::size_t index = 0; index < workspaceTabs.size(); ++index) {
         const auto& tab = workspaceTabs[index];
         const EditorUiPreviewRect tabRect{tabX, tabY, workspaceTabWidth, tabHeight};
-        const bool hovered = Contains(tabRect, mouse);
-        ImGui::PushID(static_cast<int>(index));
-        if (InvisibleRectButton("workspace-tab", tabRect)) {
+        auto interaction = canvas.HitTarget(
+            {.id = {.value = kWorkspaceTabIds[index]}, .rect = ToDguiRect(tabRect)});
+        if (interaction.IsErr()) {
+            return Result<void>::Err(std::move(interaction).TakeError());
+        }
+        const bool hovered = interaction.Unwrap().hovered;
+        if (interaction.Unwrap().pressed) {
             state.activeWorkspacePage = static_cast<EditorUiPreviewWorkspacePage>(index);
         }
-        ImGui::PopID();
 
         const bool active = index == static_cast<std::size_t>(state.activeWorkspacePage);
-        const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        const bool pressed = interaction.Unwrap().active;
         const float pressedOffset = pressed ? scaled(1.0F) : 0.0F;
         const auto surfaceState = pressed ? preview_detail::RaisedSurfaceState::Pressed
                                           : (hovered ? preview_detail::RaisedSurfaceState::Hovered
                                                      : preview_detail::RaisedSurfaceState::Rest);
-        preview_detail::DrawRaisedSurface(
-            drawList, preview_detail::RaisedSurfaceDesc{
-                          .min = ToMin(tabRect),
-                          .max = ToMax(tabRect),
-                          .baseColor = active ? PackSrgb(35, 25, 18) : PackSrgb(42, 42, 41),
-                          .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
-                          .rounding = workspaceTabRounding,
-                          .state = surfaceState,
-                      });
-        const ImU32 tabText =
+        auto raised = preview_detail::DrawRaisedSurface(
+            canvas, preview_detail::RaisedSurfaceDesc{
+                        .min = ToMin(tabRect),
+                        .max = ToMax(tabRect),
+                        .baseColor = active ? PackSrgb(35, 25, 18) : PackSrgb(42, 42, 41),
+                        .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
+                        .rounding = workspaceTabRounding,
+                        .state = surfaceState,
+                    });
+        if (raised.IsErr()) {
+            return raised;
+        }
+        const dgui::DguiColor tabText =
             active ? palette.accent : (hovered ? palette.text : palette.secondary);
         const float workspaceIconSize = scaled(21.0F);
         const float workspaceIconGap = scaled(6.0F);
         constexpr float kWorkspaceFontSize = kFontChromeLabel;
-        const ImVec2 textSize = MeasureText(typography, tab.label, kWorkspaceFontSize, uiScale);
-        const float contentWidth = workspaceIconSize + workspaceIconGap + textSize.x;
+        auto textSize = MeasureText(canvas, typography, tab.label, kWorkspaceFontSize, uiScale);
+        if (textSize.IsErr()) {
+            return Result<void>::Err(std::move(textSize).TakeError());
+        }
+        const float contentWidth = workspaceIconSize + workspaceIconGap + textSize.Unwrap().x;
         const float contentX = tabRect.x + (tabRect.width - contentWidth) * 0.5F;
         const EditorUiPreviewRect iconRect{
             contentX,
@@ -461,43 +522,67 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         if (iconDrawn.IsErr()) {
             return iconDrawn;
         }
-        DrawText(drawList, typography,
-                 {contentX + workspaceIconSize + workspaceIconGap,
-                  tabRect.y + (tabRect.height - textSize.y) * 0.5F + pressedOffset},
-                 tab.label, tabText, kWorkspaceFontSize, uiScale);
+        auto tabLabel = DrawText(
+            canvas, typography,
+            {.x = contentX + workspaceIconSize + workspaceIconGap,
+             .y = tabRect.y + (tabRect.height - textSize.Unwrap().y) * 0.5F + pressedOffset},
+            tab.label, tabText, kWorkspaceFontSize, uiScale);
+        if (tabLabel.IsErr()) {
+            return tabLabel;
+        }
         if (active) {
             const float bottomAccentY = toolbar.y + toolbar.height - scaled(2.0F);
-            drawList.AddLine({tabRect.x, bottomAccentY}, {tabRect.x + tabRect.width, bottomAccentY},
-                             palette.accent, scaled(2.0F));
+            auto accent = canvas.AddLine({tabRect.x, bottomAccentY},
+                                         {tabRect.x + tabRect.width, bottomAccentY}, palette.accent,
+                                         scaled(2.0F));
+            if (accent.IsErr()) {
+                return accent;
+            }
         }
         tabX += workspaceTabWidth + tabGap;
     }
 
     const float debugSeparatorX = tabX + scaled(5.0F);
-    DrawToolbarSeparator(drawList, debugSeparatorX, toolbar, palette.globalToolbar);
+    auto debugSeparator =
+        DrawToolbarSeparator(canvas, debugSeparatorX, toolbar, palette.globalToolbar);
+    if (debugSeparator.IsErr()) {
+        return debugSeparator;
+    }
     constexpr std::array<std::string_view, 3> kDebugConfigurations{"Debug", "Development",
                                                                    "Release"};
     const EditorUiPreviewRect debugRun{debugSeparatorX + scaled(9.0F), toolbar.y + scaled(4.0F),
                                        scaled(28.0F), scaled(28.0F)};
-    const bool debugRunHovered = Contains(debugRun, mouse);
-    const bool debugRunPressed = debugRunHovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    auto debugRunInteraction =
+        canvas.HitTarget({.id = {.value = "preview.debug.run"}, .rect = ToDguiRect(debugRun)});
+    if (debugRunInteraction.IsErr()) {
+        return Result<void>::Err(std::move(debugRunInteraction).TakeError());
+    }
+    const bool debugRunHovered = debugRunInteraction.Unwrap().hovered;
+    const bool debugRunPressed = debugRunInteraction.Unwrap().active;
     const float debugRunPressedOffset = debugRunPressed ? 1.0F : 0.0F;
     if (state.debugSessionActive) {
-        drawList.AddRectFilled(ToMin(debugRun), ToMax(debugRun), PackSrgb(42, 24, 25),
-                               kCommandButtonRounding);
-        drawList.AddRect(ToMin(debugRun), ToMax(debugRun), PackSrgb(108, 48, 52),
-                         kCommandButtonRounding);
+        auto activeFill = canvas.AddRectFilled(ToMin(debugRun), ToMax(debugRun),
+                                               PackSrgb(42, 24, 25), kCommandButtonRounding);
+        if (activeFill.IsErr()) {
+            return activeFill;
+        }
+        auto activeBorder = canvas.AddRect(ToMin(debugRun), ToMax(debugRun), PackSrgb(108, 48, 52),
+                                           kCommandButtonRounding);
+        if (activeBorder.IsErr()) {
+            return activeBorder;
+        }
     }
-    DrawCommandButtonSurface(drawList, debugRun, debugRunHovered, debugRunPressed, palette);
-    ImGui::PushID("debug-run-button");
-    const bool debugRunClicked = InvisibleRectButton("debug-run-button", debugRun);
-    ImGui::PopID();
-    if (debugRunClicked) {
+    auto debugRunSurface =
+        DrawCommandButtonSurface(canvas, debugRun, debugRunHovered, debugRunPressed, palette);
+    if (debugRunSurface.IsErr()) {
+        return debugRunSurface;
+    }
+    if (debugRunInteraction.Unwrap().pressed) {
         state.debugSessionActive = !state.debugSessionActive;
     }
     const auto debugRole = state.debugSessionActive ? ui_theme::EditorIconRole::EditorStop
                                                     : ui_theme::EditorIconRole::EditorRun;
-    const ImU32 runTint = state.debugSessionActive ? palette.error : 0xFFFFFFFFU;
+    const dgui::DguiColor runTint = state.debugSessionActive ? palette.error : 0xFFFFFFFFU;
     auto debugIcon =
         DrawAtlasIcon(canvas, context, debugRole,
                       {debugRun.x + scaled(4.0F), debugRun.y + scaled(4.0F) + debugRunPressedOffset,
@@ -509,24 +594,44 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
 
     const EditorUiPreviewRect debugTarget{debugRun.x + debugRun.width + scaled(4.0F),
                                           toolbar.y + scaled(5.0F), scaled(112.0F), scaled(26.0F)};
-    const bool debugHovered = Contains(debugTarget, mouse);
-    const bool debugPressed = debugHovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    auto debugTargetInteraction = canvas.HitTarget(
+        {.id = {.value = "preview.debug.target"}, .rect = ToDguiRect(debugTarget)});
+    if (debugTargetInteraction.IsErr()) {
+        return Result<void>::Err(std::move(debugTargetInteraction).TakeError());
+    }
+    const bool debugHovered = debugTargetInteraction.Unwrap().hovered;
+    const bool debugPressed = debugTargetInteraction.Unwrap().active;
     const float debugPressedOffset = debugPressed ? 1.0F : 0.0F;
-    drawList.AddRectFilled(ToMin(debugTarget), ToMax(debugTarget), palette.inset, 1.5F);
-    drawList.AddRect(ToMin(debugTarget), ToMax(debugTarget), WithAlpha(palette.border, 170), 1.5F);
-    DrawCommandButtonSurface(drawList, debugTarget, debugHovered, debugPressed, palette);
-    ImGui::PushID("debug-target-selector");
-    const bool debugTargetPressed = InvisibleRectButton("debug-target-selector", debugTarget);
-    ImGui::PopID();
-    if (debugTargetPressed) {
-        ImGui::OpenPopup("debug-configuration-popup");
+    auto debugTargetFill =
+        canvas.AddRectFilled(ToMin(debugTarget), ToMax(debugTarget), palette.inset, 1.5F);
+    if (debugTargetFill.IsErr()) {
+        return debugTargetFill;
+    }
+    auto debugTargetBorder = canvas.AddRect(ToMin(debugTarget), ToMax(debugTarget),
+                                            WithAlpha(palette.border, 170), 1.5F);
+    if (debugTargetBorder.IsErr()) {
+        return debugTargetBorder;
+    }
+    auto debugTargetSurface =
+        DrawCommandButtonSurface(canvas, debugTarget, debugHovered, debugPressed, palette);
+    if (debugTargetSurface.IsErr()) {
+        return debugTargetSurface;
+    }
+    if (debugTargetInteraction.Unwrap().pressed) {
+        auto opened = dgui::OpenPopup(context, "debug-configuration-popup");
+        if (opened.IsErr()) {
+            return opened;
+        }
     }
 
-    DrawLabel(drawList, typography,
-              {debugTarget.x + scaled(8.0F), debugTarget.y + debugPressedOffset, scaled(78.0F),
-               debugTarget.height},
-              kDebugConfigurations[state.selectedDebugConfiguration], palette.text, uiScale, 0.0F,
-              kFontChromeLabel);
+    auto debugLabel = DrawLabel(canvas, typography,
+                                {debugTarget.x + scaled(8.0F), debugTarget.y + debugPressedOffset,
+                                 scaled(78.0F), debugTarget.height},
+                                kDebugConfigurations[state.selectedDebugConfiguration],
+                                palette.text, uiScale, 0.0F, kFontChromeLabel);
+    if (debugLabel.IsErr()) {
+        return debugLabel;
+    }
     auto debugChevron = DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorChevronDown,
                                       {debugTarget.x + debugTarget.width - scaled(18.0F),
                                        debugTarget.y + scaled(7.0F) + debugPressedOffset,
@@ -535,67 +640,125 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
     if (debugChevron.IsErr()) {
         return debugChevron;
     }
-    ImGui::SetNextWindowPos({debugTarget.x, debugTarget.y + debugTarget.height + 4.0F},
-                            ImGuiCond_Appearing);
-    ImGui::SetNextWindowSize({196.0F, 94.0F}, ImGuiCond_Appearing);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {5.0F, 5.0F});
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 2.0F);
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0F);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, palette.inset);
-    ImGui::PushStyleColor(ImGuiCol_Border, palette.border);
-    if (ImGui::BeginPopup("debug-configuration-popup", ImGuiWindowFlags_NoMove |
-                                                           ImGuiWindowFlags_NoSavedSettings |
-                                                           ImGuiWindowFlags_NoTitleBar)) {
-        ImDrawList& popupDrawList = *ImGui::GetWindowDrawList();
-        const ImVec2 popupOrigin = ImGui::GetCursorScreenPos();
+    auto debugPopupPosition = dgui::SetNextWindowPosition(
+        context, {debugTarget.x, debugTarget.y + debugTarget.height + 4.0F});
+    if (debugPopupPosition.IsErr()) {
+        return debugPopupPosition;
+    }
+    auto debugPopupSize = dgui::SetNextWindowSize(context, {196.0F, 94.0F});
+    if (debugPopupSize.IsErr()) {
+        return debugPopupSize;
+    }
+    auto debugPopupStyle =
+        dgui::DguiStyleScope::Begin(context, {.preset = dgui::DguiStylePreset::Popup,
+                                              .padding = {5.0F, 5.0F},
+                                              .firstColor = palette.inset,
+                                              .secondColor = palette.border,
+                                              .popupRounding = 2.0F});
+    if (debugPopupStyle.IsErr()) {
+        return Result<void>::Err(std::move(debugPopupStyle).TakeError());
+    }
+    auto activeDebugPopupStyle = std::move(debugPopupStyle).Unwrap();
+    auto debugPopup = dgui::DguiPopupScope::Begin(
+        context, {.stableId = "debug-configuration-popup", .noMove = true});
+    if (debugPopup.IsErr()) {
+        return Result<void>::Err(std::move(debugPopup).TakeError());
+    }
+    auto activeDebugPopup = std::move(debugPopup).Unwrap();
+    if (activeDebugPopup.IsVisible()) {
+        const auto popupOrigin = canvas.CursorScreenPosition();
+        constexpr std::array<std::string_view, 3> kDebugRowIds{
+            "preview.debug.configuration.debug", "preview.debug.configuration.development",
+            "preview.debug.configuration.release"};
         for (std::size_t index = 0; index < kDebugConfigurations.size(); ++index) {
             const EditorUiPreviewRect row{
                 popupOrigin.x, popupOrigin.y + static_cast<float>(index) * 28.0F, 184.0F, 27.0F};
             const bool selected = state.selectedDebugConfiguration == index;
-            const bool hovered = Contains(row, ImGui::GetIO().MousePos);
+            auto rowInteraction =
+                canvas.HitTarget({.id = {.value = kDebugRowIds[index]}, .rect = ToDguiRect(row)});
+            if (rowInteraction.IsErr()) {
+                return Result<void>::Err(std::move(rowInteraction).TakeError());
+            }
+            const bool hovered = rowInteraction.Unwrap().hovered;
             if (selected) {
-                popupDrawList.AddRectFilled(ToMin(row), ToMax(row), palette.surfaceSelected, 1.5F);
-                popupDrawList.AddRectFilled(ToMin(row), {row.x + 2.0F, row.y + row.height},
-                                            palette.accent, 2.0F);
+                auto selectedFill =
+                    canvas.AddRectFilled(ToMin(row), ToMax(row), palette.surfaceSelected, 1.5F);
+                if (selectedFill.IsErr()) {
+                    return selectedFill;
+                }
+                auto selectedAccent = canvas.AddRectFilled(
+                    ToMin(row), {row.x + 2.0F, row.y + row.height}, palette.accent, 2.0F);
+                if (selectedAccent.IsErr()) {
+                    return selectedAccent;
+                }
             } else if (hovered) {
-                popupDrawList.AddRectFilled(ToMin(row), ToMax(row), palette.raisedHover, 1.5F);
+                auto hoverFill =
+                    canvas.AddRectFilled(ToMin(row), ToMax(row), palette.raisedHover, 1.5F);
+                if (hoverFill.IsErr()) {
+                    return hoverFill;
+                }
             }
-            ImGui::PushID(static_cast<int>(index));
-            if (InvisibleRectButton("debug-configuration-row", row)) {
+            if (rowInteraction.Unwrap().pressed) {
                 state.selectedDebugConfiguration = index;
-                ImGui::CloseCurrentPopup();
+                auto closed = dgui::CloseCurrentPopup(context);
+                if (closed.IsErr()) {
+                    return closed;
+                }
             }
-            ImGui::PopID();
-            DrawLabel(popupDrawList, typography, row, kDebugConfigurations[index],
-                      selected ? palette.accent : (hovered ? palette.text : palette.secondary),
-                      uiScale, 12.0F, kFontChromeAnnotation);
+            auto rowLabel =
+                DrawLabel(canvas, typography, row, kDebugConfigurations[index],
+                          selected ? palette.accent : (hovered ? palette.text : palette.secondary),
+                          uiScale, 12.0F, kFontChromeAnnotation);
+            if (rowLabel.IsErr()) {
+                return rowLabel;
+            }
         }
-        ImGui::EndPopup();
+        auto popupEnd = activeDebugPopup.End();
+        if (popupEnd.IsErr()) {
+            return popupEnd;
+        }
     }
-    ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar(3);
+    auto debugPopupStyleEnd = activeDebugPopupStyle.End();
+    if (debugPopupStyleEnd.IsErr()) {
+        return debugPopupStyleEnd;
+    }
 
     if (state.debugSessionActive) {
         const float statusX = debugTarget.x + debugTarget.width + 12.0F;
-        drawList.AddCircleFilled({statusX + 3.0F, toolbar.y + toolbar.height * 0.5F}, 3.0F,
-                                 palette.success);
-        DrawLabel(drawList, typography,
-                  {statusX + scaled(11.0F), toolbar.y, scaled(84.0F), toolbar.height}, "RUNNING",
-                  palette.success, uiScale, 0.0F, kFontChromeAnnotation);
+        auto statusDot = canvas.AddCircleFilled({statusX + 3.0F, toolbar.y + toolbar.height * 0.5F},
+                                                3.0F, palette.success);
+        if (statusDot.IsErr()) {
+            return statusDot;
+        }
+        auto statusLabel = DrawLabel(
+            canvas, typography, {statusX + scaled(11.0F), toolbar.y, scaled(84.0F), toolbar.height},
+            "RUNNING", palette.success, uiScale, 0.0F, kFontChromeAnnotation);
+        if (statusLabel.IsErr()) {
+            return statusLabel;
+        }
     }
 
     const EditorUiPreviewRect settingsButton{toolbar.x + toolbar.width - scaled(36.0F),
                                              toolbar.y + scaled(4.0F), scaled(28.0F),
                                              scaled(28.0F)};
-    const bool settingsHovered = Contains(settingsButton, mouse);
-    const bool settingsPressed = settingsHovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    auto settingsInteraction =
+        canvas.HitTarget({.id = {.value = "preview.settings"}, .rect = ToDguiRect(settingsButton)});
+    if (settingsInteraction.IsErr()) {
+        return Result<void>::Err(std::move(settingsInteraction).TakeError());
+    }
+    const bool settingsHovered = settingsInteraction.Unwrap().hovered;
+    const bool settingsPressed = settingsInteraction.Unwrap().active;
     const float settingsPressedOffset = settingsPressed ? 1.0F : 0.0F;
-    DrawCommandButtonSurface(drawList, settingsButton, settingsHovered, settingsPressed, palette);
-    ImGui::PushID("editor-settings-button");
-    const bool settingsClicked = InvisibleRectButton("editor-settings-button", settingsButton);
-    ImGui::PopID();
-    if (settingsClicked) {
-        ImGui::OpenPopup("editor-scale-popup");
+    auto settingsSurface =
+        DrawCommandButtonSurface(canvas, settingsButton, settingsHovered, settingsPressed, palette);
+    if (settingsSurface.IsErr()) {
+        return settingsSurface;
+    }
+    if (settingsInteraction.Unwrap().pressed) {
+        auto opened = dgui::OpenPopup(context, "editor-scale-popup");
+        if (opened.IsErr()) {
+            return opened;
+        }
     }
     auto settingsIcon = DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorSettings,
                                       {settingsButton.x + scaled(4.0F),
@@ -611,80 +774,161 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         "UI Scale  125%",
         "UI Scale  150%",
     };
-    ImGui::SetNextWindowPos({settingsButton.x + settingsButton.width - scaled(196.0F),
-                             settingsButton.y + settingsButton.height + scaled(4.0F)},
-                            ImGuiCond_Appearing);
-    ImGui::SetNextWindowSize({scaled(196.0F), scaled(122.0F)}, ImGuiCond_Appearing);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {scaled(5.0F), scaled(5.0F)});
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, scaled(2.0F));
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0F);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, palette.inset);
-    ImGui::PushStyleColor(ImGuiCol_Border, palette.border);
-    if (ImGui::BeginPopup("editor-scale-popup", ImGuiWindowFlags_NoMove |
-                                                    ImGuiWindowFlags_NoSavedSettings |
-                                                    ImGuiWindowFlags_NoTitleBar)) {
-        ImDrawList& popupDrawList = *ImGui::GetWindowDrawList();
-        const ImVec2 popupOrigin = ImGui::GetCursorScreenPos();
+    auto scalePopupPosition = dgui::SetNextWindowPosition(
+        context, {settingsButton.x + settingsButton.width - scaled(196.0F),
+                  settingsButton.y + settingsButton.height + scaled(4.0F)});
+    if (scalePopupPosition.IsErr()) {
+        return scalePopupPosition;
+    }
+    auto scalePopupSize = dgui::SetNextWindowSize(context, {scaled(196.0F), scaled(122.0F)});
+    if (scalePopupSize.IsErr()) {
+        return scalePopupSize;
+    }
+    auto scalePopupStyle =
+        dgui::DguiStyleScope::Begin(context, {.preset = dgui::DguiStylePreset::Popup,
+                                              .padding = {scaled(5.0F), scaled(5.0F)},
+                                              .firstColor = palette.inset,
+                                              .secondColor = palette.border,
+                                              .popupRounding = scaled(2.0F)});
+    if (scalePopupStyle.IsErr()) {
+        return Result<void>::Err(std::move(scalePopupStyle).TakeError());
+    }
+    auto activeScalePopupStyle = std::move(scalePopupStyle).Unwrap();
+    auto scalePopup =
+        dgui::DguiPopupScope::Begin(context, {.stableId = "editor-scale-popup", .noMove = true});
+    if (scalePopup.IsErr()) {
+        return Result<void>::Err(std::move(scalePopup).TakeError());
+    }
+    auto activeScalePopup = std::move(scalePopup).Unwrap();
+    if (activeScalePopup.IsVisible()) {
+        const auto popupOrigin = canvas.CursorScreenPosition();
+        constexpr std::array<std::string_view, 4> kScaleRowIds{
+            "preview.scale.auto", "preview.scale.100", "preview.scale.125", "preview.scale.150"};
         for (std::size_t index = 0; index < kScaleLabels.size(); ++index) {
             const EditorUiPreviewRect row{popupOrigin.x,
                                           popupOrigin.y + static_cast<float>(index) * scaled(28.0F),
                                           scaled(184.0F), scaled(27.0F)};
             const auto candidate = static_cast<EditorUiPreviewScaleMode>(index);
             const bool selected = scaleMode == candidate;
-            const bool hovered = Contains(row, ImGui::GetIO().MousePos);
+            auto rowInteraction =
+                canvas.HitTarget({.id = {.value = kScaleRowIds[index]}, .rect = ToDguiRect(row)});
+            if (rowInteraction.IsErr()) {
+                return Result<void>::Err(std::move(rowInteraction).TakeError());
+            }
+            const bool hovered = rowInteraction.Unwrap().hovered;
             if (selected) {
-                popupDrawList.AddRectFilled(ToMin(row), ToMax(row), palette.surfaceSelected,
-                                            scaled(1.5F));
-                popupDrawList.AddRectFilled(ToMin(row), {row.x + scaled(2.0F), row.y + row.height},
-                                            palette.accent, scaled(2.0F));
+                auto selectedFill = canvas.AddRectFilled(ToMin(row), ToMax(row),
+                                                         palette.surfaceSelected, scaled(1.5F));
+                if (selectedFill.IsErr()) {
+                    return selectedFill;
+                }
+                auto selectedAccent =
+                    canvas.AddRectFilled(ToMin(row), {row.x + scaled(2.0F), row.y + row.height},
+                                         palette.accent, scaled(2.0F));
+                if (selectedAccent.IsErr()) {
+                    return selectedAccent;
+                }
             } else if (hovered) {
-                popupDrawList.AddRectFilled(ToMin(row), ToMax(row), palette.raisedHover,
-                                            scaled(1.5F));
+                auto hoverFill =
+                    canvas.AddRectFilled(ToMin(row), ToMax(row), palette.raisedHover, scaled(1.5F));
+                if (hoverFill.IsErr()) {
+                    return hoverFill;
+                }
             }
-            ImGui::PushID(static_cast<int>(index));
-            if (InvisibleRectButton("editor-scale-row", row)) {
+            if (rowInteraction.Unwrap().pressed) {
                 scaleMode = candidate;
-                ImGui::CloseCurrentPopup();
+                auto closed = dgui::CloseCurrentPopup(context);
+                if (closed.IsErr()) {
+                    return closed;
+                }
             }
-            ImGui::PopID();
-            DrawLabel(popupDrawList, typography, row, kScaleLabels[index],
-                      selected ? palette.accent : (hovered ? palette.text : palette.secondary),
-                      uiScale, 12.0F, kFontChromeAnnotation);
+            auto rowLabel =
+                DrawLabel(canvas, typography, row, kScaleLabels[index],
+                          selected ? palette.accent : (hovered ? palette.text : palette.secondary),
+                          uiScale, 12.0F, kFontChromeAnnotation);
+            if (rowLabel.IsErr()) {
+                return rowLabel;
+            }
         }
-        ImGui::EndPopup();
+        auto popupEnd = activeScalePopup.End();
+        if (popupEnd.IsErr()) {
+            return popupEnd;
+        }
     }
-    ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar(3);
+    auto scalePopupStyleEnd = activeScalePopupStyle.End();
+    if (scalePopupStyleEnd.IsErr()) {
+        return scalePopupStyleEnd;
+    }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawChromeAssets(dgui::DguiFrame& frame, ImDrawList& drawList,
+struct PreviewChromeInteractions {
+    dgui::DguiHitTargetResult project{};
+    dgui::DguiHitTargetResult minimize{};
+    dgui::DguiHitTargetResult maximize{};
+    dgui::DguiHitTargetResult close{};
+};
+
+[[nodiscard]] auto ResolveChromeInteractions(dgui::DguiCanvas& canvas,
+                                             const PreviewChromeGeometry& chrome)
+    -> Result<PreviewChromeInteractions> {
+    PreviewChromeInteractions interactions{};
+    struct Target {
+        std::string_view id;
+        const EditorUiPreviewRect* rect = nullptr;
+        dgui::DguiHitTargetResult* output = nullptr;
+    };
+    const std::array targets{
+        Target{"preview.chrome.project", &chrome.project, &interactions.project},
+        Target{"preview.chrome.minimize", &chrome.minimize, &interactions.minimize},
+        Target{"preview.chrome.maximize", &chrome.maximize, &interactions.maximize},
+        Target{"preview.chrome.close", &chrome.close, &interactions.close},
+    };
+    for (const auto& target : targets) {
+        auto interaction =
+            canvas.HitTarget({.id = {.value = target.id}, .rect = ToDguiRect(*target.rect)});
+        if (interaction.IsErr()) {
+            return Result<PreviewChromeInteractions>::Err(std::move(interaction).TakeError());
+        }
+        *target.output = interaction.Unwrap();
+    }
+    return Result<PreviewChromeInteractions>::Ok(interactions);
+}
+
+[[nodiscard]] auto DrawChromeAssets(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                                     const PreviewChromeGeometry& chrome,
+                                    const PreviewChromeInteractions& interactions,
                                     const PreviewChromePalette& palette, bool maximized,
                                     float uiScale) -> Result<void> {
-    auto canvasResult = dgui::DguiCanvas::Create(frame);
-    if (canvasResult.IsErr()) {
-        return Result<void>::Err(std::move(canvasResult).TakeError());
-    }
-    auto canvas = std::move(canvasResult).Unwrap();
     const auto& context = frame.Context();
 
-    const auto mouse = ImGui::GetIO().MousePos;
-    if (Contains(chrome.minimize, mouse)) {
-        drawList.AddRectFilled(ToMin(chrome.minimize), ToMax(chrome.minimize),
-                               palette.controlHover);
+    if (interactions.minimize.hovered) {
+        auto hover = canvas.AddRectFilled(ToMin(chrome.minimize), ToMax(chrome.minimize),
+                                          palette.controlHover);
+        if (hover.IsErr()) {
+            return hover;
+        }
     }
-    if (Contains(chrome.maximize, mouse)) {
-        drawList.AddRectFilled(ToMin(chrome.maximize), ToMax(chrome.maximize),
-                               palette.controlHover);
+    if (interactions.maximize.hovered) {
+        auto hover = canvas.AddRectFilled(ToMin(chrome.maximize), ToMax(chrome.maximize),
+                                          palette.controlHover);
+        if (hover.IsErr()) {
+            return hover;
+        }
     }
-    if (Contains(chrome.close, mouse)) {
-        drawList.AddRectFilled(ToMin(chrome.close), ToMax(chrome.close), palette.dangerHover);
+    if (interactions.close.hovered) {
+        auto hover =
+            canvas.AddRectFilled(ToMin(chrome.close), ToMax(chrome.close), palette.dangerHover);
+        if (hover.IsErr()) {
+            return hover;
+        }
     }
 
-    const ImU32 minimizeTint = Contains(chrome.minimize, mouse) ? palette.text : palette.secondary;
-    const ImU32 maximizeTint = Contains(chrome.maximize, mouse) ? palette.text : palette.secondary;
-    const ImU32 closeTint = Contains(chrome.close, mouse) ? palette.text : palette.secondary;
+    const dgui::DguiColor minimizeTint =
+        interactions.minimize.hovered ? palette.text : palette.secondary;
+    const dgui::DguiColor maximizeTint =
+        interactions.maximize.hovered ? palette.text : palette.secondary;
+    const dgui::DguiColor closeTint = interactions.close.hovered ? palette.text : palette.secondary;
 
     const std::array brandIcons{
         std::pair{
@@ -701,13 +945,19 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, ImDrawList& drawList, const EditorUiPr
         }
     }
     const float separatorX = std::floor(chrome.brand.x + chrome.brand.width);
-    preview_detail::DrawRecessedDivider(drawList, preview_detail::DividerOrientation::Vertical,
-                                        separatorX, chrome.brand.y,
-                                        chrome.brand.y + chrome.brand.height, palette.background);
+    for (const auto& band : preview_detail::BuildRecessedDivider(
+             preview_detail::DividerOrientation::Vertical, separatorX, chrome.brand.y,
+             chrome.brand.y + chrome.brand.height, palette.background)) {
+        auto drawn =
+            canvas.AddRectFilled({band.minX, band.minY}, {band.maxX, band.maxY}, band.color);
+        if (drawn.IsErr()) {
+            return drawn;
+        }
+    }
 
-    const bool projectHovered = Contains(chrome.project, mouse);
-    const ImU32 projectIconTint = WithAlpha(projectHovered ? palette.accentHovered : palette.accent,
-                                            projectHovered ? 240 : 205);
+    const bool projectHovered = interactions.project.hovered;
+    const dgui::DguiColor projectIconTint = WithAlpha(
+        projectHovered ? palette.accentHovered : palette.accent, projectHovered ? 240 : 205);
     auto projectIcon =
         DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorProject,
                       {chrome.project.x + 9.0F * uiScale, chrome.project.y + 8.0F * uiScale,
@@ -762,7 +1012,13 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
                                  ErrorSubsystem::Editor);
     }
 
-    const ImGuiIO& io = ImGui::GetIO();
+    auto logicalSize = engine.window->GetLogicalSize();
+    if (logicalSize.IsErr()) {
+        return duct::PropagateError(std::move(logicalSize).TakeError(),
+                                    "Editor UI preview logical window size");
+    }
+    const float windowWidth = static_cast<float>(logicalSize.Unwrap().first);
+    const float windowHeight = static_cast<float>(logicalSize.Unwrap().second);
     auto systemScale = engine.window->GetDisplayScale();
     if (systemScale.IsErr()) {
         return duct::PropagateError(std::move(systemScale).TakeError(),
@@ -779,110 +1035,153 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
         return Result<void>::Err(std::move(scaledMetrics).TakeError());
     }
     auto layoutResult =
-        BuildEditorUiPreviewLayout(io.DisplaySize.x, io.DisplaySize.y, scaledMetrics.Unwrap());
+        BuildEditorUiPreviewLayout(windowWidth, windowHeight, scaledMetrics.Unwrap());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     const auto layout = std::move(layoutResult).Unwrap();
     auto workspaceLayoutResult =
-        BuildEditorUiPreviewLayout(io.DisplaySize.x / uiScale, io.DisplaySize.y / uiScale);
+        BuildEditorUiPreviewLayout(windowWidth / uiScale, windowHeight / uiScale);
     if (workspaceLayoutResult.IsErr()) {
         return Result<void>::Err(std::move(workspaceLayoutResult).TakeError());
     }
     const auto workspaceLayout = std::move(workspaceLayoutResult).Unwrap();
-    const auto chromeGeometry = BuildChromeGeometry(io.DisplaySize.x, uiScale);
+    const auto chromeGeometry = BuildChromeGeometry(windowWidth, uiScale);
     auto hitTest =
-        SubmitChromeHitTest(*engine.window, chromeController, io.DisplaySize.x, chromeGeometry);
+        SubmitChromeHitTest(*engine.window, chromeController, windowWidth, chromeGeometry);
     if (hitTest.IsErr()) {
         return hitTest;
     }
 
-    ImGui::SetNextWindowPos({0.0F, 0.0F});
-    ImGui::SetNextWindowSize(io.DisplaySize);
-    ImGui::SetNextWindowBgAlpha(0.0F);
-    constexpr ImGuiWindowFlags kFlags =
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav |
-        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
-    const bool previewVisible =
-        ImGui::Begin("Editor UI Preview###duct.editor.ui_preview", nullptr, kFlags);
-    ImGui::PopStyleVar();
-    if (!previewVisible) {
-        ImGui::End();
-        return Result<void>::Ok();
+    auto windowResult = dgui::DguiWindowScope::Begin(
+        dguiFrame, {.stableId = "duct.editor.ui_preview",
+                    .title = "Editor UI Preview",
+                    .placement = dgui::DguiWindowPlacement::MainViewportOverlay,
+                    .overlayHeight = windowHeight,
+                    .noSavedState = true,
+                    .noBackground = true,
+                    .noTitleBar = true,
+                    .noCollapse = true,
+                    .noResize = true,
+                    .noMove = true,
+                    .noBringToFront = true,
+                    .noNavigation = true,
+                    .noScrollbar = true,
+                    .noScrollWithMouse = true,
+                    .noWindowBorder = true});
+    if (windowResult.IsErr()) {
+        return Result<void>::Err(std::move(windowResult).TakeError());
     }
+    auto window = std::move(windowResult).Unwrap();
+    if (!window.IsVisible()) {
+        return window.End();
+    }
+
+    auto canvasResult = dgui::DguiCanvas::Create(dguiFrame);
+    if (canvasResult.IsErr()) {
+        return Result<void>::Err(std::move(canvasResult).TakeError());
+    }
+    auto canvas = std::move(canvasResult).Unwrap();
+    auto chromeInteractions = ResolveChromeInteractions(canvas, chromeGeometry);
+    if (chromeInteractions.IsErr()) {
+        return Result<void>::Err(std::move(chromeInteractions).TakeError());
+    }
+    const auto interactions = chromeInteractions.Unwrap();
 
     auto chromePaletteResult = ResolvePreviewChromePalette(dguiFrame);
     if (chromePaletteResult.IsErr()) {
-        ImGui::End();
         return Result<void>::Err(std::move(chromePaletteResult).TakeError());
     }
     const auto chromePalette = chromePaletteResult.Unwrap();
     auto typographyResult = ResolveEditorUiPreviewTypography(dguiFrame.Context());
     if (typographyResult.IsErr()) {
-        ImGui::End();
         return Result<void>::Err(std::move(typographyResult).TakeError());
     }
     const auto typography = typographyResult.Unwrap();
-    ImDrawList& drawList = *ImGui::GetWindowDrawList();
-    drawList.AddRectFilled({0.0F, 0.0F}, io.DisplaySize, chromePalette.background);
-    FillChromeRegion(drawList, layout.titleBar, chromePalette.background);
+    auto background =
+        canvas.AddRectFilled({0.0F, 0.0F}, {windowWidth, windowHeight}, chromePalette.background);
+    if (background.IsErr()) {
+        return background;
+    }
+    auto titleBar = FillChromeRegion(canvas, layout.titleBar, chromePalette.background);
+    if (titleBar.IsErr()) {
+        return titleBar;
+    }
 
-    const bool projectHovered = Contains(chromeGeometry.project, ImGui::GetIO().MousePos);
-    drawList.AddRectFilled(ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
-                           projectHovered ? chromePalette.controlHover : chromePalette.control,
-                           1.5F);
-    drawList.AddRect(ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
-                     WithAlpha(chromePalette.border, 170), 1.5F);
-    DrawLabel(drawList, typography, chromeGeometry.menus,
-              "File   Edit   Create   Scene   Build   Debug   Tools   Window   Help",
-              chromePalette.secondary, uiScale,
-              kEditorShellPrimaryContentX * uiScale - chromeGeometry.menus.x);
-    DrawCenteredLabel(drawList, typography, chromeGeometry.document,
-                      "foundry_blockout.ductscene  *", chromePalette.secondary, uiScale,
-                      kFontChromeTitle);
-    DrawLabel(drawList, typography, chromeGeometry.project, "Foundry Prototype", chromePalette.text,
-              uiScale, 31.0F, 12.0F);
+    const bool projectHovered = interactions.project.hovered;
+    auto projectFill = canvas.AddRectFilled(
+        ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
+        projectHovered ? chromePalette.controlHover : chromePalette.control, 1.5F);
+    if (projectFill.IsErr()) {
+        return projectFill;
+    }
+    auto projectBorder =
+        canvas.AddRect(ToMin(chromeGeometry.project), ToMax(chromeGeometry.project),
+                       WithAlpha(chromePalette.border, 170), 1.5F);
+    if (projectBorder.IsErr()) {
+        return projectBorder;
+    }
+    auto menuLabel =
+        DrawLabel(canvas, typography, chromeGeometry.menus,
+                  "File   Edit   Create   Scene   Build   Debug   Tools   Window   Help",
+                  chromePalette.secondary, uiScale,
+                  kEditorShellPrimaryContentX * uiScale - chromeGeometry.menus.x);
+    if (menuLabel.IsErr()) {
+        return menuLabel;
+    }
+    auto documentLabel = DrawCenteredLabel(canvas, typography, chromeGeometry.document,
+                                           "foundry_blockout.ductscene  *", chromePalette.secondary,
+                                           uiScale, kFontChromeTitle);
+    if (documentLabel.IsErr()) {
+        return documentLabel;
+    }
+    auto projectLabel = DrawLabel(canvas, typography, chromeGeometry.project, "Foundry Prototype",
+                                  chromePalette.text, uiScale, 31.0F, 12.0F);
+    if (projectLabel.IsErr()) {
+        return projectLabel;
+    }
 
-    auto globalToolbar = DrawGlobalToolbar(dguiFrame, drawList, layout.globalToolbar, chromePalette,
+    auto globalToolbar = DrawGlobalToolbar(dguiFrame, canvas, layout.globalToolbar, chromePalette,
                                            typography, session.surface, scaleMode, uiScale);
     if (globalToolbar.IsErr()) {
-        ImGui::End();
         return globalToolbar;
     }
     auto workspace = DrawEditorUiPreviewWorkspace(dguiFrame, workspaceLayout,
                                                   session.surface.activeWorkspacePage, uiScale,
                                                   session.workspace);
     if (workspace.IsErr()) {
-        ImGui::End();
         return workspace;
     }
     auto maximizedResult = engine.window->IsMaximized();
     if (maximizedResult.IsErr()) {
-        ImGui::End();
         return Result<void>::Err(std::move(maximizedResult).TakeError());
     }
-    auto chromeAssets = DrawChromeAssets(dguiFrame, drawList, chromeGeometry, chromePalette,
-                                         maximizedResult.Unwrap(), uiScale);
+    auto chromeAssets = DrawChromeAssets(dguiFrame, canvas, chromeGeometry, interactions,
+                                         chromePalette, maximizedResult.Unwrap(), uiScale);
     if (chromeAssets.IsErr()) {
-        ImGui::End();
         return chromeAssets;
     }
 
     const bool maximized = maximizedResult.Unwrap();
     const float outlineRounding = maximized ? 0.0F : 8.0F;
-    drawList.AddRect({0.5F, 0.5F}, {io.DisplaySize.x - 0.5F, io.DisplaySize.y - 0.5F},
-                     WithAlpha(chromePalette.border, 180), outlineRounding, 0, 0.5F);
-    drawList.AddRect({1.5F, 1.5F}, {io.DisplaySize.x - 1.5F, io.DisplaySize.y - 1.5F},
-                     WithAlpha(chromePalette.border, 48),
-                     maximized ? 0.0F : std::max(0.0F, outlineRounding - 1.0F), 0, 0.5F);
+    auto outerOutline = canvas.AddRect({0.5F, 0.5F}, {windowWidth - 0.5F, windowHeight - 0.5F},
+                                       WithAlpha(chromePalette.border, 180), outlineRounding, 0.5F);
+    if (outerOutline.IsErr()) {
+        return outerOutline;
+    }
+    auto innerOutline =
+        canvas.AddRect({1.5F, 1.5F}, {windowWidth - 1.5F, windowHeight - 1.5F},
+                       WithAlpha(chromePalette.border, 48),
+                       maximized ? 0.0F : std::max(0.0F, outlineRounding - 1.0F), 0.5F);
+    if (innerOutline.IsErr()) {
+        return innerOutline;
+    }
 
     Result<void> chromeAction = Result<void>::Ok();
-    if (InvisibleRectButton("##preview-minimize", chromeGeometry.minimize)) {
+    if (interactions.minimize.pressed) {
         chromeAction = chromeController.Minimize(*engine.window);
     }
-    if (chromeAction.IsOk() && InvisibleRectButton("##preview-maximize", chromeGeometry.maximize)) {
+    if (chromeAction.IsOk() && interactions.maximize.pressed) {
         auto capabilities = engine.window->GetChromeCapabilities();
         if (capabilities.IsErr()) {
             chromeAction = Result<void>::Err(std::move(capabilities).TakeError());
@@ -891,10 +1190,13 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
             chromeAction = chromeController.MaximizeOrRestore(*engine.window);
         }
     }
-    if (chromeAction.IsOk() && InvisibleRectButton("##preview-close", chromeGeometry.close)) {
+    if (chromeAction.IsOk() && interactions.close.pressed) {
         chromeAction = chromeController.RequestClose(*engine.window);
     }
-    ImGui::End();
+    auto windowEnd = window.End();
+    if (windowEnd.IsErr()) {
+        return windowEnd;
+    }
     return chromeAction;
 }
 

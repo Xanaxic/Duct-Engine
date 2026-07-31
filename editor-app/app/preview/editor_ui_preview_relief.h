@@ -2,11 +2,13 @@
 
 #include "editor_ui_preview_divider.h"
 
-#include <imgui.h>
+#include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace duct::editor::preview_detail {
 
@@ -17,18 +19,25 @@ enum class RaisedSurfaceState : std::uint8_t {
 };
 
 struct RaisedSurfaceDesc {
-    ImVec2 min{};
-    ImVec2 max{};
-    ImU32 baseColor = 0;
-    ImU32 tintColor = 0;
+    dgui::DguiVec2 min{};
+    dgui::DguiVec2 max{};
+    std::uint32_t baseColor = 0;
+    std::uint32_t tintColor = 0;
     float rounding = 0.0F;
     RaisedSurfaceState state = RaisedSurfaceState::Rest;
 };
 
-inline void DrawRaisedSurface(ImDrawList& drawList, const RaisedSurfaceDesc& desc) {
-    drawList.AddRectFilled(desc.min, desc.max, desc.baseColor, desc.rounding);
-    if (((desc.tintColor >> IM_COL32_A_SHIFT) & 0xFFU) != 0U) {
-        drawList.AddRectFilled(desc.min, desc.max, desc.tintColor, desc.rounding);
+inline auto DrawRaisedSurface(dgui::DguiCanvas& canvas, const RaisedSurfaceDesc& desc)
+    -> Result<void> {
+    auto base = canvas.AddRectFilled(desc.min, desc.max, desc.baseColor, desc.rounding);
+    if (base.IsErr()) {
+        return base;
+    }
+    if (((desc.tintColor >> 24U) & 0xFFU) != 0U) {
+        auto tint = canvas.AddRectFilled(desc.min, desc.max, desc.tintColor, desc.rounding);
+        if (tint.IsErr()) {
+            return tint;
+        }
     }
 
     int topDelta = 7;
@@ -51,29 +60,45 @@ inline void DrawRaisedSurface(ImDrawList& drawList, const RaisedSurfaceDesc& des
     }
 
     if (centerDelta != 0) {
-        drawList.AddRectFilled(desc.min, desc.max,
-                               MakeSrgbDeltaOverlay(desc.baseColor, centerDelta), desc.rounding);
+        auto center = canvas.AddRectFilled(
+            desc.min, desc.max, MakeSrgbDeltaOverlay(desc.baseColor, centerDelta), desc.rounding);
+        if (center.IsErr()) {
+            return center;
+        }
     }
     const float left = std::floor(desc.min.x) + 0.5F;
     const float top = std::floor(desc.min.y) + 0.5F;
     const float right = std::ceil(desc.max.x) - 0.5F;
     const float bottom = std::ceil(desc.max.y) - 0.5F;
     const float cornerInset = std::max(1.0F, desc.rounding);
-
-    drawList.AddLine({left + cornerInset, top}, {right - cornerInset, top},
-                     MakeSrgbDeltaOverlay(desc.baseColor, topDelta), 1.0F);
-    drawList.AddLine({left, top + cornerInset}, {left, bottom - cornerInset},
-                     MakeSrgbDeltaOverlay(desc.baseColor, leftDelta), 1.0F);
-    drawList.AddLine({left + cornerInset, bottom}, {right - cornerInset, bottom},
-                     MakeSrgbDeltaOverlay(desc.baseColor, bottomDelta), 1.0F);
-    drawList.AddLine({right, top + cornerInset}, {right, bottom - cornerInset},
-                     MakeSrgbDeltaOverlay(desc.baseColor, rightDelta), 1.0F);
+    const std::array edges{
+        std::pair{dgui::DguiVec2{left + cornerInset, top},
+                  dgui::DguiVec2{right - cornerInset, top}},
+        std::pair{dgui::DguiVec2{left, top + cornerInset},
+                  dgui::DguiVec2{left, bottom - cornerInset}},
+        std::pair{dgui::DguiVec2{left + cornerInset, bottom},
+                  dgui::DguiVec2{right - cornerInset, bottom}},
+        std::pair{dgui::DguiVec2{right, top + cornerInset},
+                  dgui::DguiVec2{right, bottom - cornerInset}},
+    };
+    const std::array deltas{topDelta, leftDelta, bottomDelta, rightDelta};
+    for (std::size_t index = 0; index < edges.size(); ++index) {
+        auto edge = canvas.AddLine(edges[index].first, edges[index].second,
+                                   MakeSrgbDeltaOverlay(desc.baseColor, deltas[index]), 1.0F);
+        if (edge.IsErr()) {
+            return edge;
+        }
+    }
 
     if (desc.state != RaisedSurfaceState::Pressed) {
         const float shadowY = std::ceil(desc.max.y) + 0.5F;
-        drawList.AddLine({left + cornerInset, shadowY}, {right - cornerInset, shadowY},
-                         MakeSrgbDeltaOverlay(desc.baseColor, -4), 1.0F);
+        auto shadow = canvas.AddLine({left + cornerInset, shadowY}, {right - cornerInset, shadowY},
+                                     MakeSrgbDeltaOverlay(desc.baseColor, -4), 1.0F);
+        if (shadow.IsErr()) {
+            return shadow;
+        }
     }
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor::preview_detail

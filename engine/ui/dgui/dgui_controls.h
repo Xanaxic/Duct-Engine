@@ -121,6 +121,9 @@ struct DguiPopupDesc {
     std::string_view title{};
     DguiVec2 initialSize{};
     bool noCollapse = true;
+    bool noSavedState = true;
+    bool noTitleBar = true;
+    bool noMove = false;
     bool autoResize = false;
     bool closeOnEscape = true;
     bool activateDefaultActionOnEnter = false;

@@ -633,6 +633,9 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
+    const auto* themeTokens = theme.Current();
+    ASSERT_NE(themeTokens, nullptr);
+    const auto font = themeTokens->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Ui)];
 
     EXPECT_TRUE(canvas
                     .AddRectFilled(duct::dgui::DguiVec2{1.0F, 1.0F},
@@ -642,6 +645,18 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                     .AddText(duct::ui_theme::UiFontBinding{}, duct::dgui::DguiVec2{1.0F, 1.0F},
                              0xFFFFFFFFU, "bad font")
                     .IsErr());
+    auto measuredAtExplicitSize = canvas.MeasureText(font, 11.0F, "explicit draw size");
+    ASSERT_TRUE(measuredAtExplicitSize.IsOk()) << measuredAtExplicitSize.GetError().Message();
+    EXPECT_GT(measuredAtExplicitSize.Unwrap().x, 0.0F);
+    EXPECT_TRUE(canvas
+                    .AddText(font, 11.0F, duct::dgui::DguiVec2{1.0F, 1.0F}, 0xFFFFFFFFU,
+                             "explicit draw size")
+                    .IsOk());
+    EXPECT_TRUE(canvas.MeasureText(font, 0.0F, "invalid draw size").IsErr());
+    EXPECT_TRUE(
+        canvas
+            .AddText(font, 0.0F, duct::dgui::DguiVec2{1.0F, 1.0F}, 0xFFFFFFFFU, "invalid draw size")
+            .IsErr());
     EXPECT_TRUE(canvas
                     .AddImage(duct::ui_runtime::UiTextureHandle{}, duct::dgui::DguiVec2{1.0F, 1.0F},
                               duct::dgui::DguiVec2{10.0F, 10.0F}, duct::dgui::DguiUvRect{},
@@ -781,6 +796,7 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementSupportsBorderlessCustomChromeRoot)
                                    .noResize = true,
                                    .noMove = true,
                                    .noBringToFront = true,
+                                   .noNavigation = true,
                                    .noScrollbar = true,
                                    .noScrollWithMouse = true,
                                    .noWindowBorder = true,
@@ -799,14 +815,50 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementSupportsBorderlessCustomChromeRoot)
     constexpr ImGuiWindowFlags kRequiredFlags =
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
-        ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_MenuBar;
+        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav |
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+        ImGuiWindowFlags_MenuBar;
     EXPECT_EQ(nativeWindow->Flags & kRequiredFlags, kRequiredFlags);
 
     EXPECT_TRUE(window.End().IsOk());
     EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowBorderSize, 3.0F);
     EXPECT_TRUE(frame.End().IsOk());
     ImGui::Render();
+}
+
+TEST(DguiDrawContracts, NonModalPopupHonorsWindowBehaviorDescriptor) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.popup.behavior").IsOk());
+    auto popupResult = duct::dgui::DguiPopupScope::Begin(
+        frame.Context(), duct::dgui::DguiPopupDesc{.stableId = "duct.test.popup.behavior",
+                                                   .initialSize = {173.0F, 91.0F},
+                                                   .noCollapse = true,
+                                                   .noSavedState = true,
+                                                   .noTitleBar = true,
+                                                   .noMove = true});
+    ASSERT_TRUE(popupResult.IsOk()) << popupResult.GetError().Message();
+    auto popup = std::move(popupResult).Unwrap();
+    ASSERT_TRUE(popup.IsVisible());
+    ImGuiWindow* nativeWindow = ImGui::GetCurrentWindowRead();
+    ASSERT_NE(nativeWindow, nullptr);
+    constexpr ImGuiWindowFlags kRequiredFlags =
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove;
+    EXPECT_EQ(nativeWindow->Flags & kRequiredFlags, kRequiredFlags);
+    EXPECT_TRUE(popup.End().IsOk());
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
 }
 
 TEST(DguiDrawContracts, ControlScopesRejectMissingStableId) {

@@ -23,11 +23,16 @@ constexpr float kBodySize = 11.0F;
 constexpr float kAnnotationSize = 10.0F;
 constexpr float kSizeEpsilon = 0.01F;
 
-[[nodiscard]] auto ResolveNativePreviewFont(const ui_runtime::UiDrawContext& ui, float logicalSize,
-                                            std::string_view style, std::string_view role)
-    -> Result<ImFont*> {
+struct ResolvedPreviewFont {
+    ui_theme::UiFontBinding binding{};
+    ImFont* native = nullptr;
+};
+
+[[nodiscard]] auto ResolvePreviewFont(const ui_runtime::UiDrawContext& ui, float logicalSize,
+                                      std::string_view style, std::string_view role)
+    -> Result<ResolvedPreviewFont> {
     if (ui.fontResolver == nullptr || !std::isfinite(ui.dpiScale) || ui.dpiScale <= 0.0F) {
-        return Result<ImFont*>::Err(
+        return Result<ResolvedPreviewFont>::Err(
             ErrorCode::InvalidData,
             "Editor UI preview typography requires a font resolver and positive DPI scale",
             ErrorSubsystem::Editor);
@@ -44,19 +49,21 @@ constexpr float kSizeEpsilon = 0.01F;
                                     "Editor UI preview " + std::string(role) + " font");
     }
 
-    const auto expectedKey = ui_theme::UiFontHandleKey(binding.Unwrap().handle);
+    const ui_theme::UiFontBinding resolvedBinding = binding.Unwrap();
+    const auto expectedKey = ui_theme::UiFontHandleKey(resolvedBinding.handle);
     ImFontAtlas* atlas = ImGui::GetIO().Fonts;
     if (atlas == nullptr) {
-        return Result<ImFont*>::Err(ErrorCode::InvalidState,
-                                    "Editor UI preview font atlas is unavailable",
-                                    ErrorSubsystem::Editor);
+        return Result<ResolvedPreviewFont>::Err(ErrorCode::InvalidState,
+                                                "Editor UI preview font atlas is unavailable",
+                                                ErrorSubsystem::Editor);
     }
     for (ImFont* font : atlas->Fonts) {
         if (font != nullptr && expectedKey == font->GetDebugName()) {
-            return Result<ImFont*>::Ok(font);
+            return Result<ResolvedPreviewFont>::Ok(
+                ResolvedPreviewFont{.binding = resolvedBinding, .native = font});
         }
     }
-    return Result<ImFont*>::Err(
+    return Result<ResolvedPreviewFont>::Err(
         ErrorCode::InvalidState,
         "Editor UI preview font binding is stale in the active native atlas",
         ErrorSubsystem::Editor);
@@ -80,6 +87,23 @@ auto EditorUiPreviewTypography::FontForLogicalSize(float logicalSize) const noex
     return nullptr;
 }
 
+auto EditorUiPreviewTypography::BindingForLogicalSize(float logicalSize) const noexcept
+    -> const ui_theme::UiFontBinding* {
+    if (std::fabs(logicalSize - kChromeTitleSize) <= kSizeEpsilon) {
+        return &chromeTitleBinding;
+    }
+    if (std::fabs(logicalSize - kPanelTitleSize) <= kSizeEpsilon) {
+        return &panelTitleBinding;
+    }
+    if (std::fabs(logicalSize - kBodySize) <= kSizeEpsilon) {
+        return &bodyBinding;
+    }
+    if (std::fabs(logicalSize - kAnnotationSize) <= kSizeEpsilon) {
+        return &annotationBinding;
+    }
+    return nullptr;
+}
+
 auto ResolveEditorUiPreviewTypography(const dgui::DguiContext& context)
     -> Result<EditorUiPreviewTypography> {
     const auto* ui = context.Ui();
@@ -91,26 +115,31 @@ auto ResolveEditorUiPreviewTypography(const dgui::DguiContext& context)
 
     EditorUiPreviewTypography typography{};
     struct FontRequest {
+        ui_theme::UiFontBinding* bindingTarget = nullptr;
         ImFont** target = nullptr;
         float logicalSize = 0.0F;
         std::string_view style{};
         std::string_view role{};
     };
     const std::array requests{
-        FontRequest{&typography.chromeTitle, kChromeTitleSize, "Regular", "chrome title"},
-        FontRequest{&typography.panelTitle, kPanelTitleSize, "Regular", "panel title"},
-        FontRequest{&typography.deckSectionTitle, kPanelTitleSize, "SemiBold",
-                    "deck section title"},
-        FontRequest{&typography.body, kBodySize, "Regular", "body"},
-        FontRequest{&typography.annotation, kAnnotationSize, "Regular", "annotation"},
+        FontRequest{&typography.chromeTitleBinding, &typography.chromeTitle, kChromeTitleSize,
+                    "Regular", "chrome title"},
+        FontRequest{&typography.panelTitleBinding, &typography.panelTitle, kPanelTitleSize,
+                    "Regular", "panel title"},
+        FontRequest{&typography.deckSectionTitleBinding, &typography.deckSectionTitle,
+                    kPanelTitleSize, "SemiBold", "deck section title"},
+        FontRequest{&typography.bodyBinding, &typography.body, kBodySize, "Regular", "body"},
+        FontRequest{&typography.annotationBinding, &typography.annotation, kAnnotationSize,
+                    "Regular", "annotation"},
     };
     for (const FontRequest& request : requests) {
-        auto font =
-            ResolveNativePreviewFont(*ui, request.logicalSize, request.style, request.role);
+        auto font = ResolvePreviewFont(*ui, request.logicalSize, request.style, request.role);
         if (font.IsErr()) {
             return Result<EditorUiPreviewTypography>::Err(std::move(font).TakeError());
         }
-        *request.target = font.Unwrap();
+        const ResolvedPreviewFont resolved = font.Unwrap();
+        *request.bindingTarget = resolved.binding;
+        *request.target = resolved.native;
     }
     return Result<EditorUiPreviewTypography>::Ok(typography);
 }
