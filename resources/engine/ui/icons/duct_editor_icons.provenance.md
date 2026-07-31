@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x136` | `5817dcc0e65afc535f0aa56ed21a9639602a7d6201219623eaa7aa8e56220405` |
+| `duct_editor_icons` | `512x136` | `d2317633f397dca08e31f7c489d8b1f3289b6080d4c236686ae7499fe034ee5b` |
 
 ## Role Mapping
 
@@ -89,7 +89,7 @@
 | `EditorSelectionSet` | `1x` | `duct_editor_icons` | Editor Selection Set | `icon` | `resources/source/design/icons/20/icon-editor-selection-set-20-filled.svg` | `53c8b360a4e0cb71e38715be11832ef8d972969c3a974df45c5a7aa2c2aa8d0c` | `308,44,20,20` |
 | `EditorAssetFolder` | `1x` | `duct_editor_icons` | Editor Asset Folder | `icon` | `resources/source/design/icons/20/icon-editor-asset-folder-20-filled.svg` | `819b32a377c13ae251ae77ef8b4eac55294f3cae40d53641b06b2cb81c095f88` | `330,44,20,20` |
 | `EditorPrefab` | `1x` | `duct_editor_icons` | Editor Prefab | `icon` | `resources/source/design/icons/20/icon-editor-prefab-20-filled.svg` | `83ae514d4de84b7a82b768e1d331f9808ead8c5480fd90b3c2ed738e1aa2c647` | `352,44,20,20` |
-| `EditorConsole` | `1x` | `duct_editor_icons` | Editor Console | `icon` | `resources/source/design/icons/20/icon-editor-console-20-filled.svg` | `f301a061a80d322608d4e7493a4012db2ed7602042e22896a16f7b5a4a378595` | `374,44,20,20` |
+| `EditorConsole` | `1x` | `duct_editor_icons` | Editor Console | `icon` | `resources/source/design/icons/20/icon-editor-console-20-filled.svg` | `1701b99e9b6fc0c90a2333112698336602a81013cc3a33d842b09382a8a9c8b5` | `374,44,20,20` |
 | `EditorOutput` | `1x` | `duct_editor_icons` | Editor Output | `icon` | `resources/source/design/icons/20/icon-editor-output-20-filled.svg` | `3463f0d77abfd75386078bdcd93ad8ae4112eaaeded60f46e38bce18db3aa58a` | `396,44,20,20` |
 | `EditorAssetBrowser` | `1x` | `duct_editor_icons` | Editor Asset Browser | `icon` | `resources/source/design/icons/20/icon-editor-asset-browser-20-filled.svg` | `7b81b25d2c0993e118d6962150b56fc2dd9dba1e2869cd7d8f43d296737a15fa` | `418,44,20,20` |
 | `EditorAssetAdd` | `1x` | `duct_editor_icons` | Editor Asset Add | `icon` | `resources/source/design/icons/20/icon-editor-asset-add-20-filled.svg` | `9d6972f5e1959d3313fab1a66f07f6d50de006acee69bf14e8f74e5eb6be101e` | `440,44,20,20` |
