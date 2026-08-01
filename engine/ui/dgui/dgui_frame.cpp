@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_frame.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
@@ -22,6 +23,11 @@ namespace duct::dgui {
 namespace {
 
 std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
+
+[[nodiscard]] auto NativeCanvasDrawList(DguiCanvasLayer layer) noexcept -> ImDrawList* {
+    return layer == DguiCanvasLayer::Foreground ? ImGui::GetForegroundDrawList()
+                                                : ImGui::GetWindowDrawList();
+}
 
 [[nodiscard]] auto AllocateRuntimeGeneration() noexcept -> Result<std::uint64_t> {
     std::uint64_t candidate = gNextRuntimeGeneration.load(std::memory_order_relaxed);
@@ -109,7 +115,7 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
         ImGui::TreePop();
         break;
     case DguiSemanticScopeKind::Clip:
-        ImGui::GetWindowDrawList()->PopClipRect();
+        NativeCanvasDrawList(static_cast<DguiCanvasLayer>(variant))->PopClipRect();
         break;
     case DguiSemanticScopeKind::Disabled:
         ImGui::EndDisabled();

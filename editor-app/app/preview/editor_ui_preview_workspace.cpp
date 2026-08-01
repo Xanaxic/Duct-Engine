@@ -276,6 +276,10 @@ class PreviewDrawList {
         return {output.x, output.y};
     }
 
+    [[nodiscard]] auto ToOutput(EditorUiPreviewPoint point) const noexcept -> EditorUiPreviewPoint {
+        return coordinateSpace_.ToOutput(point);
+    }
+
     [[nodiscard]] auto ToOutput(const EditorUiPreviewRect& rect) const noexcept
         -> EditorUiPreviewRect {
         return coordinateSpace_.ToOutput(rect);
@@ -283,10 +287,6 @@ class PreviewDrawList {
 
     [[nodiscard]] auto ToOutput(float value) const noexcept -> float {
         return coordinateSpace_.ToOutput(value);
-    }
-
-    [[nodiscard]] auto CoordinateSpace() const noexcept -> EditorUiPreviewCoordinateSpace {
-        return coordinateSpace_;
     }
 
     void AddLine(const ImVec2& p1, const ImVec2& p2, ImU32 color, float thickness = 1.0F) {
@@ -398,6 +398,7 @@ class PreviewDrawList {
 struct DrawContext {
     PreviewDrawList drawList;
     dgui::DguiCanvas& canvas;
+    dgui::DguiCanvas& foregroundCanvas;
     const dgui::DguiContext& dguiContext;
     const EditorUiPreviewTypography& typography;
     const WorkspacePalette& palette;
@@ -462,6 +463,23 @@ void Text(DrawContext& context, ImFont& font, ImVec2 position, std::string_view 
           float fontSize) {
     context.drawList.AddText(&font, fontSize, position, color, text.data(),
                              text.data() + text.size());
+}
+
+[[nodiscard]] auto DrawCanvasText(DrawContext& context, dgui::DguiCanvas& canvas,
+                                  EditorUiPreviewPoint position, std::string_view text, ImU32 color,
+                                  float fontSize) -> Result<void> {
+    const auto* font = context.typography.BindingForLogicalSize(fontSize);
+    if (font == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor workspace preview requested an unavailable font size",
+                                 ErrorSubsystem::Editor);
+    }
+    EditorUiPreviewPoint outputPosition = context.drawList.ToOutput(position);
+    const float framebufferScale = canvas.FramebufferScale();
+    outputPosition.x = std::round(outputPosition.x * framebufferScale) / framebufferScale;
+    outputPosition.y = std::round(outputPosition.y * framebufferScale) / framebufferScale;
+    return canvas.AddText(*font, context.drawList.ToOutput(fontSize),
+                          {.x = outputPosition.x, .y = outputPosition.y}, color, text);
 }
 
 void TextCentered(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view text,
@@ -976,19 +994,45 @@ constexpr std::array kProfilerTools{
 
     if (hoveredTool.has_value()) {
         const auto& tool = kSceneTools[*hoveredTool];
-        PreviewDrawList foreground{*ImGui::GetForegroundDrawList(),
-                                   context.drawList.CoordinateSpace()};
         const EditorUiPreviewRect tooltip{rail.x + rail.width + 7.0F, hoveredToolY, 174.0F, 43.0F};
-        Fill(foreground, tooltip, WithAlpha(context.palette.popup, 248), 2.0F);
-        Stroke(foreground, tooltip, WithAlpha(context.palette.borderStrong, 210), 2.0F);
-        Text(context, foreground, {tooltip.x + 9.0F, tooltip.y + 6.0F}, tool.label,
-             context.palette.text, kFontBody);
+        const auto outputTooltip = context.drawList.ToOutput(tooltip);
+        auto tooltipFill = context.foregroundCanvas.AddRectFilled(
+            {.x = outputTooltip.x, .y = outputTooltip.y},
+            {.x = outputTooltip.x + outputTooltip.width,
+             .y = outputTooltip.y + outputTooltip.height},
+            WithAlpha(context.palette.popup, 248), context.drawList.ToOutput(2.0F));
+        if (tooltipFill.IsErr()) {
+            return tooltipFill;
+        }
+        auto tooltipBorder = context.foregroundCanvas.AddRect(
+            {.x = outputTooltip.x, .y = outputTooltip.y},
+            {.x = outputTooltip.x + outputTooltip.width,
+             .y = outputTooltip.y + outputTooltip.height},
+            WithAlpha(context.palette.borderStrong, 210), context.drawList.ToOutput(2.0F),
+            context.drawList.ToOutput(1.0F));
+        if (tooltipBorder.IsErr()) {
+            return tooltipBorder;
+        }
+        auto toolLabel =
+            DrawCanvasText(context, context.foregroundCanvas, {tooltip.x + 9.0F, tooltip.y + 6.0F},
+                           tool.label, context.palette.text, kFontBody);
+        if (toolLabel.IsErr()) {
+            return toolLabel;
+        }
         const ImVec2 shortcutSize = Measure(context, tool.shortcut, kFontBody);
-        Text(context, foreground,
-             {tooltip.x + tooltip.width - shortcutSize.x - 9.0F, tooltip.y + 7.0F}, tool.shortcut,
-             context.palette.accentHigh, kFontBody);
-        Text(context, foreground, {tooltip.x + 9.0F, tooltip.y + 23.0F}, tool.hint,
-             context.palette.textMuted, kFontAnnotation);
+        auto shortcut =
+            DrawCanvasText(context, context.foregroundCanvas,
+                           {tooltip.x + tooltip.width - shortcutSize.x - 9.0F, tooltip.y + 7.0F},
+                           tool.shortcut, context.palette.accentHigh, kFontBody);
+        if (shortcut.IsErr()) {
+            return shortcut;
+        }
+        auto hint =
+            DrawCanvasText(context, context.foregroundCanvas, {tooltip.x + 9.0F, tooltip.y + 23.0F},
+                           tool.hint, context.palette.textMuted, kFontAnnotation);
+        if (hint.IsErr()) {
+            return hint;
+        }
     }
 
     const EditorUiPreviewRect panelButton{rail.x + 2.0F, rail.y + rail.height - 33.0F, 29.0F,
@@ -5488,6 +5532,12 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         return Result<void>::Err(std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
+    auto foregroundCanvasResult =
+        dgui::DguiCanvas::Create(dguiFrame, dgui::DguiCanvasLayer::Foreground);
+    if (foregroundCanvasResult.IsErr()) {
+        return Result<void>::Err(std::move(foregroundCanvasResult).TakeError());
+    }
+    auto foregroundCanvas = std::move(foregroundCanvasResult).Unwrap();
     auto typographyResult = ResolveEditorUiPreviewTypography(dguiFrame.Context());
     if (typographyResult.IsErr()) {
         return Result<void>::Err(std::move(typographyResult).TakeError());
@@ -5505,6 +5555,7 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     DrawContext context{
         .drawList = PreviewDrawList{*ImGui::GetWindowDrawList(), coordinateSpace.Unwrap()},
         .canvas = canvas,
+        .foregroundCanvas = foregroundCanvas,
         .dguiContext = dguiFrame.Context(),
         .typography = typography,
         .palette = palette,

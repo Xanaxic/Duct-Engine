@@ -15,6 +15,11 @@ class DguiFrame;
 
 using DguiColor = std::uint32_t;
 
+enum class DguiCanvasLayer : std::uint8_t {
+    Window = 0,
+    Foreground,
+};
+
 struct DguiUvRect {
     float u0 = 0.0F;
     float v0 = 0.0F;
@@ -91,11 +96,14 @@ class DguiCanvas final {
     DguiCanvas(DguiCanvas&&) noexcept = default;
     auto operator=(DguiCanvas&&) noexcept -> DguiCanvas& = default;
 
-    [[nodiscard]] static auto Create(DguiFrame& frame) -> Result<DguiCanvas>;
+    [[nodiscard]] static auto Create(DguiFrame& frame,
+                                     DguiCanvasLayer layer = DguiCanvasLayer::Window)
+        -> Result<DguiCanvas>;
 
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;
     }
+    [[nodiscard]] auto Layer() const noexcept -> DguiCanvasLayer { return layer_; }
 
     [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
         -> Result<DguiVec2>;
@@ -144,6 +152,7 @@ class DguiCanvas final {
 
     DguiFrame* frame_ = nullptr;
     std::uint64_t hostFrameSerial_ = 0;
+    DguiCanvasLayer layer_ = DguiCanvasLayer::Window;
 };
 
 [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text)

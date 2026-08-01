@@ -601,6 +601,97 @@ TEST(DguiDrawContracts, CanvasBindsActiveFrameSerial) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, ForegroundCanvasRoutesDrawsAndRejectsInteraction) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ImDrawList* window = ImGui::GetWindowDrawList();
+    ImDrawList* foreground = ImGui::GetForegroundDrawList();
+    ASSERT_NE(window, nullptr);
+    ASSERT_NE(foreground, nullptr);
+    const int windowVerticesBefore = window->VtxBuffer.Size;
+    const int foregroundVerticesBefore = foreground->VtxBuffer.Size;
+
+    auto canvasResult =
+        duct::dgui::DguiCanvas::Create(frame, duct::dgui::DguiCanvasLayer::Foreground);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    EXPECT_EQ(canvas.Layer(), duct::dgui::DguiCanvasLayer::Foreground);
+    auto drawn =
+        canvas.AddRectFilled({.x = 1.0F, .y = 1.0F}, {.x = 10.0F, .y = 10.0F}, 0xFFFFFFFFU);
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_EQ(window->VtxBuffer.Size, windowVerticesBefore);
+    EXPECT_GT(foreground->VtxBuffer.Size, foregroundVerticesBefore);
+
+    auto hit = canvas.HitTarget(duct::dgui::DguiHitTargetDesc{
+        .id = duct::dgui::DguiId{.value = "duct.test.foreground.hit"},
+        .rect = TestRect(),
+    });
+    EXPECT_TRUE(hit.IsErr());
+    auto image = canvas.ViewportImage(duct::dgui::DguiViewportImageDesc{
+        .id = duct::dgui::DguiId{.value = "duct.test.foreground.image"},
+        .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000100000001ULL),
+        .rect = TestRect(),
+    });
+    EXPECT_TRUE(image.IsErr());
+    auto invalidLayer =
+        duct::dgui::DguiCanvas::Create(frame, static_cast<duct::dgui::DguiCanvasLayer>(255));
+    EXPECT_TRUE(invalidLayer.IsErr());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, ForegroundCanvasClipScopeUsesForegroundStack) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ImDrawList* window = ImGui::GetWindowDrawList();
+    ImDrawList* foreground = ImGui::GetForegroundDrawList();
+    ASSERT_NE(window, nullptr);
+    ASSERT_NE(foreground, nullptr);
+    const int windowClipDepth = window->_ClipRectStack.Size;
+    const int foregroundClipDepth = foreground->_ClipRectStack.Size;
+    auto canvasResult =
+        duct::dgui::DguiCanvas::Create(frame, duct::dgui::DguiCanvasLayer::Foreground);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto clipResult = canvas.BeginClipScope(duct::dgui::DguiCanvasClipScopeDesc{
+        .min = {.x = 1.0F, .y = 1.0F},
+        .max = {.x = 20.0F, .y = 20.0F},
+    });
+    ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetError().Message();
+    auto clip = std::move(clipResult).Unwrap();
+    EXPECT_EQ(window->_ClipRectStack.Size, windowClipDepth);
+    EXPECT_EQ(foreground->_ClipRectStack.Size, foregroundClipDepth + 1);
+    EXPECT_TRUE(clip.End().IsOk());
+    EXPECT_EQ(foreground->_ClipRectStack.Size, foregroundClipDepth);
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, CanvasRejectsInactiveFrame) {
     duct::dgui::DguiFrame frame;
 

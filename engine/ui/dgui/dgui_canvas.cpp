@@ -42,6 +42,11 @@ namespace {
     return static_cast<ImTextureID>(texture.Pack());
 }
 
+[[nodiscard]] auto NativeDrawList(DguiCanvasLayer layer) noexcept -> ImDrawList* {
+    return layer == DguiCanvasLayer::Foreground ? ImGui::GetForegroundDrawList()
+                                                : ImGui::GetWindowDrawList();
+}
+
 [[nodiscard]] auto ValidateHitTarget(const DguiHitTargetDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI hit target requires an ID",
@@ -99,8 +104,8 @@ auto DguiCanvasClipScope::End() -> Result<void> {
                                  "DguiCanvasClipScope::End requires an active DGUI frame",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto closed =
-        canvas_->frame_->Context().CloseSemanticScope(scopeId_, DguiSemanticScopeKind::Clip, true);
+    auto closed = canvas_->frame_->Context().CloseSemanticScope(
+        scopeId_, DguiSemanticScopeKind::Clip, true, static_cast<std::uint8_t>(canvas_->layer_));
     if (closed.IsErr()) {
         return closed;
     }
@@ -123,7 +128,7 @@ void DguiCanvasClipScope::Reset() noexcept {
     }
 }
 
-auto DguiCanvas::Create(DguiFrame& frame) -> Result<DguiCanvas> {
+auto DguiCanvas::Create(DguiFrame& frame, DguiCanvasLayer layer) -> Result<DguiCanvas> {
     const DguiContext& context = frame.Context();
     if (!frame.IsActive() || !context.IsActive() || context.Ui() == nullptr) {
         return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
@@ -135,9 +140,15 @@ auto DguiCanvas::Create(DguiFrame& frame) -> Result<DguiCanvas> {
                                        "DguiCanvas requires an active DGUI window",
                                        duct::ErrorSubsystem::Editor);
     }
+    if (layer != DguiCanvasLayer::Window && layer != DguiCanvasLayer::Foreground) {
+        return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
+                                       "DguiCanvas requires a valid draw layer",
+                                       duct::ErrorSubsystem::Editor);
+    }
     DguiCanvas canvas;
     canvas.frame_ = &frame;
     canvas.hostFrameSerial_ = context.HostFrameSerial();
+    canvas.layer_ = layer;
     return Result<DguiCanvas>::Ok(std::move(canvas));
 }
 
@@ -206,6 +217,11 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
     if (valid.IsErr()) {
         return Result<DguiHitTargetResult>::Err(std::move(valid).TakeError());
     }
+    if (layer_ != DguiCanvasLayer::Window) {
+        return Result<DguiHitTargetResult>::Err(ErrorCode::InvalidState,
+                                                "DGUI foreground canvas is draw-only",
+                                                duct::ErrorSubsystem::Editor);
+    }
     if (frame_ == nullptr || !frame_->IsActive() || ImGui::GetCurrentContext() == nullptr ||
         !detail::HasActiveNativeWindow()) {
         return Result<DguiHitTargetResult>::Err(
@@ -250,6 +266,11 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
 
 auto DguiCanvas::ViewportImage(const DguiViewportImageDesc& desc)
     -> Result<DguiViewportImageResult> {
+    if (layer_ != DguiCanvasLayer::Window) {
+        return Result<DguiViewportImageResult>::Err(
+            ErrorCode::InvalidState, "DGUI foreground canvas cannot submit interactive images",
+            duct::ErrorSubsystem::Editor);
+    }
     if (!desc.texture.IsValid()) {
         return Result<DguiViewportImageResult>::Err(ErrorCode::InvalidData,
                                                     "DGUI viewport image texture is invalid",
@@ -285,7 +306,8 @@ auto DguiCanvas::BeginClipScope(const DguiCanvasClipScopeDesc& desc)
     if (active.IsErr()) {
         return Result<DguiCanvasClipScope>::Err(std::move(active).TakeError());
     }
-    auto scopeId = frame_->Context().RegisterSemanticScope(DguiSemanticScopeKind::Clip, true);
+    auto scopeId = frame_->Context().RegisterSemanticScope(DguiSemanticScopeKind::Clip, true,
+                                                           static_cast<std::uint8_t>(layer_));
     if (scopeId.IsErr()) {
         return Result<DguiCanvasClipScope>::Err(std::move(scopeId).TakeError());
     }
@@ -299,7 +321,7 @@ auto DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, floa
     if (active.IsErr()) {
         return active;
     }
-    ImGui::GetWindowDrawList()->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding);
+    NativeDrawList(layer_)->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding);
     return Result<void>::Ok();
 }
 
@@ -309,8 +331,7 @@ auto DguiCanvas::AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float roun
     if (active.IsErr()) {
         return active;
     }
-    ImGui::GetWindowDrawList()->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0,
-                                        thickness);
+    NativeDrawList(layer_)->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0, thickness);
     return Result<void>::Ok();
 }
 
@@ -320,7 +341,7 @@ auto DguiCanvas::AddLine(DguiVec2 start, DguiVec2 end, DguiColor color, float th
     if (active.IsErr()) {
         return active;
     }
-    ImGui::GetWindowDrawList()->AddLine(ToImVec2(start), ToImVec2(end), color, thickness);
+    NativeDrawList(layer_)->AddLine(ToImVec2(start), ToImVec2(end), color, thickness);
     return Result<void>::Ok();
 }
 
@@ -329,7 +350,7 @@ auto DguiCanvas::AddCircleFilled(DguiVec2 center, float radius, DguiColor color)
     if (active.IsErr()) {
         return active;
     }
-    ImGui::GetWindowDrawList()->AddCircleFilled(ToImVec2(center), radius, color);
+    NativeDrawList(layer_)->AddCircleFilled(ToImVec2(center), radius, color);
     return Result<void>::Ok();
 }
 
@@ -352,8 +373,8 @@ auto DguiCanvas::AddText(const ui_theme::UiFontBinding& font, float drawSizePx, 
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas text size must be positive",
                                  duct::ErrorSubsystem::Editor);
     }
-    ImGui::GetWindowDrawList()->AddText(resolved.Unwrap(), drawSizePx, ToImVec2(position), color,
-                                        text.data(), text.data() + text.size());
+    NativeDrawList(layer_)->AddText(resolved.Unwrap(), drawSizePx, ToImVec2(position), color,
+                                    text.data(), text.data() + text.size());
     return Result<void>::Ok();
 }
 
@@ -364,7 +385,7 @@ auto DguiCanvas::AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 po
     if (active.IsErr()) {
         return active;
     }
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    ImDrawList* drawList = NativeDrawList(layer_);
     drawList->PushClipRect(ToImVec2(clipMin), ToImVec2(clipMax), true);
     auto result = AddText(font, position, color, text);
     drawList->PopClipRect();
@@ -381,8 +402,8 @@ auto DguiCanvas::AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, Dgu
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas image texture is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    ImGui::GetWindowDrawList()->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
-                                         ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v1}, tint);
+    NativeDrawList(layer_)->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
+                                     ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v1}, tint);
     return Result<void>::Ok();
 }
 
@@ -398,15 +419,15 @@ auto DguiCanvas::AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, 
                                  "DGUI canvas image quad texture is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    ImGui::GetWindowDrawList()->AddImageQuad(NativeTexture(texture), ToImVec2(p0), ToImVec2(p1),
-                                             ToImVec2(p2), ToImVec2(p3), ImVec2{uv.u0, uv.v0},
-                                             ImVec2{uv.u1, uv.v0}, ImVec2{uv.u1, uv.v1},
-                                             ImVec2{uv.u0, uv.v1}, tint);
+    NativeDrawList(layer_)->AddImageQuad(NativeTexture(texture), ToImVec2(p0), ToImVec2(p1),
+                                         ToImVec2(p2), ToImVec2(p3), ImVec2{uv.u0, uv.v0},
+                                         ImVec2{uv.u1, uv.v0}, ImVec2{uv.u1, uv.v1},
+                                         ImVec2{uv.u0, uv.v1}, tint);
     return Result<void>::Ok();
 }
 
 void DguiCanvas::PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect) {
-    ImGui::GetWindowDrawList()->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
+    NativeDrawList(layer_)->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
 }
 
 auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) -> Result<DguiVec2> {
