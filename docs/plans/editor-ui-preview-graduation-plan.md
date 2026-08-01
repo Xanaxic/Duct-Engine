@@ -126,8 +126,8 @@ typed layer 区分 Window 与 draw-only Foreground，Tool Rail tooltip 不再取
 list。Scene Tool Rail 现已完整改走 typed key/input state、Canvas HitTarget 和 Window/Foreground
 Canvas draw；Q/W/E/R/T/Insert/Shift+A、工具按钮和 Context Deck toggle 的产品语义仍由 Preview
 state owner 持有。Workspace 其余绘制与临时 native-font bridge 留在后续批次。Preview 目录的 raw
-native include owner 从 5 个降到 2 个，UI boundary 报告从 261 项降到 236 项；2560×1392 默认 Scene
-三次独立 GPU 捕获与 G0 baseline 逐字节一致。
+native include owner 从 5 个降到 2 个，UI boundary 报告从 261 项降到 231 项；2560×1392 四个默认
+页面的 GPU 捕获均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 
@@ -143,10 +143,12 @@ native include owner 从 5 个降到 2 个，UI boundary 报告从 261 项降到
 每个 widget 接受显式 model/style，返回 typed interaction；不得持有业务对象或全局 Preview
 状态。
 
-当前检查点：Scene Tool Rail 已从 Preview 内联 renderer 提取为正式、无状态的
-`DuctToolRail`，短组分割提取为 `DuctCompactDivider`。Preview 仍拥有 selected tool、快捷键与
-Context Deck 状态，只把本帧 intent 应用回 Session；100%/125% 几何和点击 intent 已有单元测试，
-2560×1392 默认 Scene 继续逐像素命中 G0 baseline。Page Tool Rails 与其余 Visual Kit 仍待后续批次。
+当前检查点：Scene、Materials、Animation、Profiler 四组 Tool Rail 已统一迁移到正式、无状态的
+`DuctToolRail`，短组分割提取为 `DuctCompactDivider`。Tooltip 是 item 的显式可选契约；没有声明
+Tooltip 的页面 Rail 不依赖字体，也不会产生悬浮卡片。Preview 仍拥有 selected tool、快捷键与
+Context Deck 状态，只把本帧 intent 应用回 Session；100%/125% 几何、点击 intent 和无 Tooltip
+渲染已有单元测试，2560×1392 四页面视觉矩阵继续逐像素命中 G0 baseline。其余 Visual Kit 仍待
+后续批次。
 
 完成门：每个视觉状态有确定几何测试，并进入截图矩阵。
 

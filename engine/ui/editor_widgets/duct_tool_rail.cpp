@@ -212,13 +212,17 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
             ErrorCode::InvalidData, "DuctToolRail requires same-frame window and foreground canvas",
             ErrorSubsystem::Editor);
     }
-    auto bodyFont = ValidateFont(desc.style.bodyFont, "body");
-    if (bodyFont.IsErr()) {
-        return Result<DuctToolRailResult>::Err(std::move(bodyFont).TakeError());
-    }
-    auto annotationFont = ValidateFont(desc.style.annotationFont, "annotation");
-    if (annotationFont.IsErr()) {
-        return Result<DuctToolRailResult>::Err(std::move(annotationFont).TakeError());
+    const bool hasTooltip = std::ranges::any_of(
+        desc.items, [](const DuctToolRailItemDesc& item) { return item.tooltip.has_value(); });
+    if (hasTooltip) {
+        auto bodyFont = ValidateFont(desc.style.bodyFont, "body");
+        if (bodyFont.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(bodyFont).TakeError());
+        }
+        auto annotationFont = ValidateFont(desc.style.annotationFont, "annotation");
+        if (annotationFont.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(annotationFont).TakeError());
+        }
     }
     auto validItems = ValidateItems(context, desc);
     if (validItems.IsErr()) {
@@ -308,8 +312,9 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
         }
     }
 
-    if (result.hoveredIndex.has_value()) {
+    if (result.hoveredIndex.has_value() && desc.items[*result.hoveredIndex].tooltip.has_value()) {
         const DuctToolRailItemDesc& item = desc.items[*result.hoveredIndex];
+        const DuctToolRailTooltipDesc& tooltipContent = *item.tooltip;
         const dgui::DguiRect& button = layout.itemRects[*result.hoveredIndex];
         const dgui::DguiRect tooltip{
             .min = {.x = desc.rect.max.x + Scale(desc.metrics.tooltipOffset, desc),
@@ -341,7 +346,7 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
             return Result<DuctToolRailResult>::Err(std::move(label).TakeError());
         }
         auto shortcutSize =
-            foregroundCanvas.MeasureText(desc.style.bodyFont, bodySize, item.shortcut);
+            foregroundCanvas.MeasureText(desc.style.bodyFont, bodySize, tooltipContent.shortcut);
         if (shortcutSize.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(shortcutSize).TakeError());
         }
@@ -350,14 +355,14 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                            {.x = tooltip.max.x - shortcutSize.Unwrap().x -
                                  Scale(desc.metrics.tooltipTextInset, desc),
                             .y = tooltip.min.y + Scale(desc.metrics.tooltipShortcutTop, desc)},
-                           desc.style.tooltipShortcut, item.shortcut);
+                           desc.style.tooltipShortcut, tooltipContent.shortcut);
         if (shortcut.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(shortcut).TakeError());
         }
         auto hint = AddTooltipText(foregroundCanvas, desc.style.annotationFont, annotationSize,
                                    {.x = tooltip.min.x + Scale(desc.metrics.tooltipTextInset, desc),
                                     .y = tooltip.min.y + Scale(desc.metrics.tooltipHintTop, desc)},
-                                   desc.style.mutedText, item.hint);
+                                   desc.style.mutedText, tooltipContent.hint);
         if (hint.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(hint).TakeError());
         }

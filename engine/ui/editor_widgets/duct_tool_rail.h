@@ -14,12 +14,16 @@
 
 namespace duct::editor_widgets {
 
+struct DuctToolRailTooltipDesc {
+    std::string_view shortcut{};
+    std::string_view hint{};
+};
+
 struct DuctToolRailItemDesc {
     dgui::DguiId id{};
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     std::string_view label{};
-    std::string_view shortcut{};
-    std::string_view hint{};
+    std::optional<DuctToolRailTooltipDesc> tooltip{};
     bool separatorBefore = false;
 };
 

@@ -111,15 +111,21 @@ constexpr std::array kItems{
         .id = {.value = "select"},
         .iconRole = duct::ui_theme::EditorIconRole::EditorSelect,
         .label = "Select",
-        .shortcut = "Q",
-        .hint = "Select an item",
+        .tooltip =
+            duct::editor_widgets::DuctToolRailTooltipDesc{
+                .shortcut = "Q",
+                .hint = "Select an item",
+            },
     },
     duct::editor_widgets::DuctToolRailItemDesc{
         .id = {.value = "move"},
         .iconRole = duct::ui_theme::EditorIconRole::EditorMove,
         .label = "Move",
-        .shortcut = "W",
-        .hint = "Move an item",
+        .tooltip =
+            duct::editor_widgets::DuctToolRailTooltipDesc{
+                .shortcut = "W",
+                .hint = "Move an item",
+            },
         .separatorBefore = true,
     },
 };
@@ -141,7 +147,8 @@ constexpr std::array kItems{
     };
 }
 
-[[nodiscard]] auto DrawRail(duct::dgui::DguiRuntime& runtime, ToolRailFixture& fixture)
+[[nodiscard]] auto DrawRail(duct::dgui::DguiRuntime& runtime, ToolRailFixture& fixture,
+                            duct::editor_widgets::DuctToolRailDesc desc)
     -> duct::Result<duct::editor_widgets::DuctToolRailResult> {
     duct::dgui::test::ImGuiWindowScope window{"tool rail", 320.0F, 200.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -173,8 +180,7 @@ constexpr std::array kItems{
             std::move(foregroundResult).TakeError());
     }
     auto foreground = std::move(foregroundResult).Unwrap();
-    auto result =
-        duct::editor_widgets::DuctToolRail(frame.Context(), canvas, foreground, MakeDesc(fixture));
+    auto result = duct::editor_widgets::DuctToolRail(frame.Context(), canvas, foreground, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -184,6 +190,11 @@ constexpr std::array kItems{
             std::move(ended).TakeError());
     }
     return result;
+}
+
+[[nodiscard]] auto DrawRail(duct::dgui::DguiRuntime& runtime, ToolRailFixture& fixture)
+    -> duct::Result<duct::editor_widgets::DuctToolRailResult> {
+    return DrawRail(runtime, fixture, MakeDesc(fixture));
 }
 
 } // namespace
@@ -256,6 +267,32 @@ TEST(DuctToolRailInteraction, ReturnsActivatedItemWithoutOwningSelectionState) {
 
     ASSERT_TRUE(released.Unwrap().activatedIndex.has_value());
     EXPECT_EQ(*released.Unwrap().activatedIndex, 1U);
+}
+
+TEST(DuctToolRailRendering, DoesNotRequireTooltipFontsWhenItemsDoNotDeclareTooltips) {
+    duct::dgui::test::ImGuiContextGuard guard;
+    ToolRailFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    constexpr std::array items{
+        duct::editor_widgets::DuctToolRailItemDesc{
+            .id = {.value = "select-without-tooltip"},
+            .iconRole = duct::ui_theme::EditorIconRole::EditorSelect,
+            .label = "Select",
+        },
+    };
+    auto desc = MakeDesc(fixture);
+    desc.items = items;
+    desc.selectedIndex = 0;
+    desc.auxiliary.reset();
+    desc.style.bodyFont = {};
+    desc.style.annotationFont = {};
+
+    ASSERT_TRUE(DrawRail(runtime, fixture, desc).IsOk());
+    duct::dgui::test::QueueMousePosition(26.0F, 38.0F);
+    const auto rendered = DrawRail(runtime, fixture, desc);
+    ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    ASSERT_TRUE(rendered.Unwrap().hoveredIndex.has_value());
+    EXPECT_EQ(*rendered.Unwrap().hoveredIndex, 0U);
 }
 
 TEST(DuctToolRailInteraction, ReturnsAuxiliaryIntentWithoutOwningProductState) {

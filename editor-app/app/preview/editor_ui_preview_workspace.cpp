@@ -859,43 +859,54 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
 }
 
 constexpr std::array kSceneTools{
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-select"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorSelect,
-                                         .label = "Select",
-                                         .shortcut = "Q",
-                                         .hint = "Click or drag to select"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-move"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorMove,
-                                         .label = "Move",
-                                         .shortcut = "W",
-                                         .hint = "Drag an axis or plane"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-rotate"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorRotate,
-                                         .label = "Rotate",
-                                         .shortcut = "E",
-                                         .hint = "Drag a rotation ring"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-scale"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorScale,
-                                         .label = "Scale",
-                                         .shortcut = "R",
-                                         .hint = "Drag an axis or center handle"},
+    editor_widgets::DuctToolRailItemDesc{
+        .id = {.value = "scene-tool-select"},
+        .iconRole = ui_theme::EditorIconRole::EditorSelect,
+        .label = "Select",
+        .tooltip = editor_widgets::DuctToolRailTooltipDesc{.shortcut = "Q",
+                                                           .hint = "Click or drag to select"}},
+    editor_widgets::DuctToolRailItemDesc{
+        .id = {.value = "scene-tool-move"},
+        .iconRole = ui_theme::EditorIconRole::EditorMove,
+        .label = "Move",
+        .tooltip = editor_widgets::DuctToolRailTooltipDesc{.shortcut = "W",
+                                                           .hint = "Drag an axis or plane"}},
+    editor_widgets::DuctToolRailItemDesc{
+        .id = {.value = "scene-tool-rotate"},
+        .iconRole = ui_theme::EditorIconRole::EditorRotate,
+        .label = "Rotate",
+        .tooltip = editor_widgets::DuctToolRailTooltipDesc{.shortcut = "E",
+                                                           .hint = "Drag a rotation ring"}},
+    editor_widgets::DuctToolRailItemDesc{
+        .id = {.value = "scene-tool-scale"},
+        .iconRole = ui_theme::EditorIconRole::EditorScale,
+        .label = "Scale",
+        .tooltip =
+            editor_widgets::DuctToolRailTooltipDesc{.shortcut = "R",
+                                                    .hint = "Drag an axis or center handle"}},
     // Combined gizmo: move, rotate and scale handles on one widget.
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-transform"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorTransform,
-                                         .label = "Transform",
-                                         .shortcut = "T",
-                                         .hint = "Move, rotate and scale on one gizmo"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-pivot"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorPivot,
-                                         .label = "Pivot",
-                                         .shortcut = "Insert",
-                                         .hint = "Edit the object pivot"},
+    editor_widgets::DuctToolRailItemDesc{
+        .id = {.value = "scene-tool-transform"},
+        .iconRole = ui_theme::EditorIconRole::EditorTransform,
+        .label = "Transform",
+        .tooltip =
+            editor_widgets::DuctToolRailTooltipDesc{.shortcut = "T",
+                                                    .hint = "Move, rotate and scale on one gizmo"}},
+    editor_widgets::DuctToolRailItemDesc{
+        .id = {.value = "scene-tool-pivot"},
+        .iconRole = ui_theme::EditorIconRole::EditorPivot,
+        .label = "Pivot",
+        .tooltip = editor_widgets::DuctToolRailTooltipDesc{.shortcut = "Insert",
+                                                           .hint = "Edit the object pivot"}},
     editor_widgets::DuctToolRailItemDesc{
         .id = {.value = "scene-tool-create"},
         .iconRole = ui_theme::EditorIconRole::EditorCreateGeometry,
         .label = "Create",
-        .shortcut = "Shift+A",
-        .hint = "Choose an object and place it",
+        .tooltip =
+            editor_widgets::DuctToolRailTooltipDesc{
+                .shortcut = "Shift+A",
+                .hint = "Choose an object and place it",
+            },
         .separatorBefore = true,
     },
 };
@@ -908,37 +919,70 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     dgui::DguiKey::R, dgui::DguiKey::T, dgui::DguiKey::Insert,
 };
 
-struct PageToolDescriptor {
-    ui_theme::EditorIconRole role;
-    std::string_view label;
-    bool separatorBefore = false;
-};
-
 constexpr std::array kMaterialTools{
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorSelect, "Select"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorSpline, "Connect"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorMaterialTool, "Parameter"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorShading, "Texture"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorGeometry, "Math", true},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorObject, "Comment"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-select"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorSelect,
+                                         .label = "Select"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-connect"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorSpline,
+                                         .label = "Connect"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-parameter"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorMaterialTool,
+                                         .label = "Parameter"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-texture"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorShading,
+                                         .label = "Texture"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-math"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorGeometry,
+                                         .label = "Math",
+                                         .separatorBefore = true},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-comment"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorObject,
+                                         .label = "Comment"},
 };
 
 constexpr std::array kAnimationTools{
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorSelect, "Select"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorMove, "Move"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorRotate, "Rotate"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorScale, "Scale"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorAnimation, "Key", true},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorSpline, "Curve"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-select"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorSelect,
+                                         .label = "Select"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-move"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorMove,
+                                         .label = "Move"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-rotate"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorRotate,
+                                         .label = "Rotate"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-scale"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorScale,
+                                         .label = "Scale"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-key"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorAnimation,
+                                         .label = "Key",
+                                         .separatorBefore = true},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-curve"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorSpline,
+                                         .label = "Curve"},
 };
 
 constexpr std::array kProfilerTools{
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorView, "Frame"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorProfiler, "CPU"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorShading, "GPU"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorMesh, "Draw Calls"},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorMaterialTool, "Memory", true},
-    PageToolDescriptor{ui_theme::EditorIconRole::EditorConsole, "Events"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-frame"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorView,
+                                         .label = "Frame"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-cpu"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorProfiler,
+                                         .label = "CPU"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-gpu"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorShading,
+                                         .label = "GPU"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-draw-calls"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorMesh,
+                                         .label = "Draw Calls"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-memory"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorMaterialTool,
+                                         .label = "Memory",
+                                         .separatorBefore = true},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-events"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorConsole,
+                                         .label = "Events"},
 };
 
 [[nodiscard]] auto ApplySceneToolShortcuts(DrawContext& context) -> Result<void> {
@@ -977,12 +1021,31 @@ constexpr std::array kProfilerTools{
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto BuildPreviewToolRailStyle(DrawContext& context) noexcept
+    -> editor_widgets::DuctToolRailStyle {
+    return editor_widgets::DuctToolRailStyle{
+        .surface = context.palette.toolbar,
+        .selectedSurface = context.palette.surfaceSelected,
+        .hoverSurface = context.palette.raisedHover,
+        .pressedSurface = context.palette.inset,
+        .pressedBorder = WithAlpha(context.palette.border, 96),
+        .accent = context.palette.accent,
+        .primaryText = context.palette.text,
+        .secondaryText = context.palette.textSecondary,
+        .mutedText = context.palette.textMuted,
+        .tooltipSurface = WithAlpha(context.palette.popup, 248),
+        .tooltipBorder = WithAlpha(context.palette.borderStrong, 210),
+        .tooltipShortcut = context.palette.accentHigh,
+    };
+}
+
 [[nodiscard]] auto DrawToolRail(DrawContext& context, const EditorUiPreviewRect& rail)
     -> Result<void> {
     auto shortcuts = ApplySceneToolShortcuts(context);
     if (shortcuts.IsErr()) {
         return shortcuts;
     }
+    auto style = BuildPreviewToolRailStyle(context);
     const auto* bodyFont = context.typography.BindingForLogicalSize(kFontBody);
     const auto* annotationFont = context.typography.BindingForLogicalSize(kFontAnnotation);
     if (bodyFont == nullptr || annotationFont == nullptr) {
@@ -990,6 +1053,8 @@ constexpr std::array kProfilerTools{
                                  "Editor workspace preview tool rail requires approved fonts",
                                  ErrorSubsystem::Editor);
     }
+    style.bodyFont = *bodyFont;
+    style.annotationFont = *annotationFont;
     const EditorUiPreviewRect outputRail = context.coordinateSpace.ToOutput(rail);
     const float scale = context.coordinateSpace.ToOutput(1.0F);
     auto result = editor_widgets::DuctToolRail(
@@ -1010,20 +1075,7 @@ constexpr std::array kProfilerTools{
                 },
             .interactionEnabled = context.interactionEnabled,
             .scale = scale,
-            .style = {.bodyFont = *bodyFont,
-                      .annotationFont = *annotationFont,
-                      .surface = context.palette.toolbar,
-                      .selectedSurface = context.palette.surfaceSelected,
-                      .hoverSurface = context.palette.raisedHover,
-                      .pressedSurface = context.palette.inset,
-                      .pressedBorder = WithAlpha(context.palette.border, 96),
-                      .accent = context.palette.accent,
-                      .primaryText = context.palette.text,
-                      .secondaryText = context.palette.textSecondary,
-                      .mutedText = context.palette.textMuted,
-                      .tooltipSurface = WithAlpha(context.palette.popup, 248),
-                      .tooltipBorder = WithAlpha(context.palette.borderStrong, 210),
-                      .tooltipShortcut = context.palette.accentHigh},
+            .style = style,
         });
     if (result.IsErr()) {
         return Result<void>::Err(std::move(result).TakeError());
@@ -1038,46 +1090,29 @@ constexpr std::array kProfilerTools{
 }
 
 [[nodiscard]] auto DrawPageToolRail(DrawContext& context, const EditorUiPreviewRect& rail,
-                                    std::span<const PageToolDescriptor> tools,
+                                    std::span<const editor_widgets::DuctToolRailItemDesc> tools,
                                     std::size_t& selectedTool, const char* stableId)
     -> Result<void> {
-    Fill(context.drawList, rail, context.palette.toolbar, kWorkspacePanelRounding);
-
-    ImGui::PushID(stableId);
-    float y = rail.y + 4.0F;
-    for (std::size_t index = 0; index < tools.size(); ++index) {
-        if (tools[index].separatorBefore) {
-            HorizontalRecessedDivider(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F,
-                                      y + 2.0F, context.palette.toolbar);
-            y += 7.0F;
-        }
-        const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "tool", button);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            selectedTool = index;
-        }
-        const bool selected = selectedTool == index;
-        if (selected) {
-            Fill(context.drawList, button, context.palette.surfaceSelected, 1.0F);
-            Fill(context.drawList, {button.x, button.y, 2.0F, button.height},
-                 context.palette.accent);
-        } else if (interaction.hovered) {
-            Fill(context.drawList, button, context.palette.raisedHover, 1.0F);
-        }
-        auto iconResult =
-            Icon(context, tools[index].role, {button.x + 5.5F, button.y + 5.5F, 18.0F, 18.0F},
-                 selected ? context.palette.text
-                          : (interaction.hovered ? context.palette.text
-                                                 : context.palette.textSecondary));
-        if (iconResult.IsErr()) {
-            ImGui::PopID();
-            return iconResult;
-        }
-        y += 31.0F;
+    const EditorUiPreviewRect outputRail = context.coordinateSpace.ToOutput(rail);
+    auto result =
+        editor_widgets::DuctToolRail(context.dguiContext, context.canvas, context.foregroundCanvas,
+                                     editor_widgets::DuctToolRailDesc{
+                                         .id = {.value = stableId},
+                                         .rect = {.min = {.x = outputRail.x, .y = outputRail.y},
+                                                  .max = {.x = outputRail.x + outputRail.width,
+                                                          .y = outputRail.y + outputRail.height}},
+                                         .items = tools,
+                                         .selectedIndex = selectedTool,
+                                         .interactionEnabled = context.interactionEnabled,
+                                         .scale = context.coordinateSpace.ToOutput(1.0F),
+                                         .style = BuildPreviewToolRailStyle(context),
+                                     });
+    if (result.IsErr()) {
+        return Result<void>::Err(std::move(result).TakeError());
     }
-    ImGui::PopID();
+    if (result.Unwrap().activatedIndex.has_value()) {
+        selectedTool = *result.Unwrap().activatedIndex;
+    }
     return Result<void>::Ok();
 }
 
@@ -1290,11 +1325,13 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
     }
     TextVerticalCenter(context, header, activeTool.label, context.palette.text, 10.0F,
                        kFontPanelTitle);
-    const ImVec2 shortcutSize = Measure(context, activeTool.shortcut, kFontAnnotation);
+    const std::string_view shortcut =
+        activeTool.tooltip.has_value() ? activeTool.tooltip->shortcut : std::string_view{};
+    const ImVec2 shortcutSize = Measure(context, shortcut, kFontAnnotation);
     Text(context,
          {deck.x + deck.width - shortcutSize.x - 28.0F,
           deck.y + (headerHeight - shortcutSize.y) * 0.5F},
-         activeTool.shortcut, context.palette.textMuted, kFontAnnotation);
+         shortcut, context.palette.textMuted, kFontAnnotation);
     const ImU32 collapseColor =
         headerInteraction.hovered ? context.palette.textSecondary : context.palette.textMuted;
     const ImVec2 collapseCenter{deck.x + deck.width - 13.0F, deck.y + 13.0F};
@@ -1745,10 +1782,10 @@ void DrawDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, fl
 
 [[nodiscard]] auto DrawMaterialDeck(DrawContext& context, const EditorUiPreviewRect& deck)
     -> Result<void> {
-    const PageToolDescriptor& tool =
+    const editor_widgets::DuctToolRailItemDesc& tool =
         kMaterialTools[std::min(context.state.materialTool, kMaterialTools.size() - 1)];
     float y = 0.0F;
-    auto identity = DrawPageDeckIdentity(context, deck, "MATERIAL DECK", tool.role, tool.label,
+    auto identity = DrawPageDeckIdentity(context, deck, "MATERIAL DECK", tool.iconRole, tool.label,
                                          "Node graph authoring context", y);
     if (identity.IsErr()) {
         return identity;
@@ -1820,10 +1857,10 @@ void DrawDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, fl
 
 [[nodiscard]] auto DrawAnimationDeck(DrawContext& context, const EditorUiPreviewRect& deck)
     -> Result<void> {
-    const PageToolDescriptor& tool =
+    const editor_widgets::DuctToolRailItemDesc& tool =
         kAnimationTools[std::min(context.state.animationTool, kAnimationTools.size() - 1)];
     float y = 0.0F;
-    auto identity = DrawPageDeckIdentity(context, deck, "ANIMATION DECK", tool.role, tool.label,
+    auto identity = DrawPageDeckIdentity(context, deck, "ANIMATION DECK", tool.iconRole, tool.label,
                                          "Clip and rig editing context", y);
     if (identity.IsErr()) {
         return identity;
@@ -1880,11 +1917,11 @@ void DrawDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, fl
 
 [[nodiscard]] auto DrawProfilerDeck(DrawContext& context, const EditorUiPreviewRect& deck)
     -> Result<void> {
-    const PageToolDescriptor& tool =
+    const editor_widgets::DuctToolRailItemDesc& tool =
         kProfilerTools[std::min(context.state.profilerTool, kProfilerTools.size() - 1)];
     float y = 0.0F;
     auto identity =
-        DrawPageDeckIdentity(context, deck, "CAPTURE DECK", tool.role, tool.label,
+        DrawPageDeckIdentity(context, deck, "CAPTURE DECK", tool.iconRole, tool.label,
                              context.state.profilerCapturing ? "Recording live frame data"
                                                              : "Inspecting captured frame data",
                              y);
