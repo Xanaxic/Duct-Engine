@@ -10,6 +10,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -523,10 +524,6 @@ void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rec
                    WithAlpha(context.palette.shadow, 160));
 }
 
-void DrawContextToolbarSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
-    Fill(context.drawList, rect, context.palette.contextToolbar);
-}
-
 void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
                      float rounding = 1.5F, bool border = true) {
     Fill(context.drawList, rect, fill, rounding);
@@ -596,29 +593,6 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
     }
 }
 
-[[nodiscard]] auto DrawModeTab(DrawContext& context, const char* id,
-                               const EditorUiPreviewRect& rect, std::string_view label,
-                               ui_theme::EditorIconRole iconRole, bool active) -> Result<bool> {
-    const Interaction interaction = Hit(context, id, rect);
-    if (active) {
-        Fill(context.drawList, rect, context.palette.surfaceSelected, 1.5F);
-    } else if (interaction.hovered) {
-        Fill(context.drawList, rect, context.palette.raisedHover, 1.5F);
-    }
-    const ImVec2 textSize = Measure(context, label, kFontBody);
-    const float contentWidth = 15.0F + 6.0F + textSize.x;
-    const float startX = rect.x + (rect.width - contentWidth) * 0.5F;
-    auto iconResult =
-        Icon(context, iconRole, {startX, rect.y + (rect.height - 15.0F) * 0.5F, 15.0F, 15.0F},
-             active ? context.palette.text : 0xFFFFFFFFU);
-    if (iconResult.IsErr()) {
-        return Result<bool>::Err(std::move(iconResult).TakeError());
-    }
-    Text(context, {startX + 21.0F, rect.y + (rect.height - textSize.y) * 0.5F}, label,
-         active ? context.palette.text : context.palette.textSecondary, kFontBody);
-    return Result<bool>::Ok(interaction.clicked);
-}
-
 [[nodiscard]] auto DrawIconButton(DrawContext& context, const char* id,
                                   const EditorUiPreviewRect& rect,
                                   ui_theme::EditorIconRole iconRole, bool active = false,
@@ -647,214 +621,130 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
     return interaction.clicked;
 }
 
-void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect& toolbar) {
-    VerticalRecessedDivider(context.drawList, x, toolbar.y + 5.0F,
-                            toolbar.y + toolbar.height - 5.0F, context.palette.toolbar);
+[[nodiscard]] auto ResolveContextToolbarFonts(const DrawContext& context)
+    -> Result<EditorContextToolbarFonts> {
+    const auto* body = context.typography.BindingForLogicalSize(kFontBody);
+    const auto* annotation = context.typography.BindingForLogicalSize(kFontAnnotation);
+    if (body == nullptr || annotation == nullptr) {
+        return Result<EditorContextToolbarFonts>::Err(
+            ErrorCode::InvalidData, "Editor context toolbar requires its baked fonts",
+            ErrorSubsystem::Editor);
+    }
+    return Result<EditorContextToolbarFonts>::Ok({.body = *body, .annotation = *annotation});
+}
+
+[[nodiscard]] auto BuildContextToolbarStyle(const DrawContext& context) noexcept
+    -> EditorContextToolbarStyle {
+    return {
+        .background = context.palette.contextToolbar,
+        .dividerBase = context.palette.toolbar,
+        .raised = context.palette.raised,
+        .raisedHover = context.palette.raisedHover,
+        .inset = context.palette.inset,
+        .border = context.palette.border,
+        .text = context.palette.text,
+        .textSecondary = context.palette.textSecondary,
+        .textMuted = context.palette.textMuted,
+        .accent = context.palette.accent,
+        .surfaceSelected = context.palette.surfaceSelected,
+    };
+}
+
+[[nodiscard]] auto ToEditorSceneTool(std::size_t selectedTool) -> Result<EditorSceneTool> {
+    switch (selectedTool) {
+    case 0:
+        return Result<EditorSceneTool>::Ok(EditorSceneTool::Select);
+    case 1:
+        return Result<EditorSceneTool>::Ok(EditorSceneTool::Move);
+    case 2:
+        return Result<EditorSceneTool>::Ok(EditorSceneTool::Rotate);
+    case 3:
+        return Result<EditorSceneTool>::Ok(EditorSceneTool::Scale);
+    case 4:
+        return Result<EditorSceneTool>::Ok(EditorSceneTool::Transform);
+    case 5:
+        return Result<EditorSceneTool>::Ok(EditorSceneTool::Pivot);
+    case 6:
+        return Result<EditorSceneTool>::Ok(EditorSceneTool::Create);
+    default:
+        return Result<EditorSceneTool>::Err(ErrorCode::InvalidData,
+                                            "Editor UI preview selected tool is out of range",
+                                            ErrorSubsystem::Editor);
+    }
 }
 
 [[nodiscard]] auto DrawContextToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
     -> Result<void> {
-    DrawContextToolbarSurface(context, toolbar);
-
-    struct Availability {
-        bool space;
-        bool pivot;
-        bool grid;
-        bool angle;
-        bool vertex;
-        bool surface;
-        bool lock;
-    };
-    // One row per kSceneTools entry, same order.
-    constexpr std::array<Availability, kSceneToolCount> kAvailability{
-        Availability{false, false, false, false, false, false, true}, // Select
-        Availability{true, true, true, false, true, true, true},      // Move
-        Availability{true, true, false, true, false, false, true},    // Rotate
-        Availability{true, true, false, false, false, false, true},   // Scale
-        // Transform drives all three gizmos, so it takes the union of their controls.
-        Availability{true, true, true, true, true, true, true},    // Transform
-        Availability{true, false, true, true, true, true, true},   // Pivot
-        Availability{false, false, true, false, true, true, true}, // Create
-    };
-    const Availability availability =
-        kAvailability[std::min(context.state.selectedTool, kAvailability.size() - 1)];
-
-    float x = toolbar.x + 4.0F;
-    const float y = toolbar.y + 1.5F;
-
-    // Controls the active tool does not use are omitted rather than greyed in place, so
-    // the bar's width tracks the tool.  A divider is only committed once a following
-    // group actually draws, otherwise hiding a whole group would leave a dangling line.
-    bool dividerPending = false;
-    auto separate = [&]() { dividerPending = true; };
-    auto flushDivider = [&]() {
-        if (dividerPending) {
-            DrawToolbarDivider(context, x, toolbar);
-            x += 8.0F;
-            dividerPending = false;
-        }
-    };
-
-    const EditorUiPreviewRect objectTab{x, y, 82.0F, 28.0F};
-    auto objectResult =
-        DrawModeTab(context, "context-mode-object", objectTab, "OBJECT",
-                    ui_theme::EditorIconRole::EditorObject, context.state.mode == 0);
-    if (objectResult.IsErr()) {
-        return Result<void>::Err(std::move(objectResult).TakeError());
+    auto fonts = ResolveContextToolbarFonts(context);
+    if (fonts.IsErr()) {
+        return Result<void>::Err(std::move(fonts).TakeError());
     }
-    if (objectResult.Unwrap()) {
-        context.state.mode = 0;
+    auto selectedTool = ToEditorSceneTool(context.state.selectedTool);
+    if (selectedTool.IsErr()) {
+        return Result<void>::Err(std::move(selectedTool).TakeError());
     }
-    x += 88.0F;
-    separate();
-
-    if (availability.space) {
-        flushDivider();
-        DrawInsetSurface(context, {x, y + 3.0F, 91.0F, 22.0F});
-        if (DrawTextButton(context, "space-world", {x + 1.0F, y + 4.0F, 43.0F, 20.0F}, "World",
-                           !context.state.spaceLocal)) {
-            context.state.spaceLocal = false;
-        }
-        if (DrawTextButton(context, "space-local", {x + 45.0F, y + 4.0F, 45.0F, 20.0F}, "Local",
-                           context.state.spaceLocal)) {
-            context.state.spaceLocal = true;
-        }
-        x += 97.0F;
+    const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(toolbar);
+    auto surface = DrawEditorSceneContextToolbar(
+        context.canvas,
+        {.rect = {.min = {.x = output.x, .y = output.y},
+                  .max = {.x = output.x + output.width, .y = output.y + output.height}},
+         .model = {.selectedTool = selectedTool.Unwrap(),
+                   .coordinateSpace = context.state.spaceLocal ? EditorCoordinateSpace::Local
+                                                               : EditorCoordinateSpace::World,
+                   .pivotMode =
+                       context.state.pivotCenter ? EditorPivotMode::Center : EditorPivotMode::Pivot,
+                   .gridSizeIndex = context.state.gridSize,
+                   .angleStepIndex = context.state.angleStep,
+                   .objectModeActive = context.state.mode == 0,
+                   .gridSnap = context.state.gridSnap,
+                   .angleSnap = context.state.angleSnap,
+                   .vertexSnap = context.state.vertexSnap,
+                   .surfaceSnap = context.state.surfaceSnap,
+                   .lockSelection = context.state.lockSelection},
+         .fonts = fonts.Unwrap(),
+         .style = BuildContextToolbarStyle(context),
+         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+         .interactionEnabled = context.interactionEnabled});
+    if (surface.IsErr()) {
+        return Result<void>::Err(std::move(surface).TakeError());
     }
 
-    if (availability.pivot) {
-        flushDivider();
-        DrawInsetSurface(context, {x, y + 3.0F, 97.0F, 22.0F});
-        const EditorUiPreviewRect pivotButton{x + 1.0F, y + 4.0F, 47.0F, 20.0F};
-        const Interaction pivotInteraction = Hit(context, "pivot-mode", pivotButton);
-        if (pivotInteraction.clicked) {
-            context.state.pivotCenter = false;
+    for (const EditorContextToolbarIntent& intent : surface.Unwrap().intents) {
+        if (std::holds_alternative<EditorActivateObjectModeIntent>(intent)) {
+            context.state.mode = 0;
+        } else if (const auto* space = std::get_if<EditorSelectCoordinateSpaceIntent>(&intent)) {
+            context.state.spaceLocal = space->space == EditorCoordinateSpace::Local;
+        } else if (const auto* pivot = std::get_if<EditorSelectPivotModeIntent>(&intent)) {
+            context.state.pivotCenter = pivot->mode == EditorPivotMode::Center;
+        } else if (const auto* grid = std::get_if<EditorSetGridSizeIntent>(&intent)) {
+            context.state.gridSize = grid->index;
+        } else if (const auto* angle = std::get_if<EditorSetAngleStepIntent>(&intent)) {
+            context.state.angleStep = angle->index;
+        } else if (const auto* toggle =
+                       std::get_if<EditorToggleSceneContextOptionIntent>(&intent)) {
+            switch (toggle->option) {
+            case EditorSceneContextOption::GridSnap:
+                context.state.gridSnap = !context.state.gridSnap;
+                break;
+            case EditorSceneContextOption::AngleSnap:
+                context.state.angleSnap = !context.state.angleSnap;
+                break;
+            case EditorSceneContextOption::VertexSnap:
+                context.state.vertexSnap = !context.state.vertexSnap;
+                break;
+            case EditorSceneContextOption::SurfaceSnap:
+                context.state.surfaceSnap = !context.state.surfaceSnap;
+                break;
+            case EditorSceneContextOption::LockSelection:
+                context.state.lockSelection = !context.state.lockSelection;
+                break;
+            }
+        } else if (std::holds_alternative<EditorSelectPageModeIntent>(intent)) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Scene context toolbar returned a page-mode intent",
+                                     ErrorSubsystem::Editor);
         }
-        DrawButtonBackground(context, pivotButton, pivotInteraction, !context.state.pivotCenter);
-        auto pivotIcon =
-            Icon(context, ui_theme::EditorIconRole::EditorPivot,
-                 {pivotButton.x + 5.0F, pivotButton.y + 3.0F, 14.0F, 14.0F}, context.palette.text);
-        if (pivotIcon.IsErr()) {
-            return pivotIcon;
-        }
-        TextVerticalCenter(context, pivotButton, "Pivot", context.palette.text, 22.0F, kFontBody);
-        if (DrawTextButton(context, "pivot-center", {x + 49.0F, y + 4.0F, 47.0F, 20.0F}, "Center",
-                           context.state.pivotCenter)) {
-            context.state.pivotCenter = true;
-        }
-        x += 105.0F;
     }
-
-    if (availability.space || availability.pivot) {
-        separate();
-    }
-
-    auto drawToggleIcon = [&](const char* id, ui_theme::EditorIconRole role, bool& value,
-                              ImU32 restingTint = 0U) -> Result<void> {
-        const EditorUiPreviewRect rect{x, y + 2.0F, 27.0F, 25.0F};
-        const Interaction interaction = Hit(context, id, rect);
-        if (interaction.clicked) {
-            value = !value;
-        }
-        // Several snap toggles can be on at once, so "on" is carried by the pressed
-        // background from DrawButtonBackground rather than by tinting each icon accent.
-        DrawButtonBackground(context, rect, interaction, value);
-        const ImU32 resolvedRestingTint =
-            restingTint == 0U ? context.palette.textSecondary : restingTint;
-        return Icon(context, role, {rect.x + 4.5F, rect.y + 3.5F, 18.0F, 18.0F},
-                    value ? context.palette.text : resolvedRestingTint);
-    };
-
-    if (availability.grid) {
-        flushDivider();
-        auto gridResult = drawToggleIcon("grid-snap", ui_theme::EditorIconRole::EditorGridSnap,
-                                         context.state.gridSnap);
-        if (gridResult.IsErr()) {
-            return gridResult;
-        }
-        x += 29.0F;
-        const EditorUiPreviewRect gridValue{x, y + 3.0F, 62.0F, 23.0F};
-        DrawInsetSurface(context, gridValue);
-        constexpr std::array<std::string_view, 4> kGridSizes{"8 cm", "16 cm", "32 cm", "64 cm"};
-        if (Hit(context, "grid-size", gridValue).clicked) {
-            context.state.gridSize = (context.state.gridSize + 1) % kGridSizes.size();
-        }
-        TextVerticalCenter(context, gridValue, kGridSizes[context.state.gridSize],
-                           context.palette.text, 9.0F, kFontBody);
-        auto gridChevron =
-            Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-                 {gridValue.x + gridValue.width - 17.0F, gridValue.y + 5.0F, 12.0F, 12.0F},
-                 context.palette.textSecondary);
-        if (gridChevron.IsErr()) {
-            return gridChevron;
-        }
-        x += 66.0F;
-    }
-
-    if (availability.angle) {
-        flushDivider();
-        auto angleResult = drawToggleIcon("angle-snap", ui_theme::EditorIconRole::EditorAngleSnap,
-                                          context.state.angleSnap);
-        if (angleResult.IsErr()) {
-            return angleResult;
-        }
-        x += 29.0F;
-        const EditorUiPreviewRect angleValue{x, y + 3.0F, 49.0F, 23.0F};
-        DrawInsetSurface(context, angleValue);
-        constexpr std::array<std::string_view, 7> kAngleSteps{"1°",  "5°",  "10°", "15°",
-                                                              "30°", "45°", "90°"};
-        if (Hit(context, "angle-step", angleValue).clicked) {
-            context.state.angleStep = (context.state.angleStep + 1) % kAngleSteps.size();
-        }
-        TextVerticalCenter(context, angleValue, kAngleSteps[context.state.angleStep],
-                           context.palette.text, 8.0F, kFontBody);
-        x += 52.0F;
-    }
-
-    if (availability.vertex) {
-        flushDivider();
-        auto vertexResult = drawToggleIcon("vertex-snap", ui_theme::EditorIconRole::EditorVertex,
-                                           context.state.vertexSnap);
-        if (vertexResult.IsErr()) {
-            return vertexResult;
-        }
-        x += 30.0F;
-    }
-
-    if (availability.surface) {
-        flushDivider();
-        auto surfaceResult = drawToggleIcon(
-            "surface-snap", ui_theme::EditorIconRole::EditorSurfaceSnap, context.state.surfaceSnap);
-        if (surfaceResult.IsErr()) {
-            return surfaceResult;
-        }
-        x += 30.0F;
-    }
-
-    if (availability.grid || availability.angle || availability.vertex || availability.surface) {
-        separate();
-    }
-
-    if (availability.lock) {
-        flushDivider();
-        auto lockResult =
-            drawToggleIcon("lock-selection",
-                           context.state.lockSelection ? ui_theme::EditorIconRole::EditorLock
-                                                       : ui_theme::EditorIconRole::EditorUnlock,
-                           context.state.lockSelection, WithAlpha(context.palette.textMuted, 96));
-        if (lockResult.IsErr()) {
-            return lockResult;
-        }
-        x += 30.0F;
-    }
-
-    const std::string status =
-        std::string("OBJECT · ") + (context.state.spaceLocal ? "LOCAL" : "WORLD");
-    const ImVec2 statusSize = Measure(context, status, kFontBody);
-    Text(context,
-         {toolbar.x + toolbar.width - statusSize.x - 10.0F,
-          toolbar.y + (toolbar.height - statusSize.y) * 0.5F},
-         status, context.palette.textMuted, kFontAnnotation);
     return Result<void>::Ok();
 }
 
@@ -1117,37 +1007,43 @@ constexpr std::array kProfilerTools{
 }
 
 [[nodiscard]] auto DrawPageModeToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar,
-                                       std::string_view pageLabel,
-                                       ui_theme::EditorIconRole pageIcon,
-                                       std::span<const std::string_view> modes,
-                                       std::size_t& activeMode, std::string_view status)
-    -> Result<void> {
-    DrawContextToolbarSurface(context, toolbar);
-    auto icon = Icon(context, pageIcon, {toolbar.x + 8.0F, toolbar.y + 6.0F, 18.0F, 18.0F});
-    if (icon.IsErr()) {
-        return icon;
+                                       EditorWorkspacePage page, std::size_t& activeMode,
+                                       std::string_view status) -> Result<void> {
+    auto fonts = ResolveContextToolbarFonts(context);
+    if (fonts.IsErr()) {
+        return Result<void>::Err(std::move(fonts).TakeError());
     }
-    TextVerticalCenter(context, {toolbar.x + 31.0F, toolbar.y, 116.0F, toolbar.height}, pageLabel,
-                       context.palette.text, 0.0F, kFontBody);
-    DrawToolbarDivider(context, toolbar.x + 142.0F, toolbar);
+    const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(toolbar);
+    auto surface = DrawEditorPageContextToolbar(
+        context.canvas,
+        {.rect = {.min = {.x = output.x, .y = output.y},
+                  .max = {.x = output.x + output.width, .y = output.y + output.height}},
+         .page = page,
+         .activeMode = activeMode,
+         .status = status,
+         .fonts = fonts.Unwrap(),
+         .style = BuildContextToolbarStyle(context),
+         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+         .interactionEnabled = context.interactionEnabled});
+    if (surface.IsErr()) {
+        return Result<void>::Err(std::move(surface).TakeError());
+    }
 
-    float x = toolbar.x + 151.0F;
-    for (std::size_t index = 0; index < modes.size(); ++index) {
-        const float width = std::max(70.0F, Measure(context, modes[index], kFontBody).x + 24.0F);
-        ImGui::PushID(static_cast<int>(index));
-        if (DrawTextButton(context, "page-mode", {x, toolbar.y + 4.0F, width, 22.0F}, modes[index],
-                           activeMode == index)) {
-            activeMode = index;
+    for (const EditorContextToolbarIntent& intent : surface.Unwrap().intents) {
+        if (const auto* selected = std::get_if<EditorSelectPageModeIntent>(&intent)) {
+            if (selected->page != page) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Page context toolbar returned an intent for the wrong page",
+                    ErrorSubsystem::Editor);
+            }
+            activeMode = selected->index;
+        } else {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Page context toolbar returned a scene-only intent",
+                                     ErrorSubsystem::Editor);
         }
-        ImGui::PopID();
-        x += width + 4.0F;
     }
-
-    const ImVec2 statusSize = Measure(context, status, kFontBody);
-    Text(context,
-         {toolbar.x + toolbar.width - statusSize.x - 10.0F,
-          toolbar.y + (toolbar.height - statusSize.y) * 0.5F},
-         status, context.palette.textMuted, kFontAnnotation);
     return Result<void>::Ok();
 }
 
@@ -3560,10 +3456,9 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 
 [[nodiscard]] auto DrawMaterialWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    constexpr std::array<std::string_view, 2> kModes{"Graph", "Preview"};
-    auto toolbar = DrawPageModeToolbar(context, layout.contextToolbar, "MATERIAL EDITOR",
-                                       ui_theme::EditorIconRole::EditorMaterials, kModes,
-                                       context.state.materialView, "SURFACE · STANDARD PBR");
+    auto toolbar =
+        DrawPageModeToolbar(context, layout.contextToolbar, EditorWorkspacePage::Materials,
+                            context.state.materialView, "SURFACE · STANDARD PBR");
     if (toolbar.IsErr()) {
         return toolbar;
     }
@@ -3585,16 +3480,15 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 
 [[nodiscard]] auto DrawAnimationWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    constexpr std::array<std::string_view, 2> kModes{"Dope Sheet", "Curves"};
     const std::string status =
         context.state.transport == EditorUiPreviewTransportState::Playing
             ? "PLAYING · 30 FPS"
             : (context.state.transport == EditorUiPreviewTransportState::Paused
                    ? "PAUSED · FRAME " + std::to_string(context.state.animationFrame)
                    : "STOPPED · FRAME " + std::to_string(context.state.animationFrame));
-    auto toolbar = DrawPageModeToolbar(context, layout.contextToolbar, "ANIMATION",
-                                       ui_theme::EditorIconRole::EditorAnimation, kModes,
-                                       context.state.animationView, status);
+    auto toolbar =
+        DrawPageModeToolbar(context, layout.contextToolbar, EditorWorkspacePage::Animation,
+                            context.state.animationView, status);
     if (toolbar.IsErr()) {
         return toolbar;
     }
@@ -3616,10 +3510,8 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
 
 [[nodiscard]] auto DrawProfilerWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    constexpr std::array<std::string_view, 3> kModes{"CPU", "GPU", "Memory"};
     auto toolbar = DrawPageModeToolbar(
-        context, layout.contextToolbar, "PROFILER", ui_theme::EditorIconRole::EditorProfiler,
-        kModes, context.state.profilerDomain,
+        context, layout.contextToolbar, EditorWorkspacePage::Profiler, context.state.profilerDomain,
         context.state.profilerCapturing ? "CAPTURING · LIVE" : "CAPTURE PAUSED");
     if (toolbar.IsErr()) {
         return toolbar;

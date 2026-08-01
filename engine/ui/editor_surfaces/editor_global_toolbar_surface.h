@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/editor_surfaces/editor_workspace_page.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
@@ -13,13 +14,6 @@ class DguiFrame;
 }
 
 namespace duct::editor {
-
-enum class EditorWorkspacePage : std::uint8_t {
-    Scene,
-    Materials,
-    Animation,
-    Profiler,
-};
 
 enum class EditorBuildConfiguration : std::uint8_t {
     Debug,
