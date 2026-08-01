@@ -45,6 +45,8 @@ Manager IO、document dirty state 或 native context。
 | `DuctProjectRow` / `DuctProjectCard` | project data 的视觉布局，不读 index/IO |
 | `DuctToolbar` / `DuctShellBar` / `DuctStatusPill` | editor chrome composition |
 | `DuctViewportChrome` / `DuctWindowChromeButtonStrip` | viewport/chrome geometry 与本帧交互 |
+| `DuctToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
+| `DuctCompactDivider` | 仅用于短小工具组的 recessed 色带分隔，不承担 panel 边界 |
 | `DuctGizmo` / `DuctViewGizmo` | Duct-owned transform/result adapter；native gizmo 实现由 DGUI private seam 承担 |
 
 旧 `editor_ui`、旧 gallery、旧 direct native control path 已移除，
@@ -56,3 +58,7 @@ Widget 只提供“怎么呈现”和“本帧发生了什么”，不提供“�
 surface/app 负责 state transition 与 IO；DGUI 负责 native boundary；theme 负责 palette/metric。
 这三个边界使 fake preview 可以直接复用 widget/ DGUI contract，而不让 editor-app 绕过
 semantic layer。
+
+`DuctToolRail` 的 selected state、快捷键优先级和 Context Deck 开关都由产品 surface 拥有；
+widget 只校验稳定 item id、计算确定几何、绘制当前帧并返回 intent。Inspector 的深层四向
+relief 不属于通用 widget 风格，继续限制在 Inspector section。

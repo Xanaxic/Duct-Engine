@@ -10,6 +10,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/editor_widgets/duct_tool_rail.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -466,41 +467,6 @@ void Text(DrawContext& context, ImFont& font, ImVec2 position, std::string_view 
                              text.data() + text.size());
 }
 
-[[nodiscard]] auto DrawCanvasText(DrawContext& context, dgui::DguiCanvas& canvas,
-                                  EditorUiPreviewPoint position, std::string_view text, ImU32 color,
-                                  float fontSize) -> Result<void> {
-    const auto* font = context.typography.BindingForLogicalSize(fontSize);
-    if (font == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor workspace preview requested an unavailable font size",
-                                 ErrorSubsystem::Editor);
-    }
-    EditorUiPreviewPoint outputPosition = context.coordinateSpace.ToOutput(position);
-    const float framebufferScale = canvas.FramebufferScale();
-    outputPosition.x = std::round(outputPosition.x * framebufferScale) / framebufferScale;
-    outputPosition.y = std::round(outputPosition.y * framebufferScale) / framebufferScale;
-    return canvas.AddText(*font, context.coordinateSpace.ToOutput(fontSize),
-                          {.x = outputPosition.x, .y = outputPosition.y}, color, text);
-}
-
-[[nodiscard]] auto MeasureCanvasText(DrawContext& context, dgui::DguiCanvas& canvas,
-                                     std::string_view text, float fontSize)
-    -> Result<dgui::DguiVec2> {
-    const auto* font = context.typography.BindingForLogicalSize(fontSize);
-    if (font == nullptr) {
-        return Result<dgui::DguiVec2>::Err(
-            ErrorCode::InvalidData, "Editor workspace preview requested an unavailable font size",
-            ErrorSubsystem::Editor);
-    }
-    auto outputSize = canvas.MeasureText(*font, context.coordinateSpace.ToOutput(fontSize), text);
-    if (outputSize.IsErr()) {
-        return outputSize;
-    }
-    const float outputScale = context.coordinateSpace.ToOutput(1.0F);
-    return Result<dgui::DguiVec2>::Ok(
-        {.x = outputSize.Unwrap().x / outputScale, .y = outputSize.Unwrap().y / outputScale});
-}
-
 void TextCentered(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view text,
                   ImU32 color, float fontSize = kFontBody) {
     const ImVec2 size = Measure(context, text, fontSize);
@@ -888,38 +854,50 @@ void DrawToolbarDivider(DrawContext& context, float x, const EditorUiPreviewRect
     return Result<void>::Ok();
 }
 
-struct SceneToolDescriptor {
-    ui_theme::EditorIconRole role;
-    std::string_view label;
-    std::string_view shortcut;
-    std::string_view hint;
-    bool separatorBefore = false;
-};
-
 constexpr std::array kSceneTools{
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorSelect, "Select", "Q",
-                        "Click or drag to select"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorMove, "Move", "W", "Drag an axis or plane"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorRotate, "Rotate", "E",
-                        "Drag a rotation ring"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorScale, "Scale", "R",
-                        "Drag an axis or center handle"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-select"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorSelect,
+                                         .label = "Select",
+                                         .shortcut = "Q",
+                                         .hint = "Click or drag to select"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-move"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorMove,
+                                         .label = "Move",
+                                         .shortcut = "W",
+                                         .hint = "Drag an axis or plane"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-rotate"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorRotate,
+                                         .label = "Rotate",
+                                         .shortcut = "E",
+                                         .hint = "Drag a rotation ring"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-scale"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorScale,
+                                         .label = "Scale",
+                                         .shortcut = "R",
+                                         .hint = "Drag an axis or center handle"},
     // Combined gizmo: move, rotate and scale handles on one widget.
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorTransform, "Transform", "T",
-                        "Move, rotate and scale on one gizmo"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorPivot, "Pivot", "Insert",
-                        "Edit the object pivot"},
-    SceneToolDescriptor{ui_theme::EditorIconRole::EditorCreateGeometry, "Create", "Shift+A",
-                        "Choose an object and place it", true},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-transform"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorTransform,
+                                         .label = "Transform",
+                                         .shortcut = "T",
+                                         .hint = "Move, rotate and scale on one gizmo"},
+    editor_widgets::DuctToolRailItemDesc{.id = {.value = "scene-tool-pivot"},
+                                         .iconRole = ui_theme::EditorIconRole::EditorPivot,
+                                         .label = "Pivot",
+                                         .shortcut = "Insert",
+                                         .hint = "Edit the object pivot"},
+    editor_widgets::DuctToolRailItemDesc{
+        .id = {.value = "scene-tool-create"},
+        .iconRole = ui_theme::EditorIconRole::EditorCreateGeometry,
+        .label = "Create",
+        .shortcut = "Shift+A",
+        .hint = "Choose an object and place it",
+        .separatorBefore = true,
+    },
 };
 static_assert(kSceneTools.size() == kSceneToolCount,
               "kSceneToolCount must match kSceneTools; the per-tool state arrays in "
               "EditorUiPreviewWorkspaceState are sized from it and would go out of bounds.");
-
-constexpr std::array<std::string_view, kSceneToolCount> kSceneToolHitIds{
-    "scene-tool-select",    "scene-tool-move",  "scene-tool-rotate", "scene-tool-scale",
-    "scene-tool-transform", "scene-tool-pivot", "scene-tool-create",
-};
 
 constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     dgui::DguiKey::Q, dgui::DguiKey::W, dgui::DguiKey::E,
@@ -959,51 +937,7 @@ constexpr std::array kProfilerTools{
     PageToolDescriptor{ui_theme::EditorIconRole::EditorConsole, "Events"},
 };
 
-[[nodiscard]] auto DrawToolRail(DrawContext& context, const EditorUiPreviewRect& rail)
-    -> Result<void> {
-    const auto toCanvasRect = [&](const EditorUiPreviewRect& rect) {
-        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
-        return dgui::DguiRect{
-            .min = {.x = output.x, .y = output.y},
-            .max = {.x = output.x + output.width, .y = output.y + output.height},
-        };
-    };
-    const auto fillCanvas = [&](const EditorUiPreviewRect& rect, dgui::DguiColor color,
-                                float rounding = 0.0F) -> Result<void> {
-        const auto output = toCanvasRect(rect);
-        return context.canvas.AddRectFilled(output.min, output.max, color,
-                                            context.coordinateSpace.ToOutput(rounding));
-    };
-    const auto strokeCanvas = [&](const EditorUiPreviewRect& rect, dgui::DguiColor color,
-                                  float rounding, float thickness) -> Result<void> {
-        const auto output = toCanvasRect(rect);
-        return context.canvas.AddRect(output.min, output.max, color,
-                                      context.coordinateSpace.ToOutput(rounding),
-                                      context.coordinateSpace.ToOutput(thickness));
-    };
-    const auto hitTarget = [&](std::string_view id, const EditorUiPreviewRect& rect) {
-        return context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .id = dgui::DguiId{.value = id},
-            .rect = toCanvasRect(rect),
-        });
-    };
-    const auto drawDivider = [&](float y) -> Result<void> {
-        const auto outputStart =
-            context.coordinateSpace.ToOutput(EditorUiPreviewPoint{.x = rail.x + 5.0F, .y = y});
-        const auto outputEnd = context.coordinateSpace.ToOutput(
-            EditorUiPreviewPoint{.x = rail.x + rail.width - 6.0F, .y = y});
-        for (const auto& band : preview_detail::BuildRecessedDivider(
-                 preview_detail::DividerOrientation::Horizontal, outputStart.y, outputStart.x,
-                 outputEnd.x, context.palette.toolbar)) {
-            auto bandResult = context.canvas.AddRectFilled(
-                {.x = band.minX, .y = band.minY}, {.x = band.maxX, .y = band.maxY}, band.color);
-            if (bandResult.IsErr()) {
-                return bandResult;
-            }
-        }
-        return Result<void>::Ok();
-    };
-
+[[nodiscard]] auto ApplySceneToolShortcuts(DrawContext& context) -> Result<void> {
     auto inputStateResult = dgui::QueryInputState(context.dguiContext);
     if (inputStateResult.IsErr()) {
         return Result<void>::Err(std::move(inputStateResult).TakeError());
@@ -1033,145 +967,63 @@ constexpr std::array kProfilerTools{
             }
         }
     }
+    return Result<void>::Ok();
+}
 
-    auto railFill = fillCanvas(rail, context.palette.toolbar, kWorkspacePanelRounding);
-    if (railFill.IsErr()) {
-        return railFill;
+[[nodiscard]] auto DrawToolRail(DrawContext& context, const EditorUiPreviewRect& rail)
+    -> Result<void> {
+    auto shortcuts = ApplySceneToolShortcuts(context);
+    if (shortcuts.IsErr()) {
+        return shortcuts;
     }
-
-    std::optional<std::size_t> hoveredTool;
-    float hoveredToolY = rail.y;
-    float y = rail.y + 4.0F;
-    for (std::size_t index = 0; index < kSceneTools.size(); ++index) {
-        if (kSceneTools[index].separatorBefore) {
-            auto divider = drawDivider(y + 2.0F);
-            if (divider.IsErr()) {
-                return divider;
-            }
-            y += 7.0F;
-        }
-        const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
-        auto interactionResult = hitTarget(kSceneToolHitIds[index], button);
-        if (interactionResult.IsErr()) {
-            return Result<void>::Err(std::move(interactionResult).TakeError());
-        }
-        const dgui::DguiHitTargetResult interaction = interactionResult.Unwrap();
-        if (interaction.hovered) {
-            hoveredTool = index;
-            hoveredToolY = button.y;
-        }
-        if (interaction.pressed) {
-            context.state.selectedTool = index;
-        }
-        const bool selected = context.state.selectedTool == index;
-        if (selected) {
-            auto selectedFill = fillCanvas(button, context.palette.surfaceSelected, 1.0F);
-            if (selectedFill.IsErr()) {
-                return selectedFill;
-            }
-            auto accentFill =
-                fillCanvas({button.x, button.y, 2.0F, button.height}, context.palette.accent);
-            if (accentFill.IsErr()) {
-                return accentFill;
-            }
-        } else if (interaction.hovered) {
-            auto hoverFill = fillCanvas(button, context.palette.raisedHover, 1.0F);
-            if (hoverFill.IsErr()) {
-                return hoverFill;
-            }
-        }
-        auto iconResult =
-            Icon(context, kSceneTools[index].role, {button.x + 5.5F, button.y + 5.5F, 18.0F, 18.0F},
-                 selected ? context.palette.text
-                          : (interaction.hovered ? context.palette.text
-                                                 : context.palette.textSecondary));
-        if (iconResult.IsErr()) {
-            return iconResult;
-        }
-        y += 31.0F;
+    const auto* bodyFont = context.typography.BindingForLogicalSize(kFontBody);
+    const auto* annotationFont = context.typography.BindingForLogicalSize(kFontAnnotation);
+    if (bodyFont == nullptr || annotationFont == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor workspace preview tool rail requires approved fonts",
+                                 ErrorSubsystem::Editor);
     }
-
-    if (hoveredTool.has_value()) {
-        const auto& tool = kSceneTools[*hoveredTool];
-        const EditorUiPreviewRect tooltip{rail.x + rail.width + 7.0F, hoveredToolY, 174.0F, 43.0F};
-        const auto outputTooltip = context.coordinateSpace.ToOutput(tooltip);
-        auto tooltipFill = context.foregroundCanvas.AddRectFilled(
-            {.x = outputTooltip.x, .y = outputTooltip.y},
-            {.x = outputTooltip.x + outputTooltip.width,
-             .y = outputTooltip.y + outputTooltip.height},
-            WithAlpha(context.palette.popup, 248), context.coordinateSpace.ToOutput(2.0F));
-        if (tooltipFill.IsErr()) {
-            return tooltipFill;
-        }
-        auto tooltipBorder = context.foregroundCanvas.AddRect(
-            {.x = outputTooltip.x, .y = outputTooltip.y},
-            {.x = outputTooltip.x + outputTooltip.width,
-             .y = outputTooltip.y + outputTooltip.height},
-            WithAlpha(context.palette.borderStrong, 210), context.coordinateSpace.ToOutput(2.0F),
-            context.coordinateSpace.ToOutput(1.0F));
-        if (tooltipBorder.IsErr()) {
-            return tooltipBorder;
-        }
-        auto toolLabel =
-            DrawCanvasText(context, context.foregroundCanvas, {tooltip.x + 9.0F, tooltip.y + 6.0F},
-                           tool.label, context.palette.text, kFontBody);
-        if (toolLabel.IsErr()) {
-            return toolLabel;
-        }
-        auto shortcutSizeResult =
-            MeasureCanvasText(context, context.foregroundCanvas, tool.shortcut, kFontBody);
-        if (shortcutSizeResult.IsErr()) {
-            return Result<void>::Err(std::move(shortcutSizeResult).TakeError());
-        }
-        const dgui::DguiVec2 shortcutSize = shortcutSizeResult.Unwrap();
-        auto shortcut =
-            DrawCanvasText(context, context.foregroundCanvas,
-                           {tooltip.x + tooltip.width - shortcutSize.x - 9.0F, tooltip.y + 7.0F},
-                           tool.shortcut, context.palette.accentHigh, kFontBody);
-        if (shortcut.IsErr()) {
-            return shortcut;
-        }
-        auto hint =
-            DrawCanvasText(context, context.foregroundCanvas, {tooltip.x + 9.0F, tooltip.y + 23.0F},
-                           tool.hint, context.palette.textMuted, kFontAnnotation);
-        if (hint.IsErr()) {
-            return hint;
-        }
+    const EditorUiPreviewRect outputRail = context.coordinateSpace.ToOutput(rail);
+    const float scale = context.coordinateSpace.ToOutput(1.0F);
+    auto result = editor_widgets::DuctToolRail(
+        context.dguiContext, context.canvas, context.foregroundCanvas,
+        editor_widgets::DuctToolRailDesc{
+            .id = {.value = "scene-tool-rail"},
+            .rect = {.min = {.x = outputRail.x, .y = outputRail.y},
+                     .max = {.x = outputRail.x + outputRail.width,
+                             .y = outputRail.y + outputRail.height}},
+            .items = kSceneTools,
+            .selectedIndex = context.state.selectedTool,
+            .auxiliary =
+                editor_widgets::DuctToolRailAuxiliaryDesc{
+                    .id = {.value = "toggle-context-deck"},
+                    .inactiveIconRole = ui_theme::EditorIconRole::EditorContextDeckCollapsed,
+                    .activeIconRole = ui_theme::EditorIconRole::EditorContextDeck,
+                    .active = context.state.contextDeckOpen,
+                },
+            .scale = scale,
+            .style = {.bodyFont = *bodyFont,
+                      .annotationFont = *annotationFont,
+                      .surface = context.palette.toolbar,
+                      .selectedSurface = context.palette.surfaceSelected,
+                      .hoverSurface = context.palette.raisedHover,
+                      .pressedSurface = context.palette.inset,
+                      .pressedBorder = WithAlpha(context.palette.border, 96),
+                      .accent = context.palette.accent,
+                      .primaryText = context.palette.text,
+                      .secondaryText = context.palette.textSecondary,
+                      .mutedText = context.palette.textMuted,
+                      .tooltipSurface = WithAlpha(context.palette.popup, 248),
+                      .tooltipBorder = WithAlpha(context.palette.borderStrong, 210),
+                      .tooltipShortcut = context.palette.accentHigh},
+        });
+    if (result.IsErr()) {
+        return Result<void>::Err(std::move(result).TakeError());
     }
-
-    const EditorUiPreviewRect panelButton{rail.x + 2.0F, rail.y + rail.height - 33.0F, 29.0F,
-                                          29.0F};
-    const auto contextDeckIcon = context.state.contextDeckOpen
-                                     ? ui_theme::EditorIconRole::EditorContextDeck
-                                     : ui_theme::EditorIconRole::EditorContextDeckCollapsed;
-    auto panelInteractionResult = hitTarget("toggle-context-deck", panelButton);
-    if (panelInteractionResult.IsErr()) {
-        return Result<void>::Err(std::move(panelInteractionResult).TakeError());
+    if (result.Unwrap().activatedIndex.has_value()) {
+        context.state.selectedTool = *result.Unwrap().activatedIndex;
     }
-    const dgui::DguiHitTargetResult panelInteraction = panelInteractionResult.Unwrap();
-    if (panelInteraction.active) {
-        auto pressedFill = fillCanvas(panelButton, context.palette.inset, 2.0F);
-        if (pressedFill.IsErr()) {
-            return pressedFill;
-        }
-        auto pressedStroke =
-            strokeCanvas(panelButton, WithAlpha(context.palette.border, 96), 2.0F, 1.0F);
-        if (pressedStroke.IsErr()) {
-            return pressedStroke;
-        }
-    } else if (panelInteraction.hovered) {
-        auto hoverFill = fillCanvas(panelButton, context.palette.raisedHover, 1.5F);
-        if (hoverFill.IsErr()) {
-            return hoverFill;
-        }
-    }
-    auto panelIcon =
-        Icon(context, contextDeckIcon, {panelButton.x + 5.0F, panelButton.y + 5.0F, 19.0F, 19.0F},
-             panelInteraction.hovered ? context.palette.text : context.palette.textSecondary);
-    if (panelIcon.IsErr()) {
-        return panelIcon;
-    }
-    if (panelInteraction.pressed) {
+    if (result.Unwrap().auxiliaryPressed) {
         context.state.contextDeckOpen = !context.state.contextDeckOpen;
     }
     return Result<void>::Ok();
@@ -1420,7 +1272,7 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
                                    float headerHeight) -> Result<void> {
     Fill(context.drawList, deck, context.palette.panel, kWorkspacePanelRounding);
 
-    const SceneToolDescriptor& activeTool =
+    const editor_widgets::DuctToolRailItemDesc& activeTool =
         kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
     const EditorUiPreviewRect header{deck.x, deck.y, deck.width, headerHeight};
     DrawPanelHeaderSurface(context, header);
@@ -5561,7 +5413,7 @@ void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {
     ImU32 readyColor = context.palette.success;
     switch (context.page) {
     case EditorUiPreviewWorkspacePage::Scene: {
-        const SceneToolDescriptor& tool =
+        const editor_widgets::DuctToolRailItemDesc& tool =
             kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
         DrawStatusSegment(context, x, status, "1 Object Selected", context.palette.textSecondary);
         DrawStatusSegment(context, x, status, tool.label, context.palette.textMuted);

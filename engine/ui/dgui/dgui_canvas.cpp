@@ -6,6 +6,7 @@
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include <imgui.h>
 
@@ -404,6 +405,28 @@ auto DguiCanvas::AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, Dgu
     }
     NativeDrawList(layer_)->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
                                      ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v1}, tint);
+    return Result<void>::Ok();
+}
+
+auto DguiCanvas::AddIcon(ui_theme::EditorIconRole role, DguiVec2 min, DguiVec2 max, DguiColor tint)
+    -> Result<void> {
+    auto active = ValidateActiveCanvas("DGUI canvas icon");
+    if (active.IsErr()) {
+        return active;
+    }
+    const ui_runtime::UiDrawContext* ui = frame_->Context().Ui();
+    if (ui == nullptr || ui->icons == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas icon registry is unavailable",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto icon = ui->icons->Icon(role);
+    if (icon.IsErr()) {
+        return Result<void>::Err(std::move(icon).TakeError());
+    }
+    const ui_runtime::UiIconDesc desc = icon.Unwrap();
+    NativeDrawList(layer_)->AddImage(NativeTexture(desc.texture), ToImVec2(min), ToImVec2(max),
+                                     ImVec2{desc.uv.u0, desc.uv.v0}, ImVec2{desc.uv.u1, desc.uv.v1},
+                                     tint);
     return Result<void>::Ok();
 }
 

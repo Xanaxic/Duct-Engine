@@ -759,6 +759,65 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, CanvasIconPreservesTheRequestedPackedTint) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const int vertexCount = drawList->VtxBuffer.Size;
+    constexpr duct::dgui::DguiColor kTint = 0xA14F3827U;
+
+    auto icon = canvas.AddIcon(duct::ui_theme::EditorIconRole::EditorSelect,
+                               {.x = 10.0F, .y = 20.0F}, {.x = 28.0F, .y = 38.0F}, kTint);
+    ASSERT_TRUE(icon.IsOk()) << icon.GetError().Message();
+    ASSERT_EQ(drawList->VtxBuffer.Size, vertexCount + 4);
+    for (int index = vertexCount; index < drawList->VtxBuffer.Size; ++index) {
+        EXPECT_EQ(drawList->VtxBuffer[index].col, kTint);
+    }
+
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, CanvasIconRejectsAnUnavailableRole) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    const auto icon =
+        canvas.AddIcon(static_cast<duct::ui_theme::EditorIconRole>(255), {.x = 10.0F, .y = 20.0F},
+                       {.x = 28.0F, .y = 38.0F}, 0xFFFFFFFFU);
+    ASSERT_TRUE(icon.IsErr());
+    EXPECT_EQ(icon.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, CanvasHitTargetRejectsMissingStableId) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;

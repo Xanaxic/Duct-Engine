@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
@@ -12,8 +13,6 @@
 namespace duct::dgui {
 
 class DguiFrame;
-
-using DguiColor = std::uint32_t;
 
 enum class DguiCanvasLayer : std::uint8_t {
     Window = 0,
@@ -140,6 +139,8 @@ class DguiCanvas final {
                                       DguiVec2 clipMax) -> Result<void>;
     [[nodiscard]] auto AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max,
                                 DguiUvRect uv, DguiColor tint) -> Result<void>;
+    [[nodiscard]] auto AddIcon(ui_theme::EditorIconRole role, DguiVec2 min, DguiVec2 max,
+                               DguiColor tint) -> Result<void>;
     [[nodiscard]] auto AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1,
                                     DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint)
         -> Result<void>;

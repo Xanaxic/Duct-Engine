@@ -141,6 +141,11 @@ native include owner 从 5 个降到 2 个，UI boundary 报告从 261 项降到
 每个 widget 接受显式 model/style，返回 typed interaction；不得持有业务对象或全局 Preview
 状态。
 
+当前检查点：Scene Tool Rail 已从 Preview 内联 renderer 提取为正式、无状态的
+`DuctToolRail`，短组分割提取为 `DuctCompactDivider`。Preview 仍拥有 selected tool、快捷键与
+Context Deck 状态，只把本帧 intent 应用回 Session；100%/125% 几何和点击 intent 已有单元测试，
+2560×1392 默认 Scene 继续逐像素命中 G0 baseline。Page Tool Rails 与其余 Visual Kit 仍待后续批次。
+
 完成门：每个视觉状态有确定几何测试，并进入截图矩阵。
 
 ### G3 — 拆分无状态 Surfaces

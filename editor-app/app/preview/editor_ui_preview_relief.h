@@ -60,8 +60,9 @@ inline auto DrawRaisedSurface(dgui::DguiCanvas& canvas, const RaisedSurfaceDesc&
     }
 
     if (centerDelta != 0) {
-        auto center = canvas.AddRectFilled(
-            desc.min, desc.max, MakeSrgbDeltaOverlay(desc.baseColor, centerDelta), desc.rounding);
+        auto center = canvas.AddRectFilled(desc.min, desc.max,
+                                           dgui::MakeSrgbDeltaOverlay(desc.baseColor, centerDelta),
+                                           desc.rounding);
         if (center.IsErr()) {
             return center;
         }
@@ -84,7 +85,7 @@ inline auto DrawRaisedSurface(dgui::DguiCanvas& canvas, const RaisedSurfaceDesc&
     const std::array deltas{topDelta, leftDelta, bottomDelta, rightDelta};
     for (std::size_t index = 0; index < edges.size(); ++index) {
         auto edge = canvas.AddLine(edges[index].first, edges[index].second,
-                                   MakeSrgbDeltaOverlay(desc.baseColor, deltas[index]), 1.0F);
+                                   dgui::MakeSrgbDeltaOverlay(desc.baseColor, deltas[index]), 1.0F);
         if (edge.IsErr()) {
             return edge;
         }
@@ -93,7 +94,7 @@ inline auto DrawRaisedSurface(dgui::DguiCanvas& canvas, const RaisedSurfaceDesc&
     if (desc.state != RaisedSurfaceState::Pressed) {
         const float shadowY = std::ceil(desc.max.y) + 0.5F;
         auto shadow = canvas.AddLine({left + cornerInset, shadowY}, {right - cornerInset, shadowY},
-                                     MakeSrgbDeltaOverlay(desc.baseColor, -4), 1.0F);
+                                     dgui::MakeSrgbDeltaOverlay(desc.baseColor, -4), 1.0F);
         if (shadow.IsErr()) {
             return shadow;
         }

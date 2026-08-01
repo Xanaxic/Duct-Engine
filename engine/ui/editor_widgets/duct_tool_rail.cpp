@@ -1,0 +1,415 @@
+#include "engine/ui/editor_widgets/duct_tool_rail.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/ui/editor_widgets/duct_compact_divider.h"
+#include "engine/ui/editor_widgets/duct_widget_internal.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <string>
+#include <utility>
+
+namespace duct::editor_widgets {
+
+namespace {
+
+[[nodiscard]] auto Scale(float value, const DuctToolRailDesc& desc) noexcept -> float {
+    return value * desc.scale;
+}
+
+[[nodiscard]] auto ValidateRect(const dgui::DguiRect& rect) noexcept -> bool {
+    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
+           std::isfinite(rect.max.y) && rect.Width() > 0.0F && rect.Height() > 0.0F;
+}
+
+[[nodiscard]] auto ValidateMetrics(const DuctToolRailMetrics& metrics) -> Result<void> {
+    const std::array positive{
+        metrics.buttonSize,         metrics.itemPitch,           metrics.separatorAdvance,
+        metrics.iconSize,           metrics.selectedStripeWidth, metrics.auxiliaryIconSize,
+        metrics.tooltipWidth,       metrics.tooltipHeight,       metrics.bodyFontSize,
+        metrics.annotationFontSize,
+    };
+    if (std::ranges::any_of(positive,
+                            [](float value) { return !std::isfinite(value) || value <= 0.0F; })) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctToolRail requires positive finite size metrics",
+                                 ErrorSubsystem::Editor);
+    }
+    const std::array nonNegative{
+        metrics.topInset,
+        metrics.sideInset,
+        metrics.separatorPositionOffset,
+        metrics.dividerStartInset,
+        metrics.dividerEndInset,
+        metrics.iconInset,
+        metrics.panelRounding,
+        metrics.itemRounding,
+        metrics.auxiliaryBottomInset,
+        metrics.auxiliaryIconInset,
+        metrics.auxiliaryPressedRounding,
+        metrics.auxiliaryHoverRounding,
+        metrics.tooltipOffset,
+        metrics.tooltipRounding,
+        metrics.tooltipTextInset,
+        metrics.tooltipLabelTop,
+        metrics.tooltipShortcutTop,
+        metrics.tooltipHintTop,
+    };
+    if (std::ranges::any_of(nonNegative,
+                            [](float value) { return !std::isfinite(value) || value < 0.0F; })) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctToolRail requires non-negative finite inset metrics",
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateFont(const ui_theme::UiFontBinding& font, std::string_view role)
+    -> Result<void> {
+    if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctToolRail requires a valid " + std::string(role) + " font",
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateItems(const dgui::DguiContext& context, const DuctToolRailDesc& desc)
+    -> Result<void> {
+    for (std::size_t index = 0; index < desc.items.size(); ++index) {
+        const DuctToolRailItemDesc& item = desc.items[index];
+        if (!item.id.IsValid() || item.label.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DuctToolRail items require stable IDs and labels",
+                                     ErrorSubsystem::Editor);
+        }
+        for (std::size_t previous = 0; previous < index; ++previous) {
+            if (desc.items[previous].id.value == item.id.value) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "DuctToolRail item IDs must be unique within the rail",
+                                         ErrorSubsystem::Editor);
+            }
+        }
+        auto icon = detail::ValidateIconRole(context, item.iconRole, "DuctToolRail item");
+        if (icon.IsErr()) {
+            return icon;
+        }
+    }
+    if (!desc.auxiliary.has_value()) {
+        return Result<void>::Ok();
+    }
+    const DuctToolRailAuxiliaryDesc& auxiliary = *desc.auxiliary;
+    if (!auxiliary.id.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctToolRail auxiliary action requires a stable ID",
+                                 ErrorSubsystem::Editor);
+    }
+    for (const DuctToolRailItemDesc& item : desc.items) {
+        if (item.id.value == auxiliary.id.value) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DuctToolRail auxiliary ID must be unique within the rail",
+                                     ErrorSubsystem::Editor);
+        }
+    }
+    auto inactive = detail::ValidateIconRole(context, auxiliary.inactiveIconRole,
+                                             "DuctToolRail auxiliary action");
+    if (inactive.IsErr()) {
+        return inactive;
+    }
+    return detail::ValidateIconRole(context, auxiliary.activeIconRole,
+                                    "DuctToolRail auxiliary action");
+}
+
+[[nodiscard]] auto SnapToFramebufferPixel(float value, float framebufferScale) noexcept -> float {
+    return std::round(value * framebufferScale) / framebufferScale;
+}
+
+[[nodiscard]] auto AddTooltipText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
+                                  float drawSize, dgui::DguiVec2 position, dgui::DguiColor color,
+                                  std::string_view text) -> Result<void> {
+    const float framebufferScale = canvas.FramebufferScale();
+    position.x = SnapToFramebufferPixel(position.x, framebufferScale);
+    position.y = SnapToFramebufferPixel(position.y, framebufferScale);
+    return canvas.AddText(font, drawSize, position, color, text);
+}
+
+} // namespace
+
+auto BuildDuctToolRailLayout(const DuctToolRailDesc& desc) -> Result<DuctToolRailLayout> {
+    if (!desc.id.IsValid()) {
+        return Result<DuctToolRailLayout>::Err(
+            ErrorCode::InvalidData, "DuctToolRail requires a stable ID", ErrorSubsystem::Editor);
+    }
+    if (!ValidateRect(desc.rect) || !std::isfinite(desc.scale) || desc.scale <= 0.0F ||
+        desc.scale > 8.0F) {
+        return Result<DuctToolRailLayout>::Err(
+            ErrorCode::InvalidData, "DuctToolRail requires finite geometry and scale in (0,8]",
+            ErrorSubsystem::Editor);
+    }
+    if (desc.items.empty() || desc.selectedIndex >= desc.items.size()) {
+        return Result<DuctToolRailLayout>::Err(
+            ErrorCode::InvalidData, "DuctToolRail requires items and a valid selected index",
+            ErrorSubsystem::Editor);
+    }
+    auto validMetrics = ValidateMetrics(desc.metrics);
+    if (validMetrics.IsErr()) {
+        return Result<DuctToolRailLayout>::Err(std::move(validMetrics).TakeError());
+    }
+
+    DuctToolRailLayout layout{};
+    layout.itemRects.reserve(desc.items.size());
+    layout.separatorPositions.reserve(desc.items.size());
+    float y = desc.rect.min.y + Scale(desc.metrics.topInset, desc);
+    for (const DuctToolRailItemDesc& item : desc.items) {
+        if (item.separatorBefore) {
+            layout.separatorPositions.push_back(y +
+                                                Scale(desc.metrics.separatorPositionOffset, desc));
+            y += Scale(desc.metrics.separatorAdvance, desc);
+        }
+        layout.itemRects.push_back(dgui::DguiRect{
+            .min = {.x = desc.rect.min.x + Scale(desc.metrics.sideInset, desc), .y = y},
+            .max = {.x = desc.rect.min.x +
+                         Scale(desc.metrics.sideInset + desc.metrics.buttonSize, desc),
+                    .y = y + Scale(desc.metrics.buttonSize, desc)},
+        });
+        y += Scale(desc.metrics.itemPitch, desc);
+    }
+
+    const float bottomLimit = desc.rect.max.y - Scale(desc.metrics.auxiliaryBottomInset, desc);
+    if (desc.auxiliary.has_value()) {
+        layout.auxiliaryRect = dgui::DguiRect{
+            .min = {.x = desc.rect.min.x + Scale(desc.metrics.sideInset, desc),
+                    .y = bottomLimit - Scale(desc.metrics.buttonSize, desc)},
+            .max = {.x = desc.rect.min.x +
+                         Scale(desc.metrics.sideInset + desc.metrics.buttonSize, desc),
+                    .y = bottomLimit},
+        };
+    }
+    const float contentLimit =
+        layout.auxiliaryRect.has_value() ? layout.auxiliaryRect->min.y : bottomLimit;
+    if (layout.itemRects.back().max.y > contentLimit) {
+        return Result<DuctToolRailLayout>::Err(
+            ErrorCode::InvalidData, "DuctToolRail items do not fit without overlapping actions",
+            ErrorSubsystem::Editor);
+    }
+    return Result<DuctToolRailLayout>::Ok(std::move(layout));
+}
+
+auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                  dgui::DguiCanvas& foregroundCanvas, const DuctToolRailDesc& desc)
+    -> Result<DuctToolRailResult> {
+    auto validContext = detail::ValidateContext(context, "DuctToolRail");
+    if (validContext.IsErr()) {
+        return Result<DuctToolRailResult>::Err(std::move(validContext).TakeError());
+    }
+    if (canvas.Layer() != dgui::DguiCanvasLayer::Window ||
+        foregroundCanvas.Layer() != dgui::DguiCanvasLayer::Foreground ||
+        canvas.HostFrameSerial() != context.HostFrameSerial() ||
+        foregroundCanvas.HostFrameSerial() != context.HostFrameSerial()) {
+        return Result<DuctToolRailResult>::Err(
+            ErrorCode::InvalidData, "DuctToolRail requires same-frame window and foreground canvas",
+            ErrorSubsystem::Editor);
+    }
+    auto bodyFont = ValidateFont(desc.style.bodyFont, "body");
+    if (bodyFont.IsErr()) {
+        return Result<DuctToolRailResult>::Err(std::move(bodyFont).TakeError());
+    }
+    auto annotationFont = ValidateFont(desc.style.annotationFont, "annotation");
+    if (annotationFont.IsErr()) {
+        return Result<DuctToolRailResult>::Err(std::move(annotationFont).TakeError());
+    }
+    auto validItems = ValidateItems(context, desc);
+    if (validItems.IsErr()) {
+        return Result<DuctToolRailResult>::Err(std::move(validItems).TakeError());
+    }
+    auto layoutResult = BuildDuctToolRailLayout(desc);
+    if (layoutResult.IsErr()) {
+        return Result<DuctToolRailResult>::Err(std::move(layoutResult).TakeError());
+    }
+    const DuctToolRailLayout& layout = layoutResult.Unwrap();
+
+    auto scopeResult = dgui::DguiIdScope::Begin(context, desc.id);
+    if (scopeResult.IsErr()) {
+        return Result<DuctToolRailResult>::Err(std::move(scopeResult).TakeError());
+    }
+    auto scope = std::move(scopeResult).Unwrap();
+    auto railFill = canvas.AddRectFilled(desc.rect.min, desc.rect.max, desc.style.surface,
+                                         Scale(desc.metrics.panelRounding, desc));
+    if (railFill.IsErr()) {
+        return Result<DuctToolRailResult>::Err(std::move(railFill).TakeError());
+    }
+
+    for (float position : layout.separatorPositions) {
+        auto divider = DrawDuctCompactDivider(
+            canvas, DuctCompactDividerDesc{
+                        .orientation = DuctCompactDividerOrientation::Horizontal,
+                        .position = position,
+                        .start = desc.rect.min.x + Scale(desc.metrics.dividerStartInset, desc),
+                        .end = desc.rect.max.x - Scale(desc.metrics.dividerEndInset, desc),
+                        .baseColor = desc.style.surface,
+                    });
+        if (divider.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(divider).TakeError());
+        }
+    }
+
+    DuctToolRailResult result{};
+    for (std::size_t index = 0; index < desc.items.size(); ++index) {
+        const DuctToolRailItemDesc& item = desc.items[index];
+        const dgui::DguiRect& button = layout.itemRects[index];
+        auto interaction = canvas.HitTarget(dgui::DguiHitTargetDesc{.id = item.id, .rect = button});
+        if (interaction.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(interaction).TakeError());
+        }
+        if (interaction.Unwrap().hovered) {
+            result.hoveredIndex = index;
+        }
+        if (interaction.Unwrap().pressed) {
+            result.activatedIndex = index;
+        }
+        const bool selected = desc.selectedIndex == index;
+        if (selected) {
+            auto selectedFill =
+                canvas.AddRectFilled(button.min, button.max, desc.style.selectedSurface,
+                                     Scale(desc.metrics.itemRounding, desc));
+            if (selectedFill.IsErr()) {
+                return Result<DuctToolRailResult>::Err(std::move(selectedFill).TakeError());
+            }
+            auto stripe = canvas.AddRectFilled(
+                button.min,
+                {.x = button.min.x + Scale(desc.metrics.selectedStripeWidth, desc),
+                 .y = button.max.y},
+                desc.style.accent);
+            if (stripe.IsErr()) {
+                return Result<DuctToolRailResult>::Err(std::move(stripe).TakeError());
+            }
+        } else if (interaction.Unwrap().hovered) {
+            auto hoverFill = canvas.AddRectFilled(button.min, button.max, desc.style.hoverSurface,
+                                                  Scale(desc.metrics.itemRounding, desc));
+            if (hoverFill.IsErr()) {
+                return Result<DuctToolRailResult>::Err(std::move(hoverFill).TakeError());
+            }
+        }
+        const dgui::DguiVec2 iconMin{
+            .x = button.min.x + Scale(desc.metrics.iconInset, desc),
+            .y = button.min.y + Scale(desc.metrics.iconInset, desc),
+        };
+        auto icon =
+            canvas.AddIcon(item.iconRole, iconMin,
+                           {.x = iconMin.x + Scale(desc.metrics.iconSize, desc),
+                            .y = iconMin.y + Scale(desc.metrics.iconSize, desc)},
+                           selected || interaction.Unwrap().hovered ? desc.style.primaryText
+                                                                    : desc.style.secondaryText);
+        if (icon.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(icon).TakeError());
+        }
+    }
+
+    if (result.hoveredIndex.has_value()) {
+        const DuctToolRailItemDesc& item = desc.items[*result.hoveredIndex];
+        const dgui::DguiRect& button = layout.itemRects[*result.hoveredIndex];
+        const dgui::DguiRect tooltip{
+            .min = {.x = desc.rect.max.x + Scale(desc.metrics.tooltipOffset, desc),
+                    .y = button.min.y},
+            .max = {.x = desc.rect.max.x +
+                         Scale(desc.metrics.tooltipOffset + desc.metrics.tooltipWidth, desc),
+                    .y = button.min.y + Scale(desc.metrics.tooltipHeight, desc)},
+        };
+        auto tooltipFill =
+            foregroundCanvas.AddRectFilled(tooltip.min, tooltip.max, desc.style.tooltipSurface,
+                                           Scale(desc.metrics.tooltipRounding, desc));
+        if (tooltipFill.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(tooltipFill).TakeError());
+        }
+        auto tooltipBorder =
+            foregroundCanvas.AddRect(tooltip.min, tooltip.max, desc.style.tooltipBorder,
+                                     Scale(desc.metrics.tooltipRounding, desc), Scale(1.0F, desc));
+        if (tooltipBorder.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(tooltipBorder).TakeError());
+        }
+        const float bodySize = Scale(desc.metrics.bodyFontSize, desc);
+        const float annotationSize = Scale(desc.metrics.annotationFontSize, desc);
+        auto label =
+            AddTooltipText(foregroundCanvas, desc.style.bodyFont, bodySize,
+                           {.x = tooltip.min.x + Scale(desc.metrics.tooltipTextInset, desc),
+                            .y = tooltip.min.y + Scale(desc.metrics.tooltipLabelTop, desc)},
+                           desc.style.primaryText, item.label);
+        if (label.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(label).TakeError());
+        }
+        auto shortcutSize =
+            foregroundCanvas.MeasureText(desc.style.bodyFont, bodySize, item.shortcut);
+        if (shortcutSize.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(shortcutSize).TakeError());
+        }
+        auto shortcut =
+            AddTooltipText(foregroundCanvas, desc.style.bodyFont, bodySize,
+                           {.x = tooltip.max.x - shortcutSize.Unwrap().x -
+                                 Scale(desc.metrics.tooltipTextInset, desc),
+                            .y = tooltip.min.y + Scale(desc.metrics.tooltipShortcutTop, desc)},
+                           desc.style.tooltipShortcut, item.shortcut);
+        if (shortcut.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(shortcut).TakeError());
+        }
+        auto hint = AddTooltipText(foregroundCanvas, desc.style.annotationFont, annotationSize,
+                                   {.x = tooltip.min.x + Scale(desc.metrics.tooltipTextInset, desc),
+                                    .y = tooltip.min.y + Scale(desc.metrics.tooltipHintTop, desc)},
+                                   desc.style.mutedText, item.hint);
+        if (hint.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(hint).TakeError());
+        }
+    }
+
+    if (desc.auxiliary.has_value() && layout.auxiliaryRect.has_value()) {
+        const DuctToolRailAuxiliaryDesc& auxiliary = *desc.auxiliary;
+        const dgui::DguiRect& button = *layout.auxiliaryRect;
+        auto interaction =
+            canvas.HitTarget(dgui::DguiHitTargetDesc{.id = auxiliary.id, .rect = button});
+        if (interaction.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(interaction).TakeError());
+        }
+        if (interaction.Unwrap().active) {
+            auto pressedFill =
+                canvas.AddRectFilled(button.min, button.max, desc.style.pressedSurface,
+                                     Scale(desc.metrics.auxiliaryPressedRounding, desc));
+            if (pressedFill.IsErr()) {
+                return Result<DuctToolRailResult>::Err(std::move(pressedFill).TakeError());
+            }
+            auto pressedBorder = canvas.AddRect(button.min, button.max, desc.style.pressedBorder,
+                                                Scale(desc.metrics.auxiliaryPressedRounding, desc),
+                                                Scale(1.0F, desc));
+            if (pressedBorder.IsErr()) {
+                return Result<DuctToolRailResult>::Err(std::move(pressedBorder).TakeError());
+            }
+        } else if (interaction.Unwrap().hovered) {
+            auto hoverFill = canvas.AddRectFilled(button.min, button.max, desc.style.hoverSurface,
+                                                  Scale(desc.metrics.auxiliaryHoverRounding, desc));
+            if (hoverFill.IsErr()) {
+                return Result<DuctToolRailResult>::Err(std::move(hoverFill).TakeError());
+            }
+        }
+        const dgui::DguiVec2 iconMin{
+            .x = button.min.x + Scale(desc.metrics.auxiliaryIconInset, desc),
+            .y = button.min.y + Scale(desc.metrics.auxiliaryIconInset, desc),
+        };
+        auto icon = canvas.AddIcon(
+            auxiliary.active ? auxiliary.activeIconRole : auxiliary.inactiveIconRole, iconMin,
+            {.x = iconMin.x + Scale(desc.metrics.auxiliaryIconSize, desc),
+             .y = iconMin.y + Scale(desc.metrics.auxiliaryIconSize, desc)},
+            interaction.Unwrap().hovered ? desc.style.primaryText : desc.style.secondaryText);
+        if (icon.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(icon).TakeError());
+        }
+        result.auxiliaryPressed = interaction.Unwrap().pressed;
+    }
+
+    auto ended = scope.End();
+    if (ended.IsErr()) {
+        return Result<DuctToolRailResult>::Err(std::move(ended).TakeError());
+    }
+    return Result<DuctToolRailResult>::Ok(result);
+}
+
+} // namespace duct::editor_widgets

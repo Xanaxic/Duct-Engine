@@ -14,6 +14,10 @@ add_library(duct_editor_widgets STATIC
     duct_shell_chrome.cpp
     duct_window_chrome.h
     duct_window_chrome.cpp
+    duct_compact_divider.h
+    duct_compact_divider.cpp
+    duct_tool_rail.h
+    duct_tool_rail.cpp
     duct_tab_bar.h
     duct_tab_bar.cpp
     duct_toolbar.h
@@ -67,6 +71,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_shell_chrome.cpp
     duct_window_chrome.h
     duct_window_chrome.cpp
+    duct_compact_divider.h
+    duct_compact_divider.cpp
+    duct_tool_rail.h
+    duct_tool_rail.cpp
     duct_tab_bar.h
     duct_tab_bar.cpp
     duct_toolbar.h
