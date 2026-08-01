@@ -84,6 +84,7 @@ struct DuctToolRailDesc {
     std::span<const DuctToolRailItemDesc> items{};
     std::size_t selectedIndex = 0;
     std::optional<DuctToolRailAuxiliaryDesc> auxiliary{};
+    bool interactionEnabled = true;
     float scale = 1.0F;
     DuctToolRailMetrics metrics{};
     DuctToolRailStyle style{};

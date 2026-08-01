@@ -259,7 +259,8 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     for (std::size_t index = 0; index < desc.items.size(); ++index) {
         const DuctToolRailItemDesc& item = desc.items[index];
         const dgui::DguiRect& button = layout.itemRects[index];
-        auto interaction = canvas.HitTarget(dgui::DguiHitTargetDesc{.id = item.id, .rect = button});
+        auto interaction = canvas.HitTarget(dgui::DguiHitTargetDesc{
+            .id = item.id, .rect = button, .disabled = !desc.interactionEnabled});
         if (interaction.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(interaction).TakeError());
         }
@@ -365,8 +366,8 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     if (desc.auxiliary.has_value() && layout.auxiliaryRect.has_value()) {
         const DuctToolRailAuxiliaryDesc& auxiliary = *desc.auxiliary;
         const dgui::DguiRect& button = *layout.auxiliaryRect;
-        auto interaction =
-            canvas.HitTarget(dgui::DguiHitTargetDesc{.id = auxiliary.id, .rect = button});
+        auto interaction = canvas.HitTarget(dgui::DguiHitTargetDesc{
+            .id = auxiliary.id, .rect = button, .disabled = !desc.interactionEnabled});
         if (interaction.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(interaction).TakeError());
         }

@@ -210,8 +210,7 @@ auto detail::ProjectManagerNativeDialogCloseGuard::TakeDeferredQuitRequest(
     return true;
 }
 
-auto detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-    platform::EventType eventType) noexcept -> bool {
+auto detail::ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept -> bool {
     using ET = platform::EventType;
     switch (eventType) {
     case ET::Quit:
@@ -444,9 +443,9 @@ struct ProjectManagerRenderPath::Impl {
                                          "Editor UI preview render path has no session owner",
                                          ErrorSubsystem::Editor);
             }
-            return DrawEditorUiPreviewSurface(engine, chromeController, dguiFrame,
-                                              editorUiPreviewScaleMode, uiHost->DpiScale(),
-                                              *editorUiPreviewSession);
+            return DrawEditorUiPreviewSurface(
+                engine, chromeController, dguiFrame, editorUiPreviewScaleMode, uiHost->DpiScale(),
+                editorUiPreviewCapture == nullptr, *editorUiPreviewSession);
         }
         const bool customChrome =
             chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
@@ -595,11 +594,17 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     path->impl_->editorUiPreview = desc.editorUiPreview;
     if (desc.editorUiPreview) {
         path->impl_->editorUiPreviewSession = std::make_unique<EditorUiPreviewSession>();
+        auto initialized = InitializeEditorUiPreviewScenario(desc.editorUiPreviewScenario,
+                                                             *path->impl_->editorUiPreviewSession);
+        if (initialized.IsErr()) {
+            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+                std::move(initialized).TakeError());
+        }
     }
     if (desc.editorUiPreviewCaptureOutput.has_value()) {
-        auto capture =
-            EditorUiPreviewCapture::Create(std::move(*desc.editorUiPreviewCaptureOutput),
-                                           std::move(desc.editorUiPreviewCaptureArmFile));
+        auto capture = EditorUiPreviewCapture::Create(
+            std::move(*desc.editorUiPreviewCaptureOutput), desc.editorUiPreviewScenario,
+            std::move(desc.editorUiPreviewCaptureArmFile));
         if (capture.IsErr()) {
             return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
                 std::move(capture).TakeError());
@@ -1184,8 +1189,8 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
 
     const bool hasPendingNativeDialog =
         impl_->surfaceRoute != nullptr && impl_->surfaceRoute->HasPendingNativeDialog();
-    if (hasPendingNativeDialog &&
-        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(event.type)) {
+    if ((hasPendingNativeDialog || impl_->editorUiPreviewCapture != nullptr) &&
+        detail::ShouldConsumeUiInteractionEvent(event.type)) {
         return Result<ER>::Ok(ER::Consumed);
     }
 

@@ -461,27 +461,17 @@ TEST(ProjectManagerSurfaceRoute, PendingNativeDialogDefersCloseUntilOperationCom
 TEST(ProjectManagerSurfaceRoute, PendingNativeDialogConsumesInputButPassesWindowLifecycleEvents) {
     using duct::platform::EventType;
 
-    EXPECT_TRUE(
-        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::KeyDown));
-    EXPECT_TRUE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::MouseButtonDown));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::Quit));
-    EXPECT_FALSE(
-        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::WindowClose));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowFramebufferResize));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowDisplayScaleChanged));
-    EXPECT_FALSE(
-        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::WindowMoved));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowMinimized));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowRestored));
-    EXPECT_TRUE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowPointerEnter));
-    EXPECT_TRUE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowPointerLeave));
+    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::KeyDown));
+    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::MouseButtonDown));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::Quit));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowClose));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowFramebufferResize));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowDisplayScaleChanged));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowMoved));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowMinimized));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowRestored));
+    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowPointerEnter));
+    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowPointerLeave));
 }
 
 } // namespace

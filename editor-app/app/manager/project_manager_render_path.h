@@ -3,6 +3,7 @@
 #include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 #include "editor-app/app/manager/project_manager_startup_error.h"
+#include "editor-app/app/preview/editor_ui_preview_scenarios.h"
 
 #include "engine/application/render_path.h"
 #include "engine/platform/window_chrome.h"
@@ -24,9 +25,7 @@ class ProjectManagerNativeDialogCloseGuard {
     bool closeDeferred_ = false;
 };
 
-[[nodiscard]] auto
-ShouldConsumeProjectManagerEventWhileNativeDialogPending(platform::EventType eventType) noexcept
-    -> bool;
+[[nodiscard]] auto ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept -> bool;
 
 } // namespace detail
 
@@ -41,6 +40,7 @@ struct ProjectManagerRenderPathDesc {
     // Dev-only editor workspace visual experiment. Reuses the proven UI-only render lifecycle
     // but draws an app-local raw ImGui surface instead of the Project Manager route.
     bool editorUiPreview = false;
+    EditorUiPreviewScenario editorUiPreviewScenario = EditorUiPreviewScenario::SceneDefault;
     // Dev-only app-owned GPU capture destination. Presence enables the capture seam.
     std::optional<std::filesystem::path> editorUiPreviewCaptureOutput;
     // Optional harness-owned arm file. Capture waits until this path exists.

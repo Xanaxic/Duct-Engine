@@ -361,11 +361,13 @@ auto RunEditorUiPreview(const EditorUiPreviewLaunchDesc& launchDesc) -> duct::Re
         .accessibleHorizontalSpan = 64,
     };
     desc.renderPathFactory =
-        [windowChromeMode, visualCaptureOutput = launchDesc.visualCaptureOutput,
+        [windowChromeMode, scenario = launchDesc.scenario,
+         visualCaptureOutput = launchDesc.visualCaptureOutput,
          visualCaptureArmFile = launchDesc.visualCaptureArmFile](
             app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
         ProjectManagerRenderPathDesc pathDesc{
             .editorUiPreview = true,
+            .editorUiPreviewScenario = scenario,
             .editorUiPreviewCaptureOutput = visualCaptureOutput,
             .editorUiPreviewCaptureArmFile = visualCaptureArmFile,
             .windowChromeMode = windowChromeMode,

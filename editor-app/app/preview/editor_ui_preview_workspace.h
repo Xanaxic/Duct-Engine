@@ -12,10 +12,10 @@ namespace duct::editor {
 
 struct EditorUiPreviewLayout;
 
-[[nodiscard]] auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame,
-                                                const EditorUiPreviewLayout& layout,
-                                                EditorUiPreviewWorkspacePage page, float uiScale,
-                                                EditorUiPreviewWorkspaceState& state)
+[[nodiscard]] auto
+DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPreviewLayout& layout,
+                             EditorUiPreviewWorkspacePage page, float uiScale,
+                             bool interactionEnabled, EditorUiPreviewWorkspaceState& state)
     -> Result<void>;
 
 } // namespace duct::editor

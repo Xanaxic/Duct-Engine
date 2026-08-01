@@ -16,7 +16,7 @@ namespace duct::editor {
 
 namespace {
 
-constexpr std::uint64_t kCaptureAfterPresentedFrames = 3;
+constexpr std::uint64_t kCaptureSettlePresentedFrames = 3;
 constexpr std::uint32_t kBytesPerPixel = 4;
 constexpr std::uint32_t kD3D12TextureRowPitchAlignment = 256;
 
@@ -61,10 +61,13 @@ constexpr std::uint32_t kD3D12TextureRowPitchAlignment = 256;
 } // namespace
 
 EditorUiPreviewCapture::EditorUiPreviewCapture(std::filesystem::path rawOutputPath,
+                                               EditorUiPreviewScenario scenario,
                                                std::optional<std::filesystem::path> armFilePath)
-    : rawOutputPath_(std::move(rawOutputPath)), armFilePath_(std::move(armFilePath)) {}
+    : rawOutputPath_(std::move(rawOutputPath)), scenario_(scenario),
+      armFilePath_(std::move(armFilePath)) {}
 
 auto EditorUiPreviewCapture::Create(std::filesystem::path rawOutputPath,
+                                    EditorUiPreviewScenario scenario,
                                     std::optional<std::filesystem::path> armFilePath)
     -> Result<std::unique_ptr<EditorUiPreviewCapture>> {
     if (rawOutputPath.empty()) {
@@ -77,9 +80,14 @@ auto EditorUiPreviewCapture::Create(std::filesystem::path rawOutputPath,
             ErrorCode::InvalidPath, "Editor UI capture arm file path must not be empty",
             ErrorSubsystem::Editor);
     }
+    if (EditorUiPreviewScenarioId(scenario).empty()) {
+        return Result<std::unique_ptr<EditorUiPreviewCapture>>::Err(
+            ErrorCode::InvalidData, "Editor UI capture scenario is unsupported",
+            ErrorSubsystem::Editor);
+    }
     return Result<std::unique_ptr<EditorUiPreviewCapture>>::Ok(
-        std::unique_ptr<EditorUiPreviewCapture>(
-            new EditorUiPreviewCapture(std::move(rawOutputPath), std::move(armFilePath))));
+        std::unique_ptr<EditorUiPreviewCapture>(new EditorUiPreviewCapture(
+            std::move(rawOutputPath), scenario, std::move(armFilePath))));
 }
 
 auto EditorUiPreviewCapture::IsArmed() const -> Result<bool> {
@@ -167,8 +175,14 @@ auto EditorUiPreviewCapture::AppendCapturePass(rhi::RHIDevice& device,
     if (armed.IsErr()) {
         return Result<void>::Err(std::move(armed).TakeError());
     }
-    if (complete_ || readbackPending_ || captureScheduled_ || !armed.Unwrap() ||
-        presentedFrameCount_ + 1 < kCaptureAfterPresentedFrames) {
+    if (complete_ || readbackPending_ || captureScheduled_ || !armed.Unwrap()) {
+        return Result<void>::Ok();
+    }
+    if (!armObservedPresentedFrame_.has_value()) {
+        armObservedPresentedFrame_ = presentedFrameCount_;
+        return Result<void>::Ok();
+    }
+    if (presentedFrameCount_ < *armObservedPresentedFrame_ + kCaptureSettlePresentedFrames) {
         return Result<void>::Ok();
     }
 
@@ -294,8 +308,9 @@ auto EditorUiPreviewCapture::CompleteReadback(rhi::RHIDevice& device) -> Result<
     readbackPending_ = false;
     complete_ = true;
     std::cout << "DUCT_EDITOR_VISUAL_CAPTURE_READY version=1 frame=" << capturedFrame_
-              << " scenario=scene-default width=" << width_ << " height=" << height_
-              << " rowTexels=" << rowTexels_ << " format=" << CaptureFormatId(format_) << '\n'
+              << " scenario=" << EditorUiPreviewScenarioId(scenario_) << " width=" << width_
+              << " height=" << height_ << " rowTexels=" << rowTexels_
+              << " format=" << CaptureFormatId(format_) << '\n'
               << std::flush;
     return Result<void>::Ok();
 }

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "capture_contract": "app-owned-gpu-readback",
   "baselines": [
     {
@@ -15,6 +15,48 @@
       "pixel_sha256": "53AEE6BF990E0C2CF71860DCF5400FA28D3E9DF24331EC47CDD7CF80354CD82B",
       "png_sha256": "05F859EDB470A9FDEFA4992CC0FD64B9A60B39540D1116DECCA1636C5E831927",
       "baseline": "tools/ui_visual/baselines/editor_ui_preview/scene-default__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "materials-default__dpi100__maximized__2560x1392",
+      "scenario": "materials-default",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "321F36ADE707AEEF4AFE4785B7C459EF8FB9353EF7D275F9B5B2266E376E4F9E",
+      "png_sha256": "F86B53D51CB9C1631D6E1C64173CFF989A8D8B42F4F71214D53D52D13BB7126B",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/materials-default__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "animation-default__dpi100__maximized__2560x1392",
+      "scenario": "animation-default",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "AFCEB68B2CD643B34024D77E72DB265E54F5400ACF76FF52CFE00947F9F91C66",
+      "png_sha256": "39923D9396A59D8AB5785FD3EB5EE07A9CB5B329569F531992D3A267D03B37FD",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/animation-default__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "profiler-default__dpi100__maximized__2560x1392",
+      "scenario": "profiler-default",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "8880BEEB1B106A4ECAE34746390962DD7E015BFAB52C08F3EE50572E6AF0C11E",
+      "png_sha256": "7249A8958F8D34080C73281AAE0EBEB784BBB59F0AABF46690FAFCDEB99B6CE5",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/profiler-default__dpi100__maximized__2560x1392.png"
     }
   ]
 }

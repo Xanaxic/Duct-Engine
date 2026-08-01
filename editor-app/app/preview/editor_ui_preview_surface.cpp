@@ -350,7 +350,8 @@ constexpr float kCommandButtonRounding = 1.5F;
 DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                   const EditorUiPreviewRect& toolbar, const PreviewChromePalette& palette,
                   const EditorUiPreviewTypography& typography, EditorUiPreviewSurfaceState& state,
-                  EditorUiPreviewScaleMode& scaleMode, float uiScale) -> Result<void> {
+                  EditorUiPreviewScaleMode& scaleMode, float uiScale, bool interactionEnabled)
+    -> Result<void> {
     auto toolbarFill = canvas.AddRectFilled(ToMin(toolbar), ToMax(toolbar), palette.globalToolbar);
     if (toolbarFill.IsErr()) {
         return toolbarFill;
@@ -377,8 +378,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     for (std::size_t index = 0; index < fileRoles.size(); ++index) {
         const auto role = fileRoles[index];
         const EditorUiPreviewRect button{leftX, buttonY, buttonSize, buttonSize};
-        auto interaction =
-            canvas.HitTarget({.id = {.value = kFileButtonIds[index]}, .rect = ToDguiRect(button)});
+        auto interaction = canvas.HitTarget({.id = {.value = kFileButtonIds[index]},
+                                             .rect = ToDguiRect(button),
+                                             .disabled = !interactionEnabled});
         if (interaction.IsErr()) {
             return Result<void>::Err(std::move(interaction).TakeError());
         }
@@ -417,8 +419,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     for (std::size_t index = 0; index < historyRoles.size(); ++index) {
         const auto role = historyRoles[index];
         const EditorUiPreviewRect button{leftX, buttonY, buttonSize, buttonSize};
-        auto interaction = canvas.HitTarget(
-            {.id = {.value = kHistoryButtonIds[index]}, .rect = ToDguiRect(button)});
+        auto interaction = canvas.HitTarget({.id = {.value = kHistoryButtonIds[index]},
+                                             .rect = ToDguiRect(button),
+                                             .disabled = !interactionEnabled});
         if (interaction.IsErr()) {
             return Result<void>::Err(std::move(interaction).TakeError());
         }
@@ -472,8 +475,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     for (std::size_t index = 0; index < workspaceTabs.size(); ++index) {
         const auto& tab = workspaceTabs[index];
         const EditorUiPreviewRect tabRect{tabX, tabY, workspaceTabWidth, tabHeight};
-        auto interaction = canvas.HitTarget(
-            {.id = {.value = kWorkspaceTabIds[index]}, .rect = ToDguiRect(tabRect)});
+        auto interaction = canvas.HitTarget({.id = {.value = kWorkspaceTabIds[index]},
+                                             .rect = ToDguiRect(tabRect),
+                                             .disabled = !interactionEnabled});
         if (interaction.IsErr()) {
             return Result<void>::Err(std::move(interaction).TakeError());
         }
@@ -552,8 +556,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                                                                    "Release"};
     const EditorUiPreviewRect debugRun{debugSeparatorX + scaled(9.0F), toolbar.y + scaled(4.0F),
                                        scaled(28.0F), scaled(28.0F)};
-    auto debugRunInteraction =
-        canvas.HitTarget({.id = {.value = "preview.debug.run"}, .rect = ToDguiRect(debugRun)});
+    auto debugRunInteraction = canvas.HitTarget({.id = {.value = "preview.debug.run"},
+                                                 .rect = ToDguiRect(debugRun),
+                                                 .disabled = !interactionEnabled});
     if (debugRunInteraction.IsErr()) {
         return Result<void>::Err(std::move(debugRunInteraction).TakeError());
     }
@@ -594,8 +599,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
 
     const EditorUiPreviewRect debugTarget{debugRun.x + debugRun.width + scaled(4.0F),
                                           toolbar.y + scaled(5.0F), scaled(112.0F), scaled(26.0F)};
-    auto debugTargetInteraction = canvas.HitTarget(
-        {.id = {.value = "preview.debug.target"}, .rect = ToDguiRect(debugTarget)});
+    auto debugTargetInteraction = canvas.HitTarget({.id = {.value = "preview.debug.target"},
+                                                    .rect = ToDguiRect(debugTarget),
+                                                    .disabled = !interactionEnabled});
     if (debugTargetInteraction.IsErr()) {
         return Result<void>::Err(std::move(debugTargetInteraction).TakeError());
     }
@@ -674,8 +680,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
             const EditorUiPreviewRect row{
                 popupOrigin.x, popupOrigin.y + static_cast<float>(index) * 28.0F, 184.0F, 27.0F};
             const bool selected = state.selectedDebugConfiguration == index;
-            auto rowInteraction =
-                canvas.HitTarget({.id = {.value = kDebugRowIds[index]}, .rect = ToDguiRect(row)});
+            auto rowInteraction = canvas.HitTarget({.id = {.value = kDebugRowIds[index]},
+                                                    .rect = ToDguiRect(row),
+                                                    .disabled = !interactionEnabled});
             if (rowInteraction.IsErr()) {
                 return Result<void>::Err(std::move(rowInteraction).TakeError());
             }
@@ -741,8 +748,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     const EditorUiPreviewRect settingsButton{toolbar.x + toolbar.width - scaled(36.0F),
                                              toolbar.y + scaled(4.0F), scaled(28.0F),
                                              scaled(28.0F)};
-    auto settingsInteraction =
-        canvas.HitTarget({.id = {.value = "preview.settings"}, .rect = ToDguiRect(settingsButton)});
+    auto settingsInteraction = canvas.HitTarget({.id = {.value = "preview.settings"},
+                                                 .rect = ToDguiRect(settingsButton),
+                                                 .disabled = !interactionEnabled});
     if (settingsInteraction.IsErr()) {
         return Result<void>::Err(std::move(settingsInteraction).TakeError());
     }
@@ -810,8 +818,9 @@ DrawGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                                           scaled(184.0F), scaled(27.0F)};
             const auto candidate = static_cast<EditorUiPreviewScaleMode>(index);
             const bool selected = scaleMode == candidate;
-            auto rowInteraction =
-                canvas.HitTarget({.id = {.value = kScaleRowIds[index]}, .rect = ToDguiRect(row)});
+            auto rowInteraction = canvas.HitTarget({.id = {.value = kScaleRowIds[index]},
+                                                    .rect = ToDguiRect(row),
+                                                    .disabled = !interactionEnabled});
             if (rowInteraction.IsErr()) {
                 return Result<void>::Err(std::move(rowInteraction).TakeError());
             }
@@ -870,7 +879,8 @@ struct PreviewChromeInteractions {
 };
 
 [[nodiscard]] auto ResolveChromeInteractions(dgui::DguiCanvas& canvas,
-                                             const PreviewChromeGeometry& chrome)
+                                             const PreviewChromeGeometry& chrome,
+                                             bool interactionEnabled)
     -> Result<PreviewChromeInteractions> {
     PreviewChromeInteractions interactions{};
     struct Target {
@@ -885,8 +895,9 @@ struct PreviewChromeInteractions {
         Target{"preview.chrome.close", &chrome.close, &interactions.close},
     };
     for (const auto& target : targets) {
-        auto interaction =
-            canvas.HitTarget({.id = {.value = target.id}, .rect = ToDguiRect(*target.rect)});
+        auto interaction = canvas.HitTarget({.id = {.value = target.id},
+                                             .rect = ToDguiRect(*target.rect),
+                                             .disabled = !interactionEnabled});
         if (interaction.IsErr()) {
             return Result<PreviewChromeInteractions>::Err(std::move(interaction).TakeError());
         }
@@ -1005,8 +1016,8 @@ struct PreviewChromeInteractions {
 auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
                                 EditorChromeController& chromeController,
                                 dgui::DguiFrame& dguiFrame, EditorUiPreviewScaleMode& scaleMode,
-                                float effectiveDpiScale, EditorUiPreviewSession& session)
-    -> Result<void> {
+                                float effectiveDpiScale, bool interactionEnabled,
+                                EditorUiPreviewSession& session) -> Result<void> {
     if (engine.window == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "Editor UI preview requires a window",
                                  ErrorSubsystem::Editor);
@@ -1082,7 +1093,7 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
         return Result<void>::Err(std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto chromeInteractions = ResolveChromeInteractions(canvas, chromeGeometry);
+    auto chromeInteractions = ResolveChromeInteractions(canvas, chromeGeometry, interactionEnabled);
     if (chromeInteractions.IsErr()) {
         return Result<void>::Err(std::move(chromeInteractions).TakeError());
     }
@@ -1141,14 +1152,15 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
         return projectLabel;
     }
 
-    auto globalToolbar = DrawGlobalToolbar(dguiFrame, canvas, layout.globalToolbar, chromePalette,
-                                           typography, session.surface, scaleMode, uiScale);
+    auto globalToolbar =
+        DrawGlobalToolbar(dguiFrame, canvas, layout.globalToolbar, chromePalette, typography,
+                          session.surface, scaleMode, uiScale, interactionEnabled);
     if (globalToolbar.IsErr()) {
         return globalToolbar;
     }
     auto workspace = DrawEditorUiPreviewWorkspace(dguiFrame, workspaceLayout,
                                                   session.surface.activeWorkspacePage, uiScale,
-                                                  session.workspace);
+                                                  interactionEnabled, session.workspace);
     if (workspace.IsErr()) {
         return workspace;
     }

@@ -99,9 +99,11 @@ Preview 用固定 fixture 构造同样的 ViewModel 和 UiState；正式 Workben
 
 完成门：当前 Preview 可重复生成同一套视觉证据。
 
-当前检查点：默认 Scene 已改用 app-owned GPU readback 捕获。主视觉基准来自当前真实
-2560×1440 显示器的最大化工作区：100% DPI、client/framebuffer 2560×1392；三次独立启动的
-像素 SHA-256 完全一致。1920×1080 与其余场景、交互状态矩阵仍待补齐。
+当前检查点：Scene / Materials / Animation / Profiler 四个默认页已纳入 typed scenario matrix，
+统一使用 app-owned GPU readback。主视觉基准来自当前真实 2560×1440 显示器的最大化工作区：
+100% DPI、client/framebuffer 2560×1392；每个场景均要求三次独立启动的像素 SHA-256 与批准
+PNG 逐字节一致。捕获期间产品交互被显式关闭，窗口启动阶段的临时约束也不再覆盖用户持有的
+Asset Browser splitter 宽度。1920×1080 和交互状态矩阵按当前产品决策暂缓，不属于本批完成门。
 
 Preview 路由现已唯一拥有 `EditorUiPreviewSession`。Surface / Workspace 的跨帧 UI 状态通过该
 Session 显式传递，渲染函数不再持有可变函数静态状态；正式 Project Manager 路径不创建 Session。

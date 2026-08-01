@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor_ui_preview_scenarios.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -19,7 +20,7 @@ namespace duct::editor {
 class EditorUiPreviewCapture final {
   public:
     [[nodiscard]] static auto
-    Create(std::filesystem::path rawOutputPath,
+    Create(std::filesystem::path rawOutputPath, EditorUiPreviewScenario scenario,
            std::optional<std::filesystem::path> armFilePath = std::nullopt)
         -> Result<std::unique_ptr<EditorUiPreviewCapture>>;
 
@@ -40,7 +41,7 @@ class EditorUiPreviewCapture final {
     void Shutdown(rhi::RHIDevice& device) noexcept;
 
   private:
-    EditorUiPreviewCapture(std::filesystem::path rawOutputPath,
+    EditorUiPreviewCapture(std::filesystem::path rawOutputPath, EditorUiPreviewScenario scenario,
                            std::optional<std::filesystem::path> armFilePath);
 
     [[nodiscard]] auto IsArmed() const -> Result<bool>;
@@ -49,6 +50,7 @@ class EditorUiPreviewCapture final {
         -> Result<void>;
 
     std::filesystem::path rawOutputPath_;
+    EditorUiPreviewScenario scenario_ = EditorUiPreviewScenario::SceneDefault;
     std::optional<std::filesystem::path> armFilePath_;
     rhi::TextureHandle snapshotTexture_{};
     rhi::BufferHandle readbackBuffer_{};
@@ -57,6 +59,7 @@ class EditorUiPreviewCapture final {
     std::uint32_t rowTexels_ = 0;
     rhi::Format format_ = rhi::Format::Undefined;
     std::uint64_t presentedFrameCount_ = 0;
+    std::optional<std::uint64_t> armObservedPresentedFrame_;
     std::uint64_t capturedFrame_ = 0;
     bool captureScheduled_ = false;
     bool readbackPending_ = false;

@@ -159,6 +159,25 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstr
             outArgs.editorUiPreview = true;
             continue;
         }
+        if (arg == DUCT_NATIVE_ARG("--editor-preview-scenario")) {
+            if (i + 1 >= argc) {
+                std::cerr << "--editor-preview-scenario requires an id\n";
+                return false;
+            }
+            auto scenarioText = ParseAsciiArgument(argv[++i]);
+            if (scenarioText.IsErr()) {
+                std::cerr << scenarioText.GetError().Message() << '\n';
+                return false;
+            }
+            auto scenario = duct::editor::ParseEditorUiPreviewScenario(scenarioText.Unwrap());
+            if (scenario.IsErr()) {
+                std::cerr << scenario.GetError().Message() << '\n';
+                return false;
+            }
+            outArgs.editorUiPreview = true;
+            outArgs.editorUiPreviewScenario = scenario.Unwrap();
+            continue;
+        }
         if (arg == DUCT_NATIVE_ARG("--editor-preview-capture-output")) {
             if (i + 1 >= argc) {
                 std::cerr << "--editor-preview-capture-output requires a path\n";
@@ -275,6 +294,7 @@ int main(int argc, char** argv) {
         launchArgs.editorUiPreview
             ? duct::editor::RunEditorUiPreview(duct::editor::EditorUiPreviewLaunchDesc{
                   .engineResourceRoot = launchArgs.engineResourceRoot,
+                  .scenario = launchArgs.editorUiPreviewScenario,
                   .visualCaptureOutput = launchArgs.editorUiPreviewCaptureOutput,
                   .visualCaptureArmFile = launchArgs.editorUiPreviewCaptureArmFile,
               })

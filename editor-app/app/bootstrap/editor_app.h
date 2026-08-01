@@ -2,6 +2,7 @@
 
 #include "editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.h"
 #include "editor-app/app/manager/project_manager_startup_error.h"
+#include "editor-app/app/preview/editor_ui_preview_scenarios.h"
 
 // duct_editor_app — editor application entry point.
 //
@@ -126,6 +127,7 @@ struct EditorProjectManagerLaunchDesc {
 
 struct EditorUiPreviewLaunchDesc {
     std::optional<std::filesystem::path> engineResourceRoot;
+    EditorUiPreviewScenario scenario = EditorUiPreviewScenario::SceneDefault;
     std::optional<std::filesystem::path> visualCaptureOutput;
     std::optional<std::filesystem::path> visualCaptureArmFile;
 };

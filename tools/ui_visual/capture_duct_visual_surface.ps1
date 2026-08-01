@@ -355,6 +355,10 @@ try {
         $arguments.Add("--editor-preview-capture-arm-file")
         $arguments.Add($armPath)
 
+        # Normalize hover state before process startup. A previous interactive cursor position can
+        # otherwise affect the first frames even though the harness moves it again after the
+        # maximized client has stabilized.
+        [DuctVisualCaptureNative]::SetCursorPos([int]::MaxValue, [int]::MaxValue) | Out-Null
         $process = Start-Process -FilePath $resolvedEditor -ArgumentList $arguments `
             -WorkingDirectory $repoRoot -RedirectStandardOutput $stdoutPath `
             -RedirectStandardError $stderrPath -WindowStyle Hidden -PassThru
