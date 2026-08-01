@@ -396,6 +396,7 @@ class PreviewDrawList {
 };
 
 struct DrawContext {
+    EditorUiPreviewCoordinateSpace coordinateSpace;
     PreviewDrawList drawList;
     dgui::DguiCanvas& canvas;
     dgui::DguiCanvas& foregroundCanvas;
@@ -474,12 +475,30 @@ void Text(DrawContext& context, ImFont& font, ImVec2 position, std::string_view 
                                  "Editor workspace preview requested an unavailable font size",
                                  ErrorSubsystem::Editor);
     }
-    EditorUiPreviewPoint outputPosition = context.drawList.ToOutput(position);
+    EditorUiPreviewPoint outputPosition = context.coordinateSpace.ToOutput(position);
     const float framebufferScale = canvas.FramebufferScale();
     outputPosition.x = std::round(outputPosition.x * framebufferScale) / framebufferScale;
     outputPosition.y = std::round(outputPosition.y * framebufferScale) / framebufferScale;
-    return canvas.AddText(*font, context.drawList.ToOutput(fontSize),
+    return canvas.AddText(*font, context.coordinateSpace.ToOutput(fontSize),
                           {.x = outputPosition.x, .y = outputPosition.y}, color, text);
+}
+
+[[nodiscard]] auto MeasureCanvasText(DrawContext& context, dgui::DguiCanvas& canvas,
+                                     std::string_view text, float fontSize)
+    -> Result<dgui::DguiVec2> {
+    const auto* font = context.typography.BindingForLogicalSize(fontSize);
+    if (font == nullptr) {
+        return Result<dgui::DguiVec2>::Err(
+            ErrorCode::InvalidData, "Editor workspace preview requested an unavailable font size",
+            ErrorSubsystem::Editor);
+    }
+    auto outputSize = canvas.MeasureText(*font, context.coordinateSpace.ToOutput(fontSize), text);
+    if (outputSize.IsErr()) {
+        return outputSize;
+    }
+    const float outputScale = context.coordinateSpace.ToOutput(1.0F);
+    return Result<dgui::DguiVec2>::Ok(
+        {.x = outputSize.Unwrap().x / outputScale, .y = outputSize.Unwrap().y / outputScale});
 }
 
 void TextCentered(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view text,
@@ -557,7 +576,7 @@ void DrawInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
 
 [[nodiscard]] auto Hit(DrawContext& context, const char* id, const EditorUiPreviewRect& rect)
     -> Interaction {
-    const auto output = context.drawList.ToOutput(rect);
+    const auto output = context.coordinateSpace.ToOutput(rect);
     ImGui::SetCursorScreenPos(Min(output));
     const bool clicked = ImGui::InvisibleButton(id, {output.width, output.height});
     return {
@@ -580,7 +599,7 @@ void DrawInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
         return Result<void>::Err(std::move(icon).TakeError());
     }
     const auto desc = icon.Unwrap();
-    const auto output = context.drawList.ToOutput(rect);
+    const auto output = context.coordinateSpace.ToOutput(rect);
     return context.canvas.AddImage(
         desc.texture, {.x = output.x, .y = output.y},
         {.x = output.x + output.width, .y = output.y + output.height},
@@ -897,6 +916,16 @@ static_assert(kSceneTools.size() == kSceneToolCount,
               "kSceneToolCount must match kSceneTools; the per-tool state arrays in "
               "EditorUiPreviewWorkspaceState are sized from it and would go out of bounds.");
 
+constexpr std::array<std::string_view, kSceneToolCount> kSceneToolHitIds{
+    "scene-tool-select",    "scene-tool-move",  "scene-tool-rotate", "scene-tool-scale",
+    "scene-tool-transform", "scene-tool-pivot", "scene-tool-create",
+};
+
+constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
+    dgui::DguiKey::Q, dgui::DguiKey::W, dgui::DguiKey::E,
+    dgui::DguiKey::R, dgui::DguiKey::T, dgui::DguiKey::Insert,
+};
+
 struct PageToolDescriptor {
     ui_theme::EditorIconRole role;
     std::string_view label;
@@ -932,25 +961,82 @@ constexpr std::array kProfilerTools{
 
 [[nodiscard]] auto DrawToolRail(DrawContext& context, const EditorUiPreviewRect& rail)
     -> Result<void> {
-    Fill(context.drawList, rail, context.palette.toolbar, kWorkspacePanelRounding);
-
-    const ImGuiIO& io = ImGui::GetIO();
-    if (!io.WantTextInput) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) {
-            context.state.selectedTool = 0;
-        } else if (ImGui::IsKeyPressed(ImGuiKey_W, false)) {
-            context.state.selectedTool = 1;
-        } else if (ImGui::IsKeyPressed(ImGuiKey_E, false)) {
-            context.state.selectedTool = 2;
-        } else if (ImGui::IsKeyPressed(ImGuiKey_R, false)) {
-            context.state.selectedTool = 3;
-        } else if (ImGui::IsKeyPressed(ImGuiKey_T, false)) {
-            context.state.selectedTool = 4;
-        } else if (ImGui::IsKeyPressed(ImGuiKey_Insert, false)) {
-            context.state.selectedTool = 5;
-        } else if (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_A, false)) {
-            context.state.selectedTool = 6;
+    const auto toCanvasRect = [&](const EditorUiPreviewRect& rect) {
+        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
+        return dgui::DguiRect{
+            .min = {.x = output.x, .y = output.y},
+            .max = {.x = output.x + output.width, .y = output.y + output.height},
+        };
+    };
+    const auto fillCanvas = [&](const EditorUiPreviewRect& rect, dgui::DguiColor color,
+                                float rounding = 0.0F) -> Result<void> {
+        const auto output = toCanvasRect(rect);
+        return context.canvas.AddRectFilled(output.min, output.max, color,
+                                            context.coordinateSpace.ToOutput(rounding));
+    };
+    const auto strokeCanvas = [&](const EditorUiPreviewRect& rect, dgui::DguiColor color,
+                                  float rounding, float thickness) -> Result<void> {
+        const auto output = toCanvasRect(rect);
+        return context.canvas.AddRect(output.min, output.max, color,
+                                      context.coordinateSpace.ToOutput(rounding),
+                                      context.coordinateSpace.ToOutput(thickness));
+    };
+    const auto hitTarget = [&](std::string_view id, const EditorUiPreviewRect& rect) {
+        return context.canvas.HitTarget(dgui::DguiHitTargetDesc{
+            .id = dgui::DguiId{.value = id},
+            .rect = toCanvasRect(rect),
+        });
+    };
+    const auto drawDivider = [&](float y) -> Result<void> {
+        const auto outputStart =
+            context.coordinateSpace.ToOutput(EditorUiPreviewPoint{.x = rail.x + 5.0F, .y = y});
+        const auto outputEnd = context.coordinateSpace.ToOutput(
+            EditorUiPreviewPoint{.x = rail.x + rail.width - 6.0F, .y = y});
+        for (const auto& band : preview_detail::BuildRecessedDivider(
+                 preview_detail::DividerOrientation::Horizontal, outputStart.y, outputStart.x,
+                 outputEnd.x, context.palette.toolbar)) {
+            auto bandResult = context.canvas.AddRectFilled(
+                {.x = band.minX, .y = band.minY}, {.x = band.maxX, .y = band.maxY}, band.color);
+            if (bandResult.IsErr()) {
+                return bandResult;
+            }
         }
+        return Result<void>::Ok();
+    };
+
+    auto inputStateResult = dgui::QueryInputState(context.dguiContext);
+    if (inputStateResult.IsErr()) {
+        return Result<void>::Err(std::move(inputStateResult).TakeError());
+    }
+    const dgui::DguiInputState inputState = inputStateResult.Unwrap();
+    if (!inputState.textInputActive) {
+        bool shortcutHandled = false;
+        for (std::size_t index = 0; index < kSceneToolShortcutKeys.size(); ++index) {
+            auto keyResult =
+                dgui::KeyPressed(context.dguiContext, kSceneToolShortcutKeys[index], false);
+            if (keyResult.IsErr()) {
+                return Result<void>::Err(std::move(keyResult).TakeError());
+            }
+            if (keyResult.Unwrap().pressed) {
+                context.state.selectedTool = index;
+                shortcutHandled = true;
+                break;
+            }
+        }
+        if (!shortcutHandled && inputState.shiftDown) {
+            auto createKey = dgui::KeyPressed(context.dguiContext, dgui::DguiKey::A, false);
+            if (createKey.IsErr()) {
+                return Result<void>::Err(std::move(createKey).TakeError());
+            }
+            if (createKey.Unwrap().pressed) {
+                context.state.selectedTool = static_cast<std::size_t>(SceneTool::Create);
+            }
+        }
+    }
+
+    auto railFill = fillCanvas(rail, context.palette.toolbar, kWorkspacePanelRounding);
+    if (railFill.IsErr()) {
+        return railFill;
     }
 
     std::optional<std::size_t> hoveredTool;
@@ -958,28 +1044,41 @@ constexpr std::array kProfilerTools{
     float y = rail.y + 4.0F;
     for (std::size_t index = 0; index < kSceneTools.size(); ++index) {
         if (kSceneTools[index].separatorBefore) {
-            HorizontalRecessedDivider(context.drawList, rail.x + 5.0F, rail.x + rail.width - 6.0F,
-                                      y + 2.0F, context.palette.toolbar);
+            auto divider = drawDivider(y + 2.0F);
+            if (divider.IsErr()) {
+                return divider;
+            }
             y += 7.0F;
         }
         const EditorUiPreviewRect button{rail.x + 2.0F, y, 29.0F, 29.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "tool-rail-item", button);
-        ImGui::PopID();
+        auto interactionResult = hitTarget(kSceneToolHitIds[index], button);
+        if (interactionResult.IsErr()) {
+            return Result<void>::Err(std::move(interactionResult).TakeError());
+        }
+        const dgui::DguiHitTargetResult interaction = interactionResult.Unwrap();
         if (interaction.hovered) {
             hoveredTool = index;
             hoveredToolY = button.y;
         }
-        if (interaction.clicked) {
+        if (interaction.pressed) {
             context.state.selectedTool = index;
         }
         const bool selected = context.state.selectedTool == index;
         if (selected) {
-            Fill(context.drawList, button, context.palette.surfaceSelected, 1.0F);
-            Fill(context.drawList, {button.x, button.y, 2.0F, button.height},
-                 context.palette.accent);
+            auto selectedFill = fillCanvas(button, context.palette.surfaceSelected, 1.0F);
+            if (selectedFill.IsErr()) {
+                return selectedFill;
+            }
+            auto accentFill =
+                fillCanvas({button.x, button.y, 2.0F, button.height}, context.palette.accent);
+            if (accentFill.IsErr()) {
+                return accentFill;
+            }
         } else if (interaction.hovered) {
-            Fill(context.drawList, button, context.palette.raisedHover, 1.0F);
+            auto hoverFill = fillCanvas(button, context.palette.raisedHover, 1.0F);
+            if (hoverFill.IsErr()) {
+                return hoverFill;
+            }
         }
         auto iconResult =
             Icon(context, kSceneTools[index].role, {button.x + 5.5F, button.y + 5.5F, 18.0F, 18.0F},
@@ -995,12 +1094,12 @@ constexpr std::array kProfilerTools{
     if (hoveredTool.has_value()) {
         const auto& tool = kSceneTools[*hoveredTool];
         const EditorUiPreviewRect tooltip{rail.x + rail.width + 7.0F, hoveredToolY, 174.0F, 43.0F};
-        const auto outputTooltip = context.drawList.ToOutput(tooltip);
+        const auto outputTooltip = context.coordinateSpace.ToOutput(tooltip);
         auto tooltipFill = context.foregroundCanvas.AddRectFilled(
             {.x = outputTooltip.x, .y = outputTooltip.y},
             {.x = outputTooltip.x + outputTooltip.width,
              .y = outputTooltip.y + outputTooltip.height},
-            WithAlpha(context.palette.popup, 248), context.drawList.ToOutput(2.0F));
+            WithAlpha(context.palette.popup, 248), context.coordinateSpace.ToOutput(2.0F));
         if (tooltipFill.IsErr()) {
             return tooltipFill;
         }
@@ -1008,8 +1107,8 @@ constexpr std::array kProfilerTools{
             {.x = outputTooltip.x, .y = outputTooltip.y},
             {.x = outputTooltip.x + outputTooltip.width,
              .y = outputTooltip.y + outputTooltip.height},
-            WithAlpha(context.palette.borderStrong, 210), context.drawList.ToOutput(2.0F),
-            context.drawList.ToOutput(1.0F));
+            WithAlpha(context.palette.borderStrong, 210), context.coordinateSpace.ToOutput(2.0F),
+            context.coordinateSpace.ToOutput(1.0F));
         if (tooltipBorder.IsErr()) {
             return tooltipBorder;
         }
@@ -1019,7 +1118,12 @@ constexpr std::array kProfilerTools{
         if (toolLabel.IsErr()) {
             return toolLabel;
         }
-        const ImVec2 shortcutSize = Measure(context, tool.shortcut, kFontBody);
+        auto shortcutSizeResult =
+            MeasureCanvasText(context, context.foregroundCanvas, tool.shortcut, kFontBody);
+        if (shortcutSizeResult.IsErr()) {
+            return Result<void>::Err(std::move(shortcutSizeResult).TakeError());
+        }
+        const dgui::DguiVec2 shortcutSize = shortcutSizeResult.Unwrap();
         auto shortcut =
             DrawCanvasText(context, context.foregroundCanvas,
                            {tooltip.x + tooltip.width - shortcutSize.x - 9.0F, tooltip.y + 7.0F},
@@ -1040,12 +1144,34 @@ constexpr std::array kProfilerTools{
     const auto contextDeckIcon = context.state.contextDeckOpen
                                      ? ui_theme::EditorIconRole::EditorContextDeck
                                      : ui_theme::EditorIconRole::EditorContextDeckCollapsed;
-    auto panelResult = DrawIconButton(context, "toggle-context-deck", panelButton, contextDeckIcon,
-                                      false, 19.0F, context.palette.textSecondary);
-    if (panelResult.IsErr()) {
-        return Result<void>::Err(std::move(panelResult).TakeError());
+    auto panelInteractionResult = hitTarget("toggle-context-deck", panelButton);
+    if (panelInteractionResult.IsErr()) {
+        return Result<void>::Err(std::move(panelInteractionResult).TakeError());
     }
-    if (panelResult.Unwrap()) {
+    const dgui::DguiHitTargetResult panelInteraction = panelInteractionResult.Unwrap();
+    if (panelInteraction.active) {
+        auto pressedFill = fillCanvas(panelButton, context.palette.inset, 2.0F);
+        if (pressedFill.IsErr()) {
+            return pressedFill;
+        }
+        auto pressedStroke =
+            strokeCanvas(panelButton, WithAlpha(context.palette.border, 96), 2.0F, 1.0F);
+        if (pressedStroke.IsErr()) {
+            return pressedStroke;
+        }
+    } else if (panelInteraction.hovered) {
+        auto hoverFill = fillCanvas(panelButton, context.palette.raisedHover, 1.5F);
+        if (hoverFill.IsErr()) {
+            return hoverFill;
+        }
+    }
+    auto panelIcon =
+        Icon(context, contextDeckIcon, {panelButton.x + 5.0F, panelButton.y + 5.0F, 19.0F, 19.0F},
+             panelInteraction.hovered ? context.palette.text : context.palette.textSecondary);
+    if (panelIcon.IsErr()) {
+        return panelIcon;
+    }
+    if (panelInteraction.pressed) {
         context.state.contextDeckOpen = !context.state.contextDeckOpen;
     }
     return Result<void>::Ok();
@@ -5553,6 +5679,7 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         return Result<void>::Err(std::move(coordinateSpace).TakeError());
     }
     DrawContext context{
+        .coordinateSpace = coordinateSpace.Unwrap(),
         .drawList = PreviewDrawList{*ImGui::GetWindowDrawList(), coordinateSpace.Unwrap()},
         .canvas = canvas,
         .foregroundCanvas = foregroundCanvas,

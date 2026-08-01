@@ -121,9 +121,11 @@ Session 显式传递，渲染函数不再持有可变函数静态状态；正式
 当前检查点：顶层 `EditorUiPreviewSurface` 已迁移到 DGUI Window/Canvas/HitTarget/Popup；共享
 recessed-divider 算法已成为 native-free 色带数据，raised-surface 通过 Canvas 提交。Canvas 现已用
 typed layer 区分 Window 与 draw-only Foreground，Tool Rail tooltip 不再取得 native foreground draw
-list。Workspace 其余绘制与临时 native-font bridge 留在后续批次。Preview 目录的 raw native include
-owner 从 5 个降到 2 个，UI boundary 报告从 261 项降到 248 项；2560×1392 默认 Scene 三次独立 GPU
-捕获与 G0 baseline 逐字节一致。
+list。Scene Tool Rail 现已完整改走 typed key/input state、Canvas HitTarget 和 Window/Foreground
+Canvas draw；Q/W/E/R/T/Insert/Shift+A、工具按钮和 Context Deck toggle 的产品语义仍由 Preview
+state owner 持有。Workspace 其余绘制与临时 native-font bridge 留在后续批次。Preview 目录的 raw
+native include owner 从 5 个降到 2 个，UI boundary 报告从 261 项降到 236 项；2560×1392 默认 Scene
+三次独立 GPU 捕获与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 

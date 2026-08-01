@@ -91,10 +91,22 @@ struct DguiSelectOptionResult {
 
 enum class DguiKey : std::uint8_t {
     Escape,
+    A,
+    E,
+    Q,
+    R,
+    T,
+    W,
+    Insert,
 };
 
 struct DguiKeyPressResult {
     bool pressed = false;
+};
+
+struct DguiInputState {
+    bool textInputActive = false;
+    bool shiftDown = false;
 };
 
 enum class DguiStylePreset : std::uint8_t {
@@ -343,8 +355,9 @@ class DguiMenuScope final {
     -> Result<DguiTextInputResult>;
 [[nodiscard]] auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     -> Result<DguiSelectOptionResult>;
-[[nodiscard]] auto KeyPressed(const DguiContext& context, DguiKey key)
+[[nodiscard]] auto KeyPressed(const DguiContext& context, DguiKey key, bool repeat = true)
     -> Result<DguiKeyPressResult>;
+[[nodiscard]] auto QueryInputState(const DguiContext& context) -> Result<DguiInputState>;
 [[nodiscard]] auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void>;
 [[nodiscard]] auto CloseCurrentPopup(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool>;

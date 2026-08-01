@@ -1737,6 +1737,7 @@ TEST(DguiDrawContracts, ControlLayoutRequiresActiveContext) {
     EXPECT_TRUE(duct::dgui::Spacing(context).IsErr());
     EXPECT_TRUE(
         duct::dgui::KeyPressed(inactiveFrame.Context(), duct::dgui::DguiKey::Escape).IsErr());
+    EXPECT_TRUE(duct::dgui::QueryInputState(inactiveFrame.Context()).IsErr());
     EXPECT_TRUE(duct::dgui::Dummy(context, duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
 }
 
@@ -1778,6 +1779,50 @@ TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
     ASSERT_TRUE(key.IsOk()) << key.GetError().Message();
     EXPECT_FALSE(key.Unwrap().pressed);
     EXPECT_TRUE(duct::dgui::Dummy(frame.Context(), duct::dgui::DguiVec2{1.0F, 1.0F}).IsOk());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnership) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiKey_Q, true);
+    io.AddKeyEvent(ImGuiKey_A, true);
+    io.AddKeyEvent(ImGuiKey_Insert, true);
+    io.AddKeyEvent(ImGuiMod_Shift, true);
+    BeginTestWindow();
+    io.WantTextInput = true;
+
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    for (const auto key :
+         {duct::dgui::DguiKey::Q, duct::dgui::DguiKey::A, duct::dgui::DguiKey::Insert}) {
+        auto pressed = duct::dgui::KeyPressed(frame.Context(), key, false);
+        ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+        EXPECT_TRUE(pressed.Unwrap().pressed);
+    }
+    auto notPressed = duct::dgui::KeyPressed(frame.Context(), duct::dgui::DguiKey::W, false);
+    ASSERT_TRUE(notPressed.IsOk()) << notPressed.GetError().Message();
+    EXPECT_FALSE(notPressed.Unwrap().pressed);
+    EXPECT_TRUE(
+        duct::dgui::KeyPressed(frame.Context(), static_cast<duct::dgui::DguiKey>(255), false)
+            .IsErr());
+
+    auto input = duct::dgui::QueryInputState(frame.Context());
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    EXPECT_TRUE(input.Unwrap().textInputActive);
+    EXPECT_TRUE(input.Unwrap().shiftDown);
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();

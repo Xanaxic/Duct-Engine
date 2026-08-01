@@ -60,6 +60,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   scope 与键盘查询由 `dgui_controls` 提供，并返回 `Result` / typed result，不允许裸
   `void`/`bool` native-style escape。上层不得手动 Push/Pop、Begin/End 或读取 native
   last-item 状态。
+- `DguiKey` / `KeyPressed` 只暴露 backend-neutral 按键事实，并显式控制 repeat；
+  `DguiInputState` / `QueryInputState` 暴露文本输入占用与修饰键状态。DGUI 不解释编辑器快捷键，
+  工具选择和命令优先级仍由产品 surface 拥有。
 - Canvas 的绘制层由 `DguiCanvasLayer` 显式声明：`Window` 允许绘制与 hit-target，`Foreground`
   只允许绘制。clip scope 必须在创建它的同一绘制层闭合；产品层不得取得或切换 native draw list。
 - Canvas text primitive 将 opaque font binding 与本次 draw size 分开表达，使 DPI 已解析的字体资源

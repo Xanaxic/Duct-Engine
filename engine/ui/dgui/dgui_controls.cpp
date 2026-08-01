@@ -1324,7 +1324,8 @@ auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     });
 }
 
-auto KeyPressed(const DguiContext& context, DguiKey key) -> Result<DguiKeyPressResult> {
+auto KeyPressed(const DguiContext& context, DguiKey key, bool repeat)
+    -> Result<DguiKeyPressResult> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
         return Result<DguiKeyPressResult>::Err(std::move(valid).TakeError());
@@ -1334,9 +1335,46 @@ auto KeyPressed(const DguiContext& context, DguiKey key) -> Result<DguiKeyPressR
     case DguiKey::Escape:
         nativeKey = ImGuiKey_Escape;
         break;
+    case DguiKey::A:
+        nativeKey = ImGuiKey_A;
+        break;
+    case DguiKey::E:
+        nativeKey = ImGuiKey_E;
+        break;
+    case DguiKey::Q:
+        nativeKey = ImGuiKey_Q;
+        break;
+    case DguiKey::R:
+        nativeKey = ImGuiKey_R;
+        break;
+    case DguiKey::T:
+        nativeKey = ImGuiKey_T;
+        break;
+    case DguiKey::W:
+        nativeKey = ImGuiKey_W;
+        break;
+    case DguiKey::Insert:
+        nativeKey = ImGuiKey_Insert;
+        break;
+    default:
+        return Result<DguiKeyPressResult>::Err(ErrorCode::InvalidData,
+                                               "DGUI key query received an unknown key",
+                                               duct::ErrorSubsystem::Editor);
     }
     return Result<DguiKeyPressResult>::Ok(
-        DguiKeyPressResult{.pressed = ImGui::IsKeyPressed(nativeKey)});
+        DguiKeyPressResult{.pressed = ImGui::IsKeyPressed(nativeKey, repeat)});
+}
+
+auto QueryInputState(const DguiContext& context) -> Result<DguiInputState> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiInputState>::Err(std::move(valid).TakeError());
+    }
+    const ImGuiIO& io = ImGui::GetIO();
+    return Result<DguiInputState>::Ok(DguiInputState{
+        .textInputActive = io.WantTextInput,
+        .shiftDown = io.KeyShift,
+    });
 }
 
 auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void> {
