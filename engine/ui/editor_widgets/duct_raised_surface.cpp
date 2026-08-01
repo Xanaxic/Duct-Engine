@@ -1,40 +1,45 @@
-#pragma once
+#include "engine/ui/editor_widgets/duct_raised_surface.h"
 
-#include "editor_ui_preview_divider.h"
-
-#include "engine/core/error/result.h"
-#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/core/error/error_code.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <cstdint>
+#include <cstddef>
 #include <utility>
 
-namespace duct::editor::preview_detail {
+namespace duct::editor_widgets {
 
-enum class RaisedSurfaceState : std::uint8_t {
-    Rest,
-    Hovered,
-    Pressed,
-};
+namespace {
 
-struct RaisedSurfaceDesc {
-    dgui::DguiVec2 min{};
-    dgui::DguiVec2 max{};
-    std::uint32_t baseColor = 0;
-    std::uint32_t tintColor = 0;
-    float rounding = 0.0F;
-    RaisedSurfaceState state = RaisedSurfaceState::Rest;
-};
+[[nodiscard]] auto ValidateDesc(const DuctRaisedSurfaceDesc& desc) -> Result<void> {
+    if (!std::isfinite(desc.rect.min.x) || !std::isfinite(desc.rect.min.y) ||
+        !std::isfinite(desc.rect.max.x) || !std::isfinite(desc.rect.max.y) ||
+        desc.rect.max.x <= desc.rect.min.x || desc.rect.max.y <= desc.rect.min.y ||
+        !std::isfinite(desc.rounding) || desc.rounding < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctRaisedSurface requires finite ordered geometry",
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
 
-inline auto DrawRaisedSurface(dgui::DguiCanvas& canvas, const RaisedSurfaceDesc& desc)
+} // namespace
+
+auto DrawDuctRaisedSurface(dgui::DguiCanvas& canvas, const DuctRaisedSurfaceDesc& desc)
     -> Result<void> {
-    auto base = canvas.AddRectFilled(desc.min, desc.max, desc.baseColor, desc.rounding);
+    auto valid = ValidateDesc(desc);
+    if (valid.IsErr()) {
+        return valid;
+    }
+
+    auto base = canvas.AddRectFilled(desc.rect.min, desc.rect.max, desc.baseColor, desc.rounding);
     if (base.IsErr()) {
         return base;
     }
     if (((desc.tintColor >> 24U) & 0xFFU) != 0U) {
-        auto tint = canvas.AddRectFilled(desc.min, desc.max, desc.tintColor, desc.rounding);
+        auto tint =
+            canvas.AddRectFilled(desc.rect.min, desc.rect.max, desc.tintColor, desc.rounding);
         if (tint.IsErr()) {
             return tint;
         }
@@ -45,13 +50,13 @@ inline auto DrawRaisedSurface(dgui::DguiCanvas& canvas, const RaisedSurfaceDesc&
     int bottomDelta = -7;
     int rightDelta = -5;
     int centerDelta = 0;
-    if (desc.state == RaisedSurfaceState::Hovered) {
+    if (desc.state == DuctRaisedSurfaceState::Hovered) {
         topDelta = 8;
         leftDelta = 4;
         bottomDelta = -6;
         rightDelta = -4;
         centerDelta = 1;
-    } else if (desc.state == RaisedSurfaceState::Pressed) {
+    } else if (desc.state == DuctRaisedSurfaceState::Pressed) {
         topDelta = -6;
         leftDelta = -4;
         bottomDelta = 5;
@@ -60,17 +65,17 @@ inline auto DrawRaisedSurface(dgui::DguiCanvas& canvas, const RaisedSurfaceDesc&
     }
 
     if (centerDelta != 0) {
-        auto center = canvas.AddRectFilled(desc.min, desc.max,
+        auto center = canvas.AddRectFilled(desc.rect.min, desc.rect.max,
                                            dgui::MakeSrgbDeltaOverlay(desc.baseColor, centerDelta),
                                            desc.rounding);
         if (center.IsErr()) {
             return center;
         }
     }
-    const float left = std::floor(desc.min.x) + 0.5F;
-    const float top = std::floor(desc.min.y) + 0.5F;
-    const float right = std::ceil(desc.max.x) - 0.5F;
-    const float bottom = std::ceil(desc.max.y) - 0.5F;
+    const float left = std::floor(desc.rect.min.x) + 0.5F;
+    const float top = std::floor(desc.rect.min.y) + 0.5F;
+    const float right = std::ceil(desc.rect.max.x) - 0.5F;
+    const float bottom = std::ceil(desc.rect.max.y) - 0.5F;
     const float cornerInset = std::max(1.0F, desc.rounding);
     const std::array edges{
         std::pair{dgui::DguiVec2{left + cornerInset, top},
@@ -91,8 +96,8 @@ inline auto DrawRaisedSurface(dgui::DguiCanvas& canvas, const RaisedSurfaceDesc&
         }
     }
 
-    if (desc.state != RaisedSurfaceState::Pressed) {
-        const float shadowY = std::ceil(desc.max.y) + 0.5F;
+    if (desc.state != DuctRaisedSurfaceState::Pressed) {
+        const float shadowY = std::ceil(desc.rect.max.y) + 0.5F;
         auto shadow = canvas.AddLine({left + cornerInset, shadowY}, {right - cornerInset, shadowY},
                                      dgui::MakeSrgbDeltaOverlay(desc.baseColor, -4), 1.0F);
         if (shadow.IsErr()) {
@@ -102,4 +107,4 @@ inline auto DrawRaisedSurface(dgui::DguiCanvas& canvas, const RaisedSurfaceDesc&
     return Result<void>::Ok();
 }
 
-} // namespace duct::editor::preview_detail
+} // namespace duct::editor_widgets

@@ -1,13 +1,16 @@
 # engine/ui/editor_surfaces — Shared stateless editor surface drawing
 #
-# Layer ~L8. Provides the stateless Project Manager surface consumed by
-# the product path (editor-app). Holds zero persistent business state; callers
-# build a view model and handle returned action intents.
+# Layer ~L8. Provides stateless editor surfaces consumed by product paths
+# (editor-app). Holds zero persistent business state; callers build view models
+# and handle returned typed intents.
 #
-# Depends downward on: duct_ui_runtime, duct_dgui, duct_ui_theme, duct_core.
+# Depends downward on: duct_ui_runtime, duct_dgui, duct_ui_theme,
+# duct_editor_widgets, duct_core.
 # No application/platform/controller deps.
 
 add_library(duct_editor_surfaces STATIC
+    editor_global_toolbar_surface.h
+    editor_global_toolbar_surface.cpp
     project_manager_responsive.h
     project_manager_responsive.cpp
     project_manager_surface_actions_internal.h
@@ -54,6 +57,7 @@ target_link_libraries(duct_editor_surfaces
             duct_dgui
             duct_ui_theme
     PRIVATE duct_core
+            duct_editor_widgets
 )
 
 duct_set_target_warnings(duct_editor_surfaces)

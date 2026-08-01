@@ -16,6 +16,8 @@ add_library(duct_editor_widgets STATIC
     duct_window_chrome.cpp
     duct_compact_divider.h
     duct_compact_divider.cpp
+    duct_raised_surface.h
+    duct_raised_surface.cpp
     duct_tool_rail.h
     duct_tool_rail.cpp
     duct_tab_bar.h
@@ -73,6 +75,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_window_chrome.cpp
     duct_compact_divider.h
     duct_compact_divider.cpp
+    duct_raised_surface.h
+    duct_raised_surface.cpp
     duct_tool_rail.h
     duct_tool_rail.cpp
     duct_tab_bar.h

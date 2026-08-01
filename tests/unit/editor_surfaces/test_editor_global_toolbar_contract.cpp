@@ -1,0 +1,38 @@
+#include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
+
+#include <gtest/gtest.h>
+
+#include <variant>
+
+namespace duct::editor::test {
+
+TEST(EditorGlobalToolbarContract, DefaultsToTheSceneDebugAndAutomaticScaleModel) {
+    const EditorGlobalToolbarModel model{};
+
+    EXPECT_EQ(model.activePage, EditorWorkspacePage::Scene);
+    EXPECT_EQ(model.buildConfiguration, EditorBuildConfiguration::Debug);
+    EXPECT_EQ(model.uiScaleChoice, EditorUiScaleChoice::Auto);
+    EXPECT_FALSE(model.debugSessionActive);
+}
+
+TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
+    const EditorGlobalToolbarResult result{
+        .intents =
+            {
+                EditorGlobalCommandIntent{EditorGlobalCommand::SaveDocument},
+                EditorSelectWorkspacePageIntent{EditorWorkspacePage::Materials},
+                EditorToggleDebugSessionIntent{},
+                EditorSelectBuildConfigurationIntent{EditorBuildConfiguration::Development},
+                EditorSelectUiScaleIntent{EditorUiScaleChoice::Percent125},
+            },
+    };
+
+    ASSERT_EQ(result.intents.size(), 5U);
+    EXPECT_TRUE(std::holds_alternative<EditorGlobalCommandIntent>(result.intents[0]));
+    EXPECT_TRUE(std::holds_alternative<EditorSelectWorkspacePageIntent>(result.intents[1]));
+    EXPECT_TRUE(std::holds_alternative<EditorToggleDebugSessionIntent>(result.intents[2]));
+    EXPECT_TRUE(std::holds_alternative<EditorSelectBuildConfigurationIntent>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<EditorSelectUiScaleIntent>(result.intents[4]));
+}
+
+} // namespace duct::editor::test

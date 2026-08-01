@@ -65,7 +65,9 @@ filesystem/platform/application operations.
   bootstrap revalidation 后顺序进入 workspace，不是 workspace 内运行时项目热切换。
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque
-  `ui_runtime::UiTextureHandle`。当前 Hierarchy 产品面仍只读：CV-2 已提供
+  `ui_runtime::UiTextureHandle`。Global Toolbar 已作为无状态 `duct_editor_surfaces`
+  surface 接收 model/style/fonts 并返回 typed intents；app-private preview adapter 只负责
+  preview state 映射，不再拥有该 toolbar 的绘制算法。当前 Hierarchy 产品面仍只读：CV-2 已提供
   `CreateEntityCommand` / `ReparentEntityCommand`，但旧 UI 尚未消费；Delete 尚无命令与
   产品入口。Editor 重写进入可编辑 Hierarchy 时必须激活
   `docs/plans/batch-cv-6-delete-subtree-snapshot-spec.md`，把通用子树快照、事务恢复、
