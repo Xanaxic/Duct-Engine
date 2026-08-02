@@ -11,6 +11,14 @@ struct EditorUiPreviewSession;
 
 enum class EditorUiPreviewScenario : std::uint8_t {
     SceneDefault,
+    SceneMove,
+    SceneRotate,
+    SceneScale,
+    SceneTransform,
+    ScenePivot,
+    SceneCreate,
+    SceneDeckClosed,
+    SceneSelectOptionsCollapsed,
     MaterialsDefault,
     AnimationDefault,
     ProfilerDefault,

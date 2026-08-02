@@ -15,11 +15,31 @@ struct ScenarioEntry {
     EditorUiPreviewScenario scenario;
     std::string_view id;
     EditorUiPreviewWorkspacePage page;
+    std::size_t selectedSceneTool = 0;
+    bool contextDeckOpen = true;
+    bool collapsePrimaryToolSection = false;
 };
 
 constexpr std::array kScenarios{
     ScenarioEntry{EditorUiPreviewScenario::SceneDefault, "scene-default",
                   EditorUiPreviewWorkspacePage::Scene},
+    ScenarioEntry{EditorUiPreviewScenario::SceneMove, "scene-move",
+                  EditorUiPreviewWorkspacePage::Scene, 1},
+    ScenarioEntry{EditorUiPreviewScenario::SceneRotate, "scene-rotate",
+                  EditorUiPreviewWorkspacePage::Scene, 2},
+    ScenarioEntry{EditorUiPreviewScenario::SceneScale, "scene-scale",
+                  EditorUiPreviewWorkspacePage::Scene, 3},
+    ScenarioEntry{EditorUiPreviewScenario::SceneTransform, "scene-transform",
+                  EditorUiPreviewWorkspacePage::Scene, 4},
+    ScenarioEntry{EditorUiPreviewScenario::ScenePivot, "scene-pivot",
+                  EditorUiPreviewWorkspacePage::Scene, 5},
+    ScenarioEntry{EditorUiPreviewScenario::SceneCreate, "scene-create",
+                  EditorUiPreviewWorkspacePage::Scene, 6},
+    ScenarioEntry{EditorUiPreviewScenario::SceneDeckClosed, "scene-deck-closed",
+                  EditorUiPreviewWorkspacePage::Scene, 0, false},
+    ScenarioEntry{EditorUiPreviewScenario::SceneSelectOptionsCollapsed,
+                  "scene-select-options-collapsed", EditorUiPreviewWorkspacePage::Scene, 0, true,
+                  true},
     ScenarioEntry{EditorUiPreviewScenario::MaterialsDefault, "materials-default",
                   EditorUiPreviewWorkspacePage::Materials},
     ScenarioEntry{EditorUiPreviewScenario::AnimationDefault, "animation-default",
@@ -65,6 +85,11 @@ auto InitializeEditorUiPreviewScenario(EditorUiPreviewScenario scenario,
     }
     session = EditorUiPreviewSession{};
     session.surface.activeWorkspacePage = entry->page;
+    session.workspace.selectedTool = entry->selectedSceneTool;
+    session.workspace.contextDeckOpen = entry->contextDeckOpen;
+    if (entry->collapsePrimaryToolSection) {
+        session.workspace.toolSections[entry->selectedSceneTool][0] = false;
+    }
     return Result<void>::Ok();
 }
 
