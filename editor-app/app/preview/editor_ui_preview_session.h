@@ -49,6 +49,9 @@ struct EditorUiPreviewWorkspaceState {
         {true, true, true, true, true, true, true, true, true, true, true, true},
     }};
     std::array<std::array<bool, 12>, 3> sceneTreeLocked{};
+    std::array<std::size_t, 3> sceneTreeSelection{6, 1, 0};
+    std::array<std::string, 3> sceneTreeFilters{};
+    std::array<float, 3> sceneTreeScrollOffsets{};
     std::size_t trayTab = 0;
     std::size_t consoleContext = 0;
     std::size_t outputSeverity = 0;

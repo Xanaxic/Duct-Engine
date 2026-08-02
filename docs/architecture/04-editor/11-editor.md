@@ -66,9 +66,11 @@ filesystem/platform/application operations.
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque
   `ui_runtime::UiTextureHandle`。Global Toolbar 与 Scene/Materials/Animation/Profiler Context
-  Toolbar 以及 Scene Context Deck 已作为无状态 `duct_editor_surfaces` surface 接收
+  Toolbar、Scene Context Deck 以及 Scene Hierarchy 已作为无状态 `duct_editor_surfaces` surface 接收
   model/style/fonts/input 并返回 typed intents；Context Deck 用 typed variant 区分 Select、五种
-  Transform 工具和 Create，scroll 上限由实际内容计算。app-private preview adapter 只负责
+  Transform 工具和 Create，scroll 上限由实际内容计算；Hierarchy 接收动态扁平 DFS 行模型，负责
+  折叠/筛选投影与非 overlay 溢出滚动，并返回 tab、filter、stable-id selection、expansion、
+  visibility、lock、scroll intents。app-private preview adapter 只负责
   preview state 映射与 intent 执行，不再拥有这些区域的绘制算法。当前 Hierarchy 产品面仍只读：
   CV-2 已提供
   `CreateEntityCommand` / `ReparentEntityCommand`，但旧 UI 尚未消费；Delete 尚无命令与

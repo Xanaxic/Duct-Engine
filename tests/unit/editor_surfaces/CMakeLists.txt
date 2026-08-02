@@ -2,6 +2,7 @@ duct_add_gtest(duct_test_editor_surfaces
     SOURCES
         test_editor_context_toolbar_contract.cpp
         test_editor_global_toolbar_contract.cpp
+        test_editor_scene_hierarchy_contract.cpp
         test_editor_scene_context_deck_contract.cpp
         test_project_manager_surface_controls.cpp
         test_project_manager_surface_intent.cpp

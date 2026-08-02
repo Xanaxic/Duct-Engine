@@ -175,6 +175,11 @@ baseline。其余 Visual Kit 仍待后续批次。
 Surface 只组织 widgets，并返回 Intent。先由 Preview adapter 调用；每迁移一块，就删除原文件中
 对应的旧绘制函数，禁止同一区域保留两套 renderer。
 
+当前检查点：Scene Hierarchy 已迁移为无状态 `EditorSceneHierarchySurface`。Preview 只保留 mock
+catalog、Session 状态映射和 intent 应用；动态行、tab、filter、selection、expansion、visibility、
+lock、scroll 均有 typed contract，旧 `DrawSceneTabs` / `DrawSceneTree` 已删除。UI boundary 报告由
+186 项降至 181 项，2560×1392 的 16 个批准场景继续逐像素命中 G0 baseline。
+
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。
 

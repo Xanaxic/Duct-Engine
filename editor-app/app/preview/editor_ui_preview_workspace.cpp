@@ -12,6 +12,7 @@
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
+#include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -2535,217 +2536,214 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawSceneTabs(DrawContext& context, const EditorUiPreviewRect& panel)
-    -> Result<void> {
-    const EditorUiPreviewRect header{panel.x, panel.y, panel.width, 27.0F};
-    DrawPanelHeaderSurface(context, header);
-    constexpr std::array<std::string_view, 3> kTabs{"Scene", "Layers", "Sets"};
-    float x = panel.x;
-    for (std::size_t index = 0; index < kTabs.size(); ++index) {
-        const EditorUiPreviewRect tab{x, panel.y, 62.0F, 27.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "scene-tab", tab);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            context.state.sceneTab = index;
-        }
-        const bool active = context.state.sceneTab == index;
-        if (active) {
-            Fill(context.drawList, tab, context.palette.surfaceSelected, 2.0F);
-        } else if (interaction.hovered) {
-            Fill(context.drawList, tab, context.palette.raisedHover, 2.0F);
-        }
-        TextCentered(context, tab, kTabs[index],
-                     active ? context.palette.text : context.palette.textSecondary,
-                     kFontAnnotation);
-        x += 64.0F;
+struct PreviewHierarchyRow {
+    std::string_view stableId;
+    std::string_view label;
+    std::size_t depth;
+    EditorSceneHierarchyRowKind kind;
+    bool expandable;
+};
+
+constexpr std::array kPreviewSceneRows{
+    PreviewHierarchyRow{"foundry-blockout", "Foundry Blockout", 0,
+                        EditorSceneHierarchyRowKind::SceneRoot, true},
+    PreviewHierarchyRow{"architecture", "Architecture", 1, EditorSceneHierarchyRowKind::Collection,
+                        true},
+    PreviewHierarchyRow{"main-hall", "Main Hall", 2, EditorSceneHierarchyRowKind::Object, false},
+    PreviewHierarchyRow{"loading-platform", "Loading Platform", 2,
+                        EditorSceneHierarchyRowKind::Geometry, false},
+    PreviewHierarchyRow{"catwalk-a", "Catwalk_A", 2, EditorSceneHierarchyRowKind::Geometry, false},
+    PreviewHierarchyRow{"props", "Props", 1, EditorSceneHierarchyRowKind::Collection, true},
+    PreviewHierarchyRow{"cooling-tank-02", "Cooling Tank 02", 2,
+                        EditorSceneHierarchyRowKind::Prefab, false},
+    PreviewHierarchyRow{"crate-stack-a", "Crate Stack A", 2, EditorSceneHierarchyRowKind::Prefab,
+                        false},
+    PreviewHierarchyRow{"lighting", "Lighting", 1, EditorSceneHierarchyRowKind::Collection, true},
+    PreviewHierarchyRow{"sun-key", "Sun_Key", 2, EditorSceneHierarchyRowKind::Light, false},
+    PreviewHierarchyRow{"area-warm-01", "Area_Warm_01", 2, EditorSceneHierarchyRowKind::Light,
+                        false},
+    PreviewHierarchyRow{"gameplay", "Gameplay", 1, EditorSceneHierarchyRowKind::Collection, true},
+};
+
+constexpr std::array kPreviewLayerRows{
+    PreviewHierarchyRow{"default", "Default · 9", 0, EditorSceneHierarchyRowKind::Layer, false},
+    PreviewHierarchyRow{"architecture", "Architecture · 18", 0, EditorSceneHierarchyRowKind::Layer,
+                        false},
+    PreviewHierarchyRow{"props", "Props · 27", 0, EditorSceneHierarchyRowKind::Layer, false},
+    PreviewHierarchyRow{"lighting", "Lighting · 5", 0, EditorSceneHierarchyRowKind::Layer, false},
+    PreviewHierarchyRow{"gameplay", "Gameplay · 12", 0, EditorSceneHierarchyRowKind::Layer, false},
+    PreviewHierarchyRow{"blockout-notes", "Blockout Notes · 4", 0,
+                        EditorSceneHierarchyRowKind::Layer, false},
+};
+
+constexpr std::array kPreviewSetRows{
+    PreviewHierarchyRow{"last-selection", "Last Selection · 8", 0,
+                        EditorSceneHierarchyRowKind::SelectionSet, false},
+    PreviewHierarchyRow{"review-queue", "Review Queue · 3", 0,
+                        EditorSceneHierarchyRowKind::SelectionSet, false},
+    PreviewHierarchyRow{"trim-pass", "Trim Pass · 12", 0, EditorSceneHierarchyRowKind::SelectionSet,
+                        false},
+    PreviewHierarchyRow{"lightmap-recook", "Lightmap Recook · 6", 0,
+                        EditorSceneHierarchyRowKind::SelectionSet, false},
+};
+
+[[nodiscard]] auto PreviewHierarchyRows(std::size_t tab)
+    -> Result<std::span<const PreviewHierarchyRow>> {
+    switch (tab) {
+    case 0:
+        return Result<std::span<const PreviewHierarchyRow>>::Ok(kPreviewSceneRows);
+    case 1:
+        return Result<std::span<const PreviewHierarchyRow>>::Ok(kPreviewLayerRows);
+    case 2:
+        return Result<std::span<const PreviewHierarchyRow>>::Ok(kPreviewSetRows);
+    default:
+        return Result<std::span<const PreviewHierarchyRow>>::Err(
+            ErrorCode::InvalidState, "Editor preview hierarchy tab is outside the supported domain",
+            ErrorSubsystem::Editor);
     }
-    auto more = Icon(context, ui_theme::EditorIconRole::EditorMore,
-                     {panel.x + panel.width - 22.0F, panel.y + 7.0F, 13.0F, 13.0F},
-                     context.palette.textMuted);
-    if (more.IsErr()) {
-        return more;
+}
+
+[[nodiscard]] auto BuildPreviewHierarchyModel(const EditorUiPreviewWorkspaceState& state)
+    -> Result<std::vector<EditorSceneHierarchyRowModel>> {
+    auto catalog = PreviewHierarchyRows(state.sceneTab);
+    if (catalog.IsErr()) {
+        return Result<std::vector<EditorSceneHierarchyRowModel>>::Err(
+            std::move(catalog).TakeError());
+    }
+    std::vector<EditorSceneHierarchyRowModel> rows;
+    rows.reserve(catalog.Unwrap().size());
+    for (std::size_t index = 0; index < catalog.Unwrap().size(); ++index) {
+        const auto& source = catalog.Unwrap()[index];
+        rows.push_back({
+            .stableId = source.stableId,
+            .label = source.label,
+            .depth = source.depth,
+            .kind = source.kind,
+            .expandable = source.expandable,
+            .expanded = source.expandable && state.sceneTreeExpanded[index],
+            .selected = state.sceneTreeSelection[state.sceneTab] == index,
+            .visible = state.sceneTreeVisible[state.sceneTab][index],
+            .locked = state.sceneTreeLocked[state.sceneTab][index],
+        });
+    }
+    return Result<std::vector<EditorSceneHierarchyRowModel>>::Ok(std::move(rows));
+}
+
+[[nodiscard]] auto
+ApplyPreviewHierarchyResult(EditorUiPreviewWorkspaceState& state, std::size_t renderedTab,
+                            std::span<const EditorSceneHierarchyRowModel> renderedRows,
+                            const EditorSceneHierarchyResult& result) -> Result<void> {
+    const auto rowIndexForStableId = [&](std::string_view stableId) -> std::optional<std::size_t> {
+        const auto row =
+            std::ranges::find(renderedRows, stableId, &EditorSceneHierarchyRowModel::stableId);
+        if (row == renderedRows.end()) {
+            return std::nullopt;
+        }
+        return static_cast<std::size_t>(std::distance(renderedRows.begin(), row));
+    };
+    for (const EditorSceneHierarchyIntent& intent : result.intents) {
+        if (const auto* tab = std::get_if<EditorSelectSceneHierarchyTabIntent>(&intent)) {
+            const std::size_t tabIndex = static_cast<std::size_t>(tab->tab);
+            if (tabIndex >= state.sceneTreeVisible.size()) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Scene hierarchy returned an invalid tab intent",
+                                         ErrorSubsystem::Editor);
+            }
+            state.sceneTab = tabIndex;
+        } else if (const auto* filter = std::get_if<EditorSetSceneHierarchyFilterIntent>(&intent)) {
+            state.sceneTreeFilters[renderedTab] = filter->filter;
+            state.sceneTreeScrollOffsets[renderedTab] = 0.0F;
+        } else if (const auto* selected =
+                       std::get_if<EditorSelectSceneHierarchyRowIntent>(&intent)) {
+            const auto rowIndex = rowIndexForStableId(selected->stableId);
+            if (!rowIndex.has_value()) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Scene hierarchy returned an invalid selection intent",
+                                         ErrorSubsystem::Editor);
+            }
+            state.sceneTreeSelection[renderedTab] = *rowIndex;
+        } else if (const auto* expanded =
+                       std::get_if<EditorSetSceneHierarchyRowExpandedIntent>(&intent)) {
+            const auto rowIndex = rowIndexForStableId(expanded->stableId);
+            if (renderedTab != 0 || !rowIndex.has_value() || !renderedRows[*rowIndex].expandable) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Scene hierarchy returned an invalid expansion intent",
+                                         ErrorSubsystem::Editor);
+            }
+            state.sceneTreeExpanded[*rowIndex] = expanded->expanded;
+        } else if (const auto* visible =
+                       std::get_if<EditorSetSceneHierarchyRowVisibleIntent>(&intent)) {
+            const auto rowIndex = rowIndexForStableId(visible->stableId);
+            if (!rowIndex.has_value()) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Scene hierarchy returned an invalid visibility intent",
+                                         ErrorSubsystem::Editor);
+            }
+            state.sceneTreeVisible[renderedTab][*rowIndex] = visible->visible;
+        } else if (const auto* locked =
+                       std::get_if<EditorSetSceneHierarchyRowLockedIntent>(&intent)) {
+            const auto rowIndex = rowIndexForStableId(locked->stableId);
+            if (!rowIndex.has_value()) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Scene hierarchy returned an invalid lock intent",
+                                         ErrorSubsystem::Editor);
+            }
+            state.sceneTreeLocked[renderedTab][*rowIndex] = locked->locked;
+        } else if (const auto* scroll = std::get_if<EditorSetSceneHierarchyScrollIntent>(&intent)) {
+            if (!std::isfinite(scroll->offset) || scroll->offset < 0.0F) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Scene hierarchy returned an invalid scroll intent",
+                                         ErrorSubsystem::Editor);
+            }
+            state.sceneTreeScrollOffsets[renderedTab] = scroll->offset;
+        }
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawSceneTree(DrawContext& context, const EditorUiPreviewRect& panel)
+[[nodiscard]] auto DrawSceneHierarchySurface(DrawContext& context, const EditorUiPreviewRect& panel)
     -> Result<void> {
-    const EditorUiPreviewRect search{panel.x + 7.0F, panel.y + 32.0F, panel.width - 36.0F, 22.0F};
-    DrawInsetSurface(context, search);
-    auto searchIcon =
-        Icon(context, ui_theme::EditorIconRole::EditorSearch,
-             {search.x + 5.0F, search.y + 4.0F, 14.0F, 14.0F}, context.palette.textMuted);
-    if (searchIcon.IsErr()) {
-        return searchIcon;
+    auto modelRows = BuildPreviewHierarchyModel(context.state);
+    if (modelRows.IsErr()) {
+        return Result<void>::Err(std::move(modelRows).TakeError());
     }
-    constexpr std::array<std::string_view, 3> kSearchHints{"Filter scene...", "Filter layers...",
-                                                           "Filter sets..."};
-    const std::size_t activeTab = std::min(context.state.sceneTab, kSearchHints.size() - 1);
-    TextVerticalCenter(context, search, kSearchHints[activeTab], context.palette.textMuted, 24.0F,
-                       kFontBody);
-    auto visibilityIcon = Icon(context, ui_theme::EditorIconRole::EditorVisibility,
-                               {panel.x + panel.width - 24.0F, panel.y + 36.0F, 15.0F, 15.0F},
-                               context.palette.textMuted);
-    if (visibilityIcon.IsErr()) {
-        return visibilityIcon;
+    const auto* body = context.typography.BindingForLogicalSize(kFontBody);
+    const auto* annotation = context.typography.BindingForLogicalSize(kFontAnnotation);
+    if (body == nullptr || annotation == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene hierarchy requires its approved fonts",
+                                 ErrorSubsystem::Editor);
     }
-
-    struct TreeRow {
-        std::string_view label;
-        int depth;
-        bool folder;
-        bool selected;
-        ui_theme::EditorIconRole icon;
-    };
-    constexpr std::array kSceneRows{
-        TreeRow{"Foundry Blockout", 0, true, false, ui_theme::EditorIconRole::EditorSceneRoot},
-        TreeRow{"Architecture", 1, true, false, ui_theme::EditorIconRole::EditorCollection},
-        TreeRow{"Main Hall", 2, false, false, ui_theme::EditorIconRole::EditorObject},
-        TreeRow{"Loading Platform", 2, false, false, ui_theme::EditorIconRole::EditorGeometry},
-        TreeRow{"Catwalk_A", 2, false, false, ui_theme::EditorIconRole::EditorGeometry},
-        TreeRow{"Props", 1, true, false, ui_theme::EditorIconRole::EditorCollection},
-        TreeRow{"Cooling Tank 02", 2, false, true, ui_theme::EditorIconRole::EditorPrefab},
-        TreeRow{"Crate Stack A", 2, false, false, ui_theme::EditorIconRole::EditorPrefab},
-        TreeRow{"Lighting", 1, true, false, ui_theme::EditorIconRole::EditorCollection},
-        TreeRow{"Sun_Key", 2, false, false, ui_theme::EditorIconRole::EditorLight},
-        TreeRow{"Area_Warm_01", 2, false, false, ui_theme::EditorIconRole::EditorLight},
-        TreeRow{"Gameplay", 1, true, false, ui_theme::EditorIconRole::EditorCollection},
-    };
-    // Layers are visibility/lock buckets for level partitioning: every object belongs
-    // to exactly one, and a layer carries no transform.  Names are partition names.
-    constexpr std::array kLayerRows{
-        TreeRow{"Default · 9", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
-        TreeRow{"Architecture · 18", 0, false, true, ui_theme::EditorIconRole::EditorLayer},
-        TreeRow{"Props · 27", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
-        TreeRow{"Lighting · 5", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
-        TreeRow{"Gameplay · 12", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
-        TreeRow{"Blockout Notes · 4", 0, false, false, ui_theme::EditorIconRole::EditorLayer},
-    };
-    // Sets are named selections: store a selection now, restore it later.  No transform,
-    // and an object may belong to several.  Names must read as saved selections, not as
-    // hierarchy groups — "Tank Assembly" would read as a group and blur the distinction.
-    constexpr std::array kSetRows{
-        TreeRow{"Last Selection · 8", 0, false, true, ui_theme::EditorIconRole::EditorSelectionSet},
-        TreeRow{"Review Queue · 3", 0, false, false, ui_theme::EditorIconRole::EditorSelectionSet},
-        TreeRow{"Trim Pass · 12", 0, false, false, ui_theme::EditorIconRole::EditorSelectionSet},
-        TreeRow{"Lightmap Recook · 6", 0, false, false,
-                ui_theme::EditorIconRole::EditorSelectionSet},
-    };
-    std::span<const TreeRow> rows = kSceneRows;
-    if (activeTab == 1) {
-        rows = kLayerRows;
-    } else if (activeTab == 2) {
-        rows = kSetRows;
+    const std::size_t renderedTab = context.state.sceneTab;
+    const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(panel);
+    auto result = DrawEditorSceneHierarchy(
+        context.canvas, context.dguiContext,
+        {.rect = {.min = {.x = output.x, .y = output.y},
+                  .max = {.x = output.x + output.width, .y = output.y + output.height}},
+         .model = {.activeTab = static_cast<EditorSceneHierarchyTab>(renderedTab),
+                   .rows = modelRows.Unwrap(),
+                   .filter = context.state.sceneTreeFilters[renderedTab],
+                   .scrollOffset = context.state.sceneTreeScrollOffsets[renderedTab]},
+         .fonts = {.body = *body, .annotation = *annotation},
+         .style = {.panel = context.palette.browser,
+                   .header = context.palette.toolbar,
+                   .headerShadow = context.palette.shadow,
+                   .inset = context.palette.inset,
+                   .border = context.palette.border,
+                   .raisedHover = context.palette.raisedHover,
+                   .surfaceSelected = context.palette.surfaceSelected,
+                   .accent = context.palette.accent,
+                   .text = context.palette.text,
+                   .textSecondary = context.palette.textSecondary,
+                   .textMuted = context.palette.textMuted},
+         .input = context.inputState,
+         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+         .interactionEnabled = context.interactionEnabled});
+    if (result.IsErr()) {
+        return Result<void>::Err(std::move(result).TakeError());
     }
-    auto& rowVisibility = context.state.sceneTreeVisible[activeTab];
-    auto& rowLocks = context.state.sceneTreeLocked[activeTab];
-
-    const auto sceneRowVisible = [&](std::size_t rowIndex) {
-        if (activeTab != 0 || rows[rowIndex].depth == 0) {
-            return true;
-        }
-        int requiredParentDepth = rows[rowIndex].depth - 1;
-        for (std::size_t ancestor = rowIndex; ancestor-- > 0 && requiredParentDepth >= 0;) {
-            if (rows[ancestor].depth != requiredParentDepth) {
-                continue;
-            }
-            if (!context.state.sceneTreeExpanded[ancestor]) {
-                return false;
-            }
-            --requiredParentDepth;
-        }
-        return requiredParentDepth < 0;
-    };
-
-    float y = panel.y + 59.0F;
-    for (std::size_t index = 0; index < rows.size(); ++index) {
-        if (!sceneRowVisible(index)) {
-            continue;
-        }
-        const EditorUiPreviewRect row{panel.x, y, panel.width, 23.0F};
-        const EditorUiPreviewRect rowContent{row.x, row.y, row.width - 48.0F, row.height};
-        const EditorUiPreviewRect eyeRect{row.x + row.width - 40.0F, row.y + 5.0F, 13.0F, 13.0F};
-        const EditorUiPreviewRect lockRect{row.x + row.width - 21.0F, row.y + 5.0F, 13.0F, 13.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "scene-tree-row", rowContent);
-        const Interaction eyeInteraction = Hit(context, "scene-tree-visibility", eyeRect);
-        const Interaction lockInteraction = Hit(context, "scene-tree-lock", lockRect);
-        ImGui::PopID();
-        if (eyeInteraction.clicked) {
-            rowVisibility[index] = !rowVisibility[index];
-        }
-        if (lockInteraction.clicked) {
-            rowLocks[index] = !rowLocks[index];
-        }
-        const float indent = 8.0F + static_cast<float>(rows[index].depth) * 14.0F;
-        const EditorUiPreviewRect chevronRect{row.x + indent, row.y + 6.0F, 11.0F, 11.0F};
-        if (activeTab == 0 && rows[index].folder) {
-            const auto outputChevron = context.drawList.ToOutput(chevronRect);
-            const bool chevronClicked =
-                interaction.clicked &&
-                ContainsScreenPoint(outputChevron, context.inputState.pointerPosition);
-            const bool rowDoubleClicked =
-                interaction.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-            if (chevronClicked || rowDoubleClicked) {
-                context.state.sceneTreeExpanded[index] = !context.state.sceneTreeExpanded[index];
-            }
-        }
-        if (rows[index].selected) {
-            Fill(context.drawList, row, context.palette.surfaceSelected);
-            Fill(context.drawList, {row.x, row.y, 2.0F, row.height}, context.palette.accent);
-        } else if (interaction.hovered) {
-            // Tree rows are content, not raised controls. Match the inspector section's
-            // restrained layering: a small flat tone shift is enough for hover feedback.
-            Fill(context.drawList, row, context.palette.raisedHover);
-        }
-        if (rows[index].folder) {
-            const bool expanded = activeTab != 0 || context.state.sceneTreeExpanded[index];
-            auto chevron = Icon(context,
-                                expanded ? ui_theme::EditorIconRole::EditorChevronDown
-                                         : ui_theme::EditorIconRole::EditorChevronRight,
-                                chevronRect, context.palette.textMuted);
-            if (chevron.IsErr()) {
-                return chevron;
-            }
-        }
-        auto rowIcon =
-            Icon(context, rows[index].icon, {row.x + indent + 15.0F, row.y + 4.0F, 15.0F, 15.0F},
-                 rows[index].selected ? context.palette.text : context.palette.textSecondary);
-        if (rowIcon.IsErr()) {
-            return rowIcon;
-        }
-        TextVerticalCenter(context, row, rows[index].label,
-                           rows[index].selected ? context.palette.text
-                                                : context.palette.textSecondary,
-                           indent + 35.0F, kFontBody);
-        const bool visible = rowVisibility[index];
-        auto eye = Icon(
-            context,
-            visible ? ui_theme::EditorIconRole::EditorVisibility
-                    : ui_theme::EditorIconRole::EditorVisibilityOff,
-            eyeRect,
-            visible ? (eyeInteraction.hovered ? context.palette.text : context.palette.textMuted)
-                    : (eyeInteraction.hovered ? context.palette.textSecondary
-                                              : WithAlpha(context.palette.textMuted, 88)));
-        if (eye.IsErr()) {
-            return eye;
-        }
-        const bool locked = rowLocks[index];
-        auto lock = Icon(
-            context,
-            locked ? ui_theme::EditorIconRole::EditorLock : ui_theme::EditorIconRole::EditorUnlock,
-            lockRect,
-            locked
-                ? (lockInteraction.hovered ? context.palette.text : context.palette.textSecondary)
-                : (lockInteraction.hovered ? context.palette.textSecondary
-                                           : WithAlpha(context.palette.textMuted, 72)));
-        if (lock.IsErr()) {
-            return lock;
-        }
-        y += 23.0F;
-    }
-    return Result<void>::Ok();
+    return ApplyPreviewHierarchyResult(context.state, renderedTab, modelRows.Unwrap(),
+                                       result.Unwrap());
 }
 
 void DrawInspectorInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
@@ -3236,14 +3234,9 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     };
     Fill(context.drawList, parent, context.palette.canvas, kWorkspacePanelRounding);
 
-    Fill(context.drawList, layout.scenePanel, context.palette.browser, kWorkspacePanelRounding);
-    auto tabs = DrawSceneTabs(context, layout.scenePanel);
-    if (tabs.IsErr()) {
-        return tabs;
-    }
-    auto tree = DrawSceneTree(context, layout.scenePanel);
-    if (tree.IsErr()) {
-        return tree;
+    auto hierarchy = DrawSceneHierarchySurface(context, layout.scenePanel);
+    if (hierarchy.IsErr()) {
+        return hierarchy;
     }
 
     auto inspector = DrawInspector(context, layout.contextInspector);
