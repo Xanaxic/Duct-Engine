@@ -1,6 +1,7 @@
 duct_add_gtest(duct_test_editor_surfaces
     SOURCES
         test_editor_asset_browser_model_contract.cpp
+        test_editor_asset_browser_surface_contract.cpp
         test_editor_context_toolbar_contract.cpp
         test_editor_global_toolbar_contract.cpp
         test_editor_inspector_surface_contract.cpp

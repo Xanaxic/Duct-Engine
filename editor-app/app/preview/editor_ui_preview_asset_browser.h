@@ -1,6 +1,7 @@
 #pragma once
 
-#include "engine/ui/editor_surfaces/editor_asset_browser_model.h"
+#include "engine/core/error/result.h"
+#include "engine/ui/editor_surfaces/editor_asset_browser_surface.h"
 
 #include <array>
 #include <cstddef>
@@ -11,6 +12,8 @@ namespace duct::editor {
 using EditorUiPreviewAssetViewMode = EditorAssetBrowserViewMode;
 using EditorUiPreviewAssetFilter = EditorAssetBrowserFilter;
 using EditorUiPreviewAssetSort = EditorAssetBrowserSort;
+
+inline constexpr std::size_t kEditorUiPreviewAssetCount = 12;
 
 struct EditorUiPreviewAssetBrowserState {
     static constexpr std::size_t kFolderCount = 11;
@@ -26,17 +29,20 @@ struct EditorUiPreviewAssetBrowserState {
     EditorUiPreviewAssetViewMode viewMode = EditorUiPreviewAssetViewMode::Grid;
     EditorUiPreviewAssetFilter filter = EditorUiPreviewAssetFilter::All;
     EditorUiPreviewAssetSort sort = EditorUiPreviewAssetSort::Name;
-    std::size_t thumbnailSize = 1;
-    float sourcesWidth = 232.0F;
-    float sourceScroll = 0.0F;
-    float contentScroll = 0.0F;
-    bool sourcesOpen = true;
-    bool searchFocused = false;
-    bool addMenuOpen = false;
-    bool filterMenuOpen = false;
-    bool sortMenuOpen = false;
+    EditorAssetBrowserThumbnailSize thumbnailSize = EditorAssetBrowserThumbnailSize::Medium;
+    EditorAssetBrowserUiState uiState{};
     std::string search;
     std::string actionStatus;
+};
+
+struct EditorUiPreviewAssetBrowserFrameModel {
+    std::array<EditorAssetBrowserFolderModel, EditorUiPreviewAssetBrowserState::kFolderCount>
+        folders{};
+    std::array<EditorAssetBrowserAssetModel, kEditorUiPreviewAssetCount> assets{};
+    std::size_t assetCount = 0;
+
+    [[nodiscard]] auto Model(const EditorUiPreviewAssetBrowserState& state) const
+        -> EditorAssetBrowserModel;
 };
 
 void NavigateEditorUiPreviewAssetFolder(EditorUiPreviewAssetBrowserState& state,
@@ -48,5 +54,12 @@ CanNavigateEditorUiPreviewAssetForward(const EditorUiPreviewAssetBrowserState& s
     -> bool;
 void NavigateEditorUiPreviewAssetBack(EditorUiPreviewAssetBrowserState& state);
 void NavigateEditorUiPreviewAssetForward(EditorUiPreviewAssetBrowserState& state);
+
+[[nodiscard]] auto
+BuildEditorUiPreviewAssetBrowserFrameModel(const EditorUiPreviewAssetBrowserState& state)
+    -> Result<EditorUiPreviewAssetBrowserFrameModel>;
+[[nodiscard]] auto ApplyEditorUiPreviewAssetBrowserResult(EditorUiPreviewAssetBrowserState& state,
+                                                          const EditorAssetBrowserResult& result)
+    -> Result<void>;
 
 } // namespace duct::editor

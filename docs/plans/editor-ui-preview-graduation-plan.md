@@ -28,7 +28,7 @@ Editor 的唯一实现。
 - `editor_ui_preview_workspace.cpp` 同时持有绘制算法、布局、交互、临时 UI 状态、假业务数据和
   页面组合。
 - Preview 剩余工作区仍直接调用 Dear ImGui / `ImDrawList`；架构检查从迁移前的 261 条 native UI
-  边界违规降至当前 180 条。
+  边界违规降至当前 139 条。
 - DGUI 已覆盖 typed foreground、multicolor fill、outline circle 和当前滚轮/拖拽/键盘输入；
   剩余 Preview native 绘制仍暴露 Bezier、椭圆和凸多边形等待补 primitive 的缺口。
 - 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
@@ -190,12 +190,14 @@ Transform body relief 高度与 row advance 的批准差异，不在抽离时擅
 186 项降至 180 项，2560×1392 的 16 个批准场景继续逐像素命中 G0 baseline。正式反射写回
 `InspectorPanel` 尚未切换 consumer，本批没有改其产品合同。
 
-Asset Browser graduation 已先完成 model/layout foundation：正式 borrowed model 使用稳定字符串身份
-表达 folder/asset，shared projection 单点拥有目录折叠、search/filter/sort，shared layout 单点拥有
-toolbar compact geometry、Sources splitter clamp、grid/list 以及按需预留的非 overlay scrollbar gutter。
-现有 Preview renderer 已直接消费这些合同并删除原有重复算法；模拟目录成员关系、导航历史和状态执行
-仍留在 app-private adapter。完整 Asset Browser drawing/typed intent surface 是下一批，不把本批基础误写
-成正式 Asset Database workflow 已接通。
+Asset Browser graduation 已完成完整 shared surface：正式 borrowed model 使用稳定字符串身份表达
+folder/asset，shared projection 单点拥有目录折叠、search/filter/sort，shared layout 单点拥有 toolbar
+compact geometry、Sources splitter clamp、grid/list 以及按需预留的非 overlay scrollbar gutter；无状态
+`EditorAssetBrowserSurface` 通过 DGUI 绘制 toolbar、Sources、grid/list、menu、splitter 与 scrollbar，所有
+导航、选择、筛选、缩放、滚动和 action request 均返回 owning typed intent。Preview adapter 只保留 mock
+catalog/membership、导航历史、Session 状态映射和 intent 执行，旧 workspace Asset Browser renderer 已删除。
+UI boundary 报告由 180 项降至 139 项，2560×1392 的 16 个批准场景继续逐像素命中 G0 baseline。
+这不代表正式 Asset Database workflow 已接通；真实 filesystem/database/action owner 仍是后续产品接线。
 
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。

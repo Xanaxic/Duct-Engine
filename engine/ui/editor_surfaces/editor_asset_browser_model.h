@@ -78,6 +78,8 @@ struct EditorAssetBrowserModel {
     EditorAssetBrowserFilter filter = EditorAssetBrowserFilter::All;
     EditorAssetBrowserSort sort = EditorAssetBrowserSort::Name;
     EditorAssetBrowserThumbnailSize thumbnailSize = EditorAssetBrowserThumbnailSize::Medium;
+    bool canNavigateBack = false;
+    bool canNavigateForward = false;
 };
 
 struct EditorAssetBrowserContentLayout {
@@ -122,20 +124,23 @@ struct EditorAssetBrowserSplitLayout {
 [[nodiscard]] auto ProjectEditorAssetBrowserAssets(const EditorAssetBrowserModel& model)
     -> Result<std::vector<std::size_t>>;
 
+[[nodiscard]] auto ComputeEditorAssetBrowserContentLayout(
+    float availableWidth, float availableHeight, std::size_t itemCount,
+    EditorAssetBrowserViewMode viewMode, EditorAssetBrowserThumbnailSize thumbnailSize,
+    float uiScale = 1.0F) -> Result<EditorAssetBrowserContentLayout>;
 [[nodiscard]] auto
-ComputeEditorAssetBrowserContentLayout(float availableWidth, float availableHeight,
-                                       std::size_t itemCount, EditorAssetBrowserViewMode viewMode,
-                                       EditorAssetBrowserThumbnailSize thumbnailSize)
-    -> Result<EditorAssetBrowserContentLayout>;
-[[nodiscard]] auto ComputeEditorAssetBrowserSourceLayout(float availableWidth,
-                                                         float availableHeight,
-                                                         std::size_t visibleFolderCount)
+ComputeEditorAssetBrowserSourceLayout(float availableWidth, float availableHeight,
+                                      std::size_t visibleFolderCount, float uiScale = 1.0F)
     -> Result<EditorAssetBrowserSourceLayout>;
 [[nodiscard]] auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar,
-                                                          bool filterActive)
+                                                          bool filterActive, float uiScale = 1.0F)
     -> Result<EditorAssetBrowserToolbarLayout>;
 [[nodiscard]] auto
 ComputeEditorAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth, bool sourcesOpen)
+    -> Result<EditorAssetBrowserSplitLayout>;
+[[nodiscard]] auto ComputeEditorAssetBrowserSplitLayout(float bodyWidth,
+                                                        float preferredSourcesWidth,
+                                                        bool sourcesOpen, float uiScale)
     -> Result<EditorAssetBrowserSplitLayout>;
 
 } // namespace duct::editor
