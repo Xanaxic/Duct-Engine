@@ -10,10 +10,22 @@ using namespace duct::editor;
 
 TEST(EditorUiPreviewScenario, ParsesAndNamesEverySupportedScenario) {
     constexpr std::string_view kScenarioIds[]{
-        "scene-default",     "scene-move",        "scene-rotate",
-        "scene-scale",       "scene-transform",   "scene-pivot",
-        "scene-create",      "scene-deck-closed", "scene-select-options-collapsed",
-        "materials-default", "animation-default", "profiler-default",
+        "scene-default",
+        "scene-move",
+        "scene-rotate",
+        "scene-scale",
+        "scene-transform",
+        "scene-pivot",
+        "scene-create",
+        "scene-deck-closed",
+        "scene-select-options-collapsed",
+        "scene-hierarchy-layers",
+        "scene-hierarchy-sets",
+        "scene-hierarchy-collapsed",
+        "scene-hierarchy-visibility-lock",
+        "materials-default",
+        "animation-default",
+        "profiler-default",
     };
 
     for (const std::string_view id : kScenarioIds) {
@@ -51,6 +63,14 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
          EditorSceneTool::Select, false, true},
         {EditorUiPreviewScenario::SceneSelectOptionsCollapsed, EditorUiPreviewWorkspacePage::Scene,
          EditorSceneTool::Select, true, false},
+        {EditorUiPreviewScenario::SceneHierarchyLayers, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::SceneHierarchySets, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::SceneHierarchyCollapsed, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::SceneHierarchyVisibilityLock, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::MaterialsDefault, EditorUiPreviewWorkspacePage::Materials,
          EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::AnimationDefault, EditorUiPreviewWorkspacePage::Animation,
@@ -74,6 +94,38 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
         EXPECT_EQ(session.workspace.contextDeckOpen, testCase.contextDeckOpen);
         EXPECT_EQ(session.workspace.toolSections[EditorSceneToolIndex(testCase.selectedTool)][0],
                   testCase.primarySectionExpanded);
+    }
+}
+
+TEST(EditorUiPreviewScenario, InitializesHierarchyProtectionStatesFromCleanDefaults) {
+    struct Case {
+        EditorUiPreviewScenario scenario;
+        std::size_t tab;
+        bool architectureExpanded;
+        bool selectedVisible;
+        bool selectedLocked;
+    };
+    constexpr Case kCases[]{
+        {EditorUiPreviewScenario::SceneHierarchyLayers, 1, true, true, false},
+        {EditorUiPreviewScenario::SceneHierarchySets, 2, true, true, false},
+        {EditorUiPreviewScenario::SceneHierarchyCollapsed, 0, false, true, false},
+        {EditorUiPreviewScenario::SceneHierarchyVisibilityLock, 0, true, false, true},
+    };
+
+    for (const Case& testCase : kCases) {
+        EditorUiPreviewSession session;
+        session.workspace.sceneTab = 2;
+        session.workspace.sceneTreeExpanded[1] = false;
+        session.workspace.sceneTreeVisible[0][6] = false;
+        session.workspace.sceneTreeLocked[0][6] = true;
+
+        auto initialized = InitializeEditorUiPreviewScenario(testCase.scenario, session);
+
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        EXPECT_EQ(session.workspace.sceneTab, testCase.tab);
+        EXPECT_EQ(session.workspace.sceneTreeExpanded[1], testCase.architectureExpanded);
+        EXPECT_EQ(session.workspace.sceneTreeVisible[0][6], testCase.selectedVisible);
+        EXPECT_EQ(session.workspace.sceneTreeLocked[0][6], testCase.selectedLocked);
     }
 }
 

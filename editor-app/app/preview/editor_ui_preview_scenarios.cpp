@@ -11,6 +11,14 @@ namespace duct::editor {
 
 namespace {
 
+enum class HierarchyScenarioState : std::uint8_t {
+    Default,
+    Layers,
+    Sets,
+    ArchitectureCollapsed,
+    SelectedHiddenLocked,
+};
+
 struct ScenarioEntry {
     EditorUiPreviewScenario scenario;
     std::string_view id;
@@ -18,6 +26,7 @@ struct ScenarioEntry {
     EditorSceneTool selectedSceneTool = EditorSceneTool::Select;
     bool contextDeckOpen = true;
     bool collapsePrimaryToolSection = false;
+    HierarchyScenarioState hierarchy = HierarchyScenarioState::Default;
 };
 
 constexpr std::array kScenarios{
@@ -40,6 +49,19 @@ constexpr std::array kScenarios{
     ScenarioEntry{EditorUiPreviewScenario::SceneSelectOptionsCollapsed,
                   "scene-select-options-collapsed", EditorUiPreviewWorkspacePage::Scene,
                   EditorSceneTool::Select, true, true},
+    ScenarioEntry{EditorUiPreviewScenario::SceneHierarchyLayers, "scene-hierarchy-layers",
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Layers},
+    ScenarioEntry{EditorUiPreviewScenario::SceneHierarchySets, "scene-hierarchy-sets",
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Sets},
+    ScenarioEntry{EditorUiPreviewScenario::SceneHierarchyCollapsed, "scene-hierarchy-collapsed",
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::ArchitectureCollapsed},
+    ScenarioEntry{EditorUiPreviewScenario::SceneHierarchyVisibilityLock,
+                  "scene-hierarchy-visibility-lock", EditorUiPreviewWorkspacePage::Scene,
+                  EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::SelectedHiddenLocked},
     ScenarioEntry{EditorUiPreviewScenario::MaterialsDefault, "materials-default",
                   EditorUiPreviewWorkspacePage::Materials},
     ScenarioEntry{EditorUiPreviewScenario::AnimationDefault, "animation-default",
@@ -89,6 +111,23 @@ auto InitializeEditorUiPreviewScenario(EditorUiPreviewScenario scenario,
     session.workspace.contextDeckOpen = entry->contextDeckOpen;
     if (entry->collapsePrimaryToolSection) {
         session.workspace.toolSections[EditorSceneToolIndex(entry->selectedSceneTool)][0] = false;
+    }
+    switch (entry->hierarchy) {
+    case HierarchyScenarioState::Default:
+        break;
+    case HierarchyScenarioState::Layers:
+        session.workspace.sceneTab = 1;
+        break;
+    case HierarchyScenarioState::Sets:
+        session.workspace.sceneTab = 2;
+        break;
+    case HierarchyScenarioState::ArchitectureCollapsed:
+        session.workspace.sceneTreeExpanded[1] = false;
+        break;
+    case HierarchyScenarioState::SelectedHiddenLocked:
+        session.workspace.sceneTreeVisible[0][6] = false;
+        session.workspace.sceneTreeLocked[0][6] = true;
+        break;
     }
     return Result<void>::Ok();
 }

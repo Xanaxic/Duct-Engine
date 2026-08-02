@@ -100,7 +100,8 @@ Preview 用固定 fixture 构造同样的 ViewModel 和 UiState；正式 Workben
 完成门：当前 Preview 可重复生成同一套视觉证据。
 
 当前检查点：Scene / Materials / Animation / Profiler 四个默认页以及 Scene 七种工具、Context Deck
-关闭和 Select 主区折叠共 12 个状态已纳入 typed scenario matrix，
+关闭、Select 主区折叠、Hierarchy 的 Layers / Sets、目录折叠和可见/锁定共 16 个状态已纳入
+typed scenario matrix，
 统一使用 app-owned GPU readback。主视觉基准来自当前真实 2560×1440 显示器的最大化工作区：
 100% DPI、client/framebuffer 2560×1392；每个场景均要求三次独立启动的像素 SHA-256 与批准
 PNG 逐字节一致。捕获期间产品交互被显式关闭，窗口启动阶段的临时约束也不再覆盖用户持有的
@@ -128,7 +129,7 @@ list。Scene Tool Rail 现已完整改走 typed key/input state、Canvas HitTarg
 Canvas draw；Q/W/E/R/T/Insert/Shift+A、工具按钮和 Context Deck toggle 的产品语义仍由 Preview
 state owner 持有。Workspace 其余绘制与临时 native-font bridge 留在后续批次。Preview 目录的 raw
 native include owner 从 5 个降到 2 个；后续 shared surface 继续把 UI boundary 报告降至 186 项。
-2560×1392 的 12 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
+2560×1392 的 16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 
@@ -151,7 +152,7 @@ Context Deck 状态，只把本帧 intent 应用回 Session。Scene Context Deck
 native-free 的 `EditorSceneContextDeck` surface：七种工具使用 typed variant model，折叠、section、
 scroll、choice、toggle、filter、create type 与 pivot action 都返回 owning typed intent；旧 renderer
 及其 deck-only helper 已整段删除。100%/125% Tool Rail 几何、点击 intent、无 Tooltip 渲染和
-Context Deck model/domain 合同已有单元测试，2560×1392 的 12 场景视觉矩阵继续逐像素命中 G0
+Context Deck model/domain 合同已有单元测试，2560×1392 的 16 场景视觉矩阵继续逐像素命中 G0
 baseline。其余 Visual Kit 仍待后续批次。
 
 完成门：每个视觉状态有确定几何测试，并进入截图矩阵。
