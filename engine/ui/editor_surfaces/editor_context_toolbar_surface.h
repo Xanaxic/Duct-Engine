@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/editor_surfaces/editor_scene_tool.h"
 #include "engine/ui/editor_surfaces/editor_workspace_page.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
@@ -12,16 +13,6 @@
 #include <vector>
 
 namespace duct::editor {
-
-enum class EditorSceneTool : std::uint8_t {
-    Select,
-    Move,
-    Rotate,
-    Scale,
-    Transform,
-    Pivot,
-    Create,
-};
 
 enum class EditorCoordinateSpace : std::uint8_t {
     World,

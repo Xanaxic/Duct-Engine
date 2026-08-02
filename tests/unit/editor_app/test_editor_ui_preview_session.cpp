@@ -10,7 +10,7 @@ TEST(EditorUiPreviewSession, DefaultsToApprovedSceneState) {
     EXPECT_EQ(session.surface.activeWorkspacePage, EditorUiPreviewWorkspacePage::Scene);
     EXPECT_EQ(session.surface.selectedDebugConfiguration, 0U);
     EXPECT_FALSE(session.surface.debugSessionActive);
-    EXPECT_EQ(session.workspace.selectedTool, 0U);
+    EXPECT_EQ(session.workspace.selectedTool, EditorSceneTool::Select);
     EXPECT_EQ(session.workspace.sceneTab, 0U);
     EXPECT_EQ(session.workspace.assetBrowser.folder, 3U);
     EXPECT_TRUE(session.workspace.contextDeckOpen);

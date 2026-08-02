@@ -15,7 +15,7 @@ struct ScenarioEntry {
     EditorUiPreviewScenario scenario;
     std::string_view id;
     EditorUiPreviewWorkspacePage page;
-    std::size_t selectedSceneTool = 0;
+    EditorSceneTool selectedSceneTool = EditorSceneTool::Select;
     bool contextDeckOpen = true;
     bool collapsePrimaryToolSection = false;
 };
@@ -24,22 +24,22 @@ constexpr std::array kScenarios{
     ScenarioEntry{EditorUiPreviewScenario::SceneDefault, "scene-default",
                   EditorUiPreviewWorkspacePage::Scene},
     ScenarioEntry{EditorUiPreviewScenario::SceneMove, "scene-move",
-                  EditorUiPreviewWorkspacePage::Scene, 1},
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Move},
     ScenarioEntry{EditorUiPreviewScenario::SceneRotate, "scene-rotate",
-                  EditorUiPreviewWorkspacePage::Scene, 2},
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Rotate},
     ScenarioEntry{EditorUiPreviewScenario::SceneScale, "scene-scale",
-                  EditorUiPreviewWorkspacePage::Scene, 3},
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Scale},
     ScenarioEntry{EditorUiPreviewScenario::SceneTransform, "scene-transform",
-                  EditorUiPreviewWorkspacePage::Scene, 4},
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Transform},
     ScenarioEntry{EditorUiPreviewScenario::ScenePivot, "scene-pivot",
-                  EditorUiPreviewWorkspacePage::Scene, 5},
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Pivot},
     ScenarioEntry{EditorUiPreviewScenario::SceneCreate, "scene-create",
-                  EditorUiPreviewWorkspacePage::Scene, 6},
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Create},
     ScenarioEntry{EditorUiPreviewScenario::SceneDeckClosed, "scene-deck-closed",
-                  EditorUiPreviewWorkspacePage::Scene, 0, false},
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, false},
     ScenarioEntry{EditorUiPreviewScenario::SceneSelectOptionsCollapsed,
-                  "scene-select-options-collapsed", EditorUiPreviewWorkspacePage::Scene, 0, true,
-                  true},
+                  "scene-select-options-collapsed", EditorUiPreviewWorkspacePage::Scene,
+                  EditorSceneTool::Select, true, true},
     ScenarioEntry{EditorUiPreviewScenario::MaterialsDefault, "materials-default",
                   EditorUiPreviewWorkspacePage::Materials},
     ScenarioEntry{EditorUiPreviewScenario::AnimationDefault, "animation-default",
@@ -88,7 +88,7 @@ auto InitializeEditorUiPreviewScenario(EditorUiPreviewScenario scenario,
     session.workspace.selectedTool = entry->selectedSceneTool;
     session.workspace.contextDeckOpen = entry->contextDeckOpen;
     if (entry->collapsePrimaryToolSection) {
-        session.workspace.toolSections[entry->selectedSceneTool][0] = false;
+        session.workspace.toolSections[EditorSceneToolIndex(entry->selectedSceneTool)][0] = false;
     }
     return Result<void>::Ok();
 }

@@ -1,6 +1,6 @@
 # Editor UI Preview 正式化迁移计划
 
-Status: in progress; G0 capture and Preview Session foundations established
+Status: in progress; G0 matrix and first shared workspace surfaces established
 
 Branch: `codex/editor-ui-preview`
 
@@ -27,8 +27,8 @@ Editor 的唯一实现。
 
 - `editor_ui_preview_workspace.cpp` 同时持有绘制算法、布局、交互、临时 UI 状态、假业务数据和
   页面组合。
-- Preview 仍直接调用 Dear ImGui / `ImDrawList`；当前架构检查会报告 261 条 native UI 边界
-  违规。
+- Preview 剩余工作区仍直接调用 Dear ImGui / `ImDrawList`；架构检查从迁移前的 261 条 native UI
+  边界违规降至当前 186 条。
 - 当前 DGUI Canvas 和输入合同不足以无损承接 Preview：缺少渐变矩形、Bezier、椭圆、凸多边形、
   前景绘制，以及完整的滚轮、拖拽、光标、键盘事件合同。
 - 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
@@ -99,7 +99,8 @@ Preview 用固定 fixture 构造同样的 ViewModel 和 UiState；正式 Workben
 
 完成门：当前 Preview 可重复生成同一套视觉证据。
 
-当前检查点：Scene / Materials / Animation / Profiler 四个默认页已纳入 typed scenario matrix，
+当前检查点：Scene / Materials / Animation / Profiler 四个默认页以及 Scene 七种工具、Context Deck
+关闭和 Select 主区折叠共 12 个状态已纳入 typed scenario matrix，
 统一使用 app-owned GPU readback。主视觉基准来自当前真实 2560×1440 显示器的最大化工作区：
 100% DPI、client/framebuffer 2560×1392；每个场景均要求三次独立启动的像素 SHA-256 与批准
 PNG 逐字节一致。捕获期间产品交互被显式关闭，窗口启动阶段的临时约束也不再覆盖用户持有的
@@ -126,8 +127,8 @@ typed layer 区分 Window 与 draw-only Foreground，Tool Rail tooltip 不再取
 list。Scene Tool Rail 现已完整改走 typed key/input state、Canvas HitTarget 和 Window/Foreground
 Canvas draw；Q/W/E/R/T/Insert/Shift+A、工具按钮和 Context Deck toggle 的产品语义仍由 Preview
 state owner 持有。Workspace 其余绘制与临时 native-font bridge 留在后续批次。Preview 目录的 raw
-native include owner 从 5 个降到 2 个，UI boundary 报告从 261 项降到 231 项；2560×1392 四个默认
-页面的 GPU 捕获均与 G0 baseline 逐字节一致。
+native include owner 从 5 个降到 2 个；后续 shared surface 继续把 UI boundary 报告降至 186 项。
+2560×1392 的 12 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 
@@ -146,9 +147,12 @@ native include owner 从 5 个降到 2 个，UI boundary 报告从 261 项降到
 当前检查点：Scene、Materials、Animation、Profiler 四组 Tool Rail 已统一迁移到正式、无状态的
 `DuctToolRail`，短组分割提取为 `DuctCompactDivider`。Tooltip 是 item 的显式可选契约；没有声明
 Tooltip 的页面 Rail 不依赖字体，也不会产生悬浮卡片。Preview 仍拥有 selected tool、快捷键与
-Context Deck 状态，只把本帧 intent 应用回 Session；100%/125% 几何、点击 intent 和无 Tooltip
-渲染已有单元测试，2560×1392 四页面视觉矩阵继续逐像素命中 G0 baseline。其余 Visual Kit 仍待
-后续批次。
+Context Deck 状态，只把本帧 intent 应用回 Session。Scene Context Deck 已成为正式、无状态、
+native-free 的 `EditorSceneContextDeck` surface：七种工具使用 typed variant model，折叠、section、
+scroll、choice、toggle、filter、create type 与 pivot action 都返回 owning typed intent；旧 renderer
+及其 deck-only helper 已整段删除。100%/125% Tool Rail 几何、点击 intent、无 Tooltip 渲染和
+Context Deck model/domain 合同已有单元测试，2560×1392 的 12 场景视觉矩阵继续逐像素命中 G0
+baseline。其余 Visual Kit 仍待后续批次。
 
 完成门：每个视觉状态有确定几何测试，并进入截图矩阵。
 

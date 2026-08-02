@@ -11,6 +11,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
+#include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -135,23 +136,7 @@ struct WorkspacePalette {
     return Result<WorkspacePalette>::Ok(palette);
 }
 
-// Scene tool indices.  The context deck and toolbar branch on these, so they are
-// named rather than written as bare literals: inserting a tool shifts every index
-// after it, and silent renumbering is how a branch ends up driving the wrong tool.
-enum class SceneTool : std::size_t {
-    Select = 0,
-    Move = 1,
-    Rotate = 2,
-    Scale = 3,
-    Transform = 4,
-    Pivot = 5,
-    Create = 6,
-};
 constexpr std::size_t kSceneToolCount = kEditorUiPreviewSceneToolCount;
-
-[[nodiscard]] constexpr auto Is(std::size_t tool, SceneTool which) noexcept -> bool {
-    return tool == static_cast<std::size_t>(which);
-}
 
 enum class InspectorSection : std::size_t {
     Transform = 0,
@@ -657,45 +642,18 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
     };
 }
 
-[[nodiscard]] auto ToEditorSceneTool(std::size_t selectedTool) -> Result<EditorSceneTool> {
-    switch (selectedTool) {
-    case 0:
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Select);
-    case 1:
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Move);
-    case 2:
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Rotate);
-    case 3:
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Scale);
-    case 4:
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Transform);
-    case 5:
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Pivot);
-    case 6:
-        return Result<EditorSceneTool>::Ok(EditorSceneTool::Create);
-    default:
-        return Result<EditorSceneTool>::Err(ErrorCode::InvalidData,
-                                            "Editor UI preview selected tool is out of range",
-                                            ErrorSubsystem::Editor);
-    }
-}
-
 [[nodiscard]] auto DrawContextToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
     -> Result<void> {
     auto fonts = ResolveContextToolbarFonts(context);
     if (fonts.IsErr()) {
         return Result<void>::Err(std::move(fonts).TakeError());
     }
-    auto selectedTool = ToEditorSceneTool(context.state.selectedTool);
-    if (selectedTool.IsErr()) {
-        return Result<void>::Err(std::move(selectedTool).TakeError());
-    }
     const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(toolbar);
     auto surface = DrawEditorSceneContextToolbar(
         context.canvas,
         {.rect = {.min = {.x = output.x, .y = output.y},
                   .max = {.x = output.x + output.width, .y = output.y + output.height}},
-         .model = {.selectedTool = selectedTool.Unwrap(),
+         .model = {.selectedTool = context.state.selectedTool,
                    .coordinateSpace = context.state.spaceLocal ? EditorCoordinateSpace::Local
                                                                : EditorCoordinateSpace::World,
                    .pivotMode =
@@ -895,7 +853,13 @@ constexpr std::array kProfilerTools{
                 return Result<void>::Err(std::move(keyResult).TakeError());
             }
             if (keyResult.Unwrap().pressed) {
-                context.state.selectedTool = index;
+                auto tool = EditorSceneToolFromIndex(index);
+                if (!tool.has_value()) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Scene tool shortcut index is out of range",
+                                             ErrorSubsystem::Editor);
+                }
+                context.state.selectedTool = *tool;
                 shortcutHandled = true;
                 break;
             }
@@ -906,7 +870,7 @@ constexpr std::array kProfilerTools{
                 return Result<void>::Err(std::move(createKey).TakeError());
             }
             if (createKey.Unwrap().pressed) {
-                context.state.selectedTool = static_cast<std::size_t>(SceneTool::Create);
+                context.state.selectedTool = EditorSceneTool::Create;
             }
         }
     }
@@ -957,7 +921,7 @@ constexpr std::array kProfilerTools{
                      .max = {.x = outputRail.x + outputRail.width,
                              .y = outputRail.y + outputRail.height}},
             .items = kSceneTools,
-            .selectedIndex = context.state.selectedTool,
+            .selectedIndex = EditorSceneToolIndex(context.state.selectedTool),
             .auxiliary =
                 editor_widgets::DuctToolRailAuxiliaryDesc{
                     .id = {.value = "toggle-context-deck"},
@@ -973,7 +937,13 @@ constexpr std::array kProfilerTools{
         return Result<void>::Err(std::move(result).TakeError());
     }
     if (result.Unwrap().activatedIndex.has_value()) {
-        context.state.selectedTool = *result.Unwrap().activatedIndex;
+        auto tool = EditorSceneToolFromIndex(*result.Unwrap().activatedIndex);
+        if (!tool.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Scene tool rail returned an invalid index",
+                                     ErrorSubsystem::Editor);
+        }
+        context.state.selectedTool = *tool;
     }
     if (result.Unwrap().auxiliaryPressed) {
         context.state.contextDeckOpen = !context.state.contextDeckOpen;
@@ -1064,31 +1034,6 @@ void DrawSectionHeader(DrawContext& context, float x, float y, float width,
                        kFontPanelTitle);
 }
 
-void DrawDeckSectionHeader(DrawContext& context, float x, float y, float width,
-                           std::string_view label, bool expanded) {
-    constexpr float kHeight = 22.0F;
-    const EditorUiPreviewRect header{x, y, width, kHeight};
-    const float chevronX = header.x + 12.0F;
-    const float chevronY = header.y + header.height * 0.5F;
-    if (expanded) {
-        context.drawList.AddLine({chevronX - 3.0F, chevronY - 2.0F}, {chevronX, chevronY + 1.0F},
-                                 context.palette.textMuted, 1.0F);
-        context.drawList.AddLine({chevronX, chevronY + 1.0F}, {chevronX + 3.0F, chevronY - 2.0F},
-                                 context.palette.textMuted, 1.0F);
-    } else {
-        context.drawList.AddLine({chevronX - 1.0F, chevronY - 3.0F}, {chevronX + 2.0F, chevronY},
-                                 context.palette.textMuted, 1.0F);
-        context.drawList.AddLine({chevronX + 2.0F, chevronY}, {chevronX - 1.0F, chevronY + 3.0F},
-                                 context.palette.textMuted, 1.0F);
-    }
-
-    ImFont* sectionFont = context.typography.deckSectionTitle;
-    IM_ASSERT(sectionFont != nullptr);
-    const ImVec2 labelSize = Measure(context, *sectionFont, label, kFontPanelTitle);
-    Text(context, *sectionFont, {header.x + 22.0F, header.y + (header.height - labelSize.y) * 0.5F},
-         label, context.palette.textSecondary, kFontPanelTitle);
-}
-
 void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enabled) {
     const EditorUiPreviewRect box{rect.x + rect.width - 14.0F,
                                   rect.y + (rect.height - 14.0F) * 0.5F, 14.0F, 14.0F};
@@ -1108,27 +1053,6 @@ void DrawDeckInsetControlSurface(DrawContext& context, const EditorUiPreviewRect
     Stroke(context.drawList, rect, WithAlpha(context.palette.border, 96), rounding);
 }
 
-void DrawDeckField(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view value) {
-    DrawDeckInsetControlSurface(context, rect);
-    TextVerticalCenter(context, rect, value, context.palette.text, 7.0F, kFontBody);
-}
-
-[[nodiscard]] auto DrawDeckSegmentButton(DrawContext& context, const char* id,
-                                         const EditorUiPreviewRect& rect, std::string_view label,
-                                         bool active) -> bool {
-    const Interaction interaction = Hit(context, id, rect);
-    if (active && !interaction.pressed) {
-        Fill(context.drawList, rect, context.palette.accent, 1.0F);
-    } else if (active && interaction.pressed) {
-        Fill(context.drawList, rect, context.palette.accentBorder, 1.0F);
-    } else if (interaction.hovered) {
-        Fill(context.drawList, rect, context.palette.controlHover, 1.0F);
-    }
-    TextCentered(context, rect, label,
-                 active ? context.palette.textOnAccent : context.palette.textSecondary, kFontBody);
-    return interaction.clicked;
-}
-
 void DrawField(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view value) {
     DrawDeckInsetControlSurface(context, rect);
     TextVerticalCenter(context, rect, value, context.palette.text, 7.0F, kFontBody);
@@ -1142,500 +1066,371 @@ void DrawField(DrawContext& context, const EditorUiPreviewRect& rect, std::strin
                 context.palette.textSecondary);
 }
 
-// Shared deck row geometry.  Every row in the context deck uses the same left inset,
-// control column and pitch, so a label row, a dropdown row and the X/Y/Z field row all
-// line up on the same edges.
-constexpr float kDeckInset = 9.0F;
-constexpr float kDeckControlX = 88.0F; // offset from deck.x where value controls start
-constexpr float kDeckRowHeight = 25.0F;
-constexpr float kDeckControlHeight = 22.0F;
-
 void DrawDeckRowLabel(DrawContext& context, float x, float y, std::string_view label) {
     TextVerticalCenter(context, {x, y, 74.0F, 25.0F}, label, context.palette.textMuted, 8.0F,
                        kFontBody);
 }
 
-void DrawSceneDeckRowLabel(DrawContext& context, const EditorUiPreviewRect& deck, float y,
-                           std::string_view label) {
-    TextVerticalCenter(context, {deck.x + 10.0F, y, 76.0F, 25.0F}, label, context.palette.textMuted,
-                       0.0F, kFontBody);
+[[nodiscard]] auto BuildSceneContextDeckModel(const EditorUiPreviewWorkspaceState& state)
+    -> Result<EditorSceneContextDeckModel> {
+    const std::size_t toolIndex = EditorSceneToolIndex(state.selectedTool);
+    if (toolIndex >= state.toolSections.size() || toolIndex >= state.deckScroll.size()) {
+        return Result<EditorSceneContextDeckModel>::Err(
+            ErrorCode::InvalidState, "Scene context deck tool state is out of range",
+            ErrorSubsystem::Editor);
+    }
+
+    EditorSceneContextDeckContent content{};
+    switch (state.selectedTool) {
+    case EditorSceneTool::Select:
+        content = EditorSceneSelectDeckModel{.selectionScope = state.selectionScope,
+                                             .marqueeContain = state.marqueeContain,
+                                             .selectThrough = state.selectThrough,
+                                             .ignoreLocked = state.ignoreLocked,
+                                             .selectionFilters = state.selectionFilters};
+        break;
+    case EditorSceneTool::Move:
+    case EditorSceneTool::Rotate:
+    case EditorSceneTool::Scale:
+    case EditorSceneTool::Transform:
+    case EditorSceneTool::Pivot:
+        content = EditorSceneTransformDeckModel{
+            .tool = state.selectedTool,
+            .constraint = state.scaleUniform && state.selectedTool == EditorSceneTool::Scale
+                              ? 3
+                              : state.constraint,
+            .inputMode = state.inputMode,
+            .angleStep = state.angleStep,
+            .surfaceAlign = state.surfaceAlign,
+            .duplicateOnDrag = state.duplicateOnDrag,
+            .uniformScale = state.scaleUniform,
+            .preserveTransform = state.preserveTransform,
+            .linkAxes = state.linkAxes,
+            .gridSnap = state.gridSnap,
+            .angleSnap = state.angleSnap,
+            .scaleSnap = state.scaleSnap,
+            .vertexSnap = state.vertexSnap,
+            .surfaceSnap = state.surfaceSnap,
+            .preserveOffset = state.preserveOffset,
+        };
+        break;
+    case EditorSceneTool::Create:
+        if (state.createCategory >= 5) {
+            return Result<EditorSceneContextDeckModel>::Err(
+                ErrorCode::InvalidState, "Scene create category state is out of range",
+                ErrorSubsystem::Editor);
+        }
+        content = EditorSceneCreateDeckModel{
+            .category = static_cast<EditorSceneCreateCategory>(state.createCategory),
+            .type = state.createType,
+            .placement = state.createPlacement,
+            .origin = state.createOrigin,
+            .parent = state.createParent,
+            .volumeShape = state.volumeShape,
+            .surfaceAlign = state.surfaceAlign,
+            .autoSelectCreated = state.autoSelectCreated,
+            .gridSnap = state.gridSnap,
+            .vertexSnap = state.vertexSnap,
+            .surfaceSnap = state.surfaceSnap,
+        };
+        break;
+    }
+
+    EditorSceneContextDeckModel model{.content = std::move(content),
+                                      .sections = state.toolSections[toolIndex],
+                                      .scrollOffset = state.deckScroll[toolIndex]};
+    auto valid = ValidateEditorSceneContextDeckModel(model);
+    if (valid.IsErr()) {
+        return Result<EditorSceneContextDeckModel>::Err(std::move(valid).TakeError());
+    }
+    return Result<EditorSceneContextDeckModel>::Ok(std::move(model));
 }
 
-void DrawSceneDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, float y,
-                            const char* id, std::string_view label, bool& value) {
-    DrawSceneDeckRowLabel(context, deck, y, label);
-    const EditorUiPreviewRect toggle{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
-    const Interaction interaction = Hit(context, id, toggle);
-    if (interaction.clicked) {
-        value = !value;
+[[nodiscard]] constexpr auto
+IsSceneContextDeckOptionAllowed(EditorSceneTool tool, EditorSceneContextDeckOption option) noexcept
+    -> bool {
+    switch (option) {
+    case EditorSceneContextDeckOption::MarqueeContain:
+    case EditorSceneContextDeckOption::SelectThrough:
+    case EditorSceneContextDeckOption::IgnoreLocked:
+        return tool == EditorSceneTool::Select;
+    case EditorSceneContextDeckOption::SurfaceAlign:
+        return tool == EditorSceneTool::Move || tool == EditorSceneTool::Transform ||
+               tool == EditorSceneTool::Create;
+    case EditorSceneContextDeckOption::DuplicateOnDrag:
+    case EditorSceneContextDeckOption::PreserveOffset:
+        return tool == EditorSceneTool::Move || tool == EditorSceneTool::Transform;
+    case EditorSceneContextDeckOption::UniformScale:
+    case EditorSceneContextDeckOption::LinkAxes:
+    case EditorSceneContextDeckOption::ScaleSnap:
+        return tool == EditorSceneTool::Scale;
+    case EditorSceneContextDeckOption::PreserveTransform:
+        return tool == EditorSceneTool::Pivot;
+    case EditorSceneContextDeckOption::GridSnap:
+        return tool == EditorSceneTool::Move || tool == EditorSceneTool::Transform ||
+               tool == EditorSceneTool::Pivot || tool == EditorSceneTool::Create;
+    case EditorSceneContextDeckOption::AngleSnap:
+        return tool == EditorSceneTool::Rotate || tool == EditorSceneTool::Transform ||
+               tool == EditorSceneTool::Pivot;
+    case EditorSceneContextDeckOption::VertexSnap:
+    case EditorSceneContextDeckOption::SurfaceSnap:
+        return tool == EditorSceneTool::Move || tool == EditorSceneTool::Transform ||
+               tool == EditorSceneTool::Pivot || tool == EditorSceneTool::Create;
+    case EditorSceneContextDeckOption::AutoSelectCreated:
+        return tool == EditorSceneTool::Create;
     }
-    DrawSwitch(context, toggle, value);
+    return false;
 }
 
-[[nodiscard]] auto DrawSceneDeckCycleRow(DrawContext& context, const EditorUiPreviewRect& deck,
-                                         float y, const char* id, std::string_view label,
-                                         std::span<const std::string_view> values,
-                                         std::size_t& selected) -> Result<void> {
-    DrawSceneDeckRowLabel(context, deck, y, label);
-    const EditorUiPreviewRect field{deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F};
-    const Interaction interaction = Hit(context, id, field);
-    if (interaction.clicked && !values.empty()) {
-        selected = (selected + 1) % values.size();
+[[nodiscard]] auto ApplySceneContextDeckResult(EditorUiPreviewWorkspaceState& state,
+                                               const EditorSceneContextDeckResult& result)
+    -> Result<void> {
+    const std::size_t toolIndex = EditorSceneToolIndex(state.selectedTool);
+    for (const EditorSceneContextDeckIntent& intent : result.intents) {
+        if (std::holds_alternative<EditorCollapseSceneContextDeckIntent>(intent)) {
+            state.contextDeckOpen = false;
+        } else if (const auto* toggle =
+                       std::get_if<EditorToggleSceneContextDeckSectionIntent>(&intent)) {
+            const std::size_t section = static_cast<std::size_t>(toggle->section);
+            if (section >= state.toolSections[toolIndex].size()) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Scene context deck returned an invalid section",
+                                         ErrorSubsystem::Editor);
+            }
+            state.toolSections[toolIndex][section] = !state.toolSections[toolIndex][section];
+        } else if (const auto* scroll =
+                       std::get_if<EditorSetSceneContextDeckScrollIntent>(&intent)) {
+            if (!std::isfinite(scroll->offset) || scroll->offset < 0.0F) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Scene context deck returned an invalid scroll offset",
+                                         ErrorSubsystem::Editor);
+            }
+            state.deckScroll[toolIndex] = scroll->offset;
+        } else if (const auto* choice =
+                       std::get_if<EditorActivateSceneContextDeckChoiceIntent>(&intent)) {
+            switch (choice->choice) {
+            case EditorSceneContextDeckChoice::SelectionScope:
+                if (state.selectedTool != EditorSceneTool::Select) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Selection scope intent requires the Select tool",
+                                             ErrorSubsystem::Editor);
+                }
+                state.selectionScope = (state.selectionScope + 1) % 3;
+                break;
+            case EditorSceneContextDeckChoice::Constraint:
+                if (state.selectedTool != EditorSceneTool::Move &&
+                    state.selectedTool != EditorSceneTool::Transform &&
+                    state.selectedTool != EditorSceneTool::Scale) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Constraint intent requires a transform tool",
+                                             ErrorSubsystem::Editor);
+                }
+                state.constraint = (state.constraint + 1) % 4;
+                break;
+            case EditorSceneContextDeckChoice::InputMode:
+                if (state.selectedTool < EditorSceneTool::Move ||
+                    state.selectedTool > EditorSceneTool::Scale) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Input mode intent requires Move, Rotate, or Scale",
+                                             ErrorSubsystem::Editor);
+                }
+                state.inputMode = (state.inputMode + 1) % 2;
+                break;
+            case EditorSceneContextDeckChoice::AngleStep:
+                if (state.selectedTool != EditorSceneTool::Rotate) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Angle-step intent requires the Rotate tool",
+                                             ErrorSubsystem::Editor);
+                }
+                state.angleStep = (state.angleStep + 1) % 7;
+                break;
+            case EditorSceneContextDeckChoice::CreatePlacement:
+                if (state.selectedTool != EditorSceneTool::Create) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Placement intent requires the Create tool",
+                                             ErrorSubsystem::Editor);
+                }
+                state.createPlacement = (state.createPlacement + 1) % 2;
+                break;
+            case EditorSceneContextDeckChoice::CreateOrigin:
+                if (state.selectedTool != EditorSceneTool::Create) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Origin intent requires the Create tool",
+                                             ErrorSubsystem::Editor);
+                }
+                state.createOrigin = (state.createOrigin + 1) % 3;
+                break;
+            case EditorSceneContextDeckChoice::CreateParent:
+                if (state.selectedTool != EditorSceneTool::Create) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Parent intent requires the Create tool",
+                                             ErrorSubsystem::Editor);
+                }
+                state.createParent = (state.createParent + 1) % 3;
+                break;
+            case EditorSceneContextDeckChoice::VolumeShape:
+                if (state.selectedTool != EditorSceneTool::Create || state.createCategory != 3 ||
+                    state.createType != 0) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Volume-shape intent requires Create Volume",
+                                             ErrorSubsystem::Editor);
+                }
+                state.volumeShape = (state.volumeShape + 1) % 3;
+                break;
+            }
+        } else if (const auto* option =
+                       std::get_if<EditorSetSceneContextDeckOptionIntent>(&intent)) {
+            if (!IsSceneContextDeckOptionAllowed(state.selectedTool, option->option)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Scene context deck option intent is invalid for the active tool",
+                    ErrorSubsystem::Editor);
+            }
+            switch (option->option) {
+            case EditorSceneContextDeckOption::MarqueeContain:
+                state.marqueeContain = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::SelectThrough:
+                state.selectThrough = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::IgnoreLocked:
+                state.ignoreLocked = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::SurfaceAlign:
+                state.surfaceAlign = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::DuplicateOnDrag:
+                state.duplicateOnDrag = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::UniformScale:
+                state.scaleUniform = option->enabled;
+                if (option->enabled) {
+                    state.constraint = 3;
+                }
+                break;
+            case EditorSceneContextDeckOption::PreserveTransform:
+                state.preserveTransform = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::LinkAxes:
+                state.linkAxes = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::GridSnap:
+                state.gridSnap = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::AngleSnap:
+                state.angleSnap = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::ScaleSnap:
+                state.scaleSnap = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::VertexSnap:
+                state.vertexSnap = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::SurfaceSnap:
+                state.surfaceSnap = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::PreserveOffset:
+                state.preserveOffset = option->enabled;
+                break;
+            case EditorSceneContextDeckOption::AutoSelectCreated:
+                state.autoSelectCreated = option->enabled;
+                break;
+            }
+        } else if (const auto* filter = std::get_if<EditorSetSceneSelectionFilterIntent>(&intent)) {
+            const std::size_t index = static_cast<std::size_t>(filter->filter);
+            if (state.selectedTool != EditorSceneTool::Select ||
+                index >= state.selectionFilters.size()) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Selection-filter intent is invalid for the active tool",
+                                         ErrorSubsystem::Editor);
+            }
+            state.selectionFilters[index] = filter->enabled;
+        } else if (const auto* category =
+                       std::get_if<EditorSelectSceneCreateCategoryIntent>(&intent)) {
+            if (state.selectedTool != EditorSceneTool::Create) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Create-category intent requires the Create tool",
+                                         ErrorSubsystem::Editor);
+            }
+            state.createCategory = static_cast<std::size_t>(category->category);
+            state.createType = 0;
+        } else if (const auto* type = std::get_if<EditorSelectSceneCreateTypeIntent>(&intent)) {
+            constexpr std::array<std::size_t, 5> kTypeCounts{4, 2, 4, 2, 2};
+            if (state.selectedTool != EditorSceneTool::Create || state.createCategory >= 5 ||
+                type->type >= kTypeCounts[state.createCategory]) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Create-type intent is outside the active category",
+                                         ErrorSubsystem::Editor);
+            }
+            state.createType = type->type;
+        } else if (const auto* action = std::get_if<EditorExecuteScenePivotActionIntent>(&intent)) {
+            if (state.selectedTool != EditorSceneTool::Pivot) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Pivot action intent requires the Pivot tool",
+                                         ErrorSubsystem::Editor);
+            }
+            state.lastPivotAction = action->action;
+        }
     }
-    DrawDeckField(context, field, values[std::min(selected, values.size() - 1)]);
-    return Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-                {field.x + field.width - 17.0F, field.y + 5.0F, 12.0F, 12.0F},
-                context.palette.textSecondary);
+    return Result<void>::Ok();
 }
 
-void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& deck, float y,
-                             std::array<std::string_view, 3> values) {
-    constexpr std::array<std::string_view, 3> kAxes{"X", "Y", "Z"};
-    // Axis tint marks which component a field edits; kept muted so the three fields do
-    // not outshout the section header. Full-strength RGB here read as three accents.
-    const std::array colors{Srgb(186, 96, 96), Srgb(104, 160, 108), Srgb(98, 130, 186)};
-    // Fit three fields between the deck's insets so they end flush with the rows above,
-    // instead of running past the right edge on a 226px deck.
-    constexpr float kGap = 5.0F;
-    const float available = deck.width - kDeckInset * 2.0F;
-    const float fieldWidth = (available - kGap * 2.0F) / 3.0F;
-    float x = deck.x + kDeckInset;
-    for (std::size_t index = 0; index < kAxes.size(); ++index) {
-        const EditorUiPreviewRect field{x, y + 2.0F, fieldWidth, kDeckControlHeight};
-        DrawDeckInsetControlSurface(context, field);
-        TextVerticalCenter(context, field, kAxes[index], colors[index], 6.0F, kFontAnnotation);
-        TextVerticalCenter(context, field, values[index], context.palette.text, 17.0F, kFontBody);
-        x += fieldWidth + kGap;
+[[nodiscard]] auto DrawContextDeckSurface(DrawContext& context, const EditorUiPreviewRect& deck,
+                                          float headerHeight) -> Result<void> {
+    auto model = BuildSceneContextDeckModel(context.state);
+    if (model.IsErr()) {
+        return Result<void>::Err(std::move(model).TakeError());
     }
-}
-
-[[nodiscard]] auto DrawContextDeck(DrawContext& context, const EditorUiPreviewRect& deck,
-                                   float headerHeight) -> Result<void> {
-    Fill(context.drawList, deck, context.palette.panel, kWorkspacePanelRounding);
-
-    const editor_widgets::DuctToolRailItemDesc& activeTool =
-        kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
-    const EditorUiPreviewRect header{deck.x, deck.y, deck.width, headerHeight};
-    DrawPanelHeaderSurface(context, header);
-    const Interaction headerInteraction = Hit(context, "collapse-context-deck", header);
-    if (headerInteraction.clicked) {
-        context.state.contextDeckOpen = false;
+    const auto* body = context.typography.BindingForLogicalSize(kFontBody);
+    const auto* annotation = context.typography.BindingForLogicalSize(kFontAnnotation);
+    if (body == nullptr || annotation == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene context deck requires its baked fonts",
+                                 ErrorSubsystem::Editor);
     }
-    TextVerticalCenter(context, header, activeTool.label, context.palette.text, 10.0F,
-                       kFontPanelTitle);
+    const std::size_t toolIndex = EditorSceneToolIndex(context.state.selectedTool);
+    const auto& activeTool = kSceneTools[toolIndex];
     const std::string_view shortcut =
         activeTool.tooltip.has_value() ? activeTool.tooltip->shortcut : std::string_view{};
-    const ImVec2 shortcutSize = Measure(context, shortcut, kFontAnnotation);
-    Text(context,
-         {deck.x + deck.width - shortcutSize.x - 28.0F,
-          deck.y + (headerHeight - shortcutSize.y) * 0.5F},
-         shortcut, context.palette.textMuted, kFontAnnotation);
-    const ImU32 collapseColor =
-        headerInteraction.hovered ? context.palette.textSecondary : context.palette.textMuted;
-    const ImVec2 collapseCenter{deck.x + deck.width - 13.0F, deck.y + 13.0F};
-    context.drawList.AddLine({collapseCenter.x + 2.0F, collapseCenter.y - 4.0F},
-                             {collapseCenter.x - 2.0F, collapseCenter.y}, collapseColor, 1.0F);
-    context.drawList.AddLine({collapseCenter.x - 2.0F, collapseCenter.y},
-                             {collapseCenter.x + 2.0F, collapseCenter.y + 4.0F}, collapseColor,
-                             1.0F);
-
-    float y = deck.y + headerHeight;
-
-    const std::size_t tool = std::min(context.state.selectedTool, kSceneTools.size() - 1);
-    const float contentTop = y;
-    const EditorUiPreviewRect scrollViewport{deck.x, contentTop, deck.width,
-                                             deck.y + deck.height - contentTop};
-    const EditorUiPreviewRect outputScrollViewport =
-        context.drawList.ToOutput(scrollViewport);
-    if (context.interactionEnabled &&
-        ContainsScreenPoint(outputScrollViewport, context.inputState.pointerPosition)) {
-        context.state.deckScroll[tool] = std::clamp(
-            context.state.deckScroll[tool] - context.inputState.scrollDelta.y * 28.0F, 0.0F,
-            420.0F);
+    const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(deck);
+    auto result = DrawEditorSceneContextDeck(
+        context.canvas,
+        {.rect = {.min = {.x = output.x, .y = output.y},
+                  .max = {.x = output.x + output.width, .y = output.y + output.height}},
+         .headerHeight = context.coordinateSpace.ToOutput(headerHeight),
+         .title = activeTool.label,
+         .shortcut = shortcut,
+         .model = std::move(model).Unwrap(),
+         .fonts = {.panelTitle = context.typography.panelTitleBinding,
+                   .sectionTitle = context.typography.deckSectionTitleBinding,
+                   .body = *body,
+                   .annotation = *annotation},
+         .style = {.panel = context.palette.panel,
+                   .header = context.palette.toolbar,
+                   .headerShadow = context.palette.shadow,
+                   .raised = context.palette.raised,
+                   .raisedHover = context.palette.raisedHover,
+                   .surfaceSelected = context.palette.surfaceSelected,
+                   .control = context.palette.control,
+                   .controlHover = context.palette.controlHover,
+                   .inset = context.palette.inset,
+                   .border = context.palette.border,
+                   .borderStrong = context.palette.borderStrong,
+                   .accent = context.palette.accent,
+                   .accentHigh = context.palette.accentHigh,
+                   .accentBorder = context.palette.accentBorder,
+                   .axisText = {Srgb(186, 96, 96), Srgb(104, 160, 108), Srgb(98, 130, 186)},
+                   .text = context.palette.text,
+                   .textSecondary = context.palette.textSecondary,
+                   .textMuted = context.palette.textMuted,
+                   .textOnAccent = context.palette.textOnAccent},
+         .input = context.inputState,
+         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+         .interactionEnabled = context.interactionEnabled});
+    if (result.IsErr()) {
+        return Result<void>::Err(std::move(result).TakeError());
     }
-    y -= context.state.deckScroll[tool];
-    context.drawList.PushClipRect({deck.x, contentTop}, {deck.x + deck.width, deck.y + deck.height},
-                                  true);
-    ImGui::PushID(static_cast<int>(tool));
-
-    auto beginSection = [&](std::size_t section, std::string_view label) {
-        y += 3.0F;
-        ImGui::PushID(static_cast<int>(section));
-        const Interaction interaction =
-            Hit(context, "section-toggle", {deck.x, y, deck.width, 22.0F});
-        ImGui::PopID();
-        if (interaction.clicked) {
-            context.state.toolSections[tool][section] = !context.state.toolSections[tool][section];
-        }
-        DrawDeckSectionHeader(context, deck.x, y, deck.width, label,
-                              context.state.toolSections[tool][section]);
-        y += 22.0F;
-        return context.state.toolSections[tool][section];
-    };
-    auto cycle = [&](const char* id, std::string_view label,
-                     std::span<const std::string_view> values,
-                     std::size_t& selected) -> Result<void> {
-        auto result = DrawSceneDeckCycleRow(context, deck, y, id, label, values, selected);
-        y += 25.0F;
-        return result;
-    };
-    auto toggle = [&](const char* id, std::string_view label, bool& value) {
-        DrawSceneDeckToggleRow(context, deck, y, id, label, value);
-        y += 25.0F;
-    };
-    auto help = [&](std::initializer_list<std::string_view> lines) {
-        const float height = 7.0F + static_cast<float>(lines.size()) * 15.0F;
-        float lineY = y + 6.0F;
-        for (const auto line : lines) {
-            Text(context, {deck.x + 12.0F, lineY}, line, context.palette.textMuted,
-                 kFontAnnotation);
-            lineY += 15.0F;
-        }
-        y += height;
-    };
-    constexpr std::array<std::string_view, 2> kInputModes{"Delta", "Absolute"};
-    constexpr std::array<std::string_view, 4> kConstraints{"X", "Y", "Z", "Free"};
-
-    if (Is(tool, SceneTool::Select)) {
-        if (beginSection(0, "TOOL OPTIONS")) {
-            constexpr std::array<std::string_view, 3> kScopes{"Object", "Prefab Root", "Parent"};
-            auto result =
-                cycle("selection-scope", "Selection Scope", kScopes, context.state.selectionScope);
-            if (result.IsErr()) {
-                ImGui::PopID();
-                context.drawList.PopClipRect();
-                return result;
-            }
-            DrawSceneDeckRowLabel(context, deck, y, "Marquee Mode");
-            const EditorUiPreviewRect marqueeGroup{deck.x + 88.0F, y + 2.0F, deck.width - 98.0F,
-                                                   22.0F};
-            DrawDeckInsetControlSurface(context, marqueeGroup);
-            if (DrawDeckSegmentButton(context, "marquee-intersect",
-                                      {marqueeGroup.x, marqueeGroup.y, 66.0F, marqueeGroup.height},
-                                      "Intersect", !context.state.marqueeContain)) {
-                context.state.marqueeContain = false;
-            }
-            if (DrawDeckSegmentButton(context, "marquee-contain",
-                                      {marqueeGroup.x + 67.0F, marqueeGroup.y,
-                                       marqueeGroup.width - 67.0F, marqueeGroup.height},
-                                      "Contain", context.state.marqueeContain)) {
-                context.state.marqueeContain = true;
-            }
-            y += 25.0F;
-            toggle("select-through", "Select Through", context.state.selectThrough);
-            toggle("ignore-locked", "Ignore Locked", context.state.ignoreLocked);
-            constexpr std::array<std::string_view, 6> kFilters{"Geometry", "Prefab", "Light",
-                                                               "Camera",   "Volume", "Empty"};
-            for (std::size_t i = 0; i < kFilters.size(); ++i) {
-                DrawSceneDeckRowLabel(context, deck, y, kFilters[i]);
-                const EditorUiPreviewRect filterToggle{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F,
-                                                       16.0F};
-                ImGui::PushID(static_cast<int>(i));
-                const Interaction filterHit = Hit(context, "selection-filter", filterToggle);
-                ImGui::PopID();
-                if (filterHit.clicked) {
-                    context.state.selectionFilters[i] = !context.state.selectionFilters[i];
-                }
-                DrawSwitch(context, filterToggle, context.state.selectionFilters[i]);
-                y += 25.0F;
-            }
-        }
-        if (beginSection(3, "HELP")) {
-            help(
-                {"LMB select", "Shift add · Alt remove", "Drag empty space for marquee selection"});
-        }
-    } else if (tool >= static_cast<std::size_t>(SceneTool::Move) &&
-               tool <= static_cast<std::size_t>(SceneTool::Pivot)) {
-        if (beginSection(0, "TOOL OPTIONS")) {
-            if (Is(tool, SceneTool::Move) || Is(tool, SceneTool::Transform) ||
-                (Is(tool, SceneTool::Scale) && !context.state.scaleUniform)) {
-                auto result =
-                    cycle("constraint", "Constraint", kConstraints, context.state.constraint);
-                if (result.IsErr()) {
-                    ImGui::PopID();
-                    context.drawList.PopClipRect();
-                    return result;
-                }
-            } else if (Is(tool, SceneTool::Scale)) {
-                DrawSceneDeckRowLabel(context, deck, y, "Constraint");
-                const EditorUiPreviewRect disabledField{deck.x + 88.0F, y + 2.0F,
-                                                        deck.width - 98.0F, 22.0F};
-                Fill(context.drawList, disabledField, context.palette.control, 1.0F);
-                HorizontalLine(
-                    context.drawList, disabledField.x, disabledField.x + disabledField.width,
-                    disabledField.y + disabledField.height - 1.0F, context.palette.border);
-                TextVerticalCenter(context, disabledField, "Free",
-                                   WithAlpha(context.palette.textMuted, 90), 7.0F, kFontBody);
-                context.state.constraint = 3;
-                y += 25.0F;
-            }
-            if (Is(tool, SceneTool::Move) || Is(tool, SceneTool::Transform)) {
-                toggle("surface-align", "Surface Align", context.state.surfaceAlign);
-                toggle("alt-drag-duplicate", "Alt Drag Duplicate", context.state.duplicateOnDrag);
-            } else if (Is(tool, SceneTool::Scale)) {
-                toggle("scale-uniform", "Uniform Scale", context.state.scaleUniform);
-            } else if (Is(tool, SceneTool::Pivot)) {
-                toggle("preserve-transform", "Preserve Transform", context.state.preserveTransform);
-                // One action per row: these labels do not fit two-up at body size, and a
-                // fixed width would clip or collide as soon as the text step changes.
-                constexpr std::array<std::string_view, 4> kPivotActions{
-                    "Center to Bounds", "Center to Selection", "Align to Object", "Reset Pivot"};
-                for (std::size_t i = 0; i < kPivotActions.size(); ++i) {
-                    ImGui::PushID(static_cast<int>(i));
-                    [[maybe_unused]] const bool clicked =
-                        DrawTextButton(context, "pivot-action",
-                                       {deck.x + 9.0F, y + static_cast<float>(i) * 25.0F,
-                                        deck.width - 18.0F, 22.0F},
-                                       kPivotActions[i]);
-                    ImGui::PopID();
-                }
-                y += static_cast<float>(kPivotActions.size()) * 25.0F + 4.0F;
-            }
-        }
-        if (beginSection(1, "PRECISE INPUT")) {
-            if (!Is(tool, SceneTool::Pivot)) {
-                constexpr std::array<std::string_view, 2> kScaleInputs{"Factor", "Percent"};
-                auto result = cycle("input-mode", "Input Mode",
-                                    Is(tool, SceneTool::Scale)
-                                        ? std::span<const std::string_view>(kScaleInputs)
-                                        : std::span<const std::string_view>(kInputModes),
-                                    context.state.inputMode);
-                if (result.IsErr()) {
-                    ImGui::PopID();
-                    context.drawList.PopClipRect();
-                    return result;
-                }
-            }
-            const bool percent = Is(tool, SceneTool::Scale) && context.state.inputMode == 1;
-            const std::string_view base =
-                Is(tool, SceneTool::Scale) ? (percent ? "100%" : "1.00") : "0.00";
-            DrawSceneDeckAxisFields(context, deck, y, {base, base, base});
-            y += 27.0F;
-            if (Is(tool, SceneTool::Scale)) {
-                toggle("link-axes", "Link Axes", context.state.linkAxes);
-            }
-            y += 4.0F;
-        }
-        if (beginSection(2, "SNAPPING")) {
-            if (Is(tool, SceneTool::Rotate)) {
-                toggle("angle-snap", "Angle Snap", context.state.angleSnap);
-                constexpr std::array<std::string_view, 7> kSteps{"1°",  "5°",  "10°", "15°",
-                                                                 "30°", "45°", "90°"};
-                auto result = cycle("angle-step", "Increment", kSteps, context.state.angleStep);
-                if (result.IsErr()) {
-                    ImGui::PopID();
-                    context.drawList.PopClipRect();
-                    return result;
-                }
-            } else if (Is(tool, SceneTool::Scale)) {
-                toggle("scale-snap", "Scale Snap", context.state.animationSnap);
-                DrawSceneDeckRowLabel(context, deck, y, "Increment");
-                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "10%");
-                y += 25.0F;
-            } else {
-                toggle("grid-snap", "Grid", context.state.gridSnap);
-                if (Is(tool, SceneTool::Pivot) || Is(tool, SceneTool::Transform)) {
-                    toggle("angle-snap", "Angle", context.state.angleSnap);
-                }
-                toggle("vertex-snap", "Vertex", context.state.vertexSnap);
-                toggle("surface-snap", "Surface", context.state.surfaceSnap);
-                if (Is(tool, SceneTool::Move) || Is(tool, SceneTool::Transform)) {
-                    toggle("preserve-offset", "Preserve Offset", context.state.preserveOffset);
-                }
-            }
-        }
-        if (beginSection(3, "HELP")) {
-            if (Is(tool, SceneTool::Move)) {
-                help({"LMB drag gizmo", "Shift precision", "Alt drag duplicate"});
-            } else if (Is(tool, SceneTool::Rotate)) {
-                help({"LMB drag ring", "Shift precision", "Ctrl snap temporarily"});
-            } else if (Is(tool, SceneTool::Scale)) {
-                help({"Drag center for uniform scale", "Drag axis for non-uniform scale",
-                      "Shift precision"});
-            } else if (Is(tool, SceneTool::Transform)) {
-                help({"Drag arrow to move, ring to rotate", "Drag box handle to scale",
-                      "Shift precision"});
-            } else {
-                help({"Drag pivot gizmo", "Hold V for vertex snap",
-                      "Reset restores original pivot"});
-            }
-        }
-    } else {
-        if (beginSection(0, "TOOL OPTIONS")) {
-            constexpr std::array<std::string_view, 5> kCategories{"Primitive", "Scene", "Light",
-                                                                  "Utility", "Asset"};
-            for (std::size_t i = 0; i < kCategories.size(); ++i) {
-                const EditorUiPreviewRect categoryButton{
-                    deck.x + 9.0F + static_cast<float>(i % 3) * 68.0F,
-                    y + 2.0F + static_cast<float>(i / 3) * 25.0F, 65.0F, 22.0F};
-                ImGui::PushID(static_cast<int>(i));
-                if (DrawTextButton(context, "create-category", categoryButton, kCategories[i],
-                                   context.state.createCategory == i)) {
-                    context.state.createCategory = i;
-                    context.state.createType = 0;
-                }
-                ImGui::PopID();
-            }
-            y += 55.0F;
-            constexpr std::array<std::array<std::string_view, 4>, 5> kTypes{{
-                {"Box", "Plane", "Sphere", "Cylinder"},
-                {"Empty", "Camera", "", ""},
-                {"Directional", "Point", "Spot", "Area"},
-                {"Volume", "Spline", "", ""},
-                {"Mesh", "Prefab", "", ""},
-            }};
-            constexpr std::array<std::array<ui_theme::EditorIconRole, 4>, 5> kTypeIcons{{
-                {ui_theme::EditorIconRole::EditorCreateBox,
-                 ui_theme::EditorIconRole::EditorCreatePlane,
-                 ui_theme::EditorIconRole::EditorCreateSphere,
-                 ui_theme::EditorIconRole::EditorCreateCylinder},
-                {ui_theme::EditorIconRole::EditorEntity, ui_theme::EditorIconRole::EditorCamera,
-                 ui_theme::EditorIconRole::EditorObject, ui_theme::EditorIconRole::EditorObject},
-                {ui_theme::EditorIconRole::EditorLight, ui_theme::EditorIconRole::EditorLight,
-                 ui_theme::EditorIconRole::EditorLight, ui_theme::EditorIconRole::EditorLight},
-                {ui_theme::EditorIconRole::EditorVolume, ui_theme::EditorIconRole::EditorSpline,
-                 ui_theme::EditorIconRole::EditorObject, ui_theme::EditorIconRole::EditorObject},
-                {ui_theme::EditorIconRole::EditorMesh, ui_theme::EditorIconRole::EditorPrefab,
-                 ui_theme::EditorIconRole::EditorObject, ui_theme::EditorIconRole::EditorObject},
-            }};
-            for (std::size_t i = 0; i < 4; ++i) {
-                const auto label = kTypes[context.state.createCategory][i];
-                if (label.empty()) {
-                    continue;
-                }
-                const EditorUiPreviewRect typeButton{
-                    deck.x + 9.0F + static_cast<float>(i % 2) * 104.0F,
-                    y + static_cast<float>(i / 2) * 37.0F, 100.0F, 34.0F};
-                ImGui::PushID(static_cast<int>(i));
-                const Interaction typeInteraction = Hit(context, "create-type", typeButton);
-                if (typeInteraction.clicked) {
-                    context.state.createType = i;
-                }
-                ImGui::PopID();
-                const bool selected = context.state.createType == i;
-                DrawButtonBackground(context, typeButton, typeInteraction, selected, true);
-                const auto typeIconRole = kTypeIcons[context.state.createCategory][i];
-                const ImU32 typeIconTint =
-                    typeIconRole == ui_theme::EditorIconRole::EditorEntity
-                        ? 0xFFFFFFFFU
-                        : (selected ? context.palette.text : context.palette.textSecondary);
-                auto typeIcon =
-                    Icon(context, typeIconRole,
-                         {typeButton.x + 7.0F, typeButton.y + 7.0F, 20.0F, 20.0F}, typeIconTint);
-                if (typeIcon.IsErr()) {
-                    ImGui::PopID();
-                    context.drawList.PopClipRect();
-                    return typeIcon;
-                }
-                TextVerticalCenter(context, typeButton, label,
-                                   selected ? context.palette.text : context.palette.textSecondary,
-                                   33.0F, kFontBody);
-            }
-            y += 78.0F;
-            constexpr std::array<std::string_view, 2> kPlacement{"Click", "Drag"};
-            auto result =
-                cycle("placement", "Placement", kPlacement, context.state.createPlacement);
-            if (result.IsErr()) {
-                ImGui::PopID();
-                context.drawList.PopClipRect();
-                return result;
-            }
-            constexpr std::array<std::string_view, 3> kOrigins{"Center", "Base", "Corner"};
-            result = cycle("origin", "Origin", kOrigins, context.state.createOrigin);
-            if (result.IsErr()) {
-                ImGui::PopID();
-                context.drawList.PopClipRect();
-                return result;
-            }
-            constexpr std::array<std::string_view, 3> kParents{"Scene Root", "Selected Object",
-                                                               "Selected Folder"};
-            result = cycle("parent", "Parent", kParents, context.state.createParent);
-            if (result.IsErr()) {
-                ImGui::PopID();
-                context.drawList.PopClipRect();
-                return result;
-            }
-            toggle("create-align", "Align to Surface", context.state.surfaceAlign);
-            toggle("create-auto-select", "Auto Select Created", context.state.autoSelectCreated);
-        }
-        if (beginSection(1, "PRECISE INPUT")) {
-            const std::size_t category = context.state.createCategory;
-            const std::size_t type = context.state.createType;
-            if (category == 0 && type == 0) {
-                DrawSceneDeckAxisFields(context, deck, y, {"100", "100", "100"});
-                y += 27.0F;
-                DrawSceneDeckRowLabel(context, deck, y, "Material");
-                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
-                          "Default Material  ...");
-                y += 25.0F;
-            } else if (category == 0 && type == 1) {
-                DrawSceneDeckRowLabel(context, deck, y, "Width");
-                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "100");
-                y += 25.0F;
-                DrawSceneDeckRowLabel(context, deck, y, "Length");
-                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "100");
-                y += 25.0F;
-            } else if (category == 0 && type == 2) {
-                DrawSceneDeckRowLabel(context, deck, y, "Radius");
-                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "50");
-                y += 25.0F;
-            } else if (category == 0 && type == 3) {
-                constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kCylinder{
-                    std::pair{"Radius", "50"}, std::pair{"Height", "100"},
-                    std::pair{"Sides", "16"}};
-                for (const auto& [label, value] : kCylinder) {
-                    DrawSceneDeckRowLabel(context, deck, y, label);
-                    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
-                              value);
-                    y += 25.0F;
-                }
-            } else if (category == 1 || category == 2) {
-                DrawSceneDeckRowLabel(context, deck, y, "Name");
-                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
-                          category == 1 ? (type == 0 ? "Empty" : "Camera") : "New Light");
-                y += 25.0F;
-            } else if (category == 3 && type == 0) {
-                constexpr std::array<std::string_view, 3> kVolumeShapes{"Box", "Sphere", "Capsule"};
-                auto result =
-                    cycle("volume-shape", "Shape", kVolumeShapes, context.state.volumeShape);
-                if (result.IsErr()) {
-                    ImGui::PopID();
-                    context.drawList.PopClipRect();
-                    return result;
-                }
-                DrawSceneDeckAxisFields(context, deck, y, {"100", "100", "100"});
-                y += 27.0F;
-            } else if (category == 3) {
-                DrawSceneDeckRowLabel(context, deck, y, "Spline Mode");
-                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Open");
-                y += 25.0F;
-                DrawSceneDeckRowLabel(context, deck, y, "Tangent Mode");
-                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Auto");
-                y += 25.0F;
-            } else {
-                DrawSceneDeckRowLabel(context, deck, y, type == 0 ? "Mesh Asset" : "Prefab Asset");
-                DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
-                          type == 0 ? "Select Mesh  ..." : "Select Prefab  ...");
-                y += 25.0F;
-                Text(context, {deck.x + 9.0F, y + 4.0F},
-                     "Click, drag from Assets, clear, or locate", context.palette.textMuted,
-                     kFontAnnotation);
-                y += 25.0F;
-            }
-        }
-        if (beginSection(2, "SNAPPING")) {
-            toggle("create-grid", "Grid", context.state.gridSnap);
-            toggle("create-vertex", "Vertex", context.state.vertexSnap);
-            toggle("create-surface", "Surface", context.state.surfaceSnap);
-        }
-        if (beginSection(3, "HELP")) {
-            help({"Choose an object type", "LMB place", "Esc cancel"});
-        }
-    }
-
-    ImGui::PopID();
-    context.drawList.PopClipRect();
-    return Result<void>::Ok();
+    return ApplySceneContextDeckResult(context.state, result.Unwrap());
 }
 
 [[nodiscard]] auto DrawPageDeckIdentity(DrawContext& context, const EditorUiPreviewRect& deck,
@@ -4255,9 +4050,8 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     const auto outputViewport = context.drawList.ToOutput(viewport);
     if (context.interactionEnabled &&
         ContainsScreenPoint(outputViewport, context.inputState.pointerPosition)) {
-        state.sourceScroll =
-            std::clamp(state.sourceScroll - context.inputState.scrollDelta.y * 28.0F, 0.0F,
-                       maxScroll);
+        state.sourceScroll = std::clamp(
+            state.sourceScroll - context.inputState.scrollDelta.y * 28.0F, 0.0F, maxScroll);
     }
 
     context.drawList.PushClipRect(Min(viewport), Max(viewport), true);
@@ -4450,9 +4244,8 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     const auto outputViewport = context.drawList.ToOutput(viewport);
     if (context.interactionEnabled &&
         ContainsScreenPoint(outputViewport, context.inputState.pointerPosition)) {
-        state.contentScroll =
-            std::clamp(state.contentScroll - context.inputState.scrollDelta.y * 36.0F, 0.0F,
-                       layout.maxScroll);
+        state.contentScroll = std::clamp(
+            state.contentScroll - context.inputState.scrollDelta.y * 36.0F, 0.0F, layout.maxScroll);
     }
 
     const EditorUiPreviewRect itemViewport{viewport.x, viewport.y, layout.contentWidth,
@@ -5365,7 +5158,7 @@ void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {
     switch (context.page) {
     case EditorUiPreviewWorkspacePage::Scene: {
         const editor_widgets::DuctToolRailItemDesc& tool =
-            kSceneTools[std::min(context.state.selectedTool, kSceneTools.size() - 1)];
+            kSceneTools[EditorSceneToolIndex(context.state.selectedTool)];
         DrawStatusSegment(context, x, status, "1 Object Selected", context.palette.textSecondary);
         DrawStatusSegment(context, x, status, tool.label, context.palette.textMuted);
         DrawStatusSegment(context, x, status, "World  Grid 16 cm  Angle 15°",
@@ -5533,8 +5326,8 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
                 return toolRail;
             }
             if (contextDeckOpenForFrame) {
-                auto contextDeck = DrawContextDeck(context, activeLayout.contextDeck,
-                                                   activeLayout.viewportToolbar.height);
+                auto contextDeck = DrawContextDeckSurface(context, activeLayout.contextDeck,
+                                                          activeLayout.viewportToolbar.height);
                 if (contextDeck.IsErr()) {
                     return contextDeck;
                 }

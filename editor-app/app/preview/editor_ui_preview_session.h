@@ -1,16 +1,19 @@
 #pragma once
 
 #include "editor_ui_preview_asset_browser.h"
+#include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
+#include "engine/ui/editor_surfaces/editor_scene_tool.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace duct::editor {
 
-inline constexpr std::size_t kEditorUiPreviewSceneToolCount = 7;
+inline constexpr std::size_t kEditorUiPreviewSceneToolCount = kEditorSceneToolCount;
 inline constexpr std::size_t kEditorUiPreviewInspectorSectionCount = 6;
 
 enum class EditorUiPreviewWorkspacePage : std::uint8_t {
@@ -36,7 +39,7 @@ struct EditorUiPreviewConsoleTranscriptEntry {
 // observations remain in the renderer and must not be added here.
 struct EditorUiPreviewWorkspaceState {
     std::size_t mode = 0;
-    std::size_t selectedTool = 0;
+    EditorSceneTool selectedTool = EditorSceneTool::Select;
     std::size_t sceneTab = 0;
     std::array<bool, 12> sceneTreeExpanded{true, true, true, true, true, true,
                                            true, true, true, true, true, true};
@@ -121,6 +124,7 @@ struct EditorUiPreviewWorkspaceState {
     bool duplicateOnDrag = true;
     bool gridSnap = true;
     bool angleSnap = true;
+    bool scaleSnap = true;
     bool vertexSnap = false;
     bool surfaceSnap = false;
     bool xray = false;
@@ -129,6 +133,7 @@ struct EditorUiPreviewWorkspaceState {
     bool materialTwoSided = false;
     bool animationAutoKey = true;
     bool animationSnap = true;
+    std::optional<EditorScenePivotAction> lastPivotAction;
     bool profilerCapturing = false;
     EditorUiPreviewTransportState transport = EditorUiPreviewTransportState::Stopped;
 };

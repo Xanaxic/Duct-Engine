@@ -28,35 +28,41 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
     struct Case {
         EditorUiPreviewScenario scenario;
         EditorUiPreviewWorkspacePage page;
-        std::size_t selectedTool;
+        EditorSceneTool selectedTool;
         bool contextDeckOpen;
         bool primarySectionExpanded;
     };
     constexpr Case kCases[]{
-        {EditorUiPreviewScenario::SceneDefault, EditorUiPreviewWorkspacePage::Scene, 0, true, true},
-        {EditorUiPreviewScenario::SceneMove, EditorUiPreviewWorkspacePage::Scene, 1, true, true},
-        {EditorUiPreviewScenario::SceneRotate, EditorUiPreviewWorkspacePage::Scene, 2, true, true},
-        {EditorUiPreviewScenario::SceneScale, EditorUiPreviewWorkspacePage::Scene, 3, true, true},
-        {EditorUiPreviewScenario::SceneTransform, EditorUiPreviewWorkspacePage::Scene, 4, true,
-         true},
-        {EditorUiPreviewScenario::ScenePivot, EditorUiPreviewWorkspacePage::Scene, 5, true, true},
-        {EditorUiPreviewScenario::SceneCreate, EditorUiPreviewWorkspacePage::Scene, 6, true, true},
-        {EditorUiPreviewScenario::SceneDeckClosed, EditorUiPreviewWorkspacePage::Scene, 0, false,
-         true},
+        {EditorUiPreviewScenario::SceneDefault, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::SceneMove, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Move, true, true},
+        {EditorUiPreviewScenario::SceneRotate, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Rotate, true, true},
+        {EditorUiPreviewScenario::SceneScale, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Scale, true, true},
+        {EditorUiPreviewScenario::SceneTransform, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Transform, true, true},
+        {EditorUiPreviewScenario::ScenePivot, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Pivot, true, true},
+        {EditorUiPreviewScenario::SceneCreate, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Create, true, true},
+        {EditorUiPreviewScenario::SceneDeckClosed, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, false, true},
         {EditorUiPreviewScenario::SceneSelectOptionsCollapsed, EditorUiPreviewWorkspacePage::Scene,
-         0, true, false},
-        {EditorUiPreviewScenario::MaterialsDefault, EditorUiPreviewWorkspacePage::Materials, 0,
-         true, true},
-        {EditorUiPreviewScenario::AnimationDefault, EditorUiPreviewWorkspacePage::Animation, 0,
-         true, true},
-        {EditorUiPreviewScenario::ProfilerDefault, EditorUiPreviewWorkspacePage::Profiler, 0, true,
-         true},
+         EditorSceneTool::Select, true, false},
+        {EditorUiPreviewScenario::MaterialsDefault, EditorUiPreviewWorkspacePage::Materials,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::AnimationDefault, EditorUiPreviewWorkspacePage::Animation,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::ProfilerDefault, EditorUiPreviewWorkspacePage::Profiler,
+         EditorSceneTool::Select, true, true},
     };
 
     for (const Case& testCase : kCases) {
         EditorUiPreviewSession session;
         session.surface.activeWorkspacePage = EditorUiPreviewWorkspacePage::Profiler;
-        session.workspace.selectedTool = 5;
+        session.workspace.selectedTool = EditorSceneTool::Pivot;
         session.workspace.contextDeckOpen = false;
         session.workspace.toolSections[0][0] = false;
 
@@ -66,7 +72,7 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
         EXPECT_EQ(session.surface.activeWorkspacePage, testCase.page);
         EXPECT_EQ(session.workspace.selectedTool, testCase.selectedTool);
         EXPECT_EQ(session.workspace.contextDeckOpen, testCase.contextDeckOpen);
-        EXPECT_EQ(session.workspace.toolSections[testCase.selectedTool][0],
+        EXPECT_EQ(session.workspace.toolSections[EditorSceneToolIndex(testCase.selectedTool)][0],
                   testCase.primarySectionExpanded);
     }
 }
