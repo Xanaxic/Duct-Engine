@@ -84,6 +84,19 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateCircle(DguiVec2 center, float radius, int segments,
+                                  std::string_view owner) -> Result<void> {
+    if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(radius) ||
+        radius <= 0.0F || (segments != 0 && segments < 3)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(owner) +
+                                     " requires a finite center, positive radius, and zero or at "
+                                     "least three segments",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 DguiCanvasClipScope::DguiCanvasClipScope(DguiCanvas& canvas, std::uint64_t scopeId) noexcept
@@ -373,12 +386,36 @@ auto DguiCanvas::AddLine(DguiVec2 start, DguiVec2 end, DguiColor color, float th
     return Result<void>::Ok();
 }
 
-auto DguiCanvas::AddCircleFilled(DguiVec2 center, float radius, DguiColor color) -> Result<void> {
+auto DguiCanvas::AddCircleFilled(DguiVec2 center, float radius, DguiColor color, int segments)
+    -> Result<void> {
+    auto circle = ValidateCircle(center, radius, segments, "DGUI canvas filled circle");
+    if (circle.IsErr()) {
+        return circle;
+    }
     auto active = ValidateActiveCanvas("DGUI canvas filled circle");
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddCircleFilled(ToImVec2(center), radius, color);
+    NativeDrawList(layer_)->AddCircleFilled(ToImVec2(center), radius, color, segments);
+    return Result<void>::Ok();
+}
+
+auto DguiCanvas::AddCircle(DguiVec2 center, float radius, DguiColor color, int segments,
+                           float thickness) -> Result<void> {
+    auto circle = ValidateCircle(center, radius, segments, "DGUI canvas circle");
+    if (circle.IsErr() || !std::isfinite(thickness) || thickness <= 0.0F) {
+        if (circle.IsErr()) {
+            return circle;
+        }
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI canvas circle requires positive finite thickness",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto active = ValidateActiveCanvas("DGUI canvas circle");
+    if (active.IsErr()) {
+        return active;
+    }
+    NativeDrawList(layer_)->AddCircle(ToImVec2(center), radius, color, segments, thickness);
     return Result<void>::Ok();
 }
 

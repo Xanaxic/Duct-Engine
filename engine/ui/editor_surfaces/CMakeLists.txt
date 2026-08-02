@@ -10,6 +10,8 @@
 
 add_library(duct_editor_surfaces STATIC
     editor_scene_tool.h
+    editor_inspector_surface.h
+    editor_inspector_surface.cpp
     editor_scene_hierarchy_surface.h
     editor_scene_hierarchy_surface.cpp
     editor_scene_context_deck_surface.h

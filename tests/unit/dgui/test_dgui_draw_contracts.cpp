@@ -714,6 +714,9 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                                              duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU,
                                              0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU)
                     .IsErr());
+    EXPECT_TRUE(
+        inactiveCanvas.AddCircle(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F)
+            .IsErr());
 
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -748,6 +751,12 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                                              duct::dgui::DguiVec2{1.0F, 10.0F}, 0xFF0000FFU,
                                              0xFF00FF00U, 0xFFFF0000U, 0xFFFFFFFFU)
                     .IsErr());
+    EXPECT_TRUE(
+        canvas.AddCircleFilled(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16).IsOk());
+    EXPECT_TRUE(
+        canvas.AddCircle(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F).IsOk());
+    EXPECT_TRUE(
+        canvas.AddCircle(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 2, 1.0F).IsErr());
     EXPECT_TRUE(canvas
                     .AddText(duct::ui_theme::UiFontBinding{}, duct::dgui::DguiVec2{1.0F, 1.0F},
                              0xFFFFFFFFU, "bad font")

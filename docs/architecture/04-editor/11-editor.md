@@ -66,17 +66,22 @@ filesystem/platform/application operations.
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque
   `ui_runtime::UiTextureHandle`。Global Toolbar 与 Scene/Materials/Animation/Profiler Context
-  Toolbar、Scene Context Deck 以及 Scene Hierarchy 已作为无状态 `duct_editor_surfaces` surface 接收
+  Toolbar、Scene Context Deck、Scene Hierarchy 以及 Context Inspector 已作为无状态
+  `duct_editor_surfaces` surface 接收
   model/style/fonts/input 并返回 typed intents；Context Deck 用 typed variant 区分 Select、五种
   Transform 工具和 Create，scroll 上限由实际内容计算；Hierarchy 接收动态扁平 DFS 行模型，负责
   折叠/筛选投影与非 overlay 溢出滚动，并返回 tab、filter、stable-id selection、expansion、
-  visibility、lock、scroll intents。app-private preview adapter 只负责
+  visibility、lock、scroll intents；Context Inspector 接收 identity/section/row 模型，保留专用
+  section relief、asset thumbnail 与非 overlay scrollbar，并只返回 section/scroll intents。
+  app-private preview adapter 只负责
   preview state 映射与 intent 执行，不再拥有这些区域的绘制算法。当前 Hierarchy 产品面仍只读：
   CV-2 已提供
   `CreateEntityCommand` / `ReparentEntityCommand`，但旧 UI 尚未消费；Delete 尚无命令与
   产品入口。Editor 重写进入可编辑 Hierarchy 时必须激活
   `docs/plans/batch-cv-6-delete-subtree-snapshot-spec.md`，把通用子树快照、事务恢复、
   `DeleteEntityCommand` 与真实 Hierarchy consumer 同批交付。
+- Context Inspector 当前只接 Preview adapter；正式反射写回 `InspectorPanel` 尚未改为该 surface
+  consumer，本批不宣称真实 property edit workflow 已迁移。
 - 旧 `editor_ui` property renderer、旧 gallery、临时空 workspace 和旧 native visual
   path 已删除；新的 property-field 产品面必须在 DGUI/widgets/surface owner 上重新接入。
 

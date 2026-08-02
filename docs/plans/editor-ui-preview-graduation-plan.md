@@ -28,9 +28,9 @@ Editor 的唯一实现。
 - `editor_ui_preview_workspace.cpp` 同时持有绘制算法、布局、交互、临时 UI 状态、假业务数据和
   页面组合。
 - Preview 剩余工作区仍直接调用 Dear ImGui / `ImDrawList`；架构检查从迁移前的 261 条 native UI
-  边界违规降至当前 181 条。
-- DGUI 已覆盖 typed foreground、multicolor fill 和当前滚轮/拖拽/键盘输入；剩余 Preview native
-  绘制仍暴露 outline circle、Bezier、椭圆和凸多边形等待补 primitive 的缺口。
+  边界违规降至当前 180 条。
+- DGUI 已覆盖 typed foreground、multicolor fill、outline circle 和当前滚轮/拖拽/键盘输入；
+  剩余 Preview native 绘制仍暴露 Bezier、椭圆和凸多边形等待补 primitive 的缺口。
 - 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
 - Editor Preview 尚无 Project Manager 那样的自动截图矩阵，无法证明重构没有视觉退化。
 
@@ -128,11 +128,12 @@ typed layer 区分 Window 与 draw-only Foreground，Tool Rail tooltip 不再取
 list。Scene Tool Rail 现已完整改走 typed key/input state、Canvas HitTarget 和 Window/Foreground
 Canvas draw；Q/W/E/R/T/Insert/Shift+A、工具按钮和 Context Deck toggle 的产品语义仍由 Preview
 state owner 持有。Workspace 其余绘制与临时 native-font bridge 留在后续批次。Preview 目录的 raw
-native include owner 从 5 个降到 2 个；后续 shared surface 继续把 UI boundary 报告降至 181 项。
+native include owner 从 5 个降到 2 个；后续 shared surface 继续收缩 UI boundary 报告。
 Text input 现可通过 typed source 使用 semantic role 或精确 opaque font binding；固定缓冲区与动态
 字符串两条路径共用同一解析合同，失效 binding 显式报错且不回退 theme font。Canvas 现已提供经过
 矩形几何校验的 multicolor fill，首个真实 consumer 是 Inspector 专用 section header；public contract
-不暴露 native UI 类型。2560×1392 的 16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
+不暴露 native UI 类型。Canvas outline circle 也已具备显式 segment 与 thickness 合同，Inspector
+材质缩略图是首个真实 consumer。2560×1392 的 16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 
@@ -158,7 +159,10 @@ scroll、choice、toggle、filter、create type 与 pivot action 都返回 ownin
 Context Deck model/domain 合同已有单元测试，2560×1392 的 16 场景视觉矩阵继续逐像素命中 G0
 baseline。Inspector section header 也已成为正式、无状态的 `DuctInspectorSectionHeader` widget：仅
 返回 toggle intent，不持有展开状态；批准的多层 relief 算法由该 Inspector 专用组件单点拥有，禁止
-泛化为普通 panel/header 样式。其余 Inspector fields、thumbnail 和完整 surface 仍待后续批次。
+泛化为普通 panel/header 样式。完整 Context Inspector 现已成为无状态
+`EditorInspectorSurface`：identity、field、thumbnail、segmented row、checkbox、tag、非 overlay
+scrollbar 都消费 borrowed model/style/input，只返回 owning section/scroll intents；Preview adapter
+保留固定 mock 数据与 Session 状态执行，不再持有该区域绘制算法。
 
 完成门：每个视觉状态有确定几何测试，并进入截图矩阵。
 
@@ -178,10 +182,13 @@ baseline。Inspector section header 也已成为正式、无状态的 `DuctInspe
 Surface 只组织 widgets，并返回 Intent。先由 Preview adapter 调用；每迁移一块，就删除原文件中
 对应的旧绘制函数，禁止同一区域保留两套 renderer。
 
-当前检查点：Scene Hierarchy 已迁移为无状态 `EditorSceneHierarchySurface`。Preview 只保留 mock
-catalog、Session 状态映射和 intent 应用；动态行、tab、filter、selection、expansion、visibility、
-lock、scroll 均有 typed contract，旧 `DrawSceneTabs` / `DrawSceneTree` 已删除。UI boundary 报告由
-186 项降至 181 项，2560×1392 的 16 个批准场景继续逐像素命中 G0 baseline。
+当前检查点：Scene Hierarchy 与 Context Inspector 已分别迁移为无状态
+`EditorSceneHierarchySurface` / `EditorInspectorSurface`。Preview 只保留 mock catalog、Session
+状态映射和 intent 应用；Hierarchy 的 tab/filter/selection/expansion/visibility/lock/scroll 与
+Inspector 的 section/scroll 均有 typed contract，对应旧绘制实现已删除。Inspector 明确保留
+Transform body relief 高度与 row advance 的批准差异，不在抽离时擅自“归一化”。UI boundary 报告由
+186 项降至 180 项，2560×1392 的 16 个批准场景继续逐像素命中 G0 baseline。正式反射写回
+`InspectorPanel` 尚未切换 consumer，本批没有改其产品合同。
 
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。

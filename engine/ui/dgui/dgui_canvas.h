@@ -130,8 +130,10 @@ class DguiCanvas final {
                                float thickness = 1.0F) -> Result<void>;
     [[nodiscard]] auto AddLine(DguiVec2 start, DguiVec2 end, DguiColor color,
                                float thickness = 1.0F) -> Result<void>;
-    [[nodiscard]] auto AddCircleFilled(DguiVec2 center, float radius, DguiColor color)
-        -> Result<void>;
+    [[nodiscard]] auto AddCircleFilled(DguiVec2 center, float radius, DguiColor color,
+                                       int segments = 0) -> Result<void>;
+    [[nodiscard]] auto AddCircle(DguiVec2 center, float radius, DguiColor color, int segments = 0,
+                                 float thickness = 1.0F) -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
                                DguiColor color, std::string_view text) -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, float drawSizePx,
