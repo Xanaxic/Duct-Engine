@@ -60,6 +60,8 @@ set(DUCT_EDITOR_APP_SOURCES
     preview/editor_ui_preview_scenarios.cpp
     preview/editor_ui_preview_asset_browser.h
     preview/editor_ui_preview_asset_browser.cpp
+    preview/editor_ui_preview_material.h
+    preview/editor_ui_preview_material.cpp
     preview/editor_ui_preview_scale.h
     preview/editor_ui_preview_scale.cpp
     preview/editor_ui_preview_theme.h

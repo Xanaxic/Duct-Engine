@@ -73,6 +73,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   可以在 bespoke surface 的独立逻辑坐标缩放中保持批准过的字形尺寸，而不伪造或改写 font binding。
 - Canvas icon primitive 接受 typed `EditorIconRole` 与精确 packed tint，由 DGUI 在 native boundary
   内解析 icon registry、texture 和 UV；上层不得再次取得 raw texture id 来重画同一图标。
+- Canvas 的 filled ellipse 与 cubic Bezier primitive 接受 Duct-owned 点、半径、颜色、旋转、
+  thickness 和 segment 参数；DGUI 在提交前拒绝非有限坐标、非正半径/线宽及非法 segment，
+  上层 graph/preview surface 不接触 native draw list。
 - `MakeSrgbDeltaOverlay` 是批准过的 sRGB8 明暗带算法，只负责可复用颜色计算；它不决定 divider、
   panel 或 Inspector 的使用范围，视觉语义仍由上层 widget 明确选择。
 - `DguiTextInputDesc` 保留调用方提供固定缓冲区的兼容合同；需要无业务容量上限的单行文本时使用

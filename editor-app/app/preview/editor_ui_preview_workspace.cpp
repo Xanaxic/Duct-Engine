@@ -3,6 +3,7 @@
 #include "editor_ui_preview_asset_browser.h"
 #include "editor_ui_preview_divider.h"
 #include "editor_ui_preview_layout.h"
+#include "editor_ui_preview_material.h"
 #include "editor_ui_preview_session.h"
 #include "editor_ui_preview_typography.h"
 
@@ -327,11 +328,6 @@ class PreviewDrawList {
 
     void AddCircleFilled(const ImVec2& center, float radius, ImU32 color, int segments = 0) {
         drawList_.AddCircleFilled(ToOutput(center), ToOutput(radius), color, segments);
-    }
-
-    void AddEllipseFilled(const ImVec2& center, const ImVec2& radius, ImU32 color,
-                          float rotation = 0.0F, int segments = 0) {
-        drawList_.AddEllipseFilled(ToOutput(center), ToOutput(radius), color, rotation, segments);
     }
 
     void AddBezierCubic(const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, const ImVec2& p4,
@@ -775,28 +771,6 @@ static_assert(kSceneTools.size() == kSceneToolCount,
 constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     dgui::DguiKey::Q, dgui::DguiKey::W, dgui::DguiKey::E,
     dgui::DguiKey::R, dgui::DguiKey::T, dgui::DguiKey::Insert,
-};
-
-constexpr std::array kMaterialTools{
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-select"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorSelect,
-                                         .label = "Select"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-connect"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorSpline,
-                                         .label = "Connect"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-parameter"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorMaterialTool,
-                                         .label = "Parameter"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-texture"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorShading,
-                                         .label = "Texture"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-math"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorGeometry,
-                                         .label = "Math",
-                                         .separatorBefore = true},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-comment"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorObject,
-                                         .label = "Comment"},
 };
 
 constexpr std::array kAnimationTools{
@@ -1480,81 +1454,6 @@ void DrawDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, fl
     DrawSwitch(context, toggle, value);
 }
 
-[[nodiscard]] auto DrawMaterialDeck(DrawContext& context, const EditorUiPreviewRect& deck)
-    -> Result<void> {
-    const editor_widgets::DuctToolRailItemDesc& tool =
-        kMaterialTools[std::min(context.state.materialTool, kMaterialTools.size() - 1)];
-    float y = 0.0F;
-    auto identity = DrawPageDeckIdentity(context, deck, "MATERIAL DECK", tool.iconRole, tool.label,
-                                         "Node graph authoring context", y);
-    if (identity.IsErr()) {
-        return identity;
-    }
-
-    DrawSectionHeader(context, deck.x, y, deck.width, "NODE PALETTE");
-    y += 28.0F;
-    const EditorUiPreviewRect search{deck.x + 9.0F, y, deck.width - 18.0F, 23.0F};
-    DrawInsetSurface(context, search);
-    auto searchIcon =
-        Icon(context, ui_theme::EditorIconRole::EditorSearch,
-             {search.x + 5.0F, search.y + 4.0F, 14.0F, 14.0F}, context.palette.textMuted);
-    if (searchIcon.IsErr()) {
-        return searchIcon;
-    }
-    TextVerticalCenter(context, search, "Search nodes...", context.palette.textMuted, 24.0F,
-                       kFontBody);
-    y += 29.0F;
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 4> kCategories{
-        std::pair{"Inputs", "12"}, std::pair{"Textures", "8"}, std::pair{"Math", "24"},
-        std::pair{"Utility", "11"}};
-    for (const auto& [label, count] : kCategories) {
-        const EditorUiPreviewRect row{deck.x + 9.0F, y, deck.width - 18.0F, 23.0F};
-        HorizontalLine(context.drawList, row.x, row.x + row.width, row.y + row.height - 1.0F,
-                       WithAlpha(context.palette.divider, 64));
-        auto chevron = Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
-                            {row.x + 2.0F, row.y + 6.0F, 11.0F, 11.0F}, context.palette.textMuted);
-        if (chevron.IsErr()) {
-            return chevron;
-        }
-        TextVerticalCenter(context, row, label, context.palette.textSecondary, 19.0F, kFontBody);
-        TextVerticalCenter(context, row, count, context.palette.textMuted, row.width - 18.0F,
-                           kFontBody);
-        y += 23.0F;
-    }
-    y += 7.0F;
-
-    DrawSectionHeader(context, deck.x, y, deck.width, "GRAPH SETTINGS");
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Domain");
-    auto domain = DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
-                                    "Surface");
-    if (domain.IsErr()) {
-        return domain;
-    }
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Blend");
-    auto blend =
-        DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Opaque");
-    if (blend.IsErr()) {
-        return blend;
-    }
-    y += 25.0F;
-    DrawDeckToggleRow(context, deck, y, "Live Preview", "material-live-preview",
-                      context.state.materialLivePreview);
-    y += 25.0F;
-    DrawDeckToggleRow(context, deck, y, "Two Sided", "material-two-sided",
-                      context.state.materialTwoSided);
-    y += 34.0F;
-
-    const EditorUiPreviewRect hint{deck.x + 9.0F, y, deck.width - 18.0F, 47.0F};
-    DrawInsetSurface(context, hint);
-    Text(context, {hint.x + 8.0F, hint.y + 8.0F}, "Drag from a pin to create a typed link.",
-         context.palette.textMuted, kFontAnnotation);
-    Text(context, {hint.x + 8.0F, hint.y + 25.0F}, "Compile errors stay attached to the node.",
-         context.palette.textMuted, kFontAnnotation);
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto DrawAnimationDeck(DrawContext& context, const EditorUiPreviewRect& deck)
     -> Result<void> {
     const editor_widgets::DuctToolRailItemDesc& tool =
@@ -1924,193 +1823,6 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
         return transport;
     }
     return DrawViewportLayoutControls(context, layout.viewport);
-}
-
-void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view title,
-                      std::string_view subtitle, bool selected) {
-    DrawFlatSurface(context, rect, context.palette.panel, 2.0F);
-    if (selected) {
-        Stroke(context.drawList, rect, context.palette.accent, 2.0F, 1.0F);
-    }
-    const EditorUiPreviewRect header{rect.x, rect.y, rect.width, 25.0F};
-    Fill(context.drawList, header,
-         selected ? context.palette.surfaceSelected : context.palette.raised, 2.0F);
-    HorizontalLine(context.drawList, rect.x + 3.0F, rect.x + rect.width - 3.0F, rect.y + 24.0F,
-                   context.palette.shadow);
-    TextVerticalCenter(context, header, title,
-                       selected ? context.palette.text : context.palette.textSecondary, 9.0F,
-                       kFontBody);
-    Text(context, {rect.x + 9.0F, rect.y + 36.0F}, subtitle, context.palette.textMuted,
-         kFontAnnotation);
-}
-
-[[nodiscard]] auto DrawMaterialWorkspaceCanvas(DrawContext& context,
-                                               const EditorUiPreviewLayout& layout)
-    -> Result<void> {
-    Fill(context.drawList, layout.viewport, context.palette.canvas, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, layout.viewportToolbar);
-    TextVerticalCenter(context, layout.viewportToolbar, "M_PaintedSteel_Worn", context.palette.text,
-                       10.0F, kFontBody);
-    TextVerticalCenter(context,
-                       {layout.viewportToolbar.x + 174.0F, layout.viewportToolbar.y, 98.0F,
-                        layout.viewportToolbar.height},
-                       context.state.materialView == 0 ? "Graph  ·  100%" : "Preview  ·  Lit",
-                       context.palette.textSecondary, 0.0F, kFontBody);
-    constexpr std::string_view kCompile = "COMPILED · 0 ERRORS";
-    const ImVec2 compileSize = Measure(context, kCompile, kFontBody);
-    Text(context,
-         {layout.viewportToolbar.x + layout.viewportToolbar.width - compileSize.x - 10.0F,
-          layout.viewportToolbar.y + (layout.viewportToolbar.height - compileSize.y) * 0.5F},
-         kCompile, context.palette.success, kFontBody);
-
-    const EditorUiPreviewRect canvas{
-        layout.viewport.x,
-        layout.viewport.y + layout.viewportToolbar.height,
-        layout.viewport.width,
-        layout.viewport.height - layout.viewportToolbar.height,
-    };
-    Fill(context.drawList, canvas, Srgb(7, 10, 11));
-    for (float x = canvas.x; x < canvas.x + canvas.width; x += 32.0F) {
-        const bool major = static_cast<int>((x - canvas.x) / 32.0F) % 4 == 0;
-        VerticalLine(context.drawList, x, canvas.y, canvas.y + canvas.height,
-                     major ? WithAlpha(context.palette.borderStrong, 82)
-                           : WithAlpha(context.palette.divider, 45));
-    }
-    for (float y = canvas.y; y < canvas.y + canvas.height; y += 32.0F) {
-        const bool major = static_cast<int>((y - canvas.y) / 32.0F) % 4 == 0;
-        HorizontalLine(context.drawList, canvas.x, canvas.x + canvas.width, y,
-                       major ? WithAlpha(context.palette.borderStrong, 82)
-                             : WithAlpha(context.palette.divider, 45));
-    }
-
-    if (context.state.materialView == 1) {
-        const ImVec2 center{canvas.x + canvas.width * 0.5F, canvas.y + canvas.height * 0.48F};
-        context.drawList.AddEllipseFilled({center.x, center.y + 172.0F}, {154.0F, 28.0F},
-                                          Srgb(1, 2, 2, 225));
-        context.drawList.AddCircleFilled(center, 146.0F, Srgb(31, 37, 39));
-        context.drawList.AddCircleFilled({center.x - 23.0F, center.y - 26.0F}, 117.0F,
-                                         Srgb(53, 62, 65));
-        context.drawList.AddCircleFilled({center.x - 47.0F, center.y - 53.0F}, 72.0F,
-                                         Srgb(77, 89, 92));
-        context.drawList.AddCircleFilled({center.x - 66.0F, center.y - 71.0F}, 27.0F,
-                                         Srgb(151, 163, 165, 145));
-        context.drawList.AddCircle(center, 146.0F, context.palette.accentBorder, 0, 1.0F);
-        Text(context, {canvas.x + 12.0F, canvas.y + 12.0F},
-             context.state.materialLivePreview ? "LIVE MATERIAL PREVIEW" : "PREVIEW PAUSED",
-             context.state.materialLivePreview ? context.palette.success : context.palette.warning,
-             kFontBody);
-        return Result<void>::Ok();
-    }
-
-    const std::array nodes{
-        EditorUiPreviewRect{canvas.x + 76.0F, canvas.y + 104.0F, 156.0F, 86.0F},
-        EditorUiPreviewRect{canvas.x + canvas.width * 0.42F, canvas.y + 167.0F, 122.0F, 72.0F},
-        EditorUiPreviewRect{canvas.x + canvas.width - 252.0F, canvas.y + 112.0F, 178.0F, 150.0F},
-    };
-    constexpr std::array<std::string_view, 3> kNodeNames{"Painted Steel Texture", "Multiply",
-                                                         "Material Output"};
-    constexpr std::array<std::string_view, 3> kNodeSubtitles{"RGBA · sRGB", "A × B",
-                                                             "Standard PBR"};
-    for (std::size_t index = 0; index < nodes.size(); ++index) {
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "material-node", nodes[index]);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            context.state.materialNode = index;
-        }
-    }
-
-    const ImVec2 textureOut{nodes[0].x + nodes[0].width, nodes[0].y + 55.0F};
-    const ImVec2 multiplyIn{nodes[1].x, nodes[1].y + 42.0F};
-    const ImVec2 multiplyOut{nodes[1].x + nodes[1].width, nodes[1].y + 42.0F};
-    const ImVec2 outputIn{nodes[2].x, nodes[2].y + 55.0F};
-    context.drawList.AddBezierCubic(textureOut, {textureOut.x + 70.0F, textureOut.y},
-                                    {multiplyIn.x - 70.0F, multiplyIn.y}, multiplyIn,
-                                    Srgb(222, 104, 31), 2.0F);
-    context.drawList.AddBezierCubic(multiplyOut, {multiplyOut.x + 66.0F, multiplyOut.y},
-                                    {outputIn.x - 66.0F, outputIn.y}, outputIn, Srgb(222, 104, 31),
-                                    2.0F);
-
-    for (std::size_t index = 0; index < nodes.size(); ++index) {
-        DrawMaterialNode(context, nodes[index], kNodeNames[index], kNodeSubtitles[index],
-                         context.state.materialNode == index);
-    }
-    context.drawList.AddCircleFilled(textureOut, 4.0F, Srgb(231, 117, 39));
-    context.drawList.AddCircleFilled(multiplyIn, 4.0F, Srgb(231, 117, 39));
-    context.drawList.AddCircleFilled(multiplyOut, 4.0F, Srgb(231, 117, 39));
-    context.drawList.AddCircleFilled(outputIn, 4.0F, Srgb(231, 117, 39));
-    Text(context, {nodes[2].x + 12.0F, nodes[2].y + 38.0F}, "Base Color",
-         context.palette.textSecondary, kFontBody);
-    Text(context, {nodes[2].x + 12.0F, nodes[2].y + 58.0F}, "Roughness   0.42",
-         context.palette.textMuted, kFontAnnotation);
-    Text(context, {nodes[2].x + 12.0F, nodes[2].y + 78.0F}, "Metallic      0.78",
-         context.palette.textMuted, kFontAnnotation);
-    Text(context, {canvas.x + 10.0F, canvas.y + canvas.height - 21.0F},
-         "3 nodes · 2 links · 7 instructions", context.palette.textMuted, kFontAnnotation);
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawMaterialRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
-    -> Result<void> {
-    const EditorUiPreviewRect& parameters = layout.scenePanel;
-    Fill(context.drawList, parameters, context.palette.panel, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, {parameters.x, parameters.y, parameters.width, 27.0F});
-    TextVerticalCenter(context, {parameters.x, parameters.y, parameters.width, 27.0F},
-                       "MATERIAL PARAMETERS", context.palette.textSecondary, 10.0F,
-                       kFontPanelTitle);
-    float y = parameters.y + 34.0F;
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kParameters{
-        std::pair{"Base Color", "Texture"}, std::pair{"Roughness", "0.42"},
-        std::pair{"Metallic", "0.78"},      std::pair{"Normal", "Enabled"},
-        std::pair{"UV Scale", "1.00"},
-    };
-    for (const auto& [label, value] : kParameters) {
-        const EditorUiPreviewRect row{parameters.x + 8.0F, y, parameters.width - 16.0F, 28.0F};
-        HorizontalLine(context.drawList, row.x, row.x + row.width, row.y + row.height - 1.0F,
-                       WithAlpha(context.palette.divider, 64));
-        TextVerticalCenter(context, row, label, context.palette.textSecondary, 0.0F, kFontBody);
-        const ImVec2 valueSize = Measure(context, value, kFontBody);
-        Text(context, {row.x + row.width - valueSize.x, row.y + (row.height - valueSize.y) * 0.5F},
-             value, context.palette.text, kFontBody);
-        y += 28.0F;
-    }
-
-    const EditorUiPreviewRect& inspector = layout.contextInspector;
-    Fill(context.drawList, inspector, context.palette.panel, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
-    TextVerticalCenter(context, {inspector.x, inspector.y, inspector.width, 27.0F},
-                       "NODE INSPECTOR", context.palette.textSecondary, 10.0F, kFontPanelTitle);
-
-    constexpr std::array<std::string_view, 3> kNodeNames{"Painted Steel Texture", "Multiply",
-                                                         "Material Output"};
-    const std::size_t nodeIndex = std::min(context.state.materialNode, kNodeNames.size() - 1);
-    y = inspector.y + 35.0F;
-    const EditorUiPreviewRect identity{inspector.x + 8.0F, y, inspector.width - 16.0F, 48.0F};
-    DrawFlatSurface(context, identity, context.palette.raised);
-    auto nodeIcon = Icon(context, ui_theme::EditorIconRole::EditorMaterialTool,
-                         {identity.x + 9.0F, identity.y + 11.0F, 26.0F, 26.0F});
-    if (nodeIcon.IsErr()) {
-        return nodeIcon;
-    }
-    Text(context, {identity.x + 44.0F, identity.y + 9.0F}, kNodeNames[nodeIndex],
-         context.palette.text, kFontBody);
-    Text(context, {identity.x + 44.0F, identity.y + 27.0F}, "Graph Node · Compiled",
-         context.palette.success, kFontBody);
-    y += 57.0F;
-    DrawSectionHeader(context, inspector.x, y, inspector.width, "PROPERTIES");
-    y += 28.0F;
-    DrawDeckRowLabel(context, inspector.x, y, "Type");
-    auto type =
-        DrawDropDownField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
-                          nodeIndex == 2 ? "Material" : (nodeIndex == 1 ? "Float3" : "Texture2D"));
-    if (type.IsErr()) {
-        return type;
-    }
-    y += 29.0F;
-    DrawDeckRowLabel(context, inspector.x, y, "Preview");
-    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
-              nodeIndex == 2 ? "Surface" : "Enabled");
-    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawAnimationWorkspaceCanvas(DrawContext& context,
@@ -2932,26 +2644,65 @@ constexpr std::array<std::string_view, kEditorUiPreviewInspectorSectionCount> kI
 
 [[nodiscard]] auto DrawMaterialWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    auto toolbar =
-        DrawPageModeToolbar(context, layout.contextToolbar, EditorWorkspacePage::Materials,
-                            context.state.materialView, "SURFACE · STANDARD PBR");
-    if (toolbar.IsErr()) {
-        return toolbar;
+    auto model = BuildEditorUiPreviewMaterialWorkspaceModel(context.state);
+    if (model.IsErr()) {
+        return Result<void>::Err(std::move(model).TakeError());
     }
-    auto rail = DrawPageToolRail(context, layout.toolRail, kMaterialTools,
-                                 context.state.materialTool, "material-tools");
-    if (rail.IsErr()) {
-        return rail;
+
+    const auto toDguiRect = [&](const EditorUiPreviewRect& rect) -> dgui::DguiRect {
+        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
+        return {.min = {.x = output.x, .y = output.y},
+                .max = {.x = output.x + output.width, .y = output.y + output.height}};
+    };
+
+    auto result = DrawEditorMaterialWorkspace(
+        context.canvas, context.foregroundCanvas, context.dguiContext,
+        {.layout = {.contextToolbar = toDguiRect(layout.contextToolbar),
+                    .toolRail = toDguiRect(layout.toolRail),
+                    .contextDeck = toDguiRect(layout.contextDeck),
+                    .viewport = toDguiRect(layout.viewport),
+                    .viewportToolbar = toDguiRect(layout.viewportToolbar),
+                    .parameters = toDguiRect(layout.scenePanel),
+                    .inspector = toDguiRect(layout.contextInspector)},
+         .model = model.Unwrap(),
+         .fonts = {.panelTitle = context.typography.panelTitleBinding,
+                   .body = context.typography.bodyBinding,
+                   .annotation = context.typography.annotationBinding},
+         .style = {.canvas = context.palette.canvas,
+                   .panel = context.palette.panel,
+                   .toolbar = context.palette.toolbar,
+                   .contextToolbar = context.palette.contextToolbar,
+                   .raised = context.palette.raised,
+                   .raisedHover = context.palette.raisedHover,
+                   .inset = context.palette.inset,
+                   .popup = context.palette.popup,
+                   .border = context.palette.border,
+                   .borderStrong = context.palette.borderStrong,
+                   .divider = context.palette.divider,
+                   .text = context.palette.text,
+                   .textSecondary = context.palette.textSecondary,
+                   .textMuted = context.palette.textMuted,
+                   .accent = context.palette.accent,
+                   .accentHigh = context.palette.accentHigh,
+                   .accentBorder = context.palette.accentBorder,
+                   .surfaceSelected = context.palette.surfaceSelected,
+                   .shadow = context.palette.shadow,
+                   .success = context.palette.success,
+                   .warning = context.palette.warning,
+                   .graphCanvas = Srgb(7, 10, 11),
+                   .graphLink = Srgb(222, 104, 31),
+                   .graphPin = Srgb(231, 117, 39),
+                   .previewShadow = Srgb(1, 2, 2, 225),
+                   .previewSphereOuter = Srgb(31, 37, 39),
+                   .previewSphereMid = Srgb(53, 62, 65),
+                   .previewSphereInner = Srgb(77, 89, 92),
+                   .previewSphereHighlight = Srgb(151, 163, 165, 145)},
+         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+         .interactionEnabled = context.interactionEnabled});
+    if (result.IsErr()) {
+        return Result<void>::Err(std::move(result).TakeError());
     }
-    auto deck = DrawMaterialDeck(context, layout.contextDeck);
-    if (deck.IsErr()) {
-        return deck;
-    }
-    auto canvas = DrawMaterialWorkspaceCanvas(context, layout);
-    if (canvas.IsErr()) {
-        return canvas;
-    }
-    return DrawMaterialRightSide(context, layout);
+    return ApplyEditorUiPreviewMaterialWorkspaceResult(context.state, result.Unwrap());
 }
 
 [[nodiscard]] auto DrawAnimationWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)

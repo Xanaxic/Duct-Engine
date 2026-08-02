@@ -97,6 +97,36 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateEllipse(DguiVec2 center, DguiVec2 radius, float rotation, int segments)
+    -> Result<void> {
+    if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(radius.x) ||
+        !std::isfinite(radius.y) || !std::isfinite(rotation) || radius.x <= 0.0F ||
+        radius.y <= 0.0F || (segments != 0 && segments < 3)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DGUI canvas filled ellipse requires a finite center and rotation, positive radii, "
+            "and zero or at least three segments",
+            duct::ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateBezier(DguiVec2 start, DguiVec2 control1, DguiVec2 control2,
+                                  DguiVec2 end, float thickness, int segments) -> Result<void> {
+    const auto finitePoint = [](DguiVec2 point) noexcept {
+        return std::isfinite(point.x) && std::isfinite(point.y);
+    };
+    if (!finitePoint(start) || !finitePoint(control1) || !finitePoint(control2) ||
+        !finitePoint(end) || !std::isfinite(thickness) || thickness <= 0.0F || segments < 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DGUI canvas cubic Bezier requires finite points, positive finite thickness, and a "
+            "non-negative segment count",
+            duct::ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 DguiCanvasClipScope::DguiCanvasClipScope(DguiCanvas& canvas, std::uint64_t scopeId) noexcept
@@ -416,6 +446,36 @@ auto DguiCanvas::AddCircle(DguiVec2 center, float radius, DguiColor color, int s
         return active;
     }
     NativeDrawList(layer_)->AddCircle(ToImVec2(center), radius, color, segments, thickness);
+    return Result<void>::Ok();
+}
+
+auto DguiCanvas::AddEllipseFilled(DguiVec2 center, DguiVec2 radius, DguiColor color, float rotation,
+                                  int segments) -> Result<void> {
+    auto ellipse = ValidateEllipse(center, radius, rotation, segments);
+    if (ellipse.IsErr()) {
+        return ellipse;
+    }
+    auto active = ValidateActiveCanvas("DGUI canvas filled ellipse");
+    if (active.IsErr()) {
+        return active;
+    }
+    NativeDrawList(layer_)->AddEllipseFilled(ToImVec2(center), ToImVec2(radius), color, rotation,
+                                             segments);
+    return Result<void>::Ok();
+}
+
+auto DguiCanvas::AddBezierCubic(DguiVec2 start, DguiVec2 control1, DguiVec2 control2, DguiVec2 end,
+                                DguiColor color, float thickness, int segments) -> Result<void> {
+    auto bezier = ValidateBezier(start, control1, control2, end, thickness, segments);
+    if (bezier.IsErr()) {
+        return bezier;
+    }
+    auto active = ValidateActiveCanvas("DGUI canvas cubic Bezier");
+    if (active.IsErr()) {
+        return active;
+    }
+    NativeDrawList(layer_)->AddBezierCubic(ToImVec2(start), ToImVec2(control1), ToImVec2(control2),
+                                           ToImVec2(end), color, thickness, segments);
     return Result<void>::Ok();
 }
 

@@ -28,11 +28,13 @@ Editor 的唯一实现。
 - `editor_ui_preview_workspace.cpp` 同时持有绘制算法、布局、交互、临时 UI 状态、假业务数据和
   页面组合。
 - Preview 剩余工作区仍直接调用 Dear ImGui / `ImDrawList`；架构检查从迁移前的 261 条 native UI
-  边界违规降至当前 139 条。
+  边界违规降至当前 129 条。
 - DGUI 已覆盖 typed foreground、multicolor fill、outline circle 和当前滚轮/拖拽/键盘输入；
-  剩余 Preview native 绘制仍暴露 Bezier、椭圆和凸多边形等待补 primitive 的缺口。
+  Materials 已成为 typed filled ellipse / cubic Bezier 的真实 consumer，剩余 Preview native 绘制
+  仍暴露凸多边形等待补 primitive 的缺口。
 - 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
-- Editor Preview 尚无 Project Manager 那样的自动截图矩阵，无法证明重构没有视觉退化。
+- Editor Preview 已有 16 场景 app-owned GPU readback 自动截图矩阵，并以 exact pixel/PNG hash
+  阻止迁移中的视觉退化。
 
 ## 3. 最终运行路径
 
@@ -133,7 +135,9 @@ Text input 现可通过 typed source 使用 semantic role 或精确 opaque font 
 字符串两条路径共用同一解析合同，失效 binding 显式报错且不回退 theme font。Canvas 现已提供经过
 矩形几何校验的 multicolor fill，首个真实 consumer 是 Inspector 专用 section header；public contract
 不暴露 native UI 类型。Canvas outline circle 也已具备显式 segment 与 thickness 合同，Inspector
-材质缩略图是首个真实 consumer。2560×1392 的 16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
+材质缩略图是首个真实 consumer。Canvas filled ellipse / cubic Bezier 现也具备有限几何、正半径/
+线宽和 segment 校验，Materials preview sphere 与 node graph 是首个真实 consumer。2560×1392 的
+16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 
@@ -198,6 +202,14 @@ compact geometry、Sources splitter clamp、grid/list 以及按需预留的非 o
 catalog/membership、导航历史、Session 状态映射和 intent 执行，旧 workspace Asset Browser renderer 已删除。
 UI boundary 报告由 180 项降至 139 项，2560×1392 的 16 个批准场景继续逐像素命中 G0 baseline。
 这不代表正式 Asset Database workflow 已接通；真实 filesystem/database/action owner 仍是后续产品接线。
+
+Materials graduation 已完成完整 shared surface：borrowed model 以稳定 node ID 表达 category、node、
+parameter 和当前 view/tool/options；无状态 `DrawEditorMaterialWorkspace` surface 组合正式 page context
+toolbar 与 Tool Rail，并通过 DGUI 绘制 deck、node graph/material preview、参数面板和 node inspector，
+只返回 owning view/tool/node/option intents。Preview adapter 只保留 mock catalog、Session 投影和原子
+intent 应用，旧 workspace Materials renderer 已删除。UI boundary 报告由 139 项降至 129 项，
+2560×1392 的 16 个批准场景继续逐像素命中 G0 baseline。这不代表正式 Material Graph/document/
+compile command owner 已接通。
 
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。

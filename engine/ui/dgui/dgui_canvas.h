@@ -134,6 +134,11 @@ class DguiCanvas final {
                                        int segments = 0) -> Result<void>;
     [[nodiscard]] auto AddCircle(DguiVec2 center, float radius, DguiColor color, int segments = 0,
                                  float thickness = 1.0F) -> Result<void>;
+    [[nodiscard]] auto AddEllipseFilled(DguiVec2 center, DguiVec2 radius, DguiColor color,
+                                        float rotation = 0.0F, int segments = 0) -> Result<void>;
+    [[nodiscard]] auto AddBezierCubic(DguiVec2 start, DguiVec2 control1, DguiVec2 control2,
+                                      DguiVec2 end, DguiColor color, float thickness,
+                                      int segments = 0) -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
                                DguiColor color, std::string_view text) -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, float drawSizePx,

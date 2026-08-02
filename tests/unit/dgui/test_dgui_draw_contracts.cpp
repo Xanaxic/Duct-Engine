@@ -717,6 +717,14 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
     EXPECT_TRUE(
         inactiveCanvas.AddCircle(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F)
             .IsErr());
+    EXPECT_TRUE(
+        inactiveCanvas.AddEllipseFilled({.x = 5.0F, .y = 5.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU)
+            .IsErr());
+    EXPECT_TRUE(inactiveCanvas
+                    .AddBezierCubic({.x = 1.0F, .y = 1.0F}, {.x = 2.0F, .y = 1.0F},
+                                    {.x = 3.0F, .y = 2.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU,
+                                    1.0F)
+                    .IsErr());
 
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -757,6 +765,22 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
         canvas.AddCircle(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F).IsOk());
     EXPECT_TRUE(
         canvas.AddCircle(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 2, 1.0F).IsErr());
+    EXPECT_TRUE(
+        canvas
+            .AddEllipseFilled({.x = 5.0F, .y = 5.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU, 0.0F, 16)
+            .IsOk());
+    EXPECT_TRUE(canvas.AddEllipseFilled({.x = 5.0F, .y = 5.0F}, {.x = 0.0F, .y = 2.0F}, 0xFFFFFFFFU)
+                    .IsErr());
+    EXPECT_TRUE(canvas
+                    .AddBezierCubic({.x = 1.0F, .y = 1.0F}, {.x = 2.0F, .y = 1.0F},
+                                    {.x = 3.0F, .y = 2.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU,
+                                    1.0F)
+                    .IsOk());
+    EXPECT_TRUE(canvas
+                    .AddBezierCubic({.x = 1.0F, .y = 1.0F}, {.x = 2.0F, .y = 1.0F},
+                                    {.x = 3.0F, .y = 2.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU,
+                                    0.0F)
+                    .IsErr());
     EXPECT_TRUE(canvas
                     .AddText(duct::ui_theme::UiFontBinding{}, duct::dgui::DguiVec2{1.0F, 1.0F},
                              0xFFFFFFFFU, "bad font")
