@@ -78,6 +78,29 @@ struct ResolvedControlFont {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateTextInputFont(const DguiTextInputFontSource& source,
+                                         std::string_view owner) -> Result<void> {
+    if (const auto* role = std::get_if<ui_theme::UiFontRole>(&source)) {
+        if (static_cast<std::size_t>(*role) >= ui_theme::kUiFontRoleCount) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string(owner) + " font role is out of range",
+                                     duct::ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    if (const auto* binding = std::get_if<ui_theme::UiFontBinding>(&source)) {
+        if (!binding->handle.IsValid() || !std::isfinite(binding->sizePx) ||
+            binding->sizePx <= 0.0F) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string(owner) + " font binding is invalid",
+                                     duct::ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " font source is invalid",
+                             duct::ErrorSubsystem::Editor);
+}
+
 [[nodiscard]] auto ValidateTextInputDesc(const DguiTextInputDesc& desc) -> Result<void> {
     auto id = ValidateDguiId(desc.id, "DGUI text input");
     if (id.IsErr()) {
@@ -99,12 +122,7 @@ struct ResolvedControlFont {
                                  "DGUI multiline text input size is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI text input font role is out of range",
-                                 duct::ErrorSubsystem::Editor);
-    }
-    return Result<void>::Ok();
+    return ValidateTextInputFont(desc.font, "DGUI text input");
 }
 
 [[nodiscard]] auto ValidateTextInputDesc(const DguiDynamicTextInputDesc& desc) -> Result<void> {
@@ -121,7 +139,7 @@ struct ResolvedControlFont {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI dynamic text input width is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    return Result<void>::Ok();
+    return ValidateTextInputFont(desc.font, "DGUI dynamic text input");
 }
 
 struct DynamicTextInputCallbackData {
@@ -160,6 +178,27 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
         .binding = binding,
         .nativeFont = nativeFont.Unwrap(),
     });
+}
+
+[[nodiscard]] auto ResolveTextInputFont(const DguiContext& context,
+                                        const DguiTextInputFontSource& source,
+                                        std::string_view owner) -> Result<ResolvedControlFont> {
+    if (const auto* role = std::get_if<ui_theme::UiFontRole>(&source)) {
+        return ResolveControlFont(context, *role, owner);
+    }
+    if (const auto* binding = std::get_if<ui_theme::UiFontBinding>(&source)) {
+        auto nativeFont = detail::ResolveNativeFont(binding->handle, owner);
+        if (nativeFont.IsErr()) {
+            return Result<ResolvedControlFont>::Err(std::move(nativeFont).TakeError());
+        }
+        return Result<ResolvedControlFont>::Ok(ResolvedControlFont{
+            .binding = *binding,
+            .nativeFont = nativeFont.Unwrap(),
+        });
+    }
+    return Result<ResolvedControlFont>::Err(ErrorCode::InvalidData,
+                                            std::string(owner) + " font source is invalid",
+                                            duct::ErrorSubsystem::Editor);
 }
 
 class ScopedControlFont final {
@@ -1211,7 +1250,7 @@ auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
     if (desc.width > 0.0F) {
         ImGui::SetNextItemWidth(desc.width);
     }
-    auto font = ResolveControlFont(context, desc.fontRole, "DGUI text input");
+    auto font = ResolveTextInputFont(context, desc.font, "DGUI text input");
     if (font.IsErr()) {
         return Result<DguiTextInputResult>::Err(std::move(font).TakeError());
     }
@@ -1255,7 +1294,7 @@ auto TextInput(const DguiContext& context, const DguiDynamicTextInputDesc& desc)
     if (desc.width > 0.0F) {
         ImGui::SetNextItemWidth(desc.width);
     }
-    auto font = ResolveControlFont(context, desc.fontRole, "DGUI dynamic text input");
+    auto font = ResolveTextInputFont(context, desc.font, "DGUI dynamic text input");
     if (font.IsErr()) {
         return Result<DguiTextInputResult>::Err(std::move(font).TakeError());
     }

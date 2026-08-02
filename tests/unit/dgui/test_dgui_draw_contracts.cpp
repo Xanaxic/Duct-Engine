@@ -14,6 +14,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -1312,6 +1313,33 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
         frame.Context(), duct::dgui::DguiDynamicTextInputDesc{
                              .id = duct::dgui::DguiId{.value = "test.dynamic_input"},
                          });
+    char validBuffer[16]{};
+    std::string validDynamicValue;
+    auto invalidInputRole = duct::dgui::TextInput(
+        frame.Context(), duct::dgui::DguiTextInputDesc{
+                             .id = duct::dgui::DguiId{.value = "test.input.invalid_role"},
+                             .buffer = validBuffer,
+                             .bufferSize = std::size(validBuffer),
+                             .font = static_cast<duct::ui_theme::UiFontRole>(255),
+                         });
+    auto invalidInputBinding = duct::dgui::TextInput(
+        frame.Context(), duct::dgui::DguiTextInputDesc{
+                             .id = duct::dgui::DguiId{.value = "test.input.invalid_binding"},
+                             .buffer = validBuffer,
+                             .bufferSize = std::size(validBuffer),
+                             .font = duct::ui_theme::UiFontBinding{},
+                         });
+    auto staleDynamicBinding = duct::dgui::TextInput(
+        frame.Context(),
+        duct::dgui::DguiDynamicTextInputDesc{
+            .id = duct::dgui::DguiId{.value = "test.dynamic_input.stale_binding"},
+            .value = &validDynamicValue,
+            .font =
+                duct::ui_theme::UiFontBinding{
+                    .handle = duct::ui_theme::UiFontHandle{.slot = 9, .generation = 9},
+                    .sizePx = 11.0F,
+                },
+        });
     auto missingId = duct::dgui::SelectOption(frame.Context(), duct::dgui::DguiSelectOptionDesc{
                                                                    .label = "Option",
                                                                });
@@ -1334,6 +1362,9 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
 
     EXPECT_TRUE(missingBuffer.IsErr());
     EXPECT_TRUE(missingDynamicValue.IsErr());
+    EXPECT_TRUE(invalidInputRole.IsErr());
+    EXPECT_TRUE(invalidInputBinding.IsErr());
+    EXPECT_TRUE(staleDynamicBinding.IsErr());
     EXPECT_TRUE(missingId.IsErr());
     EXPECT_TRUE(missingLabel.IsErr());
     EXPECT_TRUE(invalidFont.IsErr());
@@ -1342,6 +1373,59 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, TextInputUsesExplicitFontBindingSize) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+    char themeValue[16]{};
+    char explicitValue[16]{};
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ASSERT_TRUE(
+        duct::dgui::SetCursorScreenPosition(frame.Context(), {.x = 10.0F, .y = 10.0F}).IsOk());
+    auto themeInput = duct::dgui::TextInput(
+        frame.Context(), duct::dgui::DguiTextInputDesc{
+                             .id = duct::dgui::DguiId{.value = "test.input.theme_font"},
+                             .buffer = themeValue,
+                             .bufferSize = std::size(themeValue),
+                             .width = 100.0F,
+                         });
+    ASSERT_TRUE(themeInput.IsOk()) << themeInput.GetError().Message();
+    auto themeRect = duct::dgui::LastItemRect(frame.Context());
+    ASSERT_TRUE(themeRect.IsOk()) << themeRect.GetError().Message();
+
+    ASSERT_TRUE(
+        duct::dgui::SetCursorScreenPosition(frame.Context(), {.x = 10.0F, .y = 60.0F}).IsOk());
+    auto explicitInput = duct::dgui::TextInput(
+        frame.Context(),
+        duct::dgui::DguiTextInputDesc{
+            .id = duct::dgui::DguiId{.value = "test.input.explicit_font"},
+            .buffer = explicitValue,
+            .bufferSize = std::size(explicitValue),
+            .font =
+                duct::ui_theme::UiFontBinding{
+                    .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+                    .sizePx = 11.0F,
+                },
+            .width = 100.0F,
+        });
+    ASSERT_TRUE(explicitInput.IsOk()) << explicitInput.GetError().Message();
+    auto explicitRect = duct::dgui::LastItemRect(frame.Context());
+    ASSERT_TRUE(explicitRect.IsOk()) << explicitRect.GetError().Message();
+
+    EXPECT_LT(explicitRect.Unwrap().max.y - explicitRect.Unwrap().min.y,
+              themeRect.Unwrap().max.y - themeRect.Unwrap().min.y);
+    EXPECT_TRUE(frame.End().IsOk());
     EndTestWindow();
 }
 

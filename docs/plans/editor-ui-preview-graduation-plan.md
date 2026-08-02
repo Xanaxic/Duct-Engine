@@ -129,7 +129,9 @@ list。Scene Tool Rail 现已完整改走 typed key/input state、Canvas HitTarg
 Canvas draw；Q/W/E/R/T/Insert/Shift+A、工具按钮和 Context Deck toggle 的产品语义仍由 Preview
 state owner 持有。Workspace 其余绘制与临时 native-font bridge 留在后续批次。Preview 目录的 raw
 native include owner 从 5 个降到 2 个；后续 shared surface 继续把 UI boundary 报告降至 186 项。
-2560×1392 的 16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
+Text input 现可通过 typed source 使用 semantic role 或精确 opaque font binding；固定缓冲区与动态
+字符串两条路径共用同一解析合同，失效 binding 显式报错且不回退 theme font。2560×1392 的 16 个
+批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 

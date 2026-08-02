@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace duct::dgui {
 
@@ -56,12 +57,14 @@ struct DguiMenuItemResult {
     bool activated = false;
 };
 
+using DguiTextInputFontSource = std::variant<ui_theme::UiFontRole, ui_theme::UiFontBinding>;
+
 struct DguiTextInputDesc {
     DguiId id{};
     std::string_view placeholder{};
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    DguiTextInputFontSource font = ui_theme::UiFontRole::Ui;
     float width = 0.0F;
     DguiVec2 multilineSize{};
     bool multiline = false;
@@ -71,7 +74,7 @@ struct DguiDynamicTextInputDesc {
     DguiId id{};
     std::string_view placeholder{};
     std::string* value = nullptr;
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    DguiTextInputFontSource font = ui_theme::UiFontRole::Ui;
     float width = 0.0F;
 };
 
