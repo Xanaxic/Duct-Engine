@@ -13,6 +13,7 @@
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
+#include "engine/ui/editor_widgets/duct_inspector_section_header.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -2771,105 +2772,48 @@ void DrawInspectorSectionBody(DrawContext& context, const EditorUiPreviewRect& r
                             context.palette.panel);
 }
 
-void DrawInspectorSectionHeader(DrawContext& context, const char* id, float x, float y, float width,
-                                std::string_view label, bool& expanded,
-                                const EditorUiPreviewRect& interactionClip) {
+[[nodiscard]] auto DrawInspectorSectionHeader(DrawContext& context, const char* id, float x,
+                                              float y, float width, std::string_view label,
+                                              bool& expanded,
+                                              const EditorUiPreviewRect& interactionClip)
+    -> Result<void> {
     const EditorUiPreviewRect header{x, y, width, kInspectorSectionHeaderHeight};
-    const EditorUiPreviewRect surface{x + 3.0F, y + 1.5F, width - 6.0F, 24.0F};
-    const float hitLeft = std::max(header.x, interactionClip.x);
-    const float hitTop = std::max(header.y, interactionClip.y);
-    const float hitRight =
-        std::min(header.x + header.width, interactionClip.x + interactionClip.width);
-    const float hitBottom =
-        std::min(header.y + header.height, interactionClip.y + interactionClip.height);
-    Interaction interaction{};
-    if (hitRight > hitLeft && hitBottom > hitTop) {
-        interaction = Hit(context, id, {hitLeft, hitTop, hitRight - hitLeft, hitBottom - hitTop});
+    const auto outputHeader = context.coordinateSpace.ToOutput(header);
+    const auto outputClip = context.coordinateSpace.ToOutput(interactionClip);
+    const auto* font = context.typography.BindingForLogicalSize(kFontPanelTitle);
+    if (font == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Inspector section header requires its approved font",
+                                 ErrorSubsystem::Editor);
     }
-    if (interaction.clicked) {
+    auto drawn = editor_widgets::DrawDuctInspectorSectionHeader(
+        context.canvas, {.id = {.value = id},
+                         .rect = {.min = {.x = outputHeader.x, .y = outputHeader.y},
+                                  .max = {.x = outputHeader.x + outputHeader.width,
+                                          .y = outputHeader.y + outputHeader.height}},
+                         .interactionClip = {.min = {.x = outputClip.x, .y = outputClip.y},
+                                             .max = {.x = outputClip.x + outputClip.width,
+                                                     .y = outputClip.y + outputClip.height}},
+                         .label = label,
+                         .font = *font,
+                         .style = {.surface = context.palette.surfaceActive,
+                                   .surfaceHovered = context.palette.raised,
+                                   .surfacePressed = context.palette.toolbar,
+                                   .shadow = Srgb(0, 0, 0, 44),
+                                   .border = context.palette.border,
+                                   .accent = context.palette.accent,
+                                   .text = context.palette.textSecondary,
+                                   .textMuted = context.palette.textMuted},
+                         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+                         .expanded = expanded,
+                         .interactionEnabled = context.interactionEnabled});
+    if (drawn.IsErr()) {
+        return Result<void>::Err(std::move(drawn).TakeError());
+    }
+    if (drawn.Unwrap().toggleRequested) {
         expanded = !expanded;
     }
-    const ImU32 transparentBlack = Srgb(0, 0, 0, 0);
-    const ImU32 softShadow = Srgb(0, 0, 0, 44);
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x, surface.y - 3.0F}, {surface.x + surface.width, surface.y}, transparentBlack,
-        transparentBlack, softShadow, softShadow);
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x, surface.y + surface.height},
-        {surface.x + surface.width, surface.y + surface.height + 3.0F}, softShadow, softShadow,
-        transparentBlack, transparentBlack);
-    context.drawList.AddRectFilledMultiColor(
-        {header.x, surface.y}, {surface.x, surface.y + surface.height}, transparentBlack,
-        softShadow, softShadow, transparentBlack);
-    context.drawList.AddRectFilledMultiColor({surface.x + surface.width, surface.y},
-                                             {header.x + header.width, surface.y + surface.height},
-                                             softShadow, transparentBlack, transparentBlack,
-                                             softShadow);
-    context.drawList.AddRectFilledMultiColor({header.x, surface.y - 3.0F}, {surface.x, surface.y},
-                                             transparentBlack, transparentBlack, softShadow,
-                                             transparentBlack);
-    context.drawList.AddRectFilledMultiColor({surface.x + surface.width, surface.y - 3.0F},
-                                             {header.x + header.width, surface.y}, transparentBlack,
-                                             transparentBlack, transparentBlack, softShadow);
-    context.drawList.AddRectFilledMultiColor(
-        {header.x, surface.y + surface.height}, {surface.x, surface.y + surface.height + 3.0F},
-        transparentBlack, softShadow, transparentBlack, transparentBlack);
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x + surface.width, surface.y + surface.height},
-        {header.x + header.width, surface.y + surface.height + 3.0F}, softShadow, transparentBlack,
-        transparentBlack, transparentBlack);
-    const ImU32 surfaceTone =
-        interaction.pressed
-            ? context.palette.toolbar
-            : (interaction.hovered ? context.palette.raised : context.palette.surfaceActive);
-    Fill(context.drawList, surface, surfaceTone);
-    const ImU32 transparentBorder = WithAlpha(context.palette.border, 0);
-    const ImU32 innerGlow = WithAlpha(context.palette.border, 96);
-    const float surfaceRight = surface.x + surface.width;
-    const float surfaceBottom = surface.y + surface.height;
-    context.drawList.AddRectFilledMultiColor({surface.x + 1.0F, surface.y},
-                                             {surfaceRight - 1.0F, surface.y + 1.0F}, innerGlow,
-                                             innerGlow, transparentBorder, transparentBorder);
-    context.drawList.AddRectFilledMultiColor(
-        {surface.x + 1.0F, surfaceBottom - 1.0F}, {surfaceRight - 1.0F, surfaceBottom},
-        transparentBorder, transparentBorder, innerGlow, innerGlow);
-    context.drawList.AddRectFilledMultiColor({surface.x, surface.y + 1.0F},
-                                             {surface.x + 1.0F, surfaceBottom - 1.0F}, innerGlow,
-                                             transparentBorder, transparentBorder, innerGlow);
-    context.drawList.AddRectFilledMultiColor(
-        {surfaceRight - 1.0F, surface.y + 1.0F}, {surfaceRight, surfaceBottom - 1.0F},
-        transparentBorder, innerGlow, innerGlow, transparentBorder);
-    context.drawList.AddRectFilledMultiColor({surface.x, surface.y},
-                                             {surface.x + 1.0F, surface.y + 1.0F}, innerGlow,
-                                             innerGlow, transparentBorder, innerGlow);
-    context.drawList.AddRectFilledMultiColor({surfaceRight - 1.0F, surface.y},
-                                             {surfaceRight, surface.y + 1.0F}, innerGlow, innerGlow,
-                                             innerGlow, transparentBorder);
-    context.drawList.AddRectFilledMultiColor({surface.x, surfaceBottom - 1.0F},
-                                             {surface.x + 1.0F, surfaceBottom}, innerGlow,
-                                             transparentBorder, innerGlow, innerGlow);
-    context.drawList.AddRectFilledMultiColor({surfaceRight - 1.0F, surfaceBottom - 1.0F},
-                                             {surfaceRight, surfaceBottom}, transparentBorder,
-                                             innerGlow, innerGlow, innerGlow);
-    if (expanded) {
-        Fill(context.drawList,
-             {x + 8.0F, y + (kInspectorSectionHeaderHeight - 10.0F) * 0.5F, 1.0F, 10.0F},
-             WithAlpha(context.palette.accent, 210));
-    }
-    const float chevronY = y + kInspectorSectionHeaderHeight * 0.5F;
-    if (!expanded) {
-        context.drawList.AddLine({x + 15.0F, chevronY - 3.0F}, {x + 18.0F, chevronY},
-                                 context.palette.textMuted, 1.0F);
-        context.drawList.AddLine({x + 18.0F, chevronY}, {x + 15.0F, chevronY + 3.0F},
-                                 context.palette.textMuted, 1.0F);
-    } else {
-        context.drawList.AddLine({x + 14.0F, chevronY - 2.0F}, {x + 17.0F, chevronY + 1.0F},
-                                 context.palette.textMuted, 1.0F);
-        context.drawList.AddLine({x + 17.0F, chevronY + 1.0F}, {x + 20.0F, chevronY - 2.0F},
-                                 context.palette.textMuted, 1.0F);
-    }
-    TextVerticalCenter(context, header, label, context.palette.textSecondary, 29.0F,
-                       kFontPanelTitle);
+    return Result<void>::Ok();
 }
 
 void DrawInspectorAxisRow(DrawContext& context, float x, float y, float width,
@@ -3024,8 +2968,12 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     y = sectionsViewport.y - context.state.inspectorScroll;
 
     bool& transformExpanded = sectionExpanded(InspectorSection::Transform);
-    DrawInspectorSectionHeader(context, "inspector-transform", inspector.x, y, sectionWidth,
-                               "TRANSFORM", transformExpanded, sectionsContentViewport);
+    auto transformHeader =
+        DrawInspectorSectionHeader(context, "inspector-transform", inspector.x, y, sectionWidth,
+                                   "TRANSFORM", transformExpanded, sectionsContentViewport);
+    if (transformHeader.IsErr()) {
+        return transformHeader;
+    }
     y += kInspectorSectionHeaderHeight;
     if (transformExpanded) {
         constexpr float kBodyHeight =
@@ -3055,8 +3003,12 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     }
 
     bool& staticMeshExpanded = sectionExpanded(InspectorSection::StaticMesh);
-    DrawInspectorSectionHeader(context, "inspector-static-mesh", inspector.x, y, sectionWidth,
-                               "STATIC MESH", staticMeshExpanded, sectionsViewport);
+    auto staticMeshHeader =
+        DrawInspectorSectionHeader(context, "inspector-static-mesh", inspector.x, y, sectionWidth,
+                                   "STATIC MESH", staticMeshExpanded, sectionsViewport);
+    if (staticMeshHeader.IsErr()) {
+        return staticMeshHeader;
+    }
     y += kInspectorSectionHeaderHeight;
     if (staticMeshExpanded) {
         constexpr float kBodyHeight =
@@ -3077,8 +3029,12 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     }
 
     bool& materialsExpanded = sectionExpanded(InspectorSection::Materials);
-    DrawInspectorSectionHeader(context, "inspector-materials", inspector.x, y, sectionWidth,
-                               "MATERIALS", materialsExpanded, sectionsViewport);
+    auto materialsHeader =
+        DrawInspectorSectionHeader(context, "inspector-materials", inspector.x, y, sectionWidth,
+                                   "MATERIALS", materialsExpanded, sectionsViewport);
+    if (materialsHeader.IsErr()) {
+        return materialsHeader;
+    }
     y += kInspectorSectionHeaderHeight;
     if (materialsExpanded) {
         constexpr float kBodyHeight =
@@ -3107,8 +3063,12 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     };
 
     bool& lightingExpanded = sectionExpanded(InspectorSection::Lighting);
-    DrawInspectorSectionHeader(context, "inspector-lighting", inspector.x, y, sectionWidth,
-                               "LIGHTING", lightingExpanded, sectionsViewport);
+    auto lightingHeader =
+        DrawInspectorSectionHeader(context, "inspector-lighting", inspector.x, y, sectionWidth,
+                                   "LIGHTING", lightingExpanded, sectionsViewport);
+    if (lightingHeader.IsErr()) {
+        return lightingHeader;
+    }
     y += kInspectorSectionHeaderHeight;
     if (lightingExpanded) {
         constexpr float kBodyHeight =
@@ -3145,8 +3105,12 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     }
 
     bool& renderingExpanded = sectionExpanded(InspectorSection::Rendering);
-    DrawInspectorSectionHeader(context, "inspector-rendering", inspector.x, y, sectionWidth,
-                               "RENDERING", renderingExpanded, sectionsViewport);
+    auto renderingHeader =
+        DrawInspectorSectionHeader(context, "inspector-rendering", inspector.x, y, sectionWidth,
+                                   "RENDERING", renderingExpanded, sectionsViewport);
+    if (renderingHeader.IsErr()) {
+        return renderingHeader;
+    }
     y += kInspectorSectionHeaderHeight;
     if (renderingExpanded) {
         constexpr float kBodyHeight =
@@ -3167,8 +3131,12 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
     }
 
     bool& tagsExpanded = sectionExpanded(InspectorSection::Tags);
-    DrawInspectorSectionHeader(context, "inspector-tags", inspector.x, y, sectionWidth, "TAGS",
-                               tagsExpanded, sectionsViewport);
+    auto tagsHeader =
+        DrawInspectorSectionHeader(context, "inspector-tags", inspector.x, y, sectionWidth, "TAGS",
+                                   tagsExpanded, sectionsViewport);
+    if (tagsHeader.IsErr()) {
+        return tagsHeader;
+    }
     y += kInspectorSectionHeaderHeight;
     if (tagsExpanded) {
         constexpr float kBodyHeight =

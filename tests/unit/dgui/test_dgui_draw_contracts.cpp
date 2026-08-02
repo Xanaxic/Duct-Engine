@@ -709,6 +709,11 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                     .AddRectFilled(duct::dgui::DguiVec2{1.0F, 1.0F},
                                    duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU)
                     .IsErr());
+    EXPECT_TRUE(inactiveCanvas
+                    .AddRectFilledMultiColor(duct::dgui::DguiVec2{1.0F, 1.0F},
+                                             duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU,
+                                             0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU)
+                    .IsErr());
 
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -733,6 +738,16 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                     .AddRectFilled(duct::dgui::DguiVec2{1.0F, 1.0F},
                                    duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU)
                     .IsOk());
+    EXPECT_TRUE(canvas
+                    .AddRectFilledMultiColor(duct::dgui::DguiVec2{1.0F, 1.0F},
+                                             duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFF0000FFU,
+                                             0xFF00FF00U, 0xFFFF0000U, 0xFFFFFFFFU)
+                    .IsOk());
+    EXPECT_TRUE(canvas
+                    .AddRectFilledMultiColor(duct::dgui::DguiVec2{10.0F, 1.0F},
+                                             duct::dgui::DguiVec2{1.0F, 10.0F}, 0xFF0000FFU,
+                                             0xFF00FF00U, 0xFFFF0000U, 0xFFFFFFFFU)
+                    .IsErr());
     EXPECT_TRUE(canvas
                     .AddText(duct::ui_theme::UiFontBinding{}, duct::dgui::DguiVec2{1.0F, 1.0F},
                              0xFFFFFFFFU, "bad font")

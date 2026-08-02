@@ -73,6 +73,17 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateRect(DguiVec2 min, DguiVec2 max, std::string_view owner)
+    -> Result<void> {
+    if (!std::isfinite(min.x) || !std::isfinite(min.y) || !std::isfinite(max.x) ||
+        !std::isfinite(max.y) || max.x <= min.x || max.y <= min.y) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(owner) + " requires a finite non-empty rectangle",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 DguiCanvasClipScope::DguiCanvasClipScope(DguiCanvas& canvas, std::uint64_t scopeId) noexcept
@@ -323,6 +334,22 @@ auto DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, floa
         return active;
     }
     NativeDrawList(layer_)->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding);
+    return Result<void>::Ok();
+}
+
+auto DguiCanvas::AddRectFilledMultiColor(DguiVec2 min, DguiVec2 max, DguiColor upperLeft,
+                                         DguiColor upperRight, DguiColor lowerRight,
+                                         DguiColor lowerLeft) -> Result<void> {
+    auto rect = ValidateRect(min, max, "DGUI canvas multicolor rectangle");
+    if (rect.IsErr()) {
+        return rect;
+    }
+    auto active = ValidateActiveCanvas("DGUI canvas multicolor rectangle");
+    if (active.IsErr()) {
+        return active;
+    }
+    NativeDrawList(layer_)->AddRectFilledMultiColor(ToImVec2(min), ToImVec2(max), upperLeft,
+                                                    upperRight, lowerRight, lowerLeft);
     return Result<void>::Ok();
 }
 

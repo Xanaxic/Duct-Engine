@@ -28,9 +28,9 @@ Editor 的唯一实现。
 - `editor_ui_preview_workspace.cpp` 同时持有绘制算法、布局、交互、临时 UI 状态、假业务数据和
   页面组合。
 - Preview 剩余工作区仍直接调用 Dear ImGui / `ImDrawList`；架构检查从迁移前的 261 条 native UI
-  边界违规降至当前 186 条。
-- 当前 DGUI Canvas 和输入合同不足以无损承接 Preview：缺少渐变矩形、Bezier、椭圆、凸多边形、
-  前景绘制，以及完整的滚轮、拖拽、光标、键盘事件合同。
+  边界违规降至当前 181 条。
+- DGUI 已覆盖 typed foreground、multicolor fill 和当前滚轮/拖拽/键盘输入；剩余 Preview native
+  绘制仍暴露 outline circle、Bezier、椭圆和凸多边形等待补 primitive 的缺口。
 - 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
 - Editor Preview 尚无 Project Manager 那样的自动截图矩阵，无法证明重构没有视觉退化。
 
@@ -128,10 +128,11 @@ typed layer 区分 Window 与 draw-only Foreground，Tool Rail tooltip 不再取
 list。Scene Tool Rail 现已完整改走 typed key/input state、Canvas HitTarget 和 Window/Foreground
 Canvas draw；Q/W/E/R/T/Insert/Shift+A、工具按钮和 Context Deck toggle 的产品语义仍由 Preview
 state owner 持有。Workspace 其余绘制与临时 native-font bridge 留在后续批次。Preview 目录的 raw
-native include owner 从 5 个降到 2 个；后续 shared surface 继续把 UI boundary 报告降至 186 项。
+native include owner 从 5 个降到 2 个；后续 shared surface 继续把 UI boundary 报告降至 181 项。
 Text input 现可通过 typed source 使用 semantic role 或精确 opaque font binding；固定缓冲区与动态
-字符串两条路径共用同一解析合同，失效 binding 显式报错且不回退 theme font。2560×1392 的 16 个
-批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
+字符串两条路径共用同一解析合同，失效 binding 显式报错且不回退 theme font。Canvas 现已提供经过
+矩形几何校验的 multicolor fill，首个真实 consumer 是 Inspector 专用 section header；public contract
+不暴露 native UI 类型。2560×1392 的 16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 
@@ -155,7 +156,9 @@ native-free 的 `EditorSceneContextDeck` surface：七种工具使用 typed vari
 scroll、choice、toggle、filter、create type 与 pivot action 都返回 owning typed intent；旧 renderer
 及其 deck-only helper 已整段删除。100%/125% Tool Rail 几何、点击 intent、无 Tooltip 渲染和
 Context Deck model/domain 合同已有单元测试，2560×1392 的 16 场景视觉矩阵继续逐像素命中 G0
-baseline。其余 Visual Kit 仍待后续批次。
+baseline。Inspector section header 也已成为正式、无状态的 `DuctInspectorSectionHeader` widget：仅
+返回 toggle intent，不持有展开状态；批准的多层 relief 算法由该 Inspector 专用组件单点拥有，禁止
+泛化为普通 panel/header 样式。其余 Inspector fields、thumbnail 和完整 surface 仍待后续批次。
 
 完成门：每个视觉状态有确定几何测试，并进入截图矩阵。
 

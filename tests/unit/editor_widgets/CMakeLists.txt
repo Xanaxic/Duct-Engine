@@ -1,6 +1,7 @@
 duct_add_gtest(duct_test_editor_widgets
     SOURCES
         test_duct_button_compile.cpp
+        test_duct_inspector_section_header.cpp
         test_duct_tool_rail.cpp
         test_duct_toolbar_state.cpp
     LIBS
