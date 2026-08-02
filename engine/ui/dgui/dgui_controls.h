@@ -107,6 +107,11 @@ struct DguiKeyPressResult {
 struct DguiInputState {
     bool textInputActive = false;
     bool shiftDown = false;
+    // Pointer geometry is reported in framebuffer/screen coordinates. Scroll delta is a
+    // backend-neutral per-frame input amount and must not be multiplied by DPI scale.
+    DguiVec2 pointerPosition{};
+    DguiVec2 pointerDelta{};
+    DguiVec2 scrollDelta{};
 };
 
 enum class DguiStylePreset : std::uint8_t {

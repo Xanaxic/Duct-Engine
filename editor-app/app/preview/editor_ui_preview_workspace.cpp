@@ -403,6 +403,7 @@ struct DrawContext {
     dgui::DguiCanvas& canvas;
     dgui::DguiCanvas& foregroundCanvas;
     const dgui::DguiContext& dguiContext;
+    dgui::DguiInputState inputState;
     const EditorUiPreviewTypography& typography;
     const WorkspacePalette& palette;
     EditorUiPreviewWorkspaceState& state;
@@ -416,6 +417,12 @@ struct DrawContext {
 
 [[nodiscard]] auto Max(const EditorUiPreviewRect& rect) noexcept -> ImVec2 {
     return {rect.x + rect.width, rect.y + rect.height};
+}
+
+[[nodiscard]] auto ContainsScreenPoint(const EditorUiPreviewRect& rect,
+                                       dgui::DguiVec2 point) noexcept -> bool {
+    return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
+           point.y < rect.y + rect.height;
 }
 
 [[nodiscard]] auto Inset(const EditorUiPreviewRect& rect, float amount) noexcept
@@ -879,12 +886,7 @@ constexpr std::array kProfilerTools{
     if (!context.interactionEnabled) {
         return Result<void>::Ok();
     }
-    auto inputStateResult = dgui::QueryInputState(context.dguiContext);
-    if (inputStateResult.IsErr()) {
-        return Result<void>::Err(std::move(inputStateResult).TakeError());
-    }
-    const dgui::DguiInputState inputState = inputStateResult.Unwrap();
-    if (!inputState.textInputActive) {
+    if (!context.inputState.textInputActive) {
         bool shortcutHandled = false;
         for (std::size_t index = 0; index < kSceneToolShortcutKeys.size(); ++index) {
             auto keyResult =
@@ -898,7 +900,7 @@ constexpr std::array kProfilerTools{
                 break;
             }
         }
-        if (!shortcutHandled && inputState.shiftDown) {
+        if (!shortcutHandled && context.inputState.shiftDown) {
             auto createKey = dgui::KeyPressed(context.dguiContext, dgui::DguiKey::A, false);
             if (createKey.IsErr()) {
                 return Result<void>::Err(std::move(createKey).TakeError());
@@ -1241,11 +1243,15 @@ void DrawSceneDeckAxisFields(DrawContext& context, const EditorUiPreviewRect& de
 
     const std::size_t tool = std::min(context.state.selectedTool, kSceneTools.size() - 1);
     const float contentTop = y;
+    const EditorUiPreviewRect scrollViewport{deck.x, contentTop, deck.width,
+                                             deck.y + deck.height - contentTop};
+    const EditorUiPreviewRect outputScrollViewport =
+        context.drawList.ToOutput(scrollViewport);
     if (context.interactionEnabled &&
-        ImGui::IsMouseHoveringRect({deck.x, contentTop},
-                                   {deck.x + deck.width, deck.y + deck.height})) {
+        ContainsScreenPoint(outputScrollViewport, context.inputState.pointerPosition)) {
         context.state.deckScroll[tool] = std::clamp(
-            context.state.deckScroll[tool] - ImGui::GetIO().MouseWheel * 28.0F, 0.0F, 420.0F);
+            context.state.deckScroll[tool] - context.inputState.scrollDelta.y * 28.0F, 0.0F,
+            420.0F);
     }
     y -= context.state.deckScroll[tool];
     context.drawList.PushClipRect({deck.x, contentTop}, {deck.x + deck.width, deck.y + deck.height},
@@ -2881,11 +2887,9 @@ void DrawMaterialNode(DrawContext& context, const EditorUiPreviewRect& rect, std
         const EditorUiPreviewRect chevronRect{row.x + indent, row.y + 6.0F, 11.0F, 11.0F};
         if (activeTab == 0 && rows[index].folder) {
             const auto outputChevron = context.drawList.ToOutput(chevronRect);
-            const ImVec2 mouse = ImGui::GetIO().MousePos;
-            const bool chevronClicked = interaction.clicked && mouse.x >= outputChevron.x &&
-                                        mouse.x < outputChevron.x + outputChevron.width &&
-                                        mouse.y >= outputChevron.y &&
-                                        mouse.y < outputChevron.y + outputChevron.height;
+            const bool chevronClicked =
+                interaction.clicked &&
+                ContainsScreenPoint(outputChevron, context.inputState.pointerPosition);
             const bool rowDoubleClicked =
                 interaction.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
             if (chevronClicked || rowDoubleClicked) {
@@ -3218,10 +3222,10 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
         std::clamp(context.state.inspectorScroll, 0.0F, maxInspectorScroll);
     const EditorUiPreviewRect outputViewport = context.drawList.ToOutput(sectionsViewport);
     if (context.interactionEnabled && maxInspectorScroll > 0.0F &&
-        ImGui::IsMouseHoveringRect(Min(outputViewport), Max(outputViewport))) {
+        ContainsScreenPoint(outputViewport, context.inputState.pointerPosition)) {
         context.state.inspectorScroll =
-            std::clamp(context.state.inspectorScroll - ImGui::GetIO().MouseWheel * 34.0F, 0.0F,
-                       maxInspectorScroll);
+            std::clamp(context.state.inspectorScroll - context.inputState.scrollDelta.y * 34.0F,
+                       0.0F, maxInspectorScroll);
     }
     context.drawList.PushClipRect(Min(sectionsContentViewport), Max(sectionsContentViewport), true);
     y = sectionsViewport.y - context.state.inspectorScroll;
@@ -3413,7 +3417,7 @@ void DrawInspectorMaterialThumbnail(DrawContext& context, const EditorUiPreviewR
         if (thumbInteraction.pressed && thumbTravel > 0.0F) {
             const float outputScale = context.drawList.ToOutput(1.0F);
             const float logicalMouseDelta =
-                outputScale > 0.0F ? ImGui::GetIO().MouseDelta.y / outputScale : 0.0F;
+                outputScale > 0.0F ? context.inputState.pointerDelta.y / outputScale : 0.0F;
             context.state.inspectorScroll =
                 std::clamp(context.state.inspectorScroll +
                                logicalMouseDelta * maxInspectorScroll / thumbTravel,
@@ -3876,9 +3880,10 @@ void DrawAssetThumbnailSlider(DrawContext& context, const char* id, const Editor
         const auto output = context.drawList.ToOutput(rect);
         const float outputTrackX0 = output.x + context.drawList.ToOutput(10.0F);
         const float outputTrackX1 = output.x + output.width - context.drawList.ToOutput(10.0F);
-        const float mouseFraction = std::clamp((ImGui::GetIO().MousePos.x - outputTrackX0) /
-                                                   std::max(1.0F, outputTrackX1 - outputTrackX0),
-                                               0.0F, 1.0F);
+        const float mouseFraction =
+            std::clamp((context.inputState.pointerPosition.x - outputTrackX0) /
+                           std::max(1.0F, outputTrackX1 - outputTrackX0),
+                       0.0F, 1.0F);
         value = static_cast<std::size_t>(std::lround(mouseFraction * 2.0F));
     }
 }
@@ -3951,7 +3956,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     if (interaction.pressed && travel > 0.0F) {
         const float outputScale = context.drawList.ToOutput(1.0F);
         const float logicalDelta =
-            outputScale > 0.0F ? ImGui::GetIO().MouseDelta.y / outputScale : 0.0F;
+            outputScale > 0.0F ? context.inputState.pointerDelta.y / outputScale : 0.0F;
         scrollOffset =
             std::clamp(scrollOffset + logicalDelta * maxScroll / travel, 0.0F, maxScroll);
     }
@@ -4249,9 +4254,10 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     state.sourceScroll = std::clamp(state.sourceScroll, 0.0F, maxScroll);
     const auto outputViewport = context.drawList.ToOutput(viewport);
     if (context.interactionEnabled &&
-        ImGui::IsMouseHoveringRect(Min(outputViewport), Max(outputViewport))) {
+        ContainsScreenPoint(outputViewport, context.inputState.pointerPosition)) {
         state.sourceScroll =
-            std::clamp(state.sourceScroll - ImGui::GetIO().MouseWheel * 28.0F, 0.0F, maxScroll);
+            std::clamp(state.sourceScroll - context.inputState.scrollDelta.y * 28.0F, 0.0F,
+                       maxScroll);
     }
 
     context.drawList.PushClipRect(Min(viewport), Max(viewport), true);
@@ -4443,9 +4449,10 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     state.contentScroll = std::clamp(state.contentScroll, 0.0F, layout.maxScroll);
     const auto outputViewport = context.drawList.ToOutput(viewport);
     if (context.interactionEnabled &&
-        ImGui::IsMouseHoveringRect(Min(outputViewport), Max(outputViewport))) {
-        state.contentScroll = std::clamp(state.contentScroll - ImGui::GetIO().MouseWheel * 36.0F,
-                                         0.0F, layout.maxScroll);
+        ContainsScreenPoint(outputViewport, context.inputState.pointerPosition)) {
+        state.contentScroll =
+            std::clamp(state.contentScroll - context.inputState.scrollDelta.y * 36.0F, 0.0F,
+                       layout.maxScroll);
     }
 
     const EditorUiPreviewRect itemViewport{viewport.x, viewport.y, layout.contentWidth,
@@ -4710,7 +4717,7 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
         if (splitterInteraction.pressed) {
             const float outputScale = context.drawList.ToOutput(1.0F);
             const float logicalDelta =
-                outputScale > 0.0F ? ImGui::GetIO().MouseDelta.x / outputScale : 0.0F;
+                outputScale > 0.0F ? context.inputState.pointerDelta.x / outputScale : 0.0F;
             browserState.sourcesWidth =
                 std::clamp(effectiveSourcesWidth + logicalDelta, 180.0F, maximumTreeWidth);
         }
@@ -5240,7 +5247,7 @@ struct OutputLogEntry {
     if (resizeInteraction.pressed) {
         const float outputScale = context.drawList.ToOutput(1.0F);
         const float logicalDelta =
-            outputScale > 0.0F ? ImGui::GetIO().MouseDelta.y / outputScale : 0.0F;
+            outputScale > 0.0F ? context.inputState.pointerDelta.y / outputScale : 0.0F;
         context.state.trayDrawerHeight =
             std::clamp(context.state.trayDrawerHeight - logicalDelta, 220.0F,
                        std::max(220.0F, layout.viewport.height - 96.0F));
@@ -5471,6 +5478,10 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         return Result<void>::Err(std::move(paletteResult).TakeError());
     }
     const auto palette = paletteResult.Unwrap();
+    auto inputStateResult = dgui::QueryInputState(dguiFrame.Context());
+    if (inputStateResult.IsErr()) {
+        return Result<void>::Err(std::move(inputStateResult).TakeError());
+    }
     auto coordinateSpace = EditorUiPreviewCoordinateSpace::Create(uiScale);
     if (coordinateSpace.IsErr()) {
         return Result<void>::Err(std::move(coordinateSpace).TakeError());
@@ -5481,6 +5492,7 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         .canvas = canvas,
         .foregroundCanvas = foregroundCanvas,
         .dguiContext = dguiFrame.Context(),
+        .inputState = inputStateResult.Unwrap(),
         .typography = typography,
         .palette = palette,
         .state = state,

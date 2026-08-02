@@ -1865,6 +1865,12 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
+    io.MousePos = ImVec2{143.0F, 287.0F};
+    io.MouseDelta = ImVec2{-4.0F, 9.0F};
+    io.MouseWheelH = -0.5F;
+    io.MouseWheel = 1.25F;
+    io.DisplayFramebufferScale = ImVec2{2.0F, 2.0F};
+
     for (const auto key :
          {duct::dgui::DguiKey::Q, duct::dgui::DguiKey::A, duct::dgui::DguiKey::Insert}) {
         auto pressed = duct::dgui::KeyPressed(frame.Context(), key, false);
@@ -1882,6 +1888,12 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
     EXPECT_TRUE(input.Unwrap().textInputActive);
     EXPECT_TRUE(input.Unwrap().shiftDown);
+    EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.x, 143.0F);
+    EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.y, 287.0F);
+    EXPECT_FLOAT_EQ(input.Unwrap().pointerDelta.x, -4.0F);
+    EXPECT_FLOAT_EQ(input.Unwrap().pointerDelta.y, 9.0F);
+    EXPECT_FLOAT_EQ(input.Unwrap().scrollDelta.x, -0.5F);
+    EXPECT_FLOAT_EQ(input.Unwrap().scrollDelta.y, 1.25F);
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
