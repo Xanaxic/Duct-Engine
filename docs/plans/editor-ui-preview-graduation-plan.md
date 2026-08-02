@@ -190,6 +190,13 @@ Transform body relief 高度与 row advance 的批准差异，不在抽离时擅
 186 项降至 180 项，2560×1392 的 16 个批准场景继续逐像素命中 G0 baseline。正式反射写回
 `InspectorPanel` 尚未切换 consumer，本批没有改其产品合同。
 
+Asset Browser graduation 已先完成 model/layout foundation：正式 borrowed model 使用稳定字符串身份
+表达 folder/asset，shared projection 单点拥有目录折叠、search/filter/sort，shared layout 单点拥有
+toolbar compact geometry、Sources splitter clamp、grid/list 以及按需预留的非 overlay scrollbar gutter。
+现有 Preview renderer 已直接消费这些合同并删除原有重复算法；模拟目录成员关系、导航历史和状态执行
+仍留在 app-private adapter。完整 Asset Browser drawing/typed intent surface 是下一批，不把本批基础误写
+成正式 Asset Database workflow 已接通。
+
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。
 

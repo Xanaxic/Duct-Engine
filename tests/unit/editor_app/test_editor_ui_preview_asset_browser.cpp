@@ -21,28 +21,5 @@ TEST(EditorUiPreviewAssetBrowser, NavigationHistoryTruncatesForwardBranch) {
     EXPECT_EQ(state.folder, 5U);
 }
 
-TEST(EditorUiPreviewAssetBrowser, GridScrollbarReservesLayoutWidthOnlyWhenNeeded) {
-    const auto fitting = ComputeEditorUiPreviewAssetContentLayout(
-        1400.0F, 260.0F, 12, EditorUiPreviewAssetViewMode::Grid, 1);
-    const auto overflowing = ComputeEditorUiPreviewAssetContentLayout(
-        520.0F, 120.0F, 12, EditorUiPreviewAssetViewMode::Grid, 2);
-
-    EXPECT_FALSE(fitting.scrollbarVisible);
-    EXPECT_FLOAT_EQ(fitting.contentWidth, 1400.0F);
-    EXPECT_TRUE(overflowing.scrollbarVisible);
-    EXPECT_FLOAT_EQ(overflowing.contentWidth, 509.0F);
-    EXPECT_GT(overflowing.maxScroll, 0.0F);
-}
-
-TEST(EditorUiPreviewAssetBrowser, ListScrollbarReservesARealGutter) {
-    const auto layout = ComputeEditorUiPreviewAssetContentLayout(
-        600.0F, 120.0F, 12, EditorUiPreviewAssetViewMode::List, 1);
-
-    EXPECT_TRUE(layout.scrollbarVisible);
-    EXPECT_FLOAT_EQ(layout.contentWidth, 589.0F);
-    EXPECT_FLOAT_EQ(layout.itemWidth, 589.0F);
-    EXPECT_FLOAT_EQ(layout.contentHeight, 288.0F);
-}
-
 } // namespace
 } // namespace duct::editor

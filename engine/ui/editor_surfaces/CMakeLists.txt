@@ -9,6 +9,8 @@
 # No application/platform/controller deps.
 
 add_library(duct_editor_surfaces STATIC
+    editor_asset_browser_model.h
+    editor_asset_browser_model.cpp
     editor_scene_tool.h
     editor_inspector_surface.h
     editor_inspector_surface.cpp

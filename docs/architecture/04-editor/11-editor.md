@@ -82,6 +82,11 @@ filesystem/platform/application operations.
   `DeleteEntityCommand` 与真实 Hierarchy consumer 同批交付。
 - Context Inspector 当前只接 Preview adapter；正式反射写回 `InspectorPanel` 尚未改为该 surface
   consumer，本批不宣称真实 property edit workflow 已迁移。
+- Asset Browser 已先下沉稳定字符串身份的 borrowed folder/asset model、模型校验、目录/搜索/筛选/排序
+  投影，以及 toolbar、splitter、grid/list 和非 overlay scrollbar gutter 的纯布局合同。Preview 的模拟
+  目录成员关系、导航历史和交互执行仍由 app-private session 拥有，但现有 renderer 已直接消费这些共享
+  投影与布局；完整 Asset Browser surface drawing 仍是后续 graduation 批次，当前不宣称产品 Asset
+  Database workflow 已接入。
 - 旧 `editor_ui` property renderer、旧 gallery、临时空 workspace 和旧 native visual
   path 已删除；新的 property-field 产品面必须在 DGUI/widgets/surface owner 上重新接入。
 

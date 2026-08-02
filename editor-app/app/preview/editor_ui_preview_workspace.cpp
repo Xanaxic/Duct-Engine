@@ -3065,53 +3065,51 @@ constexpr std::array kWorkTrayTabs{
     return closeIcon;
 }
 
-enum class AssetPreviewKind : std::uint8_t {
-    Mesh,
-    Prefab,
-    Material,
-    Texture,
+constexpr std::array<EditorAssetBrowserAssetModel, 12> kPreviewAssets{
+    EditorAssetBrowserAssetModel{
+        "preview.asset.sm-wall-panel-a01", "SM_WallPanel_A01", "Static Mesh", ".mesh", "1.8 MB",
+        "Today 10:42", ui_theme::EditorIconRole::EditorMesh, EditorAssetBrowserPreviewKind::Mesh},
+    EditorAssetBrowserAssetModel{
+        "preview.asset.sm-wall-panel-a02", "SM_WallPanel_A02", "Static Mesh", ".mesh", "1.7 MB",
+        "Today 10:38", ui_theme::EditorIconRole::EditorMesh, EditorAssetBrowserPreviewKind::Mesh},
+    EditorAssetBrowserAssetModel{
+        "preview.asset.sm-floor-plate-01", "SM_Floor_Plate_01", "Static Mesh", ".mesh", "2.1 MB",
+        "Yesterday", ui_theme::EditorIconRole::EditorMesh, EditorAssetBrowserPreviewKind::Mesh},
+    EditorAssetBrowserAssetModel{
+        "preview.asset.sm-ceiling-duct-01", "SM_Ceiling_Duct_01", "Static Mesh", ".mesh", "2.6 MB",
+        "Yesterday", ui_theme::EditorIconRole::EditorMesh, EditorAssetBrowserPreviewKind::Mesh},
+    EditorAssetBrowserAssetModel{"preview.asset.sm-column-01", "SM_Column_01", "Static Mesh",
+                                 ".mesh", "980 KB", "Jul 28", ui_theme::EditorIconRole::EditorMesh,
+                                 EditorAssetBrowserPreviewKind::Mesh},
+    EditorAssetBrowserAssetModel{
+        "preview.asset.sm-pipe-bundle-01", "SM_Pipe_Bundle_01", "Static Mesh", ".mesh", "3.4 MB",
+        "Jul 28", ui_theme::EditorIconRole::EditorMesh, EditorAssetBrowserPreviewKind::Mesh},
+    EditorAssetBrowserAssetModel{"preview.asset.pr-duct-module-01", "PR_Duct_Module_01", "Prefab",
+                                 ".prefab", "84 KB", "Today 11:04",
+                                 ui_theme::EditorIconRole::EditorPrefab,
+                                 EditorAssetBrowserPreviewKind::Prefab},
+    EditorAssetBrowserAssetModel{
+        "preview.asset.pr-catwalk-01", "PR_Catwalk_01", "Prefab", ".prefab", "72 KB", "Today 09:26",
+        ui_theme::EditorIconRole::EditorPrefab, EditorAssetBrowserPreviewKind::Prefab},
+    EditorAssetBrowserAssetModel{"preview.asset.m-metal-gunmetal", "M_Metal_Gunmetal", "Material",
+                                 ".material", "32 KB", "Jul 27",
+                                 ui_theme::EditorIconRole::EditorMaterialTool,
+                                 EditorAssetBrowserPreviewKind::Material},
+    EditorAssetBrowserAssetModel{
+        "preview.asset.m-metal-worn", "M_Metal_Worn", "Material", ".material", "36 KB", "Jul 27",
+        ui_theme::EditorIconRole::EditorMaterialTool, EditorAssetBrowserPreviewKind::Material},
+    EditorAssetBrowserAssetModel{
+        "preview.asset.t-dirt-grunge", "T_Dirt_Grunge", "Texture", ".texture", "4.0 MB", "Jul 26",
+        ui_theme::EditorIconRole::EditorShading, EditorAssetBrowserPreviewKind::Texture},
+    EditorAssetBrowserAssetModel{
+        "preview.asset.t-emissive-orange", "T_Emissive_Orange", "Texture", ".texture", "2.0 MB",
+        "Jul 26", ui_theme::EditorIconRole::EditorShading, EditorAssetBrowserPreviewKind::Texture},
 };
 
-struct AssetCardDescriptor {
-    std::string_view label;
-    std::string_view type;
-    std::string_view extension;
-    std::string_view size;
-    std::string_view modified;
-    ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
-    AssetPreviewKind preview = AssetPreviewKind::Mesh;
-};
-
-constexpr std::array kPreviewAssets{
-    AssetCardDescriptor{"SM_WallPanel_A01", "Static Mesh", ".mesh", "1.8 MB", "Today 10:42",
-                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_WallPanel_A02", "Static Mesh", ".mesh", "1.7 MB", "Today 10:38",
-                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_Floor_Plate_01", "Static Mesh", ".mesh", "2.1 MB", "Yesterday",
-                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_Ceiling_Duct_01", "Static Mesh", ".mesh", "2.6 MB", "Yesterday",
-                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_Column_01", "Static Mesh", ".mesh", "980 KB", "Jul 28",
-                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"SM_Pipe_Bundle_01", "Static Mesh", ".mesh", "3.4 MB", "Jul 28",
-                        ui_theme::EditorIconRole::EditorMesh, AssetPreviewKind::Mesh},
-    AssetCardDescriptor{"PR_Duct_Module_01", "Prefab", ".prefab", "84 KB", "Today 11:04",
-                        ui_theme::EditorIconRole::EditorPrefab, AssetPreviewKind::Prefab},
-    AssetCardDescriptor{"PR_Catwalk_01", "Prefab", ".prefab", "72 KB", "Today 09:26",
-                        ui_theme::EditorIconRole::EditorPrefab, AssetPreviewKind::Prefab},
-    AssetCardDescriptor{"M_Metal_Gunmetal", "Material", ".material", "32 KB", "Jul 27",
-                        ui_theme::EditorIconRole::EditorMaterialTool, AssetPreviewKind::Material},
-    AssetCardDescriptor{"M_Metal_Worn", "Material", ".material", "36 KB", "Jul 27",
-                        ui_theme::EditorIconRole::EditorMaterialTool, AssetPreviewKind::Material},
-    AssetCardDescriptor{"T_Dirt_Grunge", "Texture", ".texture", "4.0 MB", "Jul 26",
-                        ui_theme::EditorIconRole::EditorShading, AssetPreviewKind::Texture},
-    AssetCardDescriptor{"T_Emissive_Orange", "Texture", ".texture", "2.0 MB", "Jul 26",
-                        ui_theme::EditorIconRole::EditorShading, AssetPreviewKind::Texture},
-};
-
-constexpr std::size_t kNoAssetFolder = std::numeric_limits<std::size_t>::max();
+constexpr std::size_t kNoAssetFolder = kEditorAssetBrowserNoFolder;
 
 struct AssetFolderDescriptor {
+    std::string_view stableId;
     std::string_view label;
     std::size_t parent = kNoAssetFolder;
     std::size_t depth = 0;
@@ -3119,17 +3117,17 @@ struct AssetFolderDescriptor {
 };
 
 constexpr std::array kAssetFolders{
-    AssetFolderDescriptor{"Favorites", kNoAssetFolder, 0, false},
-    AssetFolderDescriptor{"Content", kNoAssetFolder, 0, true},
-    AssetFolderDescriptor{"Environment", 1, 1, true},
-    AssetFolderDescriptor{"TestChamber", 2, 2, false},
-    AssetFolderDescriptor{"Materials", 1, 1, false},
-    AssetFolderDescriptor{"Meshes", 1, 1, false},
-    AssetFolderDescriptor{"Textures", 1, 1, false},
-    AssetFolderDescriptor{"Blueprints", 1, 1, false},
-    AssetFolderDescriptor{"Props", 1, 1, false},
-    AssetFolderDescriptor{"UI", 1, 1, false},
-    AssetFolderDescriptor{"Recent", kNoAssetFolder, 0, false},
+    AssetFolderDescriptor{"preview.folder.favorites", "Favorites", kNoAssetFolder, 0, false},
+    AssetFolderDescriptor{"preview.folder.content", "Content", kNoAssetFolder, 0, true},
+    AssetFolderDescriptor{"preview.folder.environment", "Environment", 1, 1, true},
+    AssetFolderDescriptor{"preview.folder.test-chamber", "TestChamber", 2, 2, false},
+    AssetFolderDescriptor{"preview.folder.materials", "Materials", 1, 1, false},
+    AssetFolderDescriptor{"preview.folder.meshes", "Meshes", 1, 1, false},
+    AssetFolderDescriptor{"preview.folder.textures", "Textures", 1, 1, false},
+    AssetFolderDescriptor{"preview.folder.blueprints", "Blueprints", 1, 1, false},
+    AssetFolderDescriptor{"preview.folder.props", "Props", 1, 1, false},
+    AssetFolderDescriptor{"preview.folder.ui", "UI", 1, 1, false},
+    AssetFolderDescriptor{"preview.folder.recent", "Recent", kNoAssetFolder, 0, false},
 };
 
 struct VisibleAssetSet {
@@ -3143,13 +3141,13 @@ struct VisibleAssetSet {
     case 0:
         return assetIndex == 6 || assetIndex == 8 || assetIndex == 11;
     case 4:
-        return kind == AssetPreviewKind::Material;
+        return kind == EditorAssetBrowserPreviewKind::Material;
     case 5:
-        return kind == AssetPreviewKind::Mesh;
+        return kind == EditorAssetBrowserPreviewKind::Mesh;
     case 6:
-        return kind == AssetPreviewKind::Texture;
+        return kind == EditorAssetBrowserPreviewKind::Texture;
     case 8:
-        return kind == AssetPreviewKind::Prefab;
+        return kind == EditorAssetBrowserPreviewKind::Prefab;
     case 9:
         return false;
     case 10:
@@ -3157,23 +3155,6 @@ struct VisibleAssetSet {
     default:
         return true;
     }
-}
-
-[[nodiscard]] auto AssetMatchesFilter(const AssetCardDescriptor& asset,
-                                      EditorUiPreviewAssetFilter filter) -> bool {
-    switch (filter) {
-    case EditorUiPreviewAssetFilter::All:
-        return true;
-    case EditorUiPreviewAssetFilter::StaticMesh:
-        return asset.preview == AssetPreviewKind::Mesh;
-    case EditorUiPreviewAssetFilter::Prefab:
-        return asset.preview == AssetPreviewKind::Prefab;
-    case EditorUiPreviewAssetFilter::Material:
-        return asset.preview == AssetPreviewKind::Material;
-    case EditorUiPreviewAssetFilter::Texture:
-        return asset.preview == AssetPreviewKind::Texture;
-    }
-    return false;
 }
 
 [[nodiscard]] auto ContainsCaseInsensitive(std::string_view value, std::string_view query) -> bool {
@@ -3187,28 +3168,59 @@ struct VisibleAssetSet {
                        }) != value.end();
 }
 
-[[nodiscard]] auto ResolveVisibleAssets(const EditorUiPreviewAssetBrowserState& state)
-    -> VisibleAssetSet {
-    VisibleAssetSet visible{};
-    for (std::size_t index = 0; index < kPreviewAssets.size(); ++index) {
-        const auto& asset = kPreviewAssets[index];
-        if (!AssetMatchesFolder(index, state.folder) || !AssetMatchesFilter(asset, state.filter) ||
-            (!ContainsCaseInsensitive(asset.label, state.search) &&
-             !ContainsCaseInsensitive(asset.type, state.search))) {
-            continue;
-        }
-        visible.indices[visible.count++] = index;
+[[nodiscard]] auto BuildAssetFolderModels(const EditorUiPreviewAssetBrowserState& state)
+    -> std::array<EditorAssetBrowserFolderModel, kAssetFolders.size()> {
+    std::array<EditorAssetBrowserFolderModel, kAssetFolders.size()> folders{};
+    for (std::size_t index = 0; index < folders.size(); ++index) {
+        const auto& source = kAssetFolders[index];
+        folders[index] = {.stableId = source.stableId,
+                          .label = source.label,
+                          .parentIndex = source.parent,
+                          .depth = source.depth,
+                          .expandable = source.hasChildren,
+                          .expanded = source.hasChildren && state.folderExpanded[index]};
     }
-    std::sort(visible.indices.begin(), visible.indices.begin() + visible.count,
-              [&](std::size_t left, std::size_t right) {
-                  const auto& a = kPreviewAssets[left];
-                  const auto& b = kPreviewAssets[right];
-                  if (state.sort == EditorUiPreviewAssetSort::Type && a.type != b.type) {
-                      return a.type < b.type;
-                  }
-                  return a.label < b.label;
-              });
-    return visible;
+    return folders;
+}
+
+[[nodiscard]] auto ResolveVisibleAssets(const EditorUiPreviewAssetBrowserState& state)
+    -> Result<VisibleAssetSet> {
+    std::array<EditorAssetBrowserAssetModel, kPreviewAssets.size()> candidates{};
+    std::array<std::size_t, kPreviewAssets.size()> sourceIndices{};
+    std::size_t candidateCount = 0;
+    for (std::size_t index = 0; index < kPreviewAssets.size(); ++index) {
+        if (AssetMatchesFolder(index, state.folder)) {
+            candidates[candidateCount] = kPreviewAssets[index];
+            sourceIndices[candidateCount] = index;
+            candidateCount += 1;
+        }
+    }
+    const auto folders = BuildAssetFolderModels(state);
+    const auto thumbnailSize =
+        static_cast<EditorAssetBrowserThumbnailSize>(std::min<std::size_t>(state.thumbnailSize, 2));
+    const EditorAssetBrowserModel model{
+        .folders = folders,
+        .assets = std::span<const EditorAssetBrowserAssetModel>{candidates.data(), candidateCount},
+        .currentFolderId = kAssetFolders[state.folder].stableId,
+        .selectedAssetId = state.selectedAsset < kPreviewAssets.size()
+                               ? kPreviewAssets[state.selectedAsset].stableId
+                               : std::string_view{},
+        .search = state.search,
+        .viewMode = state.viewMode,
+        .filter = state.filter,
+        .sort = state.sort,
+        .thumbnailSize = thumbnailSize,
+    };
+    auto projected = ProjectEditorAssetBrowserAssets(model);
+    if (projected.IsErr()) {
+        return Result<VisibleAssetSet>::Err(std::move(projected).TakeError());
+    }
+    VisibleAssetSet visible{};
+    visible.count = projected.Unwrap().size();
+    for (std::size_t index = 0; index < visible.count; ++index) {
+        visible.indices[index] = sourceIndices[projected.Unwrap()[index]];
+    }
+    return Result<VisibleAssetSet>::Ok(visible);
 }
 
 [[nodiscard]] auto DrawAssetCommandButton(DrawContext& context, const char* id,
@@ -3348,49 +3360,13 @@ void DrawAssetThumbnailSlider(DrawContext& context, const char* id, const Editor
     }
 }
 
-struct AssetToolbarControlLayout {
-    bool compact = false;
-    EditorUiPreviewRect search;
-    EditorUiPreviewRect filter;
-    EditorUiPreviewRect filterClear;
-    EditorUiPreviewRect sort;
-    EditorUiPreviewRect grid;
-    EditorUiPreviewRect list;
-    EditorUiPreviewRect size;
-};
+[[nodiscard]] auto ToDguiRect(const EditorUiPreviewRect& rect) noexcept -> dgui::DguiRect {
+    return {.min = {.x = rect.x, .y = rect.y},
+            .max = {.x = rect.x + rect.width, .y = rect.y + rect.height}};
+}
 
-[[nodiscard]] auto BuildAssetToolbarControlLayout(const EditorUiPreviewRect& toolbar,
-                                                  bool filterActive) -> AssetToolbarControlLayout {
-    constexpr float kHeight = 24.0F;
-    constexpr float kGap = 4.0F;
-    const bool compact = toolbar.width < 850.0F;
-    const float searchWidth = compact ? 100.0F : 150.0F;
-    const float filterWidth = compact ? 30.0F : 100.0F;
-    constexpr float kFilterClearWidth = 20.0F;
-    const float sortWidth = compact ? 82.0F : 98.0F;
-    const float viewWidth = compact ? 26.0F : 28.0F;
-    const float sizeWidth = compact ? 58.0F : 74.0F;
-    const float controlsWidth =
-        searchWidth + filterWidth + sortWidth + viewWidth * 2.0F + sizeWidth + kGap * 5.0F;
-    float x = std::max(toolbar.x + 6.0F, toolbar.x + toolbar.width - controlsWidth - 6.0F);
-    const float y = toolbar.y + 3.0F;
-    AssetToolbarControlLayout layout{};
-    layout.compact = compact;
-    layout.search = {x, y, searchWidth, kHeight};
-    x += searchWidth + kGap;
-    const bool showClear = filterActive && !compact;
-    layout.filter = {x, y, showClear ? filterWidth - kFilterClearWidth : filterWidth, kHeight};
-    layout.filterClear = {x + filterWidth - kFilterClearWidth, y,
-                          showClear ? kFilterClearWidth : 0.0F, kHeight};
-    x += filterWidth + kGap;
-    layout.sort = {x, y, sortWidth, kHeight};
-    x += sortWidth + kGap;
-    layout.grid = {x, y, viewWidth, kHeight};
-    x += viewWidth + kGap;
-    layout.list = {x, y, viewWidth, kHeight};
-    x += viewWidth + kGap;
-    layout.size = {x, y, sizeWidth, kHeight};
-    return layout;
+[[nodiscard]] auto ToPreviewRect(const dgui::DguiRect& rect) noexcept -> EditorUiPreviewRect {
+    return {.x = rect.min.x, .y = rect.min.y, .width = rect.Width(), .height = rect.Height()};
 }
 
 void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
@@ -3424,18 +3400,6 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
          interaction.hovered ? context.palette.borderStrong : context.palette.border, 3.0F);
 }
 
-[[nodiscard]] auto FolderIsVisible(const EditorUiPreviewAssetBrowserState& state,
-                                   std::size_t folder) -> bool {
-    std::size_t parent = kAssetFolders[folder].parent;
-    while (parent != kNoAssetFolder) {
-        if (!state.folderExpanded[parent]) {
-            return false;
-        }
-        parent = kAssetFolders[parent].parent;
-    }
-    return true;
-}
-
 [[nodiscard]] auto DrawAssetBrowserToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar)
     -> Result<void> {
     auto& state = context.state.assetBrowser;
@@ -3443,8 +3407,12 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     constexpr float kButtonHeight = 24.0F;
     const float firstRowY = toolbar.y + 3.0F;
     float x = toolbar.x + 6.0F;
-    const AssetToolbarControlLayout controls =
-        BuildAssetToolbarControlLayout(toolbar, state.filter != EditorUiPreviewAssetFilter::All);
+    auto controlsResult = ComputeEditorAssetBrowserToolbarLayout(
+        ToDguiRect(toolbar), state.filter != EditorUiPreviewAssetFilter::All);
+    if (controlsResult.IsErr()) {
+        return Result<void>::Err(std::move(controlsResult).TakeError());
+    }
+    const auto& controls = controlsResult.Unwrap();
 
     auto add =
         controls.compact
@@ -3551,7 +3519,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     }
 
     const bool filterActive = state.filter != EditorUiPreviewAssetFilter::All;
-    const EditorUiPreviewRect search = controls.search;
+    const EditorUiPreviewRect search = ToPreviewRect(controls.search);
     DrawInsetSurface(context, search);
     const Interaction searchInteraction = Hit(context, "asset-search", search);
     if (searchInteraction.clicked) {
@@ -3603,9 +3571,9 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
                                                             "Texture"};
     auto filter =
         controls.compact
-            ? DrawAssetIconToggle(context, "asset-filter", controls.filter,
+            ? DrawAssetIconToggle(context, "asset-filter", ToPreviewRect(controls.filter),
                                   ui_theme::EditorIconRole::EditorAssetFilter, filterActive)
-            : DrawAssetLabeledControl(context, "asset-filter", controls.filter,
+            : DrawAssetLabeledControl(context, "asset-filter", ToPreviewRect(controls.filter),
                                       kFilterLabels[static_cast<std::size_t>(state.filter)],
                                       filterActive, true);
     if (filter.IsErr()) {
@@ -3616,9 +3584,9 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         state.sortMenuOpen = false;
         state.addMenuOpen = false;
     }
-    if (filterActive && controls.filterClear.width > 0.0F) {
-        auto clear =
-            DrawAssetLabeledControl(context, "asset-filter-clear", controls.filterClear, "x", true);
+    if (filterActive && controls.filterClear.Width() > 0.0F) {
+        auto clear = DrawAssetLabeledControl(context, "asset-filter-clear",
+                                             ToPreviewRect(controls.filterClear), "x", true);
         if (clear.IsErr()) {
             return Result<void>::Err(std::move(clear).TakeError());
         }
@@ -3630,8 +3598,8 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     }
     const std::string sortLabel =
         state.sort == EditorUiPreviewAssetSort::Name ? "Sort: Name" : "Sort: Type";
-    auto sort =
-        DrawAssetLabeledControl(context, "asset-sort", controls.sort, sortLabel, false, true);
+    auto sort = DrawAssetLabeledControl(context, "asset-sort", ToPreviewRect(controls.sort),
+                                        sortLabel, false, true);
     if (sort.IsErr()) {
         return Result<void>::Err(std::move(sort).TakeError());
     }
@@ -3640,7 +3608,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         state.filterMenuOpen = false;
         state.addMenuOpen = false;
     }
-    auto grid = DrawAssetIconToggle(context, "asset-grid-view", controls.grid,
+    auto grid = DrawAssetIconToggle(context, "asset-grid-view", ToPreviewRect(controls.grid),
                                     ui_theme::EditorIconRole::EditorAssetTile,
                                     state.viewMode == EditorUiPreviewAssetViewMode::Grid);
     if (grid.IsErr()) {
@@ -3650,7 +3618,7 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         state.viewMode = EditorUiPreviewAssetViewMode::Grid;
         state.contentScroll = 0.0F;
     }
-    auto list = DrawAssetIconToggle(context, "asset-list-view", controls.list,
+    auto list = DrawAssetIconToggle(context, "asset-list-view", ToPreviewRect(controls.list),
                                     ui_theme::EditorIconRole::EditorAssetList,
                                     state.viewMode == EditorUiPreviewAssetViewMode::List);
     if (list.IsErr()) {
@@ -3661,7 +3629,8 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         state.contentScroll = 0.0F;
     }
     const std::size_t previousThumbnailSize = state.thumbnailSize;
-    DrawAssetThumbnailSlider(context, "asset-thumbnail-size", controls.size, state.thumbnailSize);
+    DrawAssetThumbnailSlider(context, "asset-thumbnail-size", ToPreviewRect(controls.size),
+                             state.thumbnailSize);
     if (state.thumbnailSize != previousThumbnailSize) {
         state.contentScroll = 0.0F;
     }
@@ -3696,38 +3665,49 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         return collapse;
     }
 
-    std::array<std::size_t, kAssetFolders.size()> visibleFolders{};
-    std::size_t visibleCount = 0;
-    for (std::size_t index = 0; index < kAssetFolders.size(); ++index) {
-        if (FolderIsVisible(state, index)) {
-            visibleFolders[visibleCount++] = index;
-        }
+    const auto folderModels = BuildAssetFolderModels(state);
+    const EditorAssetBrowserModel model{
+        .folders = folderModels,
+        .currentFolderId = kAssetFolders[state.folder].stableId,
+        .viewMode = state.viewMode,
+        .filter = state.filter,
+        .sort = state.sort,
+        .thumbnailSize = static_cast<EditorAssetBrowserThumbnailSize>(
+            std::min<std::size_t>(state.thumbnailSize, 2)),
+    };
+    auto visibleFoldersResult = ProjectEditorAssetBrowserFolders(model);
+    if (visibleFoldersResult.IsErr()) {
+        return Result<void>::Err(std::move(visibleFoldersResult).TakeError());
     }
+    const auto& visibleFolders = visibleFoldersResult.Unwrap();
     constexpr float kRowHeight = 29.0F;
     constexpr float kScrollbarWidth = 11.0F;
     const EditorUiPreviewRect viewport{tree.x, tree.y + 25.0F, tree.width,
                                        std::max(0.0F, tree.height - 25.0F)};
-    const float contentHeight = static_cast<float>(visibleCount) * kRowHeight;
-    const bool scrollbarVisible = contentHeight > viewport.height;
-    const float rowWidth = tree.width - 1.0F - (scrollbarVisible ? kScrollbarWidth : 0.0F);
-    const float maxScroll = std::max(0.0F, contentHeight - viewport.height);
-    state.sourceScroll = std::clamp(state.sourceScroll, 0.0F, maxScroll);
+    auto sourceLayoutResult =
+        ComputeEditorAssetBrowserSourceLayout(tree.width, viewport.height, visibleFolders.size());
+    if (sourceLayoutResult.IsErr()) {
+        return Result<void>::Err(std::move(sourceLayoutResult).TakeError());
+    }
+    const auto& sourceLayout = sourceLayoutResult.Unwrap();
+    state.sourceScroll = std::clamp(state.sourceScroll, 0.0F, sourceLayout.maxScroll);
     const auto outputViewport = context.drawList.ToOutput(viewport);
     if (context.interactionEnabled &&
         ContainsScreenPoint(outputViewport, context.inputState.pointerPosition)) {
-        state.sourceScroll = std::clamp(
-            state.sourceScroll - context.inputState.scrollDelta.y * 28.0F, 0.0F, maxScroll);
+        state.sourceScroll =
+            std::clamp(state.sourceScroll - context.inputState.scrollDelta.y * 28.0F, 0.0F,
+                       sourceLayout.maxScroll);
     }
 
     context.drawList.PushClipRect(Min(viewport), Max(viewport), true);
     ImGui::PushID("asset-source-tree");
     const bool popupOpen = state.addMenuOpen || state.filterMenuOpen || state.sortMenuOpen;
-    for (std::size_t visibleIndex = 0; visibleIndex < visibleCount; ++visibleIndex) {
+    for (std::size_t visibleIndex = 0; visibleIndex < visibleFolders.size(); ++visibleIndex) {
         const std::size_t index = visibleFolders[visibleIndex];
         const auto& folder = kAssetFolders[index];
         const float rowY =
             viewport.y + static_cast<float>(visibleIndex) * kRowHeight - state.sourceScroll;
-        const EditorUiPreviewRect row{tree.x + 3.0F, rowY, rowWidth - 6.0F, 28.0F};
+        const EditorUiPreviewRect row{tree.x + 3.0F, rowY, sourceLayout.rowWidth - 6.0F, 28.0F};
         if (row.y + row.height < viewport.y || row.y > viewport.y + viewport.height) {
             continue;
         }
@@ -3782,29 +3762,29 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     }
     ImGui::PopID();
     context.drawList.PopClipRect();
-    if (scrollbarVisible) {
+    if (sourceLayout.scrollbarVisible) {
         DrawAssetVerticalScrollbar(context, "asset-source-scroll",
                                    {tree.x + tree.width - kScrollbarWidth - 1.0F, viewport.y,
                                     kScrollbarWidth, viewport.height},
-                                   viewport.height, contentHeight, state.sourceScroll);
+                                   viewport.height, sourceLayout.contentHeight, state.sourceScroll);
     }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawAssetPreview(DrawContext& context, const EditorUiPreviewRect& preview,
-                                    const AssetCardDescriptor& asset) -> Result<void> {
+                                    const EditorAssetBrowserAssetModel& asset) -> Result<void> {
     constexpr float kThumbnailRounding = 3.0F;
     Fill(context.drawList, preview, context.palette.thumbnail, kThumbnailRounding);
     const ImVec2 center{preview.x + preview.width * 0.5F, preview.y + preview.height * 0.5F};
     switch (asset.preview) {
-    case AssetPreviewKind::Material:
+    case EditorAssetBrowserPreviewKind::Material:
         context.drawList.AddCircleFilled(center, 22.0F, Srgb(25, 25, 23), 32);
         context.drawList.AddCircleFilled({center.x - 3.0F, center.y - 4.0F}, 16.0F,
                                          Srgb(58, 58, 54), 32);
         context.drawList.AddCircleFilled({center.x - 7.0F, center.y - 8.0F}, 6.0F,
                                          Srgb(112, 112, 105), 24);
         return Result<void>::Ok();
-    case AssetPreviewKind::Texture: {
+    case EditorAssetBrowserPreviewKind::Texture: {
         const ImU32 bright =
             asset.label == "T_Emissive_Orange" ? context.palette.accent : Srgb(66, 61, 53);
         // Keep texture content inside the same rounded silhouette as every other
@@ -3822,12 +3802,13 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         }
         return Result<void>::Ok();
     }
-    case AssetPreviewKind::Mesh:
-    case AssetPreviewKind::Prefab: {
+    case EditorAssetBrowserPreviewKind::Mesh:
+    case EditorAssetBrowserPreviewKind::Prefab: {
         // Icon-only cards carry a muted per-type strip so mesh/prefab tiles are
         // distinguishable at a glance without another loud color.
-        const ImU32 typeStrip = asset.preview == AssetPreviewKind::Mesh ? Srgb(91, 132, 172, 200)
-                                                                        : Srgb(79, 163, 160, 200);
+        const ImU32 typeStrip = asset.preview == EditorAssetBrowserPreviewKind::Mesh
+                                    ? Srgb(91, 132, 172, 200)
+                                    : Srgb(79, 163, 160, 200);
         Fill(context.drawList, {preview.x, preview.y + preview.height - 3.0F, preview.width, 3.0F},
              typeStrip);
         return Icon(context, asset.icon, {center.x - 16.0F, center.y - 18.0F, 32.0F, 32.0F},
@@ -3903,8 +3884,14 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
         content.width,
         std::max(0.0F, content.height - headerHeight),
     };
-    const auto layout = ComputeEditorUiPreviewAssetContentLayout(
-        viewport.width, viewport.height, visible.count, state.viewMode, state.thumbnailSize);
+    auto layoutResult = ComputeEditorAssetBrowserContentLayout(
+        viewport.width, viewport.height, visible.count, state.viewMode,
+        static_cast<EditorAssetBrowserThumbnailSize>(
+            std::min<std::size_t>(state.thumbnailSize, 2)));
+    if (layoutResult.IsErr()) {
+        return Result<void>::Err(std::move(layoutResult).TakeError());
+    }
+    const auto& layout = layoutResult.Unwrap();
     state.contentScroll = std::clamp(state.contentScroll, 0.0F, layout.maxScroll);
     const auto outputViewport = context.drawList.ToOutput(viewport);
     if (context.interactionEnabled &&
@@ -4034,16 +4021,23 @@ void DrawAssetVerticalScrollbar(DrawContext& context, const char* id,
     return Result<void>::Ok();
 }
 
-void DrawAssetControlMenus(DrawContext& context, const EditorUiPreviewRect& drawer) {
+[[nodiscard]] auto DrawAssetControlMenus(DrawContext& context, const EditorUiPreviewRect& drawer)
+    -> Result<void> {
     auto& state = context.state.assetBrowser;
     const EditorUiPreviewRect toolbar{drawer.x, drawer.y + 29.0F, drawer.width, 29.0F};
-    const AssetToolbarControlLayout controls =
-        BuildAssetToolbarControlLayout(toolbar, state.filter != EditorUiPreviewAssetFilter::All);
+    auto controlsResult = ComputeEditorAssetBrowserToolbarLayout(
+        ToDguiRect(toolbar), state.filter != EditorUiPreviewAssetFilter::All);
+    if (controlsResult.IsErr()) {
+        return Result<void>::Err(std::move(controlsResult).TakeError());
+    }
+    const auto& controls = controlsResult.Unwrap();
+    const EditorUiPreviewRect filterControl = ToPreviewRect(controls.filter);
+    const EditorUiPreviewRect sortControl = ToPreviewRect(controls.sort);
     constexpr float kItemHeight = 23.0F;
     if (state.filterMenuOpen) {
         constexpr std::array<std::string_view, 5> kLabels{"All assets", "Static Mesh", "Prefab",
                                                           "Material", "Texture"};
-        const EditorUiPreviewRect menu{controls.filter.x, toolbar.y + toolbar.height + 2.0F, 120.0F,
+        const EditorUiPreviewRect menu{filterControl.x, toolbar.y + toolbar.height + 2.0F, 120.0F,
                                        6.0F + kItemHeight * static_cast<float>(kLabels.size())};
         Fill(context.drawList, menu, context.palette.popup, 2.0F);
         Stroke(context.drawList, menu, context.palette.borderStrong, 2.0F);
@@ -4074,8 +4068,8 @@ void DrawAssetControlMenus(DrawContext& context, const EditorUiPreviewRect& draw
     }
     if (state.sortMenuOpen) {
         constexpr std::array<std::string_view, 2> kLabels{"Name", "Asset Type"};
-        const EditorUiPreviewRect menu{controls.sort.x, toolbar.y + toolbar.height + 2.0F,
-                                       controls.sort.width,
+        const EditorUiPreviewRect menu{sortControl.x, toolbar.y + toolbar.height + 2.0F,
+                                       sortControl.width,
                                        6.0F + kItemHeight * static_cast<float>(kLabels.size())};
         Fill(context.drawList, menu, context.palette.popup, 2.0F);
         Stroke(context.drawList, menu, context.palette.borderStrong, 2.0F);
@@ -4103,6 +4097,7 @@ void DrawAssetControlMenus(DrawContext& context, const EditorUiPreviewRect& draw
         }
         ImGui::PopID();
     }
+    return Result<void>::Ok();
 }
 
 void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
@@ -4146,22 +4141,29 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
     const EditorUiPreviewRect body{drawer.x, toolbar.y + toolbar.height, drawer.width,
                                    drawer.y + drawer.height - (toolbar.y + toolbar.height)};
     auto& browserState = context.state.assetBrowser;
-    const float maximumTreeWidth = std::max(180.0F, std::min(360.0F, body.width - 260.0F));
+    auto splitLayoutResult = ComputeEditorAssetBrowserSplitLayout(
+        body.width, browserState.sourcesWidth, browserState.sourcesOpen);
+    if (splitLayoutResult.IsErr()) {
+        return Result<void>::Err(std::move(splitLayoutResult).TakeError());
+    }
+    const auto& splitLayout = splitLayoutResult.Unwrap();
     // Window startup and maximize transitions may briefly expose a narrower body. Keep the
     // user-owned preferred width intact and clamp only the width used by this frame; otherwise a
     // transient startup size becomes persistent preview state and makes captures nondeterministic.
-    const float effectiveSourcesWidth =
-        std::clamp(browserState.sourcesWidth, 180.0F, maximumTreeWidth);
-    const float treeWidth = browserState.sourcesOpen ? effectiveSourcesWidth : 0.0F;
+    const float treeWidth = splitLayout.sourcesWidth;
     if (browserState.sourcesOpen) {
         auto tree = DrawAssetSourceTree(context, {body.x, body.y, treeWidth, body.height});
         if (tree.IsErr()) {
             return tree;
         }
     }
-    const VisibleAssetSet visible = ResolveVisibleAssets(context.state.assetBrowser);
+    auto visibleResult = ResolveVisibleAssets(context.state.assetBrowser);
+    if (visibleResult.IsErr()) {
+        return Result<void>::Err(std::move(visibleResult).TakeError());
+    }
     auto content = DrawAssetContent(
-        context, {body.x + treeWidth, body.y, body.width - treeWidth, body.height}, visible);
+        context, {body.x + treeWidth, body.y, splitLayout.contentWidth, body.height},
+        visibleResult.Unwrap());
     if (content.IsErr()) {
         return content;
     }
@@ -4176,8 +4178,8 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
             const float outputScale = context.drawList.ToOutput(1.0F);
             const float logicalDelta =
                 outputScale > 0.0F ? context.inputState.pointerDelta.x / outputScale : 0.0F;
-            browserState.sourcesWidth =
-                std::clamp(effectiveSourcesWidth + logicalDelta, 180.0F, maximumTreeWidth);
+            browserState.sourcesWidth = std::clamp(splitLayout.effectiveSourcesWidth + logicalDelta,
+                                                   180.0F, splitLayout.maximumSourcesWidth);
         }
         if (splitterInteraction.hovered || splitterInteraction.pressed) {
             VerticalLine(context.drawList, dividerX, body.y, body.y + body.height,
@@ -4188,8 +4190,7 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
         }
     }
     DrawAssetAddMenu(context, drawer);
-    DrawAssetControlMenus(context, drawer);
-    return Result<void>::Ok();
+    return DrawAssetControlMenus(context, drawer);
 }
 
 [[nodiscard]] auto DrawTrayToolbarAction(DrawContext& context, const char* id,
