@@ -470,6 +470,32 @@ auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position) -> R
     return Result<void>::Ok();
 }
 
+auto SetPointerCursorShape(const DguiContext& context, DguiPointerCursorShape shape)
+    -> Result<void> {
+    auto valid = ValidateContext(context, false);
+    if (valid.IsErr()) {
+        return valid;
+    }
+
+    ImGuiMouseCursor nativeShape = ImGuiMouseCursor_Arrow;
+    switch (shape) {
+    case DguiPointerCursorShape::Arrow:
+        break;
+    case DguiPointerCursorShape::ResizeNorthSouth:
+        nativeShape = ImGuiMouseCursor_ResizeNS;
+        break;
+    case DguiPointerCursorShape::ResizeEastWest:
+        nativeShape = ImGuiMouseCursor_ResizeEW;
+        break;
+    default:
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI pointer cursor shape is out of range",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    ImGui::SetMouseCursor(nativeShape);
+    return Result<void>::Ok();
+}
+
 auto TextLabel(const DguiContext& context, std::string_view text) -> Result<void> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr())

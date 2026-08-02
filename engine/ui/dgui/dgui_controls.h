@@ -36,6 +36,15 @@ namespace duct::dgui {
 [[nodiscard]] auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position)
     -> Result<void>;
 
+enum class DguiPointerCursorShape : std::uint8_t {
+    Arrow,
+    ResizeNorthSouth,
+    ResizeEastWest,
+};
+
+[[nodiscard]] auto SetPointerCursorShape(const DguiContext& context, DguiPointerCursorShape shape)
+    -> Result<void>;
+
 [[nodiscard]] auto TextLabel(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextDisabled(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextWrapped(const DguiContext& context, std::string_view text,

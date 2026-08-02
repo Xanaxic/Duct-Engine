@@ -64,6 +64,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   `DguiInputState` / `QueryInputState` 暴露文本输入占用、修饰键、screen-space pointer
   position/delta 与单帧 scroll delta；scroll delta 是 backend-neutral 输入量，不随 DPI 缩放。
   DGUI 不解释编辑器快捷键、拖拽或滚动行为，工具选择和命令优先级仍由产品 surface 拥有。
+- `DguiPointerCursorShape` / `SetPointerCursorShape` 是 splitter 等 bespoke surface 使用的 typed
+  host seam；产品层只选择 Duct-owned cursor 语义，不接触 native cursor enum，也不把 cursor 请求
+  伪装成业务 intent。
 - Canvas 的绘制层由 `DguiCanvasLayer` 显式声明：`Window` 允许绘制与 hit-target，`Foreground`
   只允许绘制。clip scope 必须在创建它的同一绘制层闭合；产品层不得取得或切换 native draw list。
 - Canvas text primitive 将 opaque font binding 与本次 draw size 分开表达，使 DPI 已解析的字体资源

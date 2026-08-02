@@ -1897,6 +1897,9 @@ TEST(DguiDrawContracts, ControlLayoutRequiresActiveContext) {
 
     EXPECT_TRUE(
         duct::dgui::SetCursorScreenPosition(context, duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
+    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(
+                    context, duct::dgui::DguiPointerCursorShape::ResizeEastWest)
+                    .IsErr());
     EXPECT_TRUE(duct::dgui::SetNextItemWidth(context, 10.0F).IsErr());
     EXPECT_TRUE(
         duct::dgui::SetNextWindowPosition(context, duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
@@ -1936,6 +1939,13 @@ TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
     EXPECT_TRUE(
         duct::dgui::SetCursorScreenPosition(frame.Context(), duct::dgui::DguiVec2{4.0F, 4.0F})
             .IsOk());
+    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(
+                    frame.Context(), duct::dgui::DguiPointerCursorShape::ResizeEastWest)
+                    .IsOk());
+    EXPECT_EQ(ImGui::GetMouseCursor(), ImGuiMouseCursor_ResizeEW);
+    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(
+                    frame.Context(), static_cast<duct::dgui::DguiPointerCursorShape>(255))
+                    .IsErr());
     EXPECT_TRUE(duct::dgui::SetNextItemWidth(frame.Context(), 20.0F).IsOk());
     EXPECT_TRUE(duct::dgui::SetNextWindowPosition(frame.Context(), duct::dgui::DguiVec2{8.0F, 8.0F})
                     .IsOk());

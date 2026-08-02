@@ -4172,7 +4172,11 @@ void DrawAssetAddMenu(DrawContext& context, const EditorUiPreviewRect& drawer) {
         const EditorUiPreviewRect splitter{dividerX - 3.0F, body.y, 6.0F, body.height};
         const Interaction splitterInteraction = Hit(context, "asset-sources-resize", splitter);
         if (splitterInteraction.hovered || splitterInteraction.pressed) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            auto cursor = dgui::SetPointerCursorShape(context.dguiContext,
+                                                      dgui::DguiPointerCursorShape::ResizeEastWest);
+            if (cursor.IsErr()) {
+                return cursor;
+            }
         }
         if (splitterInteraction.pressed) {
             const float outputScale = context.drawList.ToOutput(1.0F);
@@ -4701,7 +4705,11 @@ struct OutputLogEntry {
     const EditorUiPreviewRect resizeHandle{drawer.x, drawer.y - 3.0F, drawer.width, 7.0F};
     const Interaction resizeInteraction = Hit(context, "work-tray-resize", resizeHandle);
     if (resizeInteraction.hovered || resizeInteraction.pressed) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        auto cursor = dgui::SetPointerCursorShape(context.dguiContext,
+                                                  dgui::DguiPointerCursorShape::ResizeNorthSouth);
+        if (cursor.IsErr()) {
+            return cursor;
+        }
     }
     if (resizeInteraction.pressed) {
         const float outputScale = context.drawList.ToOutput(1.0F);
