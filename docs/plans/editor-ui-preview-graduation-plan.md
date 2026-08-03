@@ -1,6 +1,6 @@
 # Editor UI Preview 正式化迁移计划
 
-Status: in progress; G0 matrix and first shared workspace surfaces established
+Status: in progress; G0 matrix and Work Tray shared surfaces established
 
 Branch: `codex/editor-ui-preview`
 
@@ -28,12 +28,13 @@ Editor 的唯一实现。
 - `editor_ui_preview_workspace.cpp` 同时持有绘制算法、布局、交互、临时 UI 状态、假业务数据和
   页面组合。
 - Preview 剩余工作区仍直接调用 Dear ImGui / `ImDrawList`；架构检查从迁移前的 261 条 native UI
-  边界违规降至当前 109 条。
+  边界违规降至当前 70 条，均集中在临时 typography bridge 与尚未毕业的 workspace chrome / viewport /
+  status 绘制。
 - DGUI 已覆盖 typed foreground、multicolor fill、outline circle、filled ellipse、cubic Bezier、
   filled convex polygon 和当前滚轮/拖拽/键盘输入；Materials 与 Animation 已成为对应 primitive
   的真实 consumer。
 - 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
-- Editor Preview 已有 16 场景 app-owned GPU readback 自动截图矩阵，并以 exact pixel/PNG hash
+- Editor Preview 已有 18 场景 app-owned GPU readback 自动截图矩阵，并以 exact pixel/PNG hash
   阻止迁移中的视觉退化。
 
 ## 3. 最终运行路径
@@ -101,8 +102,9 @@ Preview 用固定 fixture 构造同样的 ViewModel 和 UiState；正式 Workben
 
 完成门：当前 Preview 可重复生成同一套视觉证据。
 
-当前检查点：Scene / Materials / Animation / Profiler 四个默认页以及 Scene 七种工具、Context Deck
-关闭、Select 主区折叠、Hierarchy 的 Layers / Sets、目录折叠和可见/锁定共 16 个状态已纳入
+当前检查点：Scene / Materials / Animation / Profiler 四个默认页、Console / Output Log 默认状态，
+以及 Scene 七种工具、Context Deck 关闭、Select 主区折叠、Hierarchy 的 Layers / Sets、目录折叠和
+可见/锁定共 18 个状态已纳入
 typed scenario matrix，
 统一使用 app-owned GPU readback。主视觉基准来自当前真实 2560×1440 显示器的最大化工作区：
 100% DPI、client/framebuffer 2560×1392；每个场景均要求三次独立启动的像素 SHA-256 与批准
@@ -138,7 +140,9 @@ Text input 现可通过 typed source 使用 semantic role 或精确 opaque font 
 材质缩略图是首个真实 consumer。Canvas filled ellipse / cubic Bezier 现也具备有限几何、正半径/
 线宽和 segment 校验，Materials preview sphere 与 node graph 是首个真实 consumer。Canvas filled
 convex polygon 也已拒绝少于三个顶点、非有限坐标和非严格凸序列，Animation dope-sheet key 是首个
-真实 consumer。2560×1392 的 16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
+真实 consumer。DGUI typed key contract 现覆盖 Console 所需的 Enter / Tab / Up / Down；透明文本输入
+style 可显式绑定正文与 placeholder 颜色而不泄漏 native style。2560×1392 的 18 个批准场景 GPU 捕获
+均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 
@@ -227,6 +231,17 @@ frame inspector，只返回 owning domain/tool/capture/frame intents。Preview a
 Session 投影和原子 intent 应用，旧 workspace Profiler renderer 已删除。UI boundary 报告由 109 项降至
 105 项，2560×1392 Profiler 基准及完整 16 场景继续逐像素命中 G0 baseline。这不代表正式 Profiler
 sample query、capture lifecycle 或数据 owner 已实现或接通。
+
+Work Tray graduation 已完成完整 shared surface：`EditorWorkTrayLayout` 单点计算 drawer、header、content、
+resize handle 与关闭 strip，viewport occlusion 消费同一个 layout 结果；无状态 `EditorWorkTraySurface`、
+`EditorConsoleSurface` 与 `EditorOutputLogSurface` 分别拥有 shell/tab、Console transcript/input 以及 Output
+channel/filter/rows/status 绘制，只返回 owning typed intents。Console / Output 的滚动条只在真实溢出时
+预留 gutter，不使用 overlay。Preview adapter 单独拥有确定性 transcript/log fixture、command history /
+completion / execution、asset locate/open 语义、Session 投影和原子 intent 应用；旧 Work Tray、Console、
+Output renderer 与 native text callback 已删除。`editor_ui_preview_workspace.cpp` 已收缩到 2124 行，UI
+boundary 报告由 105 项降至 70 项；新增 Console / Output 基准后，2560×1392 的完整 18 场景仍逐像素
+命中 G0 baseline。这不代表正式 Console backend、Output diagnostic source 或 Asset Database workflow
+已接通。
 
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。

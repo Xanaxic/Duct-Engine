@@ -13,6 +13,14 @@ add_library(duct_editor_surfaces STATIC
     editor_asset_browser_model.cpp
     editor_asset_browser_surface.h
     editor_asset_browser_surface.cpp
+    editor_work_tray_layout.h
+    editor_work_tray_layout.cpp
+    editor_work_tray_surface.h
+    editor_work_tray_surface.cpp
+    editor_console_surface.h
+    editor_console_surface.cpp
+    editor_output_log_surface.h
+    editor_output_log_surface.cpp
     editor_scene_tool.h
     editor_inspector_surface.h
     editor_inspector_surface.cpp

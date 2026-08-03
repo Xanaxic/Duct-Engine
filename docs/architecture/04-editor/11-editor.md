@@ -82,20 +82,25 @@ filesystem/platform/application operations.
   `DeleteEntityCommand` 与真实 Hierarchy consumer 同批交付。
 - Context Inspector 当前只接 Preview adapter；正式反射写回 `InspectorPanel` 尚未改为该 surface
   consumer，本批不宣称真实 property edit workflow 已迁移。
-- Asset Browser、Materials、Animation 与 Profiler workspace 已分别成为完整无状态 shared surface：
+- Asset Browser、Materials、Animation、Profiler 与 Work Tray 已分别成为完整无状态 shared surface：
   Asset Browser 接收稳定 folder/asset identity 与目录投影，Materials 接收稳定 node/parameter graph，
-  Animation 接收稳定 track/keyframe timeline，Profiler 接收稳定 frame/sample/lane/metric snapshot；各
+  Animation 接收稳定 track/keyframe timeline，Profiler 接收稳定 frame/sample/lane/metric snapshot；
+  Work Tray 单点计算 drawer/viewport occlusion，Console 接收 context/transcript/draft/history 状态，
+  Output Log 接收 channel/severity/entry/status 状态；各
   surface 通过 DGUI 单点绘制其 toolbar、deck、主内容和附属面板，只返回 owning typed intents。
   app-private Preview adapter 仅拥有确定性 fixture/catalog、Session 投影和原子 intent 应用，旧 workspace
   renderer 已删除。正式 Asset Database、Material Graph、Animation document/command 与 Profiler
-  sample-query/capture owner 均尚未接通，本阶段不把 Preview fixture 伪装为产品数据服务。
+  sample-query/capture owner、Console backend 与 Output diagnostic source 均尚未接通，本阶段不把
+  Preview fixture 伪装为产品数据服务。Console / Output 的 scrollbar 仅在溢出时预留真实 gutter，
+  不覆盖内容或相邻分割线。
 - 旧 `editor_ui` property renderer、旧 gallery、临时空 workspace 和旧 native visual
   path 已删除；新的 property-field 产品面必须在 DGUI/widgets/surface owner 上重新接入。
 
 ## 验证
 
-- `tools/check_ui_architecture_boundaries.py` 证明 editor-app、editor widgets、surfaces、
-  framework、panels 和 tools 没有 native UI include/call/type。
+- `tools/check_ui_architecture_boundaries.py` 锁定 editor widgets、surfaces、framework、panels 和 tools
+  的 native UI 边界；当前 Preview graduation 分支仍明确报告 70 项遗留，全部位于 app-private
+  typography bridge 与尚未毕业的 workspace chrome / viewport / status 路径，不能当成已清零。
 - backend/DGUI native tests 位于显式 allowlist；其余高层测试只验证纯模型、intent、document
   和 workflow contract。
 - 受保护 preview baseline 位于 `docs/reference/editor-ui/`，作为同一正式 Project Manager surface

@@ -8,12 +8,12 @@
 #include "editor_ui_preview_profiler.h"
 #include "editor_ui_preview_session.h"
 #include "editor_ui_preview_typography.h"
+#include "editor_ui_preview_work_tray.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
-#include "engine/ui/editor_surfaces/editor_asset_browser_surface.h"
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
@@ -27,11 +27,9 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -51,17 +49,6 @@ namespace {
 
 [[nodiscard]] auto WithAlpha(ImU32 color, std::uint8_t alpha) noexcept -> ImU32 {
     return (color & 0x00FFFFFFU) | (static_cast<ImU32>(alpha) << 24U);
-}
-
-[[nodiscard]] auto ContainsCaseInsensitive(std::string_view value, std::string_view query) -> bool {
-    if (query.empty()) {
-        return true;
-    }
-    return std::search(value.begin(), value.end(), query.begin(), query.end(),
-                       [](char left, char right) {
-                           return std::tolower(static_cast<unsigned char>(left)) ==
-                                  std::tolower(static_cast<unsigned char>(right));
-                       }) != value.end();
 }
 
 struct WorkspacePalette {
@@ -155,102 +142,6 @@ struct WorkspacePalette {
 }
 
 constexpr std::size_t kSceneToolCount = kEditorUiPreviewSceneToolCount;
-
-void ReplaceConsoleInput(ImGuiInputTextCallbackData& data, std::string_view value) {
-    data.DeleteChars(0, data.BufTextLen);
-    data.InsertChars(0, value.data(), value.data() + value.size());
-}
-
-int ConsoleInputCallback(ImGuiInputTextCallbackData* data) {
-    if (data == nullptr || data->UserData == nullptr) {
-        return 0;
-    }
-    auto& state = *static_cast<EditorUiPreviewWorkspaceState*>(data->UserData);
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
-        constexpr std::array<std::string_view, 6> kCommands{
-            "stat fps", "reload_shader duct_surface",   "help", "clear",
-            "rhi.info", "asset.find PR_Duct_Module_01",
-        };
-        const std::string_view input{data->Buf, static_cast<std::size_t>(data->BufTextLen)};
-        for (const auto command : kCommands) {
-            if (input.empty() || command.starts_with(input)) {
-                ReplaceConsoleInput(*data, command);
-                break;
-            }
-        }
-    } else if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory &&
-               !state.consoleHistory.empty()) {
-        if (data->EventKey == ImGuiKey_UpArrow) {
-            if (state.consoleHistoryCursor < 0) {
-                state.consoleHistoryCursor = static_cast<int>(state.consoleHistory.size()) - 1;
-            } else if (state.consoleHistoryCursor > 0) {
-                --state.consoleHistoryCursor;
-            }
-        } else if (data->EventKey == ImGuiKey_DownArrow) {
-            if (state.consoleHistoryCursor >= 0 &&
-                state.consoleHistoryCursor + 1 < static_cast<int>(state.consoleHistory.size())) {
-                ++state.consoleHistoryCursor;
-            } else {
-                state.consoleHistoryCursor = -1;
-            }
-        }
-        if (state.consoleHistoryCursor >= 0) {
-            ReplaceConsoleInput(
-                *data, state.consoleHistory[static_cast<std::size_t>(state.consoleHistoryCursor)]);
-        } else {
-            ReplaceConsoleInput(*data, "");
-        }
-    }
-    return 0;
-}
-
-[[nodiscard]] auto ConsoleCommandResult(std::string_view command, std::string_view context)
-    -> std::string {
-    if (command == "stat fps") {
-        return "FPS: 117.3";
-    }
-    if (command == "reload_shader duct_surface") {
-        return "Shader compiled successfully in 183 ms";
-    }
-    if (command == "rhi.info") {
-        return "Vulkan 1.3 · D3D12 compatible · 144 Hz presentation";
-    }
-    if (command == "asset.find PR_Duct_Module_01") {
-        return "Located Content/Environment/TestChamber/PR_Duct_Module_01";
-    }
-    if (command == "help") {
-        return "Commands: stat fps, reload_shader, rhi.info, asset.find, clear";
-    }
-    return std::string(context) + ": unknown command '" + std::string(command) + "' · type help";
-}
-
-void ExecuteConsoleCommand(EditorUiPreviewWorkspaceState& state) {
-    std::string command = state.consoleCommand.data();
-    const std::size_t first = command.find_first_not_of(" \t");
-    if (first == std::string::npos) {
-        state.consoleCommand.fill('\0');
-        return;
-    }
-    const std::size_t last = command.find_last_not_of(" \t");
-    command = command.substr(first, last - first + 1);
-    if (state.consoleHistory.empty() || state.consoleHistory.back() != command) {
-        state.consoleHistory.push_back(command);
-    }
-    state.consoleHistoryCursor = -1;
-    if (command == "clear") {
-        state.consoleTranscript.clear();
-    } else {
-        constexpr std::array<std::string_view, 3> kContexts{"Editor", "Game", "Script"};
-        const std::string_view context =
-            kContexts[std::min(state.consoleContext, kContexts.size() - 1)];
-        state.consoleTranscript.push_back(EditorUiPreviewConsoleTranscriptEntry{
-            std::string(context),
-            command,
-            ConsoleCommandResult(command, context),
-        });
-    }
-    state.consoleCommand.fill('\0');
-}
 
 struct Interaction {
     bool hovered = false;
@@ -1414,10 +1305,6 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
     return Result<void>::Ok();
 }
 
-// Defined further down with the work tray drawer it measures.
-[[nodiscard]] auto WorkTrayDrawerTop(const DrawContext& context,
-                                     const EditorUiPreviewLayout& layout) -> float;
-
 [[nodiscard]] auto DrawViewport(DrawContext& context, const EditorUiPreviewLayout& layout,
                                 float occludedBottom) -> Result<void> {
     Fill(context.drawList, layout.viewport, context.palette.canvas, kWorkspacePanelRounding);
@@ -2048,745 +1935,67 @@ constexpr std::array<std::string_view, kEditorUiPreviewInspectorSectionCount> kI
     }
     return ApplyEditorUiPreviewProfilerWorkspaceResult(context.state, result.Unwrap());
 }
-
-struct WorkTrayTabDescriptor {
-    std::string_view label;
-    ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorConsole;
-    float width = 0.0F;
-};
-
-constexpr std::array kWorkTrayTabs{
-    WorkTrayTabDescriptor{"Asset Browser", ui_theme::EditorIconRole::EditorAssetBrowser, 112.0F},
-    WorkTrayTabDescriptor{"Console", ui_theme::EditorIconRole::EditorConsole, 82.0F},
-    WorkTrayTabDescriptor{"Output Log", ui_theme::EditorIconRole::EditorOutput, 102.0F},
-};
-
-[[nodiscard]] auto DrawDrawerTabs(DrawContext& context, const EditorUiPreviewRect& drawer)
+[[nodiscard]] auto DrawWorkTray(DrawContext& context, const EditorWorkTrayLayout& workTrayLayout)
     -> Result<void> {
-    constexpr float kHeaderHeight = 29.0F;
-    DrawPanelHeaderSurface(context, {drawer.x, drawer.y, drawer.width, kHeaderHeight});
-    float x = drawer.x + 4.0F;
-    ImGui::PushID("drawer-tabs");
-    for (std::size_t index = 0; index < kWorkTrayTabs.size(); ++index) {
-        const auto& tab = kWorkTrayTabs[index];
-        const EditorUiPreviewRect tabRect{x, drawer.y + 1.0F, tab.width, kHeaderHeight - 1.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "drawer-tab", tabRect);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            context.state.trayTab = index;
-        }
-        const bool active = context.state.trayTab == index;
-        if (active) {
-            Fill(context.drawList, tabRect, context.palette.surfaceSelected, 1.5F);
-        } else if (interaction.hovered) {
-            Fill(context.drawList, tabRect, context.palette.raisedHover, 1.5F);
-        }
-        auto icon = Icon(
-            context, tab.icon, {tabRect.x + 8.0F, tabRect.y + 6.0F, 14.0F, 14.0F},
-            active ? context.palette.text
-                   : (interaction.hovered ? context.palette.text : context.palette.textSecondary));
-        if (icon.IsErr()) {
-            ImGui::PopID();
-            return icon;
-        }
-        TextVerticalCenter(context, {tabRect.x, tabRect.y, tabRect.width, tabRect.height},
-                           tab.label, active ? context.palette.text : context.palette.textSecondary,
-                           28.0F, kFontBody);
-        if (index == 2) {
-            const float countX =
-                tabRect.x + 28.0F + Measure(context, tab.label, kFontBody).x + 6.0F;
-            TextVerticalCenter(context, {countX, tabRect.y, 12.0F, tabRect.height}, "3",
-                               context.palette.error, 0.0F, kFontBody);
-        }
-        x += tab.width + 2.0F;
-    }
-
-    const EditorUiPreviewRect closeButton{drawer.x + drawer.width - 29.0F, drawer.y + 2.0F, 26.0F,
-                                          25.0F};
-    const Interaction close = Hit(context, "close-drawer", closeButton);
-    if (close.clicked) {
-        context.state.trayOpen = false;
-    }
-    if (close.hovered) {
-        DrawFlatSurface(context, closeButton, context.palette.raisedHover);
-    }
-    auto closeIcon = Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-                          {closeButton.x + 7.0F, closeButton.y + 7.0F, 12.0F, 12.0F},
-                          close.hovered ? context.palette.text : context.palette.textMuted);
-    ImGui::PopID();
-    return closeIcon;
-}
-
-[[nodiscard]] auto DrawAssetBrowserSurface(DrawContext& context, const EditorUiPreviewRect& surface)
-    -> Result<void> {
-    auto frameModel = BuildEditorUiPreviewAssetBrowserFrameModel(context.state.assetBrowser);
-    if (frameModel.IsErr()) {
-        return Result<void>::Err(std::move(frameModel).TakeError());
-    }
     const auto* bodyFont = context.typography.BindingForLogicalSize(kFontBody);
     const auto* annotationFont = context.typography.BindingForLogicalSize(kFontAnnotation);
     if (bodyFont == nullptr || annotationFont == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Asset Browser requires its approved font bindings",
+                                 "Work Tray requires its approved font bindings",
                                  ErrorSubsystem::Editor);
     }
-    const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(surface);
-    auto drawn = DrawEditorAssetBrowser(
-        context.canvas, context.dguiContext,
-        {.rect = {.min = {.x = output.x, .y = output.y},
-                  .max = {.x = output.x + output.width, .y = output.y + output.height}},
-         .model = frameModel.Unwrap().Model(context.state.assetBrowser),
-         .uiState = context.state.assetBrowser.uiState,
+    return DrawEditorUiPreviewWorkTray(
+        context.canvas, context.dguiContext, context.state,
+        {.logicalLayout = workTrayLayout,
          .fonts = {.body = *bodyFont, .annotation = *annotationFont},
          .style = {.canvas = context.palette.canvas,
                    .browser = context.palette.browser,
+                   .panel = context.palette.panel,
                    .toolbar = context.palette.toolbar,
                    .raised = context.palette.raised,
                    .raisedHover = context.palette.raisedHover,
-                   .control = context.palette.control,
                    .inset = context.palette.inset,
-                   .thumbnail = context.palette.thumbnail,
-                   .popup = context.palette.popup,
                    .border = context.palette.border,
                    .borderStrong = context.palette.borderStrong,
                    .divider = context.palette.divider,
+                   .shadow = context.palette.shadow,
                    .text = context.palette.text,
                    .textSecondary = context.palette.textSecondary,
                    .textMuted = context.palette.textMuted,
                    .accent = context.palette.accent,
                    .accentHigh = context.palette.accentHigh,
                    .surfaceSelected = context.palette.surfaceSelected,
-                   .folder = Srgb(201, 164, 73),
-                   .meshStrip = Srgb(91, 132, 172, 200),
-                   .prefabStrip = Srgb(79, 163, 160, 200),
-                   .materialBase = Srgb(25, 25, 23),
-                   .materialMid = Srgb(58, 58, 54),
-                   .materialHighlight = Srgb(112, 112, 105),
-                   .textureNeutral = Srgb(66, 61, 53)},
+                   .warning = context.palette.warning,
+                   .error = context.palette.error,
+                   .success = context.palette.success},
+         .assetBrowserStyle = {.canvas = context.palette.canvas,
+                               .browser = context.palette.browser,
+                               .toolbar = context.palette.toolbar,
+                               .raised = context.palette.raised,
+                               .raisedHover = context.palette.raisedHover,
+                               .control = context.palette.control,
+                               .inset = context.palette.inset,
+                               .thumbnail = context.palette.thumbnail,
+                               .popup = context.palette.popup,
+                               .border = context.palette.border,
+                               .borderStrong = context.palette.borderStrong,
+                               .divider = context.palette.divider,
+                               .text = context.palette.text,
+                               .textSecondary = context.palette.textSecondary,
+                               .textMuted = context.palette.textMuted,
+                               .accent = context.palette.accent,
+                               .accentHigh = context.palette.accentHigh,
+                               .surfaceSelected = context.palette.surfaceSelected,
+                               .folder = Srgb(201, 164, 73),
+                               .meshStrip = Srgb(91, 132, 172, 200),
+                               .prefabStrip = Srgb(79, 163, 160, 200),
+                               .materialBase = Srgb(25, 25, 23),
+                               .materialMid = Srgb(58, 58, 54),
+                               .materialHighlight = Srgb(112, 112, 105),
+                               .textureNeutral = Srgb(66, 61, 53)},
          .input = context.inputState,
          .uiScale = context.coordinateSpace.ToOutput(1.0F),
          .interactionEnabled = context.interactionEnabled});
-    if (drawn.IsErr()) {
-        return Result<void>::Err(std::move(drawn).TakeError());
-    }
-    return ApplyEditorUiPreviewAssetBrowserResult(context.state.assetBrowser, drawn.Unwrap());
-}
-
-[[nodiscard]] auto DrawTrayToolbarAction(DrawContext& context, const char* id,
-                                         const EditorUiPreviewRect& rect, std::string_view label,
-                                         bool active = false, ImU32 semanticColor = 0) -> bool {
-    const Interaction interaction = Hit(context, id, rect);
-    const ImU32 markerColor = semanticColor != 0 ? semanticColor : context.palette.accent;
-    if (active) {
-        Fill(context.drawList, rect, context.palette.raised, 2.0F);
-        HorizontalLine(context.drawList, rect.x + 5.0F, rect.x + rect.width - 5.0F,
-                       rect.y + rect.height - 1.0F, markerColor, 2.0F);
-    } else if (interaction.hovered) {
-        Fill(context.drawList, rect, context.palette.raisedHover, 2.0F);
-    }
-    const ImU32 textColor = semanticColor != 0
-                                ? semanticColor
-                                : (active || interaction.hovered ? context.palette.text
-                                                                 : context.palette.textSecondary);
-    TextCentered(context, rect, label, textColor, kFontBody);
-    return interaction.clicked;
-}
-
-[[nodiscard]] auto DrawNativeTextInput(DrawContext& context, const char* id,
-                                       const EditorUiPreviewRect& rect, char* buffer,
-                                       std::size_t bufferSize, const char* hint,
-                                       ImGuiInputTextFlags flags = 0,
-                                       ImGuiInputTextCallback callback = nullptr,
-                                       void* userData = nullptr) -> bool {
-    const EditorUiPreviewRect output = context.drawList.ToOutput(rect);
-    ImFont* font = context.typography.FontForLogicalSize(kFontBody);
-    IM_ASSERT(font != nullptr);
-    const float outputScale = context.drawList.ToOutput(1.0F);
-    const float fontSize = kFontBody * outputScale;
-    const float verticalPadding = std::max(0.0F, std::floor((output.height - fontSize) * 0.5F));
-    ImGui::SetCursorScreenPos(Min(output));
-    ImGui::PushItemWidth(output.width);
-    ImGui::PushFont(font, fontSize);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {4.0F * outputScale, verticalPadding});
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 1.0F);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0F);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_Text, context.palette.text);
-    ImGui::PushStyleColor(ImGuiCol_TextDisabled, context.palette.textMuted);
-    const bool result =
-        ImGui::InputTextWithHint(id, hint, buffer, bufferSize, flags, callback, userData);
-    ImGui::PopStyleColor(5);
-    ImGui::PopStyleVar(3);
-    ImGui::PopFont();
-    ImGui::PopItemWidth();
-    return result;
-}
-
-[[nodiscard]] auto DrawSearchField(DrawContext& context, const char* id,
-                                   const EditorUiPreviewRect& rect, char* buffer,
-                                   std::size_t bufferSize, const char* hint) -> Result<void> {
-    DrawInsetSurface(context, rect);
-    auto icon = Icon(context, ui_theme::EditorIconRole::EditorSearch,
-                     {rect.x + 6.0F, rect.y + 6.0F, 12.0F, 12.0F}, context.palette.textMuted);
-    if (icon.IsErr()) {
-        return icon;
-    }
-    (void)DrawNativeTextInput(
-        context, id, {rect.x + 22.0F, rect.y + 1.0F, rect.width - 25.0F, rect.height - 2.0F},
-        buffer, bufferSize, hint);
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawConsoleDrawer(DrawContext& context, const EditorUiPreviewRect& drawer)
-    -> Result<void> {
-    constexpr float kHeaderHeight = 29.0F;
-    constexpr float kToolbarHeight = 36.0F;
-    constexpr float kInputBarHeight = 42.0F;
-    constexpr std::array<std::string_view, 3> kContexts{"Editor", "Game", "Script"};
-    auto& state = context.state;
-    state.consoleContext = std::min(state.consoleContext, kContexts.size() - 1);
-
-    const EditorUiPreviewRect toolbar{drawer.x, drawer.y + kHeaderHeight, drawer.width,
-                                      kToolbarHeight};
-    DrawPanelHeaderSurface(context, toolbar);
-    float x = toolbar.x + 7.0F;
-    const EditorUiPreviewRect contextButton{x, toolbar.y + 5.0F, 126.0F, 26.0F};
-    const Interaction contextInteraction = Hit(context, "console-context", contextButton);
-    DrawInsetSurface(context, contextButton);
-    if (contextInteraction.hovered) {
-        Fill(context.drawList, contextButton, WithAlpha(context.palette.raisedHover, 90), 2.0F);
-    }
-    if (contextInteraction.clicked) {
-        state.consoleContext = (state.consoleContext + 1) % kContexts.size();
-    }
-    const std::string contextLabel = "Context: " + std::string(kContexts[state.consoleContext]);
-    TextVerticalCenter(context, contextButton, contextLabel, context.palette.textSecondary, 8.0F,
-                       kFontBody);
-    auto contextChevron =
-        Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-             {contextButton.x + contextButton.width - 17.0F, contextButton.y + 7.0F, 11.0F, 11.0F},
-             context.palette.textMuted);
-    if (contextChevron.IsErr()) {
-        return contextChevron;
-    }
-    x += contextButton.width + 7.0F;
-
-    if (DrawTrayToolbarAction(context, "console-clear", {x, toolbar.y + 5.0F, 48.0F, 26.0F},
-                              "Clear")) {
-        state.consoleTranscript.clear();
-    }
-    x += 51.0F;
-    if (DrawTrayToolbarAction(context, "console-pause", {x, toolbar.y + 5.0F, 52.0F, 26.0F},
-                              "Pause", state.consolePaused)) {
-        state.consolePaused = !state.consolePaused;
-    }
-    x += 55.0F;
-    if (DrawTrayToolbarAction(context, "console-wrap", {x, toolbar.y + 5.0F, 48.0F, 26.0F}, "Wrap",
-                              state.consoleWrap)) {
-        state.consoleWrap = !state.consoleWrap;
-    }
-    x += 51.0F;
-    if (DrawTrayToolbarAction(context, "console-history", {x, toolbar.y + 5.0F, 62.0F, 26.0F},
-                              "History") &&
-        !state.consoleHistory.empty()) {
-        state.consoleHistoryCursor = state.consoleHistoryCursor <= 0
-                                         ? static_cast<int>(state.consoleHistory.size()) - 1
-                                         : state.consoleHistoryCursor - 1;
-        const auto& command =
-            state.consoleHistory[static_cast<std::size_t>(state.consoleHistoryCursor)];
-        state.consoleCommand.fill('\0');
-        const std::size_t count = std::min(command.size(), state.consoleCommand.size() - 1);
-        std::copy_n(command.data(), count, state.consoleCommand.data());
-    }
-
-    const EditorUiPreviewRect search{toolbar.x + toolbar.width - 218.0F, toolbar.y + 6.0F, 208.0F,
-                                     24.0F};
-    auto searchResult =
-        DrawSearchField(context, "##console-search", search, state.consoleSearch.data(),
-                        state.consoleSearch.size(), "Search console...");
-    if (searchResult.IsErr()) {
-        return searchResult;
-    }
-
-    const EditorUiPreviewRect inputBar{drawer.x, drawer.y + drawer.height - kInputBarHeight,
-                                       drawer.width, kInputBarHeight};
-    const EditorUiPreviewRect transcript{
-        drawer.x,
-        toolbar.y + toolbar.height,
-        drawer.width,
-        inputBar.y - (toolbar.y + toolbar.height),
-    };
-    Fill(context.drawList, transcript, context.palette.canvas);
-    Fill(context.drawList, inputBar, context.palette.panel);
-    HorizontalLine(context.drawList, inputBar.x, inputBar.x + inputBar.width, inputBar.y,
-                   WithAlpha(context.palette.divider, 150));
-
-    std::vector<const EditorUiPreviewConsoleTranscriptEntry*> visibleEntries;
-    const std::string_view query{state.consoleSearch.data()};
-    for (const auto& entry : state.consoleTranscript) {
-        if (ContainsCaseInsensitive(entry.command, query) ||
-            ContainsCaseInsensitive(entry.response, query) ||
-            ContainsCaseInsensitive(entry.context, query)) {
-            visibleEntries.push_back(&entry);
-        }
-    }
-    constexpr float kEntryHeight = 46.0F;
-    const std::size_t capacity =
-        static_cast<std::size_t>(std::max(1.0F, transcript.height / kEntryHeight));
-    const std::size_t first =
-        visibleEntries.size() > capacity ? visibleEntries.size() - capacity : 0;
-    float rowY = transcript.y + 5.0F;
-    for (std::size_t index = first; index < visibleEntries.size(); ++index) {
-        const auto& entry = *visibleEntries[index];
-        const EditorUiPreviewRect row{transcript.x + 4.0F, rowY, transcript.width - 8.0F,
-                                      kEntryHeight - 2.0F};
-        if ((index - first) % 2 == 1) {
-            Fill(context.drawList, row, WithAlpha(context.palette.raised, 90));
-        }
-        Text(context, {row.x + 8.0F, row.y + 5.0F}, ">", context.palette.accent, kFontBody);
-        Text(context, {row.x + 23.0F, row.y + 5.0F}, entry.command, context.palette.text,
-             kFontBody);
-        const ImVec2 contextSize = Measure(context, entry.context, kFontAnnotation);
-        Text(context, {row.x + row.width - contextSize.x - 9.0F, row.y + 6.0F}, entry.context,
-             context.palette.textMuted, kFontAnnotation);
-        Text(context, {row.x + 23.0F, row.y + 25.0F}, entry.response, context.palette.textSecondary,
-             kFontBody);
-        rowY += kEntryHeight;
-    }
-    if (visibleEntries.empty()) {
-        Text(context, {transcript.x + 14.0F, transcript.y + 14.0F},
-             state.consolePaused ? "Console output paused"
-                                 : "No matching commands · type help to list commands",
-             context.palette.textMuted, kFontBody);
-    }
-
-    const EditorUiPreviewRect commandField{inputBar.x + 8.0F, inputBar.y + 8.0F,
-                                           inputBar.width - 108.0F, 27.0F};
-    DrawInsetSurface(context, commandField);
-    TextVerticalCenter(context, commandField, ">", context.palette.accent, 8.0F, kFontBody);
-    const ImGuiInputTextFlags commandFlags = ImGuiInputTextFlags_EnterReturnsTrue |
-                                             ImGuiInputTextFlags_CallbackCompletion |
-                                             ImGuiInputTextFlags_CallbackHistory;
-    const bool submitted =
-        DrawNativeTextInput(context, "##console-command",
-                            {commandField.x + 20.0F, commandField.y + 1.0F,
-                             commandField.width - 23.0F, commandField.height - 2.0F},
-                            state.consoleCommand.data(), state.consoleCommand.size(),
-                            "enter command...", commandFlags, ConsoleInputCallback, &state);
-    const EditorUiPreviewRect execute{inputBar.x + inputBar.width - 92.0F, inputBar.y + 8.0F, 84.0F,
-                                      27.0F};
-    const Interaction executeInteraction = Hit(context, "console-execute", execute);
-    DrawFlatSurface(
-        context, execute,
-        executeInteraction.hovered ? context.palette.raisedHover : context.palette.raised, 2.0F);
-    TextCentered(context, execute, "Execute",
-                 executeInteraction.hovered ? context.palette.text : context.palette.textSecondary,
-                 kFontBody);
-    if (submitted || executeInteraction.clicked) {
-        ExecuteConsoleCommand(state);
-    }
-    return Result<void>::Ok();
-}
-
-enum class OutputLogSeverity : std::uint8_t {
-    Error = 1,
-    Warning = 2,
-    Info = 3,
-    Debug = 4,
-};
-
-struct OutputLogEntry {
-    std::string_view time;
-    OutputLogSeverity severity = OutputLogSeverity::Info;
-    std::string_view channel;
-    std::string_view message;
-    std::string_view detail;
-    bool locatesAsset = false;
-};
-
-[[nodiscard]] auto OutputSeverityLabel(OutputLogSeverity severity) -> std::string_view {
-    switch (severity) {
-    case OutputLogSeverity::Error:
-        return "ERROR";
-    case OutputLogSeverity::Warning:
-        return "WARN";
-    case OutputLogSeverity::Info:
-        return "INFO";
-    case OutputLogSeverity::Debug:
-        return "DEBUG";
-    }
-    return "INFO";
-}
-
-[[nodiscard]] auto OutputSeverityColor(const DrawContext& context, OutputLogSeverity severity)
-    -> ImU32 {
-    switch (severity) {
-    case OutputLogSeverity::Error:
-        return context.palette.error;
-    case OutputLogSeverity::Warning:
-        return context.palette.warning;
-    case OutputLogSeverity::Info:
-        return context.palette.success;
-    case OutputLogSeverity::Debug:
-        return context.palette.textMuted;
-    }
-    return context.palette.textSecondary;
-}
-
-[[nodiscard]] auto DrawOutputLogDrawer(DrawContext& context, const EditorUiPreviewRect& drawer)
-    -> Result<void> {
-    constexpr float kHeaderHeight = 29.0F;
-    constexpr float kToolbarHeight = 38.0F;
-    constexpr float kColumnsHeight = 24.0F;
-    constexpr float kStatusHeight = 29.0F;
-    constexpr std::array<std::string_view, 7> kChannels{
-        "All Channels", "Asset", "Renderer", "Physics", "Script", "Build", "Compiler"};
-    constexpr std::array<std::string_view, 4> kSeverityButtons{"Error 3", "Warning 8", "Info",
-                                                               "Debug"};
-    constexpr std::array<float, 4> kSeverityWidths{67.0F, 82.0F, 48.0F, 54.0F};
-    constexpr std::array kRows{
-        OutputLogEntry{"22:41:03", OutputLogSeverity::Info, "Asset", "Imported PR_Duct_Module_01",
-                       "", true},
-        OutputLogEntry{"22:41:04", OutputLogSeverity::Warning, "Renderer",
-                       "Missing fallback material", "Fallback: M_Default_Surface", false},
-        OutputLogEntry{"22:41:06", OutputLogSeverity::Error, "Compiler",
-                       "Shader compilation failed", "duct_surface.glsl:128 · expected ';'", false},
-        OutputLogEntry{"22:41:08", OutputLogSeverity::Info, "Physics", "Jolt world initialized", "",
-                       false},
-        OutputLogEntry{"22:41:09", OutputLogSeverity::Debug, "Build",
-                       "Incremental asset scan completed in 41 ms", "", false},
-        OutputLogEntry{"22:41:11", OutputLogSeverity::Warning, "Script",
-                       "Deprecated API used by FoundryDoor", "scripts/foundry_door.lua:74", false},
-    };
-
-    auto& state = context.state;
-    state.outputChannel = std::min(state.outputChannel, kChannels.size() - 1);
-    state.outputSeverity = std::min(state.outputSeverity, kSeverityButtons.size());
-    const EditorUiPreviewRect toolbar{drawer.x, drawer.y + kHeaderHeight, drawer.width,
-                                      kToolbarHeight};
-    DrawPanelHeaderSurface(context, toolbar);
-    float x = toolbar.x + 7.0F;
-    const EditorUiPreviewRect channelButton{x, toolbar.y + 6.0F, 118.0F, 26.0F};
-    const Interaction channelInteraction = Hit(context, "output-channel", channelButton);
-    DrawInsetSurface(context, channelButton);
-    if (channelInteraction.hovered) {
-        Fill(context.drawList, channelButton, WithAlpha(context.palette.raisedHover, 90), 2.0F);
-    }
-    if (channelInteraction.clicked) {
-        state.outputChannel = (state.outputChannel + 1) % kChannels.size();
-    }
-    TextVerticalCenter(context, channelButton, kChannels[state.outputChannel],
-                       context.palette.textSecondary, 8.0F, kFontBody);
-    auto channelChevron =
-        Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-             {channelButton.x + channelButton.width - 17.0F, channelButton.y + 7.0F, 11.0F, 11.0F},
-             context.palette.textMuted);
-    if (channelChevron.IsErr()) {
-        return channelChevron;
-    }
-    x += channelButton.width + 7.0F;
-
-    for (std::size_t index = 0; index < kSeverityButtons.size(); ++index) {
-        const EditorUiPreviewRect button{x, toolbar.y + 6.0F, kSeverityWidths[index], 26.0F};
-        const ImU32 semanticColor =
-            index == 0
-                ? context.palette.error
-                : (index == 1 ? context.palette.warning
-                              : (index == 2 ? context.palette.success : context.palette.textMuted));
-        ImGui::PushID(static_cast<int>(index));
-        if (DrawTrayToolbarAction(context, "output-severity", button, kSeverityButtons[index],
-                                  state.outputSeverity == index + 1, semanticColor)) {
-            state.outputSeverity = state.outputSeverity == index + 1 ? 0 : index + 1;
-        }
-        ImGui::PopID();
-        x += button.width + 2.0F;
-    }
-    if (DrawTrayToolbarAction(context, "output-pause", {x, toolbar.y + 6.0F, 51.0F, 26.0F}, "Pause",
-                              state.outputPaused)) {
-        state.outputPaused = !state.outputPaused;
-    }
-    x += 54.0F;
-    if (DrawTrayToolbarAction(context, "output-scroll", {x, toolbar.y + 6.0F, 83.0F, 26.0F},
-                              "Auto-scroll", state.outputAutoScroll)) {
-        state.outputAutoScroll = !state.outputAutoScroll;
-    }
-    x += 86.0F;
-    if (DrawTrayToolbarAction(context, "output-clear", {x, toolbar.y + 6.0F, 47.0F, 26.0F},
-                              "Clear")) {
-        state.outputCleared = true;
-        state.outputSourceOpened = false;
-    }
-
-    const EditorUiPreviewRect search{toolbar.x + toolbar.width - 218.0F, toolbar.y + 7.0F, 208.0F,
-                                     24.0F};
-    auto searchResult =
-        DrawSearchField(context, "##output-search", search, state.outputSearch.data(),
-                        state.outputSearch.size(), "Search logs...");
-    if (searchResult.IsErr()) {
-        return searchResult;
-    }
-
-    const EditorUiPreviewRect columns{drawer.x, toolbar.y + toolbar.height, drawer.width,
-                                      kColumnsHeight};
-    DrawPanelHeaderSurface(context, columns);
-    constexpr float kTimeX = 10.0F;
-    constexpr float kSeverityX = 92.0F;
-    constexpr float kChannelX = 184.0F;
-    constexpr float kMessageX = 292.0F;
-    TextVerticalCenter(context, columns, "TIME", context.palette.textMuted, kTimeX,
-                       kFontAnnotation);
-    TextVerticalCenter(context, columns, "SEVERITY", context.palette.textMuted, kSeverityX,
-                       kFontAnnotation);
-    TextVerticalCenter(context, columns, "CHANNEL", context.palette.textMuted, kChannelX,
-                       kFontAnnotation);
-    TextVerticalCenter(context, columns, "MESSAGE", context.palette.textMuted, kMessageX,
-                       kFontAnnotation);
-
-    const EditorUiPreviewRect status{drawer.x, drawer.y + drawer.height - kStatusHeight,
-                                     drawer.width, kStatusHeight};
-    const EditorUiPreviewRect body{drawer.x, columns.y + columns.height, drawer.width,
-                                   status.y - (columns.y + columns.height)};
-    Fill(context.drawList, body, context.palette.canvas);
-    const std::string_view query{state.outputSearch.data()};
-    float y = body.y;
-    std::size_t visibleIndex = 0;
-    if (!state.outputCleared) {
-        ImGui::PushID("output-log-rows");
-        for (std::size_t index = 0; index < kRows.size(); ++index) {
-            const auto& entry = kRows[index];
-            const bool severityMatches =
-                state.outputSeverity == 0 ||
-                state.outputSeverity == static_cast<std::size_t>(entry.severity);
-            const bool channelMatches =
-                state.outputChannel == 0 || entry.channel == kChannels[state.outputChannel];
-            const bool searchMatches =
-                ContainsCaseInsensitive(entry.message, query) ||
-                ContainsCaseInsensitive(entry.channel, query) ||
-                ContainsCaseInsensitive(OutputSeverityLabel(entry.severity), query) ||
-                ContainsCaseInsensitive(entry.detail, query);
-            if (!severityMatches || !channelMatches || !searchMatches) {
-                continue;
-            }
-            const bool expanded =
-                entry.severity == OutputLogSeverity::Error && state.outputErrorExpanded;
-            const float rowHeight = expanded ? 51.0F : 27.0F;
-            const EditorUiPreviewRect row{body.x, y, body.width, rowHeight};
-            const EditorUiPreviewRect rowHeader{row.x, row.y, row.width, 27.0F};
-            ImGui::PushID(static_cast<int>(index));
-            const Interaction interaction = Hit(context, "output-row", rowHeader);
-            ImGui::PopID();
-            if (interaction.clicked) {
-                if (entry.severity == OutputLogSeverity::Error) {
-                    state.outputErrorExpanded = !state.outputErrorExpanded;
-                } else if (entry.locatesAsset) {
-                    state.assetBrowser.folder = 3;
-                    state.assetBrowser.selectedAsset = 6;
-                    state.assetBrowser.search.clear();
-                    state.trayTab = 0;
-                }
-            }
-            if (interaction.hovered) {
-                Fill(context.drawList, row, WithAlpha(context.palette.raisedHover, 110));
-            } else if (visibleIndex % 2 == 1) {
-                Fill(context.drawList, row, WithAlpha(context.palette.raised, 80));
-            }
-            const ImU32 severityColor = OutputSeverityColor(context, entry.severity);
-            Fill(context.drawList, {row.x + 1.0F, row.y + 6.0F, 2.0F, 15.0F}, severityColor, 1.0F);
-            TextVerticalCenter(context, {row.x, row.y, 82.0F, 27.0F}, entry.time,
-                               context.palette.textMuted, kTimeX, kFontBody);
-            TextVerticalCenter(context, {row.x, row.y, 174.0F, 27.0F},
-                               OutputSeverityLabel(entry.severity), severityColor, kSeverityX,
-                               kFontBody);
-            TextVerticalCenter(context, {row.x, row.y, 282.0F, 27.0F}, entry.channel,
-                               context.palette.textSecondary, kChannelX, kFontBody);
-            TextVerticalCenter(context, {row.x, row.y, row.width, 27.0F}, entry.message,
-                               entry.locatesAsset ? context.palette.text
-                                                  : context.palette.textSecondary,
-                               kMessageX, kFontBody);
-            if (expanded) {
-                const EditorUiPreviewRect sourceLink{row.x + kMessageX, row.y + 27.0F,
-                                                     row.width - kMessageX - 8.0F, 24.0F};
-                ImGui::PushID(static_cast<int>(index));
-                const Interaction sourceInteraction =
-                    Hit(context, "output-source-link", sourceLink);
-                ImGui::PopID();
-                auto detailChevron = Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-                                          {sourceLink.x, sourceLink.y + 6.0F, 11.0F, 11.0F},
-                                          context.palette.textMuted);
-                if (detailChevron.IsErr()) {
-                    return detailChevron;
-                }
-                const std::string sourceLabel =
-                    std::string(entry.detail) +
-                    (state.outputSourceOpened ? "  · opened" : "  · click to open");
-                TextVerticalCenter(context, sourceLink, sourceLabel,
-                                   sourceInteraction.hovered ? context.palette.text
-                                                             : context.palette.accentHigh,
-                                   17.0F, kFontBody);
-                if (sourceInteraction.clicked) {
-                    state.outputSourceOpened = true;
-                }
-            }
-            y += rowHeight;
-            ++visibleIndex;
-        }
-        ImGui::PopID();
-    }
-    if (visibleIndex == 0) {
-        Text(context, {body.x + 14.0F, body.y + 14.0F},
-             state.outputCleared ? "Output Log cleared" : "No logs match the current filters",
-             context.palette.textMuted, kFontBody);
-    }
-
-    Fill(context.drawList, status, context.palette.panel);
-    HorizontalLine(context.drawList, status.x, status.x + status.width, status.y,
-                   WithAlpha(context.palette.divider, 145));
-    const std::string summary = state.outputCleared ? "0 errors · 0 warnings · 0 messages"
-                                                    : "3 errors · 8 warnings · 142 messages";
-    TextVerticalCenter(context, status, summary, context.palette.textSecondary, 10.0F, kFontBody);
-    const std::string scrollState =
-        std::string("Auto-scroll: ") + (state.outputAutoScroll ? "On" : "Off");
-    const ImVec2 scrollSize = Measure(context, scrollState, kFontBody);
-    TextVerticalCenter(context, status, scrollState, context.palette.textSecondary,
-                       status.width - scrollSize.x - 12.0F, kFontBody);
-    return Result<void>::Ok();
-}
-
-// Top edge of the work tray drawer, or +inf when it is closed.  The drawer is painted
-// over the lower part of the viewport, so viewport hit-tests must stop here or they
-// steal the drawer's clicks.
-[[nodiscard]] auto WorkTrayDrawerTop(const DrawContext& context,
-                                     const EditorUiPreviewLayout& layout) -> float {
-    if (!context.state.trayOpen) {
-        return std::numeric_limits<float>::infinity();
-    }
-    const float drawerHeight = std::clamp(context.state.trayDrawerHeight, 220.0F,
-                                          std::max(220.0F, layout.viewport.height - 96.0F));
-    return layout.workTray.y + layout.workTray.height - drawerHeight;
-}
-
-[[nodiscard]] auto DrawWorkTrayDrawer(DrawContext& context, const EditorUiPreviewLayout& layout)
-    -> Result<void> {
-    if (!context.state.trayOpen) {
-        return Result<void>::Ok();
-    }
-
-    const float drawerHeight = std::clamp(context.state.trayDrawerHeight, 220.0F,
-                                          std::max(220.0F, layout.viewport.height - 96.0F));
-    const EditorUiPreviewRect drawer{layout.viewport.x, WorkTrayDrawerTop(context, layout),
-                                     layout.viewport.width, drawerHeight};
-    const EditorUiPreviewRect resizeHandle{drawer.x, drawer.y - 3.0F, drawer.width, 7.0F};
-    const Interaction resizeInteraction = Hit(context, "work-tray-resize", resizeHandle);
-    if (resizeInteraction.hovered || resizeInteraction.pressed) {
-        auto cursor = dgui::SetPointerCursorShape(context.dguiContext,
-                                                  dgui::DguiPointerCursorShape::ResizeNorthSouth);
-        if (cursor.IsErr()) {
-            return cursor;
-        }
-    }
-    if (resizeInteraction.pressed) {
-        const float outputScale = context.drawList.ToOutput(1.0F);
-        const float logicalDelta =
-            outputScale > 0.0F ? context.inputState.pointerDelta.y / outputScale : 0.0F;
-        context.state.trayDrawerHeight =
-            std::clamp(context.state.trayDrawerHeight - logicalDelta, 220.0F,
-                       std::max(220.0F, layout.viewport.height - 96.0F));
-    }
-    Fill(context.drawList, drawer, context.palette.browser, kWorkspacePanelRounding);
-    auto tabs = DrawDrawerTabs(context, drawer);
-    if (tabs.IsErr()) {
-        return tabs;
-    }
-
-    const std::size_t activeTab = std::min(context.state.trayTab, kWorkTrayTabs.size() - 1);
-    auto content = activeTab == 0
-                       ? DrawAssetBrowserSurface(context, {drawer.x, drawer.y + 29.0F, drawer.width,
-                                                           std::max(0.0F, drawer.height - 29.0F)})
-                       : (activeTab == 1 ? DrawConsoleDrawer(context, drawer)
-                                         : DrawOutputLogDrawer(context, drawer));
-    if (content.IsErr()) {
-        return content;
-    }
-    HorizontalLine(context.drawList, drawer.x + 2.0F, drawer.x + drawer.width - 2.0F, drawer.y,
-                   resizeInteraction.hovered || resizeInteraction.pressed
-                       ? context.palette.accent
-                       : WithAlpha(context.palette.borderStrong, 165),
-                   resizeInteraction.hovered || resizeInteraction.pressed ? 2.0F : 1.0F);
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawWorkTray(DrawContext& context, const EditorUiPreviewLayout& layout)
-    -> Result<void> {
-    auto drawer = DrawWorkTrayDrawer(context, layout);
-    if (drawer.IsErr()) {
-        return drawer;
-    }
-    if (context.state.trayOpen) {
-        const float drawerRight = layout.viewport.x + layout.viewport.width;
-        const float trayRight = layout.workTray.x + layout.workTray.width;
-        Fill(context.drawList,
-             {layout.workTray.x, layout.workTray.y, layout.viewport.x - layout.workTray.x,
-              layout.workTray.height},
-             context.palette.panel);
-        Fill(context.drawList,
-             {drawerRight, layout.workTray.y, trayRight - drawerRight, layout.workTray.height},
-             context.palette.panel);
-        return Result<void>::Ok();
-    }
-    const EditorUiPreviewRect& tray = layout.workTray;
-    DrawPanelHeaderSurface(context, tray);
-    if (!context.state.trayOpen) {
-        float x = layout.viewport.x + 6.0F;
-        for (std::size_t index = 0; index < kWorkTrayTabs.size(); ++index) {
-            const auto& descriptor = kWorkTrayTabs[index];
-            const EditorUiPreviewRect tab{x, tray.y + 1.0F, descriptor.width, tray.height - 2.0F};
-            ImGui::PushID(static_cast<int>(index));
-            const Interaction interaction = Hit(context, "tray-tab", tab);
-            ImGui::PopID();
-            if (interaction.clicked) {
-                context.state.trayTab = index;
-                context.state.trayOpen = true;
-            }
-            const bool selected = context.state.trayTab == index;
-            if (selected) {
-                Fill(context.drawList, tab, context.palette.surfaceSelected, 1.5F);
-                HorizontalLine(context.drawList, tab.x + 2.0F, tab.x + tab.width - 2.0F,
-                               tab.y + tab.height - 1.0F, context.palette.accent, 2.0F);
-            } else if (interaction.hovered) {
-                Fill(context.drawList, tab, context.palette.raisedHover, 1.5F);
-            }
-            auto iconResult =
-                Icon(context, descriptor.icon, {tab.x + 8.0F, tab.y + 6.0F, 14.0F, 14.0F},
-                     selected ? context.palette.text
-                              : (interaction.hovered ? context.palette.text : 0xFFFFFFFFU));
-            if (iconResult.IsErr()) {
-                return iconResult;
-            }
-            TextVerticalCenter(context, {tab.x, tab.y, tab.width, tab.height}, descriptor.label,
-                               selected ? context.palette.text
-                                        : (interaction.hovered ? context.palette.text
-                                                               : context.palette.textSecondary),
-                               28.0F, kFontBody);
-            if (index == 2) {
-                const float countX =
-                    tab.x + 28.0F + Measure(context, descriptor.label, kFontBody).x + 6.0F;
-                TextVerticalCenter(context, {countX, tab.y, 12.0F, tab.height}, "3",
-                                   context.palette.error, 0.0F, kFontBody);
-            }
-            x += descriptor.width + 2.0F;
-        }
-    }
-    constexpr std::string_view kTasks = "2 background tasks";
-    const ImVec2 tasksSize = Measure(context, kTasks, kFontBody);
-    const float tasksX = tray.x + tray.width - tasksSize.x - 18.0F;
-    context.drawList.AddCircleFilled({tasksX - 8.0F, tray.y + tray.height * 0.5F}, 3.0F,
-                                     context.palette.warning);
-    Text(context, {tasksX, tray.y + (tray.height - tasksSize.y) * 0.5F}, kTasks,
-         context.palette.textMuted, kFontAnnotation);
-    return Result<void>::Ok();
 }
 
 void DrawStatusSegment(DrawContext& context, float& x, const EditorUiPreviewRect& status,
@@ -2965,6 +2174,15 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         activeLayout.viewportCells = cellsResult.Unwrap();
     }
 
+    auto workTrayLayoutResult = BuildEditorUiPreviewWorkTrayLayout(state, activeLayout);
+    if (workTrayLayoutResult.IsErr()) {
+        return Result<void>::Err(std::move(workTrayLayoutResult).TakeError());
+    }
+    const EditorWorkTrayLayout workTrayLayout = workTrayLayoutResult.Unwrap();
+    const float workTrayOcclusionTop = workTrayLayout.open
+                                           ? workTrayLayout.drawer.min.y
+                                           : activeLayout.viewport.y + activeLayout.viewport.height;
+
     Fill(context.drawList, activeLayout.workspaceBackground, context.palette.canvas);
     auto drawActiveWorkspace = [&]() -> Result<void> {
         switch (page) {
@@ -2984,8 +2202,7 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
                     return contextDeck;
                 }
             }
-            auto viewport =
-                DrawViewport(context, activeLayout, WorkTrayDrawerTop(context, activeLayout));
+            auto viewport = DrawViewport(context, activeLayout, workTrayOcclusionTop);
             if (viewport.IsErr()) {
                 return viewport;
             }
@@ -3007,7 +2224,7 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     if (activeWorkspace.IsErr()) {
         return activeWorkspace;
     }
-    auto tray = DrawWorkTray(context, activeLayout);
+    auto tray = DrawWorkTray(context, workTrayLayout);
     if (tray.IsErr()) {
         return tray;
     }

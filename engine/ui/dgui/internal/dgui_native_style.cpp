@@ -63,7 +63,18 @@ auto PushNativeStylePreset(const DguiContext& context, const DguiStyleScopeDesc&
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ToImVec4(desc.firstColor));
         ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ToImVec4(desc.firstColor));
         ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ToImVec4(desc.firstColor));
-        return Result<DguiNativeStyleToken>::Ok(EncodeStyleDepth(3, 2));
+        {
+            std::uint8_t colorCount = 3;
+            if (desc.secondColor != 0) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(desc.secondColor));
+                ++colorCount;
+            }
+            if (desc.thirdColor != 0) {
+                ImGui::PushStyleColor(ImGuiCol_TextDisabled, ToImVec4(desc.thirdColor));
+                ++colorCount;
+            }
+            return Result<DguiNativeStyleToken>::Ok(EncodeStyleDepth(colorCount, 2));
+        }
     case DguiStylePreset::Popup:
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(desc.padding));
         ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, desc.popupRounding);

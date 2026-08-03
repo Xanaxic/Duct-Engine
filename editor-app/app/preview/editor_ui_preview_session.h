@@ -64,9 +64,11 @@ struct EditorUiPreviewWorkspaceState {
     bool outputCleared = false;
     bool outputErrorExpanded = false;
     bool outputSourceOpened = false;
-    std::array<char, 192> consoleCommand{};
-    std::array<char, 96> consoleSearch{};
-    std::array<char, 96> outputSearch{};
+    std::string consoleCommand;
+    std::string consoleSearch;
+    std::string outputSearch;
+    float consoleScroll = 0.0F;
+    float outputScroll = 0.0F;
     std::vector<std::string> consoleHistory{"stat fps", "reload_shader duct_surface"};
     std::vector<EditorUiPreviewConsoleTranscriptEntry> consoleTranscript{
         {"Editor", "stat fps", "FPS: 117.3"},

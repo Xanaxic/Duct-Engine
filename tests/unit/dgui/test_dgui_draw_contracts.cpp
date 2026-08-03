@@ -1643,6 +1643,39 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenSemanticScope) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, TransparentInputStyleCanOverrideTextAndPlaceholderColors) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    constexpr ImU32 kText = IM_COL32(188, 188, 188, 255);
+    constexpr ImU32 kPlaceholder = IM_COL32(120, 120, 120, 255);
+    auto styleResult = duct::dgui::DguiStyleScope::Begin(
+        frame.Context(), duct::dgui::DguiStyleScopeDesc{
+                             .preset = duct::dgui::DguiStylePreset::TransparentInput,
+                             .padding = duct::dgui::DguiVec2{4.0F, 5.0F},
+                             .secondColor = kText,
+                             .thirdColor = kPlaceholder,
+                         });
+    ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetError().Message();
+    auto style = std::move(styleResult).Unwrap();
+    EXPECT_EQ(ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_Text)), kText);
+    EXPECT_EQ(ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)),
+              kPlaceholder);
+    EXPECT_TRUE(style.End().IsOk());
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, StyleScopeRejectsInvalidDescriptionWithoutPushingNativeState) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -2052,8 +2085,8 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
 
     for (const auto key :
          {duct::dgui::DguiKey::Q, duct::dgui::DguiKey::A, duct::dgui::DguiKey::Insert,
-          duct::dgui::DguiKey::Enter, duct::dgui::DguiKey::Tab,
-          duct::dgui::DguiKey::UpArrow, duct::dgui::DguiKey::DownArrow}) {
+          duct::dgui::DguiKey::Enter, duct::dgui::DguiKey::Tab, duct::dgui::DguiKey::UpArrow,
+          duct::dgui::DguiKey::DownArrow}) {
         auto pressed = duct::dgui::KeyPressed(frame.Context(), key, false);
         ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
         EXPECT_TRUE(pressed.Unwrap().pressed);
