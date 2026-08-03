@@ -7,6 +7,7 @@
 #include "editor_ui_preview_material.h"
 #include "editor_ui_preview_profiler.h"
 #include "editor_ui_preview_session.h"
+#include "editor_ui_preview_status_bar.h"
 #include "editor_ui_preview_typography.h"
 #include "editor_ui_preview_viewport.h"
 #include "editor_ui_preview_work_tray.h"
@@ -1755,113 +1756,6 @@ constexpr std::array<std::string_view, kEditorUiPreviewInspectorSectionCount> kI
          .interactionEnabled = context.interactionEnabled});
 }
 
-void DrawStatusSegment(DrawContext& context, float& x, const EditorUiPreviewRect& status,
-                       std::string_view label, ImU32 color, float fontSize = kFontAnnotation,
-                       float horizontalPadding = 8.0F) {
-    const ImVec2 size = Measure(context, label, fontSize);
-    Text(context, {x + horizontalPadding, status.y + (status.height - size.y) * 0.5F}, label, color,
-         fontSize);
-    x += size.x + horizontalPadding * 2.0F;
-    VerticalRecessedDivider(context.drawList, x, status.y + 4.0F, status.y + status.height - 4.0F,
-                            context.palette.chrome);
-}
-
-void DrawStatusBar(DrawContext& context, const EditorUiPreviewRect& status) {
-    Fill(context.drawList, status, context.palette.chrome);
-    HorizontalLine(context.drawList, status.x, status.x + status.width, status.y,
-                   WithAlpha(context.palette.borderStrong, 105));
-    float x = status.x;
-    std::string readyLabel = "Editor Ready";
-    ImU32 readyColor = context.palette.success;
-    switch (context.page) {
-    case EditorUiPreviewWorkspacePage::Scene: {
-        const editor_widgets::DuctToolRailItemDesc& tool =
-            kSceneTools[EditorSceneToolIndex(context.state.selectedTool)];
-        DrawStatusSegment(context, x, status, "1 Object Selected", context.palette.textSecondary);
-        DrawStatusSegment(context, x, status, tool.label, context.palette.textMuted);
-        DrawStatusSegment(context, x, status, "World  Grid 16 cm  Angle 15°",
-                          context.palette.textMuted);
-        if (context.state.transport == EditorUiPreviewTransportState::Playing) {
-            readyLabel = "Simulation Running";
-        } else if (context.state.transport == EditorUiPreviewTransportState::Paused) {
-            readyLabel = "Simulation Paused";
-            readyColor = context.palette.warning;
-        }
-        break;
-    }
-    case EditorUiPreviewWorkspacePage::Materials: {
-        constexpr std::array<std::string_view, 3> kNodes{"Painted Steel Texture", "Multiply",
-                                                         "Material Output"};
-        const std::size_t node = std::min(context.state.materialNode, kNodes.size() - 1);
-        DrawStatusSegment(context, x, status, "M_PaintedSteel_Worn", context.palette.textSecondary);
-        DrawStatusSegment(context, x, status, kNodes[node], context.palette.textMuted);
-        DrawStatusSegment(context, x, status, "Surface · Standard PBR · 0 Errors",
-                          context.palette.textMuted);
-        readyLabel = context.state.materialLivePreview ? "Shader Ready" : "Preview Paused";
-        readyColor =
-            context.state.materialLivePreview ? context.palette.success : context.palette.warning;
-        break;
-    }
-    case EditorUiPreviewWorkspacePage::Animation: {
-        constexpr std::array<std::string_view, 5> kTracks{"Root Motion", "Pelvis", "Spine", "Arm_R",
-                                                          "Tank_Handle"};
-        const std::size_t track = std::min(context.state.animationTrack, kTracks.size() - 1);
-        const std::string frame =
-            "Frame " + std::to_string(context.state.animationFrame) + " · 30 fps";
-        DrawStatusSegment(context, x, status, "AN_Foundry_Idle", context.palette.textSecondary);
-        DrawStatusSegment(context, x, status, kTracks[track], context.palette.textMuted);
-        DrawStatusSegment(context, x, status, frame, context.palette.textMuted);
-        readyLabel = context.state.transport == EditorUiPreviewTransportState::Playing
-                         ? "Animation Playing"
-                         : (context.state.transport == EditorUiPreviewTransportState::Paused
-                                ? "Animation Paused"
-                                : "Clip Ready");
-        readyColor = context.state.transport == EditorUiPreviewTransportState::Paused
-                         ? context.palette.warning
-                         : context.palette.success;
-        break;
-    }
-    case EditorUiPreviewWorkspacePage::Profiler: {
-        constexpr std::array<std::string_view, 3> kDomains{"CPU", "GPU", "Memory"};
-        const std::string frame = "Frame " + std::to_string(context.state.profilerFrame);
-        DrawStatusSegment(context, x, status, frame, context.palette.textSecondary);
-        DrawStatusSegment(context, x, status,
-                          kDomains[std::min(context.state.profilerDomain, kDomains.size() - 1)],
-                          context.palette.textMuted);
-        DrawStatusSegment(context, x, status,
-                          context.state.profilerCapturing ? "Live Capture"
-                                                          : "Captured Range · 5 sec",
-                          context.palette.textMuted);
-        readyLabel = context.state.profilerCapturing ? "Recording" : "Capture Ready";
-        readyColor =
-            context.state.profilerCapturing ? context.palette.error : context.palette.success;
-        break;
-    }
-    }
-
-    constexpr std::array<std::string_view, 5> kRightSegments{"Vulkan 1.3", "Shaders Ready",
-                                                             "Memory 3.18 GB", "144 FPS",
-                                                             "Command Palette   Ctrl Shift P"};
-    const std::array kRightColors{Srgb(130, 138, 140), Srgb(170, 177, 179), Srgb(170, 177, 179),
-                                  Srgb(170, 177, 179), Srgb(190, 197, 199)};
-    float rightX = status.x + status.width;
-    for (std::size_t reverseIndex = kRightSegments.size(); reverseIndex > 0; --reverseIndex) {
-        const std::size_t index = reverseIndex - 1;
-        const ImVec2 size = Measure(context, kRightSegments[index], kFontBody);
-        rightX -= size.x + 16.0F;
-        VerticalRecessedDivider(context.drawList, rightX, status.y + 4.0F,
-                                status.y + status.height - 4.0F, context.palette.chrome);
-        Text(context, {rightX + 8.0F, status.y + (status.height - size.y) * 0.5F},
-             kRightSegments[index], kRightColors[index], kFontBody);
-    }
-    const ImVec2 readySize = Measure(context, readyLabel, kFontBody);
-    const float readyX = rightX - readySize.x - 26.0F;
-    context.drawList.AddCircleFilled({readyX + 9.0F, status.y + status.height * 0.5F}, 3.0F,
-                                     readyColor);
-    Text(context, {readyX + 17.0F, status.y + (status.height - readySize.y) * 0.5F}, readyLabel,
-         context.palette.textSecondary, kFontBody);
-}
-
 } // namespace
 
 auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPreviewLayout& layout,
@@ -2022,8 +1916,28 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
                                   activeLayout.rightPanelSplitter.width,
                               activeLayout.rightPanelSplitter.y + 1.0F, context.palette.canvas);
 
-    DrawStatusBar(context, activeLayout.statusBar);
-    return Result<void>::Ok();
+    const std::size_t selectedTool = EditorSceneToolIndex(context.state.selectedTool);
+    if (selectedTool >= kSceneTools.size()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Editor preview selected tool is outside its domain",
+                                 ErrorSubsystem::Editor);
+    }
+    return DrawEditorUiPreviewStatusBar(
+        context.canvas, context.state, context.page, kSceneTools[selectedTool].label,
+        {.logicalRect = activeLayout.statusBar,
+         .fonts = {.body = context.typography.bodyBinding,
+                   .annotation = context.typography.annotationBinding},
+         .style = {.chrome = context.palette.chrome,
+                   .borderStrong = context.palette.borderStrong,
+                   .textSecondary = context.palette.textSecondary,
+                   .textMuted = context.palette.textMuted,
+                   .textSubdued = Srgb(130, 138, 140),
+                   .textStandard = Srgb(170, 177, 179),
+                   .textStrong = Srgb(190, 197, 199),
+                   .success = context.palette.success,
+                   .warning = context.palette.warning,
+                   .error = context.palette.error},
+         .uiScale = context.coordinateSpace.ToOutput(1.0F)});
 }
 
 } // namespace duct::editor
