@@ -8,6 +8,7 @@
 #include "editor_ui_preview_profiler.h"
 #include "editor_ui_preview_session.h"
 #include "editor_ui_preview_typography.h"
+#include "editor_ui_preview_viewport.h"
 #include "editor_ui_preview_work_tray.h"
 
 #include "engine/core/error/error_code.h"
@@ -1114,250 +1115,6 @@ IsSceneContextDeckOptionAllowed(EditorSceneTool tool, EditorSceneContextDeckOpti
     return ApplySceneContextDeckResult(context.state, result.Unwrap());
 }
 
-// Quad order matches the layout cell order: top-left, top-right, bottom-left,
-// bottom-right.  Index 0 doubles as the single-viewport label.
-constexpr std::array<std::string_view, 4> kViewportCellLabels{"Perspective", "Top", "Front",
-                                                              "Side"};
-
-// Viewport overlays float directly on the rendered image: no plate, no border, no
-// raised edge.  Readability on a bright frame comes from a 1px offset shadow, not
-// from a background, so these never read as another chrome layer.
-void OverlayText(DrawContext& context, ImVec2 position, std::string_view text, ImU32 color,
-                 float fontSize = kFontBody) {
-    Text(context, {position.x + 1.0F, position.y + 1.0F}, text,
-         WithAlpha(context.palette.shadow, 190), fontSize);
-    Text(context, position, text, color, fontSize);
-}
-
-[[nodiscard]] auto OverlayIcon(DrawContext& context, ui_theme::EditorIconRole role,
-                               const EditorUiPreviewRect& rect, ImU32 tint = 0xFFFFFFFFU)
-    -> Result<void> {
-    auto shadow = Icon(context, role, {rect.x + 1.0F, rect.y + 1.0F, rect.width, rect.height},
-                       WithAlpha(context.palette.shadow, 170));
-    if (shadow.IsErr()) {
-        return shadow;
-    }
-    return Icon(context, role, rect, tint);
-}
-
-[[nodiscard]] auto Intersects(const EditorUiPreviewRect& a, const EditorUiPreviewRect& b) noexcept
-    -> bool {
-    return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&
-           b.y < a.y + a.height;
-}
-
-// Left-top overlay: what this cell is looking at.  Replaces the old chrome bar's
-// Perspective/Lit/Show/Camera controls and the near-opaque plate that used to sit
-// just below them saying the same thing.
-//
-// `reserved` is the global transport's rect.  In quad mode the transport straddles the
-// vertical divider, so the right column's label row would start underneath it; the row
-// is pushed clear instead of being special-cased per cell index.
-[[nodiscard]] auto DrawViewportViewControls(DrawContext& context, const EditorUiPreviewRect& cell,
-                                            std::string_view viewLabel, bool interactive,
-                                            const EditorUiPreviewRect& reserved) -> Result<void> {
-    struct ViewControl {
-        std::string_view label;
-        ui_theme::EditorIconRole icon;
-        float width;
-    };
-    const std::array kViewControls{
-        ViewControl{viewLabel, ui_theme::EditorIconRole::EditorView, 76.0F},
-        ViewControl{"Lit", ui_theme::EditorIconRole::EditorShading, 40.0F},
-        ViewControl{"Show", ui_theme::EditorIconRole::EditorVisibility, 46.0F},
-        ViewControl{"Camera", ui_theme::EditorIconRole::EditorCamera, 56.0F},
-    };
-    const std::size_t count = interactive ? kViewControls.size() : 2U;
-    float x = cell.x + 9.0F;
-    float y = cell.y + 8.0F;
-
-    // Total row extent, used to detect the transport overlap before drawing anything.
-    float rowWidth = 0.0F;
-    for (std::size_t index = 0; index < count; ++index) {
-        rowWidth += kViewControls[index].width;
-    }
-    if (Intersects({x, y, rowWidth, 18.0F}, reserved)) {
-        y = reserved.y + reserved.height + 6.0F;
-    }
-
-    for (std::size_t index = 0; index < count; ++index) {
-        const EditorUiPreviewRect button{x, y, kViewControls[index].width, 18.0F};
-        bool hovered = false;
-        if (interactive) {
-            ImGui::PushID(static_cast<int>(index));
-            hovered = Hit(context, "viewport-menu", button).hovered;
-            ImGui::PopID();
-        }
-        auto iconResult = OverlayIcon(
-            context, kViewControls[index].icon, {button.x, button.y + 3.0F, 12.0F, 12.0F},
-            hovered ? context.palette.text : context.palette.textSecondary);
-        if (iconResult.IsErr()) {
-            return iconResult;
-        }
-        const ImVec2 size = Measure(context, kViewControls[index].label, kFontBody);
-        OverlayText(context, {button.x + 16.0F, button.y + (button.height - size.y) * 0.5F},
-                    kViewControls[index].label,
-                    hovered ? context.palette.text : context.palette.textSecondary);
-        x += button.width;
-    }
-    return Result<void>::Ok();
-}
-
-// Bottom-left tool state + bottom-right frame stats for the active cell.
-void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
-    const float hudY = cell.y + cell.height - 21.0F;
-    OverlayText(context, {cell.x + 10.0F, hudY}, "SELECT", context.palette.accentHigh);
-    OverlayText(context, {cell.x + 52.0F, hudY}, "OBJECT · WORLD  /  Grid 16 cm  Angle 15°",
-                context.palette.textSecondary);
-
-    constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,126 draws"};
-    float statsY = cell.y + cell.height - 55.0F;
-    for (const std::string_view stat : kStats) {
-        const ImVec2 size = Measure(context, stat, kFontBody);
-        OverlayText(context, {cell.x + cell.width - size.x - 10.0F, statsY}, stat,
-                    context.palette.textMuted);
-        statsY += 15.0F;
-    }
-}
-
-// Right-top overlay: viewport layout toggle + right panel toggle.  Global, so in
-// quad mode it is drawn once over the whole viewport region rather than per cell.
-[[nodiscard]] auto DrawViewportLayoutControls(DrawContext& context,
-                                              const EditorUiPreviewRect& viewport) -> Result<void> {
-    const bool quad = context.state.viewportQuad;
-    const EditorUiPreviewRect layoutButton{viewport.x + viewport.width - 96.0F, viewport.y + 8.0F,
-                                           56.0F, 18.0F};
-    const Interaction layoutInteraction = Hit(context, "single-view", layoutButton);
-    if (layoutInteraction.clicked) {
-        context.state.viewportQuad = !quad;
-    }
-    auto layoutIcon = OverlayIcon(context, ui_theme::EditorIconRole::EditorViewportLayout,
-                                  {layoutButton.x, layoutButton.y + 3.0F, 12.0F, 12.0F},
-                                  layoutInteraction.hovered ? context.palette.text
-                                                            : context.palette.textSecondary);
-    if (layoutIcon.IsErr()) {
-        return layoutIcon;
-    }
-    const std::string_view layoutLabel = quad ? "Quad" : "Single";
-    const ImVec2 labelSize = Measure(context, layoutLabel, kFontBody);
-    OverlayText(context, {layoutButton.x + 16.0F, layoutButton.y + (18.0F - labelSize.y) * 0.5F},
-                layoutLabel,
-                layoutInteraction.hovered ? context.palette.text : context.palette.textSecondary);
-
-    const EditorUiPreviewRect panelButton{viewport.x + viewport.width - 30.0F, viewport.y + 8.0F,
-                                          18.0F, 18.0F};
-    const Interaction panelInteraction = Hit(context, "viewport-right-panel", panelButton);
-    return OverlayIcon(context, ui_theme::EditorIconRole::EditorPanel,
-                       {panelButton.x, panelButton.y + 2.0F, 14.0F, 14.0F},
-                       panelInteraction.hovered ? context.palette.text
-                                                : context.palette.textSecondary);
-}
-
-// Bounds of the transport group, so cell overlays can avoid drawing underneath it.
-[[nodiscard]] auto ViewportTransportRect(const EditorUiPreviewRect& viewport) noexcept
-    -> EditorUiPreviewRect {
-    return {viewport.x + viewport.width * 0.5F - 33.0F, viewport.y + 6.0F, 67.0F, 21.0F};
-}
-
-// Transport is editor-global state, not a property of any one viewport cell, so it
-// stays a single group centred over the whole viewport region.
-[[nodiscard]] auto DrawViewportTransport(DrawContext& context, const EditorUiPreviewRect& viewport)
-    -> Result<void> {
-    const EditorUiPreviewRect group = ViewportTransportRect(viewport);
-    const std::array transportRoles{ui_theme::EditorIconRole::EditorPlay,
-                                    ui_theme::EditorIconRole::EditorPause,
-                                    ui_theme::EditorIconRole::EditorStop};
-    const std::array transportTints{context.palette.success, context.palette.warning,
-                                    context.palette.error};
-    for (std::size_t index = 0; index < transportRoles.size(); ++index) {
-        const EditorUiPreviewRect button{group.x + static_cast<float>(index) * 23.0F, group.y,
-                                         21.0F, 21.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "transport", button);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            if (index == 0) {
-                context.state.transport = EditorUiPreviewTransportState::Playing;
-            } else if (index == 1 &&
-                       context.state.transport != EditorUiPreviewTransportState::Stopped) {
-                context.state.transport = EditorUiPreviewTransportState::Paused;
-            } else if (index == 2) {
-                context.state.transport = EditorUiPreviewTransportState::Stopped;
-            }
-        }
-        const bool active =
-            (index == 0 && context.state.transport == EditorUiPreviewTransportState::Playing) ||
-            (index == 1 && context.state.transport == EditorUiPreviewTransportState::Paused);
-        const bool disabledPause =
-            index == 1 && context.state.transport == EditorUiPreviewTransportState::Stopped;
-        ImU32 tint = transportTints[index];
-        if (disabledPause) {
-            tint = context.palette.textMuted;
-        } else if (!active && !interaction.hovered) {
-            tint = WithAlpha(tint, 205);
-        }
-        auto iconResult = OverlayIcon(context, transportRoles[index],
-                                      {button.x + 3.0F, button.y + 3.0F, 15.0F, 15.0F}, tint);
-        if (iconResult.IsErr()) {
-            return iconResult;
-        }
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawViewport(DrawContext& context, const EditorUiPreviewLayout& layout,
-                                float occludedBottom) -> Result<void> {
-    Fill(context.drawList, layout.viewport, context.palette.canvas, kWorkspacePanelRounding);
-
-    const std::size_t cellCount = context.state.viewportQuad ? layout.viewportCells.size() : 1U;
-    const ImU32 cellBorder = WithAlpha(context.palette.borderStrong, 110);
-    const std::size_t activeCell = std::min(context.state.activeViewportCell, cellCount - 1U);
-    const EditorUiPreviewRect transportRect = ViewportTransportRect(layout.viewport);
-
-    for (std::size_t index = 0; index < cellCount; ++index) {
-        const EditorUiPreviewRect cell =
-            context.state.viewportQuad ? layout.viewportCells[index] : layout.viewport;
-        const bool active = index == activeCell;
-
-        // Clicking anywhere in a cell makes it the active one.  Registered before the
-        // overlay controls so those keep priority on their own rects.
-        //
-        // The hit rect stops at `occludedBottom`: the work tray drawer is painted over
-        // the lower part of the viewport, and a full-cell invisible button would be
-        // submitted first and swallow every click meant for the drawer's contents.
-        if (context.state.viewportQuad) {
-            const float hitBottom = std::min(cell.y + cell.height, occludedBottom);
-            if (hitBottom > cell.y) {
-                ImGui::PushID(static_cast<int>(index));
-                if (Hit(context, "viewport-cell", {cell.x, cell.y, cell.width, hitBottom - cell.y})
-                        .clicked) {
-                    context.state.activeViewportCell = index;
-                }
-                ImGui::PopID();
-            }
-        }
-
-        Stroke(context.drawList, cell,
-               active && context.state.viewportQuad ? context.palette.accent : cellBorder,
-               context.state.viewportQuad ? 0.0F : kWorkspacePanelRounding);
-
-        auto viewControls = DrawViewportViewControls(context, cell, kViewportCellLabels[index],
-                                                     active, transportRect);
-        if (viewControls.IsErr()) {
-            return viewControls;
-        }
-        if (active) {
-            DrawViewportHud(context, cell);
-        }
-    }
-
-    auto transport = DrawViewportTransport(context, layout.viewport);
-    if (transport.IsErr()) {
-        return transport;
-    }
-    return DrawViewportLayoutControls(context, layout.viewport);
-}
-
 struct PreviewHierarchyRow {
     std::string_view stableId;
     std::string_view label;
@@ -2202,7 +1959,25 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
                     return contextDeck;
                 }
             }
-            auto viewport = DrawViewport(context, activeLayout, workTrayOcclusionTop);
+            auto viewport = DrawEditorUiPreviewSceneViewport(
+                context.canvas, context.state,
+                {.logicalViewport = activeLayout.viewport,
+                 .logicalCells = activeLayout.viewportCells,
+                 .logicalOccludedBottom = workTrayOcclusionTop,
+                 .fonts = {.body = context.typography.bodyBinding},
+                 .style = {.canvas = context.palette.canvas,
+                           .borderStrong = context.palette.borderStrong,
+                           .text = context.palette.text,
+                           .textSecondary = context.palette.textSecondary,
+                           .textMuted = context.palette.textMuted,
+                           .accent = context.palette.accent,
+                           .accentHigh = context.palette.accentHigh,
+                           .shadow = context.palette.shadow,
+                           .success = context.palette.success,
+                           .warning = context.palette.warning,
+                           .error = context.palette.error},
+                 .uiScale = context.coordinateSpace.ToOutput(1.0F),
+                 .interactionEnabled = context.interactionEnabled});
             if (viewport.IsErr()) {
                 return viewport;
             }

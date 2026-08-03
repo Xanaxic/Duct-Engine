@@ -66,9 +66,11 @@ filesystem/platform/application operations.
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque
   `ui_runtime::UiTextureHandle`。Global Toolbar 与 Scene/Materials/Animation/Profiler Context
-  Toolbar、Scene Context Deck、Scene Hierarchy 以及 Context Inspector 已作为无状态
+  Toolbar、Scene Viewport、Scene Context Deck、Scene Hierarchy 以及 Context Inspector 已作为无状态
   `duct_editor_surfaces` surface 接收
-  model/style/fonts/input 并返回 typed intents；Context Deck 用 typed variant 区分 Select、五种
+  model/style/fonts/input 并返回 typed intents；Scene Viewport 使用稳定 cell ID、Single / Quad layout、
+  typed transport state 和 Work Tray occlusion layout，只返回 owning layout / selection / transport intents；
+  Context Deck 用 typed variant 区分 Select、五种
   Transform 工具和 Create，scroll 上限由实际内容计算；Hierarchy 接收动态扁平 DFS 行模型，负责
   折叠/筛选投影与非 overlay 溢出滚动，并返回 tab、filter、stable-id selection、expansion、
   visibility、lock、scroll intents；Context Inspector 接收 identity/section/row 模型，保留专用
@@ -99,8 +101,8 @@ filesystem/platform/application operations.
 ## 验证
 
 - `tools/check_ui_architecture_boundaries.py` 锁定 editor widgets、surfaces、framework、panels 和 tools
-  的 native UI 边界；当前 Preview graduation 分支仍明确报告 70 项遗留，全部位于 app-private
-  typography bridge 与尚未毕业的 workspace chrome / viewport / status 路径，不能当成已清零。
+  的 native UI 边界；当前 Preview graduation 分支仍明确报告 60 项遗留，全部位于 app-private
+  typography bridge 与尚未毕业的 workspace chrome / status 路径，不能当成已清零。
 - backend/DGUI native tests 位于显式 allowlist；其余高层测试只验证纯模型、intent、document
   和 workflow contract。
 - 受保护 preview baseline 位于 `docs/reference/editor-ui/`，作为同一正式 Project Manager surface

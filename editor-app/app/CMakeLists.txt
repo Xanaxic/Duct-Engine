@@ -68,6 +68,8 @@ set(DUCT_EDITOR_APP_SOURCES
     preview/editor_ui_preview_profiler.cpp
     preview/editor_ui_preview_material.h
     preview/editor_ui_preview_material.cpp
+    preview/editor_ui_preview_viewport.h
+    preview/editor_ui_preview_viewport.cpp
     preview/editor_ui_preview_scale.h
     preview/editor_ui_preview_scale.cpp
     preview/editor_ui_preview_theme.h
