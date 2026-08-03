@@ -24,6 +24,8 @@ add_library(duct_editor_surfaces STATIC
     editor_context_toolbar_surface.cpp
     editor_global_toolbar_surface.h
     editor_global_toolbar_surface.cpp
+    editor_animation_workspace_surface.h
+    editor_animation_workspace_surface.cpp
     editor_material_workspace_surface.h
     editor_material_workspace_surface.cpp
     editor_workspace_page.h

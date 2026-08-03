@@ -8,6 +8,7 @@
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace duct::dgui {
@@ -139,6 +140,8 @@ class DguiCanvas final {
     [[nodiscard]] auto AddBezierCubic(DguiVec2 start, DguiVec2 control1, DguiVec2 control2,
                                       DguiVec2 end, DguiColor color, float thickness,
                                       int segments = 0) -> Result<void>;
+    [[nodiscard]] auto AddConvexPolygonFilled(std::span<const DguiVec2> points, DguiColor color)
+        -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
                                DguiColor color, std::string_view text) -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, float drawSizePx,

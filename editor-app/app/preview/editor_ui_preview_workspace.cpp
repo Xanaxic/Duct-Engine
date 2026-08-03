@@ -1,5 +1,6 @@
 #include "editor_ui_preview_workspace.h"
 
+#include "editor_ui_preview_animation.h"
 #include "editor_ui_preview_asset_browser.h"
 #include "editor_ui_preview_divider.h"
 #include "editor_ui_preview_layout.h"
@@ -328,21 +329,6 @@ class PreviewDrawList {
 
     void AddCircleFilled(const ImVec2& center, float radius, ImU32 color, int segments = 0) {
         drawList_.AddCircleFilled(ToOutput(center), ToOutput(radius), color, segments);
-    }
-
-    void AddBezierCubic(const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, const ImVec2& p4,
-                        ImU32 color, float thickness, int segments = 0) {
-        drawList_.AddBezierCubic(ToOutput(p1), ToOutput(p2), ToOutput(p3), ToOutput(p4), color,
-                                 ToOutput(thickness), segments);
-    }
-
-    void AddConvexPolyFilled(const ImVec2* points, int pointCount, ImU32 color) {
-        std::vector<ImVec2> outputPoints;
-        outputPoints.reserve(static_cast<std::size_t>(std::max(0, pointCount)));
-        for (int index = 0; index < pointCount; ++index) {
-            outputPoints.push_back(ToOutput(points[index]));
-        }
-        drawList_.AddConvexPolyFilled(outputPoints.data(), pointCount, color);
     }
 
     void AddText(ImFont* font, float fontSize, const ImVec2& position, ImU32 color,
@@ -773,28 +759,6 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     dgui::DguiKey::R, dgui::DguiKey::T, dgui::DguiKey::Insert,
 };
 
-constexpr std::array kAnimationTools{
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-select"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorSelect,
-                                         .label = "Select"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-move"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorMove,
-                                         .label = "Move"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-rotate"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorRotate,
-                                         .label = "Rotate"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-scale"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorScale,
-                                         .label = "Scale"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-key"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorAnimation,
-                                         .label = "Key",
-                                         .separatorBefore = true},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "animation-tool-curve"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorSpline,
-                                         .label = "Curve"},
-};
-
 constexpr std::array kProfilerTools{
     editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-frame"},
                                          .iconRole = ui_theme::EditorIconRole::EditorView,
@@ -1009,19 +973,6 @@ void DrawSectionHeader(DrawContext& context, float x, float y, float width,
                              context.palette.textMuted, 1.0F);
     TextVerticalCenter(context, {x, y, width, 25.0F}, label, context.palette.textSecondary, 29.0F,
                        kFontPanelTitle);
-}
-
-void DrawSwitch(DrawContext& context, const EditorUiPreviewRect& rect, bool enabled) {
-    const EditorUiPreviewRect box{rect.x + rect.width - 14.0F,
-                                  rect.y + (rect.height - 14.0F) * 0.5F, 14.0F, 14.0F};
-    Fill(context.drawList, box, context.palette.inset, 1.0F);
-    Stroke(context.drawList, box, WithAlpha(context.palette.border, 96), 1.0F);
-    if (enabled) {
-        context.drawList.AddLine({box.x + 3.0F, box.y + 7.0F}, {box.x + 6.0F, box.y + 10.0F},
-                                 context.palette.accent, 1.5F);
-        context.drawList.AddLine({box.x + 6.0F, box.y + 10.0F}, {box.x + 11.0F, box.y + 4.0F},
-                                 context.palette.accentHigh, 1.5F);
-    }
 }
 
 void DrawDeckInsetControlSurface(DrawContext& context, const EditorUiPreviewRect& rect,
@@ -1443,77 +1394,6 @@ IsSceneContextDeckOptionAllowed(EditorSceneTool tool, EditorSceneContextDeckOpti
     return Result<void>::Ok();
 }
 
-void DrawDeckToggleRow(DrawContext& context, const EditorUiPreviewRect& deck, float y,
-                       std::string_view label, const char* stableId, bool& value) {
-    DrawDeckRowLabel(context, deck.x, y, label);
-    const EditorUiPreviewRect toggle{deck.x + deck.width - 39.0F, y + 5.0F, 30.0F, 16.0F};
-    const Interaction interaction = Hit(context, stableId, toggle);
-    if (interaction.clicked) {
-        value = !value;
-    }
-    DrawSwitch(context, toggle, value);
-}
-
-[[nodiscard]] auto DrawAnimationDeck(DrawContext& context, const EditorUiPreviewRect& deck)
-    -> Result<void> {
-    const editor_widgets::DuctToolRailItemDesc& tool =
-        kAnimationTools[std::min(context.state.animationTool, kAnimationTools.size() - 1)];
-    float y = 0.0F;
-    auto identity = DrawPageDeckIdentity(context, deck, "ANIMATION DECK", tool.iconRole, tool.label,
-                                         "Clip and rig editing context", y);
-    if (identity.IsErr()) {
-        return identity;
-    }
-
-    DrawSectionHeader(context, deck.x, y, deck.width, "ACTIVE CLIP");
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Clip");
-    auto clip = DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
-                                  "AN_Foundry_Idle");
-    if (clip.IsErr()) {
-        return clip;
-    }
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Rig");
-    auto rig = DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
-                                 "SK_Worker");
-    if (rig.IsErr()) {
-        return rig;
-    }
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Range");
-    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "0 — 120");
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Current");
-    const std::string currentFrame = std::to_string(context.state.animationFrame);
-    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, currentFrame);
-    y += 32.0F;
-
-    DrawSectionHeader(context, deck.x, y, deck.width, "KEYING");
-    y += 25.0F;
-    DrawDeckToggleRow(context, deck, y, "Auto Key", "animation-auto-key",
-                      context.state.animationAutoKey);
-    y += 25.0F;
-    DrawDeckToggleRow(context, deck, y, "Frame Snap", "animation-frame-snap",
-                      context.state.animationSnap);
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Interpolation");
-    auto interpolation = DrawDropDownField(
-        context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Auto Bezier");
-    if (interpolation.IsErr()) {
-        return interpolation;
-    }
-    y += 34.0F;
-
-    const EditorUiPreviewRect hint{deck.x + 9.0F, y, deck.width - 18.0F, 47.0F};
-    DrawInsetSurface(context, hint);
-    Text(context, {hint.x + 8.0F, hint.y + 8.0F}, "Space plays · K inserts a key.",
-         context.palette.textMuted, kFontAnnotation);
-    Text(context, {hint.x + 8.0F, hint.y + 25.0F}, "Edits are scoped to AN_Foundry_Idle.",
-         context.palette.textMuted, kFontAnnotation);
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto DrawProfilerDeck(DrawContext& context, const EditorUiPreviewRect& deck)
     -> Result<void> {
     const editor_widgets::DuctToolRailItemDesc& tool =
@@ -1823,250 +1703,6 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
         return transport;
     }
     return DrawViewportLayoutControls(context, layout.viewport);
-}
-
-[[nodiscard]] auto DrawAnimationWorkspaceCanvas(DrawContext& context,
-                                                const EditorUiPreviewLayout& layout)
-    -> Result<void> {
-    Fill(context.drawList, layout.viewport, context.palette.canvas, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, layout.viewportToolbar);
-    TextVerticalCenter(context, layout.viewportToolbar, "AN_Foundry_Idle", context.palette.text,
-                       10.0F, kFontBody);
-    TextVerticalCenter(context,
-                       {layout.viewportToolbar.x + 142.0F, layout.viewportToolbar.y, 88.0F,
-                        layout.viewportToolbar.height},
-                       "30 fps · 0—120", context.palette.textSecondary, 0.0F, kFontBody);
-
-    const float centerX = layout.viewportToolbar.x + layout.viewportToolbar.width * 0.5F;
-    const std::array roles{ui_theme::EditorIconRole::EditorPlay,
-                           ui_theme::EditorIconRole::EditorPause,
-                           ui_theme::EditorIconRole::EditorStop};
-    const std::array tints{context.palette.success, context.palette.warning, context.palette.error};
-    for (std::size_t index = 0; index < roles.size(); ++index) {
-        const EditorUiPreviewRect button{centerX - 39.0F + static_cast<float>(index) * 27.0F,
-                                         layout.viewportToolbar.y + 1.5F, 25.0F, 25.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "animation-transport", button);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            if (index == 0) {
-                context.state.transport = EditorUiPreviewTransportState::Playing;
-            } else if (index == 1 &&
-                       context.state.transport != EditorUiPreviewTransportState::Stopped) {
-                context.state.transport = EditorUiPreviewTransportState::Paused;
-            } else if (index == 2) {
-                context.state.transport = EditorUiPreviewTransportState::Stopped;
-            }
-        }
-        const bool active =
-            (index == 0 && context.state.transport == EditorUiPreviewTransportState::Playing) ||
-            (index == 1 && context.state.transport == EditorUiPreviewTransportState::Paused);
-        DrawButtonBackground(context, button, interaction, active);
-        const bool disabled =
-            index == 1 && context.state.transport == EditorUiPreviewTransportState::Stopped;
-        auto icon = Icon(context, roles[index], {button.x + 5.0F, button.y + 5.0F, 15.0F, 15.0F},
-                         disabled ? context.palette.textMuted : tints[index]);
-        if (icon.IsErr()) {
-            return icon;
-        }
-    }
-
-    const EditorUiPreviewRect content{
-        layout.viewport.x,
-        layout.viewport.y + layout.viewportToolbar.height,
-        layout.viewport.width,
-        layout.viewport.height - layout.viewportToolbar.height,
-    };
-    const float previewHeight = std::max(250.0F, content.height * 0.48F);
-    const EditorUiPreviewRect preview{content.x, content.y, content.width, previewHeight};
-    Fill(context.drawList, preview, Srgb(7, 10, 11));
-    const float horizon = preview.y + preview.height * 0.72F;
-    for (float x = preview.x; x < preview.x + preview.width; x += 48.0F) {
-        context.drawList.AddLine(
-            {x, preview.y + preview.height},
-            {preview.x + preview.width * 0.5F + (x - (preview.x + preview.width * 0.5F)) * 0.18F,
-             horizon},
-            WithAlpha(context.palette.borderStrong, 65));
-    }
-    for (float y = horizon; y < preview.y + preview.height; y += 28.0F) {
-        HorizontalLine(context.drawList, preview.x, preview.x + preview.width, y,
-                       WithAlpha(context.palette.borderStrong, 65));
-    }
-    const ImVec2 root{preview.x + preview.width * 0.5F, preview.y + preview.height * 0.72F};
-    const ImVec2 pelvis{root.x, root.y - 58.0F};
-    const ImVec2 chest{root.x, root.y - 126.0F};
-    const ImVec2 head{root.x, root.y - 174.0F};
-    const std::array bonePairs{
-        std::pair{root, pelvis},
-        std::pair{pelvis, chest},
-        std::pair{chest, head},
-        std::pair{chest, ImVec2{chest.x - 72.0F, chest.y + 28.0F}},
-        std::pair{chest, ImVec2{chest.x + 72.0F, chest.y + 28.0F}},
-        std::pair{pelvis, ImVec2{pelvis.x - 46.0F, root.y + 8.0F}},
-        std::pair{pelvis, ImVec2{pelvis.x + 46.0F, root.y + 8.0F}},
-    };
-    for (const auto& [from, to] : bonePairs) {
-        context.drawList.AddLine(from, to, Srgb(132, 153, 154), 5.0F);
-        context.drawList.AddLine(from, to, Srgb(78, 93, 95), 2.0F);
-        context.drawList.AddCircleFilled(from, 5.0F, context.palette.accentHigh);
-        context.drawList.AddCircleFilled(to, 5.0F, context.palette.accentHigh);
-    }
-    Text(context, {preview.x + 10.0F, preview.y + 10.0F}, "RIG PREVIEW · SK_Worker",
-         context.palette.textMuted, kFontAnnotation);
-
-    const EditorUiPreviewRect timeline{content.x, content.y + previewHeight + 3.0F, content.width,
-                                       content.height - previewHeight - 3.0F};
-    Fill(context.drawList, timeline, context.palette.inset);
-    HorizontalLine(context.drawList, timeline.x, timeline.x + timeline.width, timeline.y,
-                   context.palette.borderStrong);
-    constexpr float kTrackHeaderWidth = 126.0F;
-    constexpr float kRulerHeight = 24.0F;
-    Fill(context.drawList, {timeline.x, timeline.y, kTrackHeaderWidth, timeline.height},
-         context.palette.chrome);
-    VerticalLine(context.drawList, timeline.x + kTrackHeaderWidth, timeline.y,
-                 timeline.y + timeline.height, context.palette.borderStrong);
-    TextVerticalCenter(context, {timeline.x, timeline.y, kTrackHeaderWidth, kRulerHeight},
-                       context.state.animationView == 0 ? "DOPE SHEET" : "CURVE EDITOR",
-                       context.palette.textSecondary, 8.0F, kFontBody);
-
-    const float rulerX = timeline.x + kTrackHeaderWidth;
-    const float rulerWidth = timeline.width - kTrackHeaderWidth;
-    for (std::size_t frame = 0; frame <= 120; frame += 10) {
-        const float x = rulerX + rulerWidth * (static_cast<float>(frame) / 120.0F);
-        VerticalLine(context.drawList, x, timeline.y, timeline.y + timeline.height,
-                     frame % 30 == 0 ? WithAlpha(context.palette.borderStrong, 105)
-                                     : WithAlpha(context.palette.divider, 62));
-        if (frame % 30 == 0) {
-            Text(context, {x + 3.0F, timeline.y + 7.0F}, std::to_string(frame),
-                 context.palette.textMuted, kFontAnnotation);
-        }
-    }
-
-    constexpr std::array<std::string_view, 5> kTracks{"Root Motion", "Pelvis", "Spine", "Arm_R",
-                                                      "Tank_Handle"};
-    constexpr std::array<std::array<std::size_t, 5>, 5> kKeys{
-        std::array<std::size_t, 5>{0, 30, 60, 90, 120},
-        std::array<std::size_t, 5>{0, 24, 48, 72, 120},
-        std::array<std::size_t, 5>{0, 36, 60, 84, 120},
-        std::array<std::size_t, 5>{0, 18, 48, 78, 120},
-        std::array<std::size_t, 5>{0, 42, 48, 66, 120},
-    };
-    constexpr float kRowHeight = 25.0F;
-    for (std::size_t track = 0; track < kTracks.size(); ++track) {
-        const float rowY = timeline.y + kRulerHeight + static_cast<float>(track) * kRowHeight;
-        const EditorUiPreviewRect row{timeline.x, rowY, timeline.width, kRowHeight};
-        if (context.state.animationTrack == track) {
-            Fill(context.drawList, row, WithAlpha(context.palette.surfaceSelected, 180));
-        }
-        HorizontalLine(context.drawList, timeline.x, timeline.x + timeline.width,
-                       rowY + kRowHeight - 1.0F, WithAlpha(context.palette.divider, 85));
-        TextVerticalCenter(context, {timeline.x, rowY, kTrackHeaderWidth, kRowHeight},
-                           kTracks[track], context.palette.textSecondary, 8.0F, kFontBody);
-
-        if (context.state.animationView == 1) {
-            const float baseY = rowY + kRowHeight * 0.5F;
-            context.drawList.AddBezierCubic(
-                {rulerX, baseY + 5.0F}, {rulerX + rulerWidth * 0.28F, baseY - 11.0F},
-                {rulerX + rulerWidth * 0.72F, baseY + 11.0F}, {rulerX + rulerWidth, baseY - 5.0F},
-                track % 3 == 0 ? Srgb(226, 91, 91)
-                               : (track % 3 == 1 ? Srgb(103, 201, 110) : Srgb(91, 145, 225)),
-                1.5F);
-            continue;
-        }
-
-        for (const std::size_t frame : kKeys[track]) {
-            const float x = rulerX + rulerWidth * (static_cast<float>(frame) / 120.0F);
-            const EditorUiPreviewRect hitRect{x - 6.0F, rowY + 6.0F, 12.0F, 12.0F};
-            ImGui::PushID(static_cast<int>(track * 1000 + frame));
-            const Interaction interaction = Hit(context, "animation-key", hitRect);
-            ImGui::PopID();
-            if (interaction.clicked) {
-                context.state.animationTrack = track;
-                context.state.animationFrame = frame;
-            }
-            const ImU32 color =
-                context.state.animationFrame == frame && context.state.animationTrack == track
-                    ? context.palette.accentHigh
-                    : (interaction.hovered ? context.palette.text : context.palette.textSecondary);
-            const std::array<ImVec2, 4> diamond{
-                ImVec2{x, rowY + 7.0F}, ImVec2{x + 5.0F, rowY + 12.0F}, ImVec2{x, rowY + 17.0F},
-                ImVec2{x - 5.0F, rowY + 12.0F}};
-            context.drawList.AddConvexPolyFilled(diamond.data(), 4, color);
-        }
-    }
-    const float playheadX =
-        rulerX + rulerWidth * (static_cast<float>(context.state.animationFrame) / 120.0F);
-    VerticalLine(context.drawList, playheadX, timeline.y, timeline.y + timeline.height,
-                 context.palette.accent, 1.5F);
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawAnimationRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
-    -> Result<void> {
-    const EditorUiPreviewRect& tracks = layout.scenePanel;
-    Fill(context.drawList, tracks, context.palette.panel, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, {tracks.x, tracks.y, tracks.width, 27.0F});
-    TextVerticalCenter(context, {tracks.x, tracks.y, tracks.width, 27.0F}, "RIG TRACKS",
-                       context.palette.textSecondary, 10.0F, kFontPanelTitle);
-    constexpr std::array<std::string_view, 5> kTracks{"Root Motion", "Pelvis", "Spine", "Arm_R",
-                                                      "Tank_Handle"};
-    float y = tracks.y + 34.0F;
-    for (std::size_t index = 0; index < kTracks.size(); ++index) {
-        const EditorUiPreviewRect row{tracks.x, y, tracks.width, 26.0F};
-        ImGui::PushID(static_cast<int>(index));
-        const Interaction interaction = Hit(context, "rig-track", row);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            context.state.animationTrack = index;
-        }
-        const bool active = context.state.animationTrack == index;
-        if (active) {
-            Fill(context.drawList, row, context.palette.surfaceSelected);
-            Fill(context.drawList, {row.x, row.y, 2.0F, row.height}, context.palette.accent);
-        } else if (interaction.hovered) {
-            Fill(context.drawList, row, context.palette.raised);
-        }
-        auto icon = Icon(context, ui_theme::EditorIconRole::EditorAnimation,
-                         {row.x + 10.0F, row.y + 5.0F, 16.0F, 16.0F},
-                         active ? context.palette.text : 0xFFFFFFFFU);
-        if (icon.IsErr()) {
-            return icon;
-        }
-        TextVerticalCenter(context, row, kTracks[index],
-                           active ? context.palette.text : context.palette.textSecondary, 34.0F,
-                           kFontBody);
-        y += 26.0F;
-    }
-
-    const EditorUiPreviewRect& inspector = layout.contextInspector;
-    Fill(context.drawList, inspector, context.palette.panel, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
-    TextVerticalCenter(context, {inspector.x, inspector.y, inspector.width, 27.0F}, "KEY INSPECTOR",
-                       context.palette.textSecondary, 10.0F, kFontPanelTitle);
-    const std::size_t trackIndex = std::min(context.state.animationTrack, kTracks.size() - 1);
-    y = inspector.y + 36.0F;
-    Text(context, {inspector.x + 10.0F, y}, kTracks[trackIndex], context.palette.text, kFontBody);
-    Text(context, {inspector.x + 10.0F, y + 18.0F}, "Transform Track", context.palette.textMuted,
-         kFontAnnotation);
-    y += 48.0F;
-    DrawSectionHeader(context, inspector.x, y, inspector.width, "KEYFRAME");
-    y += 28.0F;
-    DrawDeckRowLabel(context, inspector.x, y, "Frame");
-    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F},
-              std::to_string(context.state.animationFrame));
-    y += 29.0F;
-    DrawDeckRowLabel(context, inspector.x, y, "Time");
-    const float seconds = static_cast<float>(context.state.animationFrame) / 30.0F;
-    const std::string time = std::to_string(seconds).substr(0, 4) + " s";
-    DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F}, time);
-    y += 29.0F;
-    DrawDeckRowLabel(context, inspector.x, y, "Interpolation");
-    auto interpolation = DrawDropDownField(
-        context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F}, "Auto Bezier");
-    if (interpolation.IsErr()) {
-        return interpolation;
-    }
-    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawProfilerWorkspaceCanvas(DrawContext& context,
@@ -2707,32 +2343,65 @@ constexpr std::array<std::string_view, kEditorUiPreviewInspectorSectionCount> kI
 
 [[nodiscard]] auto DrawAnimationWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    const std::string status =
-        context.state.transport == EditorUiPreviewTransportState::Playing
-            ? "PLAYING · 30 FPS"
-            : (context.state.transport == EditorUiPreviewTransportState::Paused
-                   ? "PAUSED · FRAME " + std::to_string(context.state.animationFrame)
-                   : "STOPPED · FRAME " + std::to_string(context.state.animationFrame));
-    auto toolbar =
-        DrawPageModeToolbar(context, layout.contextToolbar, EditorWorkspacePage::Animation,
-                            context.state.animationView, status);
-    if (toolbar.IsErr()) {
-        return toolbar;
+    auto model = BuildEditorUiPreviewAnimationWorkspaceModel(context.state);
+    if (model.IsErr()) {
+        return Result<void>::Err(std::move(model).TakeError());
     }
-    auto rail = DrawPageToolRail(context, layout.toolRail, kAnimationTools,
-                                 context.state.animationTool, "animation-tools");
-    if (rail.IsErr()) {
-        return rail;
+
+    const auto toDguiRect = [&](const EditorUiPreviewRect& rect) -> dgui::DguiRect {
+        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
+        return {.min = {.x = output.x, .y = output.y},
+                .max = {.x = output.x + output.width, .y = output.y + output.height}};
+    };
+
+    auto result = DrawEditorAnimationWorkspace(
+        context.canvas, context.foregroundCanvas, context.dguiContext,
+        {.layout = {.contextToolbar = toDguiRect(layout.contextToolbar),
+                    .toolRail = toDguiRect(layout.toolRail),
+                    .contextDeck = toDguiRect(layout.contextDeck),
+                    .viewport = toDguiRect(layout.viewport),
+                    .viewportToolbar = toDguiRect(layout.viewportToolbar),
+                    .tracks = toDguiRect(layout.scenePanel),
+                    .inspector = toDguiRect(layout.contextInspector)},
+         .model = model.Unwrap(),
+         .fonts = {.panelTitle = context.typography.panelTitleBinding,
+                   .body = context.typography.bodyBinding,
+                   .annotation = context.typography.annotationBinding},
+         .style = {.canvas = context.palette.canvas,
+                   .panel = context.palette.panel,
+                   .chrome = context.palette.chrome,
+                   .toolbar = context.palette.toolbar,
+                   .contextToolbar = context.palette.contextToolbar,
+                   .raised = context.palette.raised,
+                   .raisedHover = context.palette.raisedHover,
+                   .inset = context.palette.inset,
+                   .popup = context.palette.popup,
+                   .border = context.palette.border,
+                   .borderStrong = context.palette.borderStrong,
+                   .divider = context.palette.divider,
+                   .text = context.palette.text,
+                   .textSecondary = context.palette.textSecondary,
+                   .textMuted = context.palette.textMuted,
+                   .accent = context.palette.accent,
+                   .accentHigh = context.palette.accentHigh,
+                   .accentBorder = context.palette.accentBorder,
+                   .surfaceSelected = context.palette.surfaceSelected,
+                   .shadow = context.palette.shadow,
+                   .success = context.palette.success,
+                   .warning = context.palette.warning,
+                   .error = context.palette.error,
+                   .previewCanvas = Srgb(7, 10, 11),
+                   .rigBoneOuter = Srgb(132, 153, 154),
+                   .rigBoneInner = Srgb(78, 93, 95),
+                   .curveX = Srgb(226, 91, 91),
+                   .curveY = Srgb(103, 201, 110),
+                   .curveZ = Srgb(91, 145, 225)},
+         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+         .interactionEnabled = context.interactionEnabled});
+    if (result.IsErr()) {
+        return Result<void>::Err(std::move(result).TakeError());
     }
-    auto deck = DrawAnimationDeck(context, layout.contextDeck);
-    if (deck.IsErr()) {
-        return deck;
-    }
-    auto canvas = DrawAnimationWorkspaceCanvas(context, layout);
-    if (canvas.IsErr()) {
-        return canvas;
-    }
-    return DrawAnimationRightSide(context, layout);
+    return ApplyEditorUiPreviewAnimationWorkspaceResult(context.state, result.Unwrap());
 }
 
 [[nodiscard]] auto DrawProfilerWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)

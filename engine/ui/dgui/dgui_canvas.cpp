@@ -14,8 +14,10 @@
 #include <cfloat>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace duct::dgui {
 
@@ -123,6 +125,45 @@ namespace {
             "DGUI canvas cubic Bezier requires finite points, positive finite thickness, and a "
             "non-negative segment count",
             duct::ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateConvexPolygon(std::span<const DguiVec2> points) -> Result<void> {
+    if (points.size() < 3 ||
+        points.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DGUI canvas filled convex polygon requires at least three representable vertices",
+            duct::ErrorSubsystem::Editor);
+    }
+
+    for (const DguiVec2 point : points) {
+        if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DGUI canvas filled convex polygon requires finite vertices",
+                                     duct::ErrorSubsystem::Editor);
+        }
+    }
+
+    double winding = 0.0;
+    for (std::size_t index = 0; index < points.size(); ++index) {
+        const DguiVec2 a = points[index];
+        const DguiVec2 b = points[(index + 1) % points.size()];
+        const DguiVec2 c = points[(index + 2) % points.size()];
+        const double abX = static_cast<double>(b.x) - static_cast<double>(a.x);
+        const double abY = static_cast<double>(b.y) - static_cast<double>(a.y);
+        const double bcX = static_cast<double>(c.x) - static_cast<double>(b.x);
+        const double bcY = static_cast<double>(c.y) - static_cast<double>(b.y);
+        const double cross = abX * bcY - abY * bcX;
+        if (!std::isfinite(cross) || cross == 0.0 ||
+            (winding != 0.0 && std::signbit(cross) != std::signbit(winding))) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "DGUI canvas filled convex polygon requires strictly convex ordered vertices",
+                duct::ErrorSubsystem::Editor);
+        }
+        winding = cross;
     }
     return Result<void>::Ok();
 }
@@ -476,6 +517,27 @@ auto DguiCanvas::AddBezierCubic(DguiVec2 start, DguiVec2 control1, DguiVec2 cont
     }
     NativeDrawList(layer_)->AddBezierCubic(ToImVec2(start), ToImVec2(control1), ToImVec2(control2),
                                            ToImVec2(end), color, thickness, segments);
+    return Result<void>::Ok();
+}
+
+auto DguiCanvas::AddConvexPolygonFilled(std::span<const DguiVec2> points, DguiColor color)
+    -> Result<void> {
+    auto polygon = ValidateConvexPolygon(points);
+    if (polygon.IsErr()) {
+        return polygon;
+    }
+    auto active = ValidateActiveCanvas("DGUI canvas filled convex polygon");
+    if (active.IsErr()) {
+        return active;
+    }
+
+    std::vector<ImVec2> nativePoints;
+    nativePoints.reserve(points.size());
+    for (const DguiVec2 point : points) {
+        nativePoints.push_back(ToImVec2(point));
+    }
+    NativeDrawList(layer_)->AddConvexPolyFilled(nativePoints.data(),
+                                                static_cast<int>(nativePoints.size()), color);
     return Result<void>::Ok();
 }
 

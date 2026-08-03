@@ -14,6 +14,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <limits>
 #include <string>
@@ -725,6 +726,13 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                                     {.x = 3.0F, .y = 2.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU,
                                     1.0F)
                     .IsErr());
+    constexpr std::array<duct::dgui::DguiVec2, 4> kInactiveDiamond{
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 9.0F, .y = 5.0F},
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 9.0F},
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 5.0F},
+    };
+    EXPECT_TRUE(inactiveCanvas.AddConvexPolygonFilled(kInactiveDiamond, 0xFFFFFFFFU).IsErr());
 
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -781,6 +789,31 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                                     {.x = 3.0F, .y = 2.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU,
                                     0.0F)
                     .IsErr());
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kInactiveDiamond, 0xFFFFFFFFU).IsOk());
+    constexpr std::array<duct::dgui::DguiVec2, 2> kTooFewPoints{
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 2.0F, .y = 2.0F},
+    };
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kTooFewPoints, 0xFFFFFFFFU).IsErr());
+    constexpr std::array<duct::dgui::DguiVec2, 5> kConcavePoints{
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F}, duct::dgui::DguiVec2{.x = 9.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 5.0F}, duct::dgui::DguiVec2{.x = 9.0F, .y = 9.0F},
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 9.0F},
+    };
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kConcavePoints, 0xFFFFFFFFU).IsErr());
+    constexpr std::array<duct::dgui::DguiVec2, 4> kCollinearEdge{
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 9.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 9.0F},
+    };
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kCollinearEdge, 0xFFFFFFFFU).IsErr());
+    constexpr std::array<duct::dgui::DguiVec2, 3> kNonFinitePolygon{
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = (std::numeric_limits<float>::infinity)(), .y = 5.0F},
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 9.0F},
+    };
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kNonFinitePolygon, 0xFFFFFFFFU).IsErr());
     EXPECT_TRUE(canvas
                     .AddText(duct::ui_theme::UiFontBinding{}, duct::dgui::DguiVec2{1.0F, 1.0F},
                              0xFFFFFFFFU, "bad font")

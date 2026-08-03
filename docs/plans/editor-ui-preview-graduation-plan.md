@@ -28,10 +28,10 @@ Editor 的唯一实现。
 - `editor_ui_preview_workspace.cpp` 同时持有绘制算法、布局、交互、临时 UI 状态、假业务数据和
   页面组合。
 - Preview 剩余工作区仍直接调用 Dear ImGui / `ImDrawList`；架构检查从迁移前的 261 条 native UI
-  边界违规降至当前 129 条。
-- DGUI 已覆盖 typed foreground、multicolor fill、outline circle 和当前滚轮/拖拽/键盘输入；
-  Materials 已成为 typed filled ellipse / cubic Bezier 的真实 consumer，剩余 Preview native 绘制
-  仍暴露凸多边形等待补 primitive 的缺口。
+  边界违规降至当前 109 条。
+- DGUI 已覆盖 typed foreground、multicolor fill、outline circle、filled ellipse、cubic Bezier、
+  filled convex polygon 和当前滚轮/拖拽/键盘输入；Materials 与 Animation 已成为对应 primitive
+  的真实 consumer。
 - 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
 - Editor Preview 已有 16 场景 app-owned GPU readback 自动截图矩阵，并以 exact pixel/PNG hash
   阻止迁移中的视觉退化。
@@ -136,8 +136,9 @@ Text input 现可通过 typed source 使用 semantic role 或精确 opaque font 
 矩形几何校验的 multicolor fill，首个真实 consumer 是 Inspector 专用 section header；public contract
 不暴露 native UI 类型。Canvas outline circle 也已具备显式 segment 与 thickness 合同，Inspector
 材质缩略图是首个真实 consumer。Canvas filled ellipse / cubic Bezier 现也具备有限几何、正半径/
-线宽和 segment 校验，Materials preview sphere 与 node graph 是首个真实 consumer。2560×1392 的
-16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
+线宽和 segment 校验，Materials preview sphere 与 node graph 是首个真实 consumer。Canvas filled
+convex polygon 也已拒绝少于三个顶点、非有限坐标和非严格凸序列，Animation dope-sheet key 是首个
+真实 consumer。2560×1392 的 16 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 
@@ -210,6 +211,14 @@ toolbar 与 Tool Rail，并通过 DGUI 绘制 deck、node graph/material preview
 intent 应用，旧 workspace Materials renderer 已删除。UI boundary 报告由 139 项降至 129 项，
 2560×1392 的 16 个批准场景继续逐像素命中 G0 baseline。这不代表正式 Material Graph/document/
 compile command owner 已接通。
+
+Animation graduation 已完成完整 shared surface：borrowed model 以稳定 track ID、严格有序 keyframe 与
+显式 transport 状态表达 clip/rig/timeline；无状态 `DrawEditorAnimationWorkspace` surface 组合正式 page
+context toolbar 与 Tool Rail，并通过 DGUI 绘制 deck、rig preview、dope sheet/curve editor、track panel 与
+key inspector，只返回 owning view/tool/transport/track/key/option intents。Preview adapter 只保留 mock
+track catalog、Session 投影和原子 intent 应用，旧 workspace Animation renderer 及其 native convex/Bezier
+draw escape 已删除。UI boundary 报告由 129 项降至 109 项，2560×1392 Animation 基准及完整 16 场景
+继续逐像素命中 G0 baseline。这不代表正式 Animation Clip/Skeleton/document/command owner 已接通。
 
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。
