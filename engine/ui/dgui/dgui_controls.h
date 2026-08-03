@@ -110,6 +110,10 @@ enum class DguiKey : std::uint8_t {
     T,
     W,
     Insert,
+    Enter,
+    Tab,
+    UpArrow,
+    DownArrow,
 };
 
 struct DguiKeyPressResult {

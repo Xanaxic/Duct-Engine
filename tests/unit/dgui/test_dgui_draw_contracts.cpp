@@ -2032,6 +2032,10 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     io.AddKeyEvent(ImGuiKey_Q, true);
     io.AddKeyEvent(ImGuiKey_A, true);
     io.AddKeyEvent(ImGuiKey_Insert, true);
+    io.AddKeyEvent(ImGuiKey_Enter, true);
+    io.AddKeyEvent(ImGuiKey_Tab, true);
+    io.AddKeyEvent(ImGuiKey_UpArrow, true);
+    io.AddKeyEvent(ImGuiKey_DownArrow, true);
     io.AddKeyEvent(ImGuiMod_Shift, true);
     BeginTestWindow();
     io.WantTextInput = true;
@@ -2047,7 +2051,9 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     io.DisplayFramebufferScale = ImVec2{2.0F, 2.0F};
 
     for (const auto key :
-         {duct::dgui::DguiKey::Q, duct::dgui::DguiKey::A, duct::dgui::DguiKey::Insert}) {
+         {duct::dgui::DguiKey::Q, duct::dgui::DguiKey::A, duct::dgui::DguiKey::Insert,
+          duct::dgui::DguiKey::Enter, duct::dgui::DguiKey::Tab,
+          duct::dgui::DguiKey::UpArrow, duct::dgui::DguiKey::DownArrow}) {
         auto pressed = duct::dgui::KeyPressed(frame.Context(), key, false);
         ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
         EXPECT_TRUE(pressed.Unwrap().pressed);

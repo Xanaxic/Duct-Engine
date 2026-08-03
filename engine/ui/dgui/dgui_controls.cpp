@@ -1421,6 +1421,19 @@ auto KeyPressed(const DguiContext& context, DguiKey key, bool repeat)
     case DguiKey::Insert:
         nativeKey = ImGuiKey_Insert;
         break;
+    case DguiKey::Enter:
+        return Result<DguiKeyPressResult>::Ok(DguiKeyPressResult{
+            .pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, repeat) ||
+                       ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, repeat)});
+    case DguiKey::Tab:
+        nativeKey = ImGuiKey_Tab;
+        break;
+    case DguiKey::UpArrow:
+        nativeKey = ImGuiKey_UpArrow;
+        break;
+    case DguiKey::DownArrow:
+        nativeKey = ImGuiKey_DownArrow;
+        break;
     default:
         return Result<DguiKeyPressResult>::Err(ErrorCode::InvalidData,
                                                "DGUI key query received an unknown key",
