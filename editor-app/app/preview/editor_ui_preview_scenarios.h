@@ -29,8 +29,12 @@ enum class EditorUiPreviewScenario : std::uint8_t {
     ConsoleDefault,
     OutputDefault,
     MaterialsDefault,
+    MaterialsPreviewPaused,
     AnimationDefault,
+    AnimationTransportPlaying,
+    AnimationTransportPaused,
     ProfilerDefault,
+    ProfilerCapturing,
 };
 
 [[nodiscard]] auto ParseEditorUiPreviewScenario(std::string_view id)

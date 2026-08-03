@@ -295,6 +295,62 @@
       "pixel_sha256": "8880BEEB1B106A4ECAE34746390962DD7E015BFAB52C08F3EE50572E6AF0C11E",
       "png_sha256": "7249A8958F8D34080C73281AAE0EBEB784BBB59F0AABF46690FAFCDEB99B6CE5",
       "baseline": "tools/ui_visual/baselines/editor_ui_preview/profiler-default__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "materials-preview-paused__dpi100__maximized__2560x1392",
+      "scenario": "materials-preview-paused",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "AF3306340485931DFE895EB66F84AC0174A763963DFAAA689D4CBA7F6FFB79DA",
+      "png_sha256": "4DF6BF92896B615888D03AA3F92033FF4DE31870C17C27B8E18A4486DF1A32F4",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/materials-preview-paused__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "animation-transport-playing__dpi100__maximized__2560x1392",
+      "scenario": "animation-transport-playing",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "9EF3A72643AFB5F816B1D981B0B15A332477257FEB6F6FE881B246CDF313606B",
+      "png_sha256": "6F15B3B90D0F224A568C75DD8880EC570BB7A3F8C748AE91AD8AAE716BDC3559",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/animation-transport-playing__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "animation-transport-paused__dpi100__maximized__2560x1392",
+      "scenario": "animation-transport-paused",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "2E79216E5BE281BF6873DA66A3D8F2C1F7124DA74F21CDE75683B85C74C481DE",
+      "png_sha256": "DB287EAC6E5C791A0EE9F50719A52FB877C0CC8C7CE4070E1E654B8702B7DFB4",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/animation-transport-paused__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "profiler-capturing__dpi100__maximized__2560x1392",
+      "scenario": "profiler-capturing",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "CCCA04398B0FB01C6028DC575333CF45A59269AF54202F8FE76F99F1BA25D7BF",
+      "png_sha256": "17BE8C51362D15D5BA7E9E37BA83CD6B0B4235EA8EE7F89A7042E3585F758CA0",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/profiler-capturing__dpi100__maximized__2560x1392.png"
     }
   ]
 }

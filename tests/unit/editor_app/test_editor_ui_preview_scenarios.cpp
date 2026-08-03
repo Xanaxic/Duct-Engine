@@ -29,8 +29,12 @@ TEST(EditorUiPreviewScenario, ParsesAndNamesEverySupportedScenario) {
         "console-default",
         "output-default",
         "materials-default",
+        "materials-preview-paused",
         "animation-default",
+        "animation-transport-playing",
+        "animation-transport-paused",
         "profiler-default",
+        "profiler-capturing",
     };
 
     for (const std::string_view id : kScenarioIds) {
@@ -88,9 +92,17 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
          EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::MaterialsDefault, EditorUiPreviewWorkspacePage::Materials,
          EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::MaterialsPreviewPaused,
+         EditorUiPreviewWorkspacePage::Materials, EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::AnimationDefault, EditorUiPreviewWorkspacePage::Animation,
          EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::AnimationTransportPlaying,
+         EditorUiPreviewWorkspacePage::Animation, EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::AnimationTransportPaused,
+         EditorUiPreviewWorkspacePage::Animation, EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::ProfilerDefault, EditorUiPreviewWorkspacePage::Profiler,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::ProfilerCapturing, EditorUiPreviewWorkspacePage::Profiler,
          EditorSceneTool::Select, true, true},
     };
 
@@ -158,6 +170,39 @@ TEST(EditorUiPreviewScenario, InitializesRequestedWorkTrayTabFromCleanDefaults) 
 
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
         EXPECT_EQ(session.workspace.trayTab, testCase.trayTab);
+    }
+}
+
+TEST(EditorUiPreviewScenario, InitializesStatusSpecificStatesFromCleanDefaults) {
+    struct Case {
+        EditorUiPreviewScenario scenario;
+        bool materialLivePreview;
+        bool profilerCapturing;
+        EditorUiPreviewTransportState transport;
+    };
+    constexpr Case kCases[]{
+        {EditorUiPreviewScenario::MaterialsPreviewPaused, false, false,
+         EditorUiPreviewTransportState::Stopped},
+        {EditorUiPreviewScenario::AnimationTransportPlaying, true, false,
+         EditorUiPreviewTransportState::Playing},
+        {EditorUiPreviewScenario::AnimationTransportPaused, true, false,
+         EditorUiPreviewTransportState::Paused},
+        {EditorUiPreviewScenario::ProfilerCapturing, true, true,
+         EditorUiPreviewTransportState::Stopped},
+    };
+
+    for (const Case& testCase : kCases) {
+        EditorUiPreviewSession session;
+        session.workspace.materialLivePreview = !testCase.materialLivePreview;
+        session.workspace.profilerCapturing = !testCase.profilerCapturing;
+        session.workspace.transport = EditorUiPreviewTransportState::Playing;
+
+        auto initialized = InitializeEditorUiPreviewScenario(testCase.scenario, session);
+
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        EXPECT_EQ(session.workspace.materialLivePreview, testCase.materialLivePreview);
+        EXPECT_EQ(session.workspace.profilerCapturing, testCase.profilerCapturing);
+        EXPECT_EQ(session.workspace.transport, testCase.transport);
     }
 }
 
