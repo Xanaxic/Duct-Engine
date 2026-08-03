@@ -28,6 +28,8 @@ struct ScenarioEntry {
     bool collapsePrimaryToolSection = false;
     HierarchyScenarioState hierarchy = HierarchyScenarioState::Default;
     std::size_t trayTab = 0;
+    bool viewportQuad = false;
+    EditorUiPreviewTransportState transport = EditorUiPreviewTransportState::Stopped;
 };
 
 constexpr std::array kScenarios{
@@ -63,6 +65,16 @@ constexpr std::array kScenarios{
                   "scene-hierarchy-visibility-lock", EditorUiPreviewWorkspacePage::Scene,
                   EditorSceneTool::Select, true, false,
                   HierarchyScenarioState::SelectedHiddenLocked},
+    ScenarioEntry{EditorUiPreviewScenario::SceneViewportQuad, "scene-viewport-quad",
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Default, 0, true},
+    ScenarioEntry{EditorUiPreviewScenario::SceneTransportPlaying, "scene-transport-playing",
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Default, 0, false,
+                  EditorUiPreviewTransportState::Playing},
+    ScenarioEntry{EditorUiPreviewScenario::SceneTransportPaused, "scene-transport-paused",
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Default, 0, false, EditorUiPreviewTransportState::Paused},
     ScenarioEntry{EditorUiPreviewScenario::ConsoleDefault, "console-default",
                   EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
                   HierarchyScenarioState::Default, 1},
@@ -117,6 +129,8 @@ auto InitializeEditorUiPreviewScenario(EditorUiPreviewScenario scenario,
     session.workspace.selectedTool = entry->selectedSceneTool;
     session.workspace.contextDeckOpen = entry->contextDeckOpen;
     session.workspace.trayTab = entry->trayTab;
+    session.workspace.viewportQuad = entry->viewportQuad;
+    session.workspace.transport = entry->transport;
     if (entry->collapsePrimaryToolSection) {
         session.workspace.toolSections[EditorSceneToolIndex(entry->selectedSceneTool)][0] = false;
     }

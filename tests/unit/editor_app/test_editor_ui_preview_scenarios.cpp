@@ -23,6 +23,9 @@ TEST(EditorUiPreviewScenario, ParsesAndNamesEverySupportedScenario) {
         "scene-hierarchy-sets",
         "scene-hierarchy-collapsed",
         "scene-hierarchy-visibility-lock",
+        "scene-viewport-quad",
+        "scene-transport-playing",
+        "scene-transport-paused",
         "console-default",
         "output-default",
         "materials-default",
@@ -73,6 +76,12 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
          EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::SceneHierarchyVisibilityLock, EditorUiPreviewWorkspacePage::Scene,
          EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::SceneViewportQuad, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::SceneTransportPlaying, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::SceneTransportPaused, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::ConsoleDefault, EditorUiPreviewWorkspacePage::Scene,
          EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::OutputDefault, EditorUiPreviewWorkspacePage::Scene,
@@ -100,6 +109,33 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
         EXPECT_EQ(session.workspace.contextDeckOpen, testCase.contextDeckOpen);
         EXPECT_EQ(session.workspace.toolSections[EditorSceneToolIndex(testCase.selectedTool)][0],
                   testCase.primarySectionExpanded);
+    }
+}
+
+TEST(EditorUiPreviewScenario, InitializesViewportStatesFromCleanDefaults) {
+    struct Case {
+        EditorUiPreviewScenario scenario;
+        bool viewportQuad;
+        EditorUiPreviewTransportState transport;
+    };
+    constexpr Case kCases[]{
+        {EditorUiPreviewScenario::SceneViewportQuad, true, EditorUiPreviewTransportState::Stopped},
+        {EditorUiPreviewScenario::SceneTransportPlaying, false,
+         EditorUiPreviewTransportState::Playing},
+        {EditorUiPreviewScenario::SceneTransportPaused, false,
+         EditorUiPreviewTransportState::Paused},
+    };
+
+    for (const Case& testCase : kCases) {
+        EditorUiPreviewSession session;
+        session.workspace.viewportQuad = !testCase.viewportQuad;
+        session.workspace.transport = EditorUiPreviewTransportState::Playing;
+
+        auto initialized = InitializeEditorUiPreviewScenario(testCase.scenario, session);
+
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        EXPECT_EQ(session.workspace.viewportQuad, testCase.viewportQuad);
+        EXPECT_EQ(session.workspace.transport, testCase.transport);
     }
 }
 

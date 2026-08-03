@@ -185,6 +185,48 @@
       "baseline": "tools/ui_visual/baselines/editor_ui_preview/scene-hierarchy-visibility-lock__dpi100__maximized__2560x1392.png"
     },
     {
+      "id": "scene-viewport-quad__dpi100__maximized__2560x1392",
+      "scenario": "scene-viewport-quad",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "1820DD9E8BECF9C2BA17A458085F8C1516270C1930B0DE77C7B56CC6E642C813",
+      "png_sha256": "366F504C9515C2A5F9280A165C293BA7DA7BD0DBDE85373DE5DC702A0C7BB571",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/scene-viewport-quad__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "scene-transport-playing__dpi100__maximized__2560x1392",
+      "scenario": "scene-transport-playing",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "5AA302AF6D394C025A8C7B5B85C49C94386D854A72764402FB8FEF3E28ED9342",
+      "png_sha256": "752A5368AFD37CB1079008D2D2F5BA8DBC89ECB29B5164FDF28A67C16A99658F",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/scene-transport-playing__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "scene-transport-paused__dpi100__maximized__2560x1392",
+      "scenario": "scene-transport-paused",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "E9E8F647D4E16D7BDFA78890454E87E346486E1071ECB60A1599BBF433B47D42",
+      "png_sha256": "06A6CD3D2A2AF0FCB0B8699538288357063F3EDA1850AABE41A1BF5C1B2594A1",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/scene-transport-paused__dpi100__maximized__2560x1392.png"
+    },
+    {
       "id": "materials-default__dpi100__maximized__2560x1392",
       "scenario": "materials-default",
       "dpi_percent": 100,
