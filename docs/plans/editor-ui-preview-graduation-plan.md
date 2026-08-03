@@ -220,6 +220,14 @@ track catalog、Session 投影和原子 intent 应用，旧 workspace Animation 
 draw escape 已删除。UI boundary 报告由 129 项降至 109 项，2560×1392 Animation 基准及完整 16 场景
 继续逐像素命中 G0 baseline。这不代表正式 Animation Clip/Skeleton/document/command owner 已接通。
 
+Profiler graduation 已完成完整 shared surface：borrowed model 以稳定 frame ID、归一化 sample/lane block、
+hotspot 与 frame-total 行表达 profiling snapshot；无状态 `DrawEditorProfilerWorkspace` surface 组合正式
+page context toolbar 与 Tool Rail，并通过 DGUI 绘制 capture deck、frame graph、thread lanes、hotspots 与
+frame inspector，只返回 owning domain/tool/capture/frame intents。Preview adapter 单独拥有确定性 fixture、
+Session 投影和原子 intent 应用，旧 workspace Profiler renderer 已删除。UI boundary 报告由 109 项降至
+105 项，2560×1392 Profiler 基准及完整 16 场景继续逐像素命中 G0 baseline。这不代表正式 Profiler
+sample query、capture lifecycle 或数据 owner 已实现或接通。
+
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。
 

@@ -5,6 +5,7 @@
 #include "editor_ui_preview_divider.h"
 #include "editor_ui_preview_layout.h"
 #include "editor_ui_preview_material.h"
+#include "editor_ui_preview_profiler.h"
 #include "editor_ui_preview_session.h"
 #include "editor_ui_preview_typography.h"
 
@@ -588,16 +589,6 @@ void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
     return Result<bool>::Ok(interaction.clicked);
 }
 
-[[nodiscard]] auto DrawTextButton(DrawContext& context, const char* id,
-                                  const EditorUiPreviewRect& rect, std::string_view label,
-                                  bool active = false) -> bool {
-    const Interaction interaction = Hit(context, id, rect);
-    DrawButtonBackground(context, rect, interaction, active);
-    TextCentered(context, {rect.x, rect.y, rect.width, rect.height}, label,
-                 active ? context.palette.text : context.palette.textSecondary, kFontBody);
-    return interaction.clicked;
-}
-
 [[nodiscard]] auto ResolveContextToolbarFonts(const DrawContext& context)
     -> Result<EditorContextToolbarFonts> {
     const auto* body = context.typography.BindingForLogicalSize(kFontBody);
@@ -759,28 +750,6 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     dgui::DguiKey::R, dgui::DguiKey::T, dgui::DguiKey::Insert,
 };
 
-constexpr std::array kProfilerTools{
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-frame"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorView,
-                                         .label = "Frame"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-cpu"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorProfiler,
-                                         .label = "CPU"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-gpu"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorShading,
-                                         .label = "GPU"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-draw-calls"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorMesh,
-                                         .label = "Draw Calls"},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-memory"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorMaterialTool,
-                                         .label = "Memory",
-                                         .separatorBefore = true},
-    editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-events"},
-                                         .iconRole = ui_theme::EditorIconRole::EditorConsole,
-                                         .label = "Events"},
-};
-
 [[nodiscard]] auto ApplySceneToolShortcuts(DrawContext& context) -> Result<void> {
     if (!context.interactionEnabled) {
         return Result<void>::Ok();
@@ -890,113 +859,6 @@ constexpr std::array kProfilerTools{
         context.state.contextDeckOpen = !context.state.contextDeckOpen;
     }
     return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawPageToolRail(DrawContext& context, const EditorUiPreviewRect& rail,
-                                    std::span<const editor_widgets::DuctToolRailItemDesc> tools,
-                                    std::size_t& selectedTool, const char* stableId)
-    -> Result<void> {
-    const EditorUiPreviewRect outputRail = context.coordinateSpace.ToOutput(rail);
-    auto result =
-        editor_widgets::DuctToolRail(context.dguiContext, context.canvas, context.foregroundCanvas,
-                                     editor_widgets::DuctToolRailDesc{
-                                         .id = {.value = stableId},
-                                         .rect = {.min = {.x = outputRail.x, .y = outputRail.y},
-                                                  .max = {.x = outputRail.x + outputRail.width,
-                                                          .y = outputRail.y + outputRail.height}},
-                                         .items = tools,
-                                         .selectedIndex = selectedTool,
-                                         .interactionEnabled = context.interactionEnabled,
-                                         .scale = context.coordinateSpace.ToOutput(1.0F),
-                                         .style = BuildPreviewToolRailStyle(context),
-                                     });
-    if (result.IsErr()) {
-        return Result<void>::Err(std::move(result).TakeError());
-    }
-    if (result.Unwrap().activatedIndex.has_value()) {
-        selectedTool = *result.Unwrap().activatedIndex;
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawPageModeToolbar(DrawContext& context, const EditorUiPreviewRect& toolbar,
-                                       EditorWorkspacePage page, std::size_t& activeMode,
-                                       std::string_view status) -> Result<void> {
-    auto fonts = ResolveContextToolbarFonts(context);
-    if (fonts.IsErr()) {
-        return Result<void>::Err(std::move(fonts).TakeError());
-    }
-    const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(toolbar);
-    auto surface = DrawEditorPageContextToolbar(
-        context.canvas,
-        {.rect = {.min = {.x = output.x, .y = output.y},
-                  .max = {.x = output.x + output.width, .y = output.y + output.height}},
-         .page = page,
-         .activeMode = activeMode,
-         .status = status,
-         .fonts = fonts.Unwrap(),
-         .style = BuildContextToolbarStyle(context),
-         .uiScale = context.coordinateSpace.ToOutput(1.0F),
-         .interactionEnabled = context.interactionEnabled});
-    if (surface.IsErr()) {
-        return Result<void>::Err(std::move(surface).TakeError());
-    }
-
-    for (const EditorContextToolbarIntent& intent : surface.Unwrap().intents) {
-        if (const auto* selected = std::get_if<EditorSelectPageModeIntent>(&intent)) {
-            if (selected->page != page) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidState,
-                    "Page context toolbar returned an intent for the wrong page",
-                    ErrorSubsystem::Editor);
-            }
-            activeMode = selected->index;
-        } else {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Page context toolbar returned a scene-only intent",
-                                     ErrorSubsystem::Editor);
-        }
-    }
-    return Result<void>::Ok();
-}
-
-void DrawSectionHeader(DrawContext& context, float x, float y, float width,
-                       std::string_view label) {
-    const EditorUiPreviewRect header{x, y, width, 25.0F};
-    Fill(context.drawList, header, context.palette.raised);
-    // Section markers repeat several times per deck, so they are structure, not emphasis.
-    Fill(context.drawList, {x + 7.0F, y + 6.0F, 2.0F, 13.0F},
-         WithAlpha(context.palette.borderStrong, 190), 1.0F);
-    context.drawList.AddLine({x + 14.0F, y + 10.0F}, {x + 17.0F, y + 13.0F},
-                             context.palette.textMuted, 1.0F);
-    context.drawList.AddLine({x + 17.0F, y + 13.0F}, {x + 20.0F, y + 10.0F},
-                             context.palette.textMuted, 1.0F);
-    TextVerticalCenter(context, {x, y, width, 25.0F}, label, context.palette.textSecondary, 29.0F,
-                       kFontPanelTitle);
-}
-
-void DrawDeckInsetControlSurface(DrawContext& context, const EditorUiPreviewRect& rect,
-                                 float rounding = 2.0F) {
-    Fill(context.drawList, rect, context.palette.inset, rounding);
-    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 96), rounding);
-}
-
-void DrawField(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view value) {
-    DrawDeckInsetControlSurface(context, rect);
-    TextVerticalCenter(context, rect, value, context.palette.text, 7.0F, kFontBody);
-}
-
-[[nodiscard]] auto DrawDropDownField(DrawContext& context, const EditorUiPreviewRect& rect,
-                                     std::string_view value) -> Result<void> {
-    DrawField(context, rect, value);
-    return Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-                {rect.x + rect.width - 18.0F, rect.y + (rect.height - 12.0F) * 0.5F, 12.0F, 12.0F},
-                context.palette.textSecondary);
-}
-
-void DrawDeckRowLabel(DrawContext& context, float x, float y, std::string_view label) {
-    TextVerticalCenter(context, {x, y, 74.0F, 25.0F}, label, context.palette.textMuted, 8.0F,
-                       kFontBody);
 }
 
 [[nodiscard]] auto BuildSceneContextDeckModel(const EditorUiPreviewWorkspaceState& state)
@@ -1361,102 +1223,6 @@ IsSceneContextDeckOptionAllowed(EditorSceneTool tool, EditorSceneContextDeckOpti
     return ApplySceneContextDeckResult(context.state, result.Unwrap());
 }
 
-[[nodiscard]] auto DrawPageDeckIdentity(DrawContext& context, const EditorUiPreviewRect& deck,
-                                        std::string_view header, ui_theme::EditorIconRole iconRole,
-                                        std::string_view toolLabel, std::string_view hint, float& y)
-    -> Result<void> {
-    Fill(context.drawList, deck, context.palette.panel, kWorkspacePanelRounding);
-
-    constexpr float kHeaderHeight = 27.0F;
-    DrawPanelHeaderSurface(context, {deck.x, deck.y, deck.width, kHeaderHeight});
-    TextVerticalCenter(context, {deck.x, deck.y, deck.width, kHeaderHeight}, header,
-                       context.palette.textSecondary, 10.0F, kFontPanelTitle);
-    auto collapse =
-        Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
-             {deck.x + deck.width - 20.0F, deck.y + 7.0F, 13.0F, 13.0F}, context.palette.textMuted);
-    if (collapse.IsErr()) {
-        return collapse;
-    }
-
-    y = deck.y + kHeaderHeight;
-    const EditorUiPreviewRect identity{deck.x, y, deck.width, 56.0F};
-    DrawFlatSurface(context, identity, context.palette.raised, 0.0F, false);
-    const EditorUiPreviewRect identityIcon{deck.x + 10.0F, y + 9.0F, 38.0F, 38.0F};
-    DrawInsetSurface(context, identityIcon);
-    auto icon =
-        Icon(context, iconRole, {identityIcon.x + 5.0F, identityIcon.y + 5.0F, 28.0F, 28.0F});
-    if (icon.IsErr()) {
-        return icon;
-    }
-    Text(context, {deck.x + 58.0F, y + 11.0F}, toolLabel, context.palette.text, kFontPanelTitle);
-    Text(context, {deck.x + 58.0F, y + 31.0F}, hint, context.palette.textMuted, kFontAnnotation);
-    y += 56.0F;
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawProfilerDeck(DrawContext& context, const EditorUiPreviewRect& deck)
-    -> Result<void> {
-    const editor_widgets::DuctToolRailItemDesc& tool =
-        kProfilerTools[std::min(context.state.profilerTool, kProfilerTools.size() - 1)];
-    float y = 0.0F;
-    auto identity =
-        DrawPageDeckIdentity(context, deck, "CAPTURE DECK", tool.iconRole, tool.label,
-                             context.state.profilerCapturing ? "Recording live frame data"
-                                                             : "Inspecting captured frame data",
-                             y);
-    if (identity.IsErr()) {
-        return identity;
-    }
-
-    DrawSectionHeader(context, deck.x, y, deck.width, "SESSION");
-    y += 30.0F;
-    if (DrawTextButton(context, "profiler-capture", {deck.x + 9.0F, y, deck.width - 18.0F, 28.0F},
-                       context.state.profilerCapturing ? "STOP CAPTURE" : "START CAPTURE",
-                       context.state.profilerCapturing)) {
-        context.state.profilerCapturing = !context.state.profilerCapturing;
-    }
-    y += 35.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Target");
-    auto target =
-        DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, "Editor");
-    if (target.IsErr()) {
-        return target;
-    }
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Window");
-    auto window = DrawDropDownField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F},
-                                    "Latest 5 sec");
-    if (window.IsErr()) {
-        return window;
-    }
-    y += 25.0F;
-    DrawDeckRowLabel(context, deck.x, y, "Frame");
-    const std::string frame = std::to_string(context.state.profilerFrame);
-    DrawField(context, {deck.x + 88.0F, y + 2.0F, deck.width - 98.0F, 22.0F}, frame);
-    y += 32.0F;
-
-    DrawSectionHeader(context, deck.x, y, deck.width, "FILTERS");
-    y += 28.0F;
-    const EditorUiPreviewRect search{deck.x + 9.0F, y, deck.width - 18.0F, 23.0F};
-    DrawInsetSurface(context, search);
-    auto searchIcon =
-        Icon(context, ui_theme::EditorIconRole::EditorSearch,
-             {search.x + 5.0F, search.y + 4.0F, 14.0F, 14.0F}, context.palette.textMuted);
-    if (searchIcon.IsErr()) {
-        return searchIcon;
-    }
-    TextVerticalCenter(context, search, "Filter markers...", context.palette.textMuted, 24.0F,
-                       kFontBody);
-    y += 31.0F;
-    constexpr std::array<std::string_view, 4> kBudgets{"Frame · 6.94 ms", "Game · 2.31 ms",
-                                                       "Render · 3.18 ms", "GPU · 5.82 ms"};
-    for (const std::string_view budget : kBudgets) {
-        DrawDeckRowLabel(context, deck.x, y, budget);
-        y += 25.0F;
-    }
-    return Result<void>::Ok();
-}
-
 // Quad order matches the layout cell order: top-left, top-right, bottom-left,
 // bottom-right.  Index 0 doubles as the single-viewport label.
 constexpr std::array<std::string_view, 4> kViewportCellLabels{"Perspective", "Top", "Front",
@@ -1703,187 +1469,6 @@ void DrawViewportHud(DrawContext& context, const EditorUiPreviewRect& cell) {
         return transport;
     }
     return DrawViewportLayoutControls(context, layout.viewport);
-}
-
-[[nodiscard]] auto DrawProfilerWorkspaceCanvas(DrawContext& context,
-                                               const EditorUiPreviewLayout& layout)
-    -> Result<void> {
-    Fill(context.drawList, layout.viewport, context.palette.canvas, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, layout.viewportToolbar);
-    TextVerticalCenter(context, layout.viewportToolbar, "FRAME CAPTURE · Editor",
-                       context.palette.text, 10.0F, kFontBody);
-    TextVerticalCenter(context,
-                       {layout.viewportToolbar.x + 174.0F, layout.viewportToolbar.y, 112.0F,
-                        layout.viewportToolbar.height},
-                       context.state.profilerCapturing ? "LIVE · 144 Hz" : "CAPTURED · 5 sec",
-                       context.state.profilerCapturing ? context.palette.success
-                                                       : context.palette.textSecondary,
-                       0.0F, kFontBody);
-    constexpr std::string_view kBudget = "FRAME BUDGET · 6.94 / 16.67 ms";
-    const ImVec2 budgetSize = Measure(context, kBudget, kFontBody);
-    Text(context,
-         {layout.viewportToolbar.x + layout.viewportToolbar.width - budgetSize.x - 10.0F,
-          layout.viewportToolbar.y + (layout.viewportToolbar.height - budgetSize.y) * 0.5F},
-         kBudget, context.palette.textMuted, kFontAnnotation);
-
-    const EditorUiPreviewRect content{
-        layout.viewport.x,
-        layout.viewport.y + layout.viewportToolbar.height,
-        layout.viewport.width,
-        layout.viewport.height - layout.viewportToolbar.height,
-    };
-    Fill(context.drawList, content, Srgb(7, 9, 10));
-    const EditorUiPreviewRect graph{content.x + 10.0F, content.y + 14.0F, content.width - 20.0F,
-                                    238.0F};
-    DrawInsetSurface(context, graph);
-    constexpr std::array<std::string_view, 3> kDomains{"CPU FRAME TIME", "GPU FRAME TIME",
-                                                       "MEMORY PRESSURE"};
-    const std::size_t domain = std::min(context.state.profilerDomain, kDomains.size() - 1);
-    Text(context, {graph.x + 10.0F, graph.y + 8.0F}, kDomains[domain],
-         context.palette.textSecondary, kFontBody);
-
-    constexpr std::size_t kFirstFrame = 1190;
-    constexpr std::size_t kFrameCount = 48;
-    const float plotTop = graph.y + 34.0F;
-    const float plotBottom = graph.y + graph.height - 28.0F;
-    const float plotHeight = plotBottom - plotTop;
-    const float frameWidth = (graph.width - 20.0F) / static_cast<float>(kFrameCount);
-    for (int line = 0; line <= 4; ++line) {
-        const float y = plotBottom - plotHeight * (static_cast<float>(line) / 4.0F);
-        HorizontalLine(context.drawList, graph.x + 10.0F, graph.x + graph.width - 10.0F, y,
-                       WithAlpha(context.palette.borderStrong, line == 2 ? 92 : 52));
-    }
-    const float budgetY = plotBottom - plotHeight * 0.72F;
-    HorizontalLine(context.drawList, graph.x + 10.0F, graph.x + graph.width - 10.0F, budgetY,
-                   WithAlpha(context.palette.warning, 130));
-    Text(context, {graph.x + graph.width - 75.0F, budgetY - 12.0F},
-         domain == 2 ? "3.5 GB" : "16.67 ms", context.palette.warning, kFontBody);
-
-    for (std::size_t sample = 0; sample < kFrameCount; ++sample) {
-        const std::size_t frame = kFirstFrame + sample;
-        const float wave = 0.38F + 0.18F * std::sin(static_cast<float>(sample) * 0.47F) +
-                           0.09F * std::sin(static_cast<float>(sample) * 1.31F);
-        const float domainLift = domain == 1 ? 0.08F : (domain == 2 ? 0.2F : 0.0F);
-        const float normalized = std::clamp(wave + domainLift, 0.08F, 0.93F);
-        const float x = graph.x + 10.0F + static_cast<float>(sample) * frameWidth;
-        const EditorUiPreviewRect hitRect{x, plotTop, std::max(3.0F, frameWidth - 1.0F),
-                                          plotHeight};
-        ImGui::PushID(static_cast<int>(frame));
-        const Interaction interaction = Hit(context, "profiler-frame", hitRect);
-        ImGui::PopID();
-        if (interaction.clicked) {
-            context.state.profilerFrame = frame;
-        }
-        const bool selected = context.state.profilerFrame == frame;
-        const ImU32 barColor =
-            selected ? context.palette.accentHigh
-                     : (domain == 0 ? Srgb(189, 115, 58)
-                                    : (domain == 1 ? Srgb(88, 156, 112) : Srgb(76, 124, 166)));
-        Fill(context.drawList,
-             {x, plotBottom - plotHeight * normalized, std::max(2.0F, frameWidth - 1.5F),
-              plotHeight * normalized},
-             interaction.hovered ? context.palette.textSecondary : barColor, 1.0F);
-        if (selected) {
-            VerticalLine(context.drawList, x + frameWidth * 0.5F, plotTop, plotBottom,
-                         WithAlpha(context.palette.accent, 160));
-        }
-    }
-    Text(context, {graph.x + 10.0F, graph.y + graph.height - 18.0F}, "1190",
-         context.palette.textMuted, kFontAnnotation);
-    Text(context, {graph.x + graph.width - 31.0F, graph.y + graph.height - 18.0F}, "1237",
-         context.palette.textMuted, kFontAnnotation);
-
-    const EditorUiPreviewRect lanes{content.x + 10.0F, graph.y + graph.height + 10.0F,
-                                    content.width - 20.0F,
-                                    content.y + content.height - (graph.y + graph.height) - 20.0F};
-    DrawInsetSurface(context, lanes);
-    constexpr float kLaneLabelWidth = 116.0F;
-    constexpr std::array<std::string_view, 5> kLaneNames{"Main Thread", "Render Thread",
-                                                         "Job Workers", "RHI Submit", "GPU"};
-    const std::array laneColors{Srgb(181, 104, 52), Srgb(75, 132, 170), Srgb(92, 141, 102),
-                                Srgb(145, 105, 164), Srgb(191, 155, 71)};
-    const float laneHeight = std::min(31.0F, (lanes.height - 28.0F) / kLaneNames.size());
-    Text(context, {lanes.x + 8.0F, lanes.y + 8.0F}, "FRAME LANES", context.palette.textSecondary,
-         kFontBody);
-    for (std::size_t lane = 0; lane < kLaneNames.size(); ++lane) {
-        const float y = lanes.y + 26.0F + static_cast<float>(lane) * laneHeight;
-        TextVerticalCenter(context, {lanes.x, y, kLaneLabelWidth, laneHeight}, kLaneNames[lane],
-                           context.palette.textMuted, 8.0F, kFontBody);
-        HorizontalLine(context.drawList, lanes.x, lanes.x + lanes.width, y + laneHeight - 1.0F,
-                       WithAlpha(context.palette.divider, 78));
-        const float laneX = lanes.x + kLaneLabelWidth;
-        const float available = lanes.width - kLaneLabelWidth - 10.0F;
-        constexpr std::array<float, 4> kStarts{0.03F, 0.26F, 0.51F, 0.77F};
-        constexpr std::array<float, 4> kWidths{0.18F, 0.19F, 0.21F, 0.16F};
-        for (std::size_t block = 0; block < kStarts.size(); ++block) {
-            Fill(context.drawList,
-                 {laneX + available * kStarts[block], y + 5.0F,
-                  available * kWidths[(block + lane) % kWidths.size()], laneHeight - 10.0F},
-                 WithAlpha(laneColors[lane], 190), 2.0F);
-        }
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawProfilerRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
-    -> Result<void> {
-    const EditorUiPreviewRect& hotspots = layout.scenePanel;
-    Fill(context.drawList, hotspots, context.palette.panel, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, {hotspots.x, hotspots.y, hotspots.width, 27.0F});
-    TextVerticalCenter(context, {hotspots.x, hotspots.y, hotspots.width, 27.0F}, "HOTSPOTS",
-                       context.palette.textSecondary, 10.0F, kFontPanelTitle);
-    constexpr std::array<std::string_view, 5> kCpu{"EditorFrame", "RenderScene", "BuildVisibility",
-                                                   "UiCompose", "JobSystem::Wait"};
-    constexpr std::array<std::string_view, 5> kGpu{"ForwardPass", "PostProcess", "UiComposite",
-                                                   "ShadowAtlas", "Present"};
-    constexpr std::array<std::string_view, 5> kMemory{"Render Residency", "Texture Pool",
-                                                      "Transient Heap", "Mesh Cache", "UI Atlas"};
-    std::span<const std::string_view> labels = kCpu;
-    if (context.state.profilerDomain == 1) {
-        labels = kGpu;
-    } else if (context.state.profilerDomain == 2) {
-        labels = kMemory;
-    }
-    float y = hotspots.y + 34.0F;
-    for (std::size_t index = 0; index < labels.size(); ++index) {
-        const EditorUiPreviewRect row{hotspots.x + 8.0F, y, hotspots.width - 16.0F, 28.0F};
-        HorizontalLine(context.drawList, row.x, row.x + row.width, row.y + row.height - 1.0F,
-                       WithAlpha(context.palette.divider, 64));
-        TextVerticalCenter(context, row, labels[index],
-                           index == 0 ? context.palette.text : context.palette.textSecondary, 0.0F,
-                           kFontBody);
-        const std::string value =
-            context.state.profilerDomain == 2
-                ? std::to_string(812 - static_cast<int>(index) * 117) + " MB"
-                : std::to_string(231 - static_cast<int>(index) * 31).substr(0, 3) + " us";
-        const ImVec2 size = Measure(context, value, kFontBody);
-        Text(context, {row.x + row.width - size.x, row.y + (row.height - size.y) * 0.5F}, value,
-             index == 0 ? context.palette.accentHigh : context.palette.textMuted, kFontAnnotation);
-        y += 28.0F;
-    }
-
-    const EditorUiPreviewRect& inspector = layout.contextInspector;
-    Fill(context.drawList, inspector, context.palette.panel, kWorkspacePanelRounding);
-    DrawPanelHeaderSurface(context, {inspector.x, inspector.y, inspector.width, 27.0F});
-    TextVerticalCenter(context, {inspector.x, inspector.y, inspector.width, 27.0F},
-                       "FRAME INSPECTOR", context.palette.textSecondary, 10.0F, kFontPanelTitle);
-    y = inspector.y + 36.0F;
-    Text(context, {inspector.x + 10.0F, y}, "Frame " + std::to_string(context.state.profilerFrame),
-         context.palette.text, kFontPanelTitle);
-    Text(context, {inspector.x + 10.0F, y + 20.0F}, "Captured · Editor", context.palette.textMuted,
-         kFontAnnotation);
-    y += 52.0F;
-    DrawSectionHeader(context, inspector.x, y, inspector.width, "FRAME TOTALS");
-    y += 28.0F;
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kTotals{
-        std::pair{"Frame", "6.94 ms"}, std::pair{"Game", "2.31 ms"}, std::pair{"Render", "3.18 ms"},
-        std::pair{"GPU", "5.82 ms"}, std::pair{"Memory", "3.18 GB"}};
-    for (const auto& [label, value] : kTotals) {
-        DrawDeckRowLabel(context, inspector.x, y, label);
-        DrawField(context, {inspector.x + 84.0F, y + 2.0F, inspector.width - 94.0F, 23.0F}, value);
-        y += 29.0F;
-    }
-    return Result<void>::Ok();
 }
 
 struct PreviewHierarchyRow {
@@ -2406,26 +1991,62 @@ constexpr std::array<std::string_view, kEditorUiPreviewInspectorSectionCount> kI
 
 [[nodiscard]] auto DrawProfilerWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    auto toolbar = DrawPageModeToolbar(
-        context, layout.contextToolbar, EditorWorkspacePage::Profiler, context.state.profilerDomain,
-        context.state.profilerCapturing ? "CAPTURING · LIVE" : "CAPTURE PAUSED");
-    if (toolbar.IsErr()) {
-        return toolbar;
+    auto model = BuildEditorUiPreviewProfilerWorkspaceModel(context.state);
+    if (model.IsErr()) {
+        return Result<void>::Err(std::move(model).TakeError());
     }
-    auto rail = DrawPageToolRail(context, layout.toolRail, kProfilerTools,
-                                 context.state.profilerTool, "profiler-tools");
-    if (rail.IsErr()) {
-        return rail;
+
+    const auto toDguiRect = [&](const EditorUiPreviewRect& rect) -> dgui::DguiRect {
+        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
+        return {.min = {.x = output.x, .y = output.y},
+                .max = {.x = output.x + output.width, .y = output.y + output.height}};
+    };
+
+    auto result = DrawEditorProfilerWorkspace(
+        context.canvas, context.foregroundCanvas, context.dguiContext,
+        {.layout = {.contextToolbar = toDguiRect(layout.contextToolbar),
+                    .toolRail = toDguiRect(layout.toolRail),
+                    .contextDeck = toDguiRect(layout.contextDeck),
+                    .viewport = toDguiRect(layout.viewport),
+                    .viewportToolbar = toDguiRect(layout.viewportToolbar),
+                    .hotspots = toDguiRect(layout.scenePanel),
+                    .inspector = toDguiRect(layout.contextInspector)},
+         .model = model.Unwrap(),
+         .fonts = {.panelTitle = context.typography.panelTitleBinding,
+                   .body = context.typography.bodyBinding,
+                   .annotation = context.typography.annotationBinding},
+         .style = {.canvas = context.palette.canvas,
+                   .panel = context.palette.panel,
+                   .toolbar = context.palette.toolbar,
+                   .contextToolbar = context.palette.contextToolbar,
+                   .raised = context.palette.raised,
+                   .raisedHover = context.palette.raisedHover,
+                   .inset = context.palette.inset,
+                   .popup = context.palette.popup,
+                   .border = context.palette.border,
+                   .borderStrong = context.palette.borderStrong,
+                   .divider = context.palette.divider,
+                   .text = context.palette.text,
+                   .textSecondary = context.palette.textSecondary,
+                   .textMuted = context.palette.textMuted,
+                   .accent = context.palette.accent,
+                   .accentHigh = context.palette.accentHigh,
+                   .surfaceSelected = context.palette.surfaceSelected,
+                   .shadow = context.palette.shadow,
+                   .success = context.palette.success,
+                   .warning = context.palette.warning,
+                   .graphCanvas = Srgb(7, 9, 10),
+                   .cpuBar = Srgb(189, 115, 58),
+                   .gpuBar = Srgb(88, 156, 112),
+                   .memoryBar = Srgb(76, 124, 166),
+                   .laneColors = {Srgb(181, 104, 52), Srgb(75, 132, 170), Srgb(92, 141, 102),
+                                  Srgb(145, 105, 164), Srgb(191, 155, 71)}},
+         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+         .interactionEnabled = context.interactionEnabled});
+    if (result.IsErr()) {
+        return Result<void>::Err(std::move(result).TakeError());
     }
-    auto deck = DrawProfilerDeck(context, layout.contextDeck);
-    if (deck.IsErr()) {
-        return deck;
-    }
-    auto canvas = DrawProfilerWorkspaceCanvas(context, layout);
-    if (canvas.IsErr()) {
-        return canvas;
-    }
-    return DrawProfilerRightSide(context, layout);
+    return ApplyEditorUiPreviewProfilerWorkspaceResult(context.state, result.Unwrap());
 }
 
 struct WorkTrayTabDescriptor {

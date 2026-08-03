@@ -241,6 +241,14 @@ duct_add_gtest(duct_test_editor_ui_preview_animation
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_ui_preview_profiler
+    SOURCES test_editor_ui_preview_profiler.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_ui_preview_material
     SOURCES test_editor_ui_preview_material.cpp
     LIBS
