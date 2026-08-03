@@ -64,9 +64,6 @@ NATIVE_UI_ALLOWED_PREFIXES = (
 )
 
 NATIVE_UI_ALLOWED_PATHS = {
-    # Dev-only app-local visual experiment. Keep this exact-file exception narrow; production
-    # Editor UI must migrate the approved surface into DGUI before shipping.
-    "editor-app/app/preview/editor_ui_preview_surface.cpp",
     "labs/multi_window_lab/multi_window_lab_render_path.cpp",
     "labs/multi_window_lab/scripted_detach_redock.cpp",
     "labs/native_chrome_lab/native_chrome_lab_render_path.cpp",

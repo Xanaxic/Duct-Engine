@@ -1,5 +1,3 @@
-find_package(imgui CONFIG REQUIRED)
-
 set(DUCT_EDITOR_APP_SOURCES
     bootstrap/editor_app.h
     bootstrap/editor_app_internal.h
@@ -140,9 +138,6 @@ target_link_libraries(duct_editor_app
             duct_platform
             duct_ui_theme
             duct_imgui_backend
-            # Dev-only app-local Editor UI preview. Source access is checker-confined to the
-            # exact preview surface translation unit and will be removed after DGUI migration.
-            imgui::imgui
             duct_render_pipeline_forward_runtime_provider
             duct_ui_runtime
             duct_shader_system

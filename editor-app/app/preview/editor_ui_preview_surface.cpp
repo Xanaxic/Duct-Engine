@@ -1,6 +1,5 @@
 #include "editor_ui_preview_surface.h"
 
-#include "editor_ui_preview_divider.h"
 #include "editor_ui_preview_layout.h"
 #include "editor_ui_preview_scale.h"
 #include "editor_ui_preview_session.h"
@@ -16,6 +15,7 @@
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
+#include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -536,14 +536,14 @@ struct PreviewChromeInteractions {
         }
     }
     const float separatorX = std::floor(chrome.brand.x + chrome.brand.width);
-    for (const auto& band : preview_detail::BuildRecessedDivider(
-             preview_detail::DividerOrientation::Vertical, separatorX, chrome.brand.y,
-             chrome.brand.y + chrome.brand.height, palette.background)) {
-        auto drawn =
-            canvas.AddRectFilled({band.minX, band.minY}, {band.maxX, band.maxY}, band.color);
-        if (drawn.IsErr()) {
-            return drawn;
-        }
+    auto brandDivider = editor_widgets::DrawDuctCompactDivider(
+        canvas, {.orientation = editor_widgets::DuctCompactDividerOrientation::Vertical,
+                 .position = separatorX,
+                 .start = chrome.brand.y,
+                 .end = chrome.brand.y + chrome.brand.height,
+                 .baseColor = palette.background});
+    if (brandDivider.IsErr()) {
+        return brandDivider;
     }
 
     const bool projectHovered = interactions.project.hovered;

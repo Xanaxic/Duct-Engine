@@ -2,7 +2,6 @@
 
 #include "editor_ui_preview_animation.h"
 #include "editor_ui_preview_asset_browser.h"
-#include "editor_ui_preview_divider.h"
 #include "editor_ui_preview_layout.h"
 #include "editor_ui_preview_material.h"
 #include "editor_ui_preview_profiler.h"
@@ -20,18 +19,18 @@
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
+#include "engine/ui/editor_surfaces/editor_workspace_shell_surface.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
-
-#include <imgui.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,45 +43,46 @@ namespace duct::editor {
 namespace {
 
 [[nodiscard]] auto Srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue,
-                        std::uint8_t alpha = 255) noexcept -> ImU32 {
+                        std::uint8_t alpha = 255) noexcept -> dgui::DguiColor {
     return dgui::PackColor(
         ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
 }
 
-[[nodiscard]] auto WithAlpha(ImU32 color, std::uint8_t alpha) noexcept -> ImU32 {
-    return (color & 0x00FFFFFFU) | (static_cast<ImU32>(alpha) << 24U);
+[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
+    -> dgui::DguiColor {
+    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 
 struct WorkspacePalette {
-    ImU32 chrome = 0;
-    ImU32 canvas = 0;
-    ImU32 browser = 0;
-    ImU32 panel = 0;
-    ImU32 contextToolbar = 0;
-    ImU32 toolbar = 0;
-    ImU32 raised = 0;
-    ImU32 raisedHover = 0;
-    ImU32 control = 0;
-    ImU32 controlHover = 0;
-    ImU32 inset = 0;
-    ImU32 thumbnail = 0;
-    ImU32 popup = 0;
-    ImU32 border = 0;
-    ImU32 borderStrong = 0;
-    ImU32 divider = 0;
-    ImU32 text = 0;
-    ImU32 textSecondary = 0;
-    ImU32 textMuted = 0;
-    ImU32 textOnAccent = 0;
-    ImU32 accent = 0;
-    ImU32 accentHigh = 0;
-    ImU32 accentBorder = 0;
-    ImU32 surfaceActive = 0;
-    ImU32 surfaceSelected = 0;
-    ImU32 shadow = 0;
-    ImU32 success = 0;
-    ImU32 warning = 0;
-    ImU32 error = 0;
+    dgui::DguiColor chrome = 0;
+    dgui::DguiColor canvas = 0;
+    dgui::DguiColor browser = 0;
+    dgui::DguiColor panel = 0;
+    dgui::DguiColor contextToolbar = 0;
+    dgui::DguiColor toolbar = 0;
+    dgui::DguiColor raised = 0;
+    dgui::DguiColor raisedHover = 0;
+    dgui::DguiColor control = 0;
+    dgui::DguiColor controlHover = 0;
+    dgui::DguiColor inset = 0;
+    dgui::DguiColor thumbnail = 0;
+    dgui::DguiColor popup = 0;
+    dgui::DguiColor border = 0;
+    dgui::DguiColor borderStrong = 0;
+    dgui::DguiColor divider = 0;
+    dgui::DguiColor text = 0;
+    dgui::DguiColor textSecondary = 0;
+    dgui::DguiColor textMuted = 0;
+    dgui::DguiColor textOnAccent = 0;
+    dgui::DguiColor accent = 0;
+    dgui::DguiColor accentHigh = 0;
+    dgui::DguiColor accentBorder = 0;
+    dgui::DguiColor surfaceActive = 0;
+    dgui::DguiColor surfaceSelected = 0;
+    dgui::DguiColor shadow = 0;
+    dgui::DguiColor success = 0;
+    dgui::DguiColor warning = 0;
+    dgui::DguiColor error = 0;
 };
 
 [[nodiscard]] auto ResolveWorkspacePalette(const dgui::DguiFrame& frame)
@@ -95,7 +95,7 @@ struct WorkspacePalette {
     }
 
     WorkspacePalette palette{};
-    auto assign = [&](ImU32& target, ui_theme::UiColorRole role) -> Result<void> {
+    auto assign = [&](dgui::DguiColor& target, ui_theme::UiColorRole role) -> Result<void> {
         auto color = ui_theme::TryColor(*ui->theme, role);
         if (color.IsErr()) {
             return Result<void>::Err(std::move(color).TakeError());
@@ -145,125 +145,8 @@ struct WorkspacePalette {
 
 constexpr std::size_t kSceneToolCount = kEditorUiPreviewSceneToolCount;
 
-struct Interaction {
-    bool hovered = false;
-    bool pressed = false;
-    bool clicked = false;
-};
-
-class PreviewDrawList {
-  public:
-    PreviewDrawList(ImDrawList& drawList, EditorUiPreviewCoordinateSpace coordinateSpace) noexcept
-        : drawList_(drawList), coordinateSpace_(coordinateSpace) {}
-
-    [[nodiscard]] auto ToOutput(ImVec2 point) const noexcept -> ImVec2 {
-        const auto output =
-            coordinateSpace_.ToOutput(EditorUiPreviewPoint{.x = point.x, .y = point.y});
-        return {output.x, output.y};
-    }
-
-    [[nodiscard]] auto ToOutput(EditorUiPreviewPoint point) const noexcept -> EditorUiPreviewPoint {
-        return coordinateSpace_.ToOutput(point);
-    }
-
-    [[nodiscard]] auto ToOutput(const EditorUiPreviewRect& rect) const noexcept
-        -> EditorUiPreviewRect {
-        return coordinateSpace_.ToOutput(rect);
-    }
-
-    [[nodiscard]] auto ToOutput(float value) const noexcept -> float {
-        return coordinateSpace_.ToOutput(value);
-    }
-
-    void AddLine(const ImVec2& p1, const ImVec2& p2, ImU32 color, float thickness = 1.0F) {
-        drawList_.AddLine(ToOutput(p1), ToOutput(p2), color, ToOutput(thickness));
-    }
-
-    void AddRect(const ImVec2& min, const ImVec2& max, ImU32 color, float rounding = 0.0F,
-                 ImDrawFlags flags = 0, float thickness = 1.0F) {
-        drawList_.AddRect(ToOutput(min), ToOutput(max), color, ToOutput(rounding),
-                          ToOutput(thickness), flags);
-    }
-
-    void AddRectFilled(const ImVec2& min, const ImVec2& max, ImU32 color, float rounding = 0.0F,
-                       ImDrawFlags flags = 0) {
-        drawList_.AddRectFilled(ToOutput(min), ToOutput(max), color, ToOutput(rounding), flags);
-    }
-
-    void AddRectFilledMultiColor(const ImVec2& min, const ImVec2& max, ImU32 upperLeft,
-                                 ImU32 upperRight, ImU32 lowerRight, ImU32 lowerLeft) {
-        drawList_.AddRectFilledMultiColor(ToOutput(min), ToOutput(max), upperLeft, upperRight,
-                                          lowerRight, lowerLeft);
-    }
-
-    void AddRecessedDivider(preview_detail::DividerOrientation orientation, float position,
-                            float start, float end, ImU32 baseColor) {
-        if (orientation == preview_detail::DividerOrientation::Vertical) {
-            const ImVec2 outputStart = ToOutput(ImVec2{position, start});
-            const ImVec2 outputEnd = ToOutput(ImVec2{position, end});
-            for (const auto& band : preview_detail::BuildRecessedDivider(
-                     orientation, outputStart.x, outputStart.y, outputEnd.y, baseColor)) {
-                drawList_.AddRectFilled({band.minX, band.minY}, {band.maxX, band.maxY}, band.color);
-            }
-        } else {
-            const ImVec2 outputStart = ToOutput(ImVec2{start, position});
-            const ImVec2 outputEnd = ToOutput(ImVec2{end, position});
-            for (const auto& band : preview_detail::BuildRecessedDivider(
-                     orientation, outputStart.y, outputStart.x, outputEnd.x, baseColor)) {
-                drawList_.AddRectFilled({band.minX, band.minY}, {band.maxX, band.maxY}, band.color);
-            }
-        }
-    }
-
-    void AddCircle(const ImVec2& center, float radius, ImU32 color, int segments = 0,
-                   float thickness = 1.0F) {
-        drawList_.AddCircle(ToOutput(center), ToOutput(radius), color, segments,
-                            ToOutput(thickness));
-    }
-
-    void AddCircleFilled(const ImVec2& center, float radius, ImU32 color, int segments = 0) {
-        drawList_.AddCircleFilled(ToOutput(center), ToOutput(radius), color, segments);
-    }
-
-    void AddText(ImFont* font, float fontSize, const ImVec2& position, ImU32 color,
-                 const char* textBegin, const char* textEnd = nullptr, float wrapWidth = 0.0F,
-                 const ImVec4* clipRect = nullptr) {
-        ImVec4 outputClip{};
-        const ImVec4* outputClipPointer = nullptr;
-        if (clipRect != nullptr) {
-            const ImVec2 min = ToOutput(ImVec2{clipRect->x, clipRect->y});
-            const ImVec2 max = ToOutput(ImVec2{clipRect->z, clipRect->w});
-            outputClip = {min.x, min.y, max.x, max.y};
-            outputClipPointer = &outputClip;
-        }
-        ImVec2 outputPosition = ToOutput(position);
-        const ImVec2 framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
-        if (std::isfinite(framebufferScale.x) && framebufferScale.x > 0.0F) {
-            outputPosition.x =
-                std::round(outputPosition.x * framebufferScale.x) / framebufferScale.x;
-        }
-        if (std::isfinite(framebufferScale.y) && framebufferScale.y > 0.0F) {
-            outputPosition.y =
-                std::round(outputPosition.y * framebufferScale.y) / framebufferScale.y;
-        }
-        drawList_.AddText(font, ToOutput(fontSize), outputPosition, color, textBegin, textEnd,
-                          ToOutput(wrapWidth), outputClipPointer);
-    }
-
-    void PushClipRect(const ImVec2& min, const ImVec2& max, bool intersectWithCurrent = false) {
-        drawList_.PushClipRect(ToOutput(min), ToOutput(max), intersectWithCurrent);
-    }
-
-    void PopClipRect() { drawList_.PopClipRect(); }
-
-  private:
-    ImDrawList& drawList_;
-    EditorUiPreviewCoordinateSpace coordinateSpace_;
-};
-
 struct DrawContext {
     EditorUiPreviewCoordinateSpace coordinateSpace;
-    PreviewDrawList drawList;
     dgui::DguiCanvas& canvas;
     dgui::DguiCanvas& foregroundCanvas;
     const dgui::DguiContext& dguiContext;
@@ -275,212 +158,9 @@ struct DrawContext {
     bool interactionEnabled = true;
 };
 
-[[nodiscard]] auto Min(const EditorUiPreviewRect& rect) noexcept -> ImVec2 {
-    return {rect.x, rect.y};
-}
-
-[[nodiscard]] auto Max(const EditorUiPreviewRect& rect) noexcept -> ImVec2 {
-    return {rect.x + rect.width, rect.y + rect.height};
-}
-
-[[nodiscard]] auto ContainsScreenPoint(const EditorUiPreviewRect& rect,
-                                       dgui::DguiVec2 point) noexcept -> bool {
-    return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
-           point.y < rect.y + rect.height;
-}
-
-[[nodiscard]] auto Inset(const EditorUiPreviewRect& rect, float amount) noexcept
-    -> EditorUiPreviewRect {
-    return {rect.x + amount, rect.y + amount, std::max(0.0F, rect.width - amount * 2.0F),
-            std::max(0.0F, rect.height - amount * 2.0F)};
-}
-
-// Text sizes must come from this set only.  The ImGui backend runs the legacy static
-// font atlas (it deliberately does not advertise ImGuiBackendFlags_RendererHasTextures,
-// see imgui_font_atlas.cpp) and uploads the atlas once at init, so an unbaked size
-// rasterises glyphs that never reach the GPU — missing or blurry text.  Every value
-// here has a matching baked entry in imgui_font_assets.cpp.
 constexpr float kFontPanelTitle = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
-
-[[nodiscard]] auto Measure(const DrawContext& context, std::string_view text, float fontSize)
-    -> ImVec2 {
-    ImFont* font = context.typography.FontForLogicalSize(fontSize);
-    IM_ASSERT(font != nullptr);
-    const float outputScale = context.drawList.ToOutput(1.0F);
-    const ImVec2 outputSize = font->CalcTextSizeA(fontSize * outputScale, 10000.0F, 0.0F,
-                                                  text.data(), text.data() + text.size());
-    return {outputSize.x / outputScale, outputSize.y / outputScale};
-}
-
-[[nodiscard]] auto Measure(const DrawContext& context, ImFont& font, std::string_view text,
-                           float fontSize) -> ImVec2 {
-    const float outputScale = context.drawList.ToOutput(1.0F);
-    const ImVec2 outputSize = font.CalcTextSizeA(fontSize * outputScale, 10000.0F, 0.0F,
-                                                 text.data(), text.data() + text.size());
-    return {outputSize.x / outputScale, outputSize.y / outputScale};
-}
-
-void Text(DrawContext& context, PreviewDrawList& drawList, ImVec2 position, std::string_view text,
-          ImU32 color, float fontSize = kFontBody) {
-    ImFont* font = context.typography.FontForLogicalSize(fontSize);
-    IM_ASSERT(font != nullptr);
-    drawList.AddText(font, fontSize, position, color, text.data(), text.data() + text.size());
-}
-
-void Text(DrawContext& context, ImVec2 position, std::string_view text, ImU32 color,
-          float fontSize = kFontBody) {
-    Text(context, context.drawList, position, text, color, fontSize);
-}
-
-void Text(DrawContext& context, ImFont& font, ImVec2 position, std::string_view text, ImU32 color,
-          float fontSize) {
-    context.drawList.AddText(&font, fontSize, position, color, text.data(),
-                             text.data() + text.size());
-}
-
-void TextCentered(DrawContext& context, const EditorUiPreviewRect& rect, std::string_view text,
-                  ImU32 color, float fontSize = kFontBody) {
-    const ImVec2 size = Measure(context, text, fontSize);
-    Text(context, {rect.x + (rect.width - size.x) * 0.5F, rect.y + (rect.height - size.y) * 0.5F},
-         text, color, fontSize);
-}
-
-void TextVerticalCenter(DrawContext& context, const EditorUiPreviewRect& rect,
-                        std::string_view text, ImU32 color, float leftInset = 0.0F,
-                        float fontSize = kFontBody) {
-    const ImVec2 size = Measure(context, text, fontSize);
-    Text(context, {rect.x + leftInset, rect.y + (rect.height - size.y) * 0.5F}, text, color,
-         fontSize);
-}
-
-void Fill(PreviewDrawList& drawList, const EditorUiPreviewRect& rect, ImU32 color,
-          float rounding = 0.0F) {
-    drawList.AddRectFilled(Min(rect), Max(rect), color, rounding);
-}
-
-void Stroke(PreviewDrawList& drawList, const EditorUiPreviewRect& rect, ImU32 color,
-            float rounding = 0.0F, float thickness = 1.0F) {
-    drawList.AddRect(Min(rect), Max(rect), color, rounding, 0, thickness);
-}
-
-void HorizontalLine(PreviewDrawList& drawList, float x0, float x1, float y, ImU32 color,
-                    float thickness = 1.0F) {
-    drawList.AddLine({x0, std::floor(y)}, {x1, std::floor(y)}, color, thickness);
-}
-
-void VerticalLine(PreviewDrawList& drawList, float x, float y0, float y1, ImU32 color,
-                  float thickness = 1.0F) {
-    drawList.AddLine({std::floor(x), y0}, {std::floor(x), y1}, color, thickness);
-}
-
-void HorizontalRecessedDivider(PreviewDrawList& drawList, float x0, float x1, float y,
-                               ImU32 baseColor) {
-    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Horizontal, y, x0, x1,
-                                baseColor);
-}
-
-void VerticalRecessedDivider(PreviewDrawList& drawList, float x, float y0, float y1,
-                             ImU32 baseColor) {
-    drawList.AddRecessedDivider(preview_detail::DividerOrientation::Vertical, x, y0, y1, baseColor);
-}
-
-constexpr float kWorkspacePanelRounding = 3.0F;
-
-void DrawPanelHeaderSurface(DrawContext& context, const EditorUiPreviewRect& rect) {
-    Fill(context.drawList, rect, context.palette.toolbar, kWorkspacePanelRounding);
-    // Headers must read as a separate strip, not blend into the panel body below.
-    HorizontalLine(context.drawList, rect.x, rect.x + rect.width, rect.y + rect.height - 1.0F,
-                   WithAlpha(context.palette.shadow, 160));
-}
-
-void DrawFlatSurface(DrawContext& context, const EditorUiPreviewRect& rect, ImU32 fill,
-                     float rounding = 1.5F, bool border = true) {
-    Fill(context.drawList, rect, fill, rounding);
-    if (border) {
-        Stroke(context.drawList, rect, WithAlpha(context.palette.border, 84), rounding);
-    }
-}
-
-void DrawInsetSurface(DrawContext& context, const EditorUiPreviewRect& rect,
-                      float rounding = 2.0F) {
-    Fill(context.drawList, rect, context.palette.inset, rounding);
-    Stroke(context.drawList, rect, WithAlpha(context.palette.border, 96), rounding);
-}
-
-[[nodiscard]] auto Hit(DrawContext& context, const char* id, const EditorUiPreviewRect& rect)
-    -> Interaction {
-    if (!context.interactionEnabled) {
-        return {};
-    }
-    const auto output = context.coordinateSpace.ToOutput(rect);
-    ImGui::SetCursorScreenPos(Min(output));
-    const bool clicked = ImGui::InvisibleButton(id, {output.width, output.height});
-    return {
-        .hovered = ImGui::IsItemHovered(),
-        .pressed = ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left),
-        .clicked = clicked,
-    };
-}
-
-[[nodiscard]] auto Icon(DrawContext& context, ui_theme::EditorIconRole role,
-                        const EditorUiPreviewRect& rect, ImU32 tint = 0xFFFFFFFFU) -> Result<void> {
-    const auto* ui = context.dguiContext.Ui();
-    if (ui == nullptr || ui->icons == nullptr || !ui->icons->IsInitialized()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor workspace preview requires the icon registry",
-                                 ErrorSubsystem::Editor);
-    }
-    auto icon = ui->icons->Icon(role);
-    if (icon.IsErr()) {
-        return Result<void>::Err(std::move(icon).TakeError());
-    }
-    const auto desc = icon.Unwrap();
-    const auto output = context.coordinateSpace.ToOutput(rect);
-    return context.canvas.AddImage(
-        desc.texture, {.x = output.x, .y = output.y},
-        {.x = output.x + output.width, .y = output.y + output.height},
-        {.u0 = desc.uv.u0, .v0 = desc.uv.v0, .u1 = desc.uv.u1, .v1 = desc.uv.v1}, tint);
-}
-
-void DrawButtonBackground(DrawContext& context, const EditorUiPreviewRect& rect,
-                          const Interaction& interaction, bool active = false,
-                          bool drawRestingBorder = false) {
-    if (interaction.pressed) {
-        DrawInsetSurface(context, rect);
-        if (active) {
-            HorizontalLine(context.drawList, rect.x + 3.0F, rect.x + rect.width - 3.0F,
-                           rect.y + rect.height - 2.0F, context.palette.accent, 2.0F);
-        }
-    } else if (active) {
-        Fill(context.drawList, rect, context.palette.surfaceSelected, 1.5F);
-        HorizontalLine(context.drawList, rect.x + 3.0F, rect.x + rect.width - 3.0F,
-                       rect.y + rect.height - 2.0F, context.palette.accent, 2.0F);
-    } else if (interaction.hovered) {
-        Fill(context.drawList, rect, context.palette.raisedHover, 1.5F);
-    } else if (drawRestingBorder) {
-        DrawFlatSurface(context, rect, context.palette.raised);
-    }
-}
-
-[[nodiscard]] auto DrawIconButton(DrawContext& context, const char* id,
-                                  const EditorUiPreviewRect& rect,
-                                  ui_theme::EditorIconRole iconRole, bool active = false,
-                                  float iconSize = 18.0F, ImU32 restingTint = 0xFFFFFFFFU)
-    -> Result<bool> {
-    const Interaction interaction = Hit(context, id, rect);
-    DrawButtonBackground(context, rect, interaction, active);
-    const ImU32 tint = interaction.hovered ? context.palette.text : restingTint;
-    auto iconResult = Icon(context, iconRole,
-                           {rect.x + (rect.width - iconSize) * 0.5F,
-                            rect.y + (rect.height - iconSize) * 0.5F, iconSize, iconSize},
-                           tint);
-    if (iconResult.IsErr()) {
-        return Result<bool>::Err(std::move(iconResult).TakeError());
-    }
-    return Result<bool>::Ok(interaction.clicked);
-}
 
 [[nodiscard]] auto ResolveContextToolbarFonts(const DrawContext& context)
     -> Result<EditorContextToolbarFonts> {
@@ -1488,14 +1168,6 @@ constexpr std::array<std::string_view, kEditorUiPreviewInspectorSectionCount> kI
 
 [[nodiscard]] auto DrawRightSide(DrawContext& context, const EditorUiPreviewLayout& layout)
     -> Result<void> {
-    const EditorUiPreviewRect parent{
-        layout.scenePanel.x,
-        layout.scenePanel.y,
-        layout.scenePanel.width,
-        layout.contextInspector.y + layout.contextInspector.height - layout.scenePanel.y,
-    };
-    Fill(context.drawList, parent, context.palette.canvas, kWorkspacePanelRounding);
-
     auto hierarchy = DrawSceneHierarchySurface(context, layout.scenePanel);
     if (hierarchy.IsErr()) {
         return hierarchy;
@@ -1793,7 +1465,6 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     }
     DrawContext context{
         .coordinateSpace = coordinateSpace.Unwrap(),
-        .drawList = PreviewDrawList{*ImGui::GetWindowDrawList(), coordinateSpace.Unwrap()},
         .canvas = canvas,
         .foregroundCanvas = foregroundCanvas,
         .dguiContext = dguiFrame.Context(),
@@ -1834,7 +1505,56 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
                                            ? workTrayLayout.drawer.min.y
                                            : activeLayout.viewport.y + activeLayout.viewport.height;
 
-    Fill(context.drawList, activeLayout.workspaceBackground, context.palette.canvas);
+    const auto toDguiRect = [&](const EditorUiPreviewRect& rect) -> dgui::DguiRect {
+        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
+        return {.min = {.x = output.x, .y = output.y},
+                .max = {.x = output.x + output.width, .y = output.y + output.height}};
+    };
+    std::array<EditorWorkspaceShellDivider, 4> shellDividers{};
+    std::size_t shellDividerCount = 0;
+    const float workspaceTop = activeLayout.toolRail.y;
+    const float workspaceBottom = activeLayout.toolRail.y + activeLayout.toolRail.height;
+    const auto addVerticalDivider = [&](float x) {
+        shellDividers[shellDividerCount++] = {
+            .orientation = EditorWorkspaceShellDividerOrientation::Vertical,
+            .position = context.coordinateSpace.ToOutput(x),
+            .start = context.coordinateSpace.ToOutput(workspaceTop),
+            .end = context.coordinateSpace.ToOutput(workspaceBottom),
+        };
+    };
+    addVerticalDivider(activeLayout.toolRail.x + activeLayout.toolRail.width + 1.0F);
+    if (activeLayout.contextDeck.width > 0.0F) {
+        addVerticalDivider(activeLayout.contextDeck.x + activeLayout.contextDeck.width + 1.0F);
+    }
+    addVerticalDivider(activeLayout.viewport.x + activeLayout.viewport.width + 1.0F);
+    shellDividers[shellDividerCount++] = {
+        .orientation = EditorWorkspaceShellDividerOrientation::Horizontal,
+        .position = context.coordinateSpace.ToOutput(activeLayout.rightPanelSplitter.y + 1.0F),
+        .start = context.coordinateSpace.ToOutput(activeLayout.rightPanelSplitter.x),
+        .end = context.coordinateSpace.ToOutput(activeLayout.rightPanelSplitter.x +
+                                                activeLayout.rightPanelSplitter.width),
+    };
+
+    std::optional<dgui::DguiRect> sceneRightStack;
+    if (page == EditorUiPreviewWorkspacePage::Scene) {
+        sceneRightStack = toDguiRect(
+            {activeLayout.scenePanel.x, activeLayout.scenePanel.y, activeLayout.scenePanel.width,
+             activeLayout.contextInspector.y + activeLayout.contextInspector.height -
+                 activeLayout.scenePanel.y});
+    }
+    const EditorWorkspaceShellDesc shell{
+        .layout = {.workspaceBackground = toDguiRect(activeLayout.workspaceBackground),
+                   .sceneRightStack = sceneRightStack,
+                   .structuralDividers = std::span<const EditorWorkspaceShellDivider>(
+                       shellDividers.data(), shellDividerCount),
+                   .sceneRightStackRounding = context.coordinateSpace.ToOutput(3.0F)},
+        .style = {.canvas = context.palette.canvas},
+    };
+    auto shellBackgrounds = DrawEditorWorkspaceShellBackgrounds(context.canvas, shell);
+    if (shellBackgrounds.IsErr()) {
+        return shellBackgrounds;
+    }
+
     auto drawActiveWorkspace = [&]() -> Result<void> {
         switch (page) {
         case EditorUiPreviewWorkspacePage::Scene: {
@@ -1898,23 +1618,10 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         return tray;
     }
 
-    const float workspaceTop = activeLayout.toolRail.y;
-    const float workspaceBottom = activeLayout.toolRail.y + activeLayout.toolRail.height;
-    VerticalRecessedDivider(context.drawList,
-                            activeLayout.toolRail.x + activeLayout.toolRail.width + 1.0F,
-                            workspaceTop, workspaceBottom, context.palette.canvas);
-    if (activeLayout.contextDeck.width > 0.0F) {
-        VerticalRecessedDivider(context.drawList,
-                                activeLayout.contextDeck.x + activeLayout.contextDeck.width + 1.0F,
-                                workspaceTop, workspaceBottom, context.palette.canvas);
+    auto shellDividerResult = DrawEditorWorkspaceShellDividers(context.foregroundCanvas, shell);
+    if (shellDividerResult.IsErr()) {
+        return shellDividerResult;
     }
-    VerticalRecessedDivider(context.drawList,
-                            activeLayout.viewport.x + activeLayout.viewport.width + 1.0F,
-                            workspaceTop, workspaceBottom, context.palette.canvas);
-    HorizontalRecessedDivider(context.drawList, activeLayout.rightPanelSplitter.x,
-                              activeLayout.rightPanelSplitter.x +
-                                  activeLayout.rightPanelSplitter.width,
-                              activeLayout.rightPanelSplitter.y + 1.0F, context.palette.canvas);
 
     const std::size_t selectedTool = EditorSceneToolIndex(context.state.selectedTool);
     if (selectedTool >= kSceneTools.size()) {

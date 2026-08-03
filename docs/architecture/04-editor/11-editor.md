@@ -70,6 +70,9 @@ filesystem/platform/application operations.
   `duct_editor_surfaces` surface 接收；Workspace Status Bar 同样接收稳定 segment ID、借用 label、
   readiness tone、font/style/layout，并通过 `DuctCompactDivider` 仅绘制短小 segment 分隔。它不伪造
   Command Palette 点击语义，app-private adapter 只负责按 workspace 状态组装同步借用的 view model。
+  Workspace Shell 负责 workspace 底色、Scene 右侧 stack 底板和长结构边界；结构边界的 profile
+  私有于 shell，不冒充短小 component divider。Preview typography bridge 只解析并传递 opaque
+  `UiFontBinding`，不再反查 native font atlas。
   这些 surface 接收
   model/style/fonts/input 并返回 typed intents；Scene Viewport 使用稳定 cell ID、Single / Quad layout、
   typed transport state 和 Work Tray occlusion layout，只返回 owning layout / selection / transport intents；
@@ -104,9 +107,9 @@ filesystem/platform/application operations.
 ## 验证
 
 - `tools/check_ui_architecture_boundaries.py` 锁定 editor widgets、surfaces、framework、panels 和 tools
-  的 native UI 边界；当前 Preview graduation 分支仍明确报告 57 项遗留，全部位于 app-private
-  typography bridge 与尚未毕业的 workspace shell 路径，不能当成已清零。
+  的 native UI 边界；当前 Preview graduation 路径报告 0 项违规，`editor-app` 不再直接 include、
+  调用或链接 native Dear ImGui 绘制 API，历史 preview exact-file allowlist 已删除。
 - backend/DGUI native tests 位于显式 allowlist；其余高层测试只验证纯模型、intent、document
   和 workflow contract。
-- 受保护 preview baseline 位于 `docs/reference/editor-ui/`，作为同一正式 Project Manager surface
-  的视觉回归 oracle。
+- 受保护 preview baseline 位于 `docs/reference/editor-ui/`，25 个确定性 workspace scenario 在
+  2560×1392、100% DPI、maximized 矩阵中做逐像素和 PNG SHA 回归。
