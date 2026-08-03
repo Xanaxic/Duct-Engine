@@ -313,7 +313,7 @@ function Close-CaptureProcess([System.Diagnostics.Process]$Process) {
     }
     $Process.CloseMainWindow() | Out-Null
     if (-not $Process.WaitForExit(3000)) {
-        Stop-Process -Id $Process.Id -Force
+        Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
         $Process.WaitForExit()
     }
 }
