@@ -23,6 +23,8 @@ enum class EditorUiPreviewScenario : std::uint8_t {
     SceneHierarchySets,
     SceneHierarchyCollapsed,
     SceneHierarchyVisibilityLock,
+    ConsoleDefault,
+    OutputDefault,
     MaterialsDefault,
     AnimationDefault,
     ProfilerDefault,

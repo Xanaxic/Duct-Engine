@@ -23,6 +23,8 @@ TEST(EditorUiPreviewScenario, ParsesAndNamesEverySupportedScenario) {
         "scene-hierarchy-sets",
         "scene-hierarchy-collapsed",
         "scene-hierarchy-visibility-lock",
+        "console-default",
+        "output-default",
         "materials-default",
         "animation-default",
         "profiler-default",
@@ -71,6 +73,10 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
          EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::SceneHierarchyVisibilityLock, EditorUiPreviewWorkspacePage::Scene,
          EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::ConsoleDefault, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::OutputDefault, EditorUiPreviewWorkspacePage::Scene,
+         EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::MaterialsDefault, EditorUiPreviewWorkspacePage::Materials,
          EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::AnimationDefault, EditorUiPreviewWorkspacePage::Animation,
@@ -94,6 +100,28 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
         EXPECT_EQ(session.workspace.contextDeckOpen, testCase.contextDeckOpen);
         EXPECT_EQ(session.workspace.toolSections[EditorSceneToolIndex(testCase.selectedTool)][0],
                   testCase.primarySectionExpanded);
+    }
+}
+
+TEST(EditorUiPreviewScenario, InitializesRequestedWorkTrayTabFromCleanDefaults) {
+    struct Case {
+        EditorUiPreviewScenario scenario;
+        std::size_t trayTab;
+    };
+    constexpr Case kCases[]{
+        {EditorUiPreviewScenario::SceneDefault, 0},
+        {EditorUiPreviewScenario::ConsoleDefault, 1},
+        {EditorUiPreviewScenario::OutputDefault, 2},
+    };
+
+    for (const Case& testCase : kCases) {
+        EditorUiPreviewSession session;
+        session.workspace.trayTab = 2;
+
+        auto initialized = InitializeEditorUiPreviewScenario(testCase.scenario, session);
+
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        EXPECT_EQ(session.workspace.trayTab, testCase.trayTab);
     }
 }
 

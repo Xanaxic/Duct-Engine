@@ -27,6 +27,7 @@ struct ScenarioEntry {
     bool contextDeckOpen = true;
     bool collapsePrimaryToolSection = false;
     HierarchyScenarioState hierarchy = HierarchyScenarioState::Default;
+    std::size_t trayTab = 0;
 };
 
 constexpr std::array kScenarios{
@@ -62,6 +63,12 @@ constexpr std::array kScenarios{
                   "scene-hierarchy-visibility-lock", EditorUiPreviewWorkspacePage::Scene,
                   EditorSceneTool::Select, true, false,
                   HierarchyScenarioState::SelectedHiddenLocked},
+    ScenarioEntry{EditorUiPreviewScenario::ConsoleDefault, "console-default",
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Default, 1},
+    ScenarioEntry{EditorUiPreviewScenario::OutputDefault, "output-default",
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Default, 2},
     ScenarioEntry{EditorUiPreviewScenario::MaterialsDefault, "materials-default",
                   EditorUiPreviewWorkspacePage::Materials},
     ScenarioEntry{EditorUiPreviewScenario::AnimationDefault, "animation-default",
@@ -109,6 +116,7 @@ auto InitializeEditorUiPreviewScenario(EditorUiPreviewScenario scenario,
     session.surface.activeWorkspacePage = entry->page;
     session.workspace.selectedTool = entry->selectedSceneTool;
     session.workspace.contextDeckOpen = entry->contextDeckOpen;
+    session.workspace.trayTab = entry->trayTab;
     if (entry->collapsePrimaryToolSection) {
         session.workspace.toolSections[EditorSceneToolIndex(entry->selectedSceneTool)][0] = false;
     }
