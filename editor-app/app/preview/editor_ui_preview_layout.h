@@ -81,12 +81,4 @@ BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
                            const EditorUiPreviewMetrics& metrics = EditorUiPreviewMetrics{})
     -> Result<EditorUiPreviewLayout>;
 
-// Exposed so callers that resize the viewport after layout (e.g. the Scene page
-// reclaiming the collapsed context deck) can rebuild the cells instead of shifting
-// stale ones.
-[[nodiscard]] auto
-BuildEditorUiPreviewViewportCells(const EditorUiPreviewRect& viewport,
-                                  float gap = EditorUiPreviewMetrics{}.viewportCellGap)
-    -> Result<std::array<EditorUiPreviewRect, 4>>;
-
 } // namespace duct::editor

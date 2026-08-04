@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <string_view>
 #include <utility>
@@ -52,33 +51,6 @@ constexpr std::array<std::string_view, 3> kViewportStats{
     return found == kViewportCells.end()
                ? kViewportCells.size()
                : static_cast<std::size_t>(std::distance(kViewportCells.begin(), found));
-}
-
-[[nodiscard]] auto ToOutputRect(const EditorUiPreviewRect& rect, float scale) noexcept
-    -> dgui::DguiRect {
-    return {.min = {.x = rect.x * scale, .y = rect.y * scale},
-            .max = {.x = (rect.x + rect.width) * scale, .y = (rect.y + rect.height) * scale}};
-}
-
-[[nodiscard]] auto BuildOutputLayout(const EditorUiPreviewSceneViewportDesc& desc)
-    -> Result<EditorSceneViewportLayout> {
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
-        return Result<EditorSceneViewportLayout>::Err(
-            ErrorCode::InvalidData, "Preview Scene Viewport requires a positive UI scale",
-            ErrorSubsystem::Editor);
-    }
-    EditorSceneViewportLayout layout{
-        .viewport = ToOutputRect(desc.logicalViewport, desc.uiScale),
-        .occludedBottom = desc.logicalOccludedBottom * desc.uiScale,
-    };
-    for (std::size_t index = 0; index < layout.cells.size(); ++index) {
-        layout.cells[index] = ToOutputRect(desc.logicalCells[index], desc.uiScale);
-    }
-    auto valid = ValidateEditorSceneViewportLayout(layout);
-    if (valid.IsErr()) {
-        return Result<EditorSceneViewportLayout>::Err(std::move(valid).TakeError());
-    }
-    return Result<EditorSceneViewportLayout>::Ok(layout);
 }
 
 } // namespace
@@ -167,22 +139,6 @@ auto ApplyEditorUiPreviewSceneViewportResult(EditorUiPreviewWorkspaceState& stat
     }
     state = std::move(next);
     return Result<void>::Ok();
-}
-
-auto DrawEditorUiPreviewSceneViewport(dgui::DguiCanvas& canvas,
-                                      EditorUiPreviewWorkspaceState& state,
-                                      const EditorUiPreviewSceneViewportDesc& desc)
-    -> Result<void> {
-    DUCT_TRY_ASSIGN(auto model, BuildEditorUiPreviewSceneViewportModel(state));
-    DUCT_TRY_ASSIGN(auto layout, BuildOutputLayout(desc));
-    DUCT_TRY_ASSIGN(auto result, DrawEditorSceneViewport(
-                                     canvas, {.layout = layout,
-                                              .model = model,
-                                              .fonts = desc.fonts,
-                                              .style = desc.style,
-                                              .uiScale = desc.uiScale,
-                                              .interactionEnabled = desc.interactionEnabled}));
-    return ApplyEditorUiPreviewSceneViewportResult(state, result);
 }
 
 } // namespace duct::editor

@@ -1,6 +1,7 @@
 #include "editor_ui_preview_layout.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/editor_surfaces/editor_workspace_layout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -61,28 +62,6 @@ auto ScaleEditorUiPreviewMetrics(const EditorUiPreviewMetrics& metrics, float sc
     return Result<EditorUiPreviewMetrics>::Ok(scaled);
 }
 
-auto BuildEditorUiPreviewViewportCells(const EditorUiPreviewRect& viewport, float gap)
-    -> Result<std::array<EditorUiPreviewRect, 4>> {
-    using Cells = std::array<EditorUiPreviewRect, 4>;
-    if (!std::isfinite(viewport.width) || !std::isfinite(viewport.height) || !std::isfinite(gap) ||
-        gap < 0.0F || viewport.width <= gap || viewport.height <= gap) {
-        return Result<Cells>::Err(
-            ErrorCode::InvalidData,
-            "Editor UI preview viewport must be finite and larger than the quad-split gap",
-            ErrorSubsystem::Editor);
-    }
-    const float cellWidth = (viewport.width - gap) * 0.5F;
-    const float cellHeight = (viewport.height - gap) * 0.5F;
-    const float rightX = viewport.x + cellWidth + gap;
-    const float bottomY = viewport.y + cellHeight + gap;
-    return Result<Cells>::Ok(Cells{
-        EditorUiPreviewRect{viewport.x, viewport.y, cellWidth, cellHeight},
-        EditorUiPreviewRect{rightX, viewport.y, cellWidth, cellHeight},
-        EditorUiPreviewRect{viewport.x, bottomY, cellWidth, cellHeight},
-        EditorUiPreviewRect{rightX, bottomY, cellWidth, cellHeight},
-    });
-}
-
 auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
                                 const EditorUiPreviewMetrics& metrics)
     -> Result<EditorUiPreviewLayout> {
@@ -133,11 +112,18 @@ auto BuildEditorUiPreviewLayout(float logicalWidth, float logicalHeight,
     layout.contextDeck = {contextDeckX, workspaceY, metrics.contextDeckWidth,
                           workspaceBottom - workspaceY};
     layout.viewport = {viewportX, workspaceY, viewportWidth, contentHeight};
-    auto cellsResult = BuildEditorUiPreviewViewportCells(layout.viewport, metrics.viewportCellGap);
+    auto cellsResult = BuildEditorWorkspaceViewportCells({.x = layout.viewport.x,
+                                                          .y = layout.viewport.y,
+                                                          .width = layout.viewport.width,
+                                                          .height = layout.viewport.height},
+                                                         metrics.viewportCellGap);
     if (cellsResult.IsErr()) {
         return Result<EditorUiPreviewLayout>::Err(std::move(cellsResult).TakeError());
     }
-    layout.viewportCells = cellsResult.Unwrap();
+    for (std::size_t index = 0; index < layout.viewportCells.size(); ++index) {
+        const EditorWorkspaceRect& cell = cellsResult.Unwrap()[index];
+        layout.viewportCells[index] = {cell.x, cell.y, cell.width, cell.height};
+    }
     layout.viewportToolbar = {viewportX, workspaceY, viewportWidth, metrics.viewportToolbarHeight};
     layout.scenePanel = {rightX, workspaceY, metrics.rightPanelWidth, sceneHeight};
     layout.rightPanelSplitter = {rightX, workspaceY + sceneHeight, metrics.rightPanelWidth,

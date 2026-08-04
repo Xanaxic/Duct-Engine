@@ -34,7 +34,7 @@ Editor 的唯一实现。
   filled convex polygon 和当前滚轮/拖拽/键盘输入；Materials 与 Animation 已成为对应 primitive
   的真实 consumer。
 - 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
-- Editor Preview 已有 21 场景 app-owned GPU readback 自动截图矩阵，并以 exact pixel / PNG hash
+- Editor Preview 已有 25 场景 app-owned GPU readback 自动截图矩阵，并以 exact pixel / PNG hash
   阻止迁移中的视觉退化。
 
 ## 3. 最终运行路径
@@ -104,7 +104,8 @@ Preview 用固定 fixture 构造同样的 ViewModel 和 UiState；正式 Workben
 
 当前检查点：Scene / Materials / Animation / Profiler 四个默认页、Console / Output Log 默认状态，
 以及 Scene 七种工具、Context Deck 关闭、Select 主区折叠、Hierarchy 的 Layers / Sets、目录折叠、
-可见/锁定、Viewport Quad 和 Transport Playing / Paused 共 21 个状态已纳入
+可见/锁定、Viewport Quad、Scene Transport Playing / Paused、Materials Preview Paused、
+Animation Transport Playing / Paused 和 Profiler Capturing 共 25 个状态已纳入
 typed scenario matrix，
 统一使用 app-owned GPU readback。主视觉基准来自当前真实 2560×1440 显示器的最大化工作区：
 100% DPI、client/framebuffer 2560×1392；每个场景均要求三次独立启动的像素 SHA-256 与批准
@@ -256,17 +257,26 @@ owner 已接入该 surface；本批只闭合 approved Preview 的视觉与状态
 Workspace Status Bar graduation 已完成 shared surface：无状态 `EditorStatusBarSurface` 只消费显式
 model/style/font 并绘制 page/tool、task、asset、renderer、FPS、ready/warning/error 状态；Preview adapter
 负责从 Session fixture 构造 model。对应状态合同和 Scene / Materials / Animation / Profiler 的视觉场景
-已进入测试与 21 场景矩阵。这不代表正式 task/asset/render diagnostic owner 已接通。
+已进入测试与当前 25 场景矩阵。这不代表正式 task/asset/render diagnostic owner 已接通。
 
 Workspace Shell 的批准背景与结构分割线也已进入无状态 `EditorWorkspaceShellSurface`；旧
 `editor_ui_preview_divider.h`、Preview native typography bridge、`editor-app` 对 `imgui::imgui` 的临时
-链接和 checker exact-file 豁免均已删除。`editor_ui_preview_workspace.cpp` 当前为 1650 行，Preview
-graduation 路径的 UI architecture boundary checker 报告 0 项违规。
+链接和 checker exact-file 豁免均已删除。
 
-G3 仍未关门：`DrawEditorUiPreviewWorkspace` 仍负责 context-deck 收折后的布局修正、shell divider
-geometry、活动页面 dispatch，以及 Work Tray / Status Bar 的调用顺序。下一批必须把这些组合职责移入
-正式 workspace composition owner，并把 Preview 收缩为 fixture、UiState 投影和 intent 执行 adapter；
-不得把“所有区域已有 shared surface”误写成“正式 Workspace 已接线”。
+Scene Workspace composition graduation 已完成：正式 `EditorWorkspaceLayout` 单点拥有 Context Deck
+收折后的宽度回收、Viewport / Viewport Toolbar / Work Tray 对齐和 Quad cell 重建；无状态
+`EditorSceneWorkspaceSurface` 单点拥有 Scene Context Toolbar、Tool Rail、可选 Context Deck、Viewport、
+Hierarchy 与 Inspector 的绘制顺序、工具目录和快捷键合同，只返回 owning aggregate intents。Preview
+adapter 只构造确定性 fixture/style/layout desc，并把整组 Scene intents 原子应用到 Session 投影；旧的
+Preview Scene 绘制编排和 Viewport draw adapter 已删除。`editor_ui_preview_workspace.cpp` 当前为 1487 行，
+Preview graduation 路径的 UI architecture boundary checker 仍报告 0 项违规，2560×1392 的完整 25
+场景继续逐像素与 PNG SHA-256 命中 G0 baseline。
+
+G3 仍未关门：`DrawEditorUiPreviewWorkspace` 仍负责 shell divider geometry、活动页面 dispatch，以及
+Work Tray / Status Bar 的调用顺序；Materials、Animation 与 Profiler 的 Preview adapter 也仍由该根函数
+分别调用。下一批必须建立正式 workspace root composition owner，把这些跨页面职责和顶层 aggregate
+intent 迁出 Preview，并把 Preview 收缩为 fixture、UiState 投影和 intent 执行 adapter；不得把
+“Scene Workspace 已正式组合”误写成“正式 Workspace 已接线”。
 
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。
@@ -296,7 +306,7 @@ Preview fixture 代替真实 document、selection、asset、viewport 或 command
 - native UI boundary checker、构建、单元测试和视觉矩阵全部通过。
 
 当前检查点：第 3、4 项及 native UI boundary checker 已随 G3 提前闭合；默认 Editor 入口仍未切换，
-Preview route / fixture / adapter 仍存在，构建、完整单元测试和 21 场景视觉矩阵必须在最终切换提交上
+Preview route / fixture / adapter 仍存在，构建、完整单元测试和 25 场景视觉矩阵必须在最终切换提交上
 重新执行。因此 G5 仍未完成。
 
 ## 6. 提交顺序
