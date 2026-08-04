@@ -1,6 +1,6 @@
 # Editor UI Preview 正式化迁移计划
 
-Status: in progress; G0 matrix and Scene Viewport shared surface established
+Status: in progress; G3 shared-surface extraction at workspace-composition close gate; G4 not started
 
 Branch: `codex/editor-ui-preview`
 
@@ -25,16 +25,16 @@ Editor 的唯一实现。
 
 ## 2. 当前问题
 
-- `editor_ui_preview_workspace.cpp` 同时持有绘制算法、布局、交互、临时 UI 状态、假业务数据和
-  页面组合。
-- Preview 剩余工作区仍直接调用 Dear ImGui / `ImDrawList`；架构检查从迁移前的 261 条 native UI
-  边界违规降至当前 60 条，均集中在临时 typography bridge 与尚未毕业的 workspace chrome / status
-  绘制。
+- `editor_ui_preview_workspace.cpp` 已不再持有区域级像素绘制算法或 native UI 调用，但仍构造
+  shell 几何、分派活动页面并编排 Work Tray / Status Bar；它仍是 Preview-only composition owner，
+  尚未达到 G3 完成门。
+- Preview graduation 路径的 native UI 边界已从迁移前的 261 条降至 0 条；临时 typography bridge、
+  `imgui::imgui` Preview 链接和 exact-file checker 豁免均已删除。
 - DGUI 已覆盖 typed foreground、multicolor fill、outline circle、filled ellipse、cubic Bezier、
   filled convex polygon 和当前滚轮/拖拽/键盘输入；Materials 与 Animation 已成为对应 primitive
   的真实 consumer。
 - 正式 `EditorShell` 使用 dockspace，Preview 使用明确的工作区分区；布局 owner 尚未统一。
-- Editor Preview 已有 21 场景 app-owned GPU readback 自动截图矩阵，并以 exact pixel/PNG hash
+- Editor Preview 已有 21 场景 app-owned GPU readback 自动截图矩阵，并以 exact pixel / PNG hash
   阻止迁移中的视觉退化。
 
 ## 3. 最终运行路径
@@ -131,8 +131,7 @@ recessed-divider 算法已成为 native-free 色带数据，raised-surface 通�
 typed layer 区分 Window 与 draw-only Foreground，Tool Rail tooltip 不再取得 native foreground draw
 list。Scene Tool Rail 现已完整改走 typed key/input state、Canvas HitTarget 和 Window/Foreground
 Canvas draw；Q/W/E/R/T/Insert/Shift+A、工具按钮和 Context Deck toggle 的产品语义仍由 Preview
-state owner 持有。Workspace 其余绘制与临时 native-font bridge 留在后续批次。Preview 目录的 raw
-native include owner 从 5 个降到 2 个；后续 shared surface 继续收缩 UI boundary 报告。
+state owner 持有。
 Text input 现可通过 typed source 使用 semantic role 或精确 opaque font binding；固定缓冲区与动态
 字符串两条路径共用同一解析合同，失效 binding 显式报错且不回退 theme font。Canvas 现已提供经过
 矩形几何校验的 multicolor fill，首个真实 consumer 是 Inspector 专用 section header；public contract
@@ -141,8 +140,9 @@ Text input 现可通过 typed source 使用 semantic role 或精确 opaque font 
 线宽和 segment 校验，Materials preview sphere 与 node graph 是首个真实 consumer。Canvas filled
 convex polygon 也已拒绝少于三个顶点、非有限坐标和非严格凸序列，Animation dope-sheet key 是首个
 真实 consumer。DGUI typed key contract 现覆盖 Console 所需的 Enter / Tab / Up / Down；透明文本输入
-style 可显式绑定正文与 placeholder 颜色而不泄漏 native style。2560×1392 的 21 个批准场景 GPU 捕获
-均与 G0 baseline 逐字节一致。
+style 可显式绑定正文与 placeholder 颜色而不泄漏 native style。Preview typography 现只返回
+`UiFontBinding`，上层 public header 不再暴露 native font 类型；UI architecture boundary checker
+报告 0 项违规。2560×1392 的 21 个批准场景 GPU 捕获均与 G0 baseline 逐字节一致。
 
 ### G2 — 建立 Editor Visual Kit
 
@@ -253,6 +253,21 @@ UI boundary 报告由 70 项降至 60 项；新增 Quad / Playing / Paused 基�
 exact pixel 与 PNG SHA-256 命中 G0 baseline。这不代表正式 scene texture、camera navigation 或 play-mode
 owner 已接入该 surface；本批只闭合 approved Preview 的视觉与状态合同。
 
+Workspace Status Bar graduation 已完成 shared surface：无状态 `EditorStatusBarSurface` 只消费显式
+model/style/font 并绘制 page/tool、task、asset、renderer、FPS、ready/warning/error 状态；Preview adapter
+负责从 Session fixture 构造 model。对应状态合同和 Scene / Materials / Animation / Profiler 的视觉场景
+已进入测试与 21 场景矩阵。这不代表正式 task/asset/render diagnostic owner 已接通。
+
+Workspace Shell 的批准背景与结构分割线也已进入无状态 `EditorWorkspaceShellSurface`；旧
+`editor_ui_preview_divider.h`、Preview native typography bridge、`editor-app` 对 `imgui::imgui` 的临时
+链接和 checker exact-file 豁免均已删除。`editor_ui_preview_workspace.cpp` 当前为 1650 行，Preview
+graduation 路径的 UI architecture boundary checker 报告 0 项违规。
+
+G3 仍未关门：`DrawEditorUiPreviewWorkspace` 仍负责 context-deck 收折后的布局修正、shell divider
+geometry、活动页面 dispatch，以及 Work Tray / Status Bar 的调用顺序。下一批必须把这些组合职责移入
+正式 workspace composition owner，并把 Preview 收缩为 fixture、UiState 投影和 intent 执行 adapter；
+不得把“所有区域已有 shared surface”误写成“正式 Workspace 已接线”。
+
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。
 
@@ -266,6 +281,12 @@ widgets/surfaces 绘制。
 
 完成门：正常 Editor 和 Preview 对同一状态产生同一组件树与视觉结果。
 
+当前检查点：尚未开始。正式产品入口仍由 `EditorWorkbench::Draw` 构造
+`EditorShellDrawDesc` 并调用旧 `EditorShell::Draw`；`EditorPanelRegistry`、`EditorLayoutManager` 和
+`DguiDockLayoutService` 仍由 Workbench 持有。计划中的 `EditorWorkspaceViewModel`、
+`EditorWorkspaceUiState`、`EditorWorkspaceIntent` 与正式 Workspace route 尚无源码定义。G4 不得使用
+Preview fixture 代替真实 document、selection、asset、viewport 或 command owner。
+
 ### G5 — 切换与清理
 
 - 默认 Editor 入口切到新 workspace surfaces。
@@ -273,6 +294,10 @@ widgets/surfaces 绘制。
 - 删除 `editor-app` 对 `imgui::imgui` 的 Preview 临时链接。
 - 删除架构检查临时豁免。
 - native UI boundary checker、构建、单元测试和视觉矩阵全部通过。
+
+当前检查点：第 3、4 项及 native UI boundary checker 已随 G3 提前闭合；默认 Editor 入口仍未切换，
+Preview route / fixture / adapter 仍存在，构建、完整单元测试和 21 场景视觉矩阵必须在最终切换提交上
+重新执行。因此 G5 仍未完成。
 
 ## 6. 提交顺序
 
