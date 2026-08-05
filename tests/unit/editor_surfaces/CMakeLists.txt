@@ -15,6 +15,7 @@ duct_add_gtest(duct_test_editor_surfaces
         test_editor_status_bar_surface_contract.cpp
         test_editor_workspace_layout.cpp
         test_editor_workspace_shell_surface_contract.cpp
+        test_editor_workspace_surface_contract.cpp
         test_editor_work_tray_region_surface_contract.cpp
         test_editor_work_tray_surface_contract.cpp
         test_project_manager_surface_controls.cpp

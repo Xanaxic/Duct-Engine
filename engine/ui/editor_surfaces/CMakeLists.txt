@@ -40,6 +40,8 @@ add_library(duct_editor_surfaces STATIC
     editor_workspace_layout.cpp
     editor_workspace_shell_surface.h
     editor_workspace_shell_surface.cpp
+    editor_workspace_surface.h
+    editor_workspace_surface.cpp
     editor_context_toolbar_surface.h
     editor_context_toolbar_surface.cpp
     editor_global_toolbar_surface.h
