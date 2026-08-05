@@ -10,19 +10,6 @@ namespace {
 
 using namespace duct::editor;
 
-TEST(EditorUiPreviewWorkTray, ComputesTheSameDrawerTopConsumedByTheViewport) {
-    EditorUiPreviewWorkspaceState state;
-    EditorUiPreviewLayout layout;
-    layout.viewport = {300.0F, 100.0F, 1800.0F, 800.0F};
-    layout.workTray = {300.0F, 904.0F, 1800.0F, 29.0F};
-
-    auto workTray = BuildEditorUiPreviewWorkTrayLayout(state, layout);
-
-    ASSERT_TRUE(workTray.IsOk()) << workTray.GetError().Message();
-    EXPECT_FLOAT_EQ(workTray.Unwrap().drawer.min.y, 633.0F);
-    EXPECT_FLOAT_EQ(workTray.Unwrap().content.min.y, 662.0F);
-}
-
 TEST(EditorUiPreviewWorkTray, FrameFixtureOwnsEveryBorrowedTabModel) {
     EditorUiPreviewWorkspaceState state;
 

@@ -4,9 +4,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <string>
-#include <utility>
 
 namespace duct::editor {
 
@@ -21,38 +19,24 @@ constexpr std::array kRightSegments{
                                 EditorStatusBarTextTone::Strong},
 };
 
-[[nodiscard]] auto ToOutputRect(const EditorUiPreviewRect& rect, float uiScale) noexcept
-    -> dgui::DguiRect {
-    return {.min = {.x = rect.x * uiScale, .y = rect.y * uiScale},
-            .max = {.x = (rect.x + rect.width) * uiScale, .y = (rect.y + rect.height) * uiScale}};
-}
-
 } // namespace
 
-auto DrawEditorUiPreviewStatusBar(dgui::DguiCanvas& canvas,
-                                  const EditorUiPreviewWorkspaceState& state,
-                                  EditorUiPreviewWorkspacePage page,
-                                  std::string_view sceneToolLabel,
-                                  const EditorUiPreviewStatusBarDesc& desc) -> Result<void> {
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor preview Status Bar requires a positive UI scale",
-                                 ErrorSubsystem::Editor);
-    }
-
-    std::array<EditorStatusBarSegmentModel, 3> left{};
-    std::string dynamicPrimary;
-    std::string dynamicTertiary;
+auto EditorUiPreviewStatusBarFrameModel::Model(const EditorUiPreviewWorkspaceState& state,
+                                               EditorUiPreviewWorkspacePage page,
+                                               std::string_view sceneToolLabel)
+    -> Result<EditorStatusBarModel> {
+    dynamicPrimary.clear();
+    dynamicTertiary.clear();
     std::string_view readinessLabel = "Editor Ready";
     EditorStatusBarReadinessTone readinessTone = EditorStatusBarReadinessTone::Ready;
     switch (page) {
     case EditorUiPreviewWorkspacePage::Scene:
         if (sceneToolLabel.empty()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Editor preview Scene Status Bar requires a tool label",
-                                     ErrorSubsystem::Editor);
+            return Result<EditorStatusBarModel>::Err(
+                ErrorCode::InvalidData, "Editor preview Scene Status Bar requires a tool label",
+                ErrorSubsystem::Editor);
         }
-        left = {
+        leftSegments = {
             EditorStatusBarSegmentModel{"selection", "1 Object Selected",
                                         EditorStatusBarTextTone::Secondary},
             EditorStatusBarSegmentModel{"tool", sceneToolLabel, EditorStatusBarTextTone::Muted},
@@ -69,7 +53,7 @@ auto DrawEditorUiPreviewStatusBar(dgui::DguiCanvas& canvas,
     case EditorUiPreviewWorkspacePage::Materials: {
         constexpr std::array<std::string_view, 3> kNodes{"Painted Steel Texture", "Multiply",
                                                          "Material Output"};
-        left = {
+        leftSegments = {
             EditorStatusBarSegmentModel{"material", "M_PaintedSteel_Worn",
                                         EditorStatusBarTextTone::Secondary},
             EditorStatusBarSegmentModel{"node",
@@ -87,7 +71,7 @@ auto DrawEditorUiPreviewStatusBar(dgui::DguiCanvas& canvas,
         constexpr std::array<std::string_view, 5> kTracks{"Root Motion", "Pelvis", "Spine", "Arm_R",
                                                           "Tank_Handle"};
         dynamicTertiary = "Frame " + std::to_string(state.animationFrame) + " · 30 fps";
-        left = {
+        leftSegments = {
             EditorStatusBarSegmentModel{"clip", "AN_Foundry_Idle",
                                         EditorStatusBarTextTone::Secondary},
             EditorStatusBarSegmentModel{
@@ -108,7 +92,7 @@ auto DrawEditorUiPreviewStatusBar(dgui::DguiCanvas& canvas,
     case EditorUiPreviewWorkspacePage::Profiler: {
         constexpr std::array<std::string_view, 3> kDomains{"CPU", "GPU", "Memory"};
         dynamicPrimary = "Frame " + std::to_string(state.profilerFrame);
-        left = {
+        leftSegments = {
             EditorStatusBarSegmentModel{"frame", dynamicPrimary,
                                         EditorStatusBarTextTone::Secondary},
             EditorStatusBarSegmentModel{
@@ -124,22 +108,14 @@ auto DrawEditorUiPreviewStatusBar(dgui::DguiCanvas& canvas,
         break;
     }
     default:
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor preview Status Bar page is outside its domain",
-                                 ErrorSubsystem::Editor);
+        return Result<EditorStatusBarModel>::Err(
+            ErrorCode::InvalidData, "Editor preview Status Bar page is outside its domain",
+            ErrorSubsystem::Editor);
     }
-
-    const dgui::DguiRect outputRect = ToOutputRect(desc.logicalRect, desc.uiScale);
-    return DrawEditorStatusBar(
-        canvas, {.layout = {.rect = outputRect,
-                            .topBorderY = std::floor(desc.logicalRect.y) * desc.uiScale},
-                 .model = {.leftSegments = left,
-                           .rightSegments = kRightSegments,
-                           .readinessLabel = readinessLabel,
-                           .readinessTone = readinessTone},
-                 .fonts = desc.fonts,
-                 .style = desc.style,
-                 .uiScale = desc.uiScale});
+    return Result<EditorStatusBarModel>::Ok({.leftSegments = leftSegments,
+                                             .rightSegments = kRightSegments,
+                                             .readinessLabel = readinessLabel,
+                                             .readinessTone = readinessTone});
 }
 
 } // namespace duct::editor

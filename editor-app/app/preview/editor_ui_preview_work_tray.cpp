@@ -55,31 +55,6 @@ constexpr std::array kOutputEntries{
                               "scripts/foundry_door.lua:74"},
 };
 
-[[nodiscard]] auto ToDguiRect(const EditorUiPreviewRect& rect) noexcept -> dgui::DguiRect {
-    return {.min = {.x = rect.x, .y = rect.y},
-            .max = {.x = rect.x + rect.width, .y = rect.y + rect.height}};
-}
-
-[[nodiscard]] auto ScaleRect(float scale, const dgui::DguiRect& rect) noexcept -> dgui::DguiRect {
-    return {.min = {.x = rect.min.x * scale, .y = rect.min.y * scale},
-            .max = {.x = rect.max.x * scale, .y = rect.max.y * scale}};
-}
-
-[[nodiscard]] auto ScaleLayout(float scale, const EditorWorkTrayLayout& layout) noexcept
-    -> EditorWorkTrayLayout {
-    return {
-        .strip = ScaleRect(scale, layout.strip),
-        .drawer = ScaleRect(scale, layout.drawer),
-        .resizeHandle = ScaleRect(scale, layout.resizeHandle),
-        .header = ScaleRect(scale, layout.header),
-        .content = ScaleRect(scale, layout.content),
-        .drawerHeight = layout.drawerHeight * scale,
-        .minimumDrawerHeight = layout.minimumDrawerHeight * scale,
-        .maximumDrawerHeight = layout.maximumDrawerHeight * scale,
-        .open = layout.open,
-    };
-}
-
 [[nodiscard]] auto WorkTrayTabFromIndex(std::size_t index) -> Result<EditorWorkTrayTab> {
     switch (index) {
     case 0:
@@ -363,26 +338,6 @@ void ExecuteConsoleCommand(EditorUiPreviewWorkspaceState& state) {
 }
 
 } // namespace
-
-auto BuildEditorUiPreviewWorkTrayLayout(const EditorUiPreviewWorkspaceState& state,
-                                        const EditorUiPreviewLayout& layout)
-    -> Result<EditorWorkTrayLayout> {
-    return ComputeEditorWorkTrayLayout({.viewport = ToDguiRect(layout.viewport),
-                                        .strip = ToDguiRect(layout.workTray),
-                                        .preferredDrawerHeight = state.trayDrawerHeight,
-                                        .uiScale = 1.0F,
-                                        .open = state.trayOpen});
-}
-
-auto ProjectEditorUiPreviewWorkTrayLayout(const EditorWorkTrayLayout& logicalLayout,
-                                          float outputScale) -> Result<EditorWorkTrayLayout> {
-    if (!std::isfinite(outputScale) || outputScale <= 0.0F) {
-        return Result<EditorWorkTrayLayout>::Err(
-            ErrorCode::InvalidData, "Preview Work Tray requires a positive output scale",
-            ErrorSubsystem::Editor);
-    }
-    return Result<EditorWorkTrayLayout>::Ok(ScaleLayout(outputScale, logicalLayout));
-}
 
 auto BuildEditorUiPreviewWorkTrayFrameModel(const EditorUiPreviewWorkspaceState& state)
     -> Result<EditorUiPreviewWorkTrayFrameModel> {

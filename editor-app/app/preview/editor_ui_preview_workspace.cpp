@@ -19,7 +19,7 @@
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_workspace_surface.h"
 #include "engine/ui/editor_surfaces/editor_workspace_layout.h"
-#include "engine/ui/editor_surfaces/editor_workspace_shell_surface.h"
+#include "engine/ui/editor_surfaces/editor_workspace_surface.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -33,6 +33,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -159,29 +160,8 @@ constexpr float kFontPanelTitle = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
 
-[[nodiscard]] auto ToWorkspacePage(EditorUiPreviewWorkspacePage page)
-    -> Result<EditorWorkspacePage> {
-    switch (page) {
-    case EditorUiPreviewWorkspacePage::Scene:
-        return Result<EditorWorkspacePage>::Ok(EditorWorkspacePage::Scene);
-    case EditorUiPreviewWorkspacePage::Materials:
-        return Result<EditorWorkspacePage>::Ok(EditorWorkspacePage::Materials);
-    case EditorUiPreviewWorkspacePage::Animation:
-        return Result<EditorWorkspacePage>::Ok(EditorWorkspacePage::Animation);
-    case EditorUiPreviewWorkspacePage::Profiler:
-        return Result<EditorWorkspacePage>::Ok(EditorWorkspacePage::Profiler);
-    }
-    return Result<EditorWorkspacePage>::Err(
-        ErrorCode::InvalidData, "Editor preview workspace page is invalid", ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] constexpr auto ToWorkspaceRect(const EditorUiPreviewRect& rect) noexcept
     -> EditorWorkspaceRect {
-    return {.x = rect.x, .y = rect.y, .width = rect.width, .height = rect.height};
-}
-
-[[nodiscard]] constexpr auto ToPreviewRect(const EditorWorkspaceRect& rect) noexcept
-    -> EditorUiPreviewRect {
     return {.x = rect.x, .y = rect.y, .width = rect.width, .height = rect.height};
 }
 
@@ -203,25 +183,6 @@ constexpr float kFontAnnotation = 10.0F;
         result.viewportCells[index] = ToWorkspaceRect(layout.viewportCells[index]);
     }
     return result;
-}
-
-[[nodiscard]] auto ApplyWorkspaceLayout(const EditorWorkspaceLayout& source,
-                                        EditorUiPreviewLayout target) -> EditorUiPreviewLayout {
-    target.workspaceBackground = ToPreviewRect(source.workspaceBackground);
-    target.contextToolbar = ToPreviewRect(source.contextToolbar);
-    target.toolRail = ToPreviewRect(source.toolRail);
-    target.contextDeck = ToPreviewRect(source.contextDeck);
-    target.viewport = ToPreviewRect(source.viewport);
-    target.viewportToolbar = ToPreviewRect(source.viewportToolbar);
-    target.scenePanel = ToPreviewRect(source.primarySidePanel);
-    target.rightPanelSplitter = ToPreviewRect(source.sidePanelSplitter);
-    target.contextInspector = ToPreviewRect(source.secondarySidePanel);
-    target.workTray = ToPreviewRect(source.workTray);
-    target.statusBar = ToPreviewRect(source.statusBar);
-    for (std::size_t index = 0; index < target.viewportCells.size(); ++index) {
-        target.viewportCells[index] = ToPreviewRect(source.viewportCells[index]);
-    }
-    return target;
 }
 
 [[nodiscard]] auto BuildContextToolbarStyle(const DrawContext& context) noexcept
@@ -895,12 +856,24 @@ const std::array<EditorInspectorRowModel, 1> kTagRows{
     };
 }
 
-[[nodiscard]] auto ToDguiRect(const DrawContext& context, const EditorUiPreviewRect& rect) noexcept
-    -> dgui::DguiRect {
-    const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
-    return {.min = {.x = output.x, .y = output.y},
-            .max = {.x = output.x + output.width, .y = output.y + output.height}};
-}
+struct EditorUiPreviewScenePageFrame {
+    std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> contextDecks{};
+    std::vector<EditorSceneHierarchyRowModel> hierarchyRows;
+    EditorSceneViewportModel viewport{};
+    std::array<EditorInspectorSectionModel, kEditorUiPreviewInspectorSectionCount>
+        inspectorSections{};
+    std::size_t renderedHierarchyTab = 0;
+};
+
+using EditorUiPreviewWorkspacePageFrame =
+    std::variant<EditorUiPreviewScenePageFrame, EditorWorkspaceMaterialPage,
+                 EditorWorkspaceAnimationPage, EditorWorkspaceProfilerPage>;
+
+struct EditorUiPreviewWorkspaceFrameModel {
+    EditorUiPreviewWorkspacePageFrame page{};
+    EditorUiPreviewWorkTrayFrameModel workTray{};
+    EditorUiPreviewStatusBarFrameModel statusBar{};
+};
 
 [[nodiscard]] auto
 ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t renderedHierarchyTab,
@@ -934,167 +907,136 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawSceneWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout,
-                                      float workTrayOcclusionTop) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto contextDecks, BuildSceneContextDeckModels(context.state));
-    DUCT_TRY_ASSIGN(auto hierarchyRows, BuildPreviewHierarchyModel(context.state));
-    DUCT_TRY_ASSIGN(auto viewportModel, BuildEditorUiPreviewSceneViewportModel(context.state));
-    auto inspectorSections = BuildPreviewInspectorSections(context.state);
+[[nodiscard]] auto BuildScenePageFrame(const EditorUiPreviewWorkspaceState& state)
+    -> Result<EditorUiPreviewScenePageFrame> {
+    EditorUiPreviewScenePageFrame frame;
+    DUCT_TRY_ASSIGN(frame.contextDecks, BuildSceneContextDeckModels(state));
+    DUCT_TRY_ASSIGN(frame.hierarchyRows, BuildPreviewHierarchyModel(state));
+    DUCT_TRY_ASSIGN(frame.viewport, BuildEditorUiPreviewSceneViewportModel(state));
+    frame.inspectorSections = BuildPreviewInspectorSections(state);
+    frame.renderedHierarchyTab = state.sceneTab;
+    return Result<EditorUiPreviewScenePageFrame>::Ok(std::move(frame));
+}
 
-    EditorSceneViewportLayout viewportLayout{
-        .viewport = ToDguiRect(context, layout.viewport),
-        .occludedBottom = context.coordinateSpace.ToOutput(workTrayOcclusionTop),
-    };
-    for (std::size_t index = 0; index < viewportLayout.cells.size(); ++index) {
-        viewportLayout.cells[index] = ToDguiRect(context, layout.viewportCells[index]);
-    }
-
-    const std::size_t renderedHierarchyTab = context.state.sceneTab;
-    auto drawn = DrawEditorSceneWorkspace(
-        context.canvas, context.foregroundCanvas, context.dguiContext,
-        {.layout = {.contextToolbar = ToDguiRect(context, layout.contextToolbar),
-                    .toolRail = ToDguiRect(context, layout.toolRail),
-                    .contextDeck = ToDguiRect(context, layout.contextDeck),
-                    .viewport = viewportLayout,
-                    .hierarchy = ToDguiRect(context, layout.scenePanel),
-                    .inspector = ToDguiRect(context, layout.contextInspector),
-                    .contextDeckHeaderHeight =
-                        context.coordinateSpace.ToOutput(layout.viewportToolbar.height)},
-         .model = {.selectedTool = context.state.selectedTool,
-                   .contextDeckOpen = context.state.contextDeckOpen,
-                   .contextToolbar = BuildSceneContextToolbarModel(context.state),
-                   .contextDecks = std::move(contextDecks),
-                   .viewport = viewportModel,
-                   .hierarchy = {.activeTab =
-                                     static_cast<EditorSceneHierarchyTab>(renderedHierarchyTab),
-                                 .rows = hierarchyRows,
-                                 .filter = context.state.sceneTreeFilters[renderedHierarchyTab],
-                                 .scrollOffset =
-                                     context.state.sceneTreeScrollOffsets[renderedHierarchyTab]},
-                   .inspector = {.identity = {.name = "PR_Duct_Module_01",
-                                              .typeLabel = "Static Mesh Actor",
-                                              .status = "Static",
-                                              .icon = ui_theme::EditorIconRole::EditorMesh,
-                                              .locked = true},
-                                 .sections = inspectorSections,
-                                 .scrollOffset = context.state.inspectorScroll}},
-         .fonts = {.panelTitle = context.typography.panelTitleBinding,
-                   .deckSectionTitle = context.typography.deckSectionTitleBinding,
-                   .body = context.typography.bodyBinding,
-                   .annotation = context.typography.annotationBinding},
-         .style = {.contextToolbar = BuildContextToolbarStyle(context),
-                   .toolRail = {.surface = context.palette.toolbar,
-                                .selectedSurface = context.palette.surfaceSelected,
-                                .hoverSurface = context.palette.raisedHover,
-                                .pressedSurface = context.palette.inset,
-                                .pressedBorder = WithAlpha(context.palette.border, 96),
+[[nodiscard]] auto BuildScenePageContent(const DrawContext& context,
+                                         const EditorUiPreviewScenePageFrame& frame)
+    -> EditorWorkspaceScenePage {
+    return {
+        .model =
+            {.selectedTool = context.state.selectedTool,
+             .contextDeckOpen = context.state.contextDeckOpen,
+             .contextToolbar = BuildSceneContextToolbarModel(context.state),
+             .contextDecks = frame.contextDecks,
+             .viewport = frame.viewport,
+             .hierarchy = {.activeTab =
+                               static_cast<EditorSceneHierarchyTab>(frame.renderedHierarchyTab),
+                           .rows = frame.hierarchyRows,
+                           .filter = context.state.sceneTreeFilters[frame.renderedHierarchyTab],
+                           .scrollOffset =
+                               context.state.sceneTreeScrollOffsets[frame.renderedHierarchyTab]},
+             .inspector = {.identity = {.name = "PR_Duct_Module_01",
+                                        .typeLabel = "Static Mesh Actor",
+                                        .status = "Static",
+                                        .icon = ui_theme::EditorIconRole::EditorMesh,
+                                        .locked = true},
+                           .sections = frame.inspectorSections,
+                           .scrollOffset = context.state.inspectorScroll}},
+        .fonts = {.panelTitle = context.typography.panelTitleBinding,
+                  .deckSectionTitle = context.typography.deckSectionTitleBinding,
+                  .body = context.typography.bodyBinding,
+                  .annotation = context.typography.annotationBinding},
+        .style = {.contextToolbar = BuildContextToolbarStyle(context),
+                  .toolRail = {.surface = context.palette.toolbar,
+                               .selectedSurface = context.palette.surfaceSelected,
+                               .hoverSurface = context.palette.raisedHover,
+                               .pressedSurface = context.palette.inset,
+                               .pressedBorder = WithAlpha(context.palette.border, 96),
+                               .accent = context.palette.accent,
+                               .primaryText = context.palette.text,
+                               .secondaryText = context.palette.textSecondary,
+                               .mutedText = context.palette.textMuted,
+                               .tooltipSurface = WithAlpha(context.palette.popup, 248),
+                               .tooltipBorder = WithAlpha(context.palette.borderStrong, 210),
+                               .tooltipShortcut = context.palette.accentHigh},
+                  .contextDeck = {.panel = context.palette.panel,
+                                  .header = context.palette.toolbar,
+                                  .headerShadow = context.palette.shadow,
+                                  .raised = context.palette.raised,
+                                  .raisedHover = context.palette.raisedHover,
+                                  .surfaceSelected = context.palette.surfaceSelected,
+                                  .control = context.palette.control,
+                                  .controlHover = context.palette.controlHover,
+                                  .inset = context.palette.inset,
+                                  .border = context.palette.border,
+                                  .borderStrong = context.palette.borderStrong,
+                                  .accent = context.palette.accent,
+                                  .accentHigh = context.palette.accentHigh,
+                                  .accentBorder = context.palette.accentBorder,
+                                  .axisText = {Srgb(186, 96, 96), Srgb(104, 160, 108),
+                                               Srgb(98, 130, 186)},
+                                  .text = context.palette.text,
+                                  .textSecondary = context.palette.textSecondary,
+                                  .textMuted = context.palette.textMuted,
+                                  .textOnAccent = context.palette.textOnAccent},
+                  .viewport = {.canvas = context.palette.canvas,
+                               .borderStrong = context.palette.borderStrong,
+                               .text = context.palette.text,
+                               .textSecondary = context.palette.textSecondary,
+                               .textMuted = context.palette.textMuted,
+                               .accent = context.palette.accent,
+                               .accentHigh = context.palette.accentHigh,
+                               .shadow = context.palette.shadow,
+                               .success = context.palette.success,
+                               .warning = context.palette.warning,
+                               .error = context.palette.error},
+                  .hierarchy = {.panel = context.palette.browser,
+                                .header = context.palette.toolbar,
+                                .headerShadow = context.palette.shadow,
+                                .inset = context.palette.inset,
+                                .border = context.palette.border,
+                                .raisedHover = context.palette.raisedHover,
+                                .surfaceSelected = context.palette.surfaceSelected,
                                 .accent = context.palette.accent,
-                                .primaryText = context.palette.text,
-                                .secondaryText = context.palette.textSecondary,
-                                .mutedText = context.palette.textMuted,
-                                .tooltipSurface = WithAlpha(context.palette.popup, 248),
-                                .tooltipBorder = WithAlpha(context.palette.borderStrong, 210),
-                                .tooltipShortcut = context.palette.accentHigh},
-                   .contextDeck = {.panel = context.palette.panel,
-                                   .header = context.palette.toolbar,
-                                   .headerShadow = context.palette.shadow,
-                                   .raised = context.palette.raised,
-                                   .raisedHover = context.palette.raisedHover,
-                                   .surfaceSelected = context.palette.surfaceSelected,
-                                   .control = context.palette.control,
-                                   .controlHover = context.palette.controlHover,
-                                   .inset = context.palette.inset,
-                                   .border = context.palette.border,
-                                   .borderStrong = context.palette.borderStrong,
-                                   .accent = context.palette.accent,
-                                   .accentHigh = context.palette.accentHigh,
-                                   .accentBorder = context.palette.accentBorder,
-                                   .axisText = {Srgb(186, 96, 96), Srgb(104, 160, 108),
-                                                Srgb(98, 130, 186)},
-                                   .text = context.palette.text,
-                                   .textSecondary = context.palette.textSecondary,
-                                   .textMuted = context.palette.textMuted,
-                                   .textOnAccent = context.palette.textOnAccent},
-                   .viewport = {.canvas = context.palette.canvas,
+                                .text = context.palette.text,
+                                .textSecondary = context.palette.textSecondary,
+                                .textMuted = context.palette.textMuted},
+                  .inspector = {.panel = context.palette.panel,
+                                .toolbar = context.palette.toolbar,
+                                .inset = context.palette.inset,
+                                .border = context.palette.border,
                                 .borderStrong = context.palette.borderStrong,
+                                .surfaceActive = context.palette.surfaceActive,
+                                .raised = context.palette.raised,
+                                .headerShadow = context.palette.shadow,
+                                .sectionShadow = Srgb(0, 0, 0),
+                                .accent = context.palette.accent,
+                                .accentHigh = context.palette.accentHigh,
                                 .text = context.palette.text,
                                 .textSecondary = context.palette.textSecondary,
                                 .textMuted = context.palette.textMuted,
-                                .accent = context.palette.accent,
-                                .accentHigh = context.palette.accentHigh,
-                                .shadow = context.palette.shadow,
-                                .success = context.palette.success,
-                                .warning = context.palette.warning,
-                                .error = context.palette.error},
-                   .hierarchy = {.panel = context.palette.browser,
-                                 .header = context.palette.toolbar,
-                                 .headerShadow = context.palette.shadow,
-                                 .inset = context.palette.inset,
-                                 .border = context.palette.border,
-                                 .raisedHover = context.palette.raisedHover,
-                                 .surfaceSelected = context.palette.surfaceSelected,
-                                 .accent = context.palette.accent,
-                                 .text = context.palette.text,
-                                 .textSecondary = context.palette.textSecondary,
-                                 .textMuted = context.palette.textMuted},
-                   .inspector = {.panel = context.palette.panel,
-                                 .toolbar = context.palette.toolbar,
-                                 .inset = context.palette.inset,
-                                 .border = context.palette.border,
-                                 .borderStrong = context.palette.borderStrong,
-                                 .surfaceActive = context.palette.surfaceActive,
-                                 .raised = context.palette.raised,
-                                 .headerShadow = context.palette.shadow,
-                                 .sectionShadow = Srgb(0, 0, 0),
-                                 .accent = context.palette.accent,
-                                 .accentHigh = context.palette.accentHigh,
-                                 .text = context.palette.text,
-                                 .textSecondary = context.palette.textSecondary,
-                                 .textMuted = context.palette.textMuted,
-                                 .axisColors = {Srgb(186, 96, 96), Srgb(104, 160, 108),
-                                                Srgb(98, 130, 186)},
-                                 .meshGradient = {Srgb(101, 112, 113), Srgb(48, 55, 56),
-                                                  Srgb(25, 29, 30), Srgb(62, 70, 71)},
-                                 .materialBase = Srgb(53, 51, 47),
-                                 .materialMid = Srgb(91, 87, 78),
-                                 .materialHighlight = Srgb(145, 140, 125),
-                                 .materialOutline = Srgb(118, 115, 105),
-                                 .scrollTrack = Srgb(12, 12, 12, 150),
-                                 .scrollThumb = Srgb(70, 70, 70, 200),
-                                 .scrollThumbHovered = Srgb(92, 92, 92, 220)}},
-         .input = context.inputState,
-         .uiScale = context.coordinateSpace.ToOutput(1.0F),
-         .interactionEnabled = context.interactionEnabled});
-    if (drawn.IsErr()) {
-        return Result<void>::Err(std::move(drawn).TakeError());
-    }
-    return ApplySceneWorkspaceResult(context.state, renderedHierarchyTab, hierarchyRows,
-                                     drawn.Unwrap());
+                                .axisColors = {Srgb(186, 96, 96), Srgb(104, 160, 108),
+                                               Srgb(98, 130, 186)},
+                                .meshGradient = {Srgb(101, 112, 113), Srgb(48, 55, 56),
+                                                 Srgb(25, 29, 30), Srgb(62, 70, 71)},
+                                .materialBase = Srgb(53, 51, 47),
+                                .materialMid = Srgb(91, 87, 78),
+                                .materialHighlight = Srgb(145, 140, 125),
+                                .materialOutline = Srgb(118, 115, 105),
+                                .scrollTrack = Srgb(12, 12, 12, 150),
+                                .scrollThumb = Srgb(70, 70, 70, 200),
+                                .scrollThumbHovered = Srgb(92, 92, 92, 220)}},
+    };
 }
 
-[[nodiscard]] auto DrawMaterialWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
-    -> Result<void> {
+[[nodiscard]] auto BuildMaterialPageContent(const DrawContext& context)
+    -> Result<EditorWorkspaceMaterialPage> {
     auto model = BuildEditorUiPreviewMaterialWorkspaceModel(context.state);
     if (model.IsErr()) {
-        return Result<void>::Err(std::move(model).TakeError());
+        return Result<EditorWorkspaceMaterialPage>::Err(std::move(model).TakeError());
     }
 
-    const auto toDguiRect = [&](const EditorUiPreviewRect& rect) -> dgui::DguiRect {
-        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
-        return {.min = {.x = output.x, .y = output.y},
-                .max = {.x = output.x + output.width, .y = output.y + output.height}};
-    };
-
-    auto result = DrawEditorMaterialWorkspace(
-        context.canvas, context.foregroundCanvas, context.dguiContext,
-        {.layout = {.contextToolbar = toDguiRect(layout.contextToolbar),
-                    .toolRail = toDguiRect(layout.toolRail),
-                    .contextDeck = toDguiRect(layout.contextDeck),
-                    .viewport = toDguiRect(layout.viewport),
-                    .viewportToolbar = toDguiRect(layout.viewportToolbar),
-                    .parameters = toDguiRect(layout.scenePanel),
-                    .inspector = toDguiRect(layout.contextInspector)},
-         .model = model.Unwrap(),
+    return Result<EditorWorkspaceMaterialPage>::Ok(
+        {.model = model.Unwrap(),
          .fonts = {.panelTitle = context.typography.panelTitleBinding,
                    .body = context.typography.bodyBinding,
                    .annotation = context.typography.annotationBinding},
@@ -1126,38 +1068,18 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
                    .previewSphereOuter = Srgb(31, 37, 39),
                    .previewSphereMid = Srgb(53, 62, 65),
                    .previewSphereInner = Srgb(77, 89, 92),
-                   .previewSphereHighlight = Srgb(151, 163, 165, 145)},
-         .uiScale = context.coordinateSpace.ToOutput(1.0F),
-         .interactionEnabled = context.interactionEnabled});
-    if (result.IsErr()) {
-        return Result<void>::Err(std::move(result).TakeError());
-    }
-    return ApplyEditorUiPreviewMaterialWorkspaceResult(context.state, result.Unwrap());
+                   .previewSphereHighlight = Srgb(151, 163, 165, 145)}});
 }
 
-[[nodiscard]] auto DrawAnimationWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
-    -> Result<void> {
+[[nodiscard]] auto BuildAnimationPageContent(const DrawContext& context)
+    -> Result<EditorWorkspaceAnimationPage> {
     auto model = BuildEditorUiPreviewAnimationWorkspaceModel(context.state);
     if (model.IsErr()) {
-        return Result<void>::Err(std::move(model).TakeError());
+        return Result<EditorWorkspaceAnimationPage>::Err(std::move(model).TakeError());
     }
 
-    const auto toDguiRect = [&](const EditorUiPreviewRect& rect) -> dgui::DguiRect {
-        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
-        return {.min = {.x = output.x, .y = output.y},
-                .max = {.x = output.x + output.width, .y = output.y + output.height}};
-    };
-
-    auto result = DrawEditorAnimationWorkspace(
-        context.canvas, context.foregroundCanvas, context.dguiContext,
-        {.layout = {.contextToolbar = toDguiRect(layout.contextToolbar),
-                    .toolRail = toDguiRect(layout.toolRail),
-                    .contextDeck = toDguiRect(layout.contextDeck),
-                    .viewport = toDguiRect(layout.viewport),
-                    .viewportToolbar = toDguiRect(layout.viewportToolbar),
-                    .tracks = toDguiRect(layout.scenePanel),
-                    .inspector = toDguiRect(layout.contextInspector)},
-         .model = model.Unwrap(),
+    return Result<EditorWorkspaceAnimationPage>::Ok(
+        {.model = model.Unwrap(),
          .fonts = {.panelTitle = context.typography.panelTitleBinding,
                    .body = context.typography.bodyBinding,
                    .annotation = context.typography.annotationBinding},
@@ -1189,38 +1111,18 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
                    .rigBoneInner = Srgb(78, 93, 95),
                    .curveX = Srgb(226, 91, 91),
                    .curveY = Srgb(103, 201, 110),
-                   .curveZ = Srgb(91, 145, 225)},
-         .uiScale = context.coordinateSpace.ToOutput(1.0F),
-         .interactionEnabled = context.interactionEnabled});
-    if (result.IsErr()) {
-        return Result<void>::Err(std::move(result).TakeError());
-    }
-    return ApplyEditorUiPreviewAnimationWorkspaceResult(context.state, result.Unwrap());
+                   .curveZ = Srgb(91, 145, 225)}});
 }
 
-[[nodiscard]] auto DrawProfilerWorkspace(DrawContext& context, const EditorUiPreviewLayout& layout)
-    -> Result<void> {
+[[nodiscard]] auto BuildProfilerPageContent(const DrawContext& context)
+    -> Result<EditorWorkspaceProfilerPage> {
     auto model = BuildEditorUiPreviewProfilerWorkspaceModel(context.state);
     if (model.IsErr()) {
-        return Result<void>::Err(std::move(model).TakeError());
+        return Result<EditorWorkspaceProfilerPage>::Err(std::move(model).TakeError());
     }
 
-    const auto toDguiRect = [&](const EditorUiPreviewRect& rect) -> dgui::DguiRect {
-        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
-        return {.min = {.x = output.x, .y = output.y},
-                .max = {.x = output.x + output.width, .y = output.y + output.height}};
-    };
-
-    auto result = DrawEditorProfilerWorkspace(
-        context.canvas, context.foregroundCanvas, context.dguiContext,
-        {.layout = {.contextToolbar = toDguiRect(layout.contextToolbar),
-                    .toolRail = toDguiRect(layout.toolRail),
-                    .contextDeck = toDguiRect(layout.contextDeck),
-                    .viewport = toDguiRect(layout.viewport),
-                    .viewportToolbar = toDguiRect(layout.viewportToolbar),
-                    .hotspots = toDguiRect(layout.scenePanel),
-                    .inspector = toDguiRect(layout.contextInspector)},
-         .model = model.Unwrap(),
+    return Result<EditorWorkspaceProfilerPage>::Ok(
+        {.model = model.Unwrap(),
          .fonts = {.panelTitle = context.typography.panelTitleBinding,
                    .body = context.typography.bodyBinding,
                    .annotation = context.typography.annotationBinding},
@@ -1249,84 +1151,186 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
                    .gpuBar = Srgb(88, 156, 112),
                    .memoryBar = Srgb(76, 124, 166),
                    .laneColors = {Srgb(181, 104, 52), Srgb(75, 132, 170), Srgb(92, 141, 102),
-                                  Srgb(145, 105, 164), Srgb(191, 155, 71)}},
-         .uiScale = context.coordinateSpace.ToOutput(1.0F),
-         .interactionEnabled = context.interactionEnabled});
-    if (result.IsErr()) {
-        return Result<void>::Err(std::move(result).TakeError());
-    }
-    return ApplyEditorUiPreviewProfilerWorkspaceResult(context.state, result.Unwrap());
+                                  Srgb(145, 105, 164), Srgb(191, 155, 71)}}});
 }
-[[nodiscard]] auto DrawWorkTray(DrawContext& context, const EditorWorkTrayLayout& workTrayLayout)
-    -> Result<void> {
+[[nodiscard]] auto BuildWorkTrayContent(const DrawContext& context,
+                                        const EditorUiPreviewWorkTrayFrameModel& frame)
+    -> Result<EditorWorkspaceWorkTrayContent> {
     const auto* bodyFont = context.typography.BindingForLogicalSize(kFontBody);
     const auto* annotationFont = context.typography.BindingForLogicalSize(kFontAnnotation);
     if (bodyFont == nullptr || annotationFont == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Work Tray requires its approved font bindings",
-                                 ErrorSubsystem::Editor);
+        return Result<EditorWorkspaceWorkTrayContent>::Err(
+            ErrorCode::InvalidData, "Work Tray requires its approved font bindings",
+            ErrorSubsystem::Editor);
     }
-    const float outputScale = context.coordinateSpace.ToOutput(1.0F);
-    DUCT_TRY_ASSIGN(auto outputLayout,
-                    ProjectEditorUiPreviewWorkTrayLayout(workTrayLayout, outputScale));
-    DUCT_TRY_ASSIGN(auto frameModel, BuildEditorUiPreviewWorkTrayFrameModel(context.state));
-    DUCT_TRY_ASSIGN(auto model, frameModel.Model(context.state));
-    DUCT_TRY_ASSIGN(
-        auto drawn,
-        DrawEditorWorkTrayRegion(
-            context.canvas, context.dguiContext,
-            {.layout = outputLayout,
-             .model = model,
-             .fonts = {.body = *bodyFont, .annotation = *annotationFont},
-             .style = {.tray = {.canvas = context.palette.canvas,
-                                .browser = context.palette.browser,
-                                .panel = context.palette.panel,
-                                .toolbar = context.palette.toolbar,
-                                .raised = context.palette.raised,
-                                .raisedHover = context.palette.raisedHover,
-                                .inset = context.palette.inset,
-                                .border = context.palette.border,
-                                .borderStrong = context.palette.borderStrong,
-                                .divider = context.palette.divider,
-                                .shadow = context.palette.shadow,
-                                .text = context.palette.text,
-                                .textSecondary = context.palette.textSecondary,
-                                .textMuted = context.palette.textMuted,
-                                .accent = context.palette.accent,
-                                .accentHigh = context.palette.accentHigh,
-                                .surfaceSelected = context.palette.surfaceSelected,
-                                .warning = context.palette.warning,
-                                .error = context.palette.error,
-                                .success = context.palette.success},
-                       .assetBrowser = {.canvas = context.palette.canvas,
-                                        .browser = context.palette.browser,
-                                        .toolbar = context.palette.toolbar,
-                                        .raised = context.palette.raised,
-                                        .raisedHover = context.palette.raisedHover,
-                                        .control = context.palette.control,
-                                        .inset = context.palette.inset,
-                                        .thumbnail = context.palette.thumbnail,
-                                        .popup = context.palette.popup,
-                                        .border = context.palette.border,
-                                        .borderStrong = context.palette.borderStrong,
-                                        .divider = context.palette.divider,
-                                        .text = context.palette.text,
-                                        .textSecondary = context.palette.textSecondary,
-                                        .textMuted = context.palette.textMuted,
-                                        .accent = context.palette.accent,
-                                        .accentHigh = context.palette.accentHigh,
-                                        .surfaceSelected = context.palette.surfaceSelected,
-                                        .folder = Srgb(201, 164, 73),
-                                        .meshStrip = Srgb(91, 132, 172, 200),
-                                        .prefabStrip = Srgb(79, 163, 160, 200),
-                                        .materialBase = Srgb(25, 25, 23),
-                                        .materialMid = Srgb(58, 58, 54),
-                                        .materialHighlight = Srgb(112, 112, 105),
-                                        .textureNeutral = Srgb(66, 61, 53)}},
-             .input = context.inputState,
-             .uiScale = outputScale,
-             .interactionEnabled = context.interactionEnabled}));
-    return ApplyEditorUiPreviewWorkTrayRegionResult(context.state, drawn);
+    DUCT_TRY_ASSIGN(auto model, frame.Model(context.state));
+    return Result<EditorWorkspaceWorkTrayContent>::Ok(
+        {.model = model,
+         .fonts = {.body = *bodyFont, .annotation = *annotationFont},
+         .style = {.tray = {.canvas = context.palette.canvas,
+                            .browser = context.palette.browser,
+                            .panel = context.palette.panel,
+                            .toolbar = context.palette.toolbar,
+                            .raised = context.palette.raised,
+                            .raisedHover = context.palette.raisedHover,
+                            .inset = context.palette.inset,
+                            .border = context.palette.border,
+                            .borderStrong = context.palette.borderStrong,
+                            .divider = context.palette.divider,
+                            .shadow = context.palette.shadow,
+                            .text = context.palette.text,
+                            .textSecondary = context.palette.textSecondary,
+                            .textMuted = context.palette.textMuted,
+                            .accent = context.palette.accent,
+                            .accentHigh = context.palette.accentHigh,
+                            .surfaceSelected = context.palette.surfaceSelected,
+                            .warning = context.palette.warning,
+                            .error = context.palette.error,
+                            .success = context.palette.success},
+                   .assetBrowser = {.canvas = context.palette.canvas,
+                                    .browser = context.palette.browser,
+                                    .toolbar = context.palette.toolbar,
+                                    .raised = context.palette.raised,
+                                    .raisedHover = context.palette.raisedHover,
+                                    .control = context.palette.control,
+                                    .inset = context.palette.inset,
+                                    .thumbnail = context.palette.thumbnail,
+                                    .popup = context.palette.popup,
+                                    .border = context.palette.border,
+                                    .borderStrong = context.palette.borderStrong,
+                                    .divider = context.palette.divider,
+                                    .text = context.palette.text,
+                                    .textSecondary = context.palette.textSecondary,
+                                    .textMuted = context.palette.textMuted,
+                                    .accent = context.palette.accent,
+                                    .accentHigh = context.palette.accentHigh,
+                                    .surfaceSelected = context.palette.surfaceSelected,
+                                    .folder = Srgb(201, 164, 73),
+                                    .meshStrip = Srgb(91, 132, 172, 200),
+                                    .prefabStrip = Srgb(79, 163, 160, 200),
+                                    .materialBase = Srgb(25, 25, 23),
+                                    .materialMid = Srgb(58, 58, 54),
+                                    .materialHighlight = Srgb(112, 112, 105),
+                                    .textureNeutral = Srgb(66, 61, 53)}}});
+}
+
+[[nodiscard]] auto BuildWorkspaceFrameModel(const DrawContext& context)
+    -> Result<EditorUiPreviewWorkspaceFrameModel> {
+    EditorUiPreviewWorkspaceFrameModel frame;
+    switch (context.page) {
+    case EditorUiPreviewWorkspacePage::Scene: {
+        DUCT_TRY_ASSIGN(frame.page, BuildScenePageFrame(context.state));
+        break;
+    }
+    case EditorUiPreviewWorkspacePage::Materials: {
+        DUCT_TRY_ASSIGN(frame.page, BuildMaterialPageContent(context));
+        break;
+    }
+    case EditorUiPreviewWorkspacePage::Animation: {
+        DUCT_TRY_ASSIGN(frame.page, BuildAnimationPageContent(context));
+        break;
+    }
+    case EditorUiPreviewWorkspacePage::Profiler: {
+        DUCT_TRY_ASSIGN(frame.page, BuildProfilerPageContent(context));
+        break;
+    }
+    default:
+        return Result<EditorUiPreviewWorkspaceFrameModel>::Err(
+            ErrorCode::InvalidData, "Editor preview workspace page is invalid",
+            ErrorSubsystem::Editor);
+    }
+    DUCT_TRY_ASSIGN(frame.workTray, BuildEditorUiPreviewWorkTrayFrameModel(context.state));
+    return Result<EditorUiPreviewWorkspaceFrameModel>::Ok(std::move(frame));
+}
+
+[[nodiscard]] auto BuildPageContent(const DrawContext& context,
+                                    const EditorUiPreviewWorkspacePageFrame& frame)
+    -> Result<EditorWorkspacePageContent> {
+    return std::visit(
+        [&](const auto& page) -> Result<EditorWorkspacePageContent> {
+            using Page = std::decay_t<decltype(page)>;
+            if constexpr (std::is_same_v<Page, EditorUiPreviewScenePageFrame>) {
+                return Result<EditorWorkspacePageContent>::Ok(BuildScenePageContent(context, page));
+            } else {
+                return Result<EditorWorkspacePageContent>::Ok(page);
+            }
+        },
+        frame);
+}
+
+[[nodiscard]] auto BuildStatusBarContent(DrawContext& context,
+                                         EditorUiPreviewStatusBarFrameModel& frame)
+    -> Result<EditorWorkspaceStatusBarContent> {
+    DUCT_TRY_ASSIGN(auto selectedToolLabel,
+                    EditorSceneWorkspaceToolLabel(context.state.selectedTool));
+    DUCT_TRY_ASSIGN(auto model, frame.Model(context.state, context.page, selectedToolLabel));
+    return Result<EditorWorkspaceStatusBarContent>::Ok(
+        {.model = model,
+         .fonts = {.body = context.typography.bodyBinding,
+                   .annotation = context.typography.annotationBinding},
+         .style = {.chrome = context.palette.chrome,
+                   .borderStrong = context.palette.borderStrong,
+                   .textSecondary = context.palette.textSecondary,
+                   .textMuted = context.palette.textMuted,
+                   .textSubdued = Srgb(130, 138, 140),
+                   .textStandard = Srgb(170, 177, 179),
+                   .textStrong = Srgb(190, 197, 199),
+                   .success = context.palette.success,
+                   .warning = context.palette.warning,
+                   .error = context.palette.error}});
+}
+
+[[nodiscard]] auto
+ApplyWorkspaceSurfaceResult(EditorUiPreviewWorkspaceState& state,
+                            const EditorUiPreviewWorkspacePageFrame& renderedPage,
+                            const EditorWorkspaceSurfaceResult& result) -> Result<void> {
+    auto next = state;
+    for (const EditorWorkspaceSurfaceIntent& intent : result.intents) {
+        if (const auto* scene = std::get_if<EditorSceneWorkspaceIntent>(&intent)) {
+            const auto* frame = std::get_if<EditorUiPreviewScenePageFrame>(&renderedPage);
+            if (frame == nullptr) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Editor Workspace returned a Scene intent for another active page",
+                    ErrorSubsystem::Editor);
+            }
+            DUCT_TRY(ApplySceneWorkspaceResult(next, frame->renderedHierarchyTab,
+                                               frame->hierarchyRows,
+                                               EditorSceneWorkspaceResult{.intents = {*scene}}));
+        } else if (const auto* material = std::get_if<EditorMaterialWorkspaceIntent>(&intent)) {
+            if (!std::holds_alternative<EditorWorkspaceMaterialPage>(renderedPage)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Editor Workspace returned a Material intent for another active page",
+                    ErrorSubsystem::Editor);
+            }
+            DUCT_TRY(ApplyEditorUiPreviewMaterialWorkspaceResult(
+                next, EditorMaterialWorkspaceResult{.intents = {*material}}));
+        } else if (const auto* animation = std::get_if<EditorAnimationWorkspaceIntent>(&intent)) {
+            if (!std::holds_alternative<EditorWorkspaceAnimationPage>(renderedPage)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Editor Workspace returned an Animation intent for another active page",
+                    ErrorSubsystem::Editor);
+            }
+            DUCT_TRY(ApplyEditorUiPreviewAnimationWorkspaceResult(
+                next, EditorAnimationWorkspaceResult{.intents = {*animation}}));
+        } else if (const auto* profiler = std::get_if<EditorProfilerWorkspaceIntent>(&intent)) {
+            if (!std::holds_alternative<EditorWorkspaceProfilerPage>(renderedPage)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Editor Workspace returned a Profiler intent for another active page",
+                    ErrorSubsystem::Editor);
+            }
+            DUCT_TRY(ApplyEditorUiPreviewProfilerWorkspaceResult(
+                next, EditorProfilerWorkspaceResult{.intents = {*profiler}}));
+        } else if (const auto* workTray = std::get_if<EditorWorkTrayRegionIntent>(&intent)) {
+            DUCT_TRY(ApplyEditorUiPreviewWorkTrayRegionResult(
+                next, EditorWorkTrayRegionResult{.intents = {*workTray}}));
+        }
+    }
+    state = std::move(next);
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -1377,120 +1381,25 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
         .interactionEnabled = interactionEnabled,
     };
 
-    DUCT_TRY_ASSIGN(auto workspacePage, ToWorkspacePage(page));
-    DUCT_TRY_ASSIGN(auto resolvedLayout,
-                    ResolveEditorWorkspaceLayout(ToWorkspaceLayout(layout), workspacePage,
-                                                 state.contextDeckOpen,
-                                                 EditorUiPreviewMetrics{}.viewportCellGap));
-    const EditorUiPreviewLayout activeLayout = ApplyWorkspaceLayout(resolvedLayout, layout);
+    DUCT_TRY_ASSIGN(auto frame, BuildWorkspaceFrameModel(context));
+    DUCT_TRY_ASSIGN(auto pageContent, BuildPageContent(context, frame.page));
+    DUCT_TRY_ASSIGN(auto workTrayContent, BuildWorkTrayContent(context, frame.workTray));
+    DUCT_TRY_ASSIGN(auto statusBarContent, BuildStatusBarContent(context, frame.statusBar));
 
-    auto workTrayLayoutResult = BuildEditorUiPreviewWorkTrayLayout(state, activeLayout);
-    if (workTrayLayoutResult.IsErr()) {
-        return Result<void>::Err(std::move(workTrayLayoutResult).TakeError());
-    }
-    const EditorWorkTrayLayout workTrayLayout = workTrayLayoutResult.Unwrap();
-    const float workTrayOcclusionTop = workTrayLayout.open
-                                           ? workTrayLayout.drawer.min.y
-                                           : activeLayout.viewport.y + activeLayout.viewport.height;
-
-    const auto toDguiRect = [&](const EditorUiPreviewRect& rect) -> dgui::DguiRect {
-        const EditorUiPreviewRect output = context.coordinateSpace.ToOutput(rect);
-        return {.min = {.x = output.x, .y = output.y},
-                .max = {.x = output.x + output.width, .y = output.y + output.height}};
-    };
-    std::array<EditorWorkspaceShellDivider, 4> shellDividers{};
-    std::size_t shellDividerCount = 0;
-    const float workspaceTop = activeLayout.toolRail.y;
-    const float workspaceBottom = activeLayout.toolRail.y + activeLayout.toolRail.height;
-    const auto addVerticalDivider = [&](float x) {
-        shellDividers[shellDividerCount++] = {
-            .orientation = EditorWorkspaceShellDividerOrientation::Vertical,
-            .position = context.coordinateSpace.ToOutput(x),
-            .start = context.coordinateSpace.ToOutput(workspaceTop),
-            .end = context.coordinateSpace.ToOutput(workspaceBottom),
-        };
-    };
-    addVerticalDivider(activeLayout.toolRail.x + activeLayout.toolRail.width + 1.0F);
-    if (activeLayout.contextDeck.width > 0.0F) {
-        addVerticalDivider(activeLayout.contextDeck.x + activeLayout.contextDeck.width + 1.0F);
-    }
-    addVerticalDivider(activeLayout.viewport.x + activeLayout.viewport.width + 1.0F);
-    shellDividers[shellDividerCount++] = {
-        .orientation = EditorWorkspaceShellDividerOrientation::Horizontal,
-        .position = context.coordinateSpace.ToOutput(activeLayout.rightPanelSplitter.y + 1.0F),
-        .start = context.coordinateSpace.ToOutput(activeLayout.rightPanelSplitter.x),
-        .end = context.coordinateSpace.ToOutput(activeLayout.rightPanelSplitter.x +
-                                                activeLayout.rightPanelSplitter.width),
-    };
-
-    std::optional<dgui::DguiRect> sceneRightStack;
-    if (page == EditorUiPreviewWorkspacePage::Scene) {
-        sceneRightStack = toDguiRect(
-            {activeLayout.scenePanel.x, activeLayout.scenePanel.y, activeLayout.scenePanel.width,
-             activeLayout.contextInspector.y + activeLayout.contextInspector.height -
-                 activeLayout.scenePanel.y});
-    }
-    const EditorWorkspaceShellDesc shell{
-        .layout = {.workspaceBackground = toDguiRect(activeLayout.workspaceBackground),
-                   .sceneRightStack = sceneRightStack,
-                   .structuralDividers = std::span<const EditorWorkspaceShellDivider>(
-                       shellDividers.data(), shellDividerCount),
-                   .sceneRightStackRounding = context.coordinateSpace.ToOutput(3.0F)},
-        .style = {.canvas = context.palette.canvas},
-    };
-    auto shellBackgrounds = DrawEditorWorkspaceShellBackgrounds(context.canvas, shell);
-    if (shellBackgrounds.IsErr()) {
-        return shellBackgrounds;
-    }
-
-    auto drawActiveWorkspace = [&]() -> Result<void> {
-        switch (page) {
-        case EditorUiPreviewWorkspacePage::Scene:
-            return DrawSceneWorkspace(context, activeLayout, workTrayOcclusionTop);
-        case EditorUiPreviewWorkspacePage::Materials:
-            return DrawMaterialWorkspace(context, activeLayout);
-        case EditorUiPreviewWorkspacePage::Animation:
-            return DrawAnimationWorkspace(context, activeLayout);
-        case EditorUiPreviewWorkspacePage::Profiler:
-            return DrawProfilerWorkspace(context, activeLayout);
-        }
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor UI preview workspace page is invalid",
-                                 ErrorSubsystem::Editor);
-    };
-
-    auto activeWorkspace = drawActiveWorkspace();
-    if (activeWorkspace.IsErr()) {
-        return activeWorkspace;
-    }
-    auto tray = DrawWorkTray(context, workTrayLayout);
-    if (tray.IsErr()) {
-        return tray;
-    }
-
-    auto shellDividerResult = DrawEditorWorkspaceShellDividers(context.foregroundCanvas, shell);
-    if (shellDividerResult.IsErr()) {
-        return shellDividerResult;
-    }
-
-    DUCT_TRY_ASSIGN(auto selectedToolLabel,
-                    EditorSceneWorkspaceToolLabel(context.state.selectedTool));
-    return DrawEditorUiPreviewStatusBar(
-        context.canvas, context.state, context.page, selectedToolLabel,
-        {.logicalRect = activeLayout.statusBar,
-         .fonts = {.body = context.typography.bodyBinding,
-                   .annotation = context.typography.annotationBinding},
-         .style = {.chrome = context.palette.chrome,
-                   .borderStrong = context.palette.borderStrong,
-                   .textSecondary = context.palette.textSecondary,
-                   .textMuted = context.palette.textMuted,
-                   .textSubdued = Srgb(130, 138, 140),
-                   .textStandard = Srgb(170, 177, 179),
-                   .textStrong = Srgb(190, 197, 199),
-                   .success = context.palette.success,
-                   .warning = context.palette.warning,
-                   .error = context.palette.error},
-         .uiScale = context.coordinateSpace.ToOutput(1.0F)});
+    DUCT_TRY_ASSIGN(auto drawn,
+                    DrawEditorWorkspaceSurface(
+                        context.canvas, context.foregroundCanvas, context.dguiContext,
+                        {.layout = ToWorkspaceLayout(layout),
+                         .page = pageContent,
+                         .workTray = workTrayContent,
+                         .statusBar = statusBarContent,
+                         .shellStyle = {.canvas = context.palette.canvas},
+                         .metrics = {.viewportCellGap = EditorUiPreviewMetrics{}.viewportCellGap,
+                                     .sceneRightStackRounding = 3.0F},
+                         .input = context.inputState,
+                         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+                         .interactionEnabled = context.interactionEnabled}));
+    return ApplyWorkspaceSurfaceResult(context.state, frame.page, drawn);
 }
 
 } // namespace duct::editor

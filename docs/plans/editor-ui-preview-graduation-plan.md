@@ -1,6 +1,6 @@
 # Editor UI Preview 正式化迁移计划
 
-Status: in progress; G3 shared-surface extraction at workspace-composition close gate; G4 not started
+Status: in progress; G3 shared-surface extraction complete; G4 not started
 
 Branch: `codex/editor-ui-preview`
 
@@ -25,9 +25,9 @@ Editor 的唯一实现。
 
 ## 2. 当前问题
 
-- `editor_ui_preview_workspace.cpp` 已不再持有区域级像素绘制算法或 native UI 调用，但仍构造
-  shell 几何、分派活动页面并编排 Work Tray / Status Bar；它仍是 Preview-only composition owner，
-  尚未达到 G3 完成门。
+- `editor_ui_preview_workspace.cpp` 已不再持有区域级像素绘制算法、native UI 调用或 workspace root
+  composition；它只构造本帧 fixture/style，调用一次正式 `EditorWorkspaceSurface`，再把 owning typed
+  intents 原子应用到 Preview Session。
 - Preview graduation 路径的 native UI 边界已从迁移前的 261 条降至 0 条；临时 typography bridge、
   `imgui::imgui` Preview 链接和 exact-file checker 豁免均已删除。
 - DGUI 已覆盖 typed foreground、multicolor fill、outline circle、filled ellipse、cubic Bezier、
@@ -282,11 +282,18 @@ shell 与 Asset Browser / Console / Output Log 活动内容的绘制顺序，同
 architecture boundary checker 仍报告 0 项违规，2560×1392 的完整 25 场景继续逐像素与 PNG SHA-256
 命中 G0 baseline。
 
-G3 仍未关门：`DrawEditorUiPreviewWorkspace` 仍负责 shell divider geometry、活动页面 dispatch，以及
-Work Tray / Status Bar 的调用顺序；Materials、Animation 与 Profiler 的 Preview adapter 也仍由该根函数
-分别调用。下一批必须建立正式 workspace root composition owner，把这些跨页面职责和顶层 aggregate
-intent 迁出 Preview，并把 Preview 收缩为 fixture、UiState 投影和 intent 执行 adapter；不得把
-“Scene Workspace 已正式组合”误写成“正式 Workspace 已接线”。
+Workspace root composition graduation 已完成：正式 `EditorWorkspaceSurface` 以 typed variant 表达唯一
+活动页面，单点解析一份逻辑 `EditorWorkspaceLayout`，拥有 shell background、活动页面、Work Tray、
+结构分割线与 Status Bar 的绘制顺序，并聚合 owning page / Work Tray intents。Scene 的 Context Deck
+状态和 Work Tray 的 preferred height/open state 都由同一份 page/work-tray model 驱动布局；Preview 不再
+重复投影或二次计算 geometry。`DrawEditorUiPreviewWorkspace` 现在只组装具有稳定借用生命周期的 frame
+fixture/style，调用一次正式 root surface，再在一个 Session 副本上执行全部 intents，全部成功后才提交。
+旧 Preview page dispatch、Work Tray layout/project helper、Status Bar draw adapter 和 shell composition
+均已删除；`editor_ui_preview_workspace.cpp` 当前为 1405 行。
+
+G3 已关门：Preview graduation 路径全部通过正式 widgets/surfaces 绘制，Preview 只保留 fixture、Session
+投影与 intent 执行。这里仍不宣称正式 Workspace 已接线；真实 document、selection、asset、viewport、
+command owner 的接入属于 G4。
 
 完成门：`editor_ui_preview_workspace.cpp` 不再是 composition owner，Preview 全部通过正式
 widgets/surfaces 绘制。

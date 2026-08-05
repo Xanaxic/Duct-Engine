@@ -71,8 +71,10 @@ filesystem/platform/application operations.
   readiness tone、font/style/layout，并通过 `DuctCompactDivider` 仅绘制短小 segment 分隔。它不伪造
   Command Palette 点击语义，app-private adapter 只负责按 workspace 状态组装同步借用的 view model。
   Workspace Shell 负责 workspace 底色、Scene 右侧 stack 底板和长结构边界；结构边界的 profile
-  私有于 shell，不冒充短小 component divider。Preview typography bridge 只解析并传递 opaque
-  `UiFontBinding`，不再反查 native font atlas。
+  私有于 shell，不冒充短小 component divider。正式 `EditorWorkspaceSurface` 以 typed variant 表达
+  唯一活动页面，单点解析一份逻辑 workspace layout，并按 shell background、活动页面、Work Tray、
+  shell divider、Status Bar 的固定顺序组合完整 workspace。Preview typography bridge 只解析并传递
+  opaque `UiFontBinding`，不再反查 native font atlas。
   这些 surface 接收
   model/style/fonts/input 并返回 typed intents；Scene Viewport 使用稳定 cell ID、Single / Quad layout、
   typed transport state 和 Work Tray occlusion layout，只返回 owning layout / selection / transport intents；
@@ -99,7 +101,8 @@ filesystem/platform/application operations.
   channel/severity/entry/status 状态；各
   surface 通过 DGUI 单点绘制其 toolbar、deck、主内容和附属面板，只返回 owning typed intents。
   app-private Preview adapter 仅拥有确定性 fixture/catalog、borrowed backing storage、Session 投影和跨
-  Tab 原子 intent 应用，旧 workspace renderer 已删除。正式 Asset Database、Material Graph、Animation
+  页面/Work Tray 原子 intent 应用；Preview 每帧只调用一次正式 root surface，旧 workspace renderer 和
+  Preview-only root composition 已删除。正式 Asset Database、Material Graph、Animation
   document/command 与 Profiler
   sample-query/capture owner、Console backend 与 Output diagnostic source 均尚未接通，本阶段不把
   Preview fixture 伪装为产品数据服务。Console / Output 的 scrollbar 仅在溢出时预留真实 gutter，
