@@ -93,11 +93,14 @@ filesystem/platform/application operations.
 - Asset Browser、Materials、Animation、Profiler 与 Work Tray 已分别成为完整无状态 shared surface：
   Asset Browser 接收稳定 folder/asset identity 与目录投影，Materials 接收稳定 node/parameter graph，
   Animation 接收稳定 track/keyframe timeline，Profiler 接收稳定 frame/sample/lane/metric snapshot；
-  Work Tray 单点计算 drawer/viewport occlusion，Console 接收 context/transcript/draft/history 状态，
-  Output Log 接收 channel/severity/entry/status 状态；各
+  Work Tray 单点计算 drawer/viewport occlusion，`EditorWorkTrayRegionSurface` 同时借用三个稳定 Tab
+  model，组合 shell 与本帧活动的 Asset Browser / Console / Output Log，并聚合各子 surface 的 owning
+  intents；Console 接收 context/transcript/draft/history 状态，Output Log 接收
+  channel/severity/entry/status 状态；各
   surface 通过 DGUI 单点绘制其 toolbar、deck、主内容和附属面板，只返回 owning typed intents。
-  app-private Preview adapter 仅拥有确定性 fixture/catalog、Session 投影和原子 intent 应用，旧 workspace
-  renderer 已删除。正式 Asset Database、Material Graph、Animation document/command 与 Profiler
+  app-private Preview adapter 仅拥有确定性 fixture/catalog、borrowed backing storage、Session 投影和跨
+  Tab 原子 intent 应用，旧 workspace renderer 已删除。正式 Asset Database、Material Graph、Animation
+  document/command 与 Profiler
   sample-query/capture owner、Console backend 与 Output diagnostic source 均尚未接通，本阶段不把
   Preview fixture 伪装为产品数据服务。Console / Output 的 scrollbar 仅在溢出时预留真实 gutter，
   不覆盖内容或相邻分割线。

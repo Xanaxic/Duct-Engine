@@ -233,7 +233,7 @@ Session 投影和原子 intent 应用，旧 workspace Profiler renderer 已删�
 105 项，2560×1392 Profiler 基准及完整 16 场景继续逐像素命中 G0 baseline。这不代表正式 Profiler
 sample query、capture lifecycle 或数据 owner 已实现或接通。
 
-Work Tray graduation 已完成完整 shared surface：`EditorWorkTrayLayout` 单点计算 drawer、header、content、
+Work Tray component graduation 已完成：`EditorWorkTrayLayout` 单点计算 drawer、header、content、
 resize handle 与关闭 strip，viewport occlusion 消费同一个 layout 结果；无状态 `EditorWorkTraySurface`、
 `EditorConsoleSurface` 与 `EditorOutputLogSurface` 分别拥有 shell/tab、Console transcript/input 以及 Output
 channel/filter/rows/status 绘制，只返回 owning typed intents。Console / Output 的滚动条只在真实溢出时
@@ -241,8 +241,8 @@ channel/filter/rows/status 绘制，只返回 owning typed intents。Console / O
 completion / execution、asset locate/open 语义、Session 投影和原子 intent 应用；旧 Work Tray、Console、
 Output renderer 与 native text callback 已删除。`editor_ui_preview_workspace.cpp` 已收缩到 2124 行，UI
 boundary 报告由 105 项降至 70 项；新增 Console / Output 基准后，2560×1392 的完整 18 场景仍逐像素
-命中 G0 baseline。这不代表正式 Console backend、Output diagnostic source 或 Asset Database workflow
-已接通。
+命中 G0 baseline。此检查点只完成三个组件，不包含 shell 与活动内容的正式 Region 组合；这也不代表
+正式 Console backend、Output diagnostic source 或 Asset Database workflow 已接通。
 
 Scene Viewport graduation 已完成完整 shared surface：borrowed model 以四个稳定 cell ID、Single / Quad
 layout 和 Stopped / Playing / Paused transport 表达当前视口状态；无状态
@@ -271,6 +271,16 @@ adapter 只构造确定性 fixture/style/layout desc，并把整组 Scene intent
 Preview Scene 绘制编排和 Viewport draw adapter 已删除。`editor_ui_preview_workspace.cpp` 当前为 1487 行，
 Preview graduation 路径的 UI architecture boundary checker 仍报告 0 项违规，2560×1392 的完整 25
 场景继续逐像素与 PNG SHA-256 命中 G0 baseline。
+
+Work Tray Region composition graduation 已完成：无状态 `EditorWorkTrayRegionSurface` 单点拥有 Work Tray
+shell 与 Asset Browser / Console / Output Log 活动内容的绘制顺序，同时借用三份稳定 Tab model，以便在
+不持有状态的前提下保留同帧切换语义；返回值只包含 owning aggregate intents。Preview frame fixture
+单独拥有 Asset Browser 与 Console borrowed backing storage，Console command、Output action 和跨 Tab
+导航继续由 Preview adapter 在一个 Session 副本上执行，整组 intents 全部成功后才提交。旧
+`DrawEditorUiPreviewWorkTray` 和三套分散的公开 Apply 入口已删除；
+`editor_ui_preview_work_tray.cpp` 当前为 458 行，`editor_ui_preview_workspace.cpp` 当前为 1496 行。UI
+architecture boundary checker 仍报告 0 项违规，2560×1392 的完整 25 场景继续逐像素与 PNG SHA-256
+命中 G0 baseline。
 
 G3 仍未关门：`DrawEditorUiPreviewWorkspace` 仍负责 shell divider geometry、活动页面 dispatch，以及
 Work Tray / Status Bar 的调用顺序；Materials、Animation 与 Profiler 的 Preview adapter 也仍由该根函数

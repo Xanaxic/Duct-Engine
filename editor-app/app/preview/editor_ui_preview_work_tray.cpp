@@ -1,10 +1,7 @@
 #include "editor_ui_preview_work_tray.h"
 
-#include "editor_ui_preview_asset_browser.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/ui/editor_surfaces/editor_console_surface.h"
-#include "engine/ui/editor_surfaces/editor_output_log_surface.h"
 
 #include <algorithm>
 #include <array>
@@ -377,132 +374,81 @@ auto BuildEditorUiPreviewWorkTrayLayout(const EditorUiPreviewWorkspaceState& sta
                                         .open = state.trayOpen});
 }
 
-auto ApplyEditorUiPreviewWorkTrayResult(EditorUiPreviewWorkspaceState& state,
-                                        const EditorWorkTrayResult& result) -> Result<void> {
-    auto next = state;
-    DUCT_TRY(ApplyWorkTrayResult(next, result));
-    state = std::move(next);
-    return Result<void>::Ok();
-}
-
-auto ApplyEditorUiPreviewConsoleResult(EditorUiPreviewWorkspaceState& state,
-                                       const EditorConsoleResult& result) -> Result<void> {
-    auto next = state;
-    DUCT_TRY(ApplyConsoleResult(next, result));
-    state = std::move(next);
-    return Result<void>::Ok();
-}
-
-auto ApplyEditorUiPreviewOutputLogResult(EditorUiPreviewWorkspaceState& state,
-                                         const EditorOutputLogResult& result) -> Result<void> {
-    auto next = state;
-    DUCT_TRY(ApplyOutputResult(next, result));
-    state = std::move(next);
-    return Result<void>::Ok();
-}
-
-auto DrawEditorUiPreviewWorkTray(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
-                                 EditorUiPreviewWorkspaceState& state,
-                                 const EditorUiPreviewWorkTrayDesc& desc) -> Result<void> {
-    auto next = state;
-    DUCT_TRY_ASSIGN(auto activeTab, WorkTrayTabFromIndex(next.trayTab));
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Preview Work Tray requires a positive UI scale",
-                                 ErrorSubsystem::Editor);
+auto ProjectEditorUiPreviewWorkTrayLayout(const EditorWorkTrayLayout& logicalLayout,
+                                          float outputScale) -> Result<EditorWorkTrayLayout> {
+    if (!std::isfinite(outputScale) || outputScale <= 0.0F) {
+        return Result<EditorWorkTrayLayout>::Err(
+            ErrorCode::InvalidData, "Preview Work Tray requires a positive output scale",
+            ErrorSubsystem::Editor);
     }
-    const float scale = desc.uiScale;
-    const auto outputLayout = ScaleLayout(scale, desc.logicalLayout);
-    DUCT_TRY_ASSIGN(auto shell,
-                    DrawEditorWorkTray(canvas, dguiContext,
-                                       {.layout = outputLayout,
-                                        .model = {.activeTab = activeTab,
-                                                  .preferredDrawerHeight = next.trayDrawerHeight,
-                                                  .outputErrorCount = 3,
-                                                  .backgroundTaskCount = 2,
-                                                  .open = next.trayOpen},
-                                        .fonts = desc.fonts,
-                                        .style = desc.style,
-                                        .input = desc.input,
-                                        .uiScale = scale,
-                                        .interactionEnabled = desc.interactionEnabled}));
-    DUCT_TRY(ApplyWorkTrayResult(next, shell));
+    return Result<EditorWorkTrayLayout>::Ok(ScaleLayout(outputScale, logicalLayout));
+}
 
-    if (desc.logicalLayout.open) {
-        if (next.trayTab == 0) {
-            DUCT_TRY_ASSIGN(auto frameModel,
-                            BuildEditorUiPreviewAssetBrowserFrameModel(next.assetBrowser));
-            DUCT_TRY_ASSIGN(auto assetResult, DrawEditorAssetBrowser(
-                                                  canvas, dguiContext,
-                                                  {.rect = outputLayout.content,
-                                                   .model = frameModel.Model(next.assetBrowser),
-                                                   .uiState = next.assetBrowser.uiState,
-                                                   .fonts = {.body = desc.fonts.body,
-                                                             .annotation = desc.fonts.annotation},
-                                                   .style = desc.assetBrowserStyle,
-                                                   .input = desc.input,
-                                                   .uiScale = scale,
-                                                   .interactionEnabled = desc.interactionEnabled}));
-            DUCT_TRY(ApplyEditorUiPreviewAssetBrowserResult(next.assetBrowser, assetResult));
-        } else if (next.trayTab == 1) {
-            std::vector<std::string> stableIds;
-            std::vector<EditorConsoleTranscriptEntryModel> entries;
-            DUCT_TRY(BuildConsoleModels(next, stableIds, entries));
-            DUCT_TRY_ASSIGN(
-                auto console,
-                DrawEditorConsole(
-                    canvas, dguiContext,
-                    {.rect = outputLayout.content,
-                     .model = {.contexts = kConsoleContexts,
-                               .transcript = entries,
-                               .activeContextId = kConsoleContexts[next.consoleContext].stableId,
-                               .search = next.consoleSearch,
-                               .draft = next.consoleCommand,
-                               .scroll = next.consoleScroll,
-                               .paused = next.consolePaused,
-                               .wrap = next.consoleWrap},
-                     .fonts = desc.fonts,
-                     .style = desc.style,
-                     .input = desc.input,
-                     .uiScale = scale,
-                     .interactionEnabled = desc.interactionEnabled}));
-            DUCT_TRY(ApplyConsoleResult(next, console));
-        } else if (next.trayTab == 2) {
-            if (next.outputChannel >= kOutputChannels.size()) {
-                return Result<void>::Err(ErrorCode::InvalidState,
-                                         "Preview Output Log channel is invalid",
-                                         ErrorSubsystem::Editor);
-            }
-            DUCT_TRY_ASSIGN(auto severity, OutputSeverityFromIndex(next.outputSeverity));
-            DUCT_TRY_ASSIGN(
-                auto output,
-                DrawEditorOutputLog(
-                    canvas, dguiContext,
-                    {.rect = outputLayout.content,
-                     .model = {.channels = kOutputChannels,
-                               .entries = kOutputEntries,
-                               .activeChannelId = kOutputChannels[next.outputChannel].stableId,
-                               .severity = severity,
-                               .search = next.outputSearch,
-                               .expandedEntryId = next.outputErrorExpanded ? "preview.output.shader"
-                                                                           : std::string_view{},
-                               .openedEntryId = next.outputSourceOpened ? "preview.output.shader"
-                                                                        : std::string_view{},
-                               .counts = {.errors = 3, .warnings = 8, .messages = 142},
-                               .scroll = next.outputScroll,
-                               .paused = next.outputPaused,
-                               .autoScroll = next.outputAutoScroll,
-                               .cleared = next.outputCleared},
-                     .fonts = desc.fonts,
-                     .style = desc.style,
-                     .input = desc.input,
-                     .uiScale = scale,
-                     .interactionEnabled = desc.interactionEnabled}));
-            DUCT_TRY(ApplyOutputResult(next, output));
-        } else {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Preview Work Tray active tab is invalid",
-                                     ErrorSubsystem::Editor);
+auto BuildEditorUiPreviewWorkTrayFrameModel(const EditorUiPreviewWorkspaceState& state)
+    -> Result<EditorUiPreviewWorkTrayFrameModel> {
+    EditorUiPreviewWorkTrayFrameModel frame;
+    DUCT_TRY_ASSIGN(frame.assetBrowser,
+                    BuildEditorUiPreviewAssetBrowserFrameModel(state.assetBrowser));
+    DUCT_TRY(BuildConsoleModels(state, frame.consoleStableIds, frame.consoleEntries));
+    return Result<EditorUiPreviewWorkTrayFrameModel>::Ok(std::move(frame));
+}
+
+auto EditorUiPreviewWorkTrayFrameModel::Model(const EditorUiPreviewWorkspaceState& state) const
+    -> Result<EditorWorkTrayRegionModel> {
+    DUCT_TRY_ASSIGN(auto activeTab, WorkTrayTabFromIndex(state.trayTab));
+    if (state.consoleContext >= kConsoleContexts.size() ||
+        state.outputChannel >= kOutputChannels.size()) {
+        return Result<EditorWorkTrayRegionModel>::Err(
+            ErrorCode::InvalidState, "Preview Work Tray content selection is invalid",
+            ErrorSubsystem::Editor);
+    }
+    DUCT_TRY_ASSIGN(auto severity, OutputSeverityFromIndex(state.outputSeverity));
+    return Result<EditorWorkTrayRegionModel>::Ok(
+        {.tray = {.activeTab = activeTab,
+                  .preferredDrawerHeight = state.trayDrawerHeight,
+                  .outputErrorCount = 3,
+                  .backgroundTaskCount = 2,
+                  .open = state.trayOpen},
+         .assetBrowser = assetBrowser.Model(state.assetBrowser),
+         .assetBrowserUiState = state.assetBrowser.uiState,
+         .console = {.contexts = kConsoleContexts,
+                     .transcript = consoleEntries,
+                     .activeContextId = kConsoleContexts[state.consoleContext].stableId,
+                     .search = state.consoleSearch,
+                     .draft = state.consoleCommand,
+                     .scroll = state.consoleScroll,
+                     .paused = state.consolePaused,
+                     .wrap = state.consoleWrap},
+         .outputLog = {.channels = kOutputChannels,
+                       .entries = kOutputEntries,
+                       .activeChannelId = kOutputChannels[state.outputChannel].stableId,
+                       .severity = severity,
+                       .search = state.outputSearch,
+                       .expandedEntryId =
+                           state.outputErrorExpanded ? "preview.output.shader" : std::string_view{},
+                       .openedEntryId =
+                           state.outputSourceOpened ? "preview.output.shader" : std::string_view{},
+                       .counts = {.errors = 3, .warnings = 8, .messages = 142},
+                       .scroll = state.outputScroll,
+                       .paused = state.outputPaused,
+                       .autoScroll = state.outputAutoScroll,
+                       .cleared = state.outputCleared}});
+}
+
+auto ApplyEditorUiPreviewWorkTrayRegionResult(EditorUiPreviewWorkspaceState& state,
+                                              const EditorWorkTrayRegionResult& result)
+    -> Result<void> {
+    auto next = state;
+    for (const EditorWorkTrayRegionIntent& intent : result.intents) {
+        if (const auto* tray = std::get_if<EditorWorkTrayIntent>(&intent)) {
+            DUCT_TRY(ApplyWorkTrayResult(next, EditorWorkTrayResult{.intents = {*tray}}));
+        } else if (const auto* asset = std::get_if<EditorAssetBrowserIntent>(&intent)) {
+            DUCT_TRY(ApplyEditorUiPreviewAssetBrowserResult(
+                next.assetBrowser, EditorAssetBrowserResult{.intents = {*asset}}));
+        } else if (const auto* console = std::get_if<EditorConsoleIntent>(&intent)) {
+            DUCT_TRY(ApplyConsoleResult(next, EditorConsoleResult{.intents = {*console}}));
+        } else if (const auto* output = std::get_if<EditorOutputLogIntent>(&intent)) {
+            DUCT_TRY(ApplyOutputResult(next, EditorOutputLogResult{.intents = {*output}}));
         }
     }
     state = std::move(next);

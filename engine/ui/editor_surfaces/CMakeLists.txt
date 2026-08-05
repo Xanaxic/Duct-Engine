@@ -17,6 +17,8 @@ add_library(duct_editor_surfaces STATIC
     editor_work_tray_layout.cpp
     editor_work_tray_surface.h
     editor_work_tray_surface.cpp
+    editor_work_tray_region_surface.h
+    editor_work_tray_region_surface.cpp
     editor_console_surface.h
     editor_console_surface.cpp
     editor_output_log_surface.h

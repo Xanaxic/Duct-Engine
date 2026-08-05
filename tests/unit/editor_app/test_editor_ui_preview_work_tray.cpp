@@ -23,15 +23,33 @@ TEST(EditorUiPreviewWorkTray, ComputesTheSameDrawerTopConsumedByTheViewport) {
     EXPECT_FLOAT_EQ(workTray.Unwrap().content.min.y, 662.0F);
 }
 
+TEST(EditorUiPreviewWorkTray, FrameFixtureOwnsEveryBorrowedTabModel) {
+    EditorUiPreviewWorkspaceState state;
+
+    auto frame = BuildEditorUiPreviewWorkTrayFrameModel(state);
+
+    ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
+    auto model = frame.Unwrap().Model(state);
+    ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
+    const auto& region = model.Unwrap();
+    EXPECT_EQ(region.assetBrowser.currentFolderId, "preview.folder.test-chamber");
+    EXPECT_EQ(region.console.transcript.size(), state.consoleTranscript.size());
+    EXPECT_TRUE(region.console.transcript.front().stableId.starts_with("preview.console"));
+    EXPECT_EQ(region.outputLog.entries.size(), 6U);
+    EXPECT_TRUE(
+        ValidateEditorWorkTrayRegion({.layout = {.open = state.trayOpen}, .model = region}).IsOk());
+}
+
 TEST(EditorUiPreviewWorkTray, AppliesShellIntentsAtomically) {
     EditorUiPreviewWorkspaceState state;
     const auto original = state;
-    EditorWorkTrayResult result;
-    result.intents.emplace_back(EditorSetWorkTrayTabIntent{.tab = EditorWorkTrayTab::Console});
+    EditorWorkTrayRegionResult result;
     result.intents.emplace_back(
-        EditorSetWorkTrayDrawerHeightIntent{.height = std::numeric_limits<float>::quiet_NaN()});
+        EditorWorkTrayIntent{EditorSetWorkTrayTabIntent{.tab = EditorWorkTrayTab::Console}});
+    result.intents.emplace_back(EditorWorkTrayIntent{
+        EditorSetWorkTrayDrawerHeightIntent{.height = std::numeric_limits<float>::quiet_NaN()}});
 
-    auto applied = ApplyEditorUiPreviewWorkTrayResult(state, result);
+    auto applied = ApplyEditorUiPreviewWorkTrayRegionResult(state, result);
 
     EXPECT_TRUE(applied.IsErr());
     EXPECT_EQ(state.trayTab, original.trayTab);
@@ -40,36 +58,42 @@ TEST(EditorUiPreviewWorkTray, AppliesShellIntentsAtomically) {
 
 TEST(EditorUiPreviewWorkTray, PreservesConsoleCompletionHistoryAndExecutionSemantics) {
     EditorUiPreviewWorkspaceState state;
-    EditorConsoleResult completion;
-    completion.intents.emplace_back(EditorSetConsoleDraftIntent{.draft = "rhi"});
-    completion.intents.emplace_back(EditorRequestConsoleCompletionIntent{});
-    ASSERT_TRUE(ApplyEditorUiPreviewConsoleResult(state, completion).IsOk());
+    EditorWorkTrayRegionResult completion;
+    completion.intents.emplace_back(
+        EditorConsoleIntent{EditorSetConsoleDraftIntent{.draft = "rhi"}});
+    completion.intents.emplace_back(EditorConsoleIntent{EditorRequestConsoleCompletionIntent{}});
+    ASSERT_TRUE(ApplyEditorUiPreviewWorkTrayRegionResult(state, completion).IsOk());
     EXPECT_EQ(state.consoleCommand, "rhi.info");
 
-    EditorConsoleResult execute;
-    execute.intents.emplace_back(EditorExecuteConsoleCommandIntent{});
-    ASSERT_TRUE(ApplyEditorUiPreviewConsoleResult(state, execute).IsOk());
+    EditorWorkTrayRegionResult execute;
+    execute.intents.emplace_back(EditorConsoleIntent{EditorExecuteConsoleCommandIntent{}});
+    ASSERT_TRUE(ApplyEditorUiPreviewWorkTrayRegionResult(state, execute).IsOk());
     ASSERT_FALSE(state.consoleTranscript.empty());
     EXPECT_EQ(state.consoleTranscript.back().command, "rhi.info");
     EXPECT_EQ(state.consoleTranscript.back().response,
               "Vulkan 1.3 · D3D12 compatible · 144 Hz presentation");
     EXPECT_TRUE(state.consoleCommand.empty());
 
-    EditorConsoleResult history;
-    history.intents.emplace_back(EditorRequestConsoleHistoryIntent{.direction = -1});
-    ASSERT_TRUE(ApplyEditorUiPreviewConsoleResult(state, history).IsOk());
+    EditorWorkTrayRegionResult history;
+    history.intents.emplace_back(
+        EditorConsoleIntent{EditorRequestConsoleHistoryIntent{.direction = -1}});
+    ASSERT_TRUE(ApplyEditorUiPreviewWorkTrayRegionResult(state, history).IsOk());
     EXPECT_EQ(state.consoleCommand, "rhi.info");
 }
 
 TEST(EditorUiPreviewWorkTray, RejectsInvalidConsoleIntentWithoutPartialMutation) {
     EditorUiPreviewWorkspaceState state;
-    EditorConsoleResult result;
-    result.intents.emplace_back(EditorSetConsolePausedIntent{.paused = true});
-    result.intents.emplace_back(EditorRequestConsoleHistoryIntent{.direction = 7});
+    EditorWorkTrayRegionResult result;
+    result.intents.emplace_back(
+        EditorWorkTrayIntent{EditorSetWorkTrayTabIntent{.tab = EditorWorkTrayTab::Console}});
+    result.intents.emplace_back(EditorConsoleIntent{EditorSetConsolePausedIntent{.paused = true}});
+    result.intents.emplace_back(
+        EditorConsoleIntent{EditorRequestConsoleHistoryIntent{.direction = 7}});
 
-    auto applied = ApplyEditorUiPreviewConsoleResult(state, result);
+    auto applied = ApplyEditorUiPreviewWorkTrayRegionResult(state, result);
 
     EXPECT_TRUE(applied.IsErr());
+    EXPECT_EQ(state.trayTab, 0U);
     EXPECT_FALSE(state.consolePaused);
 }
 
@@ -79,13 +103,13 @@ TEST(EditorUiPreviewWorkTray, ClosesOutputToAssetBrowserThroughValidNavigationSt
     state.trayTab = 2;
     state.assetBrowser.selectedAsset = 0;
     state.assetBrowser.search = "duct";
-    EditorOutputLogResult result;
-    result.intents.emplace_back(EditorRequestOutputLogEntryActionIntent{
+    EditorWorkTrayRegionResult result;
+    result.intents.emplace_back(EditorOutputLogIntent{EditorRequestOutputLogEntryActionIntent{
         .stableId = "preview.output.imported",
         .action = EditorOutputLogEntryAction::LocateAsset,
-    });
+    }});
 
-    auto applied = ApplyEditorUiPreviewOutputLogResult(state, result);
+    auto applied = ApplyEditorUiPreviewWorkTrayRegionResult(state, result);
 
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_EQ(state.trayTab, 0U);
@@ -97,14 +121,15 @@ TEST(EditorUiPreviewWorkTray, ClosesOutputToAssetBrowserThroughValidNavigationSt
 
 TEST(EditorUiPreviewWorkTray, AppliesOutputIntentsAtomically) {
     EditorUiPreviewWorkspaceState state;
-    EditorOutputLogResult result;
-    result.intents.emplace_back(EditorSetOutputLogPausedIntent{.paused = true});
-    result.intents.emplace_back(EditorRequestOutputLogEntryActionIntent{
+    EditorWorkTrayRegionResult result;
+    result.intents.emplace_back(
+        EditorOutputLogIntent{EditorSetOutputLogPausedIntent{.paused = true}});
+    result.intents.emplace_back(EditorOutputLogIntent{EditorRequestOutputLogEntryActionIntent{
         .stableId = "missing",
         .action = EditorOutputLogEntryAction::OpenSource,
-    });
+    }});
 
-    auto applied = ApplyEditorUiPreviewOutputLogResult(state, result);
+    auto applied = ApplyEditorUiPreviewWorkTrayRegionResult(state, result);
 
     EXPECT_TRUE(applied.IsErr());
     EXPECT_FALSE(state.outputPaused);
@@ -112,13 +137,14 @@ TEST(EditorUiPreviewWorkTray, AppliesOutputIntentsAtomically) {
 
 TEST(EditorUiPreviewWorkTray, RejectsInvalidOutputSeverityWithoutPartialMutation) {
     EditorUiPreviewWorkspaceState state;
-    EditorOutputLogResult result;
-    result.intents.emplace_back(EditorSetOutputLogPausedIntent{.paused = true});
-    result.intents.emplace_back(EditorSetOutputLogSeverityIntent{
+    EditorWorkTrayRegionResult result;
+    result.intents.emplace_back(
+        EditorOutputLogIntent{EditorSetOutputLogPausedIntent{.paused = true}});
+    result.intents.emplace_back(EditorOutputLogIntent{EditorSetOutputLogSeverityIntent{
         .severity = static_cast<EditorOutputLogSeverity>(255),
-    });
+    }});
 
-    auto applied = ApplyEditorUiPreviewOutputLogResult(state, result);
+    auto applied = ApplyEditorUiPreviewWorkTrayRegionResult(state, result);
 
     EXPECT_TRUE(applied.IsErr());
     EXPECT_FALSE(state.outputPaused);
