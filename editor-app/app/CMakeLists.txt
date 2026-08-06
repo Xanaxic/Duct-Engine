@@ -50,6 +50,12 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_ui_runtime_assets.cpp
     render/editor_render_path.h
     render/editor_render_path.cpp
+    workspace/editor_ids.h
+    workspace/editor_workspace_model.h
+    workspace/editor_workspace_host_reducer.h
+    workspace/editor_workspace_host_reducer.cpp
+    workspace/editor_workspace_drag_transaction.h
+    workspace/editor_workspace_drag_transaction.cpp
     preview/editor_ui_preview_layout.h
     preview/editor_ui_preview_layout.cpp
     preview/editor_ui_preview_capture.h
