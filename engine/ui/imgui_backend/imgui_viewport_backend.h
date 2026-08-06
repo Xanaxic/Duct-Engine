@@ -45,6 +45,14 @@ class ImGuiViewportBackend {
     [[nodiscard]] bool IsRequired() const noexcept;
     [[nodiscard]] auto QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
         -> Result<ImGuiPlatformViewportInfo>;
+    [[nodiscard]] auto ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+        -> Result<platform::WindowChromeCapabilities>;
+    [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                     platform::WindowHitTestProvider provider)
+        -> Result<void>;
+    [[nodiscard]] auto MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+        -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     // Refreshes physical desktop position/hover after queued events, then applies the cursor to the
     // actual hovered Duct viewport. Required mode must call this immediately before

@@ -220,6 +220,46 @@ TEST(EditorChromeController, RejectsInvalidLayoutTokens) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(EditorChromeController, KeepsIndependentChromeStateForEveryManagedWindow) {
+    duct::editor::EditorChromeController controller;
+    const duct::platform::WindowId primary{.index = 1, .generation = 4};
+    const duct::platform::WindowId auxiliary{.index = 2, .generation = 4};
+
+    duct::platform::WindowChromeCapabilities primaryCapabilities;
+    primaryCapabilities.nativeDecorated = true;
+    duct::platform::WindowChromeCapabilities auxiliaryCapabilities;
+    auxiliaryCapabilities.nativeDecorated = false;
+    auxiliaryCapabilities.customEditorChrome = true;
+
+    ASSERT_TRUE(controller
+                    .RegisterManagedWindow({
+                        .windowId = primary,
+                        .mode = duct::platform::WindowChromeMode::NativeDecorated,
+                        .capabilities = primaryCapabilities,
+                    })
+                    .IsOk());
+    ASSERT_TRUE(controller
+                    .RegisterManagedWindow({
+                        .windowId = auxiliary,
+                        .mode = duct::platform::WindowChromeMode::CustomEditorChrome,
+                        .capabilities = auxiliaryCapabilities,
+                    })
+                    .IsOk());
+
+    auto primaryState = controller.ManagedWindowState(primary);
+    auto auxiliaryState = controller.ManagedWindowState(auxiliary);
+    ASSERT_TRUE(primaryState.IsOk()) << primaryState.GetError().Message();
+    ASSERT_TRUE(auxiliaryState.IsOk()) << auxiliaryState.GetError().Message();
+    EXPECT_EQ(primaryState.Unwrap().mode, duct::platform::WindowChromeMode::NativeDecorated);
+    EXPECT_EQ(auxiliaryState.Unwrap().mode, duct::platform::WindowChromeMode::CustomEditorChrome);
+    EXPECT_FALSE(primaryState.Unwrap().capabilities.customEditorChrome);
+    EXPECT_TRUE(auxiliaryState.Unwrap().capabilities.customEditorChrome);
+
+    ASSERT_TRUE(controller.UnregisterManagedWindow(auxiliary).IsOk());
+    EXPECT_TRUE(controller.ManagedWindowState(primary).IsOk());
+    EXPECT_TRUE(controller.ManagedWindowState(auxiliary).IsErr());
+}
+
 TEST(EditorChromeController, RejectsInvalidHitTestStripSnapshot) {
     duct::editor::EditorChromeController controller;
     duct::editor_widgets::DuctWindowChromeButtonStripResult strip{

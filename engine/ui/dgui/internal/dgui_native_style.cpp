@@ -246,6 +246,13 @@ auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept
     return EncodeStyleDepth(0, variableCount);
 }
 
+auto PushNativeAuxiliaryHostStyle() noexcept -> DguiNativeStyleToken {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
+    return EncodeStyleDepth(0, 3);
+}
+
 void PopNativeStyle(DguiNativeStyleToken token) noexcept {
     const std::uint8_t colorCount = ColorCount(token);
     const std::uint8_t variableCount = VariableCount(token);

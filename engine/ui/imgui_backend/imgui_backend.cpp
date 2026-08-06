@@ -23,6 +23,7 @@
 #include <exception>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace duct::imgui_backend {
 
@@ -556,6 +557,26 @@ bool ImGuiBackend::IsMultiViewportRequired() const noexcept {
 auto ImGuiBackend::QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
     -> Result<ImGuiPlatformViewportInfo> {
     return impl_->viewports_.QueryPlatformViewport(viewport);
+}
+
+auto ImGuiBackend::ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+    -> Result<platform::WindowChromeCapabilities> {
+    return impl_->viewports_.ConfigurePlatformViewportCustomChrome(viewport);
+}
+
+auto ImGuiBackend::SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                 platform::WindowHitTestProvider provider)
+    -> Result<void> {
+    return impl_->viewports_.SubmitPlatformViewportHitTest(viewport, std::move(provider));
+}
+
+auto ImGuiBackend::MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void> {
+    return impl_->viewports_.MinimizePlatformViewport(viewport);
+}
+
+auto ImGuiBackend::MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+    -> Result<void> {
+    return impl_->viewports_.MaximizeOrRestorePlatformViewport(viewport);
 }
 
 bool ImGuiBackend::OwnsSupplementalWindow(platform::WindowId window) const noexcept {

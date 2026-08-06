@@ -64,6 +64,10 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   capture-sync 可额外携带 typed `--pm-visual-preview-target <id>`；route 从同帧 chrome hit-test
   provider 或 DGUI semantic probe 取得 logical rect，RenderPath 只在该 UI frame 成功 Present 后输出
   app-private target record。target 不兼容 scenario、缺 capture-sync 或 geometry kind 不匹配均显式失败。
+- 正式 Editor 的 `EditorProductUiHost` 实现 typed managed-window platform bridge；
+  `EditorWindowHostRuntime` 为每个 Workspace/Tool host 独立配置 Duct custom chrome、提交 hit-test，并把
+  Workspace close 映射为 return transaction、Tool close 映射为 hide transaction。状态迁移提交前 host 不得
+  销毁；正式 Workspace reducer 对该 runtime 的消费仍由后续任务接入。
 - 正式 `ProjectManagerSurfaceRoute` 拥有 app-private product session，读取 global-user
   `recent_projects.toml`，把真实 ProjectIndex/empty/index-error 映射到唯一 surface，并在 finalized
   DGUI frame 后执行 project IO、owner-window async native dialog、recovery 和 filesystem action。
@@ -236,6 +240,7 @@ install/package asset staging 仍未完成，当前只宣称 repo-run Windows �
 typed-unavailable/headless。
 
 Multi-window 的底层真实交互证据仍由 opt-in `multi_window_lab` 单独产生；它只依赖 engine libraries。
-正式 Editor 已启用 Required backend 与 Application supplemental transaction，但 lab 的 detach/redock 或双
-backend 通过不能写成产品 Workspace/Tool Host 验收。后续任务仍须核实自定义 chrome、错误 UX、布局持久化、
-managed host close/redock 和正式人工验收；不得把 lab 证据直接当作这些产品能力的验收。
+正式 Editor 已启用 Required backend、Application supplemental transaction 和 managed auxiliary-host
+chrome/close substrate，但 lab 的 detach/redock 或双 backend 通过不能写成产品 Workspace/Tool Host 验收。
+后续任务仍须核实正式可见交互、错误 UX、布局持久化、managed host close/redock 和人工验收；不得把 lab
+证据直接当作这些产品能力的验收。

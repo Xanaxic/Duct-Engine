@@ -31,6 +31,14 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     [[nodiscard]] bool IsRequired() const noexcept;
     [[nodiscard]] auto QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
         -> Result<ImGuiPlatformViewportInfo>;
+    [[nodiscard]] auto ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+        -> Result<platform::WindowChromeCapabilities>;
+    [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                     platform::WindowHitTestProvider provider)
+        -> Result<void>;
+    [[nodiscard]] auto MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+        -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
                                           platform::Window& primaryWindow) -> Result<void>;

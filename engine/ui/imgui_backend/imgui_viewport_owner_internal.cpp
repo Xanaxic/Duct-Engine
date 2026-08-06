@@ -33,6 +33,23 @@ namespace {
 
 constexpr log::Category kLogCategory{"ImGuiViewportBackend"};
 
+[[nodiscard]] bool IsManagedDuctHostViewport(const ImGuiViewport* viewport) noexcept {
+    constexpr ImGuiViewportFlags kManagedHostFlags =
+        ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
+    return viewport != nullptr && (viewport->Flags & kManagedHostFlags) == kManagedHostFlags;
+}
+
+[[nodiscard]] auto ChromeModeForViewport(const ImGuiViewport* viewport) noexcept
+    -> platform::WindowChromeMode {
+    if (IsManagedDuctHostViewport(viewport)) {
+        return platform::WindowChromeMode::CustomEditorChrome;
+    }
+    if (viewport != nullptr && (viewport->Flags & ImGuiViewportFlags_NoDecoration) != 0) {
+        return platform::WindowChromeMode::Borderless;
+    }
+    return platform::WindowChromeMode::NativeDecorated;
+}
+
 [[nodiscard]] auto PackWindowId(platform::WindowId id) noexcept -> std::uint64_t {
     return (static_cast<std::uint64_t>(id.generation) << 32U) |
            static_cast<std::uint64_t>(id.index);
@@ -319,9 +336,7 @@ struct ImGuiViewportOwner::Impl {
         desc.resizable = true;
         desc.highDpi = true;
         desc.surfaceIntent = surfaceIntent;
-        desc.chromeMode = (viewport->Flags & ImGuiViewportFlags_NoDecoration) != 0
-                              ? platform::WindowChromeMode::Borderless
-                              : platform::WindowChromeMode::NativeDecorated;
+        desc.chromeMode = ChromeModeForViewport(viewport);
         desc.sizeConstraints.minimumWidth = 1;
         desc.sizeConstraints.minimumHeight = 1;
         desc.initialVisibility = platform::WindowInitialVisibility::Deferred;
@@ -642,12 +657,10 @@ struct ImGuiViewportOwner::Impl {
                 return result;
             }
         }
-        if ((record->lastFlags & ImGuiViewportFlags_NoDecoration) !=
-            (viewport->Flags & ImGuiViewportFlags_NoDecoration)) {
-            auto result = record->WindowRef()->SetChromeMode(
-                (viewport->Flags & ImGuiViewportFlags_NoDecoration) != 0
-                    ? platform::WindowChromeMode::Borderless
-                    : platform::WindowChromeMode::NativeDecorated);
+        constexpr ImGuiViewportFlags kChromeModeFlags =
+            ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
+        if ((record->lastFlags & kChromeModeFlags) != (viewport->Flags & kChromeModeFlags)) {
+            auto result = record->WindowRef()->SetChromeMode(ChromeModeForViewport(viewport));
             if (result.IsErr()) {
                 return result;
             }
@@ -1239,6 +1252,110 @@ auto ImGuiViewportOwner::QueryPlatformViewport(ImGuiPlatformViewportId viewport)
     });
 }
 
+auto ImGuiViewportOwner::ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+    -> Result<platform::WindowChromeCapabilities> {
+    if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
+        return Result<platform::WindowChromeCapabilities>::Err(
+            ErrorCode::InvalidState,
+            "Custom viewport chrome requires initialized Required multi-viewport mode",
+            ErrorSubsystem::Editor);
+    }
+    if (!viewport.IsValid() || viewport.Value() > std::numeric_limits<ImGuiID>::max()) {
+        return Result<platform::WindowChromeCapabilities>::Err(
+            ErrorCode::InvalidData, "Custom viewport chrome identity is invalid",
+            ErrorSubsystem::Editor);
+    }
+    auto* record = impl_->FindRecord(static_cast<ImGuiID>(viewport.Value()));
+    auto* window = record != nullptr ? record->WindowRef() : nullptr;
+    if (record == nullptr || window == nullptr || record->borrowed ||
+        !IsManagedDuctHostViewport(record->viewport)) {
+        return Result<platform::WindowChromeCapabilities>::Err(
+            ErrorCode::InvalidData,
+            "Custom viewport chrome requires a live managed auxiliary Duct host",
+            ErrorSubsystem::Editor);
+    }
+
+    auto configured = window->SetChromeMode(platform::WindowChromeMode::CustomEditorChrome);
+    if (configured.IsErr()) {
+        return Result<platform::WindowChromeCapabilities>::Err(std::move(configured).TakeError());
+    }
+    return window->GetChromeCapabilities();
+}
+
+auto ImGuiViewportOwner::SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                       platform::WindowHitTestProvider provider)
+    -> Result<void> {
+    if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Viewport hit testing requires initialized Required multi-viewport mode",
+            ErrorSubsystem::Editor);
+    }
+    if (!viewport.IsValid() || viewport.Value() > std::numeric_limits<ImGuiID>::max()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport hit-test identity is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+    auto* record = impl_->FindRecord(static_cast<ImGuiID>(viewport.Value()));
+    auto* window = record != nullptr ? record->WindowRef() : nullptr;
+    if (record == nullptr || window == nullptr || record->borrowed ||
+        !IsManagedDuctHostViewport(record->viewport)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Viewport hit testing requires a live managed auxiliary Duct host",
+                                 ErrorSubsystem::Editor);
+    }
+    return window->SetHitTestProvider(std::move(provider));
+}
+
+auto ImGuiViewportOwner::MinimizePlatformViewport(ImGuiPlatformViewportId viewport)
+    -> Result<void> {
+    if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Viewport minimization requires initialized Required multi-viewport mode",
+            ErrorSubsystem::Editor);
+    }
+    if (!viewport.IsValid() || viewport.Value() > std::numeric_limits<ImGuiID>::max()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Viewport minimization identity is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+    auto* record = impl_->FindRecord(static_cast<ImGuiID>(viewport.Value()));
+    auto* window = record != nullptr ? record->WindowRef() : nullptr;
+    if (record == nullptr || window == nullptr || record->borrowed ||
+        !IsManagedDuctHostViewport(record->viewport)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Viewport minimization requires a live managed auxiliary Duct host",
+            ErrorSubsystem::Editor);
+    }
+    return window->Minimize();
+}
+
+auto ImGuiViewportOwner::MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+    -> Result<void> {
+    if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Viewport maximize/restore requires initialized Required multi-viewport mode",
+            ErrorSubsystem::Editor);
+    }
+    if (!viewport.IsValid() || viewport.Value() > std::numeric_limits<ImGuiID>::max()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Viewport maximize/restore identity is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+    auto* record = impl_->FindRecord(static_cast<ImGuiID>(viewport.Value()));
+    auto* window = record != nullptr ? record->WindowRef() : nullptr;
+    if (record == nullptr || window == nullptr || record->borrowed ||
+        !IsManagedDuctHostViewport(record->viewport)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Viewport maximize/restore requires a live managed auxiliary Duct host",
+            ErrorSubsystem::Editor);
+    }
+    return window->MaximizeOrRestore();
+}
+
 void ImGuiViewportOwner::OnPlatformCreateWindow(ImGuiViewport* viewport) {
     impl_->OnPlatformCreateWindow(viewport);
 }
@@ -1372,7 +1489,9 @@ auto ImGuiViewportOwner::ProcessEvent(const platform::Event& event) -> Result<vo
     ImGuiViewport* viewport = record->viewport;
     switch (event.type) {
     case platform::EventType::WindowClose:
-        if (record->borrowed) {
+        if (record->borrowed || IsManagedDuctHostViewport(viewport)) {
+            // Managed product hosts must first transfer or hide their state. Omitting the
+            // committed DGUI host on the next frame then enters the normal retirement path.
             viewport->PlatformRequestClose = true;
         } else {
             impl_->RequestAuxiliaryRetirement(*record);
@@ -1469,7 +1588,7 @@ auto ImGuiViewportOwner::ProcessEvent(const platform::Event& event) -> Result<vo
 }
 
 auto ImGuiViewportOwner::UpdatePointerState(ImGuiPlatformInput& input,
-                                              platform::Window& primaryWindow) -> Result<void> {
+                                            platform::Window& primaryWindow) -> Result<void> {
     if (!IsRequired()) {
         return input.UpdateMouseCursor(primaryWindow);
     }
@@ -1516,8 +1635,9 @@ auto ImGuiViewportOwner::UpdateImeState(platform::Window& primaryWindow) -> Resu
         return Result<void>::Ok();
     }
     const auto& ime = platformUserData_.ime;
-    ImGuiViewportOwner::Impl::ViewportRecord* requested = ime.viewportId != 0 ? impl_->FindRecord(ime.viewportId)
-                                                          : impl_->FindRecord(primaryWindow.Id());
+    ImGuiViewportOwner::Impl::ViewportRecord* requested =
+        ime.viewportId != 0 ? impl_->FindRecord(ime.viewportId)
+                            : impl_->FindRecord(primaryWindow.Id());
     const bool wantsTextInput = ime.wantVisible || ime.wantTextInput;
     if (!wantsTextInput) {
         if (impl_->activeTextInputWindow.has_value()) {
@@ -1907,6 +2027,5 @@ auto ImGuiViewportOwner::ServiceRetirements(rhi::PresentationRetirementServiceMo
     }
     return impl_->CheckFatal();
 }
-
 
 } // namespace duct::imgui_backend

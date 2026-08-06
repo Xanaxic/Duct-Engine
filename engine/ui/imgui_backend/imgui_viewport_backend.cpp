@@ -3,6 +3,8 @@
 #include "imgui_backend_fault_injection_internal.h"
 #include "imgui_viewport_owner_internal.h"
 
+#include <utility>
+
 namespace duct::imgui_backend {
 
 ImGuiViewportBackend::ImGuiViewportBackend() noexcept
@@ -30,6 +32,27 @@ bool ImGuiViewportBackend::IsRequired() const noexcept {
 auto ImGuiViewportBackend::QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
     -> Result<ImGuiPlatformViewportInfo> {
     return owner_->QueryPlatformViewport(viewport);
+}
+
+auto ImGuiViewportBackend::ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+    -> Result<platform::WindowChromeCapabilities> {
+    return owner_->ConfigurePlatformViewportCustomChrome(viewport);
+}
+
+auto ImGuiViewportBackend::SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                         platform::WindowHitTestProvider provider)
+    -> Result<void> {
+    return owner_->SubmitPlatformViewportHitTest(viewport, std::move(provider));
+}
+
+auto ImGuiViewportBackend::MinimizePlatformViewport(ImGuiPlatformViewportId viewport)
+    -> Result<void> {
+    return owner_->MinimizePlatformViewport(viewport);
+}
+
+auto ImGuiViewportBackend::MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+    -> Result<void> {
+    return owner_->MaximizeOrRestorePlatformViewport(viewport);
 }
 
 auto ImGuiViewportBackend::ArmFailureInjection(SupplementalPresentationFaultStage stage)

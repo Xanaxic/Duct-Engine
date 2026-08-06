@@ -225,6 +225,15 @@ duct_add_gtest(duct_test_editor_workspace_drag_transaction
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_window_host_runtime
+    SOURCES test_editor_window_host_runtime.cpp
+    LIBS
+        duct_editor_app
+        duct_platform
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_ui_preview_scale
     SOURCES test_editor_ui_preview_scale.cpp
     LIBS

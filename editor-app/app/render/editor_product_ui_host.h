@@ -13,6 +13,7 @@
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_platform_viewport.h"
+#include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -69,7 +70,8 @@ struct EditorProductUiEventResult {
     imgui_backend::UiInputCaptureState capture{};
 };
 
-class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
+class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
+                                  public IEditorManagedWindowPlatform {
   public:
     EditorProductUiHost() = default;
     ~EditorProductUiHost();
@@ -118,7 +120,15 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber {
     ServiceSupplementalPresentationRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
     [[nodiscard]] auto QueryPlatformViewport(dgui::DguiPlatformViewportId viewport) const
-        -> Result<dgui::DguiPlatformViewportInfo>;
+        -> Result<dgui::DguiPlatformViewportInfo> override;
+    [[nodiscard]] auto ConfigureCustomChrome(dgui::DguiPlatformViewportId viewport)
+        -> Result<platform::WindowChromeCapabilities> override;
+    [[nodiscard]] auto SubmitHitTestProvider(dgui::DguiPlatformViewportId viewport,
+                                             platform::WindowHitTestProvider provider)
+        -> Result<void> override;
+    [[nodiscard]] auto Minimize(dgui::DguiPlatformViewportId viewport) -> Result<void> override;
+    [[nodiscard]] auto MaximizeOrRestore(dgui::DguiPlatformViewportId viewport)
+        -> Result<void> override;
     [[nodiscard]] auto HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
         -> Result<void>;
     void NotifyPresentSucceeded(std::uint32_t width, std::uint32_t height) noexcept;

@@ -2,10 +2,15 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/window_chrome.h"
+#include "engine/ui/dgui/dgui_platform_viewport.h"
 #include "engine/ui/editor_framework/editor_settings.h"
+#include "engine/ui/editor_widgets/duct_secondary_window_chrome.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <unordered_map>
 
 namespace duct::platform {
 class Window;
@@ -18,6 +23,28 @@ struct EditorChromeLayoutTokens {
     std::int32_t resizeBorder = 6;
     std::int32_t buttonWidth = 46;
     std::int32_t dragWidth = 220;
+};
+
+struct EditorManagedWindowChromeState {
+    platform::WindowId windowId;
+    platform::WindowChromeMode mode = platform::WindowChromeMode::NativeDecorated;
+    platform::WindowChromeCapabilities capabilities{};
+};
+
+class IEditorManagedWindowPlatform {
+  public:
+    virtual ~IEditorManagedWindowPlatform() = default;
+
+    [[nodiscard]] virtual auto QueryPlatformViewport(dgui::DguiPlatformViewportId viewport) const
+        -> Result<dgui::DguiPlatformViewportInfo> = 0;
+    [[nodiscard]] virtual auto ConfigureCustomChrome(dgui::DguiPlatformViewportId viewport)
+        -> Result<platform::WindowChromeCapabilities> = 0;
+    [[nodiscard]] virtual auto SubmitHitTestProvider(dgui::DguiPlatformViewportId viewport,
+                                                     platform::WindowHitTestProvider provider)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto Minimize(dgui::DguiPlatformViewportId viewport) -> Result<void> = 0;
+    [[nodiscard]] virtual auto MaximizeOrRestore(dgui::DguiPlatformViewportId viewport)
+        -> Result<void> = 0;
 };
 
 class EditorChromeController {
@@ -36,9 +63,20 @@ class EditorChromeController {
     [[nodiscard]] auto SetLayoutTokens(const EditorChromeLayoutTokens& tokens) -> Result<void>;
     [[nodiscard]] auto LayoutTokens() const noexcept -> const EditorChromeLayoutTokens&;
 
+    [[nodiscard]] auto RegisterManagedWindow(const EditorManagedWindowChromeState& state)
+        -> Result<void>;
+    [[nodiscard]] auto UnregisterManagedWindow(platform::WindowId window) -> Result<void>;
+    [[nodiscard]] auto ManagedWindowState(platform::WindowId window) const
+        -> Result<EditorManagedWindowChromeState>;
+
     [[nodiscard]] auto
     BuildHitTestProvider(std::uint32_t logicalWidth,
                          const editor_widgets::DuctWindowChromeButtonStripResult& strip) const
+        -> Result<platform::WindowHitTestProvider>;
+    [[nodiscard]] auto BuildHitTestProvider(
+        std::uint32_t logicalWidth, std::uint32_t logicalHeight,
+        const editor_widgets::DuctSecondaryWindowChromeLayout& layout,
+        std::span<const editor_widgets::DuctWindowChromeRect> interactiveChromeRects = {}) const
         -> Result<platform::WindowHitTestProvider>;
 
     [[nodiscard]] auto SubmitCustomChromeFrame(dgui::DguiFrame& frame, platform::Window& window)
@@ -55,9 +93,16 @@ class EditorChromeController {
     [[nodiscard]] bool IsInitialized() const noexcept;
 
   private:
-    platform::WindowChromeMode chromeMode_ = platform::WindowChromeMode::NativeDecorated;
+    struct WindowIdHasher {
+        [[nodiscard]] auto operator()(platform::WindowId id) const noexcept -> std::size_t {
+            return platform::Hash(id);
+        }
+    };
+
     EditorChromeLayoutTokens layoutTokens_{};
-    bool initialized_ = false;
+    std::unordered_map<platform::WindowId, EditorManagedWindowChromeState, WindowIdHasher>
+        managedWindows_;
+    std::optional<platform::WindowId> primaryWindow_;
 };
 
 } // namespace duct::editor

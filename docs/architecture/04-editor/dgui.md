@@ -54,6 +54,10 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `DguiWindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
   behavior（包括无导航的全屏 custom-chrome root）以 Duct-owned descriptor 表达；普通 Popup
   同样通过 descriptor 明确 no-move/no-title/no-saved-state 等 host 行为，不由产品层传 native flags。
+- `DguiAuxiliaryHostWindowScope` 用 stable ID、初始 placement、chrome inset 与 taskbar policy 表达受管
+  Workspace/Tool host；它强制独立且无系统装饰的 viewport，只返回 typed viewport identity、DPI、
+  active/focused/close 和逻辑 geometry。Window、native handle、chrome policy 与关闭事务仍由 backend/产品
+  Host owner 管理。
 - `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动
   `DguiFrame` 创建并绑定其 serial。Canvas 负责 bespoke surface 所需的 geometry draw、font
   binding、opaque texture、受控 hit-target 和 clip RAII scope；control、layout、popup/modal/child
@@ -156,8 +160,8 @@ implementation 依赖仍是未来可收紧项，但不是 public 泄漏，也不
 
 - 不拥有 backend context、RHI device、window、swapchain、font atlas 或 GPU texture lifetime。
 - 不拥有 multi-viewport activation、aux close/redock、target failure 或 mixed-DPI font rebuild 产品策略；
-  当前 Editor/Project Manager 继续以 backend Disabled policy 消费相同 DGUI contract。未来正式 Editor
-  Required opt-in 由产品 Window Host runtime 负责，不能通过改变 DGUI 默认值暗中启用。
+  Project Manager 保持 backend Disabled，正式 Editor 的 Required opt-in 与辅助 host transaction 由产品
+  Window Host runtime 负责，不能通过改变 DGUI 默认值暗中启用。
 - 不拥有 Project Manager、Content Browser、Inspector、Console、settings workflow 或持久化。
 - 不提供旧 gallery、theme gallery、visual-budget/effect compatibility surface；UI0 已移除旧
   DGUI Lab、tool-shell reference、旧 effects/visual-budget API。

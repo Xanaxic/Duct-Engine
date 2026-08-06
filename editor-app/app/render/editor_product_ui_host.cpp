@@ -418,6 +418,68 @@ auto EditorProductUiHost::QueryPlatformViewport(dgui::DguiPlatformViewportId vie
     return Result<dgui::DguiPlatformViewportInfo>::Ok(mapped);
 }
 
+auto EditorProductUiHost::ConfigureCustomChrome(dgui::DguiPlatformViewportId viewport)
+    -> Result<platform::WindowChromeCapabilities> {
+    if (!viewport.IsValid()) {
+        return Result<platform::WindowChromeCapabilities>::Err(
+            ErrorCode::InvalidData,
+            "EditorProductUiHost::ConfigureCustomChrome requires a valid DGUI viewport",
+            ErrorSubsystem::Editor);
+    }
+    auto backend = RequireBackend("ConfigureCustomChrome");
+    if (backend.IsErr()) {
+        return Result<platform::WindowChromeCapabilities>::Err(std::move(backend).TakeError());
+    }
+    return backend.Unwrap()->ConfigurePlatformViewportCustomChrome(
+        imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
+}
+
+auto EditorProductUiHost::SubmitHitTestProvider(dgui::DguiPlatformViewportId viewport,
+                                                platform::WindowHitTestProvider provider)
+    -> Result<void> {
+    if (!viewport.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorProductUiHost::SubmitHitTestProvider requires a valid DGUI viewport",
+            ErrorSubsystem::Editor);
+    }
+    auto backend = RequireBackend("SubmitHitTestProvider");
+    if (backend.IsErr()) {
+        return Result<void>::Err(std::move(backend).TakeError());
+    }
+    return backend.Unwrap()->SubmitPlatformViewportHitTest(
+        imgui_backend::ImGuiPlatformViewportId{viewport.Value()}, std::move(provider));
+}
+
+auto EditorProductUiHost::Minimize(dgui::DguiPlatformViewportId viewport) -> Result<void> {
+    if (!viewport.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorProductUiHost::Minimize requires a valid DGUI viewport",
+                                 ErrorSubsystem::Editor);
+    }
+    auto backend = RequireBackend("Minimize");
+    if (backend.IsErr()) {
+        return Result<void>::Err(std::move(backend).TakeError());
+    }
+    return backend.Unwrap()->MinimizePlatformViewport(
+        imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
+}
+
+auto EditorProductUiHost::MaximizeOrRestore(dgui::DguiPlatformViewportId viewport) -> Result<void> {
+    if (!viewport.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorProductUiHost::MaximizeOrRestore requires a valid DGUI viewport",
+            ErrorSubsystem::Editor);
+    }
+    auto backend = RequireBackend("MaximizeOrRestore");
+    if (backend.IsErr()) {
+        return Result<void>::Err(std::move(backend).TakeError());
+    }
+    return backend.Unwrap()->MaximizeOrRestorePlatformViewport(
+        imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
+}
+
 auto EditorProductUiHost::HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     if (state_ == EditorUiHostState::Cold || state_ == EditorUiHostState::RebuildPending ||

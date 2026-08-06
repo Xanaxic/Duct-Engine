@@ -235,6 +235,58 @@ TEST(ImGuiViewportBackend, TypedViewportQueryMapsPrimaryAndAuxiliaryDuctWindows)
     EXPECT_EQ(stale.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(ImGuiViewportBackend, ManagedDuctHostUsesCustomChromeAndDefersOsClose) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0xD0C7U);
+    auxiliary.Flags = ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
+    platformIo.Platform_CreateWindow(&auxiliary);
+    ASSERT_NE(auxiliary.PlatformHandle, nullptr);
+
+    const auto viewportId = ImGuiPlatformViewportId{auxiliary.ID};
+    auto capabilities = harness.viewports.ConfigurePlatformViewportCustomChrome(viewportId);
+    ASSERT_TRUE(capabilities.IsOk()) << capabilities.GetError().Message();
+    EXPECT_TRUE(capabilities.Unwrap().customEditorChrome);
+
+    duct::platform::WindowHitTestProvider provider;
+    provider.regions.push_back({
+        .region = duct::platform::WindowHitTestRegion::MaximizeButton,
+        .rect = {.x = 320, .y = 0, .width = 40, .height = 32},
+    });
+    ASSERT_TRUE(
+        harness.viewports.SubmitPlatformViewportHitTest(viewportId, std::move(provider)).IsOk());
+
+    auto* auxiliaryWindow = static_cast<Window*>(auxiliary.PlatformHandle);
+    duct::platform::Event closed;
+    closed.type = duct::platform::EventType::WindowClose;
+    closed.windowId = auxiliaryWindow->Id();
+    ASSERT_TRUE(harness.viewports.ProcessEvent(closed).IsOk());
+    EXPECT_TRUE(auxiliary.PlatformRequestClose);
+
+    auto beforeProductCommit = harness.viewports.GetDiagnostics();
+    ASSERT_TRUE(beforeProductCommit.IsOk()) << beforeProductCommit.GetError().Message();
+    EXPECT_EQ(beforeProductCommit.Unwrap().liveAuxiliaryWindows, 1U);
+    EXPECT_EQ(beforeProductCommit.Unwrap().retiringWindowLeases, 0U);
+
+    platformIo.Renderer_DestroyWindow(&auxiliary);
+    platformIo.Platform_DestroyWindow(&auxiliary);
+    auto afterProductCommit = harness.viewports.GetDiagnostics();
+    ASSERT_TRUE(afterProductCommit.IsOk()) << afterProductCommit.GetError().Message();
+    EXPECT_EQ(afterProductCommit.Unwrap().liveAuxiliaryWindows, 0U);
+    EXPECT_EQ(afterProductCommit.Unwrap().retiringWindowLeases, 0U);
+}
+
 TEST(ImGuiViewportBackend, RequiredRejectsSurfaceIntentThatDoesNotMatchRhiBackend) {
     RequiredHarness harness;
     auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);

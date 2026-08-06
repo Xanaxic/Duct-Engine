@@ -20,6 +20,8 @@ add_library(duct_dgui STATIC
     dgui_color.cpp
     dgui_platform_viewport.h
     dgui_platform_viewport.cpp
+    dgui_auxiliary_host_window.h
+    dgui_auxiliary_host_window.cpp
     dgui_canvas.h
     dgui_canvas.cpp
     dgui_controls.h
@@ -94,6 +96,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_color.cpp
     dgui_platform_viewport.h
     dgui_platform_viewport.cpp
+    dgui_auxiliary_host_window.h
+    dgui_auxiliary_host_window.cpp
     dgui_canvas.h
     dgui_canvas.cpp
     dgui_controls.h

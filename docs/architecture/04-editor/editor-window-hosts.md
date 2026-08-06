@@ -28,11 +28,12 @@ present、fault 和 retirement。
 
 ## 当前源码基线
 
-当前正式 Editor 仍只有 Primary Editor Host 产品路径，但已经在 Application 创建期选择
-`CrossWindowDrag`，以 `MultiViewportPolicy::Required` 初始化 Product UI Host，并由 `EditorRenderPath`
-实现 Application supplemental presentation contract。DGUI viewport 可 typed 查询其 `WindowId`、primary/
-auxiliary、logical extent、DPI 与 active/focused 状态。Workspace/Tool Host runtime 与自定义辅助窗口 chrome
-仍未接入；本文这些更高层 host 行为仍是 planned contract。
+当前正式 Editor 仍只有 Primary Editor Host 产品路径，但辅助 host 基础已经闭合：Application 使用
+`CrossWindowDrag` + `MultiViewportPolicy::Required`，`DguiAuxiliaryHostWindowScope` 强制独立、无系统装饰的
+typed viewport，`EditorWindowHostRuntime` 管理 per-window chrome/close transaction，Product UI Host 只用
+typed viewport identity 提交 custom chrome、hit-test 与 window action。`EditorRenderPath` 继续拥有 Application
+supplemental presentation contract。Workspace/Tool reducer 尚未消费这套 runtime，因此 detach/redock、正式
+辅助窗口可见路径和持久化仍是后续任务，不能把基础单测写成产品完成。
 
 ## Host kinds
 
@@ -88,7 +89,7 @@ Host close 语义：
 ## Duct chrome
 
 所有可见 host chrome 都由 Duct 绘制，稳定产品状态不允许出现默认 Dear ImGui title bar 或可见系统装饰。
-辅助窗口使用 borderless native window，同时保留平台 hit-test 能力：caption drag、resize edges/corners、
+辅助窗口使用 `CustomEditorChrome` native mode，同时保留平台 hit-test 能力：caption drag、resize edges/corners、
 double-click maximize、Windows Snap Layout（可用时）、system menu、focus、Z-order、DPI 和 native shadow。
 
 Primary chrome 保留品牌、主菜单、document/project 信息和 min/max/close。Workspace chrome 提供紧凑

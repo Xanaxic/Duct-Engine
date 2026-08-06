@@ -27,7 +27,8 @@ draw data 交给 RHI renderer。editor、Project Manager、widgets、surfaces �
 ## Public boundary
 
 `imgui_backend.h` 只暴露 Duct-owned descriptors、`UiTextureHandle`、font resolver、input
-capture state、typed platform viewport → `WindowId` facts、typed supplemental-presentation facts/diagnostics 以及
+capture state、typed platform viewport → `WindowId` facts、受管 viewport 的 custom-chrome/hit-test/window
+action、typed supplemental-presentation facts/diagnostics 以及
 `UiHostFrameToken` / `UiBackendFinalizedFrameToken`。native context、draw list、font pointer、
 ImGui flags 和 RHI binding 细节都留在 `.cpp`/private helpers。实验室的一次性 failure injection
 通过单独的 `imgui_backend_fault_injection_internal.h` 暴露，不是产品 API。PlatformIO/Renderer
@@ -87,6 +88,11 @@ owned auxiliary 使用单一 presentation 状态机：
 并推进到 `Visible`；typed minimize/restore 事件驱动 `Visible <-> Minimized`。terminal target 或
 platform fault 在请求关闭 viewport 的同时推进到 `Retiring`，避免关闭窗口继续 acquire/present。
 
+DGUI 受管辅助 host 以 `NoAutoMerge + NoDecoration` 的 private native marker 创建；backend 将该组合映射为
+`CustomEditorChrome`，普通 undecorated viewport 仍是 `Borderless`。OS close 对受管 host 只设置 typed
+close request，不立即进入 retirement；产品必须先提交 workspace return 或 pane hide，再停止绘制该 host，
+随后沿正常 renderer/platform destroy 顺序释放 target 与 Window。native handle 不越过 backend。
+
 `MultiViewportBudgetDesc` 同时约束 live + retiring auxiliary Window lease 和 typed fault queue；达到
 managed-window budget 后新 viewport fail closed，达到 fault budget 后 sticky fatal，两个容器都不得
 无界增长。`SupplementalPresentationDiagnostics` 暴露 live Window/target、retiring lease、pending ticket、
@@ -137,5 +143,6 @@ backend unit tests 覆盖 token 生命周期、font/texture registry、Disabled/
 main borrow、aux platform-operation/first-present/`SurfaceLost` target-local fault、failure injection、
 bounded diagnostics 和 retirement error paths；GPU integration test 覆盖真实 RHI upload/update/render。隔离的
 `multi_window_lab` 负责 Vulkan/D3D12 detach/redock、resize、close、pacing、DPI/IME 与长期循环人工/真实
-GPU gate。正式 Editor 的 Required 初始化、typed viewport mapping 和 supplemental render-path bridge 由
-产品单测/构建覆盖；自定义辅助 host chrome、workspace/tool ownership 仍须由后续产品任务验收。
+GPU gate。正式 Editor 的 Required 初始化、typed viewport mapping、managed custom-chrome bridge、close
+deferral 和 supplemental render-path bridge 由产品/后端单测与构建覆盖；Workspace/Tool 的正式产品
+ownership、可见交互与持久化仍须由后续任务验收。

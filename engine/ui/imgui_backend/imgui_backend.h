@@ -5,6 +5,7 @@
 // descriptors, handles and lifecycle tokens.
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_chrome.h"
 #include "engine/platform/window_types.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -207,6 +208,14 @@ class ImGuiBackend {
     [[nodiscard]] bool IsMultiViewportRequired() const noexcept;
     [[nodiscard]] auto QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
         -> Result<ImGuiPlatformViewportInfo>;
+    [[nodiscard]] auto ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+        -> Result<platform::WindowChromeCapabilities>;
+    [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                     platform::WindowHitTestProvider provider)
+        -> Result<void>;
+    [[nodiscard]] auto MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+        -> Result<void>;
     [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
     [[nodiscard]] auto CollectSupplementalPresentationTargets() const
         -> Result<std::vector<rhi::PresentationTargetHandle>>;

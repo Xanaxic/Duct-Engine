@@ -28,6 +28,7 @@ struct DguiNativeDockStyleToken {
     -> Result<DguiNativeDockStyleToken>;
 [[nodiscard]] auto PushNativeDockPaneStyle(const DguiContext& context)
     -> Result<DguiNativeDockStyleToken>;
+[[nodiscard]] auto PushNativeAuxiliaryHostStyle() noexcept -> DguiNativeStyleToken;
 [[nodiscard]] auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept
     -> DguiNativeStyleToken;
 
