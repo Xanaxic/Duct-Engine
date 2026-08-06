@@ -18,3 +18,14 @@ duct_add_gtest(duct_test_dgui
         imgui::imgui
     LABELS "unit;dgui"
 )
+
+duct_add_gtest(duct_test_dgui_dock_contracts
+    SOURCES
+        test_dgui_dock_runtime.cpp
+        test_dgui_dock_topology.cpp
+    LIBS
+        duct_core
+        duct_ui_runtime
+        duct_dgui
+    LABELS "unit;dgui"
+)

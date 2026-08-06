@@ -46,6 +46,8 @@ enum class DguiSemanticScopeKind : std::uint8_t {
     Clip,
     Disabled,
     Id,
+    DockHost,
+    DockPane,
 };
 
 class DguiContext final {

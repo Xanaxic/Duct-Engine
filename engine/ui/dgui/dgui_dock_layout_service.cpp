@@ -1,6 +1,8 @@
 #include "engine/ui/dgui/dgui_dock_layout_service.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_dock_runtime.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
@@ -23,6 +25,7 @@ struct NativeDockspaceRecord {
     std::uint64_t runtimeGeneration = 0;
     std::uint64_t hostFrameSerial = 0;
     ImGuiID nativeId = 0;
+    std::string stableId;
     DguiVec2 size{};
     bool submitted = false;
 };
@@ -194,6 +197,24 @@ struct PendingDockLayout {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto SubmitLegacyDockspace(DguiDockRuntime& runtime, const DguiContext& context,
+                                         const DguiDockspaceDesc& desc) -> Result<void> {
+    const DguiDockHostId hostId{HashStableId(desc.stableId)};
+    auto host = runtime.BeginHost(context, DguiDockHostDesc{
+                                               .id = hostId,
+                                               .stableId = desc.stableId,
+                                               .size = desc.size,
+                                               .topology = DguiDockTopologySnapshot{.host = hostId},
+                                               .topologyRevision = 1,
+                                               .initializeNativeTopology = false,
+                                               .captureTopology = false,
+                                           });
+    if (host.IsErr()) {
+        return Result<void>::Err(std::move(host).TakeError());
+    }
+    return host.Unwrap().End();
+}
+
 } // namespace
 
 struct DguiDockLayoutService::Impl {
@@ -203,6 +224,7 @@ struct DguiDockLayoutService::Impl {
     std::uint64_t activeHostFrameSerial = 0;
     std::unordered_map<std::uint64_t, NativeDockspaceRecord> dockspaces;
     std::unordered_map<ImGuiID, PendingDockLayout> pendingLayouts;
+    DguiDockRuntime compatibilityRuntime;
 };
 
 DguiDockLayoutService::DguiDockLayoutService() : impl_(std::make_unique<Impl>()) {}
@@ -263,7 +285,10 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
     }
 
     if (!desc.deferSubmissionForLayout) {
-        ImGui::DockSpace(nativeId, ImVec2{desc.size.x, desc.size.y});
+        auto submitted = SubmitLegacyDockspace(impl_->compatibilityRuntime, context, desc);
+        if (submitted.IsErr()) {
+            return Result<DguiDockspaceHandle>::Err(std::move(submitted).TakeError());
+        }
     }
 
     const std::uint64_t handleValue = impl_->nextHandle++;
@@ -277,6 +302,7 @@ auto DguiDockLayoutService::BeginDockspace(const DguiContext& context,
                                                     .runtimeGeneration = context.runtimeGeneration_,
                                                     .hostFrameSerial = context.HostFrameSerial(),
                                                     .nativeId = nativeId,
+                                                    .stableId = std::string(desc.stableId),
                                                     .size = desc.size,
                                                     .submitted = !desc.deferSubmissionForLayout});
     DguiDockspaceHandle handle;
@@ -318,7 +344,12 @@ auto DguiDockLayoutService::ApplyBuiltInLayout(const DguiContext& context,
     if (applied.IsErr()) {
         return applied;
     }
-    ImGui::DockSpace(record->second.nativeId, ImVec2{record->second.size.x, record->second.size.y});
+    auto submitted = SubmitLegacyDockspace(
+        impl_->compatibilityRuntime, context,
+        DguiDockspaceDesc{.stableId = record->second.stableId, .size = record->second.size});
+    if (submitted.IsErr()) {
+        return submitted;
+    }
     record->second.submitted = true;
     return Result<void>::Ok();
 }

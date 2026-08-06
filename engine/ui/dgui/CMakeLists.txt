@@ -22,6 +22,14 @@ add_library(duct_dgui STATIC
     dgui_canvas.cpp
     dgui_controls.h
     dgui_controls.cpp
+    dgui_dock_topology.h
+    dgui_dock_topology.cpp
+    dgui_dock_runtime.h
+    dgui_dock_runtime.cpp
+    dgui_dock_host.h
+    dgui_dock_host.cpp
+    dgui_dock_pane.h
+    dgui_dock_pane.cpp
     dgui_dock_layout_service.h
     dgui_dock_layout_service.cpp
     dgui_draw.h
@@ -86,6 +94,14 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_canvas.cpp
     dgui_controls.h
     dgui_controls.cpp
+    dgui_dock_topology.h
+    dgui_dock_topology.cpp
+    dgui_dock_runtime.h
+    dgui_dock_runtime.cpp
+    dgui_dock_host.h
+    dgui_dock_host.cpp
+    dgui_dock_pane.h
+    dgui_dock_pane.cpp
     dgui_dock_layout_service.h
     dgui_dock_layout_service.cpp
     dgui_draw.h

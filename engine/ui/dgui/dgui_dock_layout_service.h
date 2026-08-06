@@ -54,8 +54,9 @@ struct DguiDockLayoutBlob {
     std::string nativePayload;
 };
 
-/// DGUI-owned dock layout bridge. All Dear ImGui docking calls, native IDs,
-/// and ini serialization remain private to this implementation.
+/// Migration-only DGUI Dock v1 compatibility bridge. New product code must use
+/// DguiDockRuntime. This type remains temporarily available so existing Editor
+/// callers can migrate without exposing native docking IDs or serialization.
 class DguiDockLayoutService final {
   public:
     DguiDockLayoutService();

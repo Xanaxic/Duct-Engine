@@ -1,6 +1,7 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/dgui/dgui_dock_layout_service.h"
+#include "engine/ui/dgui/dgui_dock_runtime.h"
 #include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -171,6 +172,66 @@ void EndNativeWindow() {
 }
 
 } // namespace
+
+TEST(DguiDockRuntime, HostAndPaneScopesProduceTypedNativeSnapshot) {
+    duct::dgui::test::ImGuiContextGuard guard;
+    DguiDockFixture fixture;
+    duct::dgui::DguiRuntime frameRuntime;
+    duct::dgui::DguiDockRuntime dockRuntime;
+    const duct::dgui::DguiDockHostId hostId{1};
+    const duct::dgui::DguiDockPaneId paneId{101};
+    const duct::dgui::DguiDockSemanticNodeId nodeId{10};
+    const duct::dgui::DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = nodeId,
+        .nodes = {duct::dgui::DguiDockSemanticNode{
+            .id = nodeId,
+            .content = duct::dgui::DguiDockLeafNode{.tabs = {paneId},
+                                                    .activeTab = paneId,
+                                                    .persistent = true}}},
+        .panes = {duct::dgui::DguiDockPaneTopology{
+            .id = paneId, .semanticNode = nodeId, .docked = true}},
+    };
+
+    BeginNativeWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto host = dockRuntime.BeginHost(
+        frame.Context(), duct::dgui::DguiDockHostDesc{.id = hostId,
+                                                      .stableId = "duct.test.typed_dock",
+                                                      .size = {.x = 440.0F, .y = 280.0F},
+                                                      .topology = topology});
+    ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
+
+    auto prematureFrameEnd = frame.End();
+    EXPECT_TRUE(prematureFrameEnd.IsErr());
+
+    auto pane = dockRuntime.BeginPane(
+        frame.Context(),
+        duct::dgui::DguiDockPaneDesc{.host = hostId,
+                                     .id = paneId,
+                                     .semanticNode = nodeId,
+                                     .stableWindowId = "Typed Pane###duct.test.typed_pane"});
+    ASSERT_TRUE(pane.IsOk()) << pane.GetError().Message();
+    EXPECT_TRUE(pane.Unwrap().FrameResult().platformViewport.IsValid());
+    EXPECT_GT(pane.Unwrap().FrameResult().dpiScale, 0.0F);
+    auto paneEnded = pane.Unwrap().End();
+    ASSERT_TRUE(paneEnded.IsOk()) << paneEnded.GetError().Message();
+    EXPECT_TRUE(paneEnded.Unwrap().docked);
+
+    auto hostEnded = host.Unwrap().End();
+    ASSERT_TRUE(hostEnded.IsOk()) << hostEnded.GetError().Message();
+    auto captured = dockRuntime.Topology(hostId);
+    ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+    ASSERT_EQ(captured.Unwrap().panes.size(), 1U);
+    EXPECT_EQ(captured.Unwrap().panes.front().id, paneId);
+    EXPECT_TRUE(captured.Unwrap().panes.front().docked);
+
+    auto ended = frame.End();
+    ASSERT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndNativeWindow();
+}
 
 TEST(DguiDockLayoutService, BuiltInLayoutSaveResetLoadRoundTrip) {
     duct::dgui::test::ImGuiContextGuard guard;
