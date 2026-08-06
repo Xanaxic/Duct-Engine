@@ -1,10 +1,21 @@
+#include "tests/unit/dgui/dgui_test_frame.h"
+
 #include "engine/ui/dgui/dgui_dock_host.h"
 #include "engine/ui/dgui/dgui_dock_pane.h"
 #include "engine/ui/dgui/dgui_dock_runtime.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_texture_policy.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
 
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <type_traits>
@@ -15,6 +26,76 @@
 namespace {
 
 using namespace duct::dgui;
+
+class FontResolver final : public duct::ui_theme::IUiFontResolver {
+  public:
+    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
+        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+        return duct::Result<duct::ui_theme::UiFontBinding>::Ok({
+            .handle = {.slot = 1, .generation = 1},
+            .sizePx = spec.sizePx,
+        });
+    }
+};
+
+struct NativeDockFixture {
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    duct::ui_runtime::UiDrawContext draw;
+
+    NativeDockFixture() {
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        FontResolver fonts;
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
+        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
+        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
+
+        std::array<duct::ui_runtime::UiIconAtlasDesc,
+                   duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+            atlases{};
+        for (std::size_t index = 0; index < atlases.size(); ++index) {
+            const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
+            atlases[index] = duct::ui_runtime::UiIconAtlasDesc{
+                .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
+                .width = layout.width,
+                .height = layout.height,
+            };
+        }
+        EXPECT_TRUE(
+            icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
+        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .availableSlots = 1,
+        };
+        duct::ui_runtime::UiTexturePolicyDesc policy{};
+        policy.availability = &availability;
+        policy.availabilityCount = 1;
+        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
+        draw = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
+    }
+};
+
+void BeginNativeDockWindow() {
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{480.0F, 320.0F});
+    ImGui::Begin("DGUI typed dock runtime");
+}
+
+void EndNativeDockWindow() {
+    ImGui::End();
+    ImGui::Render();
+}
+
+void ExpectColorNear(const ImVec4& actual, const duct::math::float4& expected) {
+    EXPECT_FLOAT_EQ(actual.x, expected.x);
+    EXPECT_FLOAT_EQ(actual.y, expected.y);
+    EXPECT_FLOAT_EQ(actual.z, expected.z);
+    EXPECT_FLOAT_EQ(actual.w, expected.w);
+}
 
 static_assert(!std::is_convertible_v<DguiDockHostId, DguiDockPaneId>);
 static_assert(!std::is_convertible_v<DguiDockPaneId, DguiDockSemanticNodeId>);
@@ -148,6 +229,127 @@ TEST(DguiDockRuntime, ExtractsNodeCollapseAndHostEmptyEvents) {
     ASSERT_TRUE(events.IsOk()) << events.GetError().Message();
     EXPECT_TRUE(HasEvent(events.Unwrap(), DguiDockTopologyEventKind::DockNodeCollapsed));
     EXPECT_TRUE(HasEvent(events.Unwrap(), DguiDockTopologyEventKind::HostBecameEmpty));
+}
+
+TEST(DguiDockRuntime, SinglePaneRetainsVisibleDuctStyledDragTab) {
+    duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(7);
+    const auto paneId = PaneId(701);
+    const auto nodeId = NodeId(70);
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = nodeId,
+        .nodes = {Leaf(70, {paneId}, paneId, true)},
+        .panes = {Pane(701, 70, true)},
+    };
+    const ImGuiStyle styleBefore = ImGui::GetStyle();
+
+    BeginNativeDockWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto host = dockRuntime.BeginHost(frame.Context(), DguiDockHostDesc{
+                                                           .id = hostId,
+                                                           .stableId = "duct.test.single-tab-host",
+                                                           .size = {.x = 440.0F, .y = 280.0F},
+                                                           .topology = topology,
+                                                       });
+    ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
+    auto pane = dockRuntime.BeginPane(frame.Context(),
+                                      DguiDockPaneDesc{
+                                          .host = hostId,
+                                          .id = paneId,
+                                          .semanticNode = nodeId,
+                                          .title = "Single Pane",
+                                          .stableWindowId = "duct.test.single-pane",
+                                          .iconRole = duct::ui_theme::EditorIconRole::EditorScene,
+                                      });
+    ASSERT_TRUE(pane.IsOk()) << pane.GetError().Message();
+
+    ImGuiWindow* nativeWindow = ImGui::FindWindowByName("Single Pane###duct.test.single-pane");
+    ASSERT_NE(nativeWindow, nullptr);
+    ASSERT_NE(nativeWindow->DockNode, nullptr);
+    EXPECT_EQ(nativeWindow->DockNode->MergedFlags & ImGuiDockNodeFlags_AutoHideTabBar, 0);
+    EXPECT_EQ(nativeWindow->DockNode->MergedFlags & ImGuiDockNodeFlags_NoTabBar, 0);
+    EXPECT_EQ(nativeWindow->DockNode->MergedFlags & ImGuiDockNodeFlags_HiddenTabBar, 0);
+    EXPECT_NE(nativeWindow->DockNode->MergedFlags & ImGuiDockNodeFlags_NoWindowMenuButton, 0);
+    ASSERT_NE(nativeWindow->DockNode->TabBar, nullptr);
+    ASSERT_EQ(nativeWindow->DockNode->TabBar->Tabs.Size, 1);
+    EXPECT_FLOAT_EQ(nativeWindow->WindowBorderSize, 0.0F);
+    EXPECT_FLOAT_EQ(nativeWindow->WindowPadding.x, 0.0F);
+    EXPECT_FLOAT_EQ(nativeWindow->WindowPadding.y, 0.0F);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().TabBarOverlineSize, 0.0F);
+    ASSERT_NE(fixture.theme.Current(), nullptr);
+    const auto& tokens = *fixture.theme.Current();
+    ExpectColorNear(
+        ImGui::GetStyle().Colors[ImGuiCol_TabSelected],
+        tokens.colors[static_cast<std::size_t>(duct::ui_theme::UiColorRole::SurfaceActive)]);
+    ExpectColorNear(
+        ImGui::GetStyle().Colors[ImGuiCol_TabSelectedOverline],
+        tokens.colors[static_cast<std::size_t>(duct::ui_theme::UiColorRole::OverlayTransparent)]);
+    EXPECT_EQ(ImGui::GetFont(), ImGui::GetIO().Fonts->Fonts[0]);
+
+    auto paneEnded = pane.Unwrap().End();
+    ASSERT_TRUE(paneEnded.IsOk()) << paneEnded.GetError().Message();
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowBorderSize, styleBefore.WindowBorderSize);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().TabBarOverlineSize, styleBefore.TabBarOverlineSize);
+    auto hostEnded = host.Unwrap().End();
+    ASSERT_TRUE(hostEnded.IsOk()) << hostEnded.GetError().Message();
+    auto frameEnded = frame.End();
+    ASSERT_TRUE(frameEnded.IsOk()) << frameEnded.GetError().Message();
+    EndNativeDockWindow();
+
+    BeginNativeDockWindow();
+    auto nextFrameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    ASSERT_TRUE(nextFrameResult.IsOk()) << nextFrameResult.GetError().Message();
+    auto nextFrame = std::move(nextFrameResult).Unwrap();
+    auto nextHost =
+        dockRuntime.BeginHost(nextFrame.Context(), DguiDockHostDesc{
+                                                       .id = hostId,
+                                                       .stableId = "duct.test.single-tab-host",
+                                                       .size = {.x = 440.0F, .y = 280.0F},
+                                                       .topology = topology,
+                                                   });
+    ASSERT_TRUE(nextHost.IsOk()) << nextHost.GetError().Message();
+    auto nextPane = dockRuntime.BeginPane(
+        nextFrame.Context(), DguiDockPaneDesc{
+                                 .host = hostId,
+                                 .id = paneId,
+                                 .semanticNode = nodeId,
+                                 .title = "Single Pane",
+                                 .stableWindowId = "duct.test.single-pane",
+                                 .iconRole = duct::ui_theme::EditorIconRole::EditorScene,
+                             });
+    ASSERT_TRUE(nextPane.IsOk()) << nextPane.GetError().Message();
+    nativeWindow = ImGui::FindWindowByName("Single Pane###duct.test.single-pane");
+    ASSERT_NE(nativeWindow, nullptr);
+    ASSERT_NE(nativeWindow->DockNode, nullptr);
+    ASSERT_NE(nativeWindow->DockNode->TabBar, nullptr);
+    EXPECT_GT(nativeWindow->DockNode->TabBar->BarRect.GetHeight(), 0.0F);
+    ASSERT_EQ(nativeWindow->DockNode->TabBar->Tabs.Size, 1);
+    EXPECT_GT(nativeWindow->DockNode->TabBar->Tabs[0].Width, 0.0F);
+    auto expectedIcon = fixture.icons.Icon(duct::ui_theme::EditorIconRole::EditorScene);
+    ASSERT_TRUE(expectedIcon.IsOk()) << expectedIcon.GetError().Message();
+    const ImTextureID expectedTexture =
+        static_cast<ImTextureID>(expectedIcon.Unwrap().texture.Pack());
+    bool foundTabIcon = false;
+    for (const ImDrawCmd& command : nativeWindow->DockNode->TabBar->Window->DrawList->CmdBuffer) {
+        if (command.ElemCount > 0 && command.GetTexID() == expectedTexture) {
+            foundTabIcon = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(foundTabIcon);
+    auto nextPaneEnded = nextPane.Unwrap().End();
+    ASSERT_TRUE(nextPaneEnded.IsOk()) << nextPaneEnded.GetError().Message();
+    auto nextHostEnded = nextHost.Unwrap().End();
+    ASSERT_TRUE(nextHostEnded.IsOk()) << nextHostEnded.GetError().Message();
+    auto nextFrameEnded = nextFrame.End();
+    ASSERT_TRUE(nextFrameEnded.IsOk()) << nextFrameEnded.GetError().Message();
+    EndNativeDockWindow();
 }
 
 } // namespace

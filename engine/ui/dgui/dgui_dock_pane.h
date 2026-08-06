@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
 #include <optional>
@@ -15,7 +16,9 @@ struct DguiDockPaneDesc {
     DguiDockHostId host;
     DguiDockPaneId id;
     std::optional<DguiDockSemanticNodeId> semanticNode;
+    std::string_view title;
     std::string_view stableWindowId;
+    std::optional<ui_theme::EditorIconRole> iconRole;
     bool* open = nullptr;
 };
 

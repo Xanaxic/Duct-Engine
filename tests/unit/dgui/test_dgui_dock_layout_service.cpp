@@ -208,11 +208,11 @@ TEST(DguiDockRuntime, HostAndPaneScopesProduceTypedNativeSnapshot) {
     EXPECT_TRUE(prematureFrameEnd.IsErr());
 
     auto pane = dockRuntime.BeginPane(
-        frame.Context(),
-        duct::dgui::DguiDockPaneDesc{.host = hostId,
-                                     .id = paneId,
-                                     .semanticNode = nodeId,
-                                     .stableWindowId = "Typed Pane###duct.test.typed_pane"});
+        frame.Context(), duct::dgui::DguiDockPaneDesc{.host = hostId,
+                                                      .id = paneId,
+                                                      .semanticNode = nodeId,
+                                                      .title = "Typed Pane",
+                                                      .stableWindowId = "duct.test.typed_pane"});
     ASSERT_TRUE(pane.IsOk()) << pane.GetError().Message();
     EXPECT_TRUE(pane.Unwrap().FrameResult().platformViewport.IsValid());
     EXPECT_GT(pane.Unwrap().FrameResult().dpiScale, 0.0F);

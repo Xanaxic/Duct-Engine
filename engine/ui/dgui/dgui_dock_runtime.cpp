@@ -1,7 +1,9 @@
 #include "engine/ui/dgui/dgui_dock_runtime.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/internal/dgui_native_style.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -87,6 +89,68 @@ template <typename T>
     };
 }
 
+[[nodiscard]] auto BuildNativePaneName(const DguiDockPaneDesc& desc) -> std::string {
+    std::string name;
+    if (desc.iconRole.has_value()) {
+        const float spaceWidth = std::max(1.0F, ImGui::CalcTextSize(" ").x);
+        const float reservedWidth = ImGui::GetFontSize() + ImGui::GetStyle().ItemInnerSpacing.x;
+        name.append(static_cast<std::size_t>(std::ceil(reservedWidth / spaceWidth)), ' ');
+    }
+    name.append(desc.title);
+    name.append("###");
+    name.append(desc.stableWindowId);
+    return name;
+}
+
+[[nodiscard]] auto DrawNativeDockTabIcon(const DguiContext& context, ImGuiWindow* window,
+                                         ui_theme::EditorIconRole role) -> Result<void> {
+    const ui_runtime::UiDrawContext* ui = context.Ui();
+    if (ui == nullptr || ui->icons == nullptr || ui->theme == nullptr ||
+        ui->theme->Current() == nullptr) {
+        return DockError<void>(ErrorCode::InvalidData,
+                               "DGUI dock tab icon requires resolved UI resources");
+    }
+    const float framebufferScale = std::max(ImGui::GetIO().DisplayFramebufferScale.x,
+                                            ImGui::GetIO().DisplayFramebufferScale.y);
+    auto iconResult = ui->icons->Icon(role, framebufferScale);
+    if (iconResult.IsErr()) {
+        return Result<void>::Err(std::move(iconResult).TakeError());
+    }
+    if (window == nullptr || window->DockNode == nullptr || window->DockNode->TabBar == nullptr) {
+        return Result<void>::Ok();
+    }
+    ImGuiTabBar* tabBar = window->DockNode->TabBar;
+    const auto tab =
+        std::find_if(tabBar->Tabs.begin(), tabBar->Tabs.end(),
+                     [window](const ImGuiTabItem& item) { return item.Window == window; });
+    if (tab == tabBar->Tabs.end() || tab->Width <= 0.0F || tabBar->BarRect.GetHeight() <= 0.0F ||
+        tabBar->Window == nullptr) {
+        return Result<void>::Ok();
+    }
+
+    const auto& icon = iconResult.Unwrap();
+    const float iconSize = std::min(ImGui::GetFontSize(), tabBar->BarRect.GetHeight() - 4.0F);
+    if (iconSize <= 0.0F) {
+        return Result<void>::Ok();
+    }
+    const ImVec2 min{
+        tabBar->BarRect.Min.x + tab->Offset + ImGui::GetStyle().FramePadding.x,
+        tabBar->BarRect.Min.y + (tabBar->BarRect.GetHeight() - iconSize) * 0.5F,
+    };
+    const ImVec2 max{min.x + iconSize, min.y + iconSize};
+    const auto& theme = *ui->theme->Current();
+    const ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4{
+        theme.colors[static_cast<std::size_t>(ui_theme::UiColorRole::TextSecondary)].x,
+        theme.colors[static_cast<std::size_t>(ui_theme::UiColorRole::TextSecondary)].y,
+        theme.colors[static_cast<std::size_t>(ui_theme::UiColorRole::TextSecondary)].z,
+        theme.colors[static_cast<std::size_t>(ui_theme::UiColorRole::TextSecondary)].w,
+    });
+    tabBar->Window->DrawList->AddImage(static_cast<ImTextureID>(icon.texture.Pack()), min, max,
+                                       ImVec2{icon.uv.u0, icon.uv.v0},
+                                       ImVec2{icon.uv.u1, icon.uv.v1}, tint);
+    return Result<void>::Ok();
+}
+
 struct NativePaneObservation {
     DguiDockPaneId pane;
     std::optional<DguiDockSemanticNodeId> preferredNode;
@@ -95,6 +159,8 @@ struct NativePaneObservation {
     ImGuiID nativeNode = 0;
     short dockOrder = 0;
     bool nativeEndRequired = false;
+    detail::DguiNativeDockStyleToken nativeStyle{};
+    bool nativeStylePushed = false;
     bool beginVisible = false;
     DguiDockPaneResult result;
 };
@@ -213,6 +279,28 @@ struct NativeHostRecord {
     ImGui::DockBuilderFinish(host.nativeDockspace);
     host.appliedTopologyRevision = desc.topologyRevision;
     return Result<void>::Ok();
+}
+
+void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
+    if (node == nullptr) {
+        return;
+    }
+    if (node->IsSplitNode()) {
+        NormalizeNativeLeafTabBars(node->ChildNodes[0]);
+        NormalizeNativeLeafTabBars(node->ChildNodes[1]);
+        return;
+    }
+
+    constexpr ImGuiDockNodeFlags kHiddenTabFlags =
+        static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_AutoHideTabBar) |
+        ImGuiDockNodeFlags_NoTabBar | ImGuiDockNodeFlags_HiddenTabBar;
+    node->LocalFlags = static_cast<ImGuiDockNodeFlags>((node->LocalFlags & ~kHiddenTabFlags) |
+                                                       ImGuiDockNodeFlags_NoWindowMenuButton);
+    node->LocalFlagsInWindows =
+        static_cast<ImGuiDockNodeFlags>(node->LocalFlagsInWindows & ~kHiddenTabFlags);
+    node->WantHiddenTabBarUpdate = false;
+    node->WantHiddenTabBarToggle = false;
+    node->UpdateMergedFlags();
 }
 
 [[nodiscard]] auto CapturePaneResult(ImGuiWindow* window) -> Result<DguiDockPaneResult> {
@@ -512,7 +600,13 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
         }
         record.nativeTopologyAppliedThisFrame = true;
     }
+    auto nativeStyle = detail::PushNativeDockHostStyle(context);
+    if (nativeStyle.IsErr()) {
+        return Result<DguiDockHostScope>::Err(std::move(nativeStyle).TakeError());
+    }
     ImGui::DockSpace(nativeDockspace, ImVec2{desc.size.x, desc.size.y});
+    detail::PopNativeDockStyle(nativeStyle.Unwrap());
+    NormalizeNativeLeafTabBars(ImGui::DockBuilderGetNode(nativeDockspace));
 
     auto semanticScope = context.RegisterSemanticScope(DguiSemanticScopeKind::DockHost, false);
     if (semanticScope.IsErr()) {
@@ -546,10 +640,11 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         return DockError<DguiDockPaneScope>(ErrorCode::InvalidState,
                                             "DGUI dock panes cannot overlap");
     }
-    if (!desc.id.IsValid() || desc.stableWindowId.empty()) {
+    if (!desc.id.IsValid() || desc.title.empty() || desc.stableWindowId.empty() ||
+        desc.stableWindowId.find("###") != std::string_view::npos) {
         return DockError<DguiDockPaneScope>(
             ErrorCode::InvalidData,
-            "DGUI dock pane requires a valid identity and stable window name");
+            "DGUI dock pane requires identity, title, and a native-free stable window id");
     }
 
     auto& host = impl_->hosts.at(desc.host);
@@ -587,21 +682,36 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         const auto targetNode = preferredNode.has_value()
                                     ? host.semanticToNative.find(*preferredNode)
                                     : host.semanticToNative.end();
-        const std::string nativeName{desc.stableWindowId};
         if (shouldDefaultDock && targetNode != host.semanticToNative.end()) {
+            const std::string nativeName =
+                std::string(desc.title) + "###" + std::string(desc.stableWindowId);
             if (host.nativeTopologyAppliedThisFrame) {
                 ImGui::DockBuilderDockWindow(nativeName.c_str(), targetNode->second);
             }
             ImGui::SetNextWindowDockID(targetNode->second, ImGuiCond_FirstUseEver);
         }
+        auto nativeStyle = detail::PushNativeDockPaneStyle(context);
+        if (nativeStyle.IsErr()) {
+            auto closed = context.CloseSemanticScope(semanticScope.Unwrap(),
+                                                     DguiSemanticScopeKind::DockPane, true);
+            if (closed.IsErr()) {
+                return Result<DguiDockPaneScope>::Err(std::move(closed).TakeError());
+            }
+            return Result<DguiDockPaneScope>::Err(std::move(nativeStyle).TakeError());
+        }
+        const std::string nativeName = BuildNativePaneName(desc);
         const bool beginVisible =
             ImGui::Begin(nativeName.c_str(), desc.open, ImGuiWindowFlags_NoCollapse);
         observation.beginVisible = beginVisible;
         observation.nativeEndRequired = true;
+        observation.nativeStyle = nativeStyle.Unwrap();
+        observation.nativeStylePushed = true;
         observation.window = ImGui::GetCurrentWindowRead();
         auto captured = CapturePaneResult(observation.window);
         if (captured.IsErr()) {
             ImGui::End();
+            detail::PopNativeDockStyle(observation.nativeStyle);
+            observation.nativeStylePushed = false;
             auto closed = context.CloseSemanticScope(semanticScope.Unwrap(),
                                                      DguiSemanticScopeKind::DockPane, true);
             if (closed.IsErr()) {
@@ -611,6 +721,21 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         }
         observation.result = captured.Unwrap();
         observation.result.visible = beginVisible;
+        if (desc.iconRole.has_value()) {
+            auto iconDraw = DrawNativeDockTabIcon(context, observation.window, *desc.iconRole);
+            if (iconDraw.IsErr()) {
+                ImGui::End();
+                observation.nativeEndRequired = false;
+                detail::PopNativeDockStyle(observation.nativeStyle);
+                observation.nativeStylePushed = false;
+                auto closed = context.CloseSemanticScope(semanticScope.Unwrap(),
+                                                         DguiSemanticScopeKind::DockPane, true);
+                if (closed.IsErr()) {
+                    return Result<DguiDockPaneScope>::Err(std::move(closed).TakeError());
+                }
+                return Result<DguiDockPaneScope>::Err(std::move(iconDraw).TakeError());
+            }
+        }
         observation.nativeNode =
             observation.window->DockNode != nullptr ? observation.window->DockNode->ID : 0;
         observation.dockOrder = observation.window->DockOrder;
@@ -649,6 +774,10 @@ auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial
         auto captured = CapturePaneResult(ImGui::GetCurrentWindowRead());
         ImGui::End();
         observation->nativeEndRequired = false;
+        if (observation->nativeStylePushed) {
+            detail::PopNativeDockStyle(observation->nativeStyle);
+            observation->nativeStylePushed = false;
+        }
         if (captured.IsErr()) {
             result = Result<DguiDockPaneResult>::Err(std::move(captured).TakeError());
         } else {
