@@ -54,6 +54,52 @@ auto ScenePanes() -> std::vector<EditorPaneInstanceState> {
     };
 }
 
+auto WorkspacePane(std::uint64_t value, EditorPaneKind kind, EditorWorkspaceKind workspaceKind)
+    -> EditorPaneInstanceState {
+    return {
+        .id = Pane(value),
+        .kind = kind,
+        .workspaceKind = workspaceKind,
+        .workspace = Workspace(static_cast<std::uint64_t>(workspaceKind) + 1),
+        .dockPane = DockPane(1000 + value),
+        .windowHost = Window(11),
+        .dockHost = DockHost(21),
+        .open = true,
+    };
+}
+
+auto MaterialsPanes() -> std::vector<EditorPaneInstanceState> {
+    return {
+        WorkspacePane(11, EditorPaneKind::Toolbox, EditorWorkspaceKind::Materials),
+        WorkspacePane(12, EditorPaneKind::MaterialGraph, EditorWorkspaceKind::Materials),
+        WorkspacePane(13, EditorPaneKind::MaterialPreview, EditorWorkspaceKind::Materials),
+        WorkspacePane(14, EditorPaneKind::MaterialParameters, EditorWorkspaceKind::Materials),
+        WorkspacePane(15, EditorPaneKind::MaterialNodeInspector, EditorWorkspaceKind::Materials),
+        WorkspacePane(16, EditorPaneKind::MaterialAssetPicker, EditorWorkspaceKind::Materials),
+    };
+}
+
+auto AnimationPanes() -> std::vector<EditorPaneInstanceState> {
+    return {
+        WorkspacePane(21, EditorPaneKind::Toolbox, EditorWorkspaceKind::Animation),
+        WorkspacePane(22, EditorPaneKind::RigPreview, EditorWorkspaceKind::Animation),
+        WorkspacePane(23, EditorPaneKind::TrackList, EditorWorkspaceKind::Animation),
+        WorkspacePane(24, EditorPaneKind::Timeline, EditorWorkspaceKind::Animation),
+        WorkspacePane(25, EditorPaneKind::CurveEditor, EditorWorkspaceKind::Animation),
+        WorkspacePane(26, EditorPaneKind::KeyInspector, EditorWorkspaceKind::Animation),
+    };
+}
+
+auto ProfilerPanes() -> std::vector<EditorPaneInstanceState> {
+    return {
+        WorkspacePane(31, EditorPaneKind::Toolbox, EditorWorkspaceKind::Profiler),
+        WorkspacePane(32, EditorPaneKind::FrameGraph, EditorWorkspaceKind::Profiler),
+        WorkspacePane(33, EditorPaneKind::ThreadTimeline, EditorWorkspaceKind::Profiler),
+        WorkspacePane(34, EditorPaneKind::Hotspots, EditorWorkspaceKind::Profiler),
+        WorkspacePane(35, EditorPaneKind::FrameInspector, EditorWorkspaceKind::Profiler),
+    };
+}
+
 const auto* FindNode(const duct::dgui::DguiDockTopologySnapshot& topology,
                      duct::dgui::DguiDockSemanticNodeId id) {
     const auto found =
@@ -234,6 +280,93 @@ TEST(EditorWorkspacePresets, RejectsContradictoryOpenPaneOwnership) {
     auto invalid = Build(catalog.Unwrap(), panes);
 
     EXPECT_TRUE(invalid.IsErr());
+}
+
+TEST(EditorWorkspacePresets, EveryFormalWorkspaceBuildsItsCodeOwnedPaneTree) {
+    auto catalog = EditorPaneCatalog::CreateBuiltIn();
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+
+    const auto materialsPanes = MaterialsPanes();
+    auto materials = BuildEditorWorkspacePreset(catalog.Unwrap(),
+                                                {.workspaceKind = EditorWorkspaceKind::Materials,
+                                                 .dockHost = DockHost(21),
+                                                 .hostExtent = {.x = 2560.0F, .y = 1200.0F},
+                                                 .panes = materialsPanes});
+    ASSERT_TRUE(materials.IsOk()) << materials.GetError().Message();
+    EXPECT_EQ(materials.Unwrap().root, materials_preset_nodes::Root);
+    ASSERT_NE(Leaf(materials.Unwrap(), materials_preset_nodes::Documents), nullptr);
+    EXPECT_EQ(Leaf(materials.Unwrap(), materials_preset_nodes::Documents)->tabs,
+              (std::vector{DockPane(1012), DockPane(1013)}));
+    ASSERT_NE(Leaf(materials.Unwrap(), materials_preset_nodes::Bottom), nullptr);
+    EXPECT_EQ(Leaf(materials.Unwrap(), materials_preset_nodes::Bottom)->tabs,
+              (std::vector{DockPane(1016)}));
+
+    const auto animationPanes = AnimationPanes();
+    auto animation = BuildEditorWorkspacePreset(catalog.Unwrap(),
+                                                {.workspaceKind = EditorWorkspaceKind::Animation,
+                                                 .dockHost = DockHost(21),
+                                                 .hostExtent = {.x = 2560.0F, .y = 1200.0F},
+                                                 .panes = animationPanes});
+    ASSERT_TRUE(animation.IsOk()) << animation.GetError().Message();
+    EXPECT_EQ(animation.Unwrap().root, animation_preset_nodes::Root);
+    ASSERT_NE(Leaf(animation.Unwrap(), animation_preset_nodes::TimelineDocuments), nullptr);
+    EXPECT_EQ(Leaf(animation.Unwrap(), animation_preset_nodes::TimelineDocuments)->tabs,
+              (std::vector{DockPane(1024), DockPane(1025)}));
+
+    const auto profilerPanes = ProfilerPanes();
+    auto profiler = BuildEditorWorkspacePreset(catalog.Unwrap(),
+                                               {.workspaceKind = EditorWorkspaceKind::Profiler,
+                                                .dockHost = DockHost(21),
+                                                .hostExtent = {.x = 2560.0F, .y = 1200.0F},
+                                                .panes = profilerPanes});
+    ASSERT_TRUE(profiler.IsOk()) << profiler.GetError().Message();
+    EXPECT_EQ(profiler.Unwrap().root, profiler_preset_nodes::Root);
+    const auto* central = Split(profiler.Unwrap(), profiler_preset_nodes::CentralStack);
+    ASSERT_NE(central, nullptr);
+    EXPECT_EQ(central->firstChild, profiler_preset_nodes::FrameGraph);
+    EXPECT_EQ(central->secondChild, profiler_preset_nodes::ThreadTimeline);
+}
+
+TEST(EditorWorkspacePresets, FormalWorkspacesShrinkSecondaryPanesBeforeRejectingCompactHosts) {
+    auto catalog = EditorPaneCatalog::CreateBuiltIn();
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    constexpr float kHostWidth = 1088.0F;
+    constexpr float kHostHeight = 640.0F;
+    constexpr float kExpandedToolboxWidth = 263.0F;
+    constexpr float kAvailableWidth = kHostWidth - kExpandedToolboxWidth;
+
+    const auto materialsPanes = MaterialsPanes();
+    auto materials = BuildEditorWorkspacePreset(catalog.Unwrap(),
+                                                {.workspaceKind = EditorWorkspaceKind::Materials,
+                                                 .dockHost = DockHost(21),
+                                                 .hostExtent = {.x = kHostWidth, .y = kHostHeight},
+                                                 .panes = materialsPanes});
+    ASSERT_TRUE(materials.IsOk()) << materials.GetError().Message();
+    const auto* materialsSplit = Split(materials.Unwrap(), materials_preset_nodes::CenterRight);
+    ASSERT_NE(materialsSplit, nullptr);
+    EXPECT_NEAR((1.0F - materialsSplit->splitRatio) * kAvailableWidth, 345.0F, 0.01F);
+
+    const auto animationPanes = AnimationPanes();
+    auto animation = BuildEditorWorkspacePreset(catalog.Unwrap(),
+                                                {.workspaceKind = EditorWorkspaceKind::Animation,
+                                                 .dockHost = DockHost(21),
+                                                 .hostExtent = {.x = kHostWidth, .y = kHostHeight},
+                                                 .panes = animationPanes});
+    ASSERT_TRUE(animation.IsOk()) << animation.GetError().Message();
+    const auto* animationSplit = Split(animation.Unwrap(), animation_preset_nodes::CenterRight);
+    ASSERT_NE(animationSplit, nullptr);
+    EXPECT_NEAR((1.0F - animationSplit->splitRatio) * kAvailableWidth, 320.0F, 0.01F);
+
+    const auto profilerPanes = ProfilerPanes();
+    auto profiler = BuildEditorWorkspacePreset(catalog.Unwrap(),
+                                               {.workspaceKind = EditorWorkspaceKind::Profiler,
+                                                .dockHost = DockHost(21),
+                                                .hostExtent = {.x = kHostWidth, .y = kHostHeight},
+                                                .panes = profilerPanes});
+    ASSERT_TRUE(profiler.IsOk()) << profiler.GetError().Message();
+    const auto* profilerSplit = Split(profiler.Unwrap(), profiler_preset_nodes::CenterRight);
+    ASSERT_NE(profilerSplit, nullptr);
+    EXPECT_NEAR((1.0F - profilerSplit->splitRatio) * kAvailableWidth, 405.0F, 0.01F);
 }
 
 } // namespace

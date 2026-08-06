@@ -79,6 +79,12 @@ template <typename T>
         return DockError<void>(ErrorCode::InvalidData,
                                "DGUI dock host and topology identities must match");
     }
+    if (desc.tabFont.has_value() &&
+        (!desc.tabFont->handle.IsValid() || !std::isfinite(desc.tabFont->sizePx) ||
+         desc.tabFont->sizePx <= 0.0F)) {
+        return DockError<void>(ErrorCode::InvalidData,
+                               "DGUI dock host tab font must be a valid resolved binding");
+    }
     return ValidateDguiDockTopology(desc.topology);
 }
 
@@ -170,6 +176,7 @@ struct NativeHostRecord {
     ImGuiID nativeDockspace = 0;
     std::uint64_t appliedTopologyRevision = 0;
     DguiDockTopologySnapshot frameInput;
+    std::optional<ui_theme::UiFontBinding> tabFont;
     std::optional<DguiDockTopologySnapshot> lastSnapshot;
     std::vector<DguiDockTopologyEvent> pendingEvents;
     std::vector<NativePaneObservation> framePanes;
@@ -198,6 +205,36 @@ struct NativeHostRecord {
     const auto found = std::find_if(host.framePanes.begin(), host.framePanes.end(),
                                     [window](const auto& item) { return item.window == window; });
     return found != host.framePanes.end() ? &*found : nullptr;
+}
+
+void ApplyRequestedActiveTabs(NativeHostRecord& host) noexcept {
+    ImGuiWindow* focusWindow = nullptr;
+    for (const auto& node : host.frameInput.nodes) {
+        const auto* leaf = std::get_if<DguiDockLeafNode>(&node.content);
+        if (leaf == nullptr || !leaf->activeTab.has_value()) {
+            continue;
+        }
+        auto* observation = FindObservation(host, *leaf->activeTab);
+        if (observation == nullptr || observation->window == nullptr ||
+            observation->window->DockNode == nullptr) {
+            continue;
+        }
+        ImGuiDockNode* nativeNode = observation->window->DockNode;
+        nativeNode->SelectedTabId = observation->window->TabId;
+        nativeNode->VisibleWindow = observation->window;
+        if (nativeNode->TabBar != nullptr) {
+            nativeNode->TabBar->SelectedTabId = observation->window->TabId;
+            nativeNode->TabBar->NextSelectedTabId = observation->window->TabId;
+            nativeNode->TabBar->NextScrollToTabId = observation->window->TabId;
+            nativeNode->TabBar->VisibleTabId = observation->window->TabId;
+            if (leaf->tabs.size() > 1) {
+                focusWindow = observation->window;
+            }
+        }
+    }
+    if (focusWindow != nullptr) {
+        ImGui::FocusWindow(focusWindow);
+    }
 }
 
 [[nodiscard]] auto BindNativeNode(NativeHostRecord& host, ImGuiID native,
@@ -248,16 +285,53 @@ struct NativeHostRecord {
         return BuildNativeNode(host, topology, split->secondChild, secondNative);
     }
 
-    const auto& leaf = std::get<DguiDockLeafNode>(node->content);
-    if (leaf.persistent) {
-        ImGuiDockNode* nativeNode = ImGui::DockBuilderGetNode(native);
-        if (nativeNode == nullptr) {
-            return DockError<void>(ErrorCode::InvalidData,
-                                   "Persistent semantic dock node has no native node");
-        }
-        nativeNode->LocalFlags |= ImGuiDockNodeFlags_CentralNode;
-        nativeNode->UpdateMergedFlags();
+    return Result<void>::Ok();
+}
+
+void ClearNativeCentralFlags(ImGuiDockNode* node) noexcept {
+    if (node == nullptr) {
+        return;
     }
+    node->LocalFlags = static_cast<ImGuiDockNodeFlags>(
+        node->LocalFlags & ~static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_CentralNode));
+    node->LocalFlagsInWindows = static_cast<ImGuiDockNodeFlags>(
+        node->LocalFlagsInWindows &
+        ~static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_CentralNode));
+    node->UpdateMergedFlags();
+    ClearNativeCentralFlags(node->ChildNodes[0]);
+    ClearNativeCentralFlags(node->ChildNodes[1]);
+}
+
+[[nodiscard]] auto ApplyPersistentCentralNode(NativeHostRecord& host,
+                                              const DguiDockTopologySnapshot& topology)
+    -> Result<void> {
+    const DguiDockSemanticNode* persistent = nullptr;
+    for (const auto& node : topology.nodes) {
+        const auto* leaf = std::get_if<DguiDockLeafNode>(&node.content);
+        if (leaf == nullptr || !leaf->persistent) {
+            continue;
+        }
+        if (persistent != nullptr) {
+            return DockError<void>(ErrorCode::InvalidData,
+                                   "Native dock host supports exactly one persistent central leaf");
+        }
+        persistent = &node;
+    }
+    if (persistent == nullptr) {
+        return Result<void>::Ok();
+    }
+
+    const auto native = host.semanticToNative.find(persistent->id);
+    ImGuiDockNode* nativeNode =
+        native == host.semanticToNative.end() ? nullptr : ImGui::DockBuilderGetNode(native->second);
+    ImGuiDockNode* root = ImGui::DockBuilderGetNode(host.nativeDockspace);
+    if (nativeNode == nullptr || root == nullptr || !nativeNode->IsLeafNode()) {
+        return DockError<void>(ErrorCode::InvalidData,
+                               "Persistent semantic leaf has no native leaf node");
+    }
+    ClearNativeCentralFlags(root);
+    nativeNode->LocalFlags |= ImGuiDockNodeFlags_CentralNode;
+    nativeNode->UpdateMergedFlags();
     return Result<void>::Ok();
 }
 
@@ -274,6 +348,10 @@ struct NativeHostRecord {
             BuildNativeNode(host, desc.topology, *desc.topology.root, host.nativeDockspace);
         if (built.IsErr()) {
             return built;
+        }
+        auto central = ApplyPersistentCentralNode(host, desc.topology);
+        if (central.IsErr()) {
+            return central;
         }
     }
     ImGui::DockBuilderFinish(host.nativeDockspace);
@@ -315,8 +393,9 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
     }
 
     const bool docked = window->DockNode != nullptr && window->DockId != 0;
+    const bool selected = !docked || window->DockNode->VisibleWindow == window;
     return Result<DguiDockPaneResult>::Ok(DguiDockPaneResult{
-        .visible = !window->Hidden && !window->Collapsed,
+        .visible = !window->Hidden && !window->Collapsed && selected,
         .focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows),
         .hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows |
                                           ImGuiHoveredFlags_AllowWhenBlockedByActiveItem),
@@ -589,6 +668,7 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     record.stableId = desc.stableId;
     record.nativeDockspace = nativeDockspace;
     record.frameInput = desc.topology;
+    record.tabFont = desc.tabFont;
     record.framePanes.clear();
     record.captureTopology = desc.captureTopology;
     record.nativeTopologyAppliedThisFrame = false;
@@ -600,7 +680,7 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
         }
         record.nativeTopologyAppliedThisFrame = true;
     }
-    auto nativeStyle = detail::PushNativeDockHostStyle(context);
+    auto nativeStyle = detail::PushNativeDockHostStyle(context, record.tabFont);
     if (nativeStyle.IsErr()) {
         return Result<DguiDockHostScope>::Err(std::move(nativeStyle).TakeError());
     }
@@ -690,7 +770,7 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             }
             ImGui::SetNextWindowDockID(targetNode->second, ImGuiCond_FirstUseEver);
         }
-        auto nativeStyle = detail::PushNativeDockPaneStyle(context);
+        auto nativeStyle = detail::PushNativeDockPaneStyle(context, host.tabFont);
         if (nativeStyle.IsErr()) {
             auto closed = context.CloseSemanticScope(semanticScope.Unwrap(),
                                                      DguiSemanticScopeKind::DockPane, true);
@@ -720,7 +800,7 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             return Result<DguiDockPaneScope>::Err(std::move(captured).TakeError());
         }
         observation.result = captured.Unwrap();
-        observation.result.visible = beginVisible;
+        observation.result.visible = beginVisible && observation.result.visible;
         if (desc.iconRole.has_value()) {
             auto iconDraw = DrawNativeDockTabIcon(context, observation.window, *desc.iconRole);
             if (iconDraw.IsErr()) {
@@ -782,7 +862,7 @@ auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial
             result = Result<DguiDockPaneResult>::Err(std::move(captured).TakeError());
         } else {
             observation->result = captured.Unwrap();
-            observation->result.visible = observation->beginVisible;
+            observation->result.visible = observation->beginVisible && observation->result.visible;
             observation->nativeNode =
                 observation->window->DockNode != nullptr ? observation->window->DockNode->ID : 0;
             observation->dockOrder = observation->window->DockOrder;
@@ -818,6 +898,9 @@ auto DguiDockRuntime::EndHost(DguiDockHostId host, std::uint64_t hostFrameSerial
         impl_->activeHostFrameSerial = 0;
         impl_->activeHostScopeId = 0;
         return closed;
+    }
+    if (record.nativeTopologyAppliedThisFrame) {
+        ApplyRequestedActiveTabs(record);
     }
     auto extracted = impl_->ExtractTopology(record, host);
     auto closed = closeSemanticHost();

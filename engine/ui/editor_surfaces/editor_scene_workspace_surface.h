@@ -8,6 +8,7 @@
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
+#include "engine/ui/editor_surfaces/editor_toolbox_pane_surface.h"
 
 #include <array>
 #include <string_view>
@@ -43,20 +44,7 @@ struct EditorSceneWorkspaceFonts {
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorSceneToolRailStyle {
-    dgui::DguiColor surface = 0;
-    dgui::DguiColor selectedSurface = 0;
-    dgui::DguiColor hoverSurface = 0;
-    dgui::DguiColor pressedSurface = 0;
-    dgui::DguiColor pressedBorder = 0;
-    dgui::DguiColor accent = 0;
-    dgui::DguiColor primaryText = 0;
-    dgui::DguiColor secondaryText = 0;
-    dgui::DguiColor mutedText = 0;
-    dgui::DguiColor tooltipSurface = 0;
-    dgui::DguiColor tooltipBorder = 0;
-    dgui::DguiColor tooltipShortcut = 0;
-};
+using EditorSceneToolRailStyle = EditorToolboxPaneToolRailStyle;
 
 struct EditorSceneWorkspaceStyle {
     EditorContextToolbarStyle contextToolbar{};

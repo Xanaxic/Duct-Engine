@@ -1,0 +1,90 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
+#include "engine/ui/editor_surfaces/editor_scene_tool.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
+
+#include <array>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace duct::editor {
+
+struct EditorToolboxPaneMetrics {
+    float toolRailWidth = 33.0F;
+    float paneGap = 4.0F;
+    float contextDeckHeaderHeight = 28.0F;
+};
+
+struct EditorToolboxPaneModel {
+    EditorSceneTool selectedTool = EditorSceneTool::Select;
+    bool contextDeckOpen = true;
+    std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> contextDecks{};
+};
+
+struct EditorToolboxPaneFonts {
+    ui_theme::UiFontBinding panelTitle{};
+    ui_theme::UiFontBinding deckSectionTitle{};
+    ui_theme::UiFontBinding body{};
+    ui_theme::UiFontBinding annotation{};
+};
+
+struct EditorToolboxPaneToolRailStyle {
+    dgui::DguiColor surface = 0;
+    dgui::DguiColor selectedSurface = 0;
+    dgui::DguiColor hoverSurface = 0;
+    dgui::DguiColor pressedSurface = 0;
+    dgui::DguiColor pressedBorder = 0;
+    dgui::DguiColor accent = 0;
+    dgui::DguiColor primaryText = 0;
+    dgui::DguiColor secondaryText = 0;
+    dgui::DguiColor mutedText = 0;
+    dgui::DguiColor tooltipSurface = 0;
+    dgui::DguiColor tooltipBorder = 0;
+    dgui::DguiColor tooltipShortcut = 0;
+};
+
+struct EditorToolboxPaneStyle {
+    EditorToolboxPaneToolRailStyle toolRail{};
+    EditorSceneContextDeckStyle contextDeck{};
+};
+
+struct EditorToolboxPaneDesc {
+    dgui::DguiRect contentRect{};
+    EditorToolboxPaneMetrics metrics{};
+    EditorToolboxPaneModel model{};
+    EditorToolboxPaneFonts fonts{};
+    EditorToolboxPaneStyle style{};
+    dgui::DguiInputState input{};
+    float uiScale = 1.0F;
+    bool interactionEnabled = true;
+};
+
+struct EditorSelectToolboxToolIntent {
+    EditorSceneTool tool = EditorSceneTool::Select;
+};
+
+struct EditorSetToolboxContextDeckOpenIntent {
+    bool open = true;
+};
+
+using EditorToolboxPaneIntent =
+    std::variant<EditorSelectToolboxToolIntent, EditorSetToolboxContextDeckOpenIntent,
+                 EditorSceneContextDeckIntent>;
+
+struct EditorToolboxPaneResult {
+    std::vector<EditorToolboxPaneIntent> intents;
+};
+
+[[nodiscard]] auto EditorToolboxPaneToolLabel(EditorSceneTool tool) -> Result<std::string_view>;
+[[nodiscard]] auto ValidateEditorToolboxPane(const EditorToolboxPaneDesc& desc) -> Result<void>;
+[[nodiscard]] auto
+DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                      const dgui::DguiContext& dguiContext, const EditorToolboxPaneDesc& desc)
+    -> Result<EditorToolboxPaneResult>;
+
+} // namespace duct::editor

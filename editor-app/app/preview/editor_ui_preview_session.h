@@ -7,11 +7,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace duct::editor {
+
+class EditorUiPreviewDocking;
 
 inline constexpr std::size_t kEditorUiPreviewSceneToolCount = kEditorSceneToolCount;
 inline constexpr std::size_t kEditorUiPreviewInspectorSectionCount = 6;
@@ -150,8 +153,17 @@ struct EditorUiPreviewSurfaceState {
 };
 
 struct EditorUiPreviewSession {
+    EditorUiPreviewSession();
+    ~EditorUiPreviewSession();
+
+    EditorUiPreviewSession(const EditorUiPreviewSession&) = delete;
+    auto operator=(const EditorUiPreviewSession&) -> EditorUiPreviewSession& = delete;
+    EditorUiPreviewSession(EditorUiPreviewSession&&) noexcept;
+    auto operator=(EditorUiPreviewSession&&) noexcept -> EditorUiPreviewSession&;
+
     EditorUiPreviewSurfaceState surface;
     EditorUiPreviewWorkspaceState workspace;
+    std::unique_ptr<EditorUiPreviewDocking> docking;
 };
 
 } // namespace duct::editor

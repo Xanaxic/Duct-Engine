@@ -2,6 +2,7 @@
 
 #include "editor_ui_preview_animation.h"
 #include "editor_ui_preview_asset_browser.h"
+#include "editor_ui_preview_docking.h"
 #include "editor_ui_preview_layout.h"
 #include "editor_ui_preview_material.h"
 #include "editor_ui_preview_profiler.h"
@@ -16,10 +17,18 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/editor_surfaces/editor_asset_browser_surface.h"
+#include "engine/ui/editor_surfaces/editor_console_surface.h"
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
+#include "engine/ui/editor_surfaces/editor_inspector_surface.h"
+#include "engine/ui/editor_surfaces/editor_output_log_surface.h"
+#include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
+#include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_workspace_surface.h"
-#include "engine/ui/editor_surfaces/editor_workspace_layout.h"
+#include "engine/ui/editor_surfaces/editor_status_bar_surface.h"
+#include "engine/ui/editor_surfaces/editor_toolbox_pane_surface.h"
 #include "engine/ui/editor_surfaces/editor_workspace_surface.h"
+#include "engine/ui/editor_widgets/duct_pane_surface.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -160,29 +169,130 @@ constexpr float kFontPanelTitle = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
 
-[[nodiscard]] constexpr auto ToWorkspaceRect(const EditorUiPreviewRect& rect) noexcept
-    -> EditorWorkspaceRect {
-    return {.x = rect.x, .y = rect.y, .width = rect.width, .height = rect.height};
+[[nodiscard]] auto ToOutputRect(const EditorUiPreviewCoordinateSpace& coordinateSpace,
+                                const EditorUiPreviewRect& rect) noexcept -> dgui::DguiRect {
+    const auto output = coordinateSpace.ToOutput(rect);
+    return {
+        .min = {.x = output.x, .y = output.y},
+        .max = {.x = output.x + output.width, .y = output.y + output.height},
+    };
 }
 
-[[nodiscard]] auto ToWorkspaceLayout(const EditorUiPreviewLayout& layout) -> EditorWorkspaceLayout {
-    EditorWorkspaceLayout result{
-        .workspaceBackground = ToWorkspaceRect(layout.workspaceBackground),
-        .contextToolbar = ToWorkspaceRect(layout.contextToolbar),
-        .toolRail = ToWorkspaceRect(layout.toolRail),
-        .contextDeck = ToWorkspaceRect(layout.contextDeck),
-        .viewport = ToWorkspaceRect(layout.viewport),
-        .viewportToolbar = ToWorkspaceRect(layout.viewportToolbar),
-        .primarySidePanel = ToWorkspaceRect(layout.scenePanel),
-        .sidePanelSplitter = ToWorkspaceRect(layout.rightPanelSplitter),
-        .secondarySidePanel = ToWorkspaceRect(layout.contextInspector),
-        .workTray = ToWorkspaceRect(layout.workTray),
-        .statusBar = ToWorkspaceRect(layout.statusBar),
-    };
-    for (std::size_t index = 0; index < result.viewportCells.size(); ++index) {
-        result.viewportCells[index] = ToWorkspaceRect(layout.viewportCells[index]);
+[[nodiscard]] constexpr auto ToWorkspaceKind(EditorUiPreviewWorkspacePage page) noexcept
+    -> EditorWorkspaceKind {
+    switch (page) {
+    case EditorUiPreviewWorkspacePage::Scene:
+        return EditorWorkspaceKind::Scene;
+    case EditorUiPreviewWorkspacePage::Materials:
+        return EditorWorkspaceKind::Materials;
+    case EditorUiPreviewWorkspacePage::Animation:
+        return EditorWorkspaceKind::Animation;
+    case EditorUiPreviewWorkspacePage::Profiler:
+        return EditorWorkspaceKind::Profiler;
     }
-    return result;
+    return EditorWorkspaceKind::Scene;
+}
+
+[[nodiscard]] auto StableDockHostId(EditorWorkspaceKind kind) noexcept -> std::string_view {
+    switch (kind) {
+    case EditorWorkspaceKind::Scene:
+        return "duct.preview.workspace.scene";
+    case EditorWorkspaceKind::Materials:
+        return "duct.preview.workspace.materials";
+    case EditorWorkspaceKind::Animation:
+        return "duct.preview.workspace.animation";
+    case EditorWorkspaceKind::Profiler:
+        return "duct.preview.workspace.profiler";
+    }
+    return "duct.preview.workspace.invalid";
+}
+
+[[nodiscard]] auto FindPreviewPane(const EditorUiPreviewDocking& docking,
+                                   EditorWorkspaceKind workspace, EditorPaneKind kind)
+    -> Result<std::reference_wrapper<const EditorPaneInstanceState>> {
+    const auto panes = docking.Panes(workspace);
+    const auto found =
+        std::ranges::find_if(panes, [kind](const auto& pane) { return pane.get().kind == kind; });
+    if (found == panes.end()) {
+        return Result<std::reference_wrapper<const EditorPaneInstanceState>>::Err(
+            ErrorCode::InvalidState, "Preview workspace is missing a required pane",
+            ErrorSubsystem::Editor);
+    }
+    return Result<std::reference_wrapper<const EditorPaneInstanceState>>::Ok(*found);
+}
+
+[[nodiscard]] auto FindTopologyNode(const dgui::DguiDockTopologySnapshot& topology,
+                                    dgui::DguiDockSemanticNodeId id) noexcept
+    -> const dgui::DguiDockSemanticNode* {
+    const auto found = std::ranges::find(topology.nodes, id, &dgui::DguiDockSemanticNode::id);
+    return found == topology.nodes.end() ? nullptr : &*found;
+}
+
+[[nodiscard]] auto ResolvePaneEdgesRecursive(const dgui::DguiDockTopologySnapshot& topology,
+                                             dgui::DguiDockSemanticNodeId nodeId,
+                                             dgui::DguiDockSemanticNodeId target,
+                                             editor_widgets::DuctPaneSurfaceEdges edges)
+    -> std::optional<editor_widgets::DuctPaneSurfaceEdges> {
+    if (nodeId == target) {
+        return edges;
+    }
+    const auto* node = FindTopologyNode(topology, nodeId);
+    if (node == nullptr) {
+        return std::nullopt;
+    }
+    const auto* split = std::get_if<dgui::DguiDockSplitNode>(&node->content);
+    if (split == nullptr) {
+        return std::nullopt;
+    }
+
+    auto firstEdges = edges;
+    auto secondEdges = edges;
+    if (split->axis == dgui::DguiDockSplitAxis::Horizontal) {
+        firstEdges.rightOuter = false;
+        secondEdges.leftOuter = false;
+    } else {
+        firstEdges.bottomOuter = false;
+        secondEdges.topOuter = false;
+    }
+    if (auto found = ResolvePaneEdgesRecursive(topology, split->firstChild, target, firstEdges)) {
+        return found;
+    }
+    return ResolvePaneEdgesRecursive(topology, split->secondChild, target, secondEdges);
+}
+
+[[nodiscard]] auto ResolvePaneEdges(const dgui::DguiDockTopologySnapshot& topology,
+                                    dgui::DguiDockPaneId pane)
+    -> editor_widgets::DuctPaneSurfaceEdges {
+    const auto paneTopology =
+        std::ranges::find(topology.panes, pane, &dgui::DguiDockPaneTopology::id);
+    if (paneTopology == topology.panes.end() || !paneTopology->semanticNode.has_value() ||
+        !topology.root.has_value()) {
+        return {};
+    }
+    return ResolvePaneEdgesRecursive(topology, *topology.root, *paneTopology->semanticNode, {})
+        .value_or(editor_widgets::DuctPaneSurfaceEdges{});
+}
+
+template <typename ChildIntent>
+void AppendSurfaceIntents(EditorWorkspaceSurfaceResult& result, std::vector<ChildIntent>& intents) {
+    for (auto& intent : intents) {
+        result.intents.emplace_back(std::move(intent));
+    }
+}
+
+template <typename ChildIntent>
+void AppendSceneIntents(EditorWorkspaceSurfaceResult& result, std::vector<ChildIntent>& intents) {
+    for (auto& intent : intents) {
+        result.intents.emplace_back(EditorSceneWorkspaceIntent{std::move(intent)});
+    }
+}
+
+template <typename ChildIntent>
+void AppendWorkTrayIntents(EditorWorkspaceSurfaceResult& result,
+                           std::vector<ChildIntent>& intents) {
+    for (auto& intent : intents) {
+        result.intents.emplace_back(EditorWorkTrayRegionIntent{std::move(intent)});
+    }
 }
 
 [[nodiscard]] auto BuildContextToolbarStyle(const DrawContext& context) noexcept
@@ -1280,6 +1390,573 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
                    .error = context.palette.error}});
 }
 
+[[nodiscard]] auto DrawWorkspaceContextBar(DrawContext& context, const dgui::DguiRect& rect,
+                                           const EditorWorkspacePageContent& page,
+                                           EditorWorkspaceSurfaceResult& result) -> Result<void> {
+    return std::visit(
+        [&]<typename Page>(const Page& content) -> Result<void> {
+            if constexpr (std::is_same_v<Page, EditorWorkspaceScenePage>) {
+                auto model = content.model.contextToolbar;
+                model.selectedTool = content.model.selectedTool;
+                DUCT_TRY_ASSIGN(
+                    auto child,
+                    DrawEditorSceneContextToolbar(
+                        context.canvas, {.rect = rect,
+                                         .model = model,
+                                         .fonts = {.body = content.fonts.body,
+                                                   .annotation = content.fonts.annotation},
+                                         .style = content.style.contextToolbar,
+                                         .uiScale = context.coordinateSpace.ToOutput(1.0F),
+                                         .interactionEnabled = context.interactionEnabled}));
+                AppendSceneIntents(result, child.intents);
+            } else if constexpr (std::is_same_v<Page, EditorWorkspaceMaterialPage>) {
+                DUCT_TRY_ASSIGN(auto child,
+                                DrawEditorMaterialContextBar(
+                                    context.canvas, context.dguiContext,
+                                    {.contentRect = rect,
+                                     .model = content.model,
+                                     .fonts = content.fonts,
+                                     .style = content.style,
+                                     .uiScale = context.coordinateSpace.ToOutput(1.0F),
+                                     .interactionEnabled = context.interactionEnabled}));
+                AppendSurfaceIntents(result, child.intents);
+            } else if constexpr (std::is_same_v<Page, EditorWorkspaceAnimationPage>) {
+                DUCT_TRY_ASSIGN(auto child,
+                                DrawEditorAnimationContextBar(
+                                    context.canvas, context.dguiContext,
+                                    {.contentRect = rect,
+                                     .model = content.model,
+                                     .fonts = content.fonts,
+                                     .style = content.style,
+                                     .uiScale = context.coordinateSpace.ToOutput(1.0F),
+                                     .interactionEnabled = context.interactionEnabled}));
+                AppendSurfaceIntents(result, child.intents);
+            } else {
+                static_assert(std::is_same_v<Page, EditorWorkspaceProfilerPage>);
+                DUCT_TRY_ASSIGN(auto child,
+                                DrawEditorProfilerContextBar(
+                                    context.canvas, context.dguiContext,
+                                    {.contentRect = rect,
+                                     .model = content.model,
+                                     .fonts = content.fonts,
+                                     .style = content.style,
+                                     .uiScale = context.coordinateSpace.ToOutput(1.0F),
+                                     .interactionEnabled = context.interactionEnabled}));
+                AppendSurfaceIntents(result, child.intents);
+            }
+            return Result<void>::Ok();
+        },
+        page);
+}
+
+[[nodiscard]] auto DrawScenePane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                                 DrawContext& context, EditorPaneKind kind,
+                                 const dgui::DguiRect& rect, const EditorWorkspaceScenePage& page,
+                                 EditorWorkspaceSurfaceResult& result) -> Result<void> {
+    const float scale = context.coordinateSpace.ToOutput(1.0F);
+    switch (kind) {
+    case EditorPaneKind::Toolbox: {
+        DUCT_TRY_ASSIGN(auto child, DrawEditorToolboxPane(
+                                        canvas, foregroundCanvas, context.dguiContext,
+                                        {.contentRect = rect,
+                                         .model = {.selectedTool = page.model.selectedTool,
+                                                   .contextDeckOpen = page.model.contextDeckOpen,
+                                                   .contextDecks = page.model.contextDecks},
+                                         .fonts = {.panelTitle = page.fonts.panelTitle,
+                                                   .deckSectionTitle = page.fonts.deckSectionTitle,
+                                                   .body = page.fonts.body,
+                                                   .annotation = page.fonts.annotation},
+                                         .style = {.toolRail = page.style.toolRail,
+                                                   .contextDeck = page.style.contextDeck},
+                                         .input = context.inputState,
+                                         .uiScale = scale,
+                                         .interactionEnabled = context.interactionEnabled}));
+        for (auto& intent : child.intents) {
+            if (const auto* tool = std::get_if<EditorSelectToolboxToolIntent>(&intent)) {
+                result.intents.emplace_back(
+                    EditorSceneWorkspaceIntent{EditorSelectSceneToolIntent{tool->tool}});
+            } else if (const auto* open =
+                           std::get_if<EditorSetToolboxContextDeckOpenIntent>(&intent)) {
+                result.intents.emplace_back(
+                    EditorSceneWorkspaceIntent{EditorSetSceneContextDeckOpenIntent{open->open}});
+            } else if (auto* deck = std::get_if<EditorSceneContextDeckIntent>(&intent)) {
+                result.intents.emplace_back(EditorSceneWorkspaceIntent{std::move(*deck)});
+            }
+        }
+        return Result<void>::Ok();
+    }
+    case EditorPaneKind::SceneViewport: {
+        DUCT_TRY_ASSIGN(
+            auto child,
+            DrawEditorSceneViewportPane(
+                canvas, {.contentRect = rect,
+                         .metrics = {.quadCellGap = EditorUiPreviewMetrics{}.viewportCellGap},
+                         .model = page.model.viewport,
+                         .fonts = {.body = page.fonts.body},
+                         .style = page.style.viewport,
+                         .uiScale = scale,
+                         .interactionEnabled = context.interactionEnabled}));
+        AppendSceneIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    case EditorPaneKind::Hierarchy: {
+        DUCT_TRY_ASSIGN(auto child, DrawEditorSceneHierarchy(
+                                        canvas, context.dguiContext,
+                                        {.rect = rect,
+                                         .model = page.model.hierarchy,
+                                         .fonts = {.body = page.fonts.body,
+                                                   .annotation = page.fonts.annotation},
+                                         .style = page.style.hierarchy,
+                                         .input = context.inputState,
+                                         .uiScale = scale,
+                                         .interactionEnabled = context.interactionEnabled}));
+        AppendSceneIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    case EditorPaneKind::Inspector: {
+        DUCT_TRY_ASSIGN(
+            auto child,
+            DrawEditorInspector(
+                canvas, {.rect = rect,
+                         .model = page.model.inspector,
+                         .fonts = {.body = page.fonts.body, .panelTitle = page.fonts.panelTitle},
+                         .style = page.style.inspector,
+                         .input = context.inputState,
+                         .uiScale = scale,
+                         .interactionEnabled = context.interactionEnabled}));
+        AppendSceneIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    default:
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Scene workspace received a pane from another workspace",
+                                 ErrorSubsystem::Editor);
+    }
+}
+
+[[nodiscard]] auto DrawWorkTrayPane(dgui::DguiCanvas& canvas, DrawContext& context,
+                                    EditorPaneKind kind, const dgui::DguiRect& rect,
+                                    const EditorWorkspaceWorkTrayContent& workTray,
+                                    EditorWorkspaceSurfaceResult& result) -> Result<void> {
+    const float scale = context.coordinateSpace.ToOutput(1.0F);
+    if (kind == EditorPaneKind::AssetBrowser || kind == EditorPaneKind::MaterialAssetPicker) {
+        DUCT_TRY_ASSIGN(auto child,
+                        DrawEditorAssetBrowser(canvas, context.dguiContext,
+                                               {.rect = rect,
+                                                .model = workTray.model.assetBrowser,
+                                                .uiState = workTray.model.assetBrowserUiState,
+                                                .fonts = {.body = workTray.fonts.body,
+                                                          .annotation = workTray.fonts.annotation},
+                                                .style = workTray.style.assetBrowser,
+                                                .input = context.inputState,
+                                                .uiScale = scale,
+                                                .interactionEnabled = context.interactionEnabled}));
+        AppendWorkTrayIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    if (kind == EditorPaneKind::Console) {
+        DUCT_TRY_ASSIGN(auto child,
+                        DrawEditorConsole(canvas, context.dguiContext,
+                                          {.rect = rect,
+                                           .model = workTray.model.console,
+                                           .fonts = workTray.fonts,
+                                           .style = workTray.style.tray,
+                                           .input = context.inputState,
+                                           .uiScale = scale,
+                                           .interactionEnabled = context.interactionEnabled}));
+        AppendWorkTrayIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    if (kind == EditorPaneKind::OutputLog) {
+        DUCT_TRY_ASSIGN(auto child,
+                        DrawEditorOutputLog(canvas, context.dguiContext,
+                                            {.rect = rect,
+                                             .model = workTray.model.outputLog,
+                                             .fonts = workTray.fonts,
+                                             .style = workTray.style.tray,
+                                             .input = context.inputState,
+                                             .uiScale = scale,
+                                             .interactionEnabled = context.interactionEnabled}));
+        AppendWorkTrayIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidState,
+                             "Work Tray received a pane without a Work Tray surface",
+                             ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto DrawMaterialPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                                    DrawContext& context, EditorPaneKind kind,
+                                    const dgui::DguiRect& rect,
+                                    const EditorWorkspaceMaterialPage& page,
+                                    EditorWorkspaceSurfaceResult& result) -> Result<void> {
+    const EditorMaterialPaneSurfaceDesc desc{
+        .contentRect = rect,
+        .model = page.model,
+        .fonts = page.fonts,
+        .style = page.style,
+        .uiScale = context.coordinateSpace.ToOutput(1.0F),
+        .interactionEnabled = context.interactionEnabled,
+    };
+    switch (kind) {
+    case EditorPaneKind::Toolbox: {
+        DUCT_TRY_ASSIGN(auto child, DrawEditorMaterialToolboxPane(canvas, foregroundCanvas,
+                                                                  context.dguiContext, desc));
+        AppendSurfaceIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    case EditorPaneKind::MaterialGraph: {
+        DUCT_TRY_ASSIGN(auto child, DrawEditorMaterialGraphPane(canvas, context.dguiContext, desc));
+        AppendSurfaceIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    case EditorPaneKind::MaterialPreview: {
+        DUCT_TRY_ASSIGN(auto child,
+                        DrawEditorMaterialPreviewPane(canvas, context.dguiContext, desc));
+        AppendSurfaceIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    case EditorPaneKind::MaterialParameters: {
+        DUCT_TRY_ASSIGN(auto child,
+                        DrawEditorMaterialParametersPane(canvas, context.dguiContext, desc));
+        AppendSurfaceIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    case EditorPaneKind::MaterialNodeInspector: {
+        DUCT_TRY_ASSIGN(auto child,
+                        DrawEditorMaterialNodeInspectorPane(canvas, context.dguiContext, desc));
+        AppendSurfaceIntents(result, child.intents);
+        return Result<void>::Ok();
+    }
+    default:
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Materials workspace received a pane from another workspace",
+                                 ErrorSubsystem::Editor);
+    }
+}
+
+[[nodiscard]] auto DrawAnimationPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                                     DrawContext& context, EditorPaneKind kind,
+                                     const dgui::DguiRect& rect,
+                                     const EditorWorkspaceAnimationPage& page,
+                                     EditorWorkspaceSurfaceResult& result) -> Result<void> {
+    const EditorAnimationPaneSurfaceDesc desc{
+        .contentRect = rect,
+        .model = page.model,
+        .fonts = page.fonts,
+        .style = page.style,
+        .uiScale = context.coordinateSpace.ToOutput(1.0F),
+        .interactionEnabled = context.interactionEnabled,
+    };
+    Result<EditorAnimationWorkspaceResult> child = Result<EditorAnimationWorkspaceResult>::Err(
+        ErrorCode::InvalidState, "Animation pane kind is invalid", ErrorSubsystem::Editor);
+    switch (kind) {
+    case EditorPaneKind::Toolbox:
+        child = DrawEditorAnimationToolboxPane(canvas, foregroundCanvas, context.dguiContext, desc);
+        break;
+    case EditorPaneKind::RigPreview:
+        child = DrawEditorAnimationRigPreviewPane(canvas, context.dguiContext, desc);
+        break;
+    case EditorPaneKind::TrackList:
+        child = DrawEditorAnimationTrackListPane(canvas, context.dguiContext, desc);
+        break;
+    case EditorPaneKind::Timeline:
+        child = DrawEditorAnimationTimelinePane(canvas, context.dguiContext, desc);
+        break;
+    case EditorPaneKind::CurveEditor:
+        child = DrawEditorAnimationCurveEditorPane(canvas, context.dguiContext, desc);
+        break;
+    case EditorPaneKind::KeyInspector:
+        child = DrawEditorAnimationKeyInspectorPane(canvas, context.dguiContext, desc);
+        break;
+    default:
+        break;
+    }
+    if (child.IsErr()) {
+        return Result<void>::Err(std::move(child).TakeError());
+    }
+    auto value = std::move(child).Unwrap();
+    AppendSurfaceIntents(result, value.intents);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawProfilerPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                                    DrawContext& context, EditorPaneKind kind,
+                                    const dgui::DguiRect& rect,
+                                    const EditorWorkspaceProfilerPage& page,
+                                    EditorWorkspaceSurfaceResult& result) -> Result<void> {
+    const EditorProfilerPaneSurfaceDesc desc{
+        .contentRect = rect,
+        .model = page.model,
+        .fonts = page.fonts,
+        .style = page.style,
+        .uiScale = context.coordinateSpace.ToOutput(1.0F),
+        .interactionEnabled = context.interactionEnabled,
+    };
+    Result<EditorProfilerWorkspaceResult> child = Result<EditorProfilerWorkspaceResult>::Err(
+        ErrorCode::InvalidState, "Profiler pane kind is invalid", ErrorSubsystem::Editor);
+    switch (kind) {
+    case EditorPaneKind::Toolbox:
+        child = DrawEditorProfilerToolboxPane(canvas, foregroundCanvas, context.dguiContext, desc);
+        break;
+    case EditorPaneKind::FrameGraph:
+        child = DrawEditorProfilerFrameGraphPane(canvas, context.dguiContext, desc);
+        break;
+    case EditorPaneKind::ThreadTimeline:
+        child = DrawEditorProfilerThreadTimelinePane(canvas, context.dguiContext, desc);
+        break;
+    case EditorPaneKind::Hotspots:
+        child = DrawEditorProfilerHotspotsPane(canvas, context.dguiContext, desc);
+        break;
+    case EditorPaneKind::FrameInspector:
+        child = DrawEditorProfilerFrameInspectorPane(canvas, context.dguiContext, desc);
+        break;
+    default:
+        break;
+    }
+    if (child.IsErr()) {
+        return Result<void>::Err(std::move(child).TakeError());
+    }
+    auto value = std::move(child).Unwrap();
+    AppendSurfaceIntents(result, value.intents);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawPreviewPaneContent(dgui::DguiCanvas& canvas,
+                                          dgui::DguiCanvas& foregroundCanvas, DrawContext& context,
+                                          EditorPaneKind kind, const dgui::DguiRect& rect,
+                                          const EditorWorkspacePageContent& page,
+                                          const EditorWorkspaceWorkTrayContent& workTray,
+                                          EditorWorkspaceSurfaceResult& result) -> Result<void> {
+    if (kind == EditorPaneKind::AssetBrowser || kind == EditorPaneKind::Console ||
+        kind == EditorPaneKind::OutputLog || kind == EditorPaneKind::MaterialAssetPicker) {
+        return DrawWorkTrayPane(canvas, context, kind, rect, workTray, result);
+    }
+    return std::visit(
+        [&]<typename Page>(const Page& content) -> Result<void> {
+            if constexpr (std::is_same_v<Page, EditorWorkspaceScenePage>) {
+                return DrawScenePane(canvas, foregroundCanvas, context, kind, rect, content,
+                                     result);
+            } else if constexpr (std::is_same_v<Page, EditorWorkspaceMaterialPage>) {
+                return DrawMaterialPane(canvas, foregroundCanvas, context, kind, rect, content,
+                                        result);
+            } else if constexpr (std::is_same_v<Page, EditorWorkspaceAnimationPage>) {
+                return DrawAnimationPane(canvas, foregroundCanvas, context, kind, rect, content,
+                                         result);
+            } else {
+                static_assert(std::is_same_v<Page, EditorWorkspaceProfilerPage>);
+                return DrawProfilerPane(canvas, foregroundCanvas, context, kind, rect, content,
+                                        result);
+            }
+        },
+        page);
+}
+
+[[nodiscard]] auto PaneForDocumentSelection(const EditorUiPreviewDocking& docking,
+                                            EditorWorkspaceKind workspace, EditorPaneKind kind)
+    -> Result<dgui::DguiDockPaneId> {
+    DUCT_TRY_ASSIGN(auto pane, FindPreviewPane(docking, workspace, kind));
+    return Result<dgui::DguiDockPaneId>::Ok(pane.get().dockPane);
+}
+
+[[nodiscard]] auto SynchronizeRequestedDocument(EditorUiPreviewDocking& docking,
+                                                EditorWorkspaceKind workspace,
+                                                const EditorUiPreviewWorkspaceState& state)
+    -> Result<void> {
+    switch (workspace) {
+    case EditorWorkspaceKind::Scene: {
+        if (state.trayTab > 2) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Preview Work Tray selection is invalid",
+                                     ErrorSubsystem::Editor);
+        }
+        constexpr std::array kinds{EditorPaneKind::AssetBrowser, EditorPaneKind::Console,
+                                   EditorPaneKind::OutputLog};
+        DUCT_TRY_ASSIGN(auto pane,
+                        PaneForDocumentSelection(docking, workspace, kinds[state.trayTab]));
+        return docking.SetActiveDocument(workspace, scene_preset_nodes::Bottom, pane);
+    }
+    case EditorWorkspaceKind::Materials: {
+        const auto kind = state.materialView == 0 ? EditorPaneKind::MaterialGraph
+                                                  : EditorPaneKind::MaterialPreview;
+        DUCT_TRY_ASSIGN(auto pane, PaneForDocumentSelection(docking, workspace, kind));
+        return docking.SetActiveDocument(workspace, materials_preset_nodes::Documents, pane);
+    }
+    case EditorWorkspaceKind::Animation: {
+        const auto kind =
+            state.animationView == 0 ? EditorPaneKind::Timeline : EditorPaneKind::CurveEditor;
+        DUCT_TRY_ASSIGN(auto pane, PaneForDocumentSelection(docking, workspace, kind));
+        return docking.SetActiveDocument(workspace, animation_preset_nodes::TimelineDocuments,
+                                         pane);
+    }
+    case EditorWorkspaceKind::Profiler:
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidState, "Preview workspace kind is invalid",
+                             ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto ActiveTab(const dgui::DguiDockTopologySnapshot& topology,
+                             dgui::DguiDockSemanticNodeId node) noexcept
+    -> std::optional<dgui::DguiDockPaneId> {
+    const auto* found = FindTopologyNode(topology, node);
+    if (found == nullptr) {
+        return std::nullopt;
+    }
+    const auto* leaf = std::get_if<dgui::DguiDockLeafNode>(&found->content);
+    return leaf == nullptr ? std::nullopt : leaf->activeTab;
+}
+
+[[nodiscard]] auto SynchronizeObservedDocument(const EditorUiPreviewDocking& docking,
+                                               EditorWorkspaceKind workspace,
+                                               const dgui::DguiDockTopologySnapshot& topology,
+                                               EditorUiPreviewWorkspaceState& state)
+    -> Result<void> {
+    std::optional<dgui::DguiDockPaneId> active;
+    switch (workspace) {
+    case EditorWorkspaceKind::Scene:
+        active = ActiveTab(topology, scene_preset_nodes::Bottom);
+        break;
+    case EditorWorkspaceKind::Materials:
+        active = ActiveTab(topology, materials_preset_nodes::Documents);
+        break;
+    case EditorWorkspaceKind::Animation:
+        active = ActiveTab(topology, animation_preset_nodes::TimelineDocuments);
+        break;
+    case EditorWorkspaceKind::Profiler:
+        return Result<void>::Ok();
+    }
+    if (!active.has_value()) {
+        return Result<void>::Ok();
+    }
+
+    if (workspace == EditorWorkspaceKind::Scene) {
+        constexpr std::array kinds{EditorPaneKind::AssetBrowser, EditorPaneKind::Console,
+                                   EditorPaneKind::OutputLog};
+        for (std::size_t index = 0; index < kinds.size(); ++index) {
+            DUCT_TRY_ASSIGN(auto pane, PaneForDocumentSelection(docking, workspace, kinds[index]));
+            if (pane == *active) {
+                state.trayTab = index;
+                return Result<void>::Ok();
+            }
+        }
+    } else if (workspace == EditorWorkspaceKind::Materials) {
+        DUCT_TRY_ASSIGN(auto graph, PaneForDocumentSelection(docking, workspace,
+                                                             EditorPaneKind::MaterialGraph));
+        DUCT_TRY_ASSIGN(auto preview, PaneForDocumentSelection(docking, workspace,
+                                                               EditorPaneKind::MaterialPreview));
+        if (*active == graph) {
+            state.materialView = static_cast<std::size_t>(EditorMaterialWorkspaceView::Graph);
+        } else if (*active == preview) {
+            state.materialView = static_cast<std::size_t>(EditorMaterialWorkspaceView::Preview);
+        }
+    } else if (workspace == EditorWorkspaceKind::Animation) {
+        DUCT_TRY_ASSIGN(auto timeline,
+                        PaneForDocumentSelection(docking, workspace, EditorPaneKind::Timeline));
+        DUCT_TRY_ASSIGN(auto curves,
+                        PaneForDocumentSelection(docking, workspace, EditorPaneKind::CurveEditor));
+        if (*active == timeline) {
+            state.animationView = static_cast<std::size_t>(EditorAnimationWorkspaceView::DopeSheet);
+        } else if (*active == curves) {
+            state.animationView =
+                static_cast<std::size_t>(EditorAnimationWorkspaceView::CurveEditor);
+        }
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawDockedWorkspace(dgui::DguiFrame& dguiFrame, DrawContext& context,
+                                       EditorUiPreviewDocking& docking,
+                                       EditorWorkspaceKind workspaceKind,
+                                       const dgui::DguiRect& hostRect,
+                                       const EditorWorkspacePageContent& page,
+                                       const EditorWorkspaceWorkTrayContent& workTray,
+                                       EditorWorkspaceSurfaceResult& result) -> Result<void> {
+    const float scale = context.coordinateSpace.ToOutput(1.0F);
+    DUCT_TRY(docking.ActivateWorkspace(workspaceKind));
+    DUCT_TRY(docking.SetToolboxExpanded(workspaceKind, context.state.contextDeckOpen));
+    DUCT_TRY(docking.EnsurePreset(workspaceKind,
+                                  {.x = hostRect.Width() / scale, .y = hostRect.Height() / scale}));
+    DUCT_TRY(SynchronizeRequestedDocument(docking, workspaceKind, context.state));
+
+    DUCT_TRY_ASSIGN(auto workspaceRef, docking.Workspace(workspaceKind));
+    auto& workspace = workspaceRef.get();
+    if (!workspace.topology.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Preview workspace preset did not produce a topology",
+                                 ErrorSubsystem::Editor);
+    }
+    const auto inputTopology = *workspace.topology;
+    DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, hostRect.min));
+    DUCT_TRY_ASSIGN(auto host, docking.DockRuntime().BeginHost(
+                                   context.dguiContext,
+                                   {.id = workspace.dockHost,
+                                    .stableId = StableDockHostId(workspaceKind),
+                                    .size = {.x = hostRect.Width(), .y = hostRect.Height()},
+                                    .topology = inputTopology,
+                                    .tabFont = context.typography.bodyBinding,
+                                    .topologyRevision = workspace.topologyRevision,
+                                    .initializeNativeTopology = true,
+                                    .captureTopology = true}));
+
+    for (const auto paneRef : docking.Panes(workspaceKind)) {
+        const auto& pane = paneRef.get();
+        DUCT_TRY_ASSIGN(auto definitionRef, docking.PaneRuntime().Catalog().Definition(pane.kind));
+        const auto& definition = definitionRef.get();
+        const auto topologyPane =
+            std::ranges::find(inputTopology.panes, pane.dockPane, &dgui::DguiDockPaneTopology::id);
+        const std::optional<dgui::DguiDockSemanticNodeId> semanticNode =
+            topologyPane == inputTopology.panes.end() ? std::nullopt : topologyPane->semanticNode;
+        const std::string stableWindowId =
+            definition.stableName + "." + std::to_string(pane.dockPane.Value());
+        DUCT_TRY_ASSIGN(auto paneScope, docking.DockRuntime().BeginPane(
+                                            context.dguiContext, {.host = workspace.dockHost,
+                                                                  .id = pane.dockPane,
+                                                                  .semanticNode = semanticNode,
+                                                                  .title = definition.title,
+                                                                  .stableWindowId = stableWindowId,
+                                                                  .iconRole = definition.icon}));
+        if (paneScope.FrameResult().visible) {
+            DUCT_TRY_ASSIGN(auto paneCanvas, dgui::DguiCanvas::Create(dguiFrame));
+            DUCT_TRY_ASSIGN(auto paneForeground,
+                            dgui::DguiCanvas::Create(dguiFrame, dgui::DguiCanvasLayer::Foreground));
+            dgui::DguiRect paneContentRect = paneScope.FrameResult().contentRect;
+            const bool collapsedToolbox =
+                pane.kind == EditorPaneKind::Toolbox && !context.state.contextDeckOpen;
+            if (!collapsedToolbox) {
+                auto edges = paneScope.FrameResult().rawFloating
+                                 ? editor_widgets::DuctPaneSurfaceEdges{}
+                                 : ResolvePaneEdges(inputTopology, pane.dockPane);
+                DUCT_TRY_ASSIGN(
+                    auto paneLayout,
+                    editor_widgets::DrawDuctPaneSurface(
+                        paneCanvas, {.allocationRect = paneScope.FrameResult().contentRect,
+                                     .edges = edges,
+                                     .metrics = {.visualGap = 4.0F * scale,
+                                                 .splitterHitArea = 8.0F * scale,
+                                                 .outerPadding = 4.0F * scale,
+                                                 .innerShadowThickness = 1.0F * scale,
+                                                 .rounding = 3.0F * scale},
+                                     .style = {.surface = context.palette.canvas,
+                                               .innerShadow = context.palette.shadow}}));
+                paneContentRect = paneLayout.contentRect;
+            }
+            DUCT_TRY(DrawPreviewPaneContent(paneCanvas, paneForeground, context, pane.kind,
+                                            paneContentRect, page, workTray, result));
+        }
+        DUCT_TRY_ASSIGN(auto paneResult, paneScope.End());
+        static_cast<void>(paneResult);
+    }
+    DUCT_TRY(host.End());
+
+    DUCT_TRY_ASSIGN(auto observed, docking.DockRuntime().Topology(workspace.dockHost));
+    DUCT_TRY(SynchronizeObservedDocument(docking, workspaceKind, observed, context.state));
+    DUCT_TRY(docking.ObserveTopology(workspaceKind, std::move(observed)));
+    DUCT_TRY_ASSIGN(auto events, docking.DockRuntime().ConsumeTopologyEvents(workspace.dockHost));
+    static_cast<void>(events);
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto
 ApplyWorkspaceSurfaceResult(EditorUiPreviewWorkspaceState& state,
                             const EditorUiPreviewWorkspacePageFrame& renderedPage,
@@ -1337,8 +2014,9 @@ ApplyWorkspaceSurfaceResult(EditorUiPreviewWorkspaceState& state,
 
 auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPreviewLayout& layout,
                                   EditorUiPreviewWorkspacePage page, float uiScale,
-                                  bool interactionEnabled, EditorUiPreviewWorkspaceState& state)
+                                  bool interactionEnabled, EditorUiPreviewSession& session)
     -> Result<void> {
+    auto& state = session.workspace;
     auto canvasResult = dgui::DguiCanvas::Create(dguiFrame);
     if (canvasResult.IsErr()) {
         return Result<void>::Err(std::move(canvasResult).TakeError());
@@ -1386,19 +2064,36 @@ auto DrawEditorUiPreviewWorkspace(dgui::DguiFrame& dguiFrame, const EditorUiPrev
     DUCT_TRY_ASSIGN(auto workTrayContent, BuildWorkTrayContent(context, frame.workTray));
     DUCT_TRY_ASSIGN(auto statusBarContent, BuildStatusBarContent(context, frame.statusBar));
 
-    DUCT_TRY_ASSIGN(auto drawn,
-                    DrawEditorWorkspaceSurface(
-                        context.canvas, context.foregroundCanvas, context.dguiContext,
-                        {.layout = ToWorkspaceLayout(layout),
-                         .page = pageContent,
-                         .workTray = workTrayContent,
-                         .statusBar = statusBarContent,
-                         .shellStyle = {.canvas = context.palette.canvas},
-                         .metrics = {.viewportCellGap = EditorUiPreviewMetrics{}.viewportCellGap,
-                                     .sceneRightStackRounding = 3.0F},
-                         .input = context.inputState,
-                         .uiScale = context.coordinateSpace.ToOutput(1.0F),
-                         .interactionEnabled = context.interactionEnabled}));
+    if (!session.docking) {
+        DUCT_TRY_ASSIGN(auto docking, EditorUiPreviewDocking::Create());
+        session.docking = std::make_unique<EditorUiPreviewDocking>(std::move(docking));
+    }
+
+    const dgui::DguiRect workspaceBackground =
+        ToOutputRect(context.coordinateSpace, layout.workspaceBackground);
+    DUCT_TRY(context.canvas.AddRectFilled(workspaceBackground.min, workspaceBackground.max,
+                                          context.palette.canvas));
+
+    EditorWorkspaceSurfaceResult drawn;
+    DUCT_TRY(DrawWorkspaceContextBar(
+        context, ToOutputRect(context.coordinateSpace, layout.contextToolbar), pageContent, drawn));
+
+    const dgui::DguiRect hostRect{
+        .min = {.x = workspaceBackground.min.x,
+                .y = context.coordinateSpace.ToOutput(layout.toolRail.y)},
+        .max = {.x = workspaceBackground.max.x,
+                .y = context.coordinateSpace.ToOutput(layout.statusBar.y)},
+    };
+    DUCT_TRY(DrawDockedWorkspace(dguiFrame, context, *session.docking, ToWorkspaceKind(page),
+                                 hostRect, pageContent, workTrayContent, drawn));
+
+    DUCT_TRY(DrawEditorStatusBar(
+        context.canvas, {.layout = {.rect = ToOutputRect(context.coordinateSpace, layout.statusBar),
+                                    .topBorderY = std::floor(layout.statusBar.y) * uiScale},
+                         .model = statusBarContent.model,
+                         .fonts = statusBarContent.fonts,
+                         .style = statusBarContent.style,
+                         .uiScale = uiScale}));
     return ApplyWorkspaceSurfaceResult(context.state, frame.page, drawn);
 }
 

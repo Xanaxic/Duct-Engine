@@ -1,0 +1,77 @@
+#include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
+#include "engine/ui/editor_surfaces/editor_toolbox_pane_surface.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <string_view>
+
+namespace {
+
+using namespace duct::editor;
+
+constexpr std::array kViewportCells{
+    EditorSceneViewportCellModel{"perspective", "Perspective"},
+    EditorSceneViewportCellModel{"top", "Top"},
+    EditorSceneViewportCellModel{"front", "Front"},
+    EditorSceneViewportCellModel{"side", "Side"},
+};
+constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,126 draws"};
+
+[[nodiscard]] auto ContextDecks()
+    -> std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> {
+    return {
+        EditorSceneContextDeckModel{.content = EditorSceneSelectDeckModel{}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Move}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Rotate}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Scale}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Transform}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Pivot}},
+        EditorSceneContextDeckModel{.content = EditorSceneCreateDeckModel{}},
+    };
+}
+
+TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
+    EditorToolboxPaneDesc desc{
+        .contentRect = {{0.0F, 0.0F}, {263.0F, 700.0F}},
+        .model = {.selectedTool = EditorSceneTool::Select,
+                  .contextDeckOpen = true,
+                  .contextDecks = ContextDecks()},
+    };
+    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+
+    desc.model.contextDeckOpen = false;
+    desc.contentRect.max.x = 33.0F;
+    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+
+    desc.contentRect.max.x = 32.5F;
+    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+
+    desc.contentRect.max.x = 31.9F;
+    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsErr());
+}
+
+TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect) {
+    EditorSceneViewportPaneDesc desc{
+        .contentRect = {{100.0F, 80.0F}, {1100.0F, 700.0F}},
+        .model = {.cells = kViewportCells,
+                  .activeCellId = "perspective",
+                  .stats = kStats,
+                  .toolLabel = "SELECT",
+                  .coordinateSummary = "OBJECT · WORLD"},
+    };
+    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
+
+    desc.model.layoutMode = EditorSceneViewportLayoutMode::Quad;
+    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
+
+    desc.texture = EditorSceneViewportTextureSlot{};
+    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsErr());
+}
+
+} // namespace

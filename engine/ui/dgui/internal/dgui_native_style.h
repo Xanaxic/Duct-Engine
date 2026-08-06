@@ -1,8 +1,10 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
+#include <optional>
 
 namespace duct::dgui {
 
@@ -24,9 +26,13 @@ struct DguiNativeDockStyleToken {
     -> Result<DguiNativeStyleToken>;
 [[nodiscard]] auto PushNativeModalPopupStyle(const DguiContext& context)
     -> Result<DguiNativeStyleToken>;
-[[nodiscard]] auto PushNativeDockHostStyle(const DguiContext& context)
+[[nodiscard]] auto
+PushNativeDockHostStyle(const DguiContext& context,
+                        std::optional<ui_theme::UiFontBinding> fontOverride = std::nullopt)
     -> Result<DguiNativeDockStyleToken>;
-[[nodiscard]] auto PushNativeDockPaneStyle(const DguiContext& context)
+[[nodiscard]] auto
+PushNativeDockPaneStyle(const DguiContext& context,
+                        std::optional<ui_theme::UiFontBinding> fontOverride = std::nullopt)
     -> Result<DguiNativeDockStyleToken>;
 [[nodiscard]] auto PushNativeAuxiliaryHostStyle() noexcept -> DguiNativeStyleToken;
 [[nodiscard]] auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept

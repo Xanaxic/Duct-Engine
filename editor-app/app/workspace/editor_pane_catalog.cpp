@@ -13,21 +13,6 @@ namespace duct::editor {
 
 namespace {
 
-constexpr dgui::DguiDockSemanticNodeId kMaterialsGraphNode{210};
-constexpr dgui::DguiDockSemanticNodeId kMaterialsPreviewNode{220};
-constexpr dgui::DguiDockSemanticNodeId kMaterialsParametersNode{230};
-constexpr dgui::DguiDockSemanticNodeId kMaterialsInspectorNode{240};
-constexpr dgui::DguiDockSemanticNodeId kMaterialsAssetsNode{250};
-constexpr dgui::DguiDockSemanticNodeId kAnimationPreviewNode{310};
-constexpr dgui::DguiDockSemanticNodeId kAnimationTrackNode{320};
-constexpr dgui::DguiDockSemanticNodeId kAnimationTimelineNode{330};
-constexpr dgui::DguiDockSemanticNodeId kAnimationCurveNode{340};
-constexpr dgui::DguiDockSemanticNodeId kAnimationInspectorNode{350};
-constexpr dgui::DguiDockSemanticNodeId kProfilerFrameNode{410};
-constexpr dgui::DguiDockSemanticNodeId kProfilerThreadNode{420};
-constexpr dgui::DguiDockSemanticNodeId kProfilerHotspotsNode{430};
-constexpr dgui::DguiDockSemanticNodeId kProfilerInspectorNode{440};
-
 template <typename T> [[nodiscard]] auto InvalidData(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
@@ -77,9 +62,12 @@ Definition(EditorPaneKind kind, std::string stableName, std::string title,
     using enum EditorWorkspaceKind;
     using ui_theme::EditorIconRole;
     return {
-        Definition(Toolbox, "scene.toolbox", "Toolbox", EditorIconRole::EditorSelect,
+        Definition(Toolbox, "workspace.toolbox", "Toolbox", EditorIconRole::EditorSelect,
                    {33.0F, 240.0F}, {263.0F, 720.0F},
-                   {Placement(Scene, scene_preset_nodes::Toolbox)}),
+                   {Placement(Scene, scene_preset_nodes::Toolbox),
+                    Placement(Materials, materials_preset_nodes::Toolbox),
+                    Placement(Animation, animation_preset_nodes::Toolbox),
+                    Placement(Profiler, profiler_preset_nodes::Toolbox)}),
         Definition(SceneViewport, "scene.viewport", "Scene Viewport", EditorIconRole::EditorScene,
                    {480.0F, 270.0F}, {1280.0F, 720.0F},
                    {Placement(Scene, scene_preset_nodes::Documents)},
@@ -101,45 +89,46 @@ Definition(EditorPaneKind kind, std::string stableName, std::string title,
                    {Placement(Scene, scene_preset_nodes::Bottom, 2)}),
         Definition(MaterialGraph, "materials.graph", "Material Graph",
                    EditorIconRole::EditorMaterials, {480.0F, 300.0F}, {960.0F, 720.0F},
-                   {Placement(Materials, kMaterialsGraphNode)}),
+                   {Placement(Materials, materials_preset_nodes::Documents, 0)}),
         Definition(MaterialPreview, "materials.preview", "Material Preview",
                    EditorIconRole::EditorView, {280.0F, 240.0F}, {420.0F, 420.0F},
-                   {Placement(Materials, kMaterialsPreviewNode)}),
+                   {Placement(Materials, materials_preset_nodes::Documents, 1)}),
         Definition(MaterialParameters, "materials.parameters", "Material Parameters",
                    EditorIconRole::EditorMaterialTool, {280.0F, 240.0F}, {360.0F, 540.0F},
-                   {Placement(Materials, kMaterialsParametersNode)}),
+                   {Placement(Materials, materials_preset_nodes::Parameters)}),
         Definition(MaterialNodeInspector, "materials.node_inspector", "Node Inspector",
                    EditorIconRole::EditorPanel, {280.0F, 240.0F}, {360.0F, 540.0F},
-                   {Placement(Materials, kMaterialsInspectorNode)}),
+                   {Placement(Materials, materials_preset_nodes::Inspector)}),
         Definition(MaterialAssetPicker, "materials.asset_picker", "Material Assets",
                    EditorIconRole::EditorAssetBrowser, {320.0F, 160.0F}, {640.0F, 280.0F},
-                   {Placement(Materials, kMaterialsAssetsNode)}),
+                   {Placement(Materials, materials_preset_nodes::Bottom)}),
         Definition(RigPreview, "animation.rig_preview", "Rig Preview",
                    EditorIconRole::EditorAnimation, {420.0F, 280.0F}, {900.0F, 640.0F},
-                   {Placement(Animation, kAnimationPreviewNode)}),
+                   {Placement(Animation, animation_preset_nodes::RigPreview)}),
         Definition(TrackList, "animation.track_list", "Track List", EditorIconRole::EditorPanel,
-                   {240.0F, 220.0F}, {320.0F, 520.0F}, {Placement(Animation, kAnimationTrackNode)}),
+                   {240.0F, 220.0F}, {320.0F, 520.0F},
+                   {Placement(Animation, animation_preset_nodes::Tracks)}),
         Definition(Timeline, "animation.timeline", "Timeline", EditorIconRole::EditorAnimation,
                    {420.0F, 180.0F}, {900.0F, 320.0F},
-                   {Placement(Animation, kAnimationTimelineNode)}),
+                   {Placement(Animation, animation_preset_nodes::TimelineDocuments, 0)}),
         Definition(CurveEditor, "animation.curve_editor", "Curve Editor",
                    EditorIconRole::EditorAnimation, {420.0F, 220.0F}, {900.0F, 420.0F},
-                   {Placement(Animation, kAnimationCurveNode)}),
+                   {Placement(Animation, animation_preset_nodes::TimelineDocuments, 1)}),
         Definition(KeyInspector, "animation.key_inspector", "Key Inspector",
                    EditorIconRole::EditorPanel, {260.0F, 240.0F}, {334.0F, 520.0F},
-                   {Placement(Animation, kAnimationInspectorNode)}),
+                   {Placement(Animation, animation_preset_nodes::Inspector)}),
         Definition(FrameGraph, "profiler.frame_graph", "Frame Graph",
                    EditorIconRole::EditorProfiler, {420.0F, 220.0F}, {900.0F, 420.0F},
-                   {Placement(Profiler, kProfilerFrameNode)}),
+                   {Placement(Profiler, profiler_preset_nodes::FrameGraph)}),
         Definition(ThreadTimeline, "profiler.thread_timeline", "Thread Timeline",
                    EditorIconRole::EditorProfiler, {420.0F, 220.0F}, {900.0F, 420.0F},
-                   {Placement(Profiler, kProfilerThreadNode)}),
+                   {Placement(Profiler, profiler_preset_nodes::ThreadTimeline)}),
         Definition(Hotspots, "profiler.hotspots", "Hotspots", EditorIconRole::EditorProfiler,
                    {320.0F, 220.0F}, {520.0F, 520.0F},
-                   {Placement(Profiler, kProfilerHotspotsNode)}),
+                   {Placement(Profiler, profiler_preset_nodes::Hotspots)}),
         Definition(FrameInspector, "profiler.frame_inspector", "Frame Inspector",
                    EditorIconRole::EditorPanel, {280.0F, 240.0F}, {360.0F, 520.0F},
-                   {Placement(Profiler, kProfilerInspectorNode)}),
+                   {Placement(Profiler, profiler_preset_nodes::Inspector)}),
     };
 }
 

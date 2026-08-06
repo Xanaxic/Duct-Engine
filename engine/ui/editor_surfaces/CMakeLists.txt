@@ -30,8 +30,12 @@ add_library(duct_editor_surfaces STATIC
     editor_scene_hierarchy_surface.cpp
     editor_scene_context_deck_surface.h
     editor_scene_context_deck_surface.cpp
+    editor_toolbox_pane_surface.h
+    editor_toolbox_pane_surface.cpp
     editor_scene_viewport_surface.h
     editor_scene_viewport_surface.cpp
+    editor_scene_viewport_pane_surface.h
+    editor_scene_viewport_pane_surface.cpp
     editor_scene_workspace_surface.h
     editor_scene_workspace_surface.cpp
     editor_status_bar_surface.h

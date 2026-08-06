@@ -98,6 +98,48 @@ inline constexpr dgui::DguiDockSemanticNodeId Inspector{180};
 
 } // namespace scene_preset_nodes
 
+namespace materials_preset_nodes {
+
+inline constexpr dgui::DguiDockSemanticNodeId Root{200};
+inline constexpr dgui::DguiDockSemanticNodeId Main{210};
+inline constexpr dgui::DguiDockSemanticNodeId Bottom{220};
+inline constexpr dgui::DguiDockSemanticNodeId Toolbox{230};
+inline constexpr dgui::DguiDockSemanticNodeId CenterRight{240};
+inline constexpr dgui::DguiDockSemanticNodeId Documents{250};
+inline constexpr dgui::DguiDockSemanticNodeId RightStack{260};
+inline constexpr dgui::DguiDockSemanticNodeId Parameters{270};
+inline constexpr dgui::DguiDockSemanticNodeId Inspector{280};
+
+} // namespace materials_preset_nodes
+
+namespace animation_preset_nodes {
+
+inline constexpr dgui::DguiDockSemanticNodeId Root{300};
+inline constexpr dgui::DguiDockSemanticNodeId Toolbox{310};
+inline constexpr dgui::DguiDockSemanticNodeId CenterRight{320};
+inline constexpr dgui::DguiDockSemanticNodeId CentralStack{330};
+inline constexpr dgui::DguiDockSemanticNodeId RigPreview{340};
+inline constexpr dgui::DguiDockSemanticNodeId TimelineDocuments{350};
+inline constexpr dgui::DguiDockSemanticNodeId RightStack{360};
+inline constexpr dgui::DguiDockSemanticNodeId Tracks{370};
+inline constexpr dgui::DguiDockSemanticNodeId Inspector{380};
+
+} // namespace animation_preset_nodes
+
+namespace profiler_preset_nodes {
+
+inline constexpr dgui::DguiDockSemanticNodeId Root{400};
+inline constexpr dgui::DguiDockSemanticNodeId Toolbox{410};
+inline constexpr dgui::DguiDockSemanticNodeId CenterRight{420};
+inline constexpr dgui::DguiDockSemanticNodeId CentralStack{430};
+inline constexpr dgui::DguiDockSemanticNodeId FrameGraph{440};
+inline constexpr dgui::DguiDockSemanticNodeId ThreadTimeline{450};
+inline constexpr dgui::DguiDockSemanticNodeId RightStack{460};
+inline constexpr dgui::DguiDockSemanticNodeId Hotspots{470};
+inline constexpr dgui::DguiDockSemanticNodeId Inspector{480};
+
+} // namespace profiler_preset_nodes
+
 class EditorPaneCatalog final {
   public:
     [[nodiscard]] static auto Create(std::vector<EditorPaneDefinition> definitions)

@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_material_workspace_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -747,7 +748,7 @@ constexpr std::array kMaterialTools{
     return found == model.nodes.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto DrawRightSide(DrawContext& context) -> Result<void> {
+[[nodiscard]] auto DrawParametersPaneContent(DrawContext& context) -> Result<void> {
     const Rect parameters = ToRect(context.desc.layout.parameters);
     auto panel =
         Fill(context, parameters, context.desc.style.panel, Scaled(context, kPanelRounding));
@@ -795,6 +796,10 @@ constexpr std::array kMaterialTools{
         y += Scaled(context, 28.0F);
     }
 
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawNodeInspectorPaneContent(DrawContext& context) -> Result<void> {
     const Rect inspector = ToRect(context.desc.layout.inspector);
     auto inspectorPanel =
         Fill(context, inspector, context.desc.style.panel, Scaled(context, kPanelRounding));
@@ -818,7 +823,7 @@ constexpr std::array kMaterialTools{
                                  "Material workspace selected node disappeared during drawing",
                                  ErrorSubsystem::Editor);
     }
-    y = inspector.y + Scaled(context, 35.0F);
+    float y = inspector.y + Scaled(context, 35.0F);
     const Rect identity{inspector.x + Scaled(context, 8.0F), y,
                         inspector.width - Scaled(context, 16.0F), Scaled(context, 48.0F)};
     auto identitySurface = DrawFlatSurface(context, identity, context.desc.style.raised);
@@ -872,6 +877,14 @@ constexpr std::array kMaterialTools{
                      {inspector.x + Scaled(context, 84.0F), y + Scaled(context, 2.0F),
                       inspector.width - Scaled(context, 94.0F), Scaled(context, 23.0F)},
                      node->preview);
+}
+
+[[nodiscard]] auto DrawRightSide(DrawContext& context) -> Result<void> {
+    auto parameters = DrawParametersPaneContent(context);
+    if (parameters.IsErr()) {
+        return parameters;
+    }
+    return DrawNodeInspectorPaneContent(context);
 }
 
 [[nodiscard]] auto DrawToolbar(DrawContext& context) -> Result<void> {
@@ -957,6 +970,38 @@ constexpr std::array kMaterialTools{
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<void> {
+    if (!IsFiniteRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
+        !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
+        !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
+        !std::isfinite(desc.metrics.documentToolbarHeight) ||
+        desc.metrics.documentToolbarHeight <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Material pane surface requires valid geometry and metrics",
+                                 ErrorSubsystem::Editor);
+    }
+    return ValidateEditorMaterialWorkspaceModel(desc.model);
+}
+
+[[nodiscard]] auto BuildPaneWorkspaceDesc(const EditorMaterialPaneSurfaceDesc& desc)
+    -> EditorMaterialWorkspaceDesc {
+    return {
+        .layout = {.contextToolbar = desc.contentRect,
+                   .toolRail = desc.contentRect,
+                   .contextDeck = desc.contentRect,
+                   .viewport = desc.contentRect,
+                   .viewportToolbar = desc.contentRect,
+                   .parameters = desc.contentRect,
+                   .inspector = desc.contentRect},
+        .model = desc.model,
+        .fonts = desc.fonts,
+        .style = desc.style,
+        .uiScale = desc.uiScale,
+        .interactionEnabled = desc.interactionEnabled,
+    };
+}
+
 } // namespace
 
 auto IsValidEditorMaterialWorkspaceView(EditorMaterialWorkspaceView view) noexcept -> bool {
@@ -1030,6 +1075,129 @@ auto ValidateEditorMaterialWorkspaceModel(const EditorMaterialWorkspaceModel& mo
         }
     }
     return Result<void>::Ok();
+}
+
+auto DrawEditorMaterialContextBar(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+                                  const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.contextToolbar = desc.contentRect;
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawToolbar(context));
+    return Result<EditorMaterialWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorMaterialToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                                   const dgui::DguiContext& dguiContext,
+                                   const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
+    const float gap = desc.metrics.paneGap * desc.uiScale;
+    if (desc.contentRect.Width() <= railWidth + gap) {
+        return Result<EditorMaterialWorkspaceResult>::Err(
+            ErrorCode::InvalidData, "Material Toolbox pane is too narrow for its content",
+            ErrorSubsystem::Editor);
+    }
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.toolRail = {
+        .min = desc.contentRect.min,
+        .max = {.x = desc.contentRect.min.x + railWidth, .y = desc.contentRect.max.y},
+    };
+    workspace.layout.contextDeck = {
+        .min = {.x = workspace.layout.toolRail.max.x + gap, .y = desc.contentRect.min.y},
+        .max = desc.contentRect.max,
+    };
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = foregroundCanvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawToolRail(context));
+    DUCT_TRY(DrawDeck(context));
+    return Result<EditorMaterialWorkspaceResult>::Ok(std::move(context.result));
+}
+
+namespace {
+
+[[nodiscard]] auto DrawMaterialDocumentPane(dgui::DguiCanvas& canvas,
+                                            const dgui::DguiContext& dguiContext,
+                                            const EditorMaterialPaneSurfaceDesc& desc,
+                                            EditorMaterialWorkspaceView view)
+    -> Result<EditorMaterialWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale;
+    if (desc.contentRect.Height() <= toolbarHeight) {
+        return Result<EditorMaterialWorkspaceResult>::Err(
+            ErrorCode::InvalidData, "Material document pane is too short for its toolbar",
+            ErrorSubsystem::Editor);
+    }
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.model.view = view;
+    workspace.layout.viewport = desc.contentRect;
+    workspace.layout.viewportToolbar = {
+        .min = desc.contentRect.min,
+        .max = {.x = desc.contentRect.max.x, .y = desc.contentRect.min.y + toolbarHeight},
+    };
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawCanvas(context));
+    return Result<EditorMaterialWorkspaceResult>::Ok(std::move(context.result));
+}
+
+} // namespace
+
+auto DrawEditorMaterialGraphPane(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+                                 const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult> {
+    return DrawMaterialDocumentPane(canvas, dguiContext, desc, EditorMaterialWorkspaceView::Graph);
+}
+
+auto DrawEditorMaterialPreviewPane(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+                                   const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult> {
+    return DrawMaterialDocumentPane(canvas, dguiContext, desc,
+                                    EditorMaterialWorkspaceView::Preview);
+}
+
+auto DrawEditorMaterialParametersPane(dgui::DguiCanvas& canvas,
+                                      const dgui::DguiContext& dguiContext,
+                                      const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.parameters = desc.contentRect;
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawParametersPaneContent(context));
+    return Result<EditorMaterialWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorMaterialNodeInspectorPane(dgui::DguiCanvas& canvas,
+                                         const dgui::DguiContext& dguiContext,
+                                         const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.inspector = desc.contentRect;
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawNodeInspectorPaneContent(context));
+    return Result<EditorMaterialWorkspaceResult>::Ok(std::move(context.result));
 }
 
 auto DrawEditorMaterialWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,

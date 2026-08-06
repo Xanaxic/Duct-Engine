@@ -1,115 +1,18 @@
 #include "engine/ui/editor_surfaces/editor_scene_workspace_surface.h"
 
-#include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/ui/editor_widgets/duct_tool_rail.h"
-#include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
-#include <array>
 #include <cmath>
 #include <cstddef>
-#include <optional>
 #include <utility>
 
 namespace duct::editor {
 
 namespace {
 
-using editor_widgets::DuctToolRailItemDesc;
-using editor_widgets::DuctToolRailTooltipDesc;
-
-constexpr std::array kSceneTools{
-    DuctToolRailItemDesc{
-        .id = {.value = "scene-tool-select"},
-        .iconRole = ui_theme::EditorIconRole::EditorSelect,
-        .label = "Select",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "Q", .hint = "Click or drag to select"}},
-    DuctToolRailItemDesc{
-        .id = {.value = "scene-tool-move"},
-        .iconRole = ui_theme::EditorIconRole::EditorMove,
-        .label = "Move",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "W", .hint = "Drag an axis or plane"}},
-    DuctToolRailItemDesc{
-        .id = {.value = "scene-tool-rotate"},
-        .iconRole = ui_theme::EditorIconRole::EditorRotate,
-        .label = "Rotate",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "E", .hint = "Drag a rotation ring"}},
-    DuctToolRailItemDesc{
-        .id = {.value = "scene-tool-scale"},
-        .iconRole = ui_theme::EditorIconRole::EditorScale,
-        .label = "Scale",
-        .tooltip =
-            DuctToolRailTooltipDesc{.shortcut = "R", .hint = "Drag an axis or center handle"}},
-    DuctToolRailItemDesc{
-        .id = {.value = "scene-tool-transform"},
-        .iconRole = ui_theme::EditorIconRole::EditorTransform,
-        .label = "Transform",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "T",
-                                           .hint = "Move, rotate and scale on one gizmo"}},
-    DuctToolRailItemDesc{
-        .id = {.value = "scene-tool-pivot"},
-        .iconRole = ui_theme::EditorIconRole::EditorPivot,
-        .label = "Pivot",
-        .tooltip = DuctToolRailTooltipDesc{.shortcut = "Insert", .hint = "Edit the object pivot"}},
-    DuctToolRailItemDesc{
-        .id = {.value = "scene-tool-create"},
-        .iconRole = ui_theme::EditorIconRole::EditorCreateGeometry,
-        .label = "Create",
-        .tooltip =
-            DuctToolRailTooltipDesc{.shortcut = "Shift+A", .hint = "Choose an object and place it"},
-        .separatorBefore = true},
-};
-static_assert(kSceneTools.size() == kEditorSceneToolCount);
-
-constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
-    dgui::DguiKey::Q, dgui::DguiKey::W, dgui::DguiKey::E,
-    dgui::DguiKey::R, dgui::DguiKey::T, dgui::DguiKey::Insert,
-};
-
 [[nodiscard]] auto IsValidRect(const dgui::DguiRect& rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
            std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
-}
-
-[[nodiscard]] auto ResolveShortcut(const dgui::DguiContext& context,
-                                   const EditorSceneWorkspaceDesc& desc)
-    -> Result<std::optional<EditorSceneTool>> {
-    if (!desc.interactionEnabled || desc.input.textInputActive) {
-        return Result<std::optional<EditorSceneTool>>::Ok(std::nullopt);
-    }
-    for (std::size_t index = 0; index < kSceneToolShortcutKeys.size(); ++index) {
-        DUCT_TRY_ASSIGN(auto key, dgui::KeyPressed(context, kSceneToolShortcutKeys[index], false));
-        if (key.pressed) {
-            return Result<std::optional<EditorSceneTool>>::Ok(EditorSceneToolFromIndex(index));
-        }
-    }
-    if (desc.input.shiftDown) {
-        DUCT_TRY_ASSIGN(auto createKey, dgui::KeyPressed(context, dgui::DguiKey::A, false));
-        if (createKey.pressed) {
-            return Result<std::optional<EditorSceneTool>>::Ok(EditorSceneTool::Create);
-        }
-    }
-    return Result<std::optional<EditorSceneTool>>::Ok(std::nullopt);
-}
-
-[[nodiscard]] auto BuildToolRailStyle(const EditorSceneWorkspaceDesc& desc)
-    -> editor_widgets::DuctToolRailStyle {
-    return {
-        .bodyFont = desc.fonts.body,
-        .annotationFont = desc.fonts.annotation,
-        .surface = desc.style.toolRail.surface,
-        .selectedSurface = desc.style.toolRail.selectedSurface,
-        .hoverSurface = desc.style.toolRail.hoverSurface,
-        .pressedSurface = desc.style.toolRail.pressedSurface,
-        .pressedBorder = desc.style.toolRail.pressedBorder,
-        .accent = desc.style.toolRail.accent,
-        .primaryText = desc.style.toolRail.primaryText,
-        .secondaryText = desc.style.toolRail.secondaryText,
-        .mutedText = desc.style.toolRail.mutedText,
-        .tooltipSurface = desc.style.toolRail.tooltipSurface,
-        .tooltipBorder = desc.style.toolRail.tooltipBorder,
-        .tooltipShortcut = desc.style.toolRail.tooltipShortcut,
-    };
 }
 
 template <typename ChildIntent>
@@ -122,13 +25,7 @@ auto AppendIntents(EditorSceneWorkspaceResult& result, std::vector<ChildIntent>&
 } // namespace
 
 auto EditorSceneWorkspaceToolLabel(EditorSceneTool tool) -> Result<std::string_view> {
-    const std::size_t index = EditorSceneToolIndex(tool);
-    if (index >= kSceneTools.size()) {
-        return Result<std::string_view>::Err(ErrorCode::InvalidData,
-                                             "Scene Workspace tool is outside its domain",
-                                             ErrorSubsystem::Editor);
-    }
-    return Result<std::string_view>::Ok(kSceneTools[index].label);
+    return EditorToolboxPaneToolLabel(tool);
 }
 
 auto ValidateEditorSceneWorkspace(const EditorSceneWorkspaceDesc& desc) -> Result<void> {
@@ -147,16 +44,29 @@ auto ValidateEditorSceneWorkspace(const EditorSceneWorkspaceDesc& desc) -> Resul
     DUCT_TRY(ValidateEditorSceneViewportModel(desc.model.viewport));
     DUCT_TRY(ValidateEditorSceneHierarchyModel(desc.model.hierarchy));
     DUCT_TRY(ValidateEditorInspectorModel(desc.model.inspector));
-    for (std::size_t index = 0; index < desc.model.contextDecks.size(); ++index) {
-        DUCT_TRY(ValidateEditorSceneContextDeckModel(desc.model.contextDecks[index]));
-        DUCT_TRY_ASSIGN(auto tool, EditorSceneContextDeckTool(desc.model.contextDecks[index]));
-        if (EditorSceneToolIndex(tool) != index) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Scene Workspace requires one Context Deck model for every Scene tool",
-                ErrorSubsystem::Editor);
-        }
-    }
+    const dgui::DguiRect toolboxRect{
+        .min = desc.layout.toolRail.min,
+        .max = desc.model.contextDeckOpen ? desc.layout.contextDeck.max : desc.layout.toolRail.max,
+    };
+    DUCT_TRY(ValidateEditorToolboxPane(
+        {.contentRect = toolboxRect,
+         .metrics = {.toolRailWidth = desc.layout.toolRail.Width() / desc.uiScale,
+                     .paneGap = desc.model.contextDeckOpen
+                                    ? (desc.layout.contextDeck.min.x - desc.layout.toolRail.max.x) /
+                                          desc.uiScale
+                                    : 0.0F,
+                     .contextDeckHeaderHeight = desc.layout.contextDeckHeaderHeight / desc.uiScale},
+         .model = {.selectedTool = desc.model.selectedTool,
+                   .contextDeckOpen = desc.model.contextDeckOpen,
+                   .contextDecks = desc.model.contextDecks},
+         .fonts = {.panelTitle = desc.fonts.panelTitle,
+                   .deckSectionTitle = desc.fonts.deckSectionTitle,
+                   .body = desc.fonts.body,
+                   .annotation = desc.fonts.annotation},
+         .style = {.toolRail = desc.style.toolRail, .contextDeck = desc.style.contextDeck},
+         .input = desc.input,
+         .uiScale = desc.uiScale,
+         .interactionEnabled = desc.interactionEnabled}));
     return Result<void>::Ok();
 }
 
@@ -179,67 +89,41 @@ auto DrawEditorSceneWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregr
                                                .interactionEnabled = desc.interactionEnabled}));
     AppendIntents(result, toolbar.intents);
 
-    EditorSceneTool effectiveTool = desc.model.selectedTool;
-    DUCT_TRY_ASSIGN(auto shortcut, ResolveShortcut(dguiContext, desc));
-    if (shortcut.has_value() && *shortcut != effectiveTool) {
-        effectiveTool = *shortcut;
-        result.intents.emplace_back(EditorSelectSceneToolIntent{effectiveTool});
-    }
-
+    const dgui::DguiRect toolboxRect{
+        .min = desc.layout.toolRail.min,
+        .max = desc.model.contextDeckOpen ? desc.layout.contextDeck.max : desc.layout.toolRail.max,
+    };
     DUCT_TRY_ASSIGN(
-        auto rail,
-        editor_widgets::DuctToolRail(
-            dguiContext, canvas, foregroundCanvas,
-            {.id = {.value = "scene-tool-rail"},
-             .rect = desc.layout.toolRail,
-             .items = kSceneTools,
-             .selectedIndex = EditorSceneToolIndex(effectiveTool),
-             .auxiliary =
-                 editor_widgets::DuctToolRailAuxiliaryDesc{
-                     .id = {.value = "toggle-context-deck"},
-                     .inactiveIconRole = ui_theme::EditorIconRole::EditorContextDeckCollapsed,
-                     .activeIconRole = ui_theme::EditorIconRole::EditorContextDeck,
-                     .active = desc.model.contextDeckOpen},
-             .interactionEnabled = desc.interactionEnabled,
-             .scale = desc.uiScale,
-             .style = BuildToolRailStyle(desc)}));
-    if (rail.activatedIndex.has_value()) {
-        const auto activated = EditorSceneToolFromIndex(*rail.activatedIndex);
-        if (!activated.has_value()) {
-            return Result<EditorSceneWorkspaceResult>::Err(
-                ErrorCode::InvalidState, "Scene Workspace tool rail returned an invalid index",
-                ErrorSubsystem::Editor);
+        auto toolbox,
+        DrawEditorToolboxPane(
+            canvas, foregroundCanvas, dguiContext,
+            {.contentRect = toolboxRect,
+             .metrics = {.toolRailWidth = desc.layout.toolRail.Width() / desc.uiScale,
+                         .paneGap = desc.model.contextDeckOpen ? (desc.layout.contextDeck.min.x -
+                                                                  desc.layout.toolRail.max.x) /
+                                                                     desc.uiScale
+                                                               : 0.0F,
+                         .contextDeckHeaderHeight =
+                             desc.layout.contextDeckHeaderHeight / desc.uiScale},
+             .model = {.selectedTool = desc.model.selectedTool,
+                       .contextDeckOpen = desc.model.contextDeckOpen,
+                       .contextDecks = desc.model.contextDecks},
+             .fonts = {.panelTitle = desc.fonts.panelTitle,
+                       .deckSectionTitle = desc.fonts.deckSectionTitle,
+                       .body = desc.fonts.body,
+                       .annotation = desc.fonts.annotation},
+             .style = {.toolRail = desc.style.toolRail, .contextDeck = desc.style.contextDeck},
+             .input = desc.input,
+             .uiScale = desc.uiScale,
+             .interactionEnabled = desc.interactionEnabled}));
+    for (auto& intent : toolbox.intents) {
+        if (const auto* tool = std::get_if<EditorSelectToolboxToolIntent>(&intent)) {
+            result.intents.emplace_back(EditorSelectSceneToolIntent{tool->tool});
+        } else if (const auto* open = std::get_if<EditorSetToolboxContextDeckOpenIntent>(&intent)) {
+            result.intents.emplace_back(EditorSetSceneContextDeckOpenIntent{open->open});
+        } else if (auto* deck = std::get_if<EditorSceneContextDeckIntent>(&intent)) {
+            result.intents.emplace_back(std::move(*deck));
         }
-        if (*activated != effectiveTool) {
-            effectiveTool = *activated;
-            result.intents.emplace_back(EditorSelectSceneToolIntent{effectiveTool});
-        }
-    }
-    if (rail.auxiliaryPressed) {
-        result.intents.emplace_back(
-            EditorSetSceneContextDeckOpenIntent{!desc.model.contextDeckOpen});
-    }
-
-    const std::size_t toolIndex = EditorSceneToolIndex(effectiveTool);
-    if (desc.model.contextDeckOpen) {
-        const auto& tool = kSceneTools[toolIndex];
-        DUCT_TRY_ASSIGN(auto deck,
-                        DrawEditorSceneContextDeck(
-                            canvas, {.rect = desc.layout.contextDeck,
-                                     .headerHeight = desc.layout.contextDeckHeaderHeight,
-                                     .title = tool.label,
-                                     .shortcut = tool.tooltip.has_value() ? tool.tooltip->shortcut
-                                                                          : std::string_view{},
-                                     .model = desc.model.contextDecks[toolIndex],
-                                     .fonts = {.panelTitle = desc.fonts.panelTitle,
-                                               .sectionTitle = desc.fonts.deckSectionTitle,
-                                               .body = desc.fonts.body,
-                                               .annotation = desc.fonts.annotation},
-                                     .style = desc.style.contextDeck,
-                                     .input = desc.input,
-                                     .uiScale = desc.uiScale,
-                                     .interactionEnabled = desc.interactionEnabled}));
-        AppendIntents(result, deck.intents);
     }
 
     DUCT_TRY_ASSIGN(auto viewport, DrawEditorSceneViewport(

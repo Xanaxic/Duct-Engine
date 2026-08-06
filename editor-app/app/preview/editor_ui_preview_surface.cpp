@@ -740,7 +740,7 @@ auto DrawEditorUiPreviewSurface(app::EngineContext& engine,
     }
     auto workspace = DrawEditorUiPreviewWorkspace(dguiFrame, workspaceLayout,
                                                   session.surface.activeWorkspacePage, uiScale,
-                                                  interactionEnabled, session.workspace);
+                                                  interactionEnabled, session);
     if (workspace.IsErr()) {
         return workspace;
     }

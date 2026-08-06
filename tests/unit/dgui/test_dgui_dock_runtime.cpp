@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -229,6 +230,96 @@ TEST(DguiDockRuntime, ExtractsNodeCollapseAndHostEmptyEvents) {
     ASSERT_TRUE(events.IsOk()) << events.GetError().Message();
     EXPECT_TRUE(HasEvent(events.Unwrap(), DguiDockTopologyEventKind::DockNodeCollapsed));
     EXPECT_TRUE(HasEvent(events.Unwrap(), DguiDockTopologyEventKind::HostBecameEmpty));
+}
+
+TEST(DguiDockRuntime, RequestedActiveTabSurvivesNativeSubmissionOrder) {
+    duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(6);
+    const auto firstPaneId = PaneId(601);
+    const auto secondPaneId = PaneId(602);
+    const auto nodeId = NodeId(60);
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = nodeId,
+        .nodes = {Leaf(60, {firstPaneId, secondPaneId}, firstPaneId, true)},
+        .panes = {Pane(601, 60, true), Pane(602, 60, true)},
+    };
+
+    BeginNativeDockWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto host = dockRuntime.BeginHost(frame.Context(), DguiDockHostDesc{
+                                                           .id = hostId,
+                                                           .stableId = "duct.test.active-tab-host",
+                                                           .size = {.x = 440.0F, .y = 280.0F},
+                                                           .topology = topology,
+                                                       });
+    ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
+    for (const auto [paneId, title, stableId] :
+         std::array{std::tuple{firstPaneId, "First", "duct.test.active-tab.first"},
+                    std::tuple{secondPaneId, "Second", "duct.test.active-tab.second"}}) {
+        auto pane = dockRuntime.BeginPane(frame.Context(), DguiDockPaneDesc{
+                                                               .host = hostId,
+                                                               .id = paneId,
+                                                               .semanticNode = nodeId,
+                                                               .title = title,
+                                                               .stableWindowId = stableId,
+                                                           });
+        ASSERT_TRUE(pane.IsOk()) << pane.GetError().Message();
+        auto ended = pane.Unwrap().End();
+        ASSERT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    }
+    auto hostEnded = host.Unwrap().End();
+    ASSERT_TRUE(hostEnded.IsOk()) << hostEnded.GetError().Message();
+    auto observed = dockRuntime.Topology(hostId);
+    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
+    const auto* leaf = std::get_if<DguiDockLeafNode>(&observed.Unwrap().nodes.front().content);
+    ASSERT_NE(leaf, nullptr);
+    EXPECT_EQ(leaf->activeTab, firstPaneId);
+    auto frameEnded = frame.End();
+    ASSERT_TRUE(frameEnded.IsOk()) << frameEnded.GetError().Message();
+    EndNativeDockWindow();
+
+    BeginNativeDockWindow();
+    auto nextFrameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    ASSERT_TRUE(nextFrameResult.IsOk()) << nextFrameResult.GetError().Message();
+    auto nextFrame = std::move(nextFrameResult).Unwrap();
+    auto nextHost =
+        dockRuntime.BeginHost(nextFrame.Context(), DguiDockHostDesc{
+                                                       .id = hostId,
+                                                       .stableId = "duct.test.active-tab-host",
+                                                       .size = {.x = 440.0F, .y = 280.0F},
+                                                       .topology = topology,
+                                                   });
+    ASSERT_TRUE(nextHost.IsOk()) << nextHost.GetError().Message();
+    std::array<bool, 2> visible{};
+    std::size_t paneIndex = 0;
+    for (const auto [paneId, title, stableId] :
+         std::array{std::tuple{firstPaneId, "First", "duct.test.active-tab.first"},
+                    std::tuple{secondPaneId, "Second", "duct.test.active-tab.second"}}) {
+        auto pane = dockRuntime.BeginPane(nextFrame.Context(), DguiDockPaneDesc{
+                                                                   .host = hostId,
+                                                                   .id = paneId,
+                                                                   .semanticNode = nodeId,
+                                                                   .title = title,
+                                                                   .stableWindowId = stableId,
+                                                               });
+        ASSERT_TRUE(pane.IsOk()) << pane.GetError().Message();
+        visible[paneIndex++] = pane.Unwrap().FrameResult().visible;
+        auto ended = pane.Unwrap().End();
+        ASSERT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    }
+    EXPECT_TRUE(visible[0]);
+    EXPECT_FALSE(visible[1]);
+    auto nextHostEnded = nextHost.Unwrap().End();
+    ASSERT_TRUE(nextHostEnded.IsOk()) << nextHostEnded.GetError().Message();
+    auto nextFrameEnded = nextFrame.End();
+    ASSERT_TRUE(nextFrameEnded.IsOk()) << nextFrameEnded.GetError().Message();
+    EndNativeDockWindow();
 }
 
 TEST(DguiDockRuntime, SinglePaneRetainsVisibleDuctStyledDragTab) {

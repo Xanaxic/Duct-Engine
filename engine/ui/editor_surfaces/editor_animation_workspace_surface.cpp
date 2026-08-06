@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_animation_workspace_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -878,7 +879,7 @@ constexpr std::array kAnimationTools{
     return found == model.tracks.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto DrawRightSide(DrawContext& context) -> Result<void> {
+[[nodiscard]] auto DrawTrackListPaneContent(DrawContext& context) -> Result<void> {
     const Rect tracks = ToRect(context.desc.layout.tracks);
     auto tracksSurface =
         Fill(context, tracks, context.desc.style.panel, Scaled(context, kPanelRounding));
@@ -941,6 +942,10 @@ constexpr std::array kAnimationTools{
         y += Scaled(context, 26.0F);
     }
 
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawKeyInspectorPaneContent(DrawContext& context) -> Result<void> {
     const EditorAnimationTrackModel* selected = SelectedTrack(context.desc.model);
     if (selected == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -964,7 +969,7 @@ constexpr std::array kAnimationTools{
     if (inspectorHeaderText.IsErr()) {
         return inspectorHeaderText;
     }
-    y = inspector.y + Scaled(context, 36.0F);
+    float y = inspector.y + Scaled(context, 36.0F);
     auto trackName =
         Text(context, context.desc.fonts.body, {.x = inspector.x + Scaled(context, 10.0F), .y = y},
              selected->label, context.desc.style.text, kFontBody);
@@ -1019,6 +1024,14 @@ constexpr std::array kAnimationTools{
                              {inspector.x + Scaled(context, 84.0F), y + Scaled(context, 2.0F),
                               inspector.width - Scaled(context, 94.0F), Scaled(context, 23.0F)},
                              context.desc.model.interpolation);
+}
+
+[[nodiscard]] auto DrawRightSide(DrawContext& context) -> Result<void> {
+    auto tracks = DrawTrackListPaneContent(context);
+    if (tracks.IsErr()) {
+        return tracks;
+    }
+    return DrawKeyInspectorPaneContent(context);
 }
 
 [[nodiscard]] auto DrawToolbar(DrawContext& context) -> Result<void> {
@@ -1116,6 +1129,38 @@ constexpr std::array kAnimationTools{
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<void> {
+    if (!IsFiniteRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
+        !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
+        !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
+        !std::isfinite(desc.metrics.documentToolbarHeight) ||
+        desc.metrics.documentToolbarHeight <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Animation pane surface requires valid geometry and metrics",
+                                 ErrorSubsystem::Editor);
+    }
+    return ValidateEditorAnimationWorkspaceModel(desc.model);
+}
+
+[[nodiscard]] auto BuildPaneWorkspaceDesc(const EditorAnimationPaneSurfaceDesc& desc)
+    -> EditorAnimationWorkspaceDesc {
+    return {
+        .layout = {.contextToolbar = desc.contentRect,
+                   .toolRail = desc.contentRect,
+                   .contextDeck = desc.contentRect,
+                   .viewport = desc.contentRect,
+                   .viewportToolbar = desc.contentRect,
+                   .tracks = desc.contentRect,
+                   .inspector = desc.contentRect},
+        .model = desc.model,
+        .fonts = desc.fonts,
+        .style = desc.style,
+        .uiScale = desc.uiScale,
+        .interactionEnabled = desc.interactionEnabled,
+    };
+}
+
 } // namespace
 
 auto IsValidEditorAnimationWorkspaceView(EditorAnimationWorkspaceView view) noexcept -> bool {
@@ -1195,6 +1240,165 @@ auto ValidateEditorAnimationWorkspaceModel(const EditorAnimationWorkspaceModel& 
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
+}
+
+auto DrawEditorAnimationContextBar(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+                                   const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawToolbar(context));
+    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorAnimationToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                                    const dgui::DguiContext& dguiContext,
+                                    const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
+    const float gap = desc.metrics.paneGap * desc.uiScale;
+    if (desc.contentRect.Width() <= railWidth + gap) {
+        return Result<EditorAnimationWorkspaceResult>::Err(
+            ErrorCode::InvalidData, "Animation Toolbox pane is too narrow for its content",
+            ErrorSubsystem::Editor);
+    }
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.toolRail = {
+        .min = desc.contentRect.min,
+        .max = {.x = desc.contentRect.min.x + railWidth, .y = desc.contentRect.max.y},
+    };
+    workspace.layout.contextDeck = {
+        .min = {.x = workspace.layout.toolRail.max.x + gap, .y = desc.contentRect.min.y},
+        .max = desc.contentRect.max,
+    };
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = foregroundCanvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawToolRail(context));
+    DUCT_TRY(DrawDeck(context));
+    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorAnimationRigPreviewPane(dgui::DguiCanvas& canvas,
+                                       const dgui::DguiContext& dguiContext,
+                                       const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale;
+    if (desc.contentRect.Height() <= toolbarHeight) {
+        return Result<EditorAnimationWorkspaceResult>::Err(
+            ErrorCode::InvalidData, "Animation Rig Preview pane is too short for its toolbar",
+            ErrorSubsystem::Editor);
+    }
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.viewport = desc.contentRect;
+    workspace.layout.viewportToolbar = {
+        .min = desc.contentRect.min,
+        .max = {.x = desc.contentRect.max.x, .y = desc.contentRect.min.y + toolbarHeight},
+    };
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    const Rect viewport = ToRect(workspace.layout.viewport);
+    const Rect toolbar = ToRect(workspace.layout.viewportToolbar);
+    DUCT_TRY(Fill(context, viewport, workspace.style.canvas, Scaled(context, kPanelRounding)));
+    DUCT_TRY(DrawPanelHeaderSurface(context, toolbar));
+    DUCT_TRY(TextVerticalCenter(context, workspace.fonts.body, toolbar, workspace.model.clipName,
+                                workspace.style.text, 10.0F, kFontBody));
+    const std::string range = std::to_string(workspace.model.framesPerSecond) + " fps · " +
+                              std::to_string(workspace.model.firstFrame) + "—" +
+                              std::to_string(workspace.model.lastFrame);
+    DUCT_TRY(TextVerticalCenter(
+        context, workspace.fonts.body,
+        {toolbar.x + Scaled(context, 142.0F), toolbar.y, Scaled(context, 88.0F), toolbar.height},
+        range, workspace.style.textSecondary, 0.0F, kFontBody));
+    DUCT_TRY(DrawTransport(context, toolbar));
+    const Rect designViewport = UnscaleRect(context, viewport);
+    const Rect designToolbar = UnscaleRect(context, toolbar);
+    const Rect designPreview{designViewport.x, designViewport.y + designToolbar.height,
+                             designViewport.width, designViewport.height - designToolbar.height};
+    const Rect preview = ScaleRect(context, designPreview);
+    DUCT_TRY(Fill(context, preview, workspace.style.previewCanvas));
+    DUCT_TRY(DrawRigPreview(context, designPreview));
+    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorAnimationTrackListPane(dgui::DguiCanvas& canvas,
+                                      const dgui::DguiContext& dguiContext,
+                                      const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.tracks = desc.contentRect;
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawTrackListPaneContent(context));
+    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+}
+
+namespace {
+
+[[nodiscard]] auto DrawAnimationTimelinePane(dgui::DguiCanvas& canvas,
+                                             const dgui::DguiContext& dguiContext,
+                                             const EditorAnimationPaneSurfaceDesc& desc,
+                                             EditorAnimationWorkspaceView view)
+    -> Result<EditorAnimationWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.model.view = view;
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawTimeline(context, ToRect(desc.contentRect)));
+    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
+}
+
+} // namespace
+
+auto DrawEditorAnimationTimelinePane(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+                                     const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult> {
+    return DrawAnimationTimelinePane(canvas, dguiContext, desc,
+                                     EditorAnimationWorkspaceView::DopeSheet);
+}
+
+auto DrawEditorAnimationCurveEditorPane(dgui::DguiCanvas& canvas,
+                                        const dgui::DguiContext& dguiContext,
+                                        const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult> {
+    return DrawAnimationTimelinePane(canvas, dguiContext, desc,
+                                     EditorAnimationWorkspaceView::CurveEditor);
+}
+
+auto DrawEditorAnimationKeyInspectorPane(dgui::DguiCanvas& canvas,
+                                         const dgui::DguiContext& dguiContext,
+                                         const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.inspector = desc.contentRect;
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawKeyInspectorPaneContent(context));
+    return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
 }
 
 auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,

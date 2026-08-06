@@ -138,6 +138,22 @@ struct EditorProfilerWorkspaceDesc {
     bool interactionEnabled = true;
 };
 
+struct EditorProfilerPaneSurfaceMetrics {
+    float toolRailWidth = 33.0F;
+    float paneGap = 4.0F;
+    float documentToolbarHeight = 28.0F;
+};
+
+struct EditorProfilerPaneSurfaceDesc {
+    dgui::DguiRect contentRect{};
+    EditorProfilerWorkspaceModel model{};
+    EditorProfilerWorkspaceFonts fonts{};
+    EditorProfilerWorkspaceStyle style{};
+    EditorProfilerPaneSurfaceMetrics metrics{};
+    float uiScale = 1.0F;
+    bool interactionEnabled = true;
+};
+
 struct EditorSetProfilerDomainIntent {
     EditorProfilerDomain domain = EditorProfilerDomain::Cpu;
 };
@@ -169,6 +185,31 @@ struct EditorProfilerWorkspaceResult {
     -> bool;
 [[nodiscard]] auto ValidateEditorProfilerWorkspaceModel(const EditorProfilerWorkspaceModel& model)
     -> Result<void>;
+[[nodiscard]] auto DrawEditorProfilerContextBar(dgui::DguiCanvas& canvas,
+                                                const dgui::DguiContext& dguiContext,
+                                                const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawEditorProfilerToolboxPane(dgui::DguiCanvas& canvas,
+                                                 dgui::DguiCanvas& foregroundCanvas,
+                                                 const dgui::DguiContext& dguiContext,
+                                                 const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawEditorProfilerFrameGraphPane(dgui::DguiCanvas& canvas,
+                                                    const dgui::DguiContext& dguiContext,
+                                                    const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawEditorProfilerThreadTimelinePane(dgui::DguiCanvas& canvas,
+                                                        const dgui::DguiContext& dguiContext,
+                                                        const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawEditorProfilerHotspotsPane(dgui::DguiCanvas& canvas,
+                                                  const dgui::DguiContext& dguiContext,
+                                                  const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult>;
+[[nodiscard]] auto DrawEditorProfilerFrameInspectorPane(dgui::DguiCanvas& canvas,
+                                                        const dgui::DguiContext& dguiContext,
+                                                        const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult>;
 [[nodiscard]] auto DrawEditorProfilerWorkspace(dgui::DguiCanvas& canvas,
                                                dgui::DguiCanvas& foregroundCanvas,
                                                const dgui::DguiContext& dguiContext,

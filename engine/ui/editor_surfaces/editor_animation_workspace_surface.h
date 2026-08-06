@@ -164,6 +164,22 @@ struct EditorAnimationWorkspaceResult {
     std::vector<EditorAnimationWorkspaceIntent> intents;
 };
 
+struct EditorAnimationPaneSurfaceMetrics {
+    float toolRailWidth = 33.0F;
+    float paneGap = 4.0F;
+    float documentToolbarHeight = 28.0F;
+};
+
+struct EditorAnimationPaneSurfaceDesc {
+    dgui::DguiRect contentRect{};
+    EditorAnimationWorkspaceModel model{};
+    EditorAnimationWorkspaceFonts fonts{};
+    EditorAnimationWorkspaceStyle style{};
+    EditorAnimationPaneSurfaceMetrics metrics{};
+    float uiScale = 1.0F;
+    bool interactionEnabled = true;
+};
+
 [[nodiscard]] auto IsValidEditorAnimationWorkspaceView(EditorAnimationWorkspaceView view) noexcept
     -> bool;
 [[nodiscard]] auto IsValidEditorAnimationWorkspaceTool(EditorAnimationWorkspaceTool tool) noexcept
@@ -172,6 +188,35 @@ struct EditorAnimationWorkspaceResult {
 IsValidEditorAnimationTransportState(EditorAnimationTransportState state) noexcept -> bool;
 [[nodiscard]] auto ValidateEditorAnimationWorkspaceModel(const EditorAnimationWorkspaceModel& model)
     -> Result<void>;
+[[nodiscard]] auto DrawEditorAnimationContextBar(dgui::DguiCanvas& canvas,
+                                                 const dgui::DguiContext& dguiContext,
+                                                 const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult>;
+[[nodiscard]] auto DrawEditorAnimationToolboxPane(dgui::DguiCanvas& canvas,
+                                                  dgui::DguiCanvas& foregroundCanvas,
+                                                  const dgui::DguiContext& dguiContext,
+                                                  const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult>;
+[[nodiscard]] auto DrawEditorAnimationRigPreviewPane(dgui::DguiCanvas& canvas,
+                                                     const dgui::DguiContext& dguiContext,
+                                                     const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult>;
+[[nodiscard]] auto DrawEditorAnimationTrackListPane(dgui::DguiCanvas& canvas,
+                                                    const dgui::DguiContext& dguiContext,
+                                                    const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult>;
+[[nodiscard]] auto DrawEditorAnimationTimelinePane(dgui::DguiCanvas& canvas,
+                                                   const dgui::DguiContext& dguiContext,
+                                                   const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult>;
+[[nodiscard]] auto DrawEditorAnimationCurveEditorPane(dgui::DguiCanvas& canvas,
+                                                      const dgui::DguiContext& dguiContext,
+                                                      const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult>;
+[[nodiscard]] auto DrawEditorAnimationKeyInspectorPane(dgui::DguiCanvas& canvas,
+                                                       const dgui::DguiContext& dguiContext,
+                                                       const EditorAnimationPaneSurfaceDesc& desc)
+    -> Result<EditorAnimationWorkspaceResult>;
 [[nodiscard]] auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas,
                                                 dgui::DguiCanvas& foregroundCanvas,
                                                 const dgui::DguiContext& dguiContext,

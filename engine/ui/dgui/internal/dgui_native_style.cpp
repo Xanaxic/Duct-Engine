@@ -150,34 +150,83 @@ auto PushNativeModalPopupStyle(const DguiContext& context) -> Result<DguiNativeS
     return Result<DguiNativeStyleToken>::Ok(EncodeStyleDepth(3, 2));
 }
 
-auto PushNativeDockHostStyle(const DguiContext& context) -> Result<DguiNativeDockStyleToken> {
+auto PushNativeDockHostStyle(const DguiContext& context,
+                             std::optional<ui_theme::UiFontBinding> fontOverride)
+    -> Result<DguiNativeDockStyleToken> {
     auto themeResult = ResolvedTheme(context, "DGUI dock host style");
     if (themeResult.IsErr()) {
         return Result<DguiNativeDockStyleToken>::Err(std::move(themeResult).TakeError());
     }
     const auto& theme = *themeResult.Unwrap();
+    const auto fontBinding =
+        fontOverride.value_or(theme.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Ui)]);
+    if (!fontBinding.handle.IsValid() || !std::isfinite(fontBinding.sizePx) ||
+        fontBinding.sizePx <= 0.0F) {
+        return Result<DguiNativeDockStyleToken>::Err(
+            ErrorCode::InvalidData, "DGUI dock host style requires a resolved Duct UI font",
+            ErrorSubsystem::Editor);
+    }
+    auto nativeFont = ResolveNativeFont(fontBinding.handle, "DGUI dock host style");
+    if (nativeFont.IsErr()) {
+        return Result<DguiNativeDockStyleToken>::Err(std::move(nativeFont).TakeError());
+    }
+    const float padding =
+        theme.metrics[static_cast<std::size_t>(ui_theme::UiMetricRole::DockTabPadding)];
+    const float rounding =
+        theme.metrics[static_cast<std::size_t>(ui_theme::UiMetricRole::BorderRadius)];
+    if (!std::isfinite(padding) || padding < 0.0F || !std::isfinite(rounding) || rounding < 0.0F) {
+        return Result<DguiNativeDockStyleToken>::Err(ErrorCode::InvalidData,
+                                                     "DGUI dock host style metrics are invalid",
+                                                     ErrorSubsystem::Editor);
+    }
     const ImVec4 backdrop = ThemeColor(theme, ui_theme::UiColorRole::SurfaceCanvas);
+    const ImVec4 transparent = ThemeColor(theme, ui_theme::UiColorRole::OverlayTransparent);
+    const ImVec4 inactive = ThemeColor(theme, ui_theme::UiColorRole::TabInactive);
+    const ImVec4 hovered = ThemeColor(theme, ui_theme::UiColorRole::SurfaceRaisedHover);
+    const ImVec4 selected = ThemeColor(theme, ui_theme::UiColorRole::SurfaceActive);
+    const ImVec4 titleBar = ThemeColor(theme, ui_theme::UiColorRole::SurfaceToolbar);
 
     ImGui::PushStyleVar(ImGuiStyleVar_DockingSeparatorSize, 0.0F);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2{padding, std::max(2.0F, padding * 0.5F)});
+    ImGui::PushStyleVar(ImGuiStyleVar_TabRounding, rounding);
+    ImGui::PushStyleVar(ImGuiStyleVar_TabBorderSize, 0.0F);
+    ImGui::PushStyleVar(ImGuiStyleVar_TabBarBorderSize, 0.0F);
+    ImGui::PushStyleVar(ImGuiStyleVar_TabBarOverlineSize, 0.0F);
     ImGui::PushStyleColor(ImGuiCol_Separator, backdrop);
     ImGui::PushStyleColor(ImGuiCol_SeparatorHovered, backdrop);
     ImGui::PushStyleColor(ImGuiCol_SeparatorActive, backdrop);
     ImGui::PushStyleColor(ImGuiCol_DockingEmptyBg, backdrop);
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, titleBar);
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, titleBar);
+    ImGui::PushStyleColor(ImGuiCol_TitleBgCollapsed, titleBar);
+    ImGui::PushStyleColor(ImGuiCol_TabHovered, hovered);
+    ImGui::PushStyleColor(ImGuiCol_Tab, inactive);
+    ImGui::PushStyleColor(ImGuiCol_TabSelected, selected);
+    ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline, transparent);
+    ImGui::PushStyleColor(ImGuiCol_TabDimmed, inactive);
+    ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected, selected);
+    ImGui::PushStyleColor(ImGuiCol_TabDimmedSelectedOverline, transparent);
+    ImGui::PushStyleColor(ImGuiCol_Text, ThemeColor(theme, ui_theme::UiColorRole::TextPrimary));
+    ImGui::PushFont(nativeFont.Unwrap(), fontBinding.sizePx);
 
-    DguiNativeDockStyleToken token{.style = EncodeStyleDepth(4, 1)};
+    DguiNativeDockStyleToken token{.style = EncodeStyleDepth(15, 6), .fontPushed = true};
     token.restoreNativeWindowBorderHoverPadding = true;
     token.previousNativeWindowBorderHoverPadding = GImGui->WindowsBorderHoverPadding;
     GImGui->WindowsBorderHoverPadding = 4.0F;
     return Result<DguiNativeDockStyleToken>::Ok(token);
 }
 
-auto PushNativeDockPaneStyle(const DguiContext& context) -> Result<DguiNativeDockStyleToken> {
+auto PushNativeDockPaneStyle(const DguiContext& context,
+                             std::optional<ui_theme::UiFontBinding> fontOverride)
+    -> Result<DguiNativeDockStyleToken> {
     auto themeResult = ResolvedTheme(context, "DGUI dock pane style");
     if (themeResult.IsErr()) {
         return Result<DguiNativeDockStyleToken>::Err(std::move(themeResult).TakeError());
     }
     const auto& theme = *themeResult.Unwrap();
-    const auto fontBinding = theme.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Ui)];
+    const auto fontBinding =
+        fontOverride.value_or(theme.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Ui)]);
     if (!fontBinding.handle.IsValid() || !std::isfinite(fontBinding.sizePx) ||
         fontBinding.sizePx <= 0.0F) {
         return Result<DguiNativeDockStyleToken>::Err(
@@ -212,9 +261,13 @@ auto PushNativeDockPaneStyle(const DguiContext& context) -> Result<DguiNativeDoc
     const ImVec4 inactive = ThemeColor(theme, ui_theme::UiColorRole::TabInactive);
     const ImVec4 hovered = ThemeColor(theme, ui_theme::UiColorRole::SurfaceRaisedHover);
     const ImVec4 selected = ThemeColor(theme, ui_theme::UiColorRole::SurfaceActive);
+    const ImVec4 titleBar = ThemeColor(theme, ui_theme::UiColorRole::SurfaceToolbar);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, transparent);
     ImGui::PushStyleColor(ImGuiCol_Border, transparent);
     ImGui::PushStyleColor(ImGuiCol_BorderShadow, transparent);
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, titleBar);
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, titleBar);
+    ImGui::PushStyleColor(ImGuiCol_TitleBgCollapsed, titleBar);
     ImGui::PushStyleColor(ImGuiCol_TabHovered, hovered);
     ImGui::PushStyleColor(ImGuiCol_Tab, inactive);
     ImGui::PushStyleColor(ImGuiCol_TabSelected, selected);
@@ -227,7 +280,7 @@ auto PushNativeDockPaneStyle(const DguiContext& context) -> Result<DguiNativeDoc
                           ThemeColor(theme, ui_theme::UiColorRole::TextSecondary));
     ImGui::PushFont(nativeFont.Unwrap(), fontBinding.sizePx);
     return Result<DguiNativeDockStyleToken>::Ok(DguiNativeDockStyleToken{
-        .style = EncodeStyleDepth(12, 7),
+        .style = EncodeStyleDepth(15, 7),
         .fontPushed = true,
     });
 }

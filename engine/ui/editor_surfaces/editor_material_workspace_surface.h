@@ -155,12 +155,53 @@ struct EditorMaterialWorkspaceResult {
     std::vector<EditorMaterialWorkspaceIntent> intents;
 };
 
+struct EditorMaterialPaneSurfaceMetrics {
+    float toolRailWidth = 33.0F;
+    float paneGap = 4.0F;
+    float documentToolbarHeight = 28.0F;
+};
+
+struct EditorMaterialPaneSurfaceDesc {
+    dgui::DguiRect contentRect{};
+    EditorMaterialWorkspaceModel model{};
+    EditorMaterialWorkspaceFonts fonts{};
+    EditorMaterialWorkspaceStyle style{};
+    EditorMaterialPaneSurfaceMetrics metrics{};
+    float uiScale = 1.0F;
+    bool interactionEnabled = true;
+};
+
 [[nodiscard]] auto IsValidEditorMaterialWorkspaceView(EditorMaterialWorkspaceView view) noexcept
     -> bool;
 [[nodiscard]] auto IsValidEditorMaterialWorkspaceTool(EditorMaterialWorkspaceTool tool) noexcept
     -> bool;
 [[nodiscard]] auto ValidateEditorMaterialWorkspaceModel(const EditorMaterialWorkspaceModel& model)
     -> Result<void>;
+[[nodiscard]] auto DrawEditorMaterialContextBar(dgui::DguiCanvas& canvas,
+                                                const dgui::DguiContext& dguiContext,
+                                                const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult>;
+[[nodiscard]] auto DrawEditorMaterialToolboxPane(dgui::DguiCanvas& canvas,
+                                                 dgui::DguiCanvas& foregroundCanvas,
+                                                 const dgui::DguiContext& dguiContext,
+                                                 const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult>;
+[[nodiscard]] auto DrawEditorMaterialGraphPane(dgui::DguiCanvas& canvas,
+                                               const dgui::DguiContext& dguiContext,
+                                               const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult>;
+[[nodiscard]] auto DrawEditorMaterialPreviewPane(dgui::DguiCanvas& canvas,
+                                                 const dgui::DguiContext& dguiContext,
+                                                 const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult>;
+[[nodiscard]] auto DrawEditorMaterialParametersPane(dgui::DguiCanvas& canvas,
+                                                    const dgui::DguiContext& dguiContext,
+                                                    const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult>;
+[[nodiscard]] auto DrawEditorMaterialNodeInspectorPane(dgui::DguiCanvas& canvas,
+                                                       const dgui::DguiContext& dguiContext,
+                                                       const EditorMaterialPaneSurfaceDesc& desc)
+    -> Result<EditorMaterialWorkspaceResult>;
 [[nodiscard]] auto DrawEditorMaterialWorkspace(dgui::DguiCanvas& canvas,
                                                dgui::DguiCanvas& foregroundCanvas,
                                                const dgui::DguiContext& dguiContext,

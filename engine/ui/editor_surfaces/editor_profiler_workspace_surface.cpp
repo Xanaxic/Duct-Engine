@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_profiler_workspace_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -517,57 +518,7 @@ constexpr std::array kProfilerTools{
     return context.desc.style.cpuBar;
 }
 
-[[nodiscard]] auto DrawWorkspaceCanvas(DrawContext& context) -> Result<void> {
-    const Rect viewport = ToRect(context.desc.layout.viewport);
-    const Rect viewportToolbar = ToRect(context.desc.layout.viewportToolbar);
-    auto canvas =
-        Fill(context, viewport, context.desc.style.canvas, Scaled(context, kPanelRounding));
-    if (canvas.IsErr()) {
-        return canvas;
-    }
-    auto toolbar = DrawPanelHeaderSurface(context, viewportToolbar);
-    if (toolbar.IsErr()) {
-        return toolbar;
-    }
-    const std::string captureTitle = "FRAME CAPTURE · " + std::string(context.desc.model.target);
-    auto title = TextVerticalCenter(context, context.desc.fonts.body, viewportToolbar, captureTitle,
-                                    context.desc.style.text, 10.0F, kFontBody);
-    if (title.IsErr()) {
-        return title;
-    }
-    const bool capturing = context.desc.model.captureState == EditorProfilerCaptureState::Capturing;
-    auto status = TextVerticalCenter(
-        context, context.desc.fonts.body,
-        {viewportToolbar.x + Scaled(context, 174.0F), viewportToolbar.y, Scaled(context, 112.0F),
-         viewportToolbar.height},
-        capturing ? context.desc.model.liveStatus : context.desc.model.capturedStatus,
-        capturing ? context.desc.style.success : context.desc.style.textSecondary, 0.0F, kFontBody);
-    if (status.IsErr()) {
-        return status;
-    }
-    auto budgetSize =
-        Measure(context, context.desc.fonts.body, context.desc.model.toolbarBudget, kFontBody);
-    if (budgetSize.IsErr()) {
-        return Result<void>::Err(std::move(budgetSize).TakeError());
-    }
-    auto budget =
-        Text(context, context.desc.fonts.annotation,
-             {.x = viewportToolbar.x + viewportToolbar.width - budgetSize.Unwrap().x -
-                   Scaled(context, 10.0F),
-              .y = viewportToolbar.y + (viewportToolbar.height - budgetSize.Unwrap().y) * 0.5F},
-             context.desc.model.toolbarBudget, context.desc.style.textMuted, kFontAnnotation);
-    if (budget.IsErr()) {
-        return budget;
-    }
-
-    const Rect content{viewport.x, viewport.y + viewportToolbar.height, viewport.width,
-                       viewport.height - viewportToolbar.height};
-    auto contentSurface = Fill(context, content, context.desc.style.graphCanvas);
-    if (contentSurface.IsErr()) {
-        return contentSurface;
-    }
-    const Rect graph{content.x + Scaled(context, 10.0F), content.y + Scaled(context, 14.0F),
-                     content.width - Scaled(context, 20.0F), Scaled(context, 238.0F)};
+[[nodiscard]] auto DrawFrameGraphContent(DrawContext& context, const Rect& graph) -> Result<void> {
     auto graphSurface = DrawInsetSurface(context, graph);
     if (graphSurface.IsErr()) {
         return graphSurface;
@@ -661,10 +612,11 @@ constexpr std::array kProfilerTools{
         return lastLabel;
     }
 
-    const Rect lanes{
-        content.x + Scaled(context, 10.0F), graph.y + graph.height + Scaled(context, 10.0F),
-        content.width - Scaled(context, 20.0F),
-        content.y + content.height - (graph.y + graph.height) - Scaled(context, 20.0F)};
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawThreadTimelineContent(DrawContext& context, const Rect& lanes)
+    -> Result<void> {
     auto lanesSurface = DrawInsetSurface(context, lanes);
     if (lanesSurface.IsErr()) {
         return lanesSurface;
@@ -716,7 +668,48 @@ constexpr std::array kProfilerTools{
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawRightSide(DrawContext& context) -> Result<void> {
+[[nodiscard]] auto DrawWorkspaceCanvas(DrawContext& context) -> Result<void> {
+    const Rect viewport = ToRect(context.desc.layout.viewport);
+    const Rect viewportToolbar = ToRect(context.desc.layout.viewportToolbar);
+    DUCT_TRY(Fill(context, viewport, context.desc.style.canvas, Scaled(context, kPanelRounding)));
+    DUCT_TRY(DrawPanelHeaderSurface(context, viewportToolbar));
+    const std::string captureTitle = "FRAME CAPTURE · " + std::string(context.desc.model.target);
+    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, viewportToolbar, captureTitle,
+                                context.desc.style.text, 10.0F, kFontBody));
+    const bool capturing = context.desc.model.captureState == EditorProfilerCaptureState::Capturing;
+    DUCT_TRY(TextVerticalCenter(
+        context, context.desc.fonts.body,
+        {viewportToolbar.x + Scaled(context, 174.0F), viewportToolbar.y, Scaled(context, 112.0F),
+         viewportToolbar.height},
+        capturing ? context.desc.model.liveStatus : context.desc.model.capturedStatus,
+        capturing ? context.desc.style.success : context.desc.style.textSecondary, 0.0F,
+        kFontBody));
+    auto budgetSize =
+        Measure(context, context.desc.fonts.body, context.desc.model.toolbarBudget, kFontBody);
+    if (budgetSize.IsErr()) {
+        return Result<void>::Err(std::move(budgetSize).TakeError());
+    }
+    DUCT_TRY(
+        Text(context, context.desc.fonts.annotation,
+             {.x = viewportToolbar.x + viewportToolbar.width - budgetSize.Unwrap().x -
+                   Scaled(context, 10.0F),
+              .y = viewportToolbar.y + (viewportToolbar.height - budgetSize.Unwrap().y) * 0.5F},
+             context.desc.model.toolbarBudget, context.desc.style.textMuted, kFontAnnotation));
+
+    const Rect content{viewport.x, viewport.y + viewportToolbar.height, viewport.width,
+                       viewport.height - viewportToolbar.height};
+    DUCT_TRY(Fill(context, content, context.desc.style.graphCanvas));
+    const Rect graph{content.x + Scaled(context, 10.0F), content.y + Scaled(context, 14.0F),
+                     content.width - Scaled(context, 20.0F), Scaled(context, 238.0F)};
+    DUCT_TRY(DrawFrameGraphContent(context, graph));
+    const Rect lanes{
+        content.x + Scaled(context, 10.0F), graph.y + graph.height + Scaled(context, 10.0F),
+        content.width - Scaled(context, 20.0F),
+        content.y + content.height - (graph.y + graph.height) - Scaled(context, 20.0F)};
+    return DrawThreadTimelineContent(context, lanes);
+}
+
+[[nodiscard]] auto DrawHotspotsPaneContent(DrawContext& context) -> Result<void> {
     const Rect hotspots = ToRect(context.desc.layout.hotspots);
     auto hotspotPanel =
         Fill(context, hotspots, context.desc.style.panel, Scaled(context, kPanelRounding));
@@ -767,7 +760,10 @@ constexpr std::array kProfilerTools{
         }
         y += Scaled(context, 28.0F);
     }
+    return Result<void>::Ok();
+}
 
+[[nodiscard]] auto DrawFrameInspectorPaneContent(DrawContext& context) -> Result<void> {
     const Rect inspector = ToRect(context.desc.layout.inspector);
     auto inspectorPanel =
         Fill(context, inspector, context.desc.style.panel, Scaled(context, kPanelRounding));
@@ -785,7 +781,7 @@ constexpr std::array kProfilerTools{
     if (inspectorTitle.IsErr()) {
         return inspectorTitle;
     }
-    y = inspector.y + Scaled(context, 36.0F);
+    float y = inspector.y + Scaled(context, 36.0F);
     const std::string frame = "Frame " + std::to_string(context.desc.model.selectedFrameId);
     auto frameTitle = Text(context, context.desc.fonts.panelTitle,
                            {.x = inspector.x + Scaled(context, 10.0F), .y = y}, frame,
@@ -823,6 +819,11 @@ constexpr std::array kProfilerTools{
         y += Scaled(context, 29.0F);
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawRightSide(DrawContext& context) -> Result<void> {
+    DUCT_TRY(DrawHotspotsPaneContent(context));
+    return DrawFrameInspectorPaneContent(context);
 }
 
 [[nodiscard]] auto DrawToolbar(DrawContext& context) -> Result<void> {
@@ -937,6 +938,38 @@ constexpr std::array kProfilerTools{
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<void> {
+    if (!IsFiniteRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
+        !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
+        !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
+        !std::isfinite(desc.metrics.documentToolbarHeight) ||
+        desc.metrics.documentToolbarHeight <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Profiler pane surface requires valid geometry and metrics",
+                                 ErrorSubsystem::Editor);
+    }
+    return ValidateEditorProfilerWorkspaceModel(desc.model);
+}
+
+[[nodiscard]] auto BuildPaneWorkspaceDesc(const EditorProfilerPaneSurfaceDesc& desc)
+    -> EditorProfilerWorkspaceDesc {
+    return {
+        .layout = {.contextToolbar = desc.contentRect,
+                   .toolRail = desc.contentRect,
+                   .contextDeck = desc.contentRect,
+                   .viewport = desc.contentRect,
+                   .viewportToolbar = desc.contentRect,
+                   .hotspots = desc.contentRect,
+                   .inspector = desc.contentRect},
+        .model = desc.model,
+        .fonts = desc.fonts,
+        .style = desc.style,
+        .uiScale = desc.uiScale,
+        .interactionEnabled = desc.interactionEnabled,
+    };
+}
+
 } // namespace
 
 auto IsValidEditorProfilerDomain(EditorProfilerDomain domain) noexcept -> bool {
@@ -1030,6 +1063,150 @@ auto ValidateEditorProfilerWorkspaceModel(const EditorProfilerWorkspaceModel& mo
         return hotspots;
     }
     return ValidateMetricRows(model.frameTotals, "Profiler frame totals");
+}
+
+auto DrawEditorProfilerContextBar(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+                                  const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawToolbar(context));
+    return Result<EditorProfilerWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorProfilerToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                                   const dgui::DguiContext& dguiContext,
+                                   const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
+    const float gap = desc.metrics.paneGap * desc.uiScale;
+    if (desc.contentRect.Width() <= railWidth + gap) {
+        return Result<EditorProfilerWorkspaceResult>::Err(
+            ErrorCode::InvalidData, "Profiler Toolbox pane is too narrow for its content",
+            ErrorSubsystem::Editor);
+    }
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.toolRail = {
+        .min = desc.contentRect.min,
+        .max = {.x = desc.contentRect.min.x + railWidth, .y = desc.contentRect.max.y},
+    };
+    workspace.layout.contextDeck = {
+        .min = {.x = workspace.layout.toolRail.max.x + gap, .y = desc.contentRect.min.y},
+        .max = desc.contentRect.max,
+    };
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = foregroundCanvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawToolRail(context));
+    DUCT_TRY(DrawDeck(context));
+    return Result<EditorProfilerWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorProfilerFrameGraphPane(dgui::DguiCanvas& canvas,
+                                      const dgui::DguiContext& dguiContext,
+                                      const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    const float horizontalInset = 10.0F * desc.uiScale;
+    const float topInset = 14.0F * desc.uiScale;
+    const float bottomInset = 10.0F * desc.uiScale;
+    if (desc.contentRect.Width() <= horizontalInset * 2.0F ||
+        desc.contentRect.Height() <= topInset + bottomInset + 48.0F * desc.uiScale) {
+        return Result<EditorProfilerWorkspaceResult>::Err(
+            ErrorCode::InvalidData, "Profiler Frame Graph pane is too small for its content",
+            ErrorSubsystem::Editor);
+    }
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    const Rect content = ToRect(desc.contentRect);
+    DUCT_TRY(Fill(context, content, workspace.style.graphCanvas));
+    DUCT_TRY(DrawFrameGraphContent(context, {content.x + horizontalInset, content.y + topInset,
+                                             content.width - horizontalInset * 2.0F,
+                                             content.height - topInset - bottomInset}));
+    return Result<EditorProfilerWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorProfilerThreadTimelinePane(dgui::DguiCanvas& canvas,
+                                          const dgui::DguiContext& dguiContext,
+                                          const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    const float inset = 10.0F * desc.uiScale;
+    if (desc.contentRect.Width() <= inset * 2.0F ||
+        desc.contentRect.Height() <= inset * 2.0F + 28.0F * desc.uiScale) {
+        return Result<EditorProfilerWorkspaceResult>::Err(
+            ErrorCode::InvalidData, "Profiler Thread Timeline pane is too small for its content",
+            ErrorSubsystem::Editor);
+    }
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    const Rect content = ToRect(desc.contentRect);
+    DUCT_TRY(Fill(context, content, workspace.style.graphCanvas));
+    DUCT_TRY(DrawThreadTimelineContent(context, {content.x + inset, content.y + inset,
+                                                 content.width - inset * 2.0F,
+                                                 content.height - inset * 2.0F}));
+    return Result<EditorProfilerWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorProfilerHotspotsPane(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+                                    const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    const float requiredHeight =
+        desc.uiScale * (34.0F + 28.0F * static_cast<float>(desc.model.hotspots.size()));
+    if (desc.contentRect.Height() < requiredHeight) {
+        return Result<EditorProfilerWorkspaceResult>::Err(
+            ErrorCode::InvalidData, "Profiler Hotspots pane is too short for its metrics",
+            ErrorSubsystem::Editor);
+    }
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.hotspots = desc.contentRect;
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawHotspotsPaneContent(context));
+    return Result<EditorProfilerWorkspaceResult>::Ok(std::move(context.result));
+}
+
+auto DrawEditorProfilerFrameInspectorPane(dgui::DguiCanvas& canvas,
+                                          const dgui::DguiContext& dguiContext,
+                                          const EditorProfilerPaneSurfaceDesc& desc)
+    -> Result<EditorProfilerWorkspaceResult> {
+    DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    const float requiredHeight =
+        desc.uiScale * (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()));
+    if (desc.contentRect.Height() < requiredHeight) {
+        return Result<EditorProfilerWorkspaceResult>::Err(
+            ErrorCode::InvalidData, "Profiler Frame Inspector pane is too short for its metrics",
+            ErrorSubsystem::Editor);
+    }
+    auto workspace = BuildPaneWorkspaceDesc(desc);
+    workspace.layout.inspector = desc.contentRect;
+    DrawContext context{.canvas = canvas,
+                        .foregroundCanvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = workspace,
+                        .scale = desc.uiScale};
+    DUCT_TRY(DrawFrameInspectorPaneContent(context));
+    return Result<EditorProfilerWorkspaceResult>::Ok(std::move(context.result));
 }
 
 auto DrawEditorProfilerWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
