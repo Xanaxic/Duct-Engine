@@ -12,9 +12,11 @@
 // RHI frame slot supplied by the product frame driver during BuildFrameGraph.
 
 #include "engine/application/render_path.h"
+#include "engine/application/supplemental_presentation_path.h"
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace duct::app {
 struct RenderPathCreateContext;
@@ -30,7 +32,8 @@ ResolveEditorWorkbenchShutdownPolicy(duct::app::RenderPathShutdownDisposition di
 
 class EditorRenderPath final : public duct::app::IRenderPath,
                                public duct::app::IRenderFrameLifecyclePath,
-                               public duct::app::IRenderFramePhysicalizationPath {
+                               public duct::app::IRenderFramePhysicalizationPath,
+                               public duct::app::ISupplementalPresentationPath {
   public:
     /// Factory. Validates the context, creates the inner RenderRuntimeInstance
     /// in ViewportTexture mode, and allocates the ImGuiBackend (not yet
@@ -75,6 +78,18 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     [[nodiscard]] auto PresentRenderFrame() -> duct::Result<void> override;
     [[nodiscard]] auto RetireRenderFrame() -> duct::Result<void> override;
     [[nodiscard]] auto CurrentRenderFrameSlot() const -> duct::Result<std::uint32_t> override;
+
+    [[nodiscard]] bool
+    OwnsSupplementalWindow(duct::platform::WindowId window) const noexcept override;
+    [[nodiscard]] auto CollectPresentationTargets(duct::app::EngineContext& engine)
+        -> duct::Result<std::vector<duct::rhi::PresentationTargetHandle>> override;
+    [[nodiscard]] auto OnSupplementalPresentationFrameResult(
+        duct::app::EngineContext& engine,
+        const duct::app::SupplementalPresentationFrameResult& result)
+        -> duct::Result<void> override;
+    [[nodiscard]] auto
+    ServiceSupplementalPresentationRetirementsAtSafePoint(duct::app::EngineContext& engine)
+        -> duct::Result<void> override;
 
     [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph& graph,
                                              duct::app::RenderFrameResourceContext frameResource,

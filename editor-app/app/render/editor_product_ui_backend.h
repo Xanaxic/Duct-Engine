@@ -18,6 +18,20 @@ struct EngineContext;
 
 namespace duct::editor {
 
+struct EditorProductUiBackendOptions {
+    imgui_backend::MultiViewportPolicy multiViewportPolicy =
+        imgui_backend::MultiViewportPolicy::Disabled;
+    rhi::PresentMode supplementalPresentMode = rhi::PresentMode::Fifo;
+    imgui_backend::MultiViewportBudgetDesc multiViewportBudget{};
+};
+
+// Applies the complete product-owned multi-viewport contract to a backend descriptor. Disabled
+// mode intentionally leaves all supplemental ownership fields empty; Required mode fails unless
+// every Application-owned platform/presentation dependency is available.
+[[nodiscard]] auto ConfigureEditorProductMultiViewportBackend(
+    imgui_backend::ImGuiBackendDesc& backendDesc, const app::EngineContext& engine,
+    const EditorProductUiBackendOptions& options) -> Result<void>;
+
 struct EditorProductUiBackendInitResult {
     std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
@@ -25,10 +39,10 @@ struct EditorProductUiBackendInitResult {
     std::uint32_t framesInFlight = 0;
 };
 
-[[nodiscard]] auto
-InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine,
-                                 std::uint32_t framesInFlight, std::string_view shaderDir,
-                                 std::string_view ownerName, float dpiScaleOverride = 0.0F)
+[[nodiscard]] auto InitializeEditorProductUiBackend(
+    imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine, std::uint32_t framesInFlight,
+    std::string_view shaderDir, std::string_view ownerName,
+    const EditorProductUiBackendOptions& options, float dpiScaleOverride = 0.0F)
     -> Result<EditorProductUiBackendInitResult>;
 
 } // namespace duct::editor

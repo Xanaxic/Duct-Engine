@@ -30,6 +30,7 @@
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/scene/scene_world.h"
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -79,6 +80,29 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
         return Result<void>::Ok();
     }
     return writer->CompleteGate();
+}
+
+[[nodiscard]] auto
+SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage stage) noexcept
+    -> const char* {
+    using Stage = imgui_backend::SupplementalPresentationFaultStage;
+    switch (stage) {
+    case Stage::PlatformWindowCreate:
+        return "platform-window-create";
+    case Stage::PlatformWindowOperation:
+        return "platform-window-operation";
+    case Stage::PresentationTargetCreate:
+        return "presentation-target-create";
+    case Stage::Resize:
+        return "resize";
+    case Stage::Acquire:
+        return "acquire";
+    case Stage::Present:
+        return "present";
+    case Stage::Retirement:
+        return "retirement";
+    }
+    return "unknown";
 }
 
 [[nodiscard]] auto ValidateEditorRenderContext(const app::EngineContext& context) -> Result<void> {
@@ -319,12 +343,9 @@ struct EditorRenderPath::Impl {
             }
             return EnsureUiHostRetirementSubscription();
         }
-        auto initialized = uiHost->Initialize(
-            engine, EditorProductUiHostDesc{
-                        .shaderDir = shaderDir,
-                        .framesInFlight = setupDesc.framesInFlight.maxFramesInFlight,
-                        .ownerName = "EditorRenderPath",
-                    });
+        auto initialized =
+            uiHost->Initialize(engine, BuildFormalEditorProductUiHostDesc(
+                                           shaderDir, setupDesc.framesInFlight.maxFramesInFlight));
         if (initialized.IsErr()) {
             return initialized;
         }
@@ -887,13 +908,6 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
         .frameSerial = context.renderFrameResource->frameSerial,
     };
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
-    auto importedTarget = builder.ImportPresentationTarget("editor.primary_presentation_target",
-                                                           primaryTarget->target,
-                                                           primaryTarget->info, rhiFrameResource);
-    if (importedTarget.IsErr()) {
-        return discardFinalizedUiFrameError(std::move(importedTarget).TakeError());
-    }
-    const auto backbuffer = importedTarget.Unwrap();
     const auto acquiredInfo = primaryTarget->info;
     auto& presentationOutput = impl_->setupDesc.outputSet.outputs[1];
     presentationOutput.format = acquiredInfo.colorFormat;
@@ -901,6 +915,40 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
         .width = acquiredInfo.width,
         .height = acquiredInfo.height,
     };
+
+    // The scene output can be recreated by same-frame dock geometry. Refresh the stable UI
+    // texture descriptor before the backend snapshots draw data for every platform viewport.
+    if (impl_->viewportTextureRegistered) {
+        auto updateResult = impl_->uiHost->UpdateTextureForCurrentFrame(
+            impl_->viewportTextureId, impl_->scene->GetViewportColor(), impl_->viewportSampler,
+            renderFrameSlot);
+        if (updateResult.IsErr()) {
+            return discardFinalizedUiFrameError(
+                std::move(updateResult)
+                    .TakeError()
+                    .WithContext("Editor viewport texture update failed"));
+        }
+    }
+
+    if (impl_->uiHost->IsMultiViewportRequired()) {
+        const std::array sampledResources{viewportColorResource};
+        auto built = impl_->uiHost->BuildMultiViewportFrameGraph(
+            context.frameGraph, context.acquiredPresentationTargets, rhiFrameResource,
+            impl_->activeSerial, rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F}, sampledResources);
+        if (built.IsErr()) {
+            return duct::PropagateError(std::move(built).TakeError(),
+                                        "Editor multi-viewport UI frame graph failed");
+        }
+        return Result<void>::Ok();
+    }
+
+    auto importedTarget = builder.ImportPresentationTarget("editor.primary_presentation_target",
+                                                           primaryTarget->target,
+                                                           primaryTarget->info, rhiFrameResource);
+    if (importedTarget.IsErr()) {
+        return discardFinalizedUiFrameError(std::move(importedTarget).TakeError());
+    }
+    const auto backbuffer = importedTarget.Unwrap();
     // Add pass 3 — clear the swapchain and record ImGui draw data into it.
     // frameSlot is queried inside the execute callback because that is the
     // correct time (the callback runs in the same frame as the BeginFrame that
@@ -925,24 +973,6 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                     std::move(presentationTarget)
                         .TakeError()
                         .WithContext("Editor presentation target resolve failed"));
-            }
-
-            // Refresh the Viewport texture's descriptor for this frame slot. The
-            // ViewportColor handle may have been recreated this frame (panel
-            // resize), so point the stable UiTextureId at the current handle.
-            // UpdateTexture only writes the current (safe) slot and lazily
-            // refreshes the others, so an in-flight command list is never
-            // disturbed. Skipped until the texture has been registered.
-            if (impl_->viewportTextureRegistered) {
-                auto updateResult = impl_->uiHost->UpdateTextureForCurrentFrame(
-                    impl_->viewportTextureId, impl_->scene->GetViewportColor(),
-                    impl_->viewportSampler, renderFrameSlot);
-                if (updateResult.IsErr()) {
-                    return discardFinalizedUiFrameError(
-                        std::move(updateResult)
-                            .TakeError()
-                            .WithContext("Editor viewport texture update failed"));
-                }
             }
 
             // Build a swapchain RenderingInfo: clear to black, finalState Present.
@@ -1346,6 +1376,94 @@ auto EditorRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
             duct::ErrorSubsystem::Editor);
     }
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
+}
+
+bool EditorRenderPath::OwnsSupplementalWindow(platform::WindowId window) const noexcept {
+    return impl_ != nullptr && impl_->uiHost != nullptr &&
+           impl_->uiHost->OwnsSupplementalWindow(window);
+}
+
+auto EditorRenderPath::CollectPresentationTargets(app::EngineContext& engine)
+    -> Result<std::vector<rhi::PresentationTargetHandle>> {
+    (void)engine;
+    if (impl_ == nullptr || impl_->uiHost == nullptr || !impl_->uiHost->IsMultiViewportRequired()) {
+        return Result<std::vector<rhi::PresentationTargetHandle>>::Err(
+            ErrorCode::NotInitialized,
+            "Editor supplemental presentation collection requires a Required Product UI Host",
+            ErrorSubsystem::Editor);
+    }
+    return impl_->uiHost->CollectSupplementalPresentationTargets();
+}
+
+auto EditorRenderPath::OnSupplementalPresentationFrameResult(
+    app::EngineContext& engine, const app::SupplementalPresentationFrameResult& result)
+    -> Result<void> {
+    (void)engine;
+    if (impl_ == nullptr || impl_->uiHost == nullptr || !impl_->uiHost->IsMultiViewportRequired()) {
+        return Result<void>::Err(
+            ErrorCode::NotInitialized,
+            "Editor supplemental presentation report requires a Required Product UI Host",
+            ErrorSubsystem::Editor);
+    }
+
+    imgui_backend::SupplementalPresentationFrameReportView report;
+    if (const auto* inactive = std::get_if<app::SupplementalPresentationInactiveResult>(&result)) {
+        report.unavailable = inactive->unavailable;
+        report.failedAcquires = inactive->failedAcquires;
+        report.submitted = false;
+    } else if (const auto* submitted =
+                   std::get_if<app::SupplementalPresentationSubmittedResult>(&result)) {
+        report.progress = submitted->progress;
+        report.unavailable = submitted->unavailable;
+        report.failedAcquires = submitted->failedAcquires;
+        report.outcomes = submitted->outcomes;
+        report.submitted = true;
+    } else {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor supplemental presentation result is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+
+    auto processed = impl_->uiHost->ProcessSupplementalPresentationFrameReport(report);
+    if (processed.IsErr()) {
+        return processed;
+    }
+    auto faults = impl_->uiHost->TakeSupplementalPresentationFaults();
+    if (faults.IsErr()) {
+        return Result<void>::Err(std::move(faults).TakeError());
+    }
+    for (const auto& fault : faults.Unwrap()) {
+        DUCT_LOG_ERROR(kLogCategory, "Recoverable auxiliary presentation fault (%s): %s",
+                       SupplementalFaultStageName(fault.stage),
+                       std::string(fault.failure.Message()).c_str());
+    }
+    return Result<void>::Ok();
+}
+
+auto EditorRenderPath::ServiceSupplementalPresentationRetirementsAtSafePoint(
+    app::EngineContext& engine) -> Result<void> {
+    (void)engine;
+    if (impl_ == nullptr || impl_->uiHost == nullptr || !impl_->uiHost->IsMultiViewportRequired()) {
+        return Result<void>::Err(
+            ErrorCode::NotInitialized,
+            "Editor supplemental retirement service requires a Required Product UI Host",
+            ErrorSubsystem::Editor);
+    }
+    auto serviced = impl_->uiHost->ServiceSupplementalPresentationRetirements(
+        rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
+    if (serviced.IsErr()) {
+        return serviced;
+    }
+    auto faults = impl_->uiHost->TakeSupplementalPresentationFaults();
+    if (faults.IsErr()) {
+        return Result<void>::Err(std::move(faults).TakeError());
+    }
+    for (const auto& fault : faults.Unwrap()) {
+        DUCT_LOG_ERROR(kLogCategory, "Auxiliary presentation retirement fault (%s): %s",
+                       SupplementalFaultStageName(fault.stage),
+                       std::string(fault.failure.Message()).c_str());
+    }
+    return Result<void>::Ok();
 }
 
 auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& event)

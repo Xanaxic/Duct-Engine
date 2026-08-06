@@ -10,8 +10,7 @@ ImGuiViewportBackend::ImGuiViewportBackend() noexcept
 
 ImGuiViewportBackend::~ImGuiViewportBackend() = default;
 
-auto ImGuiViewportBackend::SharedPlatformState() noexcept
-    -> detail::ImGuiPlatformBackendUserData* {
+auto ImGuiViewportBackend::SharedPlatformState() noexcept -> detail::ImGuiPlatformBackendUserData* {
     return owner_->SharedPlatformState();
 }
 
@@ -28,6 +27,11 @@ bool ImGuiViewportBackend::IsRequired() const noexcept {
     return owner_->IsRequired();
 }
 
+auto ImGuiViewportBackend::QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
+    -> Result<ImGuiPlatformViewportInfo> {
+    return owner_->QueryPlatformViewport(viewport);
+}
+
 auto ImGuiViewportBackend::ArmFailureInjection(SupplementalPresentationFaultStage stage)
     -> Result<void> {
     return owner_->ArmFailureInjection(stage);
@@ -38,8 +42,9 @@ auto ImGuiViewportBackend::PendingFailureInjection() const
     return owner_->PendingFailureInjection();
 }
 
-auto detail::ImGuiBackendFaultInjectionAccess::ArmOneShot(
-    ImGuiViewportBackend& backend, SupplementalPresentationFaultStage stage) -> Result<void> {
+auto detail::ImGuiBackendFaultInjectionAccess::ArmOneShot(ImGuiViewportBackend& backend,
+                                                          SupplementalPresentationFaultStage stage)
+    -> Result<void> {
     return backend.ArmFailureInjection(stage);
 }
 
@@ -85,13 +90,11 @@ auto ImGuiViewportBackend::ProcessFrameReport(const SupplementalPresentationFram
     return owner_->ProcessFrameReport(report);
 }
 
-auto ImGuiViewportBackend::TakeFaults()
-    -> Result<std::vector<SupplementalPresentationFault>> {
+auto ImGuiViewportBackend::TakeFaults() -> Result<std::vector<SupplementalPresentationFault>> {
     return owner_->TakeFaults();
 }
 
-auto ImGuiViewportBackend::GetDiagnostics() const
-    -> Result<SupplementalPresentationDiagnostics> {
+auto ImGuiViewportBackend::GetDiagnostics() const -> Result<SupplementalPresentationDiagnostics> {
     return owner_->GetDiagnostics();
 }
 

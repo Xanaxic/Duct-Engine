@@ -41,6 +41,18 @@ namespace {
 
 } // namespace
 
+auto BuildFormalEditorProductUiHostDesc(std::string shaderDir, std::uint32_t framesInFlight)
+    -> EditorProductUiHostDesc {
+    EditorProductUiHostDesc desc{
+        .shaderDir = std::move(shaderDir),
+        .framesInFlight = framesInFlight,
+        .ownerName = "EditorRenderPath",
+    };
+    desc.backendOptions.multiViewportPolicy = imgui_backend::MultiViewportPolicy::Required;
+    desc.backendOptions.supplementalPresentMode = rhi::PresentMode::Fifo;
+    return desc;
+}
+
 EditorProductUiHost::~EditorProductUiHost() {
     if (generationLive_ || state_ == EditorUiHostState::FrameActive ||
         finalizedFrame_.has_value()) {
@@ -278,6 +290,134 @@ auto EditorProductUiHost::RenderFinalizedFrame(rhi::RHICommandList& commandList,
     return Result<void>::Ok();
 }
 
+auto EditorProductUiHost::BuildMultiViewportFrameGraph(
+    frame_graph::FrameGraph& frameGraph,
+    std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
+    rhi::FrameResourceContext frameResource, render::RenderFrameSerial renderSerial,
+    rhi::ClearColor clearColor, std::span<const frame_graph::ResourceHandle> sampledResources)
+    -> Result<void> {
+    if (state_ != EditorUiHostState::Ready || !finalizedFrame_.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::BuildMultiViewportFrameGraph requires Ready state and a "
+            "finalized frame",
+            ErrorSubsystem::Editor);
+    }
+    if (renderSerial.value == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorProductUiHost::BuildMultiViewportFrameGraph requires render serial",
+            ErrorSubsystem::Editor);
+    }
+    auto backend = RequireBackend("BuildMultiViewportFrameGraph");
+    if (backend.IsErr()) {
+        return Result<void>::Err(std::move(backend).TakeError());
+    }
+    const auto token = *finalizedFrame_;
+    auto built = backend.Unwrap()->BuildMultiViewportFrameGraph(
+        frameGraph, acquiredTargets, frameResource, renderSerial.value, token, clearColor,
+        sampledResources);
+    finalizedFrame_.reset();
+    if (built.IsErr()) {
+        TransitionToFailed();
+        return built;
+    }
+    return Result<void>::Ok();
+}
+
+auto EditorProductUiHost::IsMultiViewportRequired() const noexcept -> bool {
+    return generationLive_ && backend_ != nullptr && backend_->IsMultiViewportRequired();
+}
+
+auto EditorProductUiHost::OwnsSupplementalWindow(platform::WindowId window) const noexcept -> bool {
+    return generationLive_ && backend_ != nullptr && backend_->OwnsSupplementalWindow(window);
+}
+
+auto EditorProductUiHost::CollectSupplementalPresentationTargets() const
+    -> Result<std::vector<rhi::PresentationTargetHandle>> {
+    auto backend = RequireBackend("CollectSupplementalPresentationTargets");
+    if (backend.IsErr()) {
+        return Result<std::vector<rhi::PresentationTargetHandle>>::Err(
+            std::move(backend).TakeError());
+    }
+    return backend.Unwrap()->CollectSupplementalPresentationTargets();
+}
+
+auto EditorProductUiHost::ProcessSupplementalPresentationFrameReport(
+    const imgui_backend::SupplementalPresentationFrameReportView& report) -> Result<void> {
+    auto backend = RequireBackend("ProcessSupplementalPresentationFrameReport");
+    if (backend.IsErr()) {
+        return Result<void>::Err(std::move(backend).TakeError());
+    }
+    return backend.Unwrap()->ProcessSupplementalPresentationFrameReport(report);
+}
+
+auto EditorProductUiHost::TakeSupplementalPresentationFaults()
+    -> Result<std::vector<imgui_backend::SupplementalPresentationFault>> {
+    auto backend = RequireBackend("TakeSupplementalPresentationFaults");
+    if (backend.IsErr()) {
+        return Result<std::vector<imgui_backend::SupplementalPresentationFault>>::Err(
+            std::move(backend).TakeError());
+    }
+    return backend.Unwrap()->TakeSupplementalPresentationFaults();
+}
+
+auto EditorProductUiHost::GetSupplementalPresentationDiagnostics() const
+    -> Result<imgui_backend::SupplementalPresentationDiagnostics> {
+    auto backend = RequireBackend("GetSupplementalPresentationDiagnostics");
+    if (backend.IsErr()) {
+        return Result<imgui_backend::SupplementalPresentationDiagnostics>::Err(
+            std::move(backend).TakeError());
+    }
+    return backend.Unwrap()->GetSupplementalPresentationDiagnostics();
+}
+
+auto EditorProductUiHost::ServiceSupplementalPresentationRetirements(
+    rhi::PresentationRetirementServiceMode mode) -> Result<void> {
+    auto backend = RequireBackend("ServiceSupplementalPresentationRetirements");
+    if (backend.IsErr()) {
+        return Result<void>::Err(std::move(backend).TakeError());
+    }
+    return backend.Unwrap()->ServiceSupplementalPresentationRetirements(mode);
+}
+
+auto EditorProductUiHost::QueryPlatformViewport(dgui::DguiPlatformViewportId viewport) const
+    -> Result<dgui::DguiPlatformViewportInfo> {
+    if (!viewport.IsValid()) {
+        return Result<dgui::DguiPlatformViewportInfo>::Err(
+            ErrorCode::InvalidData,
+            "EditorProductUiHost::QueryPlatformViewport requires a valid DGUI viewport",
+            ErrorSubsystem::Editor);
+    }
+    auto backend = RequireBackend("QueryPlatformViewport");
+    if (backend.IsErr()) {
+        return Result<dgui::DguiPlatformViewportInfo>::Err(std::move(backend).TakeError());
+    }
+    auto info = backend.Unwrap()->QueryPlatformViewport(
+        imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
+    if (info.IsErr()) {
+        return Result<dgui::DguiPlatformViewportInfo>::Err(std::move(info).TakeError());
+    }
+    const auto& backendInfo = info.Unwrap();
+    dgui::DguiPlatformViewportInfo mapped{
+        .id = viewport,
+        .windowId = backendInfo.windowId,
+        .kind = backendInfo.kind == imgui_backend::ImGuiPlatformViewportKind::Primary
+                    ? dgui::DguiPlatformViewportKind::Primary
+                    : dgui::DguiPlatformViewportKind::Auxiliary,
+        .logicalWidth = backendInfo.logicalWidth,
+        .logicalHeight = backendInfo.logicalHeight,
+        .dpiScale = backendInfo.dpiScale,
+        .active = backendInfo.active,
+        .focused = backendInfo.focused,
+    };
+    auto valid = dgui::ValidateDguiPlatformViewportInfo(mapped);
+    if (valid.IsErr()) {
+        return Result<dgui::DguiPlatformViewportInfo>::Err(std::move(valid).TakeError());
+    }
+    return Result<dgui::DguiPlatformViewportInfo>::Ok(mapped);
+}
+
 auto EditorProductUiHost::HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     if (state_ == EditorUiHostState::Cold || state_ == EditorUiHostState::RebuildPending ||
@@ -457,6 +597,7 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
 
     auto backendInfo = InitializeEditorProductUiBackend(
         *backend_, engine, desc_.framesInFlight, desc_.shaderDir, desc_.ownerName,
+        desc_.backendOptions,
         requestedDpiScale_ > 0.0F ? requestedDpiScale_ : desc_.initialDpiScale);
     if (backendInfo.IsErr()) {
         return Result<void>::Err(std::move(backendInfo).TakeError());

@@ -203,6 +203,7 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
     desc.windowChromeMode = DefaultEditorWindowChromeMode();
+    desc.pointerRoutingPolicy = platform::PointerRoutingPolicy::CrossWindowDrag;
     desc.windowSizeConstraints = platform::WindowSizeConstraints{
         .minimumWidth = 960,
         .minimumHeight = 640,

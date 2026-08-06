@@ -309,6 +309,10 @@ struct ProjectManagerRenderPath::Impl {
                         .shaderDir = shaderDir,
                         .framesInFlight = setupDesc.framesInFlight.maxFramesInFlight,
                         .ownerName = "ProjectManager",
+                        .backendOptions =
+                            {
+                                .multiViewportPolicy = imgui_backend::MultiViewportPolicy::Disabled,
+                            },
                         .initialDpiScale = initialDpiScale,
                     });
         if (initialized.IsErr()) {

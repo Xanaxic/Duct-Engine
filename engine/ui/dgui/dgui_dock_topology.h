@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_platform_viewport.h"
 
 #include <compare>
 #include <cstddef>
@@ -46,21 +47,6 @@ struct DguiDockSemanticNodeId {
     [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
     friend constexpr auto operator<=>(DguiDockSemanticNodeId,
                                       DguiDockSemanticNodeId) noexcept = default;
-
-  private:
-    std::uint64_t value_ = 0;
-};
-
-// The query/mapping API is added with the product multi-viewport path. The identity is defined
-// here because every dock pane frame already reports its owning platform viewport.
-struct DguiPlatformViewportId {
-    constexpr DguiPlatformViewportId() noexcept = default;
-    explicit constexpr DguiPlatformViewportId(std::uint64_t value) noexcept : value_(value) {}
-
-    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
-    [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
-    friend constexpr auto operator<=>(DguiPlatformViewportId,
-                                      DguiPlatformViewportId) noexcept = default;
 
   private:
     std::uint64_t value_ = 0;
@@ -164,13 +150,6 @@ template <> struct std::hash<duct::dgui::DguiDockPaneId> {
 
 template <> struct std::hash<duct::dgui::DguiDockSemanticNodeId> {
     [[nodiscard]] auto operator()(duct::dgui::DguiDockSemanticNodeId id) const noexcept
-        -> std::size_t {
-        return std::hash<std::uint64_t>{}(id.Value());
-    }
-};
-
-template <> struct std::hash<duct::dgui::DguiPlatformViewportId> {
-    [[nodiscard]] auto operator()(duct::dgui::DguiPlatformViewportId id) const noexcept
         -> std::size_t {
         return std::hash<std::uint64_t>{}(id.Value());
     }

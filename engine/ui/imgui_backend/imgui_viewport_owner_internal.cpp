@@ -71,16 +71,6 @@ constexpr log::Category kLogCategory{"ImGuiViewportBackend"};
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto RequiredSurfaceIntent(rhi::Backend backend) -> platform::WindowSurfaceIntent {
-    switch (backend) {
-    case rhi::Backend::Vulkan:
-        return platform::WindowSurfaceIntent::VulkanSurface;
-    case rhi::Backend::D3D12:
-        return platform::WindowSurfaceIntent::NativeHandleOnly;
-    }
-    return platform::WindowSurfaceIntent::NativeHandleOnly;
-}
-
 enum class AuxiliaryViewportPresentationState : std::uint8_t {
     Hidden,
     AwaitingFirstPresent,
@@ -261,6 +251,11 @@ struct ImGuiViewportOwner::Impl {
     }
 
     [[nodiscard]] auto FindRecord(ImGuiID viewportId) noexcept -> ViewportRecord* {
+        const auto found = records.find(viewportId);
+        return found != records.end() ? found->second.get() : nullptr;
+    }
+
+    [[nodiscard]] auto FindRecord(ImGuiID viewportId) const noexcept -> const ViewportRecord* {
         const auto found = records.find(viewportId);
         return found != records.end() ? found->second.get() : nullptr;
     }
@@ -987,7 +982,13 @@ auto ImGuiViewportOwner::Initialize(ImGuiContext* context, const ImGuiBackendDes
                                  "Required ImGui multi-viewport budgets must both be non-zero",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.supplementalWindowSurfaceIntent != RequiredSurfaceIntent(desc.device->GetBackend())) {
+    auto requiredSurfaceIntent =
+        ResolveRequiredMultiViewportSurfaceIntent(desc.device->GetBackend());
+    if (requiredSurfaceIntent.IsErr()) {
+        platformUserData_.viewportOwner = nullptr;
+        return Result<void>::Err(std::move(requiredSurfaceIntent).TakeError());
+    }
+    if (desc.supplementalWindowSurfaceIntent != requiredSurfaceIntent.Unwrap()) {
         platformUserData_.viewportOwner = nullptr;
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -1179,6 +1180,63 @@ void ImGuiViewportOwner::Shutdown() noexcept {
 
 bool ImGuiViewportOwner::IsRequired() const noexcept {
     return impl_->initialized && impl_->policy == MultiViewportPolicy::Required;
+}
+
+auto ImGuiViewportOwner::QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
+    -> Result<ImGuiPlatformViewportInfo> {
+    if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
+        return Result<ImGuiPlatformViewportInfo>::Err(
+            ErrorCode::InvalidState,
+            "Platform viewport query requires initialized Required multi-viewport mode",
+            ErrorSubsystem::Editor);
+    }
+    if (!viewport.IsValid() || viewport.Value() > std::numeric_limits<ImGuiID>::max()) {
+        return Result<ImGuiPlatformViewportInfo>::Err(ErrorCode::InvalidData,
+                                                      "Platform viewport query identity is invalid",
+                                                      ErrorSubsystem::Editor);
+    }
+    const auto* record = impl_->FindRecord(static_cast<ImGuiID>(viewport.Value()));
+    const auto* window = record != nullptr ? record->WindowRef() : nullptr;
+    if (record == nullptr || window == nullptr) {
+        return Result<ImGuiPlatformViewportInfo>::Err(
+            ErrorCode::InvalidData, "Platform viewport does not map to a live Duct Window",
+            ErrorSubsystem::Editor);
+    }
+
+    auto logicalSize = window->GetLogicalSize();
+    if (logicalSize.IsErr()) {
+        return Result<ImGuiPlatformViewportInfo>::Err(std::move(logicalSize).TakeError());
+    }
+    auto dpiScale = window->GetDisplayScale();
+    if (dpiScale.IsErr()) {
+        return Result<ImGuiPlatformViewportInfo>::Err(std::move(dpiScale).TakeError());
+    }
+    auto visible = window->IsVisible();
+    if (visible.IsErr()) {
+        return Result<ImGuiPlatformViewportInfo>::Err(std::move(visible).TakeError());
+    }
+    auto minimized = window->IsMinimized();
+    if (minimized.IsErr()) {
+        return Result<ImGuiPlatformViewportInfo>::Err(std::move(minimized).TakeError());
+    }
+    auto focused = window->IsFocused();
+    if (focused.IsErr()) {
+        return Result<ImGuiPlatformViewportInfo>::Err(std::move(focused).TakeError());
+    }
+
+    const bool retiring = !record->borrowed &&
+                          record->presentationState == AuxiliaryViewportPresentationState::Retiring;
+    return Result<ImGuiPlatformViewportInfo>::Ok(ImGuiPlatformViewportInfo{
+        .id = viewport,
+        .windowId = window->Id(),
+        .kind = record->borrowed ? ImGuiPlatformViewportKind::Primary
+                                 : ImGuiPlatformViewportKind::Auxiliary,
+        .logicalWidth = logicalSize.Unwrap().first,
+        .logicalHeight = logicalSize.Unwrap().second,
+        .dpiScale = dpiScale.Unwrap(),
+        .active = visible.Unwrap() && !minimized.Unwrap() && !retiring,
+        .focused = focused.Unwrap(),
+    });
 }
 
 void ImGuiViewportOwner::OnPlatformCreateWindow(ImGuiViewport* viewport) {

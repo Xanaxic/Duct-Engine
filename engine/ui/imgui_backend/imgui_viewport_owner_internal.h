@@ -29,6 +29,8 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     void Shutdown() noexcept;
 
     [[nodiscard]] bool IsRequired() const noexcept;
+    [[nodiscard]] auto QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
+        -> Result<ImGuiPlatformViewportInfo>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
                                           platform::Window& primaryWindow) -> Result<void>;

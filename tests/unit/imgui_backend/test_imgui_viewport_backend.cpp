@@ -26,6 +26,8 @@ namespace {
 using duct::imgui_backend::ImGuiBackendDesc;
 using duct::imgui_backend::ImGuiContextOwner;
 using duct::imgui_backend::ImGuiPlatformInput;
+using duct::imgui_backend::ImGuiPlatformViewportId;
+using duct::imgui_backend::ImGuiPlatformViewportKind;
 using duct::imgui_backend::ImGuiViewportBackend;
 using duct::imgui_backend::MultiViewportBudgetDesc;
 using duct::imgui_backend::MultiViewportPolicy;
@@ -184,6 +186,53 @@ TEST(ImGuiViewportBackend, RequiredInstallsCallbacksOnlyAfterBorrowingMainViewpo
     EXPECT_EQ(io.BackendFlags & ImGuiBackendFlags_PlatformHasViewports, 0);
     EXPECT_EQ(mainViewport->PlatformUserData, nullptr);
     EXPECT_EQ(mainViewport->RendererUserData, nullptr);
+}
+
+TEST(ImGuiViewportBackend, TypedViewportQueryMapsPrimaryAndAuxiliaryDuctWindows) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    const auto primaryId = ImGuiPlatformViewportId{ImGui::GetMainViewport()->ID};
+    auto primary = harness.viewports.QueryPlatformViewport(primaryId);
+    ASSERT_TRUE(primary.IsOk()) << primary.GetError().Message();
+    EXPECT_EQ(primary.Unwrap().id, primaryId);
+    EXPECT_EQ(primary.Unwrap().windowId, harness.window->Id());
+    EXPECT_EQ(primary.Unwrap().kind, ImGuiPlatformViewportKind::Primary);
+    EXPECT_EQ(primary.Unwrap().logicalWidth, 640U);
+    EXPECT_EQ(primary.Unwrap().logicalHeight, 480U);
+    EXPECT_GT(primary.Unwrap().dpiScale, 0.0F);
+    EXPECT_TRUE(primary.Unwrap().active);
+
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0xA171U);
+    platformIo.Platform_CreateWindow(&auxiliary);
+    ASSERT_NE(auxiliary.PlatformUserData, nullptr);
+
+    const auto auxiliaryId = ImGuiPlatformViewportId{auxiliary.ID};
+    auto mapped = harness.viewports.QueryPlatformViewport(auxiliaryId);
+    ASSERT_TRUE(mapped.IsOk()) << mapped.GetError().Message();
+    EXPECT_EQ(mapped.Unwrap().id, auxiliaryId);
+    EXPECT_TRUE(mapped.Unwrap().windowId.IsValid());
+    EXPECT_NE(mapped.Unwrap().windowId, harness.window->Id());
+    EXPECT_EQ(mapped.Unwrap().kind, ImGuiPlatformViewportKind::Auxiliary);
+    EXPECT_EQ(mapped.Unwrap().logicalWidth, 400U);
+    EXPECT_EQ(mapped.Unwrap().logicalHeight, 260U);
+    EXPECT_GT(mapped.Unwrap().dpiScale, 0.0F);
+    EXPECT_FALSE(mapped.Unwrap().active);
+
+    platformIo.Platform_DestroyWindow(&auxiliary);
+    auto stale = harness.viewports.QueryPlatformViewport(auxiliaryId);
+    ASSERT_TRUE(stale.IsErr());
+    EXPECT_EQ(stale.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ImGuiViewportBackend, RequiredRejectsSurfaceIntentThatDoesNotMatchRhiBackend) {
@@ -361,6 +410,12 @@ TEST(ImGuiViewportBackend, TargetCreationInjectionIsTypedAndOneShot) {
     ASSERT_EQ(faults.Unwrap().size(), 1U);
     EXPECT_EQ(faults.Unwrap().front().stage, Stage::PresentationTargetCreate);
     EXPECT_EQ(faults.Unwrap().front().failure.Code(), duct::ErrorCode::BackendFailure);
+    auto primary = harness.viewports.QueryPlatformViewport(
+        ImGuiPlatformViewportId{ImGui::GetMainViewport()->ID});
+    ASSERT_TRUE(primary.IsOk()) << primary.GetError().Message();
+    EXPECT_EQ(primary.Unwrap().kind, ImGuiPlatformViewportKind::Primary);
+    EXPECT_EQ(primary.Unwrap().windowId, harness.window->Id());
+    EXPECT_TRUE(primary.Unwrap().active);
     auto pending = Access::PendingOneShot(harness.viewports);
     ASSERT_TRUE(pending.IsOk());
     EXPECT_FALSE(pending.Unwrap().has_value());

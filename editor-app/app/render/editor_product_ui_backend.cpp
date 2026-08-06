@@ -25,9 +25,53 @@ namespace {
 
 } // namespace
 
+auto ConfigureEditorProductMultiViewportBackend(imgui_backend::ImGuiBackendDesc& backendDesc,
+                                                const app::EngineContext& engine,
+                                                const EditorProductUiBackendOptions& options)
+    -> Result<void> {
+    backendDesc.multiViewportPolicy = options.multiViewportPolicy;
+    if (options.multiViewportPolicy == imgui_backend::MultiViewportPolicy::Disabled) {
+        return Result<void>::Ok();
+    }
+    if (options.multiViewportPolicy != imgui_backend::MultiViewportPolicy::Required) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor product UI multi-viewport policy is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+    if (engine.platform == nullptr || engine.window == nullptr || engine.rhiDevice == nullptr ||
+        !engine.primaryPresentationTarget.IsValid()) {
+        return Result<void>::Err(
+            ErrorCode::NotInitialized,
+            "Required Editor product multi-viewport needs Platform, primary Window, RHI device "
+            "and primary presentation target",
+            ErrorSubsystem::Editor);
+    }
+    if (options.multiViewportBudget.maxManagedAuxiliaryWindows == 0 ||
+        options.multiViewportBudget.maxQueuedFaults == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Required Editor product multi-viewport budgets must both be non-zero",
+            ErrorSubsystem::Editor);
+    }
+    auto surfaceIntent =
+        imgui_backend::ResolveRequiredMultiViewportSurfaceIntent(engine.rhiDevice->GetBackend());
+    if (surfaceIntent.IsErr()) {
+        return Result<void>::Err(std::move(surfaceIntent).TakeError());
+    }
+
+    backendDesc.platform = engine.platform;
+    backendDesc.primaryWindow = engine.window;
+    backendDesc.primaryPresentationTarget = engine.primaryPresentationTarget;
+    backendDesc.supplementalWindowSurfaceIntent = surfaceIntent.Unwrap();
+    backendDesc.supplementalPresentMode = options.supplementalPresentMode;
+    backendDesc.multiViewportBudget = options.multiViewportBudget;
+    return Result<void>::Ok();
+}
+
 auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
                                       app::EngineContext& engine, std::uint32_t framesInFlight,
                                       std::string_view shaderDir, std::string_view ownerName,
+                                      const EditorProductUiBackendOptions& options,
                                       float dpiScaleOverride)
     -> Result<EditorProductUiBackendInitResult> {
     if (engine.window == nullptr || engine.rhiDevice == nullptr || engine.vfs == nullptr) {
@@ -90,7 +134,11 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     desc.colorFormat = targetInfo.colorFormat;
     desc.framesInFlight = framesInFlight;
     desc.textureBudget.maxTextures = kEditorUiMaxTextures;
-    desc.multiViewportPolicy = imgui_backend::MultiViewportPolicy::Disabled;
+    auto multiViewport = ConfigureEditorProductMultiViewportBackend(desc, engine, options);
+    if (multiViewport.IsErr()) {
+        return duct::PropagateError(std::move(multiViewport).TakeError(),
+                                    Prefix(ownerName, "multi-viewport configuration"));
+    }
 
     auto initResult = imgui.Initialize(desc);
     if (initResult.IsErr()) {

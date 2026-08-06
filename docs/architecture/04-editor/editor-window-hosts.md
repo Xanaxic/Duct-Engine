@@ -28,10 +28,11 @@ present、fault 和 retirement。
 
 ## 当前源码基线
 
-当前正式 Editor 只有 Primary Editor Host 产品路径，且
-`editor_product_ui_backend.cpp` 将 `MultiViewportPolicy` 固定为 `Disabled`。Application、
-`ImGuiBackend` 和 `multi_window_lab` 已有 supplemental window/presentation lifecycle foundation，但该能力
-尚未接成正式 Editor Workspace/Tool Host。本文所有辅助 host 行为均为 planned contract。
+当前正式 Editor 仍只有 Primary Editor Host 产品路径，但已经在 Application 创建期选择
+`CrossWindowDrag`，以 `MultiViewportPolicy::Required` 初始化 Product UI Host，并由 `EditorRenderPath`
+实现 Application supplemental presentation contract。DGUI viewport 可 typed 查询其 `WindowId`、primary/
+auxiliary、logical extent、DPI 与 active/focused 状态。Workspace/Tool Host runtime 与自定义辅助窗口 chrome
+仍未接入；本文这些更高层 host 行为仍是 planned contract。
 
 ## Host kinds
 

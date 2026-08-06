@@ -137,16 +137,15 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   新扫描取消旧 worker 并仅保留最新请求，旧结果不得回写。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
-- 当前 `EditorProductUiBackend` 显式把 `MultiViewportPolicy` 固定为 `Disabled`，Application 也保留
-  `SingleWindowDefault` pointer routing。M1 已提供 future product opt-in 所需的 Application supplemental
-  contract 和 backend Required implementation，但 Editor/Project Manager 不能靠配置字段、默认值变化或
-  lab 成功自行开启；未来启用必须先在 Application 创建时选择 `CrossWindowDrag`，并在 S1 transaction
-  `Ready`、native Loading 已关闭且产品错误/布局策略明确后的安全边界接入。M1 不修改现有 panel、dock
-  layout、toolbar、custom chrome 或持久化格式。
-- 2026-07-24 范围裁决：正式 Editor UI/布局将由后续独立任务推翻重做；本批只交付 startup presentation、
-  engine/application multi-window foundation 与 `multi_window_lab` 证据。`EditorRenderPath` 仍要求
-  已 acquire 的 primary target，不支持 aux-only active batch；不得把 lab detach/redock 或 Application
-  supplemental contract 写成正式 Editor tool-window 产品能力。
+- 正式 `EditorRenderPath` 通过 product-owned descriptor 显式选择 `MultiViewportPolicy::Required`，
+  `RunEditor` 在 Application 创建期选择 `CrossWindowDrag`。它实现 Application supplemental owner contract，
+  由同一 render transaction 收集/acquire 主辅 target、构建多 viewport UI passes、回报 target-local fault 并在
+  safe point service retirement。Project Manager/Preview 继续显式 `Disabled`，不继承正式 Editor 策略；
+  backend 不提供 BestEffort 或 silent fallback。当前批不修改 Preview panel/layout/theme，也尚未声明自定义
+  Workspace/Tool Host chrome 与持久化已实现。
+- `EditorRenderPath` 仍要求每帧已 acquire 的 primary target，不支持 aux-only active batch。Required backend
+  激活与 supplemental bridge 只证明底层产品路径闭合；不得把 lab detach/redock 或该桥接写成正式 Editor
+  Workspace/Tool Host、custom chrome 或持久化能力。
 - `EditorInteractiveResizeController` 是 Product UI Host 的 resize state/presentation owner，状态机固定为
   `Idle -> InteractiveResize -> AwaitingFinalPresent -> Idle`。它从 platform capability 读取 presentation
   owner：Win32 custom chrome 由 Platform native overlay 呈现，Linux SDL custom chrome 才在
@@ -236,7 +235,7 @@ Startup 产品组合的自动证据包括：`duct_test_editor_startup_visual_spe
 install/package asset staging 仍未完成，当前只宣称 repo-run Windows 产品接线；Linux presentation 保持
 typed-unavailable/headless。
 
-Multi-window 的真实交互证据由 opt-in `multi_window_lab` 单独产生；它只依赖 engine libraries。lab 的
-detach/redock 或双 backend 通过不能写成 Editor 产品已启用。未来 Editor UI/布局重做任务必须重新核实
-arbitrary acquired target set、aux-only graph、产品 multi-viewport 开关、错误 UX、布局持久化、启动后
-启用时机和正式人工验收；不得把本次 lab 证据直接当作产品验收。
+Multi-window 的底层真实交互证据仍由 opt-in `multi_window_lab` 单独产生；它只依赖 engine libraries。
+正式 Editor 已启用 Required backend 与 Application supplemental transaction，但 lab 的 detach/redock 或双
+backend 通过不能写成产品 Workspace/Tool Host 验收。后续任务仍须核实自定义 chrome、错误 UX、布局持久化、
+managed host close/redock 和正式人工验收；不得把 lab 证据直接当作这些产品能力的验收。
