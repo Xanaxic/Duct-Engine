@@ -60,6 +60,12 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_window_host_runtime.cpp
     workspace/editor_workspace_runtime.h
     workspace/editor_workspace_runtime.cpp
+    workspace/editor_pane_catalog.h
+    workspace/editor_pane_catalog.cpp
+    workspace/editor_pane_runtime.h
+    workspace/editor_pane_runtime.cpp
+    workspace/editor_workspace_presets.h
+    workspace/editor_workspace_presets.cpp
     preview/editor_ui_preview_layout.h
     preview/editor_ui_preview_layout.cpp
     preview/editor_ui_preview_capture.h

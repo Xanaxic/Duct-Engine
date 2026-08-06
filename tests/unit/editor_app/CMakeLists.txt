@@ -242,6 +242,22 @@ duct_add_gtest(duct_test_editor_workspace_runtime
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_pane_runtime
+    SOURCES test_editor_pane_runtime.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_workspace_presets
+    SOURCES test_editor_workspace_presets.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_ui_preview_scale
     SOURCES test_editor_ui_preview_scale.cpp
     LIBS

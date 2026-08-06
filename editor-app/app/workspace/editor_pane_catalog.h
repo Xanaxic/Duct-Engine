@@ -1,0 +1,124 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_dock_topology.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace duct::editor {
+
+enum class EditorWorkspaceKind : std::uint8_t {
+    Scene,
+    Materials,
+    Animation,
+    Profiler,
+};
+
+enum class EditorPaneKind : std::uint8_t {
+    Toolbox,
+    SceneViewport,
+    Hierarchy,
+    Inspector,
+    AssetBrowser,
+    Console,
+    OutputLog,
+    MaterialGraph,
+    MaterialPreview,
+    MaterialParameters,
+    MaterialNodeInspector,
+    MaterialAssetPicker,
+    RigPreview,
+    TrackList,
+    Timeline,
+    CurveEditor,
+    KeyInspector,
+    FrameGraph,
+    ThreadTimeline,
+    Hotspots,
+    FrameInspector,
+};
+
+enum class EditorPaneMultiplicity : std::uint8_t {
+    SinglePerWorkspace,
+    MultiplePerWorkspace,
+};
+
+enum class EditorPaneReturnAnchorPolicy : std::uint8_t {
+    PreviousDockOrPreset,
+    PresetOnly,
+};
+
+struct EditorPaneExtent {
+    float width = 0.0F;
+    float height = 0.0F;
+
+    friend constexpr auto operator==(const EditorPaneExtent&, const EditorPaneExtent&) noexcept
+        -> bool = default;
+};
+
+struct EditorPanePresetPlacement {
+    EditorWorkspaceKind workspace = EditorWorkspaceKind::Scene;
+    dgui::DguiDockSemanticNodeId semanticNode;
+    std::size_t tabIndex = 0;
+};
+
+struct EditorPaneDefinition {
+    EditorPaneKind kind = EditorPaneKind::Toolbox;
+    std::string stableName;
+    std::string title;
+    ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorPanel;
+    EditorPaneMultiplicity multiplicity = EditorPaneMultiplicity::SinglePerWorkspace;
+    bool canClose = true;
+    bool canDock = true;
+    bool canFloat = true;
+    EditorPaneExtent minimumExtent;
+    EditorPaneExtent preferredExtent;
+    std::vector<EditorPanePresetPlacement> presetPlacements;
+    EditorPaneReturnAnchorPolicy returnAnchorPolicy =
+        EditorPaneReturnAnchorPolicy::PreviousDockOrPreset;
+};
+
+namespace scene_preset_nodes {
+
+inline constexpr dgui::DguiDockSemanticNodeId Root{100};
+inline constexpr dgui::DguiDockSemanticNodeId Main{110};
+inline constexpr dgui::DguiDockSemanticNodeId Bottom{120};
+inline constexpr dgui::DguiDockSemanticNodeId Toolbox{130};
+inline constexpr dgui::DguiDockSemanticNodeId CenterRight{140};
+inline constexpr dgui::DguiDockSemanticNodeId Documents{150};
+inline constexpr dgui::DguiDockSemanticNodeId RightStack{160};
+inline constexpr dgui::DguiDockSemanticNodeId Hierarchy{170};
+inline constexpr dgui::DguiDockSemanticNodeId Inspector{180};
+
+} // namespace scene_preset_nodes
+
+class EditorPaneCatalog final {
+  public:
+    [[nodiscard]] static auto Create(std::vector<EditorPaneDefinition> definitions)
+        -> Result<EditorPaneCatalog>;
+    [[nodiscard]] static auto CreateBuiltIn() -> Result<EditorPaneCatalog>;
+
+    [[nodiscard]] auto Definition(EditorPaneKind kind) const
+        -> Result<std::reference_wrapper<const EditorPaneDefinition>>;
+    [[nodiscard]] auto Placement(EditorPaneKind kind, EditorWorkspaceKind workspace) const
+        -> Result<EditorPanePresetPlacement>;
+    [[nodiscard]] auto SupportsWorkspace(EditorPaneKind kind, EditorWorkspaceKind workspace) const
+        -> Result<bool>;
+    [[nodiscard]] auto Definitions() const noexcept -> const std::vector<EditorPaneDefinition>& {
+        return definitions_;
+    }
+
+  private:
+    explicit EditorPaneCatalog(std::vector<EditorPaneDefinition> definitions)
+        : definitions_(std::move(definitions)) {}
+
+    std::vector<EditorPaneDefinition> definitions_;
+};
+
+} // namespace duct::editor
