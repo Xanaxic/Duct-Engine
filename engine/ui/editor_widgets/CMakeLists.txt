@@ -16,6 +16,8 @@ add_library(duct_editor_widgets STATIC
     duct_window_chrome.cpp
     duct_secondary_window_chrome.h
     duct_secondary_window_chrome.cpp
+    duct_workspace_tab_strip.h
+    duct_workspace_tab_strip.cpp
     duct_compact_divider.h
     duct_compact_divider.cpp
     duct_pane_surface.h
@@ -85,6 +87,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_window_chrome.cpp
     duct_secondary_window_chrome.h
     duct_secondary_window_chrome.cpp
+    duct_workspace_tab_strip.h
+    duct_workspace_tab_strip.cpp
     duct_compact_divider.h
     duct_compact_divider.cpp
     duct_pane_surface.h

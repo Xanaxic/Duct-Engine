@@ -9,6 +9,7 @@ auto CaptureNativeInteraction(bool pressed, bool edited, bool disabled) noexcept
     const bool hovered = !disabled && ImGui::IsItemHovered();
     return DguiInteractionResult{
         .pressed = !disabled && pressed,
+        .contextPressed = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right),
         .doublePressed = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
         .hovered = hovered,
         .active = !disabled && ImGui::IsItemActive(),

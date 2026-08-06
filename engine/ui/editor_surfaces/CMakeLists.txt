@@ -42,6 +42,10 @@ add_library(duct_editor_surfaces STATIC
     editor_workspace_shell_surface.cpp
     editor_workspace_surface.h
     editor_workspace_surface.cpp
+    editor_workspace_host_surface.h
+    editor_workspace_host_surface.cpp
+    editor_workspace_empty_surface.h
+    editor_workspace_empty_surface.cpp
     editor_context_toolbar_surface.h
     editor_context_toolbar_surface.cpp
     editor_global_toolbar_surface.h
@@ -98,8 +102,8 @@ target_link_libraries(duct_editor_surfaces
     PUBLIC  duct_ui_runtime
             duct_dgui
             duct_ui_theme
-    PRIVATE duct_core
             duct_editor_widgets
+    PRIVATE duct_core
 )
 
 duct_set_target_warnings(duct_editor_surfaces)

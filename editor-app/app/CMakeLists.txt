@@ -58,6 +58,8 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_workspace_drag_transaction.cpp
     workspace/editor_window_host_runtime.h
     workspace/editor_window_host_runtime.cpp
+    workspace/editor_workspace_runtime.h
+    workspace/editor_workspace_runtime.cpp
     preview/editor_ui_preview_layout.h
     preview/editor_ui_preview_layout.cpp
     preview/editor_ui_preview_capture.h

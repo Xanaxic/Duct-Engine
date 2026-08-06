@@ -16,6 +16,7 @@ struct DguiId {
 
 struct DguiInteractionResult {
     bool pressed = false;
+    bool contextPressed = false;
     bool doublePressed = false;
     bool hovered = false;
     bool active = false;

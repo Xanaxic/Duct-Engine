@@ -1452,6 +1452,9 @@ auto QueryInputState(const DguiContext& context) -> Result<DguiInputState> {
     return Result<DguiInputState>::Ok(DguiInputState{
         .textInputActive = io.WantTextInput,
         .shiftDown = io.KeyShift,
+        .primaryPointerDown = ImGui::IsMouseDown(ImGuiMouseButton_Left),
+        .primaryPointerPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left),
+        .primaryPointerReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Left),
         .pointerPosition = {.x = io.MousePos.x, .y = io.MousePos.y},
         .pointerDelta = {.x = io.MouseDelta.x, .y = io.MouseDelta.y},
         .scrollDelta = {.x = io.MouseWheelH, .y = io.MouseWheel},

@@ -123,6 +123,9 @@ struct DguiKeyPressResult {
 struct DguiInputState {
     bool textInputActive = false;
     bool shiftDown = false;
+    bool primaryPointerDown = false;
+    bool primaryPointerPressed = false;
+    bool primaryPointerReleased = false;
     // Pointer geometry is reported in framebuffer/screen coordinates. Scroll delta is a
     // backend-neutral per-frame input amount and must not be multiplied by DPI scale.
     DguiVec2 pointerPosition{};

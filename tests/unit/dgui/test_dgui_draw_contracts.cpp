@@ -2070,6 +2070,7 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     io.AddKeyEvent(ImGuiKey_UpArrow, true);
     io.AddKeyEvent(ImGuiKey_DownArrow, true);
     io.AddKeyEvent(ImGuiMod_Shift, true);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
     BeginTestWindow();
     io.WantTextInput = true;
 
@@ -2102,6 +2103,9 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
     EXPECT_TRUE(input.Unwrap().textInputActive);
     EXPECT_TRUE(input.Unwrap().shiftDown);
+    EXPECT_TRUE(input.Unwrap().primaryPointerDown);
+    EXPECT_TRUE(input.Unwrap().primaryPointerPressed);
+    EXPECT_FALSE(input.Unwrap().primaryPointerReleased);
     EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.x, 143.0F);
     EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.y, 287.0F);
     EXPECT_FLOAT_EQ(input.Unwrap().pointerDelta.x, -4.0F);
