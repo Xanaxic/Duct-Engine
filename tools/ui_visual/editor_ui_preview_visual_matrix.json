@@ -1,6 +1,162 @@
 {
   "version": 2,
   "capture_contract": "app-owned-gpu-readback",
+  "contract_scenarios": [
+    {
+      "id": "workspace-scene-default",
+      "status": "implemented",
+      "required_host_kind": "primary-editor",
+      "operation": "baseline",
+      "baseline_id": "scene-default__dpi100__maximized__2560x1392"
+    },
+    {
+      "id": "workspace-materials-default",
+      "status": "implemented",
+      "required_host_kind": "primary-editor",
+      "operation": "baseline",
+      "baseline_id": "materials-default__dpi100__maximized__2560x1392"
+    },
+    {
+      "id": "workspace-animation-default",
+      "status": "implemented",
+      "required_host_kind": "primary-editor",
+      "operation": "baseline",
+      "baseline_id": "animation-default__dpi100__maximized__2560x1392"
+    },
+    {
+      "id": "workspace-profiler-default",
+      "status": "implemented",
+      "required_host_kind": "primary-editor",
+      "operation": "baseline",
+      "baseline_id": "profiler-default__dpi100__maximized__2560x1392"
+    },
+    {
+      "id": "pane-hierarchy-detached",
+      "status": "planned",
+      "required_host_kind": "tool",
+      "operation": "detach",
+      "source": {
+        "host_kind": "primary-editor",
+        "container": "scene.right-stack"
+      },
+      "target": {
+        "host_kind": "tool",
+        "container": "tool.root"
+      },
+      "expected_collapse_behavior": "inspector-fills-right-stack"
+    },
+    {
+      "id": "pane-inspector-fills-right",
+      "status": "planned",
+      "required_host_kind": "primary-editor",
+      "operation": "collapse"
+    },
+    {
+      "id": "pane-right-stack-empty",
+      "status": "planned",
+      "required_host_kind": "primary-editor",
+      "operation": "collapse"
+    },
+    {
+      "id": "pane-toolbox-collapsed",
+      "status": "planned",
+      "required_host_kind": "primary-editor",
+      "operation": "collapse"
+    },
+    {
+      "id": "pane-toolbox-detached",
+      "status": "planned",
+      "required_host_kind": "tool",
+      "operation": "detach",
+      "source": {
+        "host_kind": "primary-editor",
+        "container": "scene.toolbox"
+      },
+      "target": {
+        "host_kind": "tool",
+        "container": "tool.root"
+      },
+      "expected_collapse_behavior": "central-document-expands-left"
+    },
+    {
+      "id": "pane-bottom-one-removed",
+      "status": "planned",
+      "required_host_kind": "primary-editor",
+      "operation": "remove"
+    },
+    {
+      "id": "pane-bottom-empty",
+      "status": "planned",
+      "required_host_kind": "primary-editor",
+      "operation": "collapse"
+    },
+    {
+      "id": "pane-viewport-detached",
+      "status": "planned",
+      "required_host_kind": "tool",
+      "operation": "detach",
+      "source": {
+        "host_kind": "primary-editor",
+        "container": "scene.documents"
+      },
+      "target": {
+        "host_kind": "tool",
+        "container": "tool.root"
+      },
+      "expected_collapse_behavior": "central-document-drop-target-remains"
+    },
+    {
+      "id": "workspace-middle-tab-detached",
+      "status": "planned",
+      "required_host_kind": "workspace",
+      "operation": "detach",
+      "source": {
+        "host_kind": "primary-editor",
+        "container": "primary.workspace-tabs"
+      },
+      "target": {
+        "host_kind": "workspace",
+        "container": "workspace-host.workspace-tabs"
+      },
+      "expected_collapse_behavior": "source-tabs-compact-without-placeholder"
+    },
+    {
+      "id": "workspace-tab-redocked",
+      "status": "planned",
+      "required_host_kind": "primary-editor",
+      "operation": "redock"
+    },
+    {
+      "id": "workspace-host-closed",
+      "status": "planned",
+      "required_host_kind": "workspace",
+      "operation": "close"
+    },
+    {
+      "id": "tool-host-closed",
+      "status": "planned",
+      "required_host_kind": "tool",
+      "operation": "close"
+    },
+    {
+      "id": "secondary-window-active",
+      "status": "planned",
+      "required_host_kind": "workspace",
+      "operation": "focus"
+    },
+    {
+      "id": "secondary-window-inactive",
+      "status": "planned",
+      "required_host_kind": "workspace",
+      "operation": "focus"
+    },
+    {
+      "id": "secondary-window-dpi150",
+      "status": "planned",
+      "required_host_kind": "workspace",
+      "operation": "dpi-change"
+    }
+  ],
   "baselines": [
     {
       "id": "scene-default__dpi100__maximized__2560x1392",

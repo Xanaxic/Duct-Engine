@@ -71,10 +71,11 @@ filesystem/platform/application operations.
   readiness tone、font/style/layout，并通过 `DuctCompactDivider` 仅绘制短小 segment 分隔。它不伪造
   Command Palette 点击语义，app-private adapter 只负责按 workspace 状态组装同步借用的 view model。
   Workspace Shell 负责 workspace 底色、Scene 右侧 stack 底板和长结构边界；结构边界的 profile
-  私有于 shell，不冒充短小 component divider。正式 `EditorWorkspaceSurface` 以 typed variant 表达
-  唯一活动页面，单点解析一份逻辑 workspace layout，并按 shell background、活动页面、Work Tray、
-  shell divider、Status Bar 的固定顺序组合完整 workspace。Preview typography bridge 只解析并传递
-  opaque `UiFontBinding`，不再反查 native font atlas。
+  私有于 shell，不冒充短小 component divider。Preview 共用的 `EditorWorkspaceSurface` 以 typed variant
+  表达唯一活动页面，单点解析一份绝对 workspace layout，并按 shell background、活动页面、Work Tray、
+  shell divider、Status Bar 的固定顺序组合当前 approved visual oracle。它是 pane/docking 迁移前的比较
+  bridge，不是正式产品最终 composition root。Preview typography bridge 只解析并传递 opaque
+  `UiFontBinding`，不再反查 native font atlas。
   这些 surface 接收
   model/style/fonts/input 并返回 typed intents；Scene Viewport 使用稳定 cell ID、Single / Quad layout、
   typed transport state 和 Work Tray occlusion layout，只返回 owning layout / selection / transport intents；
@@ -109,6 +110,26 @@ filesystem/platform/application operations.
   不覆盖内容或相邻分割线。
 - 旧 `editor_ui` property renderer、旧 gallery、临时空 workspace 和旧 native visual
   path 已删除；新的 property-field 产品面必须在 DGUI/widgets/surface owner 上重新接入。
+
+## 锁定的 Workspace / Window Host 方向（planned）
+
+正式 Editor 后续不把当前绝对布局 root 直接接到真实数据，而采用两级 owner：产品层管理有序
+Workspace Hosts/Workspace tabs，DGUI 管理每个 Workspace 内的 Pane Dock Tree。最终帧路径为
+`EditorProductController -> owning frame snapshot -> Window Host -> active Workspace -> pane-local surface ->
+finalized intent commit`。
+
+- Workspace tab、Pane tab、Window chrome 是三个互不重叠的 drag contract；
+- Primary/Workspace/Tool 三类 Window Host 的 chrome、close、DPI、focus、supplemental presentation 与
+  retirement 由产品 host runtime 协调；
+- domain、product UI、DGUI native dock 和 platform/GPU state 各有唯一 owner；
+- 当前 `EditorWorkspaceSurface`、`EditorSceneWorkspaceSurface`、`EditorWorkspaceLayout`、
+  `EditorWorkTrayRegionSurface` 在 pane fixture 迁移完成后删除；pane 内批准视觉代码继续复用，禁止按旧
+  Editor 截图重画；
+- 正式路径缺少 real service 时显式 disabled/error，不接 Preview fixture。
+
+详细合同见 `editor-workspace-runtime.md` 与 `editor-window-hosts.md`。两份文档当前为 `planned`，当前正式
+入口仍是 `EditorWorkbench::Draw -> EditorShell::Draw -> DguiDockLayoutService v1`，不得把目标设计写成
+已实现事实。
 
 ## 验证
 

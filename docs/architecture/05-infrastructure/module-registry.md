@@ -70,12 +70,14 @@
 | 62 | debugging | L12 | planned |  | core, rendering-rhi, runtime-ui, platform |
 | 63 | editor-project | L12 | v0 | duct_editor_project | core, serialization, scene, ecs |
 | 64 | editor-app | L12 | v1 | duct_editor_app | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation |
-| 65 | localization | L12 | planned |  | resource, runtime-ui |
-| 66 | networking | L12 | v0 | duct_networking | core |
-| 67 | replication | L12 | v0 | duct_replication | core, ecs, scene, networking |
-| 68 | testing | L12 | v0 |  | build-system |
-| 69 | testing-gates | L12 | v0 |  | build-system, testing |
-| 70 | tools-cli | L12 | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | core, resource |
+| 65 | editor-window-hosts | L12 | planned |  | core, platform, application, imgui-backend, dgui, ui-runtime |
+| 66 | editor-workspace-runtime | L12 | planned |  | core, editor-framework, editor-widgets, dgui, ui-runtime, editor-window-hosts |
+| 67 | localization | L12 | planned |  | resource, runtime-ui |
+| 68 | networking | L12 | v0 | duct_networking | core |
+| 69 | replication | L12 | v0 | duct_replication | core, ecs, scene, networking |
+| 70 | testing | L12 | v0 |  | build-system |
+| 71 | testing-gates | L12 | v0 |  | build-system, testing |
+| 72 | tools-cli | L12 | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | core, resource |
 
 ## Initialization Order
 
@@ -143,12 +145,14 @@
 62. debugging
 63. editor-project
 64. editor-app
-65. localization
-66. networking
-67. replication
-68. testing
-69. testing-gates
-70. tools-cli
+65. editor-window-hosts
+66. editor-workspace-runtime
+67. localization
+68. networking
+69. replication
+70. testing
+71. testing-gates
+72. tools-cli
 
 ## Shutdown Order
 
@@ -158,70 +162,72 @@
 4. replication
 5. networking
 6. localization
-7. editor-app
-8. editor-project
-9. debugging
-10. build-system
-11. application
-12. sequencer
-13. editor-tools
-14. editor
-15. material-editor
-16. editor-documents
-17. editor-framework
-18. blueprint
-19. runtime-ui
-20. editor-widgets
-21. scripting
-22. dgui
-23. weather
-24. ui-runtime
-25. pcg
-26. ocean
-27. terrain
-28. imgui-backend
-29. ui-theme
-30. audio
-31. ai-navigation
-32. save
-33. render-pipeline-forward
-34. render-transient-runtime
-35. render-runtime
-36. physics
-37. camera
-38. animation
-39. vfx
-40. scene-renderer
-41. scene-identity-prefab
-42. scene
-43. render-assets
-44. runtime-resource-resolution
-45. post-processing
-46. gpu-upload
-47. cook-pack-pipeline
-48. import-graph
-49. asset-identity-database
-50. resource
-51. serialization
-52. ecs-scheduler
-53. ecs-command-buffer
-54. ecs
-55. render-core
-56. pipeline-cache
-57. gpu-runtime
-58. gpu-memory
-59. frame-resources-sync
-60. descriptor-bindless
-61. gpu-feature-profile
-62. rendering-rhi
-63. threading-model
-64. startup-presentation
-65. platform
-66. job-system
-67. identity-handles
-68. foundation-lifetime
-69. error-policy
-70. core
+7. editor-workspace-runtime
+8. editor-window-hosts
+9. editor-app
+10. editor-project
+11. debugging
+12. build-system
+13. application
+14. sequencer
+15. editor-tools
+16. editor
+17. material-editor
+18. editor-documents
+19. editor-framework
+20. blueprint
+21. runtime-ui
+22. editor-widgets
+23. scripting
+24. dgui
+25. weather
+26. ui-runtime
+27. pcg
+28. ocean
+29. terrain
+30. imgui-backend
+31. ui-theme
+32. audio
+33. ai-navigation
+34. save
+35. render-pipeline-forward
+36. render-transient-runtime
+37. render-runtime
+38. physics
+39. camera
+40. animation
+41. vfx
+42. scene-renderer
+43. scene-identity-prefab
+44. scene
+45. render-assets
+46. runtime-resource-resolution
+47. post-processing
+48. gpu-upload
+49. cook-pack-pipeline
+50. import-graph
+51. asset-identity-database
+52. resource
+53. serialization
+54. ecs-scheduler
+55. ecs-command-buffer
+56. ecs
+57. render-core
+58. pipeline-cache
+59. gpu-runtime
+60. gpu-memory
+61. frame-resources-sync
+62. descriptor-bindless
+63. gpu-feature-profile
+64. rendering-rhi
+65. threading-model
+66. startup-presentation
+67. platform
+68. job-system
+69. identity-handles
+70. foundation-lifetime
+71. error-policy
+72. core
 
 ## Target Link Tree
 

@@ -104,6 +104,28 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   interaction 只有 `internal/dgui_native_interaction.cpp` 可以读取。该所有权由
   `tools/check_ui_architecture_boundaries.py` 执法。
 
+## Typed Dock Runtime 目标合同（planned）
+
+当前 `DguiDockLayoutService` v1 只提供单 dockspace、固定 placement、整 context payload 和 built-in
+layout bridge，仍由旧 `EditorShell` 消费。正式 Workspace migration 将其替换为 typed host/pane runtime：
+
+- opaque `DguiDockHostId`、`DguiDockPaneId`、`DguiDockSemanticNodeId`；
+- host/pane RAII scope 和 pane content rect；
+- semantic topology snapshot/event，包括 dock/undock/move/collapse/focus/visibility；
+- current-frame geometry 和 typed platform viewport identity；
+- host-scoped opaque layout capture/restore；
+- raw floating pane 归一化为产品管理的 Tool Host；
+- Duct dock tab/splitter style，但不复制 Dear ImGui docking state machine。
+
+所有 Dear ImGui docking/internal API 继续限制在 DGUI `.cpp`；DGUI public header 以及更上层不得暴露
+`ImGuiID`、`ImGuiViewport`、`ImGuiDockNode` 或 native payload结构。DGUI 拥有 pane dock tree/native
+geometry，不拥有 Workspace instance/tab order、Window Host close workflow、产品 persistence schema 或
+domain action。
+
+空 leaf、单 child split、持久 Documents drop target 等 collapse policy 由产品 semantic preset 与 DGUI
+topology facts共同验证，不能依赖 undocumented native cleanup。v1 在迁移期只允许作为旧正式 Editor 的
+private compatibility adapter，切换完成后删除。
+
 ## Native host 依赖账
 
 Dear ImGui 在本模块中是 host，不是产品 widget 真相源。当前 `engine/ui/dgui/**` 的 34 个
@@ -134,7 +156,8 @@ implementation 依赖仍是未来可收紧项，但不是 public 泄漏，也不
 
 - 不拥有 backend context、RHI device、window、swapchain、font atlas 或 GPU texture lifetime。
 - 不拥有 multi-viewport activation、aux close/redock、target failure 或 mixed-DPI font rebuild 产品策略；
-  当前 Editor/Project Manager 继续以 backend Disabled policy 消费相同 DGUI contract。
+  当前 Editor/Project Manager 继续以 backend Disabled policy 消费相同 DGUI contract。未来正式 Editor
+  Required opt-in 由产品 Window Host runtime 负责，不能通过改变 DGUI 默认值暗中启用。
 - 不拥有 Project Manager、Content Browser、Inspector、Console、settings workflow 或持久化。
 - 不提供旧 gallery、theme gallery、visual-budget/effect compatibility surface；UI0 已移除旧
   DGUI Lab、tool-shell reference、旧 effects/visual-budget API。

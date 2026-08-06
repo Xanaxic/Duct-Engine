@@ -65,6 +65,17 @@ backend teardown 或 DPI generation rebuild 前必须结束所有借用的 draw 
 和 DPI scale 只在当前 runtime generation 内有效，DGUI 和 product surface 不得反向拥有 runtime
 或 backend。
 
+## Multi-host 目标合同（planned）
+
+正式 Editor 启用 Workspace/Tool auxiliary hosts 后，UI runtime 仍只是同一产品 UI generation 的
+theme/icon/font/texture service owner，不升级为 Window Host 或 dock owner。每个 host/pane frame snapshot
+借用当前 generation 的 opaque bindings，并使用 typed platform viewport 提供的 host-local DPI/focus facts。
+
+跨 monitor DPI rebuild 会使旧 generation 的 font/icon/texture binding 对所有 host 一并失效；产品必须在
+下一份 owning frame snapshot 中重新解析，不能让 auxiliary host 继续使用主窗口 scale 或 stale binding。
+host 创建/关闭、supplemental presentation、dock persistence 与 fault recovery 分别属于
+Application/backend、DGUI dock runtime 和 Editor product runtime，均不得塞进 `EditorUiRuntime`。
+
 ## 设计决策
 
 主题写入和 native style 应用不属于 runtime；DGUI 自己从 `ui_theme` runtime tokens 解析

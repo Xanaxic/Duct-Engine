@@ -93,6 +93,8 @@ flowchart TB
     m_debugging["Debugging"]
     m_editor_app["Editor App"]
     m_editor_project["Editor Project"]
+    m_editor_window_hosts["Editor Window Hosts"]
+    m_editor_workspace_runtime["Editor Workspace Runtime"]
     m_localization["Localization"]
     m_networking["Networking"]
     m_replication["Replication"]
@@ -360,6 +362,18 @@ flowchart TB
   m_editor_project --> m_serialization
   m_editor_project --> m_scene
   m_editor_project --> m_ecs
+  m_editor_window_hosts --> m_core
+  m_editor_window_hosts --> m_platform
+  m_editor_window_hosts --> m_application
+  m_editor_window_hosts --> m_imgui_backend
+  m_editor_window_hosts --> m_dgui
+  m_editor_window_hosts --> m_ui_runtime
+  m_editor_workspace_runtime --> m_core
+  m_editor_workspace_runtime --> m_editor_framework
+  m_editor_workspace_runtime --> m_editor_widgets
+  m_editor_workspace_runtime --> m_dgui
+  m_editor_workspace_runtime --> m_ui_runtime
+  m_editor_workspace_runtime --> m_editor_window_hosts
   m_localization --> m_resource
   m_localization --> m_runtime_ui
   m_networking --> m_core
@@ -512,6 +526,10 @@ flowchart TB
   click m_editor_app "05-infrastructure/editor-app.md" "Editor App"
   class m_editor_project v0
   click m_editor_project "05-infrastructure/editor-project.md" "Editor Project"
+  class m_editor_window_hosts planned
+  click m_editor_window_hosts "04-editor/editor-window-hosts.md" "Editor Window Hosts"
+  class m_editor_workspace_runtime planned
+  click m_editor_workspace_runtime "04-editor/editor-workspace-runtime.md" "Editor Workspace Runtime"
   class m_localization planned
   click m_localization "05-infrastructure/27-localization.md" "Localization"
   class m_networking v0
@@ -594,6 +612,8 @@ flowchart TB
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
 | editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
+| editor-window-hosts | L12 | Editor Window Hosts | planned |  | [04-editor/editor-window-hosts.md](04-editor/editor-window-hosts.md) | core, platform, application, imgui-backend, dgui, ui-runtime |
+| editor-workspace-runtime | L12 | Editor Workspace Runtime | planned |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, editor-framework, editor-widgets, dgui, ui-runtime, editor-window-hosts |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |
 | replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |

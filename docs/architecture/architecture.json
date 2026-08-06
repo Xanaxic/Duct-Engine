@@ -1565,6 +1565,56 @@
       }
     },
     {
+      "id": "editor-window-hosts",
+      "layer": 12,
+      "title": "Editor Window Hosts",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "04-editor/editor-window-hosts.md",
+      "depends_on": [
+        "core",
+        "platform",
+        "application",
+        "imgui-backend",
+        "dgui",
+        "ui-runtime"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "editor-workspace-runtime",
+      "layer": 12,
+      "title": "Editor Workspace Runtime",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "04-editor/editor-workspace-runtime.md",
+      "depends_on": [
+        "core",
+        "editor-framework",
+        "editor-widgets",
+        "dgui",
+        "ui-runtime",
+        "editor-window-hosts"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "localization",
       "layer": 12,
       "title": "Localization",
@@ -3012,6 +3062,66 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-window-hosts",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "platform",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "application",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "imgui-backend",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "dgui",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "ui-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "editor-framework",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "editor-widgets",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "dgui",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "ui-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "editor-window-hosts",
+      "kind": "depends_on"
+    },
+    {
       "from": "localization",
       "to": "resource",
       "kind": "depends_on"
@@ -3202,6 +3312,8 @@
       "debugging",
       "editor-app",
       "editor-project",
+      "editor-window-hosts",
+      "editor-workspace-runtime",
       "localization",
       "networking",
       "replication",
