@@ -302,6 +302,16 @@ duct_add_gtest(duct_test_editor_workspace_presets
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_workspace_persistence
+    SOURCES test_editor_workspace_persistence.cpp
+    LIBS
+        duct_editor_app
+        duct_dgui
+        duct_core
+        duct_test_shared
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_ui_preview_scale
     SOURCES test_editor_ui_preview_scale.cpp
     LIBS

@@ -150,6 +150,15 @@ auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path> {
                                              "layout.ini");
 }
 
+auto ResolveEditorGlobalWorkspaceLayoutPath() -> Result<std::filesystem::path> {
+    auto base = ResolveUserConfigBase();
+    if (base.IsErr()) {
+        return Result<std::filesystem::path>::Err(std::move(base).TakeError());
+    }
+    return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
+                                             "workspace_layout.duct");
+}
+
 auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
@@ -180,6 +189,16 @@ auto ResolveEditorUserProjectLayoutPath(core::ProjectId projectId)
         return Result<std::filesystem::path>::Err(std::move(projectDir).TakeError());
     }
     return Result<std::filesystem::path>::Ok(std::move(projectDir).Unwrap() / "layout.ini");
+}
+
+auto ResolveEditorUserProjectWorkspaceLayoutPath(core::ProjectId projectId)
+    -> Result<std::filesystem::path> {
+    auto projectDir = ResolveEditorUserProjectConfigDir(projectId);
+    if (projectDir.IsErr()) {
+        return Result<std::filesystem::path>::Err(std::move(projectDir).TakeError());
+    }
+    return Result<std::filesystem::path>::Ok(std::move(projectDir).Unwrap() /
+                                             "workspace_layout.duct");
 }
 
 auto ResolveEditorProjectRecommendedLayoutPath(const config::Project& project)

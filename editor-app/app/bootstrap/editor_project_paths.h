@@ -37,6 +37,11 @@ struct EditorDefaultSceneLoadPath {
 ///   <UserConfig>/Duct/Editor/layout.ini
 [[nodiscard]] auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path>;
 
+/// Resolve the global-user versioned product workspace layout path:
+///   <UserConfig>/Duct/Editor/workspace_layout.duct
+/// This is intentionally separate from legacy layout.ini while the formal product path migrates.
+[[nodiscard]] auto ResolveEditorGlobalWorkspaceLayoutPath() -> Result<std::filesystem::path>;
+
 /// Resolve the global-user recent projects index path:
 ///   <UserConfig>/Duct/Editor/recent_projects.toml
 [[nodiscard]] auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path>;
@@ -49,6 +54,11 @@ struct EditorDefaultSceneLoadPath {
 /// Resolve the machine-local project layout file path:
 ///   <UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini
 [[nodiscard]] auto ResolveEditorUserProjectLayoutPath(core::ProjectId projectId)
+    -> Result<std::filesystem::path>;
+
+/// Resolve the machine-local versioned product workspace layout path:
+///   <UserConfig>/Duct/Editor/projects/<ProjectId>/workspace_layout.duct
+[[nodiscard]] auto ResolveEditorUserProjectWorkspaceLayoutPath(core::ProjectId projectId)
     -> Result<std::filesystem::path>;
 
 /// Resolve the project-recommended layout file path:

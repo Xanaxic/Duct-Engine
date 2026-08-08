@@ -37,6 +37,7 @@ struct EditorProjectSession {
 
     std::filesystem::path userProjectConfigDir;
     std::filesystem::path userLayoutPath;
+    std::filesystem::path userWorkspaceLayoutPath;
     std::filesystem::path userKeymapPath;
     std::filesystem::path recentProjectsPath;
 

@@ -34,6 +34,9 @@ add_library(duct_dgui STATIC
     dgui_dock_host.cpp
     dgui_dock_pane.h
     dgui_dock_pane.cpp
+    dgui_scoped_dock_layout.h
+    dgui_scoped_dock_layout.cpp
+    internal/dgui_scoped_dock_layout_internal.h
     dgui_dock_layout_service.h
     dgui_dock_layout_service.cpp
     dgui_draw.h
@@ -110,6 +113,9 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_dock_host.cpp
     dgui_dock_pane.h
     dgui_dock_pane.cpp
+    dgui_scoped_dock_layout.h
+    dgui_scoped_dock_layout.cpp
+    internal/dgui_scoped_dock_layout_internal.h
     dgui_dock_layout_service.h
     dgui_dock_layout_service.cpp
     dgui_draw.h

@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_dock_host.h"
 #include "engine/ui/dgui/dgui_dock_pane.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
+#include "engine/ui/dgui/dgui_scoped_dock_layout.h"
 
 #include <memory>
 #include <vector>
@@ -29,6 +30,9 @@ class DguiDockRuntime final {
     [[nodiscard]] auto Topology(DguiDockHostId host) const -> Result<DguiDockTopologySnapshot>;
     [[nodiscard]] auto ConsumeTopologyEvents(DguiDockHostId host)
         -> Result<std::vector<DguiDockTopologyEvent>>;
+    [[nodiscard]] auto CaptureLayout(DguiDockHostId host) const -> Result<DguiScopedDockLayoutBlob>;
+    [[nodiscard]] auto RestoreLayout(DguiDockHostId host, const DguiScopedDockLayoutBlob& blob)
+        -> Result<void>;
     [[nodiscard]] auto Reset() -> Result<void>;
 
   private:

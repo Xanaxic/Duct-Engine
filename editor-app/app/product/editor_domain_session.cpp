@@ -177,6 +177,8 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
             next->projectSession.userProjectConfigDir = std::move(userProjectConfig).Unwrap();
             next->projectSession.userLayoutPath =
                 next->projectSession.userProjectConfigDir / "layout.ini";
+            next->projectSession.userWorkspaceLayoutPath =
+                next->projectSession.userProjectConfigDir / "workspace_layout.duct";
             next->projectSession.userKeymapPath =
                 next->projectSession.userProjectConfigDir / "keymap.json";
         } else {

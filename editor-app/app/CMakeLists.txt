@@ -98,6 +98,8 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_pane_runtime.cpp
     workspace/editor_workspace_presets.h
     workspace/editor_workspace_presets.cpp
+    workspace/editor_workspace_persistence.h
+    workspace/editor_workspace_persistence.cpp
     preview/editor_ui_preview_layout.h
     preview/editor_ui_preview_layout.cpp
     preview/editor_ui_preview_capture.h

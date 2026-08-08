@@ -61,11 +61,13 @@ TEST(EditorProjectSession, ClearingProjectMakesHasProjectFalse) {
 TEST(EditorProjectSession, EditorOnlyPathsAreIndependentOfProject) {
     EditorProjectSession session;
     session.userLayoutPath = "user/layout.ini";
+    session.userWorkspaceLayoutPath = "user/workspace_layout.duct";
     session.userKeymapPath = "user/keymap.json";
 
     // Editor paths accessible without a project.
     EXPECT_FALSE(session.HasProject());
     EXPECT_EQ(session.userLayoutPath, "user/layout.ini");
+    EXPECT_EQ(session.userWorkspaceLayoutPath, "user/workspace_layout.duct");
     EXPECT_EQ(session.userKeymapPath, "user/keymap.json");
 }
 
@@ -75,8 +77,8 @@ TEST(EditorProjectSession, HasProjectReflectsOptionalPresenceOnly) {
     session.project = std::nullopt;
     EXPECT_FALSE(session.HasProject());
 
-    session.project.emplace();  // default-constructed Project (Null id, empty fields)
-    EXPECT_TRUE(session.HasProject());  // presence, regardless of content
+    session.project.emplace();         // default-constructed Project (Null id, empty fields)
+    EXPECT_TRUE(session.HasProject()); // presence, regardless of content
 }
 
 } // namespace

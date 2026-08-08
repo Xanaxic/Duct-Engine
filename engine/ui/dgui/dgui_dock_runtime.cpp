@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
+#include "engine/ui/dgui/internal/dgui_scoped_dock_layout_internal.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include <imgui.h>
@@ -159,6 +160,7 @@ template <typename T>
 
 struct NativePaneObservation {
     DguiDockPaneId pane;
+    std::string stableWindowId;
     std::optional<DguiDockSemanticNodeId> preferredNode;
     std::optional<DguiDockSemanticNodeId> resolvedNode;
     ImGuiWindow* window = nullptr;
@@ -184,6 +186,9 @@ struct NativeHostRecord {
     bool nativeTopologyAppliedThisFrame = false;
     std::unordered_map<ImGuiID, DguiDockSemanticNodeId> nativeToSemantic;
     std::unordered_map<DguiDockSemanticNodeId, ImGuiID> semanticToNative;
+    std::unordered_map<DguiDockPaneId, std::string> restoredPaneStableIds;
+    std::optional<detail::DguiScopedDockLayoutRestoreState> restoredLayout;
+    bool restoredLayoutPending = false;
 };
 
 [[nodiscard]] auto FindObservation(NativeHostRecord& host, DguiDockPaneId pane)
@@ -665,6 +670,12 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
             ErrorCode::InvalidData,
             "DGUI dock host stable identity changed for an existing typed host");
     }
+    if (record.restoredLayoutPending &&
+        (record.nativeDockspace != nativeDockspace || record.stableId != desc.stableId)) {
+        return DockError<DguiDockHostScope>(
+            ErrorCode::InvalidData,
+            "DGUI restored dock layout does not match the requested host identity");
+    }
     record.stableId = desc.stableId;
     record.nativeDockspace = nativeDockspace;
     record.frameInput = desc.topology;
@@ -672,6 +683,24 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     record.framePanes.clear();
     record.captureTopology = desc.captureTopology;
     record.nativeTopologyAppliedThisFrame = false;
+
+    if (record.restoredLayoutPending) {
+        if (!record.restoredLayout.has_value()) {
+            return DockError<DguiDockHostScope>(ErrorCode::InvalidState,
+                                                "DGUI restored dock layout state is unavailable");
+        }
+        auto applied = detail::ApplyDguiScopedDockLayout(*record.restoredLayout);
+        if (applied.IsErr()) {
+            return Result<DguiDockHostScope>::Err(std::move(applied).TakeError());
+        }
+        if (ImGui::DockBuilderGetNode(nativeDockspace) == nullptr) {
+            return DockError<DguiDockHostScope>(
+                ErrorCode::InvalidData, "DGUI restored dock layout has no native host root");
+        }
+        record.appliedTopologyRevision = desc.topologyRevision;
+        record.restoredLayout.reset();
+        record.restoredLayoutPending = false;
+    }
 
     if (desc.initializeNativeTopology && record.appliedTopologyRevision != desc.topologyRevision) {
         auto applied = ApplyNativeTopology(record, desc);
@@ -732,6 +761,13 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         return DockError<DguiDockPaneScope>(ErrorCode::AlreadyExists,
                                             "DGUI dock pane was submitted twice in one frame");
     }
+    const auto restoredPane = host.restoredPaneStableIds.find(desc.id);
+    if (restoredPane != host.restoredPaneStableIds.end() &&
+        restoredPane->second != desc.stableWindowId) {
+        return DockError<DguiDockPaneScope>(
+            ErrorCode::InvalidData,
+            "DGUI restored dock pane identity does not match the submitted pane");
+    }
     const auto* inputPane = FindPaneTopology(host.frameInput, desc.id);
     if (inputPane != nullptr && desc.semanticNode.has_value() &&
         inputPane->semanticNode.has_value() && desc.semanticNode != inputPane->semanticNode) {
@@ -750,6 +786,7 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
 
     NativePaneObservation observation{
         .pane = desc.id,
+        .stableWindowId = std::string(desc.stableWindowId),
         .preferredNode = preferredNode,
     };
     auto semanticScope = context.RegisterSemanticScope(DguiSemanticScopeKind::DockPane, true);
@@ -954,6 +991,91 @@ auto DguiDockRuntime::ConsumeTopologyEvents(DguiDockHostId host)
     auto events = std::move(found->second.pendingEvents);
     found->second.pendingEvents.clear();
     return Result<std::vector<DguiDockTopologyEvent>>::Ok(std::move(events));
+}
+
+auto DguiDockRuntime::CaptureLayout(DguiDockHostId host) const -> Result<DguiScopedDockLayoutBlob> {
+    if (!impl_ || !host.IsValid() || impl_->activeHost.has_value() ||
+        impl_->activePane.has_value()) {
+        return DockError<DguiScopedDockLayoutBlob>(
+            ErrorCode::InvalidState,
+            "DGUI scoped dock capture requires an idle runtime and valid host");
+    }
+    const auto found = impl_->hosts.find(host);
+    if (found == impl_->hosts.end() || found->second.stableId.empty() ||
+        found->second.nativeDockspace == 0 || !found->second.lastSnapshot.has_value()) {
+        return DockError<DguiScopedDockLayoutBlob>(
+            ErrorCode::InvalidState, "DGUI scoped dock capture requires a completed host frame");
+    }
+    const auto& record = found->second;
+    std::vector<detail::DguiScopedDockNativeNodeBinding> nodes;
+    nodes.reserve(record.nativeToSemantic.size());
+    for (const auto& [nativeNode, semanticNode] : record.nativeToSemantic) {
+        nodes.push_back({.nativeNode = nativeNode, .semanticNode = semanticNode});
+    }
+    std::ranges::sort(nodes, {}, &detail::DguiScopedDockNativeNodeBinding::nativeNode);
+
+    std::vector<detail::DguiScopedDockNativePaneBinding> panes;
+    panes.reserve(record.framePanes.size());
+    for (const auto& pane : record.framePanes) {
+        panes.push_back({.pane = pane.pane, .stableWindowId = pane.stableWindowId});
+    }
+    std::ranges::sort(panes, [](const auto& left, const auto& right) {
+        return left.pane.Value() < right.pane.Value();
+    });
+    return detail::CaptureDguiScopedDockLayout({.hostStableId = record.stableId,
+                                                .nativeRoot = record.nativeDockspace,
+                                                .nodes = nodes,
+                                                .panes = panes});
+}
+
+auto DguiDockRuntime::RestoreLayout(DguiDockHostId host, const DguiScopedDockLayoutBlob& blob)
+    -> Result<void> {
+    if (!host.IsValid()) {
+        return DockError<void>(ErrorCode::InvalidData,
+                               "DGUI scoped dock restore requires a valid host");
+    }
+    if (ImGui::GetCurrentContext() == nullptr ||
+        (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {
+        return DockError<void>(
+            ErrorCode::InvalidState,
+            "DGUI scoped dock restore requires an active native docking context");
+    }
+    if (!impl_) {
+        impl_ = std::make_unique<Impl>();
+    }
+    if (impl_->activeHost.has_value() || impl_->activePane.has_value()) {
+        return DockError<void>(ErrorCode::InvalidState,
+                               "DGUI scoped dock restore requires an idle runtime");
+    }
+    if (impl_->nativeContext != ImGui::GetCurrentContext()) {
+        impl_->hosts.clear();
+        impl_->nativeContext = ImGui::GetCurrentContext();
+    }
+    if (impl_->hosts.contains(host)) {
+        return DockError<void>(ErrorCode::AlreadyExists,
+                               "DGUI scoped dock host is already initialized");
+    }
+    auto restored = detail::RestoreDguiScopedDockLayout(blob);
+    if (restored.IsErr()) {
+        return Result<void>::Err(std::move(restored).TakeError());
+    }
+    auto state = std::move(restored).Unwrap();
+    NativeHostRecord record;
+    record.stableId = blob.hostStableId;
+    record.nativeDockspace = state.nativeRoot;
+    record.restoredLayout = state;
+    record.restoredLayoutPending = true;
+    for (const auto& node : state.nodes) {
+        auto bound = BindNativeNode(record, node.nativeNode, node.semanticNode);
+        if (bound.IsErr()) {
+            return bound;
+        }
+    }
+    for (auto& pane : state.panes) {
+        record.restoredPaneStableIds.emplace(pane.pane, std::move(pane.stableWindowId));
+    }
+    impl_->hosts.emplace(host, std::move(record));
+    return Result<void>::Ok();
 }
 
 auto DguiDockRuntime::Reset() -> Result<void> {

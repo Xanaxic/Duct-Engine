@@ -22,6 +22,7 @@ duct_add_gtest(duct_test_dgui
 duct_add_gtest(duct_test_dgui_dock_contracts
     SOURCES
         test_dgui_dock_runtime.cpp
+        test_dgui_scoped_dock_layout.cpp
         test_dgui_dock_topology.cpp
         test_dgui_platform_viewport.cpp
         test_dgui_auxiliary_host_window.cpp
