@@ -2,6 +2,7 @@
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_ring_buffer.h"
 #include "engine/core/log/log_sinks.h"
+#include "engine/core/log/recent_log.h"
 
 #include <atomic>
 #include <chrono>
@@ -303,6 +304,29 @@ TEST(LogFailureModel, RingBufferKeepsLastEntriesWithOwnedStrings) {
     EXPECT_EQ(snapshot[1].category, "Category3");
     EXPECT_EQ(snapshot[2].category, "Category4");
     EXPECT_EQ(buffer.LostCount(), 2U);
+}
+
+TEST(LogFailureModel, LoggerOwnsBoundedSequenceStableRecentHistory) {
+    (void)duct::log::Shutdown();
+    duct::log::SetLevel(duct::log::Level::Verbose);
+    ASSERT_TRUE(duct::log::Init(
+                    {.enableConsoleSink = false, .enableFileSink = false, .recentEntryCapacity = 2})
+                    .IsOk());
+
+    const duct::log::Category category{"Recent"};
+    duct::log::Write(duct::log::Level::Info, category, "first");
+    duct::log::Write(duct::log::Level::Warn, category, "second");
+    duct::log::Write(duct::log::Level::Error, category, "third");
+
+    const auto snapshot = duct::log::SnapshotRecentLogEntries();
+    ASSERT_EQ(snapshot.entries.size(), 2U);
+    EXPECT_EQ(snapshot.entries[0].sequence, 2U);
+    EXPECT_EQ(snapshot.entries[0].entry.message, "second");
+    EXPECT_EQ(snapshot.entries[1].sequence, 3U);
+    EXPECT_EQ(snapshot.entries[1].entry.message, "third");
+    EXPECT_EQ(snapshot.evictedEntryCount, 1U);
+    EXPECT_EQ(snapshot.nextSequence, 4U);
+    EXPECT_TRUE(duct::log::Shutdown().IsOk());
 }
 
 TEST(LogFailureModel, AsyncSinkDrainsOnShutdown) {

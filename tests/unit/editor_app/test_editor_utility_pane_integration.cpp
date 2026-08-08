@@ -1,0 +1,164 @@
+#include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
+#include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
+#include "editor-app/app/product/projection/editor_asset_browser_projector.h"
+#include "editor-app/app/product/projection/editor_output_log_projector.h"
+#include "editor-app/app/product/projection/editor_pane_service_projector.h"
+
+#include "tests/shared/temp_dir.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace duct::editor {
+namespace {
+
+void WriteFile(const std::filesystem::path& path, std::string_view contents) {
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    ASSERT_TRUE(stream.is_open());
+    stream.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    ASSERT_TRUE(stream.good());
+}
+
+[[nodiscard]] auto MakeLog(std::uint64_t sequence, log::Level level, std::string category,
+                           std::string message) -> log::RecentLogEntry {
+    return {.sequence = sequence,
+            .entry = {.level = level,
+                      .category = std::move(category),
+                      .message = std::move(message),
+                      .timestamp = std::chrono::system_clock::time_point{std::chrono::milliseconds{
+                          sequence * 1000}},
+                      .file = "source.cpp",
+                      .line = static_cast<int>(sequence)}};
+}
+
+TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissingActions) {
+    auto temp = tests::TempDir::Create("editor_asset_browser_product");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto content = directory.Subpath("Content");
+    ASSERT_TRUE(std::filesystem::create_directories(content / "Meshes"));
+    ASSERT_TRUE(std::filesystem::create_directories(content / "Materials"));
+    WriteFile(content / "Meshes" / "wall.ductmesh", "mesh");
+    WriteFile(content / "Materials" / "wall.ductmaterial", "material");
+    WriteFile(content / "Main.ductscene", "scene");
+
+    config::Project project{.name = "Test", .contentRoot = content};
+    auto scanned = EditorProjectContentCatalog::Scan(project);
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    auto catalog = std::move(scanned).Unwrap();
+    ASSERT_EQ(catalog.Folders().size(), 3U);
+    ASSERT_EQ(catalog.Assets().size(), 3U);
+
+    EditorAssetBrowserProductState state;
+    auto root = EditorAssetBrowserProjection::Project(catalog, state);
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    auto projection = std::move(root).Unwrap();
+    ASSERT_EQ(projection.Model().assets.size(), 1U);
+    EXPECT_EQ(projection.Model().assets.front().type, "Scene");
+    EXPECT_FALSE(projection.Capabilities().importAssets);
+
+    const std::array<EditorAssetBrowserIntent, 1> navigate{
+        EditorNavigateAssetBrowserFolderIntent{.stableId = "content:/Meshes"}};
+    ASSERT_TRUE(
+        DispatchEditorAssetBrowserIntents(state, projection, navigate, projection.Capabilities())
+            .IsOk());
+    auto meshes = EditorAssetBrowserProjection::Project(catalog, state);
+    ASSERT_TRUE(meshes.IsOk()) << meshes.GetError().Message();
+    auto meshProjection = std::move(meshes).Unwrap();
+    ASSERT_EQ(meshProjection.Model().assets.size(), 1U);
+    EXPECT_EQ(meshProjection.Model().assets.front().type, "Static Mesh");
+    EXPECT_EQ(meshProjection.Model().assets.front().stableId, "content:/Meshes/wall.ductmesh");
+
+    const auto before = state.currentFolderId;
+    const std::array<EditorAssetBrowserIntent, 1> unavailable{
+        EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Import}};
+    EXPECT_TRUE(DispatchEditorAssetBrowserIntents(state, meshProjection, unavailable,
+                                                  meshProjection.Capabilities())
+                    .IsErr());
+    EXPECT_EQ(state.currentFolderId, before);
+}
+
+TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPauseClearState) {
+    log::RecentLogSnapshot source{
+        .entries = {MakeLog(1, log::Level::Info, "Editor", "opened scene"),
+                    MakeLog(2, log::Level::Warn, "Resource", "missing thumbnail")},
+        .capacity = 8,
+        .nextSequence = 3,
+    };
+    EditorOutputLogUiState state;
+    auto projected = EditorOutputLogProjection::Project(source, state);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    auto projection = std::move(projected).Unwrap();
+    ASSERT_EQ(projection.Model().entries.size(), 2U);
+    EXPECT_EQ(projection.Model().counts.warnings, 1U);
+    EXPECT_EQ(projection.Model().channels.size(), 3U);
+    EXPECT_EQ(projection.Model().entries.front().action, EditorOutputLogEntryAction::None);
+
+    const std::array<EditorOutputLogIntent, 1> pause{
+        EditorSetOutputLogPausedIntent{.paused = true}};
+    ASSERT_TRUE(DispatchEditorOutputLogIntents(state, projection, pause).IsOk());
+    ASSERT_TRUE(state.pauseAfterSequence.has_value());
+    EXPECT_EQ(*state.pauseAfterSequence, 2U);
+
+    source.entries.push_back(MakeLog(3, log::Level::Error, "Rendering", "device warning"));
+    source.nextSequence = 4;
+    auto paused = EditorOutputLogProjection::Project(source, state);
+    ASSERT_TRUE(paused.IsOk()) << paused.GetError().Message();
+    auto pausedProjection = std::move(paused).Unwrap();
+    EXPECT_EQ(pausedProjection.Model().entries.size(), 2U);
+
+    const auto searchBefore = state.search;
+    const std::array<EditorOutputLogIntent, 2> rejectedBatch{
+        EditorSetOutputLogSearchIntent{.search = "device"},
+        EditorToggleOutputLogEntryIntent{.stableId = "output:/entry/1"},
+    };
+    EXPECT_TRUE(DispatchEditorOutputLogIntents(state, pausedProjection, rejectedBatch).IsErr());
+    EXPECT_EQ(state.search, searchBefore);
+
+    const std::array<EditorOutputLogIntent, 1> clear{EditorClearOutputLogIntent{}};
+    ASSERT_TRUE(DispatchEditorOutputLogIntents(state, pausedProjection, clear).IsOk());
+    EXPECT_EQ(state.clearedThroughSequence, 3U);
+}
+
+TEST(EditorUtilityPaneIntegration, PaneServicesAreRealOrExplicitlyUnavailable) {
+    auto projected =
+        EditorPaneServiceProjection::Project({.assetBrowserReady = true, .outputLogReady = true});
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto projection = std::move(projected).Unwrap();
+
+    auto assets =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Scene, EditorPaneKind::AssetBrowser);
+    auto output =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Scene, EditorPaneKind::OutputLog);
+    auto console =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Scene, EditorPaneKind::Console);
+    auto materials = projection.SurfaceAvailability(EditorWorkspaceKind::Materials,
+                                                    EditorPaneKind::MaterialGraph);
+    auto animation =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Animation, EditorPaneKind::Timeline);
+    auto profiler =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Profiler, EditorPaneKind::FrameGraph);
+    ASSERT_TRUE(assets.IsOk() && output.IsOk() && console.IsOk() && materials.IsOk() &&
+                animation.IsOk() && profiler.IsOk());
+    EXPECT_EQ(assets.Unwrap().state, EditorSurfaceAvailabilityState::Ready);
+    EXPECT_EQ(output.Unwrap().state, EditorSurfaceAvailabilityState::Ready);
+    EXPECT_EQ(console.Unwrap().state, EditorSurfaceAvailabilityState::Unavailable);
+    EXPECT_FALSE(console.Unwrap().reason.empty());
+    EXPECT_EQ(materials.Unwrap().state, EditorSurfaceAvailabilityState::Unavailable);
+    EXPECT_EQ(animation.Unwrap().state, EditorSurfaceAvailabilityState::Unavailable);
+    EXPECT_EQ(profiler.Unwrap().state, EditorSurfaceAvailabilityState::Unavailable);
+
+    auto frame = projection.FrameInput(EditorUiKey{91}, EditorPaneInstanceId{92},
+                                       EditorWorkspaceKind::Scene, EditorPaneKind::Console);
+    ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
+    EXPECT_EQ(frame.Unwrap().availability, EditorProductPaneAvailability::Unavailable);
+    EXPECT_FALSE(frame.Unwrap().unavailableReason.empty());
+}
+
+} // namespace
+} // namespace duct::editor

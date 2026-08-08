@@ -351,6 +351,18 @@ auto ValidateEditorOutputLogModel(const EditorOutputLogModel& model) -> Result<v
 
 auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                          const EditorOutputLogDesc& desc) -> Result<EditorOutputLogResult> {
+    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
+    if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
+        DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.rect,
+                                                       .availability = desc.availability,
+                                                       .titleFont = desc.fonts.body,
+                                                       .bodyFont = desc.fonts.annotation,
+                                                       .background = desc.style.canvas,
+                                                       .titleColor = desc.style.text,
+                                                       .reasonColor = desc.style.textMuted,
+                                                       .uiScale = desc.uiScale}));
+        return Result<EditorOutputLogResult>::Ok(EditorOutputLogResult{});
+    }
     DUCT_TRY(ValidateEditorOutputLogModel(desc.model));
     if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || desc.rect.Width() <= 0.0F ||
         desc.rect.Height() <= (kToolbarHeight + kColumnsHeight + kStatusHeight) * desc.uiScale ||

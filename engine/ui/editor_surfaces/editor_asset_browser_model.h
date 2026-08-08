@@ -44,6 +44,7 @@ enum class EditorAssetBrowserPreviewKind : std::uint8_t {
     Prefab,
     Material,
     Texture,
+    Generic,
 };
 
 struct EditorAssetBrowserFolderModel {

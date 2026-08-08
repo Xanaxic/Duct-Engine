@@ -972,6 +972,7 @@ constexpr std::array kMaterialTools{
 
 [[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorMaterialPaneSurfaceDesc& desc)
     -> Result<void> {
+    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
     if (!IsFiniteRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
         !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
@@ -981,7 +982,25 @@ constexpr std::array kMaterialTools{
                                  "Material pane surface requires valid geometry and metrics",
                                  ErrorSubsystem::Editor);
     }
-    return ValidateEditorMaterialWorkspaceModel(desc.model);
+    return desc.availability.state == EditorSurfaceAvailabilityState::Ready
+               ? ValidateEditorMaterialWorkspaceModel(desc.model)
+               : Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawUnavailablePane(dgui::DguiCanvas& canvas,
+                                       const EditorMaterialPaneSurfaceDesc& desc) -> Result<bool> {
+    if (desc.availability.state == EditorSurfaceAvailabilityState::Ready) {
+        return Result<bool>::Ok(false);
+    }
+    DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.contentRect,
+                                                   .availability = desc.availability,
+                                                   .titleFont = desc.fonts.panelTitle,
+                                                   .bodyFont = desc.fonts.body,
+                                                   .background = desc.style.canvas,
+                                                   .titleColor = desc.style.text,
+                                                   .reasonColor = desc.style.textMuted,
+                                                   .uiScale = desc.uiScale}));
+    return Result<bool>::Ok(true);
 }
 
 [[nodiscard]] auto BuildPaneWorkspaceDesc(const EditorMaterialPaneSurfaceDesc& desc)
@@ -997,6 +1016,7 @@ constexpr std::array kMaterialTools{
         .model = desc.model,
         .fonts = desc.fonts,
         .style = desc.style,
+        .availability = desc.availability,
         .uiScale = desc.uiScale,
         .interactionEnabled = desc.interactionEnabled,
     };
@@ -1081,6 +1101,10 @@ auto DrawEditorMaterialContextBar(dgui::DguiCanvas& canvas, const dgui::DguiCont
                                   const EditorMaterialPaneSurfaceDesc& desc)
     -> Result<EditorMaterialWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
+    }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.contextToolbar = desc.contentRect;
     DrawContext context{.canvas = canvas,
@@ -1097,6 +1121,10 @@ auto DrawEditorMaterialToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
                                    const EditorMaterialPaneSurfaceDesc& desc)
     -> Result<EditorMaterialWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
+    }
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
     const float gap = desc.metrics.paneGap * desc.uiScale;
     if (desc.contentRect.Width() <= railWidth + gap) {
@@ -1131,6 +1159,10 @@ namespace {
                                             EditorMaterialWorkspaceView view)
     -> Result<EditorMaterialWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
+    }
     const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale;
     if (desc.contentRect.Height() <= toolbarHeight) {
         return Result<EditorMaterialWorkspaceResult>::Err(
@@ -1173,6 +1205,10 @@ auto DrawEditorMaterialParametersPane(dgui::DguiCanvas& canvas,
                                       const EditorMaterialPaneSurfaceDesc& desc)
     -> Result<EditorMaterialWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
+    }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.parameters = desc.contentRect;
     DrawContext context{.canvas = canvas,
@@ -1189,6 +1225,10 @@ auto DrawEditorMaterialNodeInspectorPane(dgui::DguiCanvas& canvas,
                                          const EditorMaterialPaneSurfaceDesc& desc)
     -> Result<EditorMaterialWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
+    }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.inspector = desc.contentRect;
     DrawContext context{.canvas = canvas,
@@ -1204,6 +1244,18 @@ auto DrawEditorMaterialWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& for
                                  const dgui::DguiContext& dguiContext,
                                  const EditorMaterialWorkspaceDesc& desc)
     -> Result<EditorMaterialWorkspaceResult> {
+    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
+    if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
+        DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.layout.viewport,
+                                                       .availability = desc.availability,
+                                                       .titleFont = desc.fonts.panelTitle,
+                                                       .bodyFont = desc.fonts.body,
+                                                       .background = desc.style.canvas,
+                                                       .titleColor = desc.style.text,
+                                                       .reasonColor = desc.style.textMuted,
+                                                       .uiScale = desc.uiScale}));
+        return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
+    }
     auto model = ValidateEditorMaterialWorkspaceModel(desc.model);
     if (model.IsErr()) {
         return Result<EditorMaterialWorkspaceResult>::Err(std::move(model).TakeError());

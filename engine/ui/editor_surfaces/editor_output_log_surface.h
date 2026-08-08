@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/editor_surfaces/editor_work_tray_surface.h"
 
 #include <cstddef>
@@ -105,6 +106,7 @@ struct EditorOutputLogDesc {
     EditorOutputLogModel model{};
     EditorWorkTrayFonts fonts{};
     EditorWorkTrayStyle style{};
+    EditorSurfaceAvailability availability{};
     dgui::DguiInputState input{};
     float uiScale = 1.0F;
     bool interactionEnabled = true;

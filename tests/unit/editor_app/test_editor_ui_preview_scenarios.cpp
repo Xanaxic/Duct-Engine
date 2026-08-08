@@ -35,6 +35,7 @@ TEST(EditorUiPreviewScenario, ParsesAndNamesEverySupportedScenario) {
         "animation-transport-paused",
         "profiler-default",
         "profiler-capturing",
+        "asset-browser-list",
     };
 
     for (const std::string_view id : kScenarioIds) {
@@ -92,17 +93,19 @@ TEST(EditorUiPreviewScenario, InitializesOnlyTheRequestedWorkspacePageFromDefaul
          EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::MaterialsDefault, EditorUiPreviewWorkspacePage::Materials,
          EditorSceneTool::Select, true, true},
-        {EditorUiPreviewScenario::MaterialsPreviewPaused,
-         EditorUiPreviewWorkspacePage::Materials, EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::MaterialsPreviewPaused, EditorUiPreviewWorkspacePage::Materials,
+         EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::AnimationDefault, EditorUiPreviewWorkspacePage::Animation,
          EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::AnimationTransportPlaying,
          EditorUiPreviewWorkspacePage::Animation, EditorSceneTool::Select, true, true},
-        {EditorUiPreviewScenario::AnimationTransportPaused,
-         EditorUiPreviewWorkspacePage::Animation, EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::AnimationTransportPaused, EditorUiPreviewWorkspacePage::Animation,
+         EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::ProfilerDefault, EditorUiPreviewWorkspacePage::Profiler,
          EditorSceneTool::Select, true, true},
         {EditorUiPreviewScenario::ProfilerCapturing, EditorUiPreviewWorkspacePage::Profiler,
+         EditorSceneTool::Select, true, true},
+        {EditorUiPreviewScenario::AssetBrowserList, EditorUiPreviewWorkspacePage::Scene,
          EditorSceneTool::Select, true, true},
     };
 
@@ -160,6 +163,7 @@ TEST(EditorUiPreviewScenario, InitializesRequestedWorkTrayTabFromCleanDefaults) 
         {EditorUiPreviewScenario::SceneDefault, 0},
         {EditorUiPreviewScenario::ConsoleDefault, 1},
         {EditorUiPreviewScenario::OutputDefault, 2},
+        {EditorUiPreviewScenario::AssetBrowserList, 0},
     };
 
     for (const Case& testCase : kCases) {
@@ -171,6 +175,17 @@ TEST(EditorUiPreviewScenario, InitializesRequestedWorkTrayTabFromCleanDefaults) 
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
         EXPECT_EQ(session.workspace.trayTab, testCase.trayTab);
     }
+}
+
+TEST(EditorUiPreviewScenario, InitializesAssetBrowserViewFromCleanDefaults) {
+    EditorUiPreviewSession session;
+    session.workspace.assetBrowser.viewMode = EditorUiPreviewAssetViewMode::Grid;
+
+    auto initialized =
+        InitializeEditorUiPreviewScenario(EditorUiPreviewScenario::AssetBrowserList, session);
+
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    EXPECT_EQ(session.workspace.assetBrowser.viewMode, EditorUiPreviewAssetViewMode::List);
 }
 
 TEST(EditorUiPreviewScenario, InitializesStatusSpecificStatesFromCleanDefaults) {

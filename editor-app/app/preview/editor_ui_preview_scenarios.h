@@ -35,6 +35,7 @@ enum class EditorUiPreviewScenario : std::uint8_t {
     AnimationTransportPaused,
     ProfilerDefault,
     ProfilerCapturing,
+    AssetBrowserList,
 };
 
 [[nodiscard]] auto ParseEditorUiPreviewScenario(std::string_view id)

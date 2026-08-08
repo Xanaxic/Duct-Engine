@@ -940,6 +940,7 @@ constexpr std::array kProfilerTools{
 
 [[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorProfilerPaneSurfaceDesc& desc)
     -> Result<void> {
+    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
     if (!IsFiniteRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
         !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
@@ -949,7 +950,25 @@ constexpr std::array kProfilerTools{
                                  "Profiler pane surface requires valid geometry and metrics",
                                  ErrorSubsystem::Editor);
     }
-    return ValidateEditorProfilerWorkspaceModel(desc.model);
+    return desc.availability.state == EditorSurfaceAvailabilityState::Ready
+               ? ValidateEditorProfilerWorkspaceModel(desc.model)
+               : Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawUnavailablePane(dgui::DguiCanvas& canvas,
+                                       const EditorProfilerPaneSurfaceDesc& desc) -> Result<bool> {
+    if (desc.availability.state == EditorSurfaceAvailabilityState::Ready) {
+        return Result<bool>::Ok(false);
+    }
+    DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.contentRect,
+                                                   .availability = desc.availability,
+                                                   .titleFont = desc.fonts.panelTitle,
+                                                   .bodyFont = desc.fonts.body,
+                                                   .background = desc.style.canvas,
+                                                   .titleColor = desc.style.text,
+                                                   .reasonColor = desc.style.textMuted,
+                                                   .uiScale = desc.uiScale}));
+    return Result<bool>::Ok(true);
 }
 
 [[nodiscard]] auto BuildPaneWorkspaceDesc(const EditorProfilerPaneSurfaceDesc& desc)
@@ -965,6 +984,7 @@ constexpr std::array kProfilerTools{
         .model = desc.model,
         .fonts = desc.fonts,
         .style = desc.style,
+        .availability = desc.availability,
         .uiScale = desc.uiScale,
         .interactionEnabled = desc.interactionEnabled,
     };
@@ -1069,6 +1089,10 @@ auto DrawEditorProfilerContextBar(dgui::DguiCanvas& canvas, const dgui::DguiCont
                                   const EditorProfilerPaneSurfaceDesc& desc)
     -> Result<EditorProfilerWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
+    }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     DrawContext context{.canvas = canvas,
                         .foregroundCanvas = canvas,
@@ -1084,6 +1108,10 @@ auto DrawEditorProfilerToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
                                    const EditorProfilerPaneSurfaceDesc& desc)
     -> Result<EditorProfilerWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
+    }
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
     const float gap = desc.metrics.paneGap * desc.uiScale;
     if (desc.contentRect.Width() <= railWidth + gap) {
@@ -1115,6 +1143,10 @@ auto DrawEditorProfilerFrameGraphPane(dgui::DguiCanvas& canvas,
                                       const EditorProfilerPaneSurfaceDesc& desc)
     -> Result<EditorProfilerWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
+    }
     const float horizontalInset = 10.0F * desc.uiScale;
     const float topInset = 14.0F * desc.uiScale;
     const float bottomInset = 10.0F * desc.uiScale;
@@ -1143,6 +1175,10 @@ auto DrawEditorProfilerThreadTimelinePane(dgui::DguiCanvas& canvas,
                                           const EditorProfilerPaneSurfaceDesc& desc)
     -> Result<EditorProfilerWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
+    }
     const float inset = 10.0F * desc.uiScale;
     if (desc.contentRect.Width() <= inset * 2.0F ||
         desc.contentRect.Height() <= inset * 2.0F + 28.0F * desc.uiScale) {
@@ -1168,6 +1204,10 @@ auto DrawEditorProfilerHotspotsPane(dgui::DguiCanvas& canvas, const dgui::DguiCo
                                     const EditorProfilerPaneSurfaceDesc& desc)
     -> Result<EditorProfilerWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
+    }
     const float requiredHeight =
         desc.uiScale * (34.0F + 28.0F * static_cast<float>(desc.model.hotspots.size()));
     if (desc.contentRect.Height() < requiredHeight) {
@@ -1191,6 +1231,10 @@ auto DrawEditorProfilerFrameInspectorPane(dgui::DguiCanvas& canvas,
                                           const EditorProfilerPaneSurfaceDesc& desc)
     -> Result<EditorProfilerWorkspaceResult> {
     DUCT_TRY(ValidatePaneSurfaceDesc(desc));
+    DUCT_TRY_ASSIGN(const bool unavailable, DrawUnavailablePane(canvas, desc));
+    if (unavailable) {
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
+    }
     const float requiredHeight =
         desc.uiScale * (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()));
     if (desc.contentRect.Height() < requiredHeight) {
@@ -1213,6 +1257,18 @@ auto DrawEditorProfilerWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& for
                                  const dgui::DguiContext& dguiContext,
                                  const EditorProfilerWorkspaceDesc& desc)
     -> Result<EditorProfilerWorkspaceResult> {
+    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
+    if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
+        DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.layout.viewport,
+                                                       .availability = desc.availability,
+                                                       .titleFont = desc.fonts.panelTitle,
+                                                       .bodyFont = desc.fonts.body,
+                                                       .background = desc.style.canvas,
+                                                       .titleColor = desc.style.text,
+                                                       .reasonColor = desc.style.textMuted,
+                                                       .uiScale = desc.uiScale}));
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
+    }
     auto model = ValidateEditorProfilerWorkspaceModel(desc.model);
     if (model.IsErr()) {
         return Result<EditorProfilerWorkspaceResult>::Err(std::move(model).TakeError());

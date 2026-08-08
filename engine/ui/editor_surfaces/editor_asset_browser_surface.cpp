@@ -198,8 +198,8 @@ constexpr float kScrollbarWidth = 11.0F;
 
 [[nodiscard]] auto DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                      ui_theme::EditorIconRole role, std::string_view label,
-                                     bool persistentSurface) -> Result<bool> {
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect));
+                                     bool persistentSurface, bool enabled = true) -> Result<bool> {
+    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, !enabled));
     if (persistentSurface) {
         const auto fill = interaction.active ? context.desc.style.surfaceSelected
                                              : (interaction.hovered ? context.desc.style.raisedHover
@@ -213,16 +213,18 @@ constexpr float kScrollbarWidth = 11.0F;
     }
     const float iconSize =
         Scaled(context, role == ui_theme::EditorIconRole::EditorAssetAdd ? 17.0F : 15.0F);
-    DUCT_TRY(Icon(
-        context, role,
-        {rect.x + Scaled(context, 7.0F), rect.y + (rect.height - iconSize) * 0.5F, iconSize,
-         iconSize},
-        role == ui_theme::EditorIconRole::EditorAssetAdd
-            ? context.desc.style.accentHigh
-            : (interaction.hovered ? context.desc.style.text : context.desc.style.textSecondary)));
+    DUCT_TRY(Icon(context, role,
+                  {rect.x + Scaled(context, 7.0F), rect.y + (rect.height - iconSize) * 0.5F,
+                   iconSize, iconSize},
+                  !enabled ? WithAlpha(context.desc.style.textMuted, 96)
+                           : (role == ui_theme::EditorIconRole::EditorAssetAdd
+                                  ? context.desc.style.accentHigh
+                                  : (interaction.hovered ? context.desc.style.text
+                                                         : context.desc.style.textSecondary))));
     DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, rect, label,
-                                interaction.hovered ? context.desc.style.text
-                                                    : context.desc.style.textSecondary,
+                                !enabled ? WithAlpha(context.desc.style.textMuted, 96)
+                                         : (interaction.hovered ? context.desc.style.text
+                                                                : context.desc.style.textSecondary),
                                 27.0F, kFontBody));
     return Result<bool>::Ok(interaction.clicked);
 }
@@ -279,8 +281,9 @@ constexpr float kScrollbarWidth = 11.0F;
 }
 
 [[nodiscard]] auto DrawIconToggle(DrawContext& context, std::string_view id, const Rect& rect,
-                                  ui_theme::EditorIconRole role, bool active) -> Result<bool> {
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect));
+                                  ui_theme::EditorIconRole role, bool active, bool enabled = true)
+    -> Result<bool> {
+    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, !enabled));
     const auto fill = active ? context.desc.style.surfaceSelected
                              : (interaction.hovered ? context.desc.style.raisedHover
                                                     : context.desc.style.control);
@@ -295,8 +298,9 @@ constexpr float kScrollbarWidth = 11.0F;
     DUCT_TRY(Icon(context, role,
                   {rect.x + Scaled(context, 6.0F), rect.y + Scaled(context, 6.0F),
                    rect.width - Scaled(context, 12.0F), rect.height - Scaled(context, 12.0F)},
-                  active || interaction.hovered ? context.desc.style.text
-                                                : context.desc.style.textSecondary));
+                  !enabled ? WithAlpha(context.desc.style.textMuted, 96)
+                           : (active || interaction.hovered ? context.desc.style.text
+                                                            : context.desc.style.textSecondary)));
     return Result<bool>::Ok(interaction.clicked);
 }
 
@@ -417,13 +421,17 @@ constexpr float kScrollbarWidth = 11.0F;
     const float y = toolbar.y + Scaled(context, 3.0F);
     float x = toolbar.x + Scaled(context, 6.0F);
     const bool addOpen = context.desc.uiState.openMenu == EditorAssetBrowserMenu::Add;
+    const bool addEnabled = context.desc.capabilities.createFolder ||
+                            context.desc.capabilities.createMaterial ||
+                            context.desc.capabilities.createPrefab;
     Result<bool> add =
-        controls.compact ? DrawIconToggle(context, "editor.asset_browser.add",
-                                          {x, y, Scaled(context, 28.0F), buttonHeight},
-                                          ui_theme::EditorIconRole::EditorAssetAdd, addOpen)
-                         : DrawCommandButton(context, "editor.asset_browser.add",
-                                             {x, y, Scaled(context, 57.0F), buttonHeight},
-                                             ui_theme::EditorIconRole::EditorAssetAdd, "Add", true);
+        controls.compact
+            ? DrawIconToggle(context, "editor.asset_browser.add",
+                             {x, y, Scaled(context, 28.0F), buttonHeight},
+                             ui_theme::EditorIconRole::EditorAssetAdd, addOpen, addEnabled)
+            : DrawCommandButton(context, "editor.asset_browser.add",
+                                {x, y, Scaled(context, 57.0F), buttonHeight},
+                                ui_theme::EditorIconRole::EditorAssetAdd, "Add", true, addEnabled);
     if (add.IsErr()) {
         return Result<void>::Err(std::move(add).TakeError());
     }
@@ -433,13 +441,14 @@ constexpr float kScrollbarWidth = 11.0F;
     }
     x += Scaled(context, controls.compact ? 32.0F : 61.0F);
     Result<bool> import =
-        controls.compact
-            ? DrawIconToggle(context, "editor.asset_browser.import",
-                             {x, y, Scaled(context, 28.0F), buttonHeight},
-                             ui_theme::EditorIconRole::EditorAssetImport, false)
-            : DrawCommandButton(context, "editor.asset_browser.import",
-                                {x, y, Scaled(context, 68.0F), buttonHeight},
-                                ui_theme::EditorIconRole::EditorAssetImport, "Import", false);
+        controls.compact ? DrawIconToggle(context, "editor.asset_browser.import",
+                                          {x, y, Scaled(context, 28.0F), buttonHeight},
+                                          ui_theme::EditorIconRole::EditorAssetImport, false,
+                                          context.desc.capabilities.importAssets)
+                         : DrawCommandButton(context, "editor.asset_browser.import",
+                                             {x, y, Scaled(context, 68.0F), buttonHeight},
+                                             ui_theme::EditorIconRole::EditorAssetImport, "Import",
+                                             false, context.desc.capabilities.importAssets);
     if (import.IsErr()) {
         return Result<void>::Err(std::move(import).TakeError());
     }
@@ -733,6 +742,11 @@ constexpr float kScrollbarWidth = 11.0F;
                      Scaled(context, 32.0F), Scaled(context, 32.0F)},
                     0xFFFFFFFFU);
     }
+    case EditorAssetBrowserPreviewKind::Generic:
+        return Icon(context, asset.icon,
+                    {center.x - Scaled(context, 16.0F), center.y - Scaled(context, 18.0F),
+                     Scaled(context, 32.0F), Scaled(context, 32.0F)},
+                    context.desc.style.textSecondary);
     }
     return Result<void>::Err(ErrorCode::InvalidData, "Asset preview kind is invalid",
                              ErrorSubsystem::Editor);
@@ -1045,6 +1059,9 @@ constexpr float kScrollbarWidth = 11.0F;
         EditorAssetBrowserAction::NewMaterial,
         EditorAssetBrowserAction::NewPrefab,
     };
+    const std::array enabled{context.desc.capabilities.createFolder,
+                             context.desc.capabilities.createMaterial,
+                             context.desc.capabilities.createPrefab};
     const Rect menu{surface.x + Scaled(context, 6.0F), surface.y + Scaled(context, 31.0F),
                     Scaled(context, 154.0F), Scaled(context, 82.0F)};
     DUCT_TRY(Fill(context, menu, context.desc.style.popup, Scaled(context, 2.0F)));
@@ -1055,12 +1072,14 @@ constexpr float kScrollbarWidth = 11.0F;
                         menu.y + Scaled(context, 3.0F + static_cast<float>(index) * 25.0F),
                         menu.width - Scaled(context, 6.0F), Scaled(context, 24.0F)};
         const std::string id = "editor.asset_browser.add_menu." + std::to_string(index);
-        DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, item));
-        if (interaction.hovered) {
+        DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, item, !enabled[index]));
+        if (interaction.hovered && enabled[index]) {
             DUCT_TRY(Fill(context, item, context.desc.style.raisedHover, context.scale));
         }
         DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, item, kLabels[index],
-                                    context.desc.style.textSecondary, 8.0F, kFontBody));
+                                    enabled[index] ? context.desc.style.textSecondary
+                                                   : WithAlpha(context.desc.style.textMuted, 96),
+                                    8.0F, kFontBody));
         if (interaction.clicked) {
             context.result.intents.emplace_back(
                 EditorRequestAssetBrowserActionIntent{.action = kActions[index]});
@@ -1092,6 +1111,18 @@ constexpr float kScrollbarWidth = 11.0F;
 auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                             const EditorAssetBrowserDesc& desc)
     -> Result<EditorAssetBrowserResult> {
+    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
+    if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
+        DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.rect,
+                                                       .availability = desc.availability,
+                                                       .titleFont = desc.fonts.body,
+                                                       .bodyFont = desc.fonts.annotation,
+                                                       .background = desc.style.canvas,
+                                                       .titleColor = desc.style.text,
+                                                       .reasonColor = desc.style.textMuted,
+                                                       .uiScale = desc.uiScale}));
+        return Result<EditorAssetBrowserResult>::Ok({});
+    }
     DUCT_TRY(ValidateEditorAssetBrowserModel(desc.model));
     const Rect surface = ToRect(desc.rect);
     if (!std::isfinite(surface.x) || !std::isfinite(surface.y) || !std::isfinite(surface.width) ||

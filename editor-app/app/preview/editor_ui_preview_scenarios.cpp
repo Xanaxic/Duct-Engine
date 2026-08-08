@@ -32,6 +32,7 @@ struct ScenarioEntry {
     EditorUiPreviewTransportState transport = EditorUiPreviewTransportState::Stopped;
     bool materialLivePreview = true;
     bool profilerCapturing = false;
+    EditorUiPreviewAssetViewMode assetViewMode = EditorUiPreviewAssetViewMode::Grid;
 };
 
 constexpr std::array kScenarios{
@@ -87,24 +88,27 @@ constexpr std::array kScenarios{
                   EditorUiPreviewWorkspacePage::Materials},
     ScenarioEntry{EditorUiPreviewScenario::MaterialsPreviewPaused, "materials-preview-paused",
                   EditorUiPreviewWorkspacePage::Materials, EditorSceneTool::Select, true, false,
-                  HierarchyScenarioState::Default, 0, false,
-                  EditorUiPreviewTransportState::Stopped, false},
+                  HierarchyScenarioState::Default, 0, false, EditorUiPreviewTransportState::Stopped,
+                  false},
     ScenarioEntry{EditorUiPreviewScenario::AnimationDefault, "animation-default",
                   EditorUiPreviewWorkspacePage::Animation},
-    ScenarioEntry{EditorUiPreviewScenario::AnimationTransportPlaying,
-                  "animation-transport-playing", EditorUiPreviewWorkspacePage::Animation,
-                  EditorSceneTool::Select, true, false, HierarchyScenarioState::Default, 0, false,
+    ScenarioEntry{EditorUiPreviewScenario::AnimationTransportPlaying, "animation-transport-playing",
+                  EditorUiPreviewWorkspacePage::Animation, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Default, 0, false,
                   EditorUiPreviewTransportState::Playing},
-    ScenarioEntry{EditorUiPreviewScenario::AnimationTransportPaused,
-                  "animation-transport-paused", EditorUiPreviewWorkspacePage::Animation,
-                  EditorSceneTool::Select, true, false, HierarchyScenarioState::Default, 0, false,
-                  EditorUiPreviewTransportState::Paused},
+    ScenarioEntry{EditorUiPreviewScenario::AnimationTransportPaused, "animation-transport-paused",
+                  EditorUiPreviewWorkspacePage::Animation, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Default, 0, false, EditorUiPreviewTransportState::Paused},
     ScenarioEntry{EditorUiPreviewScenario::ProfilerDefault, "profiler-default",
                   EditorUiPreviewWorkspacePage::Profiler},
     ScenarioEntry{EditorUiPreviewScenario::ProfilerCapturing, "profiler-capturing",
                   EditorUiPreviewWorkspacePage::Profiler, EditorSceneTool::Select, true, false,
-                  HierarchyScenarioState::Default, 0, false,
-                  EditorUiPreviewTransportState::Stopped, true, true},
+                  HierarchyScenarioState::Default, 0, false, EditorUiPreviewTransportState::Stopped,
+                  true, true},
+    ScenarioEntry{EditorUiPreviewScenario::AssetBrowserList, "asset-browser-list",
+                  EditorUiPreviewWorkspacePage::Scene, EditorSceneTool::Select, true, false,
+                  HierarchyScenarioState::Default, 0, false, EditorUiPreviewTransportState::Stopped,
+                  true, false, EditorUiPreviewAssetViewMode::List},
 };
 
 [[nodiscard]] auto FindScenario(EditorUiPreviewScenario scenario) noexcept -> const ScenarioEntry* {
@@ -151,6 +155,7 @@ auto InitializeEditorUiPreviewScenario(EditorUiPreviewScenario scenario,
     session.workspace.transport = entry->transport;
     session.workspace.materialLivePreview = entry->materialLivePreview;
     session.workspace.profilerCapturing = entry->profilerCapturing;
+    session.workspace.assetBrowser.viewMode = entry->assetViewMode;
     if (entry->collapsePrimaryToolSection) {
         session.workspace.toolSections[EditorSceneToolIndex(entry->selectedSceneTool)][0] = false;
     }

@@ -134,6 +134,25 @@ TEST(EditorPaneRuntime, CapturesSemanticSplitAndTabReturnAnchors) {
     EXPECT_EQ(console->tabIndex, 1U);
 }
 
+TEST(EditorPaneRuntime, BottomPaneReturnAnchorRestoresItsOriginalTabOrder) {
+    auto runtime = CreateSceneRuntime();
+    const auto topology = SceneTopology(runtime.Catalog(), runtime.State().panes);
+    ASSERT_TRUE(runtime.RecordStableDockCommit(Pane(6), topology).IsOk());
+
+    auto closed = runtime.ClosePane(Pane(6), EditorWindowHostKind::PrimaryEditor, topology);
+    ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
+    const auto* applied = FindEffect<EditorApplyPaneDockTopologyEffect>(closed.Unwrap());
+    ASSERT_NE(applied, nullptr);
+
+    auto returned = runtime.ResolveReturnAnchor(Pane(6), Workspace(1), EditorWorkspaceKind::Scene,
+                                                applied->topology);
+    ASSERT_TRUE(returned.IsOk()) << returned.GetError().Message();
+    EXPECT_FALSE(returned.Unwrap().usedPreset);
+    EXPECT_EQ(returned.Unwrap().anchor.parentNode, scene_preset_nodes::Bottom);
+    EXPECT_EQ(returned.Unwrap().anchor.placement, EditorDockPlacementRelative::Tab);
+    EXPECT_EQ(returned.Unwrap().anchor.tabIndex, 1U);
+}
+
 TEST(EditorPaneRuntime, ClosingHierarchyCollapsesRightStackAndUsesPresetWhenAnchorExpires) {
     auto runtime = CreateSceneRuntime();
     const auto topology = SceneTopology(runtime.Catalog(), runtime.State().panes);

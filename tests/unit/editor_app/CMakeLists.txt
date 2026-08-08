@@ -244,6 +244,15 @@ duct_add_gtest(duct_test_editor_scene_panel_integration
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_utility_pane_integration
+    SOURCES test_editor_utility_pane_integration.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+        duct_test_shared
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_workspace_host_reducer
     SOURCES test_editor_workspace_host_reducer.cpp
     LIBS

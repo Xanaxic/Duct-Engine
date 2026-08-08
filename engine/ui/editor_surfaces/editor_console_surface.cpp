@@ -255,6 +255,18 @@ auto ValidateEditorConsoleModel(const EditorConsoleModel& model) -> Result<void>
 
 auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                        const EditorConsoleDesc& desc) -> Result<EditorConsoleResult> {
+    DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
+    if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
+        DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.rect,
+                                                       .availability = desc.availability,
+                                                       .titleFont = desc.fonts.body,
+                                                       .bodyFont = desc.fonts.annotation,
+                                                       .background = desc.style.canvas,
+                                                       .titleColor = desc.style.text,
+                                                       .reasonColor = desc.style.textMuted,
+                                                       .uiScale = desc.uiScale}));
+        return Result<EditorConsoleResult>::Ok(EditorConsoleResult{});
+    }
     DUCT_TRY(ValidateEditorConsoleModel(desc.model));
     if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || desc.rect.Width() <= 0.0F ||
         desc.rect.Height() <= (kToolbarHeight + kInputBarHeight) * desc.uiScale ||

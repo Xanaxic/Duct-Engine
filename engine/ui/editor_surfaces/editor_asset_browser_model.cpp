@@ -42,7 +42,7 @@ IsValidThumbnailSize(EditorAssetBrowserThumbnailSize thumbnailSize) noexcept -> 
 [[nodiscard]] constexpr auto IsValidPreviewKind(EditorAssetBrowserPreviewKind preview) noexcept
     -> bool {
     return static_cast<std::size_t>(preview) <=
-           static_cast<std::size_t>(EditorAssetBrowserPreviewKind::Texture);
+           static_cast<std::size_t>(EditorAssetBrowserPreviewKind::Generic);
 }
 
 [[nodiscard]] auto ContainsCaseInsensitive(std::string_view value, std::string_view query) -> bool {

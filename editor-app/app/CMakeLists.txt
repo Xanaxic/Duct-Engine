@@ -64,6 +64,12 @@ set(DUCT_EDITOR_APP_SOURCES
     product/projection/editor_inspector_projector.cpp
     product/projection/editor_scene_controls_projector.h
     product/projection/editor_scene_controls_projector.cpp
+    product/projection/editor_asset_browser_projector.h
+    product/projection/editor_asset_browser_projector.cpp
+    product/projection/editor_output_log_projector.h
+    product/projection/editor_output_log_projector.cpp
+    product/projection/editor_pane_service_projector.h
+    product/projection/editor_pane_service_projector.cpp
     product/dispatch/editor_scene_intent_dispatcher.h
     product/dispatch/editor_scene_intent_dispatcher.cpp
     product/dispatch/editor_hierarchy_intent_dispatcher.h
@@ -72,6 +78,10 @@ set(DUCT_EDITOR_APP_SOURCES
     product/dispatch/editor_inspector_intent_dispatcher.cpp
     product/dispatch/editor_scene_controls_intent_dispatcher.h
     product/dispatch/editor_scene_controls_intent_dispatcher.cpp
+    product/dispatch/editor_asset_browser_intent_dispatcher.h
+    product/dispatch/editor_asset_browser_intent_dispatcher.cpp
+    product/dispatch/editor_output_log_intent_dispatcher.h
+    product/dispatch/editor_output_log_intent_dispatcher.cpp
     workspace/editor_ids.h
     workspace/editor_workspace_model.h
     workspace/editor_workspace_host_reducer.h

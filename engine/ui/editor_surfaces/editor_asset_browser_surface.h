@@ -4,6 +4,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_asset_browser_model.h"
+#include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
@@ -33,6 +34,13 @@ struct EditorAssetBrowserUiState {
     float contentScroll = 0.0F;
     bool sourcesOpen = true;
     EditorAssetBrowserMenu openMenu = EditorAssetBrowserMenu::None;
+};
+
+struct EditorAssetBrowserCapabilities {
+    bool importAssets = true;
+    bool createFolder = true;
+    bool createMaterial = true;
+    bool createPrefab = true;
 };
 
 struct EditorAssetBrowserFonts {
@@ -74,6 +82,8 @@ struct EditorAssetBrowserDesc {
     EditorAssetBrowserUiState uiState{};
     EditorAssetBrowserFonts fonts{};
     EditorAssetBrowserStyle style{};
+    EditorSurfaceAvailability availability{};
+    EditorAssetBrowserCapabilities capabilities{};
     dgui::DguiInputState input{};
     float uiScale = 1.0F;
     bool interactionEnabled = true;

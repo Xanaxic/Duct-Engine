@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
+#include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <array>
@@ -134,6 +135,7 @@ struct EditorProfilerWorkspaceDesc {
     EditorProfilerWorkspaceModel model{};
     EditorProfilerWorkspaceFonts fonts{};
     EditorProfilerWorkspaceStyle style{};
+    EditorSurfaceAvailability availability{};
     float uiScale = 1.0F;
     bool interactionEnabled = true;
 };
@@ -149,6 +151,7 @@ struct EditorProfilerPaneSurfaceDesc {
     EditorProfilerWorkspaceModel model{};
     EditorProfilerWorkspaceFonts fonts{};
     EditorProfilerWorkspaceStyle style{};
+    EditorSurfaceAvailability availability{};
     EditorProfilerPaneSurfaceMetrics metrics{};
     float uiScale = 1.0F;
     bool interactionEnabled = true;

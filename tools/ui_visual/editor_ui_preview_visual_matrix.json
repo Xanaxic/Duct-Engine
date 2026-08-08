@@ -10,6 +10,13 @@
       "baseline_id": "scene-default__dpi100__maximized__2560x1392"
     },
     {
+      "id": "pane-asset-browser-list",
+      "status": "implemented",
+      "required_host_kind": "primary-editor",
+      "operation": "view-mode",
+      "baseline_id": "asset-browser-list__dpi100__maximized__2560x1392"
+    },
+    {
       "id": "workspace-materials-default",
       "status": "implemented",
       "required_host_kind": "primary-editor",
@@ -171,6 +178,20 @@
       "pixel_sha256": "9F979E90D51623BA00ACB07F836199664EF5139478D4D3BB69C65CC67F10A5FD",
       "png_sha256": "33D336F265232B373C15400649E34B8BBDB4027FB11992197FBBEFF3F900986E",
       "baseline": "tools/ui_visual/baselines/editor_ui_preview/scene-default__dpi100__maximized__2560x1392.png"
+    },
+    {
+      "id": "asset-browser-list__dpi100__maximized__2560x1392",
+      "scenario": "asset-browser-list",
+      "dpi_percent": 100,
+      "display_width": 2560,
+      "display_height": 1440,
+      "window_state": "maximized",
+      "client_width": 2560,
+      "client_height": 1392,
+      "stable_capture_count": 3,
+      "pixel_sha256": "EF9D40236D31F2EAED1698824BF687034D2C2A425F16342AE6F01E4E5F586334",
+      "png_sha256": "DBBFE607AFE21AA47D0D4762E01CB64591CC91D773B15760921B5834E40DFEFB",
+      "baseline": "tools/ui_visual/baselines/editor_ui_preview/asset-browser-list__dpi100__maximized__2560x1392.png"
     },
     {
       "id": "scene-move__dpi100__maximized__2560x1392",

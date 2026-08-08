@@ -12,6 +12,7 @@ REQUIRED_CONTRACT_SCENARIOS = {
     "workspace-materials-default",
     "workspace-animation-default",
     "workspace-profiler-default",
+    "pane-asset-browser-list",
     "pane-hierarchy-detached",
     "pane-inspector-fills-right",
     "pane-right-stack-empty",
@@ -83,12 +84,12 @@ def test_planned_scenarios_cannot_reference_approved_png_baselines() -> None:
             assert scenario["baseline_id"] in baseline_ids
 
 
-def test_existing_approved_baseline_corpus_remains_exactly_version_two() -> None:
+def test_approved_baseline_corpus_remains_exactly_version_two() -> None:
     matrix = _matrix()
 
     assert matrix["version"] == 2
     assert matrix["capture_contract"] == "app-owned-gpu-readback"
-    assert len(matrix["baselines"]) == 25
+    assert len(matrix["baselines"]) == 26
     for baseline in matrix["baselines"]:
         assert baseline["pixel_sha256"]
         assert baseline["png_sha256"]
