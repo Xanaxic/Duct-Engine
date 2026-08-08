@@ -321,6 +321,73 @@ auto BuildEditorSceneWorkspacePreset(const EditorPaneCatalog& catalog,
     return Result<dgui::DguiDockTopologySnapshot>::Ok(std::move(topology));
 }
 
+auto ResizeEditorDockGroup(EditorDockGroupResizeRequest request)
+    -> Result<EditorDockGroupResizeResult> {
+    if (!request.groupNode.IsValid() || !std::isfinite(request.expandedExtent) ||
+        !std::isfinite(request.collapsedExtent) || !std::isfinite(request.siblingMinimumExtent) ||
+        !std::isfinite(request.uiScale) || request.collapsedExtent <= 0.0F ||
+        request.expandedExtent <= request.collapsedExtent || request.siblingMinimumExtent <= 0.0F ||
+        request.uiScale <= 0.0F) {
+        return InvalidData<EditorDockGroupResizeResult>(
+            "Dock group resize requires valid identity and logical extents");
+    }
+    auto valid = dgui::ValidateDguiDockTopology(request.topology);
+    if (valid.IsErr()) {
+        return Result<EditorDockGroupResizeResult>::Err(std::move(valid).TakeError());
+    }
+
+    auto group = std::ranges::find(request.topology.nodes, request.groupNode,
+                                   &dgui::DguiDockSemanticNode::id);
+    if (group == request.topology.nodes.end() ||
+        std::get_if<dgui::DguiDockLeafNode>(&group->content) == nullptr) {
+        return InvalidData<EditorDockGroupResizeResult>(
+            "Dock group resize requires an existing semantic leaf");
+    }
+    auto parent = std::ranges::find_if(request.topology.nodes, [&](const auto& node) {
+        const auto* split = std::get_if<dgui::DguiDockSplitNode>(&node.content);
+        return split != nullptr &&
+               (split->firstChild == request.groupNode || split->secondChild == request.groupNode);
+    });
+    auto* split = parent != request.topology.nodes.end()
+                      ? std::get_if<dgui::DguiDockSplitNode>(&parent->content)
+                      : nullptr;
+    if (split == nullptr || split->axis != dgui::DguiDockSplitAxis::Vertical) {
+        return InvalidData<EditorDockGroupResizeResult>(
+            "Dock group resize requires a direct vertical split parent");
+    }
+
+    const float parentExtent = parent->rect.Height();
+    const float currentExtent = group->rect.Height();
+    if (!std::isfinite(parentExtent) || parentExtent <= 0.0F || !std::isfinite(currentExtent) ||
+        currentExtent < 0.0F) {
+        return InvalidData<EditorDockGroupResizeResult>(
+            "Dock group resize requires observed dock geometry");
+    }
+    const float collapsedOutput = request.collapsedExtent * request.uiScale;
+    const float maximumOutput = parentExtent - request.siblingMinimumExtent * request.uiScale;
+    if (maximumOutput <= collapsedOutput) {
+        return InvalidData<EditorDockGroupResizeResult>(
+            "Dock group resize cannot preserve the sibling minimum extent");
+    }
+
+    float rememberedExpandedExtent = request.expandedExtent;
+    if (!request.expanded && currentExtent > collapsedOutput) {
+        rememberedExpandedExtent = currentExtent / request.uiScale;
+    }
+    const float requestedOutput =
+        (request.expanded ? rememberedExpandedExtent : request.collapsedExtent) * request.uiScale;
+    const float targetOutput = std::clamp(requestedOutput, collapsedOutput, maximumOutput);
+    const bool groupIsFirst = split->firstChild == request.groupNode;
+    split->splitRatio =
+        groupIsFirst ? targetOutput / parentExtent : 1.0F - targetOutput / parentExtent;
+
+    DUCT_TRY(dgui::ValidateDguiDockTopology(request.topology));
+    return Result<EditorDockGroupResizeResult>::Ok({
+        .topology = std::move(request.topology),
+        .rememberedExpandedExtent = rememberedExpandedExtent,
+    });
+}
+
 namespace {
 
 using PaneGroups = std::unordered_map<EditorPaneKind, std::vector<const EditorPaneInstanceState*>>;

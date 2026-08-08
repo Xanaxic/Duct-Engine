@@ -188,6 +188,59 @@ TEST(EditorWorkspacePresets, LogicalPaneSizesStayStableAtFullHdAndTwoK) {
     }
 }
 
+TEST(EditorWorkspacePresets, BottomGroupCollapsePreservesItsExpandedHeightAndViewportMinimum) {
+    auto catalog = EditorPaneCatalog::CreateBuiltIn();
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    const auto panes = ScenePanes();
+    auto preset = Build(catalog.Unwrap(), panes, 2560.0F, 1200.0F);
+    ASSERT_TRUE(preset.IsOk()) << preset.GetError().Message();
+
+    auto topology = preset.Unwrap();
+    auto* workArea = std::ranges::find(topology.nodes, scene_preset_nodes::WorkArea,
+                                       &duct::dgui::DguiDockSemanticNode::id)
+                         .operator->();
+    auto* main = std::ranges::find(topology.nodes, scene_preset_nodes::Main,
+                                   &duct::dgui::DguiDockSemanticNode::id)
+                     .operator->();
+    auto* bottom = std::ranges::find(topology.nodes, scene_preset_nodes::Bottom,
+                                     &duct::dgui::DguiDockSemanticNode::id)
+                       .operator->();
+    workArea->rect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = 2226.0F, .y = 1200.0F}};
+    main->rect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = 2226.0F, .y = 900.0F}};
+    bottom->rect = {.min = {.x = 0.0F, .y = 900.0F}, .max = {.x = 2226.0F, .y = 1200.0F}};
+
+    auto collapsed = ResizeEditorDockGroup({.topology = topology,
+                                            .groupNode = scene_preset_nodes::Bottom,
+                                            .expandedExtent = 300.0F,
+                                            .collapsedExtent = 24.0F,
+                                            .siblingMinimumExtent = 270.0F,
+                                            .uiScale = 1.0F,
+                                            .expanded = false});
+    ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
+    EXPECT_FLOAT_EQ(collapsed.Unwrap().rememberedExpandedExtent, 300.0F);
+    const auto* collapsedWorkArea =
+        Split(collapsed.Unwrap().topology, scene_preset_nodes::WorkArea);
+    ASSERT_NE(collapsedWorkArea, nullptr);
+    EXPECT_NEAR((1.0F - collapsedWorkArea->splitRatio) * 1200.0F, 24.0F, 0.01F);
+
+    auto collapsedTopology = collapsed.Unwrap().topology;
+    auto collapsedBottom = std::ranges::find(collapsedTopology.nodes, scene_preset_nodes::Bottom,
+                                             &duct::dgui::DguiDockSemanticNode::id);
+    ASSERT_NE(collapsedBottom, collapsedTopology.nodes.end());
+    collapsedBottom->rect = {.min = {.x = 0.0F, .y = 1176.0F}, .max = {.x = 2226.0F, .y = 1200.0F}};
+    auto expanded = ResizeEditorDockGroup({.topology = std::move(collapsedTopology),
+                                           .groupNode = scene_preset_nodes::Bottom,
+                                           .expandedExtent = 300.0F,
+                                           .collapsedExtent = 24.0F,
+                                           .siblingMinimumExtent = 270.0F,
+                                           .uiScale = 1.0F,
+                                           .expanded = true});
+    ASSERT_TRUE(expanded.IsOk()) << expanded.GetError().Message();
+    const auto* expandedWorkArea = Split(expanded.Unwrap().topology, scene_preset_nodes::WorkArea);
+    ASSERT_NE(expandedWorkArea, nullptr);
+    EXPECT_NEAR((1.0F - expandedWorkArea->splitRatio) * 1200.0F, 300.0F, 0.01F);
+}
+
 TEST(EditorWorkspacePresets, RightStackCollapsesForOneOrZeroRemainingPanes) {
     auto catalog = EditorPaneCatalog::CreateBuiltIn();
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
