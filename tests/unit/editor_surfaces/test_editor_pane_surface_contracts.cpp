@@ -53,7 +53,10 @@ TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
     EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
 
     desc.contentRect.max.x = 31.9F;
-    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsErr());
+    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+
+    desc.model.contextDeckOpen = true;
+    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
 }
 
 TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect) {

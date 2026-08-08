@@ -266,7 +266,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
         if (active || interaction.Unwrap().hovered) {
             auto surface =
                 Fill(context, tab,
-                     active ? context.desc.style.surfaceSelected : context.desc.style.raisedHover,
+                     active ? context.desc.style.tabSelected : context.desc.style.raisedHover,
                      Scaled(context, 2.0F));
             if (surface.IsErr()) {
                 return surface;
@@ -412,28 +412,33 @@ constexpr std::array<std::string_view, 3> kTabIds{
         });
     }
 
+    const bool hidden = !row.visible;
     if (row.selected || rowInteraction.Unwrap().hovered) {
-        auto background = Fill(context, rowRect,
-                               row.selected ? context.desc.style.surfaceSelected
-                                            : context.desc.style.raisedHover);
+        const dgui::DguiColor baseBackground =
+            row.selected ? context.desc.style.surfaceSelected : context.desc.style.raisedHover;
+        auto background =
+            Fill(context, rowRect, hidden ? WithAlpha(baseBackground, 144) : baseBackground);
         if (background.IsErr()) {
             return background;
         }
         if (row.selected) {
             auto accent =
                 Fill(context, {rowRect.x, rowRect.y, Scaled(context, 2.0F), rowRect.height},
-                     context.desc.style.accent);
+                     hidden ? WithAlpha(context.desc.style.accent, 128)
+                            : context.desc.style.accent);
             if (accent.IsErr()) {
                 return accent;
             }
         }
     }
 
+    const dgui::DguiColor hiddenContent = WithAlpha(context.desc.style.textMuted, 160);
     if (row.expandable) {
         auto chevron = context.canvas.AddIcon(
             row.expanded ? ui_theme::EditorIconRole::EditorChevronDown
                          : ui_theme::EditorIconRole::EditorChevronRight,
-            Min(chevronRect), Max(chevronRect), context.desc.style.textMuted);
+            Min(chevronRect), Max(chevronRect),
+            hidden ? hiddenContent : context.desc.style.textMuted);
         if (chevron.IsErr()) {
             return chevron;
         }
@@ -441,16 +446,16 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const Rect iconRect{rowRect.x + indent + Scaled(context, 15.0F),
                         rowRect.y + Scaled(context, 4.0F), Scaled(context, 15.0F),
                         Scaled(context, 15.0F)};
+    const dgui::DguiColor rowForeground =
+        hidden ? hiddenContent
+               : (row.selected ? context.desc.style.text : context.desc.style.textSecondary);
     auto icon = context.canvas.AddIcon(IconForKind(row.kind), Min(iconRect), Max(iconRect),
-                                       row.selected ? context.desc.style.text
-                                                    : context.desc.style.textSecondary);
+                                       rowForeground);
     if (icon.IsErr()) {
         return icon;
     }
     auto label = TextVerticalCenter(context, context.desc.fonts.body, rowRect, row.label,
-                                    row.selected ? context.desc.style.text
-                                                 : context.desc.style.textSecondary,
-                                    (indent / context.scale) + 35.0F, kFontBody);
+                                    rowForeground, (indent / context.scale) + 35.0F, kFontBody);
     if (label.IsErr()) {
         return label;
     }
@@ -463,7 +468,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
             ? (eyeInteraction.Unwrap().hovered ? context.desc.style.text
                                                : context.desc.style.textMuted)
             : (eyeInteraction.Unwrap().hovered ? context.desc.style.textSecondary
-                                               : WithAlpha(context.desc.style.textMuted, 88)));
+                                               : hiddenContent));
     if (eye.IsErr()) {
         return eye;
     }
@@ -473,9 +478,12 @@ constexpr std::array<std::string_view, 3> kTabIds{
         !row.lockActionEnabled ? WithAlpha(context.desc.style.textMuted, 48)
         : row.locked
             ? (lockInteraction.Unwrap().hovered ? context.desc.style.text
-                                                : context.desc.style.textSecondary)
+                                                : hidden ? hiddenContent
+                                                         : context.desc.style.textSecondary)
             : (lockInteraction.Unwrap().hovered ? context.desc.style.textSecondary
-                                                : WithAlpha(context.desc.style.textMuted, 72)));
+                                                : hidden
+                                                    ? hiddenContent
+                                                    : WithAlpha(context.desc.style.textMuted, 72)));
 }
 
 [[nodiscard]] auto DrawRows(DrawContext& context, const Rect& panel,

@@ -163,7 +163,7 @@ TEST(EditorWorkspacePresets, SceneDefaultBuildsExactSemanticTreeAndCodeDerivedSi
     EXPECT_EQ(main->secondChild, scene_preset_nodes::Documents);
     EXPECT_NEAR(main->splitRatio * (2560.0F - 334.0F), 263.0F, 0.01F);
     EXPECT_EQ(right->axis, duct::dgui::DguiDockSplitAxis::Vertical);
-    EXPECT_FLOAT_EQ(right->splitRatio, 0.32F);
+    EXPECT_FLOAT_EQ(right->splitRatio, 0.42F);
     const auto* documents = Leaf(topology, scene_preset_nodes::Documents);
     const auto* bottom = Leaf(topology, scene_preset_nodes::Bottom);
     ASSERT_NE(documents, nullptr);
@@ -277,7 +277,7 @@ TEST(EditorWorkspacePresets, ToolboxDeckCollapseAndDetachExpandTheCentralArea) {
     auto railOnly = Build(catalog.Unwrap(), panes);
     ASSERT_TRUE(railOnly.IsOk()) << railOnly.GetError().Message();
     EXPECT_NEAR(Split(railOnly.Unwrap(), scene_preset_nodes::Main)->splitRatio * (2560.0F - 334.0F),
-                33.0F, 0.01F);
+                40.0F, 0.01F);
 
     panes = ScenePanes();
     panes[0].windowHost = Window(22);

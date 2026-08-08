@@ -12,6 +12,11 @@ namespace duct::dgui {
 
 class DguiDockRuntime;
 
+enum class DguiDockPaneScrollOwner : std::uint8_t {
+    NativeWindow,
+    PaneContent,
+};
+
 struct DguiDockPaneDesc {
     DguiDockHostId host;
     DguiDockPaneId id;
@@ -19,6 +24,9 @@ struct DguiDockPaneDesc {
     std::string_view title;
     std::string_view stableWindowId;
     std::optional<ui_theme::EditorIconRole> iconRole;
+    DguiDockPaneScrollOwner scrollOwner = DguiDockPaneScrollOwner::NativeWindow;
+    bool iconOnlyWhenDocked = false;
+    bool floatingCloseButton = false;
     bool* open = nullptr;
 };
 
@@ -28,6 +36,8 @@ struct DguiDockPaneResult {
     bool hovered = false;
     bool docked = false;
     bool rawFloating = false;
+    bool tabPressed = false;
+    bool closeRequested = false;
     DguiRect contentRect;
     DguiPlatformViewportId platformViewport;
     float dpiScale = 1.0F;

@@ -357,9 +357,20 @@ auto EditorPaneRuntime::ClosePane(EditorPaneInstanceId pane, EditorWindowHostKin
     if (!definition.Unwrap().get().canClose) {
         return InvalidData<EditorPaneRuntimeMutation>("Pane definition does not allow close");
     }
-    auto anchor = CaptureAnchor(state_, *instance, topology);
-    if (anchor.IsErr()) {
-        return Result<EditorPaneRuntimeMutation>::Err(std::move(anchor).TakeError());
+    EditorDockReturnAnchor anchor;
+    const auto* observedPane = FindDockPane(topology, instance->dockPane);
+    if (observedPane != nullptr && observedPane->rawFloating && !observedPane->docked) {
+        if (!instance->returnAnchor.has_value() || !BasicAnchorValid(*instance->returnAnchor)) {
+            return InvalidData<EditorPaneRuntimeMutation>(
+                "Raw-floating pane close requires its last stable dock anchor");
+        }
+        anchor = *instance->returnAnchor;
+    } else {
+        auto captured = CaptureAnchor(state_, *instance, topology);
+        if (captured.IsErr()) {
+            return Result<EditorPaneRuntimeMutation>::Err(std::move(captured).TakeError());
+        }
+        anchor = std::move(captured).Unwrap();
     }
     auto removed = dgui::RemoveDguiDockPane(topology, instance->dockPane);
     if (removed.IsErr()) {
@@ -367,7 +378,7 @@ auto EditorPaneRuntime::ClosePane(EditorPaneInstanceId pane, EditorWindowHostKin
     }
     const auto sourceWindow = *instance->windowHost;
     const auto sourceDock = *instance->dockHost;
-    instance->returnAnchor = std::move(anchor).Unwrap();
+    instance->returnAnchor = std::move(anchor);
     instance->open = false;
     instance->windowHost.reset();
     instance->dockHost.reset();

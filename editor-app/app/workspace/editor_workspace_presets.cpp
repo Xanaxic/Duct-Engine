@@ -18,7 +18,7 @@ namespace duct::editor {
 
 namespace {
 
-constexpr float kHierarchyShare = 0.32F;
+constexpr float kHierarchyShare = 0.42F;
 
 template <typename T> [[nodiscard]] auto InvalidData(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);

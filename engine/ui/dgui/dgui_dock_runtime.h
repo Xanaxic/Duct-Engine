@@ -5,12 +5,29 @@
 #include "engine/ui/dgui/dgui_dock_host.h"
 #include "engine/ui/dgui/dgui_dock_pane.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
+#include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/dgui/dgui_scoped_dock_layout.h"
 
 #include <memory>
 #include <vector>
 
 namespace duct::dgui {
+
+struct DguiDockTabWellAccessoryDesc {
+    DguiDockHostId host;
+    DguiDockSemanticNodeId semanticNode;
+    DguiId id;
+    float width = 0.0F;
+    float rightInset = 0.0F;
+    bool disabled = false;
+};
+
+struct DguiDockTabWellAccessoryResult {
+    DguiRect tabWellRect{};
+    DguiRect accessoryRect{};
+    DguiInteractionResult interaction{};
+    bool visible = false;
+};
 
 class DguiDockRuntime final {
   public:
@@ -26,6 +43,9 @@ class DguiDockRuntime final {
         -> Result<DguiDockHostScope>;
     [[nodiscard]] auto BeginPane(const DguiContext& context, const DguiDockPaneDesc& desc)
         -> Result<DguiDockPaneScope>;
+    [[nodiscard]] auto SubmitTabWellAccessory(const DguiContext& context,
+                                              const DguiDockTabWellAccessoryDesc& desc)
+        -> Result<DguiDockTabWellAccessoryResult>;
 
     [[nodiscard]] auto Topology(DguiDockHostId host) const -> Result<DguiDockTopologySnapshot>;
     [[nodiscard]] auto ConsumeTopologyEvents(DguiDockHostId host)

@@ -145,6 +145,7 @@ struct HierarchyFixture {
                    .inset = 0xFF101010U,
                    .border = 0xFF303030U,
                    .raisedHover = 0xFF282828U,
+                   .tabSelected = 0xFF202020U,
                    .surfaceSelected = 0xFF302820U,
                    .accent = 0xFF0080FFU,
                    .text = 0xFFFFFFFFU,

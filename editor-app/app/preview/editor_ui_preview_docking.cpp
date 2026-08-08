@@ -167,6 +167,7 @@ auto EditorUiPreviewDocking::EnsurePreset(EditorWorkspaceKind kind, dgui::DguiVe
                                                                     .panes = panes}));
     workspace.presetExtent = extent;
     workspace.presetDirty = false;
+    workspace.appliedWorkTrayOpen = true;
     ++workspace.topologyRevision;
     return Result<void>::Ok();
 }
@@ -196,6 +197,73 @@ auto EditorUiPreviewDocking::SetToolboxExpanded(EditorWorkspaceKind kind, bool e
     return Result<void>::Ok();
 }
 
+auto EditorUiPreviewDocking::SynchronizeWorkTrayOpen(EditorWorkspaceKind kind, bool open,
+                                                     float uiScale, float collapsedExtent)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(auto workspaceRef, Workspace(kind));
+    auto& workspace = workspaceRef.get();
+    if (kind != EditorWorkspaceKind::Scene) {
+        return open ? Result<void>::Ok()
+                    : InvalidState("Only the Scene workspace owns a collapsible Work Tray");
+    }
+    if (!std::isfinite(collapsedExtent) || collapsedExtent <= 0.0F) {
+        return InvalidState("Work Tray collapse requires a positive tab-bar extent");
+    }
+    if (workspace.appliedWorkTrayOpen == open || !workspace.topology.has_value()) {
+        return Result<void>::Ok();
+    }
+
+    const auto group = std::ranges::find(workspace.topology->nodes, scene_preset_nodes::Bottom,
+                                         &dgui::DguiDockSemanticNode::id);
+    if (group == workspace.topology->nodes.end()) {
+        return InvalidState("Scene workspace is missing its Work Tray dock group");
+    }
+    DUCT_TRY_ASSIGN(auto viewportDefinition,
+                    paneRuntime_.Catalog().Definition(EditorPaneKind::SceneViewport));
+    if (group->rect.Height() <= 0.0F) {
+        const auto parent = std::ranges::find_if(workspace.topology->nodes, [&](const auto& node) {
+            const auto* split = std::get_if<dgui::DguiDockSplitNode>(&node.content);
+            return split != nullptr && (split->firstChild == scene_preset_nodes::Bottom ||
+                                        split->secondChild == scene_preset_nodes::Bottom);
+        });
+        auto* split = parent != workspace.topology->nodes.end()
+                          ? std::get_if<dgui::DguiDockSplitNode>(&parent->content)
+                          : nullptr;
+        const float parentOutputExtent = workspace.presetExtent.y * uiScale;
+        const float collapsedOutputExtent = collapsedExtent * uiScale;
+        const float siblingMinimumOutput =
+            viewportDefinition.get().minimumExtent.height * uiScale;
+        if (split == nullptr || split->axis != dgui::DguiDockSplitAxis::Vertical ||
+            !std::isfinite(parentOutputExtent) ||
+            parentOutputExtent <= collapsedOutputExtent + siblingMinimumOutput) {
+            return InvalidState(
+                "Work Tray collapse cannot initialize its rebuilt preset geometry");
+        }
+        const bool groupIsFirst = split->firstChild == scene_preset_nodes::Bottom;
+        split->splitRatio = groupIsFirst ? collapsedOutputExtent / parentOutputExtent
+                                         : 1.0F - collapsedOutputExtent / parentOutputExtent;
+        DUCT_TRY(dgui::ValidateDguiDockTopology(*workspace.topology));
+        workspace.appliedWorkTrayOpen = false;
+        ++workspace.topologyRevision;
+        return Result<void>::Ok();
+    }
+
+    DUCT_TRY_ASSIGN(auto resized,
+                    ResizeEditorDockGroup(
+                        {.topology = *workspace.topology,
+                         .groupNode = scene_preset_nodes::Bottom,
+                         .expandedExtent = workspace.rememberedWorkTrayHeight,
+                         .collapsedExtent = collapsedExtent,
+                         .siblingMinimumExtent = viewportDefinition.get().minimumExtent.height,
+                         .uiScale = uiScale,
+                         .expanded = open}));
+    workspace.topology = std::move(resized.topology);
+    workspace.rememberedWorkTrayHeight = resized.rememberedExpandedExtent;
+    workspace.appliedWorkTrayOpen = open;
+    ++workspace.topologyRevision;
+    return Result<void>::Ok();
+}
+
 auto EditorUiPreviewDocking::SetActiveDocument(EditorWorkspaceKind kind,
                                                dgui::DguiDockSemanticNodeId node,
                                                dgui::DguiDockPaneId pane) -> Result<void> {
@@ -218,6 +286,37 @@ auto EditorUiPreviewDocking::SetActiveDocument(EditorWorkspaceKind kind,
     }
     leaf->activeTab = pane;
     ++workspace.topologyRevision;
+    return Result<void>::Ok();
+}
+
+auto EditorUiPreviewDocking::ClosePane(EditorWorkspaceKind kind, EditorPaneInstanceId pane,
+                                       const dgui::DguiDockTopologySnapshot& topology)
+    -> Result<void> {
+    const auto instance =
+        std::ranges::find(paneRuntime_.State().panes, pane, &EditorPaneInstanceState::id);
+    if (instance == paneRuntime_.State().panes.end() || instance->workspaceKind != kind ||
+        instance->dockHost != topology.host) {
+        return InvalidState("Preview pane close does not match its workspace dock host");
+    }
+    DUCT_TRY_ASSIGN(auto mutation,
+                    paneRuntime_.ClosePane(pane, EditorWindowHostKind::PrimaryEditor, topology));
+    std::optional<dgui::DguiDockTopologySnapshot> nextTopology;
+    for (auto& effect : mutation.effects) {
+        if (auto* applied = std::get_if<EditorApplyPaneDockTopologyEffect>(&effect)) {
+            nextTopology = std::move(applied->topology);
+            continue;
+        }
+        if (std::holds_alternative<EditorPersistPaneLayoutEffect>(effect)) {
+            continue;
+        }
+        return InvalidState("Primary preview pane close produced an unsupported host effect");
+    }
+    if (!nextTopology.has_value()) {
+        return InvalidState("Primary preview pane close did not produce a dock topology");
+    }
+    DUCT_TRY_ASSIGN(auto workspaceRef, Workspace(kind));
+    workspaceRef.get().topology = std::move(nextTopology);
+    ++workspaceRef.get().topologyRevision;
     return Result<void>::Ok();
 }
 

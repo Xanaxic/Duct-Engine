@@ -115,9 +115,30 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
 }
 
 [[nodiscard]] auto ToolRailRect(const EditorToolboxPaneDesc& desc) noexcept -> dgui::DguiRect {
+    if (!desc.model.contextDeckOpen) {
+        return desc.contentRect;
+    }
     return {.min = desc.contentRect.min,
-            .max = {.x = desc.contentRect.min.x + desc.metrics.toolRailWidth * desc.uiScale,
+            .max = {.x = std::min(desc.contentRect.max.x,
+                                  desc.contentRect.min.x +
+                                      desc.metrics.toolRailWidth * desc.uiScale),
                     .y = desc.contentRect.max.y}};
+}
+
+[[nodiscard]] auto ToolRailMetrics(const EditorToolboxPaneDesc& desc,
+                                   const dgui::DguiRect& railRect) noexcept
+    -> editor_widgets::DuctToolRailMetrics {
+    editor_widgets::DuctToolRailMetrics metrics{};
+    if (desc.model.contextDeckOpen) {
+        return metrics;
+    }
+
+    const float logicalWidth = railRect.Width() / desc.uiScale;
+    const float centeredOffset = std::max(0.0F, (logicalWidth - desc.metrics.toolRailWidth) * 0.5F);
+    metrics.sideInset += centeredOffset;
+    metrics.dividerStartInset += centeredOffset;
+    metrics.dividerEndInset += centeredOffset;
+    return metrics;
 }
 
 [[nodiscard]] auto ContextDeckRect(const EditorToolboxPaneDesc& desc) noexcept -> dgui::DguiRect {
@@ -150,18 +171,6 @@ auto ValidateEditorToolboxPane(const EditorToolboxPaneDesc& desc) -> Result<void
                                  "Toolbox pane requires valid geometry, scale, and tool state",
                                  ErrorSubsystem::Editor);
     }
-    const float requiredWidth = desc.metrics.toolRailWidth * desc.uiScale;
-    constexpr float kNativePaneRoundingTolerance = 1.0F;
-    if (desc.contentRect.Width() + kNativePaneRoundingTolerance < requiredWidth ||
-        (desc.model.contextDeckOpen &&
-         desc.contentRect.Width() + kNativePaneRoundingTolerance <=
-             (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Toolbox pane content does not fit its requested state: width=" +
-                                     std::to_string(desc.contentRect.Width()) +
-                                     ", required=" + std::to_string(requiredWidth),
-                                 ErrorSubsystem::Editor);
-    }
     for (std::size_t index = 0; index < desc.model.contextDecks.size(); ++index) {
         DUCT_TRY(ValidateEditorSceneContextDeckModel(desc.model.contextDecks[index]));
         DUCT_TRY_ASSIGN(auto tool, EditorSceneContextDeckTool(desc.model.contextDecks[index]));
@@ -187,9 +196,10 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
         result.intents.emplace_back(EditorSelectToolboxToolIntent{effectiveTool});
     }
 
+    const dgui::DguiRect railRect = ToolRailRect(desc);
     const editor_widgets::DuctToolRailDesc railDesc{
         .id = {.value = "scene-tool-rail"},
-        .rect = ToolRailRect(desc),
+        .rect = railRect,
         .items = kSceneTools,
         .itemEnabled = desc.model.toolEnabled,
         .selectedIndex = EditorSceneToolIndex(effectiveTool),
@@ -201,6 +211,7 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
                 .active = desc.model.contextDeckOpen},
         .interactionEnabled = desc.interactionEnabled,
         .scale = desc.uiScale,
+        .metrics = ToolRailMetrics(desc, railRect),
         .style = BuildToolRailStyle(desc),
     };
     DUCT_TRY_ASSIGN(auto rail,
@@ -222,7 +233,10 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
             EditorSetToolboxContextDeckOpenIntent{!desc.model.contextDeckOpen});
     }
 
-    if (desc.model.contextDeckOpen) {
+    const float contextDeckStart =
+        desc.contentRect.min.x +
+        (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale;
+    if (desc.model.contextDeckOpen && contextDeckStart < desc.contentRect.max.x) {
         const std::size_t toolIndex = EditorSceneToolIndex(effectiveTool);
         const auto& tool = kSceneTools[toolIndex];
         DUCT_TRY_ASSIGN(

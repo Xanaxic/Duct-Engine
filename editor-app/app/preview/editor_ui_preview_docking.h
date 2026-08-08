@@ -23,6 +23,8 @@ struct EditorUiPreviewDockWorkspaceState {
     dgui::DguiVec2 presetExtent{};
     std::uint64_t topologyRevision = 1;
     bool presetDirty = true;
+    bool appliedWorkTrayOpen = true;
+    float rememberedWorkTrayHeight = 300.0F;
 };
 
 class EditorUiPreviewDocking final {
@@ -48,9 +50,13 @@ class EditorUiPreviewDocking final {
         -> Result<void>;
     [[nodiscard]] auto ActivateWorkspace(EditorWorkspaceKind kind) -> Result<void>;
     [[nodiscard]] auto SetToolboxExpanded(EditorWorkspaceKind kind, bool expanded) -> Result<void>;
+    [[nodiscard]] auto SynchronizeWorkTrayOpen(EditorWorkspaceKind kind, bool open, float uiScale,
+                                               float collapsedExtent) -> Result<void>;
     [[nodiscard]] auto SetActiveDocument(EditorWorkspaceKind kind,
                                          dgui::DguiDockSemanticNodeId node,
                                          dgui::DguiDockPaneId pane) -> Result<void>;
+    [[nodiscard]] auto ClosePane(EditorWorkspaceKind kind, EditorPaneInstanceId pane,
+                                 const dgui::DguiDockTopologySnapshot& topology) -> Result<void>;
     [[nodiscard]] auto ObserveTopology(EditorWorkspaceKind kind,
                                        dgui::DguiDockTopologySnapshot topology) -> Result<void>;
 

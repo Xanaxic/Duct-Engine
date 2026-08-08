@@ -43,6 +43,7 @@ constexpr float kFontPanelTitle = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
 constexpr float kPanelRounding = 3.0F;
+constexpr float kContextDeckMinimumWidth = 112.0F;
 
 constexpr std::array kMaterialTools{
     editor_widgets::DuctToolRailItemDesc{.id = {.value = "material-tool-select"},
@@ -1127,9 +1128,9 @@ auto DrawEditorMaterialToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
     }
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
     const float gap = desc.metrics.paneGap * desc.uiScale;
-    if (desc.contentRect.Width() <= railWidth + gap) {
+    if (desc.contentRect.Width() < railWidth) {
         return Result<EditorMaterialWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Material Toolbox pane is too narrow for its content",
+            ErrorCode::InvalidData, "Material Toolbox pane is too narrow for its tool rail",
             ErrorSubsystem::Editor);
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
@@ -1147,6 +1148,10 @@ auto DrawEditorMaterialToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawToolRail(context));
+    const float deckWidth = desc.contentRect.Width() - railWidth - gap;
+    if (deckWidth < kContextDeckMinimumWidth * desc.uiScale) {
+        return Result<EditorMaterialWorkspaceResult>::Ok(std::move(context.result));
+    }
     DUCT_TRY(DrawDeck(context));
     return Result<EditorMaterialWorkspaceResult>::Ok(std::move(context.result));
 }

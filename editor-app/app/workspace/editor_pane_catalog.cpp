@@ -63,7 +63,7 @@ Definition(EditorPaneKind kind, std::string stableName, std::string title,
     using ui_theme::EditorIconRole;
     return {
         Definition(Toolbox, "workspace.toolbox", "Toolbox", EditorIconRole::EditorSelect,
-                   {33.0F, 240.0F}, {263.0F, 720.0F},
+                   {40.0F, 240.0F}, {263.0F, 720.0F},
                    {Placement(Scene, scene_preset_nodes::Toolbox),
                     Placement(Materials, materials_preset_nodes::Toolbox),
                     Placement(Animation, animation_preset_nodes::Toolbox),

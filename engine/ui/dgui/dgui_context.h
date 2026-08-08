@@ -14,6 +14,7 @@ class DguiRuntime;
 class DguiContext;
 class DguiChildScope;
 class DguiDockLayoutService;
+class DguiDockRuntime;
 enum class DguiSemanticTargetKind : std::uint8_t;
 
 namespace detail {
@@ -96,6 +97,7 @@ class DguiContext final {
     friend class DguiFrame;
     friend class DguiChildScope;
     friend class DguiDockLayoutService;
+    friend class DguiDockRuntime;
 };
 
 } // namespace duct::dgui

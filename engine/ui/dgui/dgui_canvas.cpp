@@ -55,11 +55,21 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI hit target requires an ID",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.rect.min.x) || !std::isfinite(desc.rect.min.y) ||
-        !std::isfinite(desc.rect.max.x) || !std::isfinite(desc.rect.max.y) ||
-        desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI hit target requires a finite non-empty rectangle",
+    const bool finite = std::isfinite(desc.rect.min.x) && std::isfinite(desc.rect.min.y) &&
+                        std::isfinite(desc.rect.max.x) && std::isfinite(desc.rect.max.y);
+    if (!finite || desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
+        std::string message = "DGUI hit target '";
+        message.append(desc.id.value);
+        message.append("' requires a finite non-empty rectangle: min=(");
+        message.append(std::to_string(desc.rect.min.x));
+        message.append(", ");
+        message.append(std::to_string(desc.rect.min.y));
+        message.append("), max=(");
+        message.append(std::to_string(desc.rect.max.x));
+        message.append(", ");
+        message.append(std::to_string(desc.rect.max.y));
+        message.push_back(')');
+        return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
                                  duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();

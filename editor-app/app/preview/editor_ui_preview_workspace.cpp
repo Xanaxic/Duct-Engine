@@ -28,7 +28,6 @@
 #include "engine/ui/editor_surfaces/editor_status_bar_surface.h"
 #include "engine/ui/editor_surfaces/editor_toolbox_pane_surface.h"
 #include "engine/ui/editor_surfaces/editor_workspace_surface.h"
-#include "engine/ui/editor_widgets/duct_pane_surface.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -226,51 +225,6 @@ constexpr float kFontAnnotation = 10.0F;
     -> const dgui::DguiDockSemanticNode* {
     const auto found = std::ranges::find(topology.nodes, id, &dgui::DguiDockSemanticNode::id);
     return found == topology.nodes.end() ? nullptr : &*found;
-}
-
-[[nodiscard]] auto ResolvePaneEdgesRecursive(const dgui::DguiDockTopologySnapshot& topology,
-                                             dgui::DguiDockSemanticNodeId nodeId,
-                                             dgui::DguiDockSemanticNodeId target,
-                                             editor_widgets::DuctPaneSurfaceEdges edges)
-    -> std::optional<editor_widgets::DuctPaneSurfaceEdges> {
-    if (nodeId == target) {
-        return edges;
-    }
-    const auto* node = FindTopologyNode(topology, nodeId);
-    if (node == nullptr) {
-        return std::nullopt;
-    }
-    const auto* split = std::get_if<dgui::DguiDockSplitNode>(&node->content);
-    if (split == nullptr) {
-        return std::nullopt;
-    }
-
-    auto firstEdges = edges;
-    auto secondEdges = edges;
-    if (split->axis == dgui::DguiDockSplitAxis::Horizontal) {
-        firstEdges.rightOuter = false;
-        secondEdges.leftOuter = false;
-    } else {
-        firstEdges.bottomOuter = false;
-        secondEdges.topOuter = false;
-    }
-    if (auto found = ResolvePaneEdgesRecursive(topology, split->firstChild, target, firstEdges)) {
-        return found;
-    }
-    return ResolvePaneEdgesRecursive(topology, split->secondChild, target, secondEdges);
-}
-
-[[nodiscard]] auto ResolvePaneEdges(const dgui::DguiDockTopologySnapshot& topology,
-                                    dgui::DguiDockPaneId pane)
-    -> editor_widgets::DuctPaneSurfaceEdges {
-    const auto paneTopology =
-        std::ranges::find(topology.panes, pane, &dgui::DguiDockPaneTopology::id);
-    if (paneTopology == topology.panes.end() || !paneTopology->semanticNode.has_value() ||
-        !topology.root.has_value()) {
-        return {};
-    }
-    return ResolvePaneEdgesRecursive(topology, *topology.root, *paneTopology->semanticNode, {})
-        .value_or(editor_widgets::DuctPaneSurfaceEdges{});
 }
 
 template <typename ChildIntent>
@@ -1111,6 +1065,7 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
                                 .inset = context.palette.inset,
                                 .border = context.palette.border,
                                 .raisedHover = context.palette.raisedHover,
+                                .tabSelected = context.palette.surfaceActive,
                                 .surfaceSelected = context.palette.surfaceSelected,
                                 .accent = context.palette.accent,
                                 .text = context.palette.text,
@@ -1591,6 +1546,34 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
                              ErrorSubsystem::Editor);
 }
 
+[[nodiscard]] constexpr auto OwnsPaneContentScrolling(EditorPaneKind kind) noexcept -> bool {
+    return kind == EditorPaneKind::Toolbox || kind == EditorPaneKind::Hierarchy ||
+           kind == EditorPaneKind::Inspector || kind == EditorPaneKind::AssetBrowser ||
+           kind == EditorPaneKind::Console || kind == EditorPaneKind::OutputLog ||
+           kind == EditorPaneKind::MaterialAssetPicker;
+}
+
+[[nodiscard]] auto CollapsedDockTabLogicalHeight(const DrawContext& context) -> Result<float> {
+    const auto* ui = context.dguiContext.Ui();
+    const auto* theme = ui != nullptr && ui->theme != nullptr ? ui->theme->Current() : nullptr;
+    const float scale = context.coordinateSpace.ToOutput(1.0F);
+    if (theme == nullptr || !std::isfinite(scale) || scale <= 0.0F) {
+        return Result<float>::Err(ErrorCode::InvalidState,
+                                  "Work Tray collapse requires resolved dock chrome metrics",
+                                  ErrorSubsystem::Editor);
+    }
+    const float padding =
+        theme->metrics[static_cast<std::size_t>(ui_theme::UiMetricRole::DockTabPadding)];
+    const float verticalPadding = std::max(2.0F, padding * 0.5F);
+    const float outputHeight = context.typography.bodyBinding.sizePx + verticalPadding * 2.0F;
+    if (!std::isfinite(outputHeight) || outputHeight <= 0.0F) {
+        return Result<float>::Err(ErrorCode::InvalidState,
+                                  "Work Tray dock tab height is invalid",
+                                  ErrorSubsystem::Editor);
+    }
+    return Result<float>::Ok(outputHeight / scale);
+}
+
 [[nodiscard]] auto DrawMaterialPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
                                     DrawContext& context, EditorPaneKind kind,
                                     const dgui::DguiRect& rect,
@@ -1883,6 +1866,11 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
     DUCT_TRY(docking.SetToolboxExpanded(workspaceKind, context.state.contextDeckOpen));
     DUCT_TRY(docking.EnsurePreset(workspaceKind,
                                   {.x = hostRect.Width() / scale, .y = hostRect.Height() / scale}));
+    if (workspaceKind == EditorWorkspaceKind::Scene) {
+        DUCT_TRY_ASSIGN(auto collapsedTabHeight, CollapsedDockTabLogicalHeight(context));
+        DUCT_TRY(docking.SynchronizeWorkTrayOpen(workspaceKind, context.state.trayOpen, scale,
+                                                collapsedTabHeight));
+    }
     DUCT_TRY(SynchronizeRequestedDocument(docking, workspaceKind, context.state));
 
     DUCT_TRY_ASSIGN(auto workspaceRef, docking.Workspace(workspaceKind));
@@ -1905,6 +1893,8 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
                                     .initializeNativeTopology = true,
                                     .captureTopology = true}));
 
+    std::optional<dgui::DguiDockPaneId> collapsedWorkTrayTabPressed;
+    std::optional<EditorPaneInstanceId> closeRequested;
     for (const auto paneRef : docking.Panes(workspaceKind)) {
         const auto& pane = paneRef.get();
         DUCT_TRY_ASSIGN(auto definitionRef, docking.PaneRuntime().Catalog().Definition(pane.kind));
@@ -1915,49 +1905,106 @@ ApplySceneWorkspaceResult(EditorUiPreviewWorkspaceState& state, std::size_t rend
             topologyPane == inputTopology.panes.end() ? std::nullopt : topologyPane->semanticNode;
         const std::string stableWindowId =
             definition.stableName + "." + std::to_string(pane.dockPane.Value());
-        DUCT_TRY_ASSIGN(auto paneScope, docking.DockRuntime().BeginPane(
-                                            context.dguiContext, {.host = workspace.dockHost,
-                                                                  .id = pane.dockPane,
-                                                                  .semanticNode = semanticNode,
-                                                                  .title = definition.title,
-                                                                  .stableWindowId = stableWindowId,
-                                                                  .iconRole = definition.icon}));
-        if (paneScope.FrameResult().visible) {
+        DUCT_TRY_ASSIGN(auto paneScope,
+                        docking.DockRuntime().BeginPane(
+                            context.dguiContext,
+                            {.host = workspace.dockHost,
+                             .id = pane.dockPane,
+                             .semanticNode = semanticNode,
+                             .title = definition.title,
+                             .stableWindowId = stableWindowId,
+                             .iconRole = definition.icon,
+                             .scrollOwner = OwnsPaneContentScrolling(pane.kind)
+                                                ? dgui::DguiDockPaneScrollOwner::PaneContent
+                                                : dgui::DguiDockPaneScrollOwner::NativeWindow,
+                             .iconOnlyWhenDocked = pane.kind == EditorPaneKind::Toolbox &&
+                                                   !context.state.contextDeckOpen,
+                             .floatingCloseButton = definition.canClose}));
+        const bool collapsedWorkTray = workspaceKind == EditorWorkspaceKind::Scene &&
+                                       semanticNode == std::optional{scene_preset_nodes::Bottom} &&
+                                       !context.state.trayOpen;
+        if (collapsedWorkTray && paneScope.FrameResult().tabPressed) {
+            collapsedWorkTrayTabPressed = pane.dockPane;
+        }
+        if (paneScope.FrameResult().visible && !collapsedWorkTray) {
             DUCT_TRY_ASSIGN(auto paneCanvas, dgui::DguiCanvas::Create(dguiFrame));
             DUCT_TRY_ASSIGN(auto paneForeground,
                             dgui::DguiCanvas::Create(dguiFrame, dgui::DguiCanvasLayer::Foreground));
-            dgui::DguiRect paneContentRect = paneScope.FrameResult().contentRect;
-            const bool collapsedToolbox =
-                pane.kind == EditorPaneKind::Toolbox && !context.state.contextDeckOpen;
-            if (!collapsedToolbox) {
-                auto edges = paneScope.FrameResult().rawFloating
-                                 ? editor_widgets::DuctPaneSurfaceEdges{}
-                                 : ResolvePaneEdges(inputTopology, pane.dockPane);
-                DUCT_TRY_ASSIGN(
-                    auto paneLayout,
-                    editor_widgets::DrawDuctPaneSurface(
-                        paneCanvas, {.allocationRect = paneScope.FrameResult().contentRect,
-                                     .edges = edges,
-                                     .metrics = {.visualGap = 4.0F * scale,
-                                                 .splitterHitArea = 8.0F * scale,
-                                                 .outerPadding = 4.0F * scale,
-                                                 .innerShadowThickness = 1.0F * scale,
-                                                 .rounding = 3.0F * scale},
-                                     .style = {.surface = context.palette.canvas,
-                                               .innerShadow = context.palette.shadow}}));
-                paneContentRect = paneLayout.contentRect;
-            }
             DUCT_TRY(DrawPreviewPaneContent(paneCanvas, paneForeground, context, pane.kind,
-                                            paneContentRect, page, workTray, result));
+                                            paneScope.FrameResult().contentRect, page, workTray,
+                                            result));
         }
         DUCT_TRY_ASSIGN(auto paneResult, paneScope.End());
-        static_cast<void>(paneResult);
+        if (paneResult.closeRequested) {
+            closeRequested = pane.id;
+        }
+    }
+    if (workspaceKind == EditorWorkspaceKind::Scene) {
+        DUCT_TRY_ASSIGN(auto accessory,
+                        docking.DockRuntime().SubmitTabWellAccessory(
+                            context.dguiContext, {.host = workspace.dockHost,
+                                                  .semanticNode = scene_preset_nodes::Bottom,
+                                                  .id = {.value = "editor.scene.work_tray.toggle"},
+                                                  .width = 22.0F * scale,
+                                                  .rightInset = 3.0F * scale,
+                                                  .disabled = !context.interactionEnabled}));
+        if (accessory.visible) {
+            DUCT_TRY_ASSIGN(auto accessoryCanvas,
+                            dgui::DguiCanvas::Create(dguiFrame, dgui::DguiCanvasLayer::Foreground));
+            if (accessory.interaction.hovered) {
+                DUCT_TRY(accessoryCanvas.AddRectFilled(accessory.accessoryRect.min,
+                                                       accessory.accessoryRect.max,
+                                                       context.palette.raisedHover, 1.5F * scale));
+            }
+            const float centerX =
+                (accessory.accessoryRect.min.x + accessory.accessoryRect.max.x) * 0.5F;
+            const float centerY =
+                (accessory.accessoryRect.min.y + accessory.accessoryRect.max.y) * 0.5F;
+            const float halfWidth = 4.0F * scale;
+            const float halfHeight = 2.5F * scale;
+            const float tipY = centerY + (context.state.trayOpen ? halfHeight : -halfHeight);
+            const float edgeY = centerY + (context.state.trayOpen ? -halfHeight : halfHeight);
+            const auto chevron =
+                accessory.interaction.hovered ? context.palette.text : context.palette.textMuted;
+            DUCT_TRY(accessoryCanvas.AddLine({.x = centerX - halfWidth, .y = edgeY},
+                                             {.x = centerX, .y = tipY}, chevron, 1.5F * scale));
+            DUCT_TRY(accessoryCanvas.AddLine({.x = centerX, .y = tipY},
+                                             {.x = centerX + halfWidth, .y = edgeY}, chevron,
+                                             1.5F * scale));
+        }
+        if (accessory.interaction.pressed && context.interactionEnabled) {
+            result.intents.emplace_back(EditorWorkTrayRegionIntent{EditorWorkTrayIntent{
+                EditorSetWorkTrayOpenIntent{.open = !context.state.trayOpen}}});
+        } else if (collapsedWorkTrayTabPressed.has_value() && context.interactionEnabled) {
+            result.intents.emplace_back(EditorWorkTrayRegionIntent{
+                EditorWorkTrayIntent{EditorSetWorkTrayOpenIntent{.open = true}}});
+        }
     }
     DUCT_TRY(host.End());
 
     DUCT_TRY_ASSIGN(auto observed, docking.DockRuntime().Topology(workspace.dockHost));
+    if (collapsedWorkTrayTabPressed.has_value()) {
+        const auto bottom =
+            std::ranges::find(observed.nodes, scene_preset_nodes::Bottom,
+                              &dgui::DguiDockSemanticNode::id);
+        auto* leaf = bottom != observed.nodes.end()
+                         ? std::get_if<dgui::DguiDockLeafNode>(&bottom->content)
+                         : nullptr;
+        if (leaf == nullptr ||
+            std::ranges::find(leaf->tabs, *collapsedWorkTrayTabPressed) == leaf->tabs.end()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Collapsed Work Tray click did not target one of its tabs",
+                                     ErrorSubsystem::Editor);
+        }
+        leaf->activeTab = *collapsedWorkTrayTabPressed;
+    }
     DUCT_TRY(SynchronizeObservedDocument(docking, workspaceKind, observed, context.state));
-    DUCT_TRY(docking.ObserveTopology(workspaceKind, std::move(observed)));
+    if (closeRequested.has_value()) {
+        DUCT_TRY(docking.ObserveTopology(workspaceKind, observed));
+        DUCT_TRY(docking.ClosePane(workspaceKind, *closeRequested, observed));
+    } else {
+        DUCT_TRY(docking.ObserveTopology(workspaceKind, std::move(observed)));
+    }
     DUCT_TRY_ASSIGN(auto events, docking.DockRuntime().ConsumeTopologyEvents(workspace.dockHost));
     static_cast<void>(events);
     return Result<void>::Ok();

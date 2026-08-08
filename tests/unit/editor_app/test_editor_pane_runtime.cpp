@@ -125,7 +125,7 @@ TEST(EditorPaneRuntime, CapturesSemanticSplitAndTabReturnAnchors) {
     EXPECT_EQ(hierarchy->sibling, Pane(4));
     EXPECT_EQ(hierarchy->splitDirection, EditorDockSplitDirection::Vertical);
     EXPECT_EQ(hierarchy->placement, EditorDockPlacementRelative::Before);
-    EXPECT_FLOAT_EQ(hierarchy->splitRatio, 0.32F);
+    EXPECT_FLOAT_EQ(hierarchy->splitRatio, 0.42F);
     const auto& console = runtime.State().panes[5].returnAnchor;
     ASSERT_TRUE(console.has_value());
     EXPECT_EQ(console->parentNode, scene_preset_nodes::Bottom);
@@ -151,6 +151,44 @@ TEST(EditorPaneRuntime, BottomPaneReturnAnchorRestoresItsOriginalTabOrder) {
     EXPECT_EQ(returned.Unwrap().anchor.parentNode, scene_preset_nodes::Bottom);
     EXPECT_EQ(returned.Unwrap().anchor.placement, EditorDockPlacementRelative::Tab);
     EXPECT_EQ(returned.Unwrap().anchor.tabIndex, 1U);
+}
+
+TEST(EditorPaneRuntime, ClosingRawFloatingPaneUsesItsLastStableDockAnchor) {
+    auto runtime = CreateSceneRuntime();
+    auto topology = SceneTopology(runtime.Catalog(), runtime.State().panes);
+    ASSERT_TRUE(runtime.RecordStableDockCommit(Pane(5), topology).IsOk());
+    const auto stableAnchor = runtime.State().panes[4].returnAnchor;
+    ASSERT_TRUE(stableAnchor.has_value());
+
+    auto bottom = std::ranges::find(topology.nodes, scene_preset_nodes::Bottom,
+                                    &duct::dgui::DguiDockSemanticNode::id);
+    ASSERT_NE(bottom, topology.nodes.end());
+    auto* leaf = std::get_if<duct::dgui::DguiDockLeafNode>(&bottom->content);
+    ASSERT_NE(leaf, nullptr);
+    std::erase(leaf->tabs, DockPane(1005));
+    ASSERT_FALSE(leaf->tabs.empty());
+    leaf->activeTab = leaf->tabs.front();
+    auto pane =
+        std::ranges::find(topology.panes, DockPane(1005), &duct::dgui::DguiDockPaneTopology::id);
+    ASSERT_NE(pane, topology.panes.end());
+    pane->semanticNode.reset();
+    pane->docked = false;
+    pane->rawFloating = true;
+    ASSERT_TRUE(duct::dgui::ValidateDguiDockTopology(topology).IsOk());
+
+    auto closed = runtime.ClosePane(Pane(5), EditorWindowHostKind::PrimaryEditor, topology);
+
+    ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
+    const auto* applied = FindEffect<EditorApplyPaneDockTopologyEffect>(closed.Unwrap());
+    ASSERT_NE(applied, nullptr);
+    EXPECT_EQ(std::ranges::find(applied->topology.panes, DockPane(1005),
+                                &duct::dgui::DguiDockPaneTopology::id),
+              applied->topology.panes.end());
+    EXPECT_FALSE(runtime.State().panes[4].open);
+    ASSERT_TRUE(runtime.State().panes[4].returnAnchor.has_value());
+    EXPECT_EQ(runtime.State().panes[4].returnAnchor->parentNode, stableAnchor->parentNode);
+    EXPECT_EQ(runtime.State().panes[4].returnAnchor->sibling, stableAnchor->sibling);
+    EXPECT_EQ(runtime.State().panes[4].returnAnchor->tabIndex, stableAnchor->tabIndex);
 }
 
 TEST(EditorPaneRuntime, ClosingHierarchyCollapsesRightStackAndUsesPresetWhenAnchorExpires) {
@@ -206,7 +244,7 @@ TEST(EditorPaneRuntime, ClosingTheLastToolPaneDestroysItsManagedHost) {
     EXPECT_EQ(FindEffect<EditorApplyPaneDockTopologyEffect>(closed.Unwrap()), nullptr);
 }
 
-TEST(EditorPaneRuntime, ContextDeckCollapseKeepsToolRailWidthAsTypedPreference) {
+TEST(EditorPaneRuntime, ContextDeckCollapseKeepsNativePaneWideEnoughForTheToolRail) {
     auto runtime = CreateSceneRuntime();
 
     auto collapsed = runtime.SetToolboxContextDeckExpanded(Pane(1), false);
@@ -214,7 +252,7 @@ TEST(EditorPaneRuntime, ContextDeckCollapseKeepsToolRailWidthAsTypedPreference) 
     ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
     const auto* extent = FindEffect<EditorSetPanePreferredExtentEffect>(collapsed.Unwrap());
     ASSERT_NE(extent, nullptr);
-    EXPECT_FLOAT_EQ(extent->preferredExtent.width, 33.0F);
+    EXPECT_FLOAT_EQ(extent->preferredExtent.width, 40.0F);
     EXPECT_FALSE(runtime.State().panes.front().toolboxContextDeckExpanded);
 }
 

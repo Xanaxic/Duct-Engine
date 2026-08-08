@@ -44,6 +44,7 @@ constexpr float kFontPanelTitle = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
 constexpr float kPanelRounding = 3.0F;
+constexpr float kContextDeckMinimumWidth = 112.0F;
 
 constexpr std::array kProfilerTools{
     editor_widgets::DuctToolRailItemDesc{.id = {.value = "profiler-tool-frame"},
@@ -1114,9 +1115,9 @@ auto DrawEditorProfilerToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
     }
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
     const float gap = desc.metrics.paneGap * desc.uiScale;
-    if (desc.contentRect.Width() <= railWidth + gap) {
+    if (desc.contentRect.Width() < railWidth) {
         return Result<EditorProfilerWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Profiler Toolbox pane is too narrow for its content",
+            ErrorCode::InvalidData, "Profiler Toolbox pane is too narrow for its tool rail",
             ErrorSubsystem::Editor);
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
@@ -1134,6 +1135,10 @@ auto DrawEditorProfilerToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
                         .desc = workspace,
                         .scale = desc.uiScale};
     DUCT_TRY(DrawToolRail(context));
+    const float deckWidth = desc.contentRect.Width() - railWidth - gap;
+    if (deckWidth < kContextDeckMinimumWidth * desc.uiScale) {
+        return Result<EditorProfilerWorkspaceResult>::Ok(std::move(context.result));
+    }
     DUCT_TRY(DrawDeck(context));
     return Result<EditorProfilerWorkspaceResult>::Ok(std::move(context.result));
 }
