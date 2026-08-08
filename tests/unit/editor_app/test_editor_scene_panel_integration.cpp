@@ -1,0 +1,237 @@
+#include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
+#include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
+#include "editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.h"
+#include "editor-app/app/product/projection/editor_hierarchy_projector.h"
+#include "editor-app/app/product/projection/editor_inspector_projector.h"
+#include "editor-app/app/product/projection/editor_scene_controls_projector.h"
+
+#include "engine/camera/camera_component.h"
+#include "engine/ecs/world.h"
+#include "engine/scene/components/transform.h"
+#include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
+#include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "engine/ui/editor_tools/editor_tool_manager.h"
+#include "engine/ui/editor_tools/select_tool.h"
+#include "engine/ui/editor_tools/translate_tool.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <memory>
+#include <string_view>
+
+namespace duct::editor {
+namespace {
+
+[[nodiscard]] auto MakeFrame(std::span<const core::SceneEntityId> selected,
+                             std::optional<core::SceneEntityId> primary,
+                             std::string_view tool = "select") -> EditorProductFrameView {
+    return {
+        .frameSerial = 17,
+        .activeDocumentName = "Foundry Blockout",
+        .selectedEntities = selected,
+        .primarySelection = primary,
+        .activeToolName = tool,
+    };
+}
+
+[[nodiscard]] auto FindHierarchyKey(const EditorSceneHierarchyModel& model, std::string_view label)
+    -> EditorUiKey {
+    const auto found = std::find_if(
+        model.rows.begin(), model.rows.end(),
+        [label](const EditorSceneHierarchyRowModel& row) { return row.label == label; });
+    return found == model.rows.end() ? EditorUiKey{} : found->key;
+}
+
+[[nodiscard]] auto FindInspectorRow(const EditorInspectorModel& model, std::string_view label)
+    -> const EditorInspectorRowModel* {
+    for (const EditorInspectorSectionModel& section : model.sections) {
+        const auto found = std::find_if(
+            section.rows.begin(), section.rows.end(), [label](const EditorInspectorRowModel& row) {
+                return std::visit([label](const auto& typed) { return typed.label == label; }, row);
+            });
+        if (found != section.rows.end()) {
+            return &*found;
+        }
+    }
+    return nullptr;
+}
+
+TEST(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRealSelection) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto parent = sceneWorld.CreateEntity();
+    auto child = sceneWorld.CreateEntity();
+    ASSERT_TRUE(parent.IsOk()) << parent.GetError().Message();
+    ASSERT_TRUE(child.IsOk()) << child.GetError().Message();
+    ASSERT_TRUE(sceneWorld.SetName(parent.Unwrap(), "Architecture").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(child.Unwrap(), "Loading Platform").IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child.Unwrap(), parent.Unwrap()).IsOk());
+
+    const core::SceneEntityId parentId = *sceneWorld.GetSceneId(parent.Unwrap());
+    const core::SceneEntityId childId = *sceneWorld.GetSceneId(child.Unwrap());
+    const std::array selected{parentId};
+    EditorHierarchyUiState state;
+    auto projected = EditorHierarchyProjection::Project(
+        {.sceneWorld = &sceneWorld, .frame = MakeFrame(selected, parentId), .uiState = &state});
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    auto projection = std::move(projected).Unwrap();
+
+    ASSERT_EQ(projection.Model().rows.size(), 3U);
+    EXPECT_EQ(projection.Model().rows[0].kind, EditorSceneHierarchyRowKind::SceneRoot);
+    EXPECT_FALSE(projection.Model().rows[0].selectable);
+    EXPECT_TRUE(projection.Model().rows[1].selected);
+    EXPECT_FALSE(projection.Model().rows[1].visibilityActionEnabled);
+    EXPECT_EQ(projection.Model().rows[2].depth, 2U);
+
+    editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
+    const EditorUiKey childKey = FindHierarchyKey(projection.Model(), "Loading Platform");
+    ASSERT_TRUE(childKey.IsValid());
+    const std::array<EditorSceneHierarchyIntent, 1> selectIntent{
+        EditorSelectSceneHierarchyRowIntent{.key = childKey}};
+    ASSERT_TRUE(
+        DispatchEditorHierarchyIntents(state, projection, selectIntent, sceneWorld, editContext)
+            .IsOk());
+    ASSERT_TRUE(editContext.selection.primary.has_value());
+    EXPECT_EQ(*editContext.selection.primary, child.Unwrap());
+
+    const EditorUiKey parentKey = FindHierarchyKey(projection.Model(), "Architecture");
+    const std::array<EditorSceneHierarchyIntent, 1> collapseIntent{
+        EditorSetSceneHierarchyRowExpandedIntent{.key = parentKey, .expanded = false}};
+    ASSERT_TRUE(
+        DispatchEditorHierarchyIntents(state, projection, collapseIntent, sceneWorld, editContext)
+            .IsOk());
+    const std::array selectedChild{childId};
+    auto collapsed = EditorHierarchyProjection::Project(
+        {.sceneWorld = &sceneWorld, .frame = MakeFrame(selectedChild, childId), .uiState = &state});
+    ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
+    auto visibleRows = ProjectEditorSceneHierarchyRows(collapsed.Unwrap().Model());
+    ASSERT_TRUE(visibleRows.IsOk()) << visibleRows.GetError().Message();
+    EXPECT_EQ(visibleRows.Unwrap().size(), 2U);
+
+    const std::array<EditorSceneHierarchyIntent, 1> unsupportedVisibility{
+        EditorSetSceneHierarchyRowVisibleIntent{.key = parentKey, .visible = false}};
+    EXPECT_TRUE(DispatchEditorHierarchyIntents(state, projection, unsupportedVisibility, sceneWorld,
+                                               editContext)
+                    .IsErr());
+}
+
+TEST(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCancelsEdits) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto entity = sceneWorld.CreateEntity();
+    ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
+    ASSERT_TRUE(sceneWorld.SetName(entity.Unwrap(), "Camera Rig").IsOk());
+    ASSERT_TRUE(world.AddComponent<camera::CameraComponent>(entity.Unwrap()).IsOk());
+    auto reflection = editor_framework::EditorReflectionContext::Create();
+    ASSERT_TRUE(reflection.IsOk()) << reflection.GetError().Message();
+
+    const core::SceneEntityId id = *sceneWorld.GetSceneId(entity.Unwrap());
+    const std::array selected{id};
+    EditorInspectorUiState state;
+    auto projected = EditorInspectorProjection::Project({.sceneWorld = &sceneWorld,
+                                                         .reflection = &reflection.Unwrap(),
+                                                         .frame = MakeFrame(selected, id),
+                                                         .uiState = &state});
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    auto projection = std::move(projected).Unwrap();
+
+    ASSERT_NE(FindInspectorRow(projection.Model(), "Position"), nullptr);
+    EXPECT_TRUE(std::holds_alternative<EditorInspectorFloat3RowModel>(
+        *FindInspectorRow(projection.Model(), "Position")));
+    EXPECT_TRUE(std::holds_alternative<EditorInspectorBoolRowModel>(
+        *FindInspectorRow(projection.Model(), "Active")));
+    EXPECT_TRUE(std::holds_alternative<EditorInspectorIntegerRowModel>(
+        *FindInspectorRow(projection.Model(), "Priority")));
+    EXPECT_TRUE(std::holds_alternative<EditorInspectorFloatRowModel>(
+        *FindInspectorRow(projection.Model(), "Fov Y")));
+    EXPECT_TRUE(std::holds_alternative<EditorInspectorEnumRowModel>(
+        *FindInspectorRow(projection.Model(), "Projection")));
+
+    const auto& positionRow =
+        std::get<EditorInspectorFloat3RowModel>(*FindInspectorRow(projection.Model(), "Position"));
+    editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
+    EditorInspectorIntentDispatcher dispatcher;
+    const std::array<EditorInspectorIntent, 3> commitEdit{
+        EditorEditInspectorPropertyIntent{.key = positionRow.key,
+                                          .phase = EditorPropertyEditPhase::Begin},
+        EditorEditInspectorPropertyIntent{.key = positionRow.key,
+                                          .phase = EditorPropertyEditPhase::Update,
+                                          .value = math::float3{4.0F, 5.0F, 6.0F}},
+        EditorEditInspectorPropertyIntent{.key = positionRow.key,
+                                          .phase = EditorPropertyEditPhase::Commit},
+    };
+    ASSERT_TRUE(
+        dispatcher
+            .Dispatch(state, projection, commitEdit, sceneWorld, reflection.Unwrap(), editContext)
+            .IsOk());
+    EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
+              (math::float3{4.0F, 5.0F, 6.0F}));
+    editor_documents::SceneCommandContext commandContext(sceneWorld);
+    ASSERT_TRUE(editContext.commandStack.Undo(commandContext).IsOk());
+    EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
+              math::float3{});
+
+    const std::array<EditorInspectorIntent, 2> beginAndUpdate{
+        EditorEditInspectorPropertyIntent{.key = positionRow.key,
+                                          .phase = EditorPropertyEditPhase::Begin},
+        EditorEditInspectorPropertyIntent{.key = positionRow.key,
+                                          .phase = EditorPropertyEditPhase::Update,
+                                          .value = math::float3{9.0F, 8.0F, 7.0F}},
+    };
+    ASSERT_TRUE(dispatcher
+                    .Dispatch(state, projection, beginAndUpdate, sceneWorld, reflection.Unwrap(),
+                              editContext)
+                    .IsOk());
+    const std::array<EditorInspectorIntent, 1> cancelEdit{EditorEditInspectorPropertyIntent{
+        .key = positionRow.key, .phase = EditorPropertyEditPhase::Cancel}};
+    ASSERT_TRUE(
+        dispatcher
+            .Dispatch(state, projection, cancelEdit, sceneWorld, reflection.Unwrap(), editContext)
+            .IsOk());
+    EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
+              math::float3{});
+}
+
+TEST(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCapabilities) {
+    auto projected = ProjectEditorSceneControls(MakeFrame({}, std::nullopt, "select"), {});
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto& projection = projected.Unwrap();
+    EXPECT_EQ(projection.toolbox.selectedTool, EditorSceneTool::Select);
+    EXPECT_EQ(projection.toolbox.toolEnabled, (std::array<bool, kEditorSceneToolCount>{
+                                                  true, true, true, true, false, false, false}));
+    EXPECT_FALSE(projection.toolbox.contextDeckControlsEnabled);
+    EXPECT_EQ(projection.contextToolbar.optionEnabled,
+              (std::array<bool, 5>{false, false, false, false, false}));
+
+    EditorToolManager tools;
+    ASSERT_TRUE(tools.Register(std::make_unique<SelectTool>()).IsOk());
+    ASSERT_TRUE(tools.Register(std::make_unique<TranslateTool>()).IsOk());
+    ASSERT_TRUE(tools.Activate("select").IsOk());
+    EditorSceneControlsUiState state;
+    const std::array<EditorToolboxPaneIntent, 2> rejectedBatch{
+        EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Move},
+        EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Create},
+    };
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, rejectedBatch, tools).IsErr());
+    EXPECT_EQ(tools.ActiveToolName(), "select");
+
+    const std::array<EditorToolboxPaneIntent, 1> moveIntent{
+        EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Move}};
+    ASSERT_TRUE(DispatchEditorToolboxIntents(state, moveIntent, tools).IsOk());
+    EXPECT_EQ(tools.ActiveToolName(), "translate");
+
+    const std::array<EditorToolboxPaneIntent, 1> unsupportedTool{
+        EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Create}};
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, unsupportedTool, tools).IsErr());
+    EXPECT_EQ(tools.ActiveToolName(), "translate");
+
+    const std::array<EditorContextToolbarIntent, 1> unsupportedContext{
+        EditorToggleSceneContextOptionIntent{.option = EditorSceneContextOption::GridSnap}};
+    EXPECT_TRUE(DispatchEditorSceneContextToolbarIntents(unsupportedContext).IsErr());
+}
+
+} // namespace
+} // namespace duct::editor

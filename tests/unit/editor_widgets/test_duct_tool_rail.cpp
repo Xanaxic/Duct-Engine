@@ -251,6 +251,18 @@ TEST(DuctToolRailLayout, ScalesLogicalMetricsAtOneHundredTwentyFivePercent) {
     EXPECT_FLOAT_EQ(layout.Unwrap().itemRects[1].min.y, 77.5F);
 }
 
+TEST(DuctToolRailLayout, RejectsInvalidCapabilityMasks) {
+    ToolRailFixture fixture;
+    constexpr std::array wrongSize{true};
+    auto desc = MakeDesc(fixture);
+    desc.itemEnabled = wrongSize;
+    EXPECT_TRUE(duct::editor_widgets::BuildDuctToolRailLayout(desc).IsErr());
+
+    constexpr std::array disabledSelection{false, true};
+    desc.itemEnabled = disabledSelection;
+    EXPECT_TRUE(duct::editor_widgets::BuildDuctToolRailLayout(desc).IsErr());
+}
+
 TEST(DuctToolRailInteraction, ReturnsActivatedItemWithoutOwningSelectionState) {
     duct::dgui::test::ImGuiContextGuard guard;
     ToolRailFixture fixture;
@@ -267,6 +279,27 @@ TEST(DuctToolRailInteraction, ReturnsActivatedItemWithoutOwningSelectionState) {
 
     ASSERT_TRUE(released.Unwrap().activatedIndex.has_value());
     EXPECT_EQ(*released.Unwrap().activatedIndex, 1U);
+}
+
+TEST(DuctToolRailInteraction, DisabledItemCannotActivate) {
+    duct::dgui::test::ImGuiContextGuard guard;
+    ToolRailFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    constexpr std::array capabilities{true, false};
+    auto desc = MakeDesc(fixture);
+    desc.itemEnabled = capabilities;
+
+    ASSERT_TRUE(DrawRail(runtime, fixture, desc).IsOk());
+    duct::dgui::test::QueueMousePosition(26.0F, 76.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawRail(runtime, fixture, desc).IsOk());
+    duct::dgui::test::QueueMousePosition(26.0F, 76.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    const auto released = DrawRail(runtime, fixture, desc);
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+
+    EXPECT_FALSE(released.Unwrap().activatedIndex.has_value());
+    EXPECT_FALSE(released.Unwrap().hoveredIndex.has_value());
 }
 
 TEST(DuctToolRailRendering, DoesNotRequireTooltipFontsWhenItemsDoNotDeclareTooltips) {

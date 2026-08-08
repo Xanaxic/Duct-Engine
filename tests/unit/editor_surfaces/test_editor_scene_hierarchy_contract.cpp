@@ -19,14 +19,14 @@ namespace {
 
 constexpr std::array kSceneRows{
     duct::editor::EditorSceneHierarchyRowModel{
-        .stableId = "root",
+        .key = duct::editor::EditorUiKey{1},
         .label = "Foundry",
         .kind = duct::editor::EditorSceneHierarchyRowKind::SceneRoot,
         .expandable = true,
         .expanded = false,
     },
     duct::editor::EditorSceneHierarchyRowModel{
-        .stableId = "architecture",
+        .key = duct::editor::EditorUiKey{2},
         .label = "Architecture",
         .depth = 1,
         .kind = duct::editor::EditorSceneHierarchyRowKind::Collection,
@@ -34,13 +34,13 @@ constexpr std::array kSceneRows{
         .expanded = true,
     },
     duct::editor::EditorSceneHierarchyRowModel{
-        .stableId = "main-hall",
+        .key = duct::editor::EditorUiKey{3},
         .label = "Main Hall",
         .depth = 2,
         .kind = duct::editor::EditorSceneHierarchyRowKind::Object,
     },
     duct::editor::EditorSceneHierarchyRowModel{
-        .stableId = "lighting",
+        .key = duct::editor::EditorUiKey{4},
         .label = "Lighting",
         .depth = 1,
         .kind = duct::editor::EditorSceneHierarchyRowKind::Collection,
@@ -190,7 +190,7 @@ TEST(EditorSceneHierarchyContract, FilterKeepsAncestorPathWithoutChangingExpansi
 TEST(EditorSceneHierarchyContract, RejectsFlatTabsWithHierarchyState) {
     constexpr std::array invalidRows{
         EditorSceneHierarchyRowModel{
-            .stableId = "layer",
+            .key = EditorUiKey{1},
             .label = "Layer",
             .depth = 1,
             .kind = EditorSceneHierarchyRowKind::Layer,
@@ -210,11 +210,10 @@ TEST(EditorSceneHierarchyContract, StoresOwningTypedIntents) {
             {
                 EditorSelectSceneHierarchyTabIntent{EditorSceneHierarchyTab::Sets},
                 EditorSetSceneHierarchyFilterIntent{.filter = "light"},
-                EditorSelectSceneHierarchyRowIntent{.stableId = "main-hall"},
-                EditorSetSceneHierarchyRowExpandedIntent{.stableId = "architecture",
-                                                         .expanded = false},
-                EditorSetSceneHierarchyRowVisibleIntent{.stableId = "main-hall", .visible = false},
-                EditorSetSceneHierarchyRowLockedIntent{.stableId = "main-hall", .locked = true},
+                EditorSelectSceneHierarchyRowIntent{.key = EditorUiKey{3}},
+                EditorSetSceneHierarchyRowExpandedIntent{.key = EditorUiKey{2}, .expanded = false},
+                EditorSetSceneHierarchyRowVisibleIntent{.key = EditorUiKey{3}, .visible = false},
+                EditorSetSceneHierarchyRowLockedIntent{.key = EditorUiKey{3}, .locked = true},
                 EditorSetSceneHierarchyScrollIntent{46.0F},
             },
     };
@@ -226,7 +225,7 @@ TEST(EditorSceneHierarchyContract, StoresOwningTypedIntents) {
     EXPECT_EQ(filter->filter, "light");
     const auto* selected = std::get_if<EditorSelectSceneHierarchyRowIntent>(&result.intents[2]);
     ASSERT_NE(selected, nullptr);
-    EXPECT_EQ(selected->stableId, "main-hall");
+    EXPECT_EQ(selected->key, EditorUiKey{3});
     EXPECT_TRUE(
         std::holds_alternative<EditorSetSceneHierarchyRowExpandedIntent>(result.intents[3]));
     EXPECT_TRUE(std::holds_alternative<EditorSetSceneHierarchyRowVisibleIntent>(result.intents[4]));
@@ -252,7 +251,7 @@ TEST(EditorSceneHierarchyInteraction, ReturnsSelectionWithoutOwningSessionState)
     const auto* selected =
         std::get_if<EditorSelectSceneHierarchyRowIntent>(&released.Unwrap().intents[0]);
     ASSERT_NE(selected, nullptr);
-    EXPECT_EQ(selected->stableId, "root");
+    EXPECT_EQ(selected->key, EditorUiKey{1});
 }
 
 } // namespace duct::editor::test

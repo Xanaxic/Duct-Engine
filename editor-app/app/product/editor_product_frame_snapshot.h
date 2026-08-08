@@ -8,11 +8,10 @@
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/ui/editor_framework/editor_document_types.h"
+#include "engine/ui/editor_surfaces/editor_ui_key.h"
 
-#include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -22,21 +21,6 @@
 namespace duct::editor {
 
 class EditorDomainSession;
-
-// Process-local key for one projected interactive item. It is not persistent
-// identity; dispatchers map it back to durable domain addresses for one frame.
-class EditorUiKey final {
-  public:
-    constexpr EditorUiKey() noexcept = default;
-    explicit constexpr EditorUiKey(std::uint64_t value) noexcept : value_(value) {}
-
-    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
-    [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
-    friend constexpr auto operator<=>(EditorUiKey, EditorUiKey) noexcept = default;
-
-  private:
-    std::uint64_t value_ = 0;
-};
 
 enum class EditorProductPaneAvailability : std::uint8_t {
     Ready,
@@ -142,9 +126,3 @@ CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain,
     -> Result<EditorProductFrameSnapshot>;
 
 } // namespace duct::editor
-
-template <> struct std::hash<duct::editor::EditorUiKey> {
-    [[nodiscard]] auto operator()(duct::editor::EditorUiKey key) const noexcept -> std::size_t {
-        return std::hash<std::uint64_t>{}(key.Value());
-    }
-};

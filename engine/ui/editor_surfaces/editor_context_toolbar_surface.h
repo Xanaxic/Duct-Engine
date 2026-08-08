@@ -6,6 +6,7 @@
 #include "engine/ui/editor_surfaces/editor_workspace_page.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -63,6 +64,12 @@ struct EditorSceneContextToolbarModel {
     bool vertexSnap = false;
     bool surfaceSnap = false;
     bool lockSelection = false;
+    bool objectModeEnabled = true;
+    bool coordinateSpaceEnabled = true;
+    bool pivotModeEnabled = true;
+    bool gridSizeEnabled = true;
+    bool angleStepEnabled = true;
+    std::array<bool, 5> optionEnabled{true, true, true, true, true};
 };
 
 struct EditorSceneContextToolbarDesc {

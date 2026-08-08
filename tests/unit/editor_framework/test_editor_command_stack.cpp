@@ -219,4 +219,66 @@ TEST(EditorCommandStack, UndoBackToSavePointAfterGestureMergeClearsDirty) {
     EXPECT_FALSE(stack.IsDirty());
 }
 
+TEST(EditorCommandStack, ExplicitMergeGestureCommitsAsOneUndoStep) {
+    MockCommandContext ctx;
+    duct::editor_framework::EditorCommandStack stack;
+    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 501};
+    int value = 0;
+
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 4, 3), ctx, gesture).IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 4, 9), ctx, gesture).IsOk());
+    EXPECT_FALSE(stack.CanUndo());
+    ASSERT_TRUE(stack.CommitMergeGesture(gesture).IsOk());
+
+    EXPECT_EQ(value, 9);
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    EXPECT_EQ(value, 0);
+    EXPECT_FALSE(stack.CanUndo());
+}
+
+TEST(EditorCommandStack, CancelMergeGestureRevertsValueAndRestoresRedoBranch) {
+    MockCommandContext ctx;
+    duct::editor_framework::EditorCommandStack stack;
+    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 502};
+    int value = 0;
+
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 5), ctx).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    ASSERT_EQ(value, 2);
+    ASSERT_TRUE(stack.CanRedo());
+
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 8, 11), ctx, gesture).IsOk());
+    ASSERT_TRUE(stack.CancelMergeGesture(gesture, ctx).IsOk());
+
+    EXPECT_EQ(value, 2);
+    EXPECT_TRUE(stack.CanRedo());
+    ASSERT_TRUE(stack.Redo(ctx).IsOk());
+    EXPECT_EQ(value, 7);
+}
+
+TEST(EditorCommandStack, EmptyMergeGesturePreservesRedoAndSavePoint) {
+    MockCommandContext ctx;
+    duct::editor_framework::EditorCommandStack stack;
+    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 503};
+    int value = 0;
+
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
+    stack.MarkSavePoint();
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 5), ctx).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    ASSERT_FALSE(stack.IsDirty());
+
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(stack.CommitMergeGesture(gesture).IsOk());
+
+    EXPECT_TRUE(stack.CanRedo());
+    EXPECT_FALSE(stack.IsDirty());
+}
+
 } // namespace

@@ -56,6 +56,10 @@ constexpr std::array<Availability, 7> kAvailability{
     Availability{false, false, true, false, true, true, true},
 };
 
+[[nodiscard]] constexpr auto OptionIndex(EditorSceneContextOption option) noexcept -> std::size_t {
+    return static_cast<std::size_t>(option);
+}
+
 [[nodiscard]] auto ToRect(const dgui::DguiRect& rect) noexcept -> Rect {
     return {.x = rect.min.x,
             .y = rect.min.y,
@@ -199,18 +203,21 @@ constexpr std::array<Availability, 7> kAvailability{
                                   std::string_view label, bool active,
                                   const EditorContextToolbarFonts& fonts,
                                   const EditorContextToolbarStyle& style, float scale,
-                                  bool interactionEnabled) -> Result<bool> {
-    auto interaction = Hit(canvas, id, rect, interactionEnabled);
+                                  bool interactionEnabled, bool capabilityEnabled = true)
+    -> Result<bool> {
+    auto interaction = Hit(canvas, id, rect, interactionEnabled && capabilityEnabled);
     if (interaction.IsErr()) {
         return Result<bool>::Err(std::move(interaction).TakeError());
     }
-    auto background =
-        DrawButtonBackground(canvas, rect, interaction.Unwrap(), active, style, scale);
+    auto background = DrawButtonBackground(canvas, rect, interaction.Unwrap(),
+                                           active && capabilityEnabled, style, scale);
     if (background.IsErr()) {
         return Result<bool>::Err(std::move(background).TakeError());
     }
     auto labelDrawn = TextCentered(canvas, fonts.body, rect, label,
-                                   active ? style.text : style.textSecondary, kFontBody, scale);
+                                   capabilityEnabled ? (active ? style.text : style.textSecondary)
+                                                     : style.textMuted,
+                                   kFontBody, scale);
     if (labelDrawn.IsErr()) {
         return Result<bool>::Err(std::move(labelDrawn).TakeError());
     }
@@ -330,8 +337,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
     };
 
     const Rect objectTab{x, y, scaled(82.0F), scaled(28.0F)};
-    auto objectInteraction =
-        Hit(canvas, "editor.context.scene.object", objectTab, desc.interactionEnabled);
+    auto objectInteraction = Hit(canvas, "editor.context.scene.object", objectTab,
+                                 desc.interactionEnabled && model.objectModeEnabled);
     if (objectInteraction.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(objectInteraction).TakeError());
     }
@@ -357,7 +364,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         {.x = objectStartX, .y = objectTab.y + (objectTab.height - scaled(15.0F)) * 0.5F},
         {.x = objectStartX + scaled(15.0F),
          .y = objectTab.y + (objectTab.height + scaled(15.0F)) * 0.5F},
-        desc.model.objectModeActive ? desc.style.text : 0xFFFFFFFFU);
+        !model.objectModeEnabled ? WithAlpha(desc.style.textMuted, 96)
+                                 : (desc.model.objectModeActive ? desc.style.text : 0xFFFFFFFFU));
     if (objectIcon.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(objectIcon).TakeError());
     }
@@ -365,7 +373,10 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         Text(canvas, desc.fonts.body,
              {.x = objectStartX + scaled(21.0F),
               .y = objectTab.y + (objectTab.height - objectSize.Unwrap().y) * 0.5F},
-             "OBJECT", desc.model.objectModeActive ? desc.style.text : desc.style.textSecondary,
+             "OBJECT",
+             !model.objectModeEnabled
+                 ? desc.style.textMuted
+                 : (desc.model.objectModeActive ? desc.style.text : desc.style.textSecondary),
              kFontBody, desc.uiScale);
     if (objectLabel.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(objectLabel).TakeError());
@@ -386,11 +397,11 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         if (inset.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(inset).TakeError());
         }
-        auto world =
-            DrawTextButton(canvas, "editor.context.scene.space.world",
-                           {x + scaled(1.0F), y + scaled(4.0F), scaled(43.0F), scaled(20.0F)},
-                           "World", model.coordinateSpace == EditorCoordinateSpace::World,
-                           desc.fonts, desc.style, desc.uiScale, desc.interactionEnabled);
+        auto world = DrawTextButton(
+            canvas, "editor.context.scene.space.world",
+            {x + scaled(1.0F), y + scaled(4.0F), scaled(43.0F), scaled(20.0F)}, "World",
+            model.coordinateSpace == EditorCoordinateSpace::World, desc.fonts, desc.style,
+            desc.uiScale, desc.interactionEnabled, model.coordinateSpaceEnabled);
         if (world.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(world).TakeError());
         }
@@ -399,11 +410,11 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
             result.intents.emplace_back(
                 EditorSelectCoordinateSpaceIntent{EditorCoordinateSpace::World});
         }
-        auto local =
-            DrawTextButton(canvas, "editor.context.scene.space.local",
-                           {x + scaled(45.0F), y + scaled(4.0F), scaled(45.0F), scaled(20.0F)},
-                           "Local", model.coordinateSpace == EditorCoordinateSpace::Local,
-                           desc.fonts, desc.style, desc.uiScale, desc.interactionEnabled);
+        auto local = DrawTextButton(
+            canvas, "editor.context.scene.space.local",
+            {x + scaled(45.0F), y + scaled(4.0F), scaled(45.0F), scaled(20.0F)}, "Local",
+            model.coordinateSpace == EditorCoordinateSpace::Local, desc.fonts, desc.style,
+            desc.uiScale, desc.interactionEnabled, model.coordinateSpaceEnabled);
         if (local.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(local).TakeError());
         }
@@ -426,8 +437,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
             return Result<EditorContextToolbarResult>::Err(std::move(inset).TakeError());
         }
         const Rect pivotButton{x + scaled(1.0F), y + scaled(4.0F), scaled(47.0F), scaled(20.0F)};
-        auto pivotInteraction =
-            Hit(canvas, "editor.context.scene.pivot.pivot", pivotButton, desc.interactionEnabled);
+        auto pivotInteraction = Hit(canvas, "editor.context.scene.pivot.pivot", pivotButton,
+                                    desc.interactionEnabled && model.pivotModeEnabled);
         if (pivotInteraction.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(pivotInteraction).TakeError());
         }
@@ -441,12 +452,13 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
             canvas.AddIcon(ui_theme::EditorIconRole::EditorPivot,
                            {.x = pivotButton.x + scaled(5.0F), .y = pivotButton.y + scaled(3.0F)},
                            {.x = pivotButton.x + scaled(19.0F), .y = pivotButton.y + scaled(17.0F)},
-                           desc.style.text);
+                           model.pivotModeEnabled ? desc.style.text : desc.style.textMuted);
         if (pivotIcon.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(pivotIcon).TakeError());
         }
         auto pivotLabel =
-            TextVerticalCenter(canvas, desc.fonts.body, pivotButton, "Pivot", desc.style.text,
+            TextVerticalCenter(canvas, desc.fonts.body, pivotButton, "Pivot",
+                               model.pivotModeEnabled ? desc.style.text : desc.style.textMuted,
                                scaled(22.0F), kFontBody, desc.uiScale);
         if (pivotLabel.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(pivotLabel).TakeError());
@@ -455,11 +467,11 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
             model.pivotMode = EditorPivotMode::Pivot;
             result.intents.emplace_back(EditorSelectPivotModeIntent{EditorPivotMode::Pivot});
         }
-        auto center =
-            DrawTextButton(canvas, "editor.context.scene.pivot.center",
-                           {x + scaled(49.0F), y + scaled(4.0F), scaled(47.0F), scaled(20.0F)},
-                           "Center", model.pivotMode == EditorPivotMode::Center, desc.fonts,
-                           desc.style, desc.uiScale, desc.interactionEnabled);
+        auto center = DrawTextButton(
+            canvas, "editor.context.scene.pivot.center",
+            {x + scaled(49.0F), y + scaled(4.0F), scaled(47.0F), scaled(20.0F)}, "Center",
+            model.pivotMode == EditorPivotMode::Center, desc.fonts, desc.style, desc.uiScale,
+            desc.interactionEnabled, model.pivotModeEnabled);
         if (center.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(center).TakeError());
         }
@@ -477,7 +489,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
                               EditorSceneContextOption option,
                               dgui::DguiColor restingTint = 0U) -> Result<void> {
         const Rect rect{x, y + scaled(2.0F), scaled(27.0F), scaled(25.0F)};
-        auto interaction = Hit(canvas, id, rect, desc.interactionEnabled);
+        const bool enabled = model.optionEnabled[OptionIndex(option)];
+        auto interaction = Hit(canvas, id, rect, desc.interactionEnabled && enabled);
         if (interaction.IsErr()) {
             return Result<void>::Err(std::move(interaction).TakeError());
         }
@@ -486,11 +499,12 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         if (background.IsErr()) {
             return background;
         }
-        const dgui::DguiColor resolvedRestingTint =
-            restingTint == 0U ? desc.style.textSecondary : restingTint;
+        const dgui::DguiColor resolvedRestingTint = !enabled ? WithAlpha(desc.style.textMuted, 72)
+                                                    : restingTint == 0U ? desc.style.textSecondary
+                                                                        : restingTint;
         auto icon = canvas.AddIcon(role, {.x = rect.x + scaled(4.5F), .y = rect.y + scaled(3.5F)},
                                    {.x = rect.x + scaled(22.5F), .y = rect.y + scaled(21.5F)},
-                                   active ? desc.style.text : resolvedRestingTint);
+                                   active && enabled ? desc.style.text : resolvedRestingTint);
         if (icon.IsErr()) {
             return icon;
         }
@@ -517,8 +531,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         if (inset.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(inset).TakeError());
         }
-        auto gridHit =
-            Hit(canvas, "editor.context.scene.grid.size", gridValue, desc.interactionEnabled);
+        auto gridHit = Hit(canvas, "editor.context.scene.grid.size", gridValue,
+                           desc.interactionEnabled && model.gridSizeEnabled);
         if (gridHit.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(gridHit).TakeError());
         }
@@ -528,7 +542,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         }
         auto label =
             TextVerticalCenter(canvas, desc.fonts.body, gridValue, kGridSizes[model.gridSizeIndex],
-                               desc.style.text, scaled(9.0F), kFontBody, desc.uiScale);
+                               model.gridSizeEnabled ? desc.style.text : desc.style.textMuted,
+                               scaled(9.0F), kFontBody, desc.uiScale);
         if (label.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(label).TakeError());
         }
@@ -536,7 +551,7 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
             ui_theme::EditorIconRole::EditorChevronDown,
             {.x = gridValue.x + gridValue.width - scaled(17.0F), .y = gridValue.y + scaled(5.0F)},
             {.x = gridValue.x + gridValue.width - scaled(5.0F), .y = gridValue.y + scaled(17.0F)},
-            desc.style.textSecondary);
+            model.gridSizeEnabled ? desc.style.textSecondary : desc.style.textMuted);
         if (chevron.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(chevron).TakeError());
         }
@@ -560,8 +575,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         if (inset.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(inset).TakeError());
         }
-        auto angleHit =
-            Hit(canvas, "editor.context.scene.angle.step", angleValue, desc.interactionEnabled);
+        auto angleHit = Hit(canvas, "editor.context.scene.angle.step", angleValue,
+                            desc.interactionEnabled && model.angleStepEnabled);
         if (angleHit.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(angleHit).TakeError());
         }
@@ -569,9 +584,10 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
             model.angleStepIndex = (model.angleStepIndex + 1) % kAngleSteps.size();
             result.intents.emplace_back(EditorSetAngleStepIntent{model.angleStepIndex});
         }
-        auto label = TextVerticalCenter(canvas, desc.fonts.body, angleValue,
-                                        kAngleSteps[model.angleStepIndex], desc.style.text,
-                                        scaled(8.0F), kFontBody, desc.uiScale);
+        auto label = TextVerticalCenter(
+            canvas, desc.fonts.body, angleValue, kAngleSteps[model.angleStepIndex],
+            model.angleStepEnabled ? desc.style.text : desc.style.textMuted, scaled(8.0F),
+            kFontBody, desc.uiScale);
         if (label.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(label).TakeError());
         }

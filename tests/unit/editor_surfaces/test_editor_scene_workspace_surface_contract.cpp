@@ -18,7 +18,7 @@ constexpr std::array kViewportCells{
 };
 constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,126 draws"};
 constexpr std::array kHierarchyRows{
-    EditorSceneHierarchyRowModel{.stableId = "root",
+    EditorSceneHierarchyRowModel{.key = EditorUiKey{1},
                                  .label = "Root",
                                  .kind = EditorSceneHierarchyRowKind::SceneRoot,
                                  .expandable = true,
@@ -28,7 +28,7 @@ const std::array<EditorInspectorRowModel, 1> kInspectorRows{
     EditorInspectorTextRowModel{.label = "Value", .value = "1"},
 };
 const std::array kInspectorSections{
-    EditorInspectorSectionModel{.stableId = "section",
+    EditorInspectorSectionModel{.key = EditorUiKey{2},
                                 .title = "SECTION",
                                 .bodySurfaceHeight = 40.0F,
                                 .rows = kInspectorRows},
@@ -108,7 +108,7 @@ TEST(EditorSceneWorkspaceContract, AggregatesOwningChildIntentsWithoutPreviewTyp
             EditorSelectSceneToolIntent{EditorSceneTool::Move},
             EditorSetSceneContextDeckOpenIntent{false},
             EditorSceneHierarchyIntent{EditorSetSceneHierarchyFilterIntent{"mesh"}},
-            EditorInspectorIntent{EditorSetInspectorSectionExpandedIntent{"section", false}},
+            EditorInspectorIntent{EditorSetInspectorSectionExpandedIntent{EditorUiKey{41}, false}},
         }};
 
     ASSERT_EQ(result.intents.size(), 4U);

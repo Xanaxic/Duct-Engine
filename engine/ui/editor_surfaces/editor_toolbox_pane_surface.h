@@ -23,6 +23,8 @@ struct EditorToolboxPaneMetrics {
 struct EditorToolboxPaneModel {
     EditorSceneTool selectedTool = EditorSceneTool::Select;
     bool contextDeckOpen = true;
+    std::array<bool, kEditorSceneToolCount> toolEnabled{true, true, true, true, true, true, true};
+    bool contextDeckControlsEnabled = true;
     std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> contextDecks{};
 };
 

@@ -86,6 +86,8 @@ struct DuctToolRailDesc {
     dgui::DguiId id{};
     dgui::DguiRect rect{};
     std::span<const DuctToolRailItemDesc> items{};
+    // Empty means every item is enabled. A non-empty mask must match items.
+    std::span<const bool> itemEnabled{};
     std::size_t selectedIndex = 0;
     std::optional<DuctToolRailAuxiliaryDesc> auxiliary{};
     bool interactionEnabled = true;

@@ -20,10 +20,19 @@ struct EditorCommandMergeKey {
 
 class EditorCommandStack {
   public:
-    auto Execute(std::unique_ptr<IEditorCommand> command,
-                 IEditorCommandContext& ctx) -> Result<void>;
-    auto Execute(std::unique_ptr<IEditorCommand> command,
-                 IEditorCommandContext& ctx, EditorCommandMergeKey mergeKey) -> Result<void>;
+    // A merge gesture is an explicit edit boundary for continuously updated
+    // controls. Update commands carrying the same key merge into one undo item.
+    // Cancel reverts that item and restores the redo branch that existed at Begin.
+    auto BeginMergeGesture(EditorCommandMergeKey mergeKey) -> Result<void>;
+    auto CommitMergeGesture(EditorCommandMergeKey mergeKey) -> Result<void>;
+    auto CancelMergeGesture(EditorCommandMergeKey mergeKey, IEditorCommandContext& ctx)
+        -> Result<void>;
+    [[nodiscard]] auto IsMergeGestureActive() const noexcept -> bool;
+
+    auto Execute(std::unique_ptr<IEditorCommand> command, IEditorCommandContext& ctx)
+        -> Result<void>;
+    auto Execute(std::unique_ptr<IEditorCommand> command, IEditorCommandContext& ctx,
+                 EditorCommandMergeKey mergeKey) -> Result<void>;
     auto Undo(IEditorCommandContext& ctx) -> Result<void>;
     auto Redo(IEditorCommandContext& ctx) -> Result<void>;
 
@@ -38,9 +47,17 @@ class EditorCommandStack {
         EditorCommandMergeKey mergeKey{};
     };
 
+    struct ActiveMergeGesture {
+        EditorCommandMergeKey key{};
+        std::size_t startCursor = 0;
+        std::optional<std::size_t> originalSavePoint{};
+        std::vector<Entry> displacedRedo{};
+    };
+
     std::vector<Entry> commands_{};
     std::size_t cursor_ = 0;
     std::optional<std::size_t> savePoint_ = std::size_t{0};
+    std::optional<ActiveMergeGesture> activeMergeGesture_{};
 };
 
 } // namespace duct::editor_framework

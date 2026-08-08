@@ -3,8 +3,10 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_surfaces/editor_ui_key.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -33,7 +35,7 @@ enum class EditorSceneHierarchyRowKind : std::uint8_t {
 };
 
 struct EditorSceneHierarchyRowModel {
-    std::string_view stableId{};
+    EditorUiKey key{};
     std::string_view label{};
     std::size_t depth = 0;
     EditorSceneHierarchyRowKind kind = EditorSceneHierarchyRowKind::Object;
@@ -42,10 +44,14 @@ struct EditorSceneHierarchyRowModel {
     bool selected = false;
     bool visible = true;
     bool locked = false;
+    bool selectable = true;
+    bool visibilityActionEnabled = true;
+    bool lockActionEnabled = true;
 };
 
 struct EditorSceneHierarchyModel {
     EditorSceneHierarchyTab activeTab = EditorSceneHierarchyTab::Scene;
+    std::array<bool, 3> tabEnabled{true, true, true};
     std::span<const EditorSceneHierarchyRowModel> rows{};
     std::string_view filter{};
     float scrollOffset = 0.0F;
@@ -89,21 +95,21 @@ struct EditorSetSceneHierarchyFilterIntent {
 };
 
 struct EditorSelectSceneHierarchyRowIntent {
-    std::string stableId;
+    EditorUiKey key{};
 };
 
 struct EditorSetSceneHierarchyRowExpandedIntent {
-    std::string stableId;
+    EditorUiKey key{};
     bool expanded = false;
 };
 
 struct EditorSetSceneHierarchyRowVisibleIntent {
-    std::string stableId;
+    EditorUiKey key{};
     bool visible = true;
 };
 
 struct EditorSetSceneHierarchyRowLockedIntent {
-    std::string stableId;
+    EditorUiKey key{};
     bool locked = false;
 };
 

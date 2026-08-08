@@ -153,6 +153,13 @@ auto BuildDuctToolRailLayout(const DuctToolRailDesc& desc) -> Result<DuctToolRai
             ErrorCode::InvalidData, "DuctToolRail requires items and a valid selected index",
             ErrorSubsystem::Editor);
     }
+    if ((!desc.itemEnabled.empty() && desc.itemEnabled.size() != desc.items.size()) ||
+        (!desc.itemEnabled.empty() && !desc.itemEnabled[desc.selectedIndex])) {
+        return Result<DuctToolRailLayout>::Err(
+            ErrorCode::InvalidData,
+            "DuctToolRail item capability mask must match items and enable the selection",
+            ErrorSubsystem::Editor);
+    }
     auto validMetrics = ValidateMetrics(desc.metrics);
     if (validMetrics.IsErr()) {
         return Result<DuctToolRailLayout>::Err(std::move(validMetrics).TakeError());
@@ -263,8 +270,9 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     for (std::size_t index = 0; index < desc.items.size(); ++index) {
         const DuctToolRailItemDesc& item = desc.items[index];
         const dgui::DguiRect& button = layout.itemRects[index];
+        const bool itemEnabled = desc.itemEnabled.empty() || desc.itemEnabled[index];
         auto interaction = canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .id = item.id, .rect = button, .disabled = !desc.interactionEnabled});
+            .id = item.id, .rect = button, .disabled = !desc.interactionEnabled || !itemEnabled});
         if (interaction.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(interaction).TakeError());
         }
@@ -301,12 +309,14 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
             .x = button.min.x + Scale(desc.metrics.iconInset, desc),
             .y = button.min.y + Scale(desc.metrics.iconInset, desc),
         };
-        auto icon =
-            canvas.AddIcon(item.iconRole, iconMin,
-                           {.x = iconMin.x + Scale(desc.metrics.iconSize, desc),
-                            .y = iconMin.y + Scale(desc.metrics.iconSize, desc)},
-                           selected || interaction.Unwrap().hovered ? desc.style.primaryText
-                                                                    : desc.style.secondaryText);
+        const dgui::DguiColor iconColor =
+            !itemEnabled ? desc.style.mutedText
+                         : (selected || interaction.Unwrap().hovered ? desc.style.primaryText
+                                                                     : desc.style.secondaryText);
+        auto icon = canvas.AddIcon(item.iconRole, iconMin,
+                                   {.x = iconMin.x + Scale(desc.metrics.iconSize, desc),
+                                    .y = iconMin.y + Scale(desc.metrics.iconSize, desc)},
+                                   iconColor);
         if (icon.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(icon).TakeError());
         }

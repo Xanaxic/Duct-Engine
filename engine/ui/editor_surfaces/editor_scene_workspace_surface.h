@@ -30,6 +30,8 @@ struct EditorSceneWorkspaceLayout {
 struct EditorSceneWorkspaceModel {
     EditorSceneTool selectedTool = EditorSceneTool::Select;
     bool contextDeckOpen = true;
+    std::array<bool, kEditorSceneToolCount> toolEnabled{true, true, true, true, true, true, true};
+    bool contextDeckControlsEnabled = true;
     EditorSceneContextToolbarModel contextToolbar{};
     std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> contextDecks{};
     EditorSceneViewportModel viewport{};

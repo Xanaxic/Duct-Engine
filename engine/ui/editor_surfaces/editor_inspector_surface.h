@@ -1,8 +1,10 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_surfaces/editor_ui_key.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
@@ -21,6 +23,22 @@ enum class EditorInspectorThumbnailKind : std::uint8_t {
     Mesh,
     Material,
 };
+
+enum class EditorInspectorPropertyAccess : std::uint8_t {
+    PresentationOnly,
+    Editable,
+    ReadOnly,
+};
+
+enum class EditorPropertyEditPhase : std::uint8_t {
+    Begin,
+    Update,
+    Commit,
+    Cancel,
+};
+
+using EditorInspectorPropertyValue =
+    std::variant<std::monostate, bool, std::int32_t, float, math::float3, std::uint64_t>;
 
 struct EditorInspectorAxisRowModel {
     std::string_view label{};
@@ -42,15 +60,65 @@ struct EditorInspectorSegmentedRowModel {
 };
 
 struct EditorInspectorBoolRowModel {
+    EditorUiKey key{};
     std::string_view label{};
     bool checked = false;
     bool indeterminate = false;
+    EditorInspectorPropertyAccess access = EditorInspectorPropertyAccess::PresentationOnly;
 };
 
 struct EditorInspectorTextRowModel {
+    EditorUiKey key{};
     std::string_view label{};
     std::string_view value{};
     float advance = 27.0F;
+    EditorInspectorPropertyAccess access = EditorInspectorPropertyAccess::PresentationOnly;
+};
+
+struct EditorInspectorIntegerRowModel {
+    EditorUiKey key{};
+    std::string_view label{};
+    std::int32_t value = 0;
+    std::int32_t step = 1;
+    bool editing = false;
+    EditorInspectorPropertyAccess access = EditorInspectorPropertyAccess::Editable;
+};
+
+struct EditorInspectorFloatRowModel {
+    EditorUiKey key{};
+    std::string_view label{};
+    float value = 0.0F;
+    float step = 0.1F;
+    bool editing = false;
+    EditorInspectorPropertyAccess access = EditorInspectorPropertyAccess::Editable;
+};
+
+struct EditorInspectorFloat3RowModel {
+    EditorUiKey key{};
+    std::string_view label{};
+    math::float3 value{};
+    float step = 0.1F;
+    bool editing = false;
+    EditorInspectorPropertyAccess access = EditorInspectorPropertyAccess::Editable;
+};
+
+struct EditorInspectorEnumOptionModel {
+    std::string_view label{};
+    std::uint64_t rawValue = 0;
+};
+
+struct EditorInspectorEnumRowModel {
+    EditorUiKey key{};
+    std::string_view label{};
+    std::span<const EditorInspectorEnumOptionModel> options{};
+    std::uint64_t rawValue = 0;
+    EditorInspectorPropertyAccess access = EditorInspectorPropertyAccess::Editable;
+};
+
+struct EditorInspectorUnsupportedRowModel {
+    EditorUiKey key{};
+    std::string_view label{};
+    std::string_view typeLabel{};
 };
 
 struct EditorInspectorTagModel {
@@ -63,13 +131,14 @@ struct EditorInspectorTagsRowModel {
     std::span<const EditorInspectorTagModel> tags{};
 };
 
-using EditorInspectorRowModel =
-    std::variant<EditorInspectorAxisRowModel, EditorInspectorAssetRowModel,
-                 EditorInspectorSegmentedRowModel, EditorInspectorBoolRowModel,
-                 EditorInspectorTextRowModel, EditorInspectorTagsRowModel>;
+using EditorInspectorRowModel = std::variant<
+    EditorInspectorAxisRowModel, EditorInspectorAssetRowModel, EditorInspectorSegmentedRowModel,
+    EditorInspectorBoolRowModel, EditorInspectorTextRowModel, EditorInspectorIntegerRowModel,
+    EditorInspectorFloatRowModel, EditorInspectorFloat3RowModel, EditorInspectorEnumRowModel,
+    EditorInspectorUnsupportedRowModel, EditorInspectorTagsRowModel>;
 
 struct EditorInspectorSectionModel {
-    std::string_view stableId{};
+    EditorUiKey key{};
     std::string_view title{};
     bool expanded = true;
 
@@ -91,6 +160,7 @@ struct EditorInspectorIdentityModel {
 struct EditorInspectorModel {
     EditorInspectorIdentityModel identity{};
     std::span<const EditorInspectorSectionModel> sections{};
+    std::string_view emptyMessage{};
     float scrollOffset = 0.0F;
 };
 
@@ -136,8 +206,14 @@ struct EditorInspectorDesc {
 };
 
 struct EditorSetInspectorSectionExpandedIntent {
-    std::string stableId;
+    EditorUiKey key{};
     bool expanded = false;
+};
+
+struct EditorEditInspectorPropertyIntent {
+    EditorUiKey key{};
+    EditorPropertyEditPhase phase = EditorPropertyEditPhase::Begin;
+    EditorInspectorPropertyValue value{};
 };
 
 struct EditorSetInspectorScrollIntent {
@@ -145,7 +221,8 @@ struct EditorSetInspectorScrollIntent {
 };
 
 using EditorInspectorIntent =
-    std::variant<EditorSetInspectorSectionExpandedIntent, EditorSetInspectorScrollIntent>;
+    std::variant<EditorSetInspectorSectionExpandedIntent, EditorEditInspectorPropertyIntent,
+                 EditorSetInspectorScrollIntent>;
 
 struct EditorInspectorResult {
     std::vector<EditorInspectorIntent> intents;

@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/math/epsilon.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
 
@@ -8,6 +9,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iomanip>
+#include <limits>
+#include <sstream>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -29,6 +33,11 @@ struct DrawContext {
     const EditorInspectorDesc& desc;
     EditorInspectorResult result;
     float scale = 1.0F;
+};
+
+struct PropertyInteraction {
+    bool active = false;
+    bool committed = false;
 };
 
 constexpr float kPanelRounding = 3.0F;
@@ -90,6 +99,59 @@ constexpr float kScrollbarWidth = 6.0F;
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
            point.y < rect.y + rect.height;
+}
+
+[[nodiscard]] auto PropertyId(std::string_view prefix, EditorUiKey key, std::size_t part = 0)
+    -> std::string {
+    return std::string(prefix) + std::to_string(key.Value()) + "." + std::to_string(part);
+}
+
+[[nodiscard]] auto HitProperty(DrawContext& context, std::string_view id, const Rect& rect,
+                               bool enabled) -> Result<PropertyInteraction> {
+    if (!context.desc.interactionEnabled || !enabled) {
+        return Result<PropertyInteraction>::Ok({});
+    }
+    auto hit = context.canvas.HitTarget(
+        {.id = {.value = id}, .rect = ToDguiRect(rect), .disabled = false});
+    if (hit.IsErr()) {
+        return Result<PropertyInteraction>::Err(std::move(hit).TakeError());
+    }
+    return Result<PropertyInteraction>::Ok(
+        {.active = hit.Unwrap().active, .committed = hit.Unwrap().pressed});
+}
+
+void AppendDiscretePropertyEdit(DrawContext& context, EditorUiKey key,
+                                EditorInspectorPropertyValue value) {
+    context.result.intents.emplace_back(
+        EditorEditInspectorPropertyIntent{.key = key, .phase = EditorPropertyEditPhase::Begin});
+    context.result.intents.emplace_back(EditorEditInspectorPropertyIntent{
+        .key = key, .phase = EditorPropertyEditPhase::Update, .value = std::move(value)});
+    context.result.intents.emplace_back(
+        EditorEditInspectorPropertyIntent{.key = key, .phase = EditorPropertyEditPhase::Commit});
+}
+
+void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const Rect& rect,
+                                  const PropertyInteraction& interaction,
+                                  EditorInspectorPropertyValue value, bool changed) {
+    if (context.desc.input.primaryPointerPressed &&
+        Contains(rect, context.desc.input.pointerPosition)) {
+        context.result.intents.emplace_back(
+            EditorEditInspectorPropertyIntent{.key = key, .phase = EditorPropertyEditPhase::Begin});
+    }
+    if (interaction.active && context.desc.input.primaryPointerDown && changed) {
+        context.result.intents.emplace_back(EditorEditInspectorPropertyIntent{
+            .key = key, .phase = EditorPropertyEditPhase::Update, .value = std::move(value)});
+    }
+    if (interaction.committed) {
+        context.result.intents.emplace_back(EditorEditInspectorPropertyIntent{
+            .key = key, .phase = EditorPropertyEditPhase::Commit});
+    }
+}
+
+[[nodiscard]] auto FormatFloat(float value, int precision = 3) -> std::string {
+    std::ostringstream stream;
+    stream << std::fixed << std::setprecision(precision) << value;
+    return stream.str();
 }
 
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
@@ -466,12 +528,23 @@ constexpr float kScrollbarWidth = 6.0F;
         return label;
     }
     const float contentX = section.x + Scaled(context, kLabelColumnWidth + 9.0F);
-    return DrawCheckbox(context,
-                        {.x = contentX,
-                         .y = y + Scaled(context, 3.0F),
-                         .width = Scaled(context, 17.0F),
-                         .height = Scaled(context, 17.0F)},
-                        row.checked, row.indeterminate);
+    const Rect checkbox{.x = contentX,
+                        .y = y + Scaled(context, 3.0F),
+                        .width = Scaled(context, 17.0F),
+                        .height = Scaled(context, 17.0F)};
+    auto drawn = DrawCheckbox(context, checkbox, row.checked, row.indeterminate);
+    if (drawn.IsErr() || row.access != EditorInspectorPropertyAccess::Editable) {
+        return drawn;
+    }
+    const std::string id = PropertyId("editor.inspector.bool.", row.key);
+    auto interaction = HitProperty(context, id, checkbox, true);
+    if (interaction.IsErr()) {
+        return Result<void>::Err(std::move(interaction).TakeError());
+    }
+    if (interaction.Unwrap().committed) {
+        AppendDiscretePropertyEdit(context, row.key, !row.checked);
+    }
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawTextRow(DrawContext& context, const Rect& section, float y,
@@ -488,6 +561,165 @@ constexpr float kScrollbarWidth = 6.0F;
                       .width = contentWidth * 0.58F,
                       .height = Scaled(context, 22.0F)},
                      row.value);
+}
+
+template <typename Row>
+[[nodiscard]] auto DrawScalarRow(DrawContext& context, const Rect& section, float y, const Row& row,
+                                 std::string valueText, EditorInspectorPropertyValue nextValue,
+                                 bool changed, std::string_view idPrefix) -> Result<void> {
+    auto label = DrawPropertyLabel(context, section, y, row.label);
+    if (label.IsErr()) {
+        return label;
+    }
+    const float contentX = section.x + Scaled(context, kLabelColumnWidth + 9.0F);
+    const float contentWidth = section.width - Scaled(context, kLabelColumnWidth + 18.0F);
+    const Rect field{.x = contentX,
+                     .y = y + Scaled(context, 1.0F),
+                     .width = contentWidth * 0.58F,
+                     .height = Scaled(context, 22.0F)};
+    auto fieldDrawn = DrawField(context, field, valueText);
+    if (fieldDrawn.IsErr() || row.access != EditorInspectorPropertyAccess::Editable) {
+        return fieldDrawn;
+    }
+    const std::string id = PropertyId(idPrefix, row.key);
+    auto interaction = HitProperty(context, id, field, true);
+    if (interaction.IsErr()) {
+        return Result<void>::Err(std::move(interaction).TakeError());
+    }
+    AppendContinuousPropertyEdit(context, row.key, field, interaction.Unwrap(),
+                                 std::move(nextValue), changed);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawIntegerRow(DrawContext& context, const Rect& section, float y,
+                                  const EditorInspectorIntegerRowModel& row) -> Result<void> {
+    const auto delta = static_cast<std::int32_t>(
+        std::round(context.desc.input.pointerDelta.x * static_cast<float>(row.step)));
+    const bool overflow =
+        (delta > 0 && row.value > std::numeric_limits<std::int32_t>::max() - delta) ||
+        (delta < 0 && row.value < std::numeric_limits<std::int32_t>::min() - delta);
+    const std::int32_t next = overflow ? row.value : row.value + delta;
+    return DrawScalarRow(context, section, y, row, std::to_string(row.value), next,
+                         delta != 0 && !overflow, "editor.inspector.integer.");
+}
+
+[[nodiscard]] auto DrawFloatRow(DrawContext& context, const Rect& section, float y,
+                                const EditorInspectorFloatRowModel& row) -> Result<void> {
+    const float delta = context.desc.input.pointerDelta.x * row.step;
+    const float next = row.value + delta;
+    return DrawScalarRow(context, section, y, row, FormatFloat(row.value), next,
+                         std::isfinite(next) && std::fabs(delta) > 0.0F, "editor.inspector.float.");
+}
+
+[[nodiscard]] auto DrawFloat3Row(DrawContext& context, const Rect& section, float y,
+                                 const EditorInspectorFloat3RowModel& row) -> Result<void> {
+    auto label = DrawPropertyLabel(context, section, y, row.label);
+    if (label.IsErr()) {
+        return label;
+    }
+    const float startX = section.x + Scaled(context, kLabelColumnWidth + 8.0F);
+    const float fieldWidth = (section.width - Scaled(context, kLabelColumnWidth + 22.0F)) / 3.0F;
+    const std::array values{row.value.x, row.value.y, row.value.z};
+    for (std::size_t axis = 0; axis < values.size(); ++axis) {
+        const Rect field{.x = startX +
+                              static_cast<float>(axis) * (fieldWidth + Scaled(context, 3.0F)),
+                         .y = y + Scaled(context, 2.0F),
+                         .width = fieldWidth,
+                         .height = Scaled(context, 23.0F)};
+        auto inset = DrawInsetSurface(context, field);
+        if (inset.IsErr()) {
+            return inset;
+        }
+        auto axisStripe = Fill(context,
+                               {.x = field.x + Scaled(context, 4.0F),
+                                .y = field.y + Scaled(context, 4.0F),
+                                .width = Scaled(context, 2.0F),
+                                .height = field.height - Scaled(context, 8.0F)},
+                               context.desc.style.axisColors[axis], Scaled(context, 1.0F));
+        if (axisStripe.IsErr()) {
+            return axisStripe;
+        }
+        auto value =
+            TextVerticalCenter(context, context.desc.fonts.body, field, FormatFloat(values[axis]),
+                               context.desc.style.text, 10.0F, kFontBody);
+        if (value.IsErr() || row.access != EditorInspectorPropertyAccess::Editable) {
+            if (value.IsErr()) {
+                return value;
+            }
+            continue;
+        }
+        const std::string id = PropertyId("editor.inspector.float3.", row.key, axis);
+        auto interaction = HitProperty(context, id, field, true);
+        if (interaction.IsErr()) {
+            return Result<void>::Err(std::move(interaction).TakeError());
+        }
+        auto next = row.value;
+        const float delta = context.desc.input.pointerDelta.x * row.step;
+        if (axis == 0) {
+            next.x += delta;
+        } else if (axis == 1) {
+            next.y += delta;
+        } else {
+            next.z += delta;
+        }
+        const float nextAxis = axis == 0 ? next.x : (axis == 1 ? next.y : next.z);
+        AppendContinuousPropertyEdit(context, row.key, field, interaction.Unwrap(), next,
+                                     std::isfinite(nextAxis) && std::fabs(delta) > 0.0F);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawEnumRow(DrawContext& context, const Rect& section, float y,
+                               const EditorInspectorEnumRowModel& row) -> Result<void> {
+    auto selected =
+        std::ranges::find(row.options, row.rawValue, &EditorInspectorEnumOptionModel::rawValue);
+    const std::string_view label =
+        selected == row.options.end() ? std::string_view{"<invalid>"} : selected->label;
+    auto propertyLabel = DrawPropertyLabel(context, section, y, row.label);
+    if (propertyLabel.IsErr()) {
+        return propertyLabel;
+    }
+    const float contentX = section.x + Scaled(context, kLabelColumnWidth + 9.0F);
+    const float contentWidth = section.width - Scaled(context, kLabelColumnWidth + 18.0F);
+    const Rect field{.x = contentX,
+                     .y = y + Scaled(context, 1.0F),
+                     .width = contentWidth * 0.72F,
+                     .height = Scaled(context, 22.0F)};
+    auto fieldDrawn = DrawDropdownField(context, field, label);
+    if (fieldDrawn.IsErr() || row.access != EditorInspectorPropertyAccess::Editable) {
+        return fieldDrawn;
+    }
+    const std::string id = PropertyId("editor.inspector.enum.", row.key);
+    auto interaction = HitProperty(context, id, field, true);
+    if (interaction.IsErr()) {
+        return Result<void>::Err(std::move(interaction).TakeError());
+    }
+    if (interaction.Unwrap().committed) {
+        const std::size_t current =
+            selected == row.options.end()
+                ? 0
+                : static_cast<std::size_t>(std::distance(row.options.begin(), selected));
+        const auto& next = row.options[(current + 1) % row.options.size()];
+        AppendDiscretePropertyEdit(context, row.key, next.rawValue);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawUnsupportedRow(DrawContext& context, const Rect& section, float y,
+                                      const EditorInspectorUnsupportedRowModel& row)
+    -> Result<void> {
+    auto label = DrawPropertyLabel(context, section, y, row.label);
+    if (label.IsErr()) {
+        return label;
+    }
+    const float contentX = section.x + Scaled(context, kLabelColumnWidth + 9.0F);
+    const float contentWidth = section.width - Scaled(context, kLabelColumnWidth + 18.0F);
+    return TextVerticalCenter(context, context.desc.fonts.body,
+                              {.x = contentX,
+                               .y = y + Scaled(context, 1.0F),
+                               .width = contentWidth,
+                               .height = Scaled(context, 22.0F)},
+                              row.typeLabel, context.desc.style.textMuted, 7.0F, kFontBody);
 }
 
 [[nodiscard]] auto DrawTagsRow(DrawContext& context, const Rect& section, float y,
@@ -532,7 +764,12 @@ constexpr float kScrollbarWidth = 6.0F;
         return 82.0F;
     }
     if (std::holds_alternative<EditorInspectorSegmentedRowModel>(row) ||
-        std::holds_alternative<EditorInspectorBoolRowModel>(row)) {
+        std::holds_alternative<EditorInspectorBoolRowModel>(row) ||
+        std::holds_alternative<EditorInspectorIntegerRowModel>(row) ||
+        std::holds_alternative<EditorInspectorFloatRowModel>(row) ||
+        std::holds_alternative<EditorInspectorFloat3RowModel>(row) ||
+        std::holds_alternative<EditorInspectorEnumRowModel>(row) ||
+        std::holds_alternative<EditorInspectorUnsupportedRowModel>(row)) {
         return 23.0F;
     }
     if (const auto* text = std::get_if<EditorInspectorTextRowModel>(&row)) {
@@ -557,6 +794,21 @@ constexpr float kScrollbarWidth = 6.0F;
     }
     if (const auto* text = std::get_if<EditorInspectorTextRowModel>(&row)) {
         return DrawTextRow(context, section, y, *text);
+    }
+    if (const auto* integer = std::get_if<EditorInspectorIntegerRowModel>(&row)) {
+        return DrawIntegerRow(context, section, y, *integer);
+    }
+    if (const auto* scalar = std::get_if<EditorInspectorFloatRowModel>(&row)) {
+        return DrawFloatRow(context, section, y, *scalar);
+    }
+    if (const auto* vector = std::get_if<EditorInspectorFloat3RowModel>(&row)) {
+        return DrawFloat3Row(context, section, y, *vector);
+    }
+    if (const auto* enumeration = std::get_if<EditorInspectorEnumRowModel>(&row)) {
+        return DrawEnumRow(context, section, y, *enumeration);
+    }
+    if (const auto* unsupported = std::get_if<EditorInspectorUnsupportedRowModel>(&row)) {
+        return DrawUnsupportedRow(context, section, y, *unsupported);
     }
     return DrawTagsRow(context, section, y, std::get<EditorInspectorTagsRowModel>(row));
 }
@@ -737,7 +989,9 @@ constexpr float kScrollbarWidth = 6.0F;
         return Result<void>::Ok();
     }
     if (const auto* boolean = std::get_if<EditorInspectorBoolRowModel>(&row)) {
-        if (boolean->label.empty() || (boolean->checked && boolean->indeterminate)) {
+        if (boolean->label.empty() || (boolean->checked && boolean->indeterminate) ||
+            (boolean->access != EditorInspectorPropertyAccess::PresentationOnly &&
+             !boolean->key.IsValid())) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Editor Inspector bool rows require a label and one unambiguous value state",
@@ -747,10 +1001,72 @@ constexpr float kScrollbarWidth = 6.0F;
     }
     if (const auto* text = std::get_if<EditorInspectorTextRowModel>(&row)) {
         if (text->label.empty() || text->value.empty() || !std::isfinite(text->advance) ||
-            text->advance <= 0.0F) {
+            text->advance <= 0.0F ||
+            (text->access != EditorInspectorPropertyAccess::PresentationOnly &&
+             !text->key.IsValid()) ||
+            text->access == EditorInspectorPropertyAccess::Editable) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "Editor Inspector text rows require a label, value, and positive advance",
+                ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    if (const auto* integer = std::get_if<EditorInspectorIntegerRowModel>(&row)) {
+        if (!integer->key.IsValid() || integer->label.empty() || integer->step <= 0 ||
+            integer->access == EditorInspectorPropertyAccess::PresentationOnly) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Editor Inspector integer rows require a property key, label, access, and step",
+                ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    if (const auto* scalar = std::get_if<EditorInspectorFloatRowModel>(&row)) {
+        if (!scalar->key.IsValid() || scalar->label.empty() || !std::isfinite(scalar->value) ||
+            !std::isfinite(scalar->step) || scalar->step <= 0.0F ||
+            scalar->access == EditorInspectorPropertyAccess::PresentationOnly) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Editor Inspector float rows require finite keyed values, access, and step",
+                ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    if (const auto* vector = std::get_if<EditorInspectorFloat3RowModel>(&row)) {
+        if (!vector->key.IsValid() || vector->label.empty() || !math::IsFinite(vector->value) ||
+            !std::isfinite(vector->step) || vector->step <= 0.0F ||
+            vector->access == EditorInspectorPropertyAccess::PresentationOnly) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Editor Inspector float3 rows require finite keyed values, access, and step",
+                ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    if (const auto* enumeration = std::get_if<EditorInspectorEnumRowModel>(&row)) {
+        const auto selected = std::ranges::find(enumeration->options, enumeration->rawValue,
+                                                &EditorInspectorEnumOptionModel::rawValue);
+        std::unordered_set<std::uint64_t> rawValues;
+        if (!enumeration->key.IsValid() || enumeration->label.empty() ||
+            enumeration->options.empty() || selected == enumeration->options.end() ||
+            enumeration->access == EditorInspectorPropertyAccess::PresentationOnly ||
+            std::ranges::any_of(enumeration->options, [&](const auto& option) {
+                return option.label.empty() || !rawValues.insert(option.rawValue).second;
+            })) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Editor Inspector enum rows require a keyed value and unique labeled options",
+                ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    if (const auto* unsupported = std::get_if<EditorInspectorUnsupportedRowModel>(&row)) {
+        if (!unsupported->key.IsValid() || unsupported->label.empty() ||
+            unsupported->typeLabel.empty()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Editor Inspector unsupported rows require a key, label, and type label",
                 ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
@@ -770,23 +1086,25 @@ constexpr float kScrollbarWidth = 6.0F;
 } // namespace
 
 auto ValidateEditorInspectorModel(const EditorInspectorModel& model) -> Result<void> {
-    if (model.identity.name.empty() || model.identity.typeLabel.empty() ||
-        model.identity.status.empty() || model.sections.empty() ||
-        !std::isfinite(model.scrollOffset) || model.scrollOffset < 0.0F) {
+    if (!std::isfinite(model.scrollOffset) || model.scrollOffset < 0.0F ||
+        (model.sections.empty() && model.emptyMessage.empty()) ||
+        (!model.sections.empty() &&
+         (model.identity.name.empty() || model.identity.typeLabel.empty() ||
+          model.identity.status.empty()))) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Editor Inspector requires identity text, sections, and a non-negative scroll offset",
+            "Editor Inspector requires selected identity sections or an explicit empty state",
             ErrorSubsystem::Editor);
     }
-    std::unordered_set<std::string_view> stableIds;
-    stableIds.reserve(model.sections.size());
+    std::unordered_set<EditorUiKey> keys;
+    keys.reserve(model.sections.size() * 4);
     for (const EditorInspectorSectionModel& section : model.sections) {
-        if (section.stableId.empty() || section.title.empty() || section.rows.empty() ||
+        if (!section.key.IsValid() || section.title.empty() || section.rows.empty() ||
             !std::isfinite(section.bodySurfaceHeight) || section.bodySurfaceHeight <= 0.0F ||
-            !stableIds.insert(section.stableId).second) {
+            !keys.insert(section.key).second) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Editor Inspector sections require unique ids, titles, rows, and positive surface "
+                "Editor Inspector sections require unique keys, titles, rows, and positive surface "
                 "height",
                 ErrorSubsystem::Editor);
         }
@@ -794,6 +1112,20 @@ auto ValidateEditorInspectorModel(const EditorInspectorModel& model) -> Result<v
             auto valid = ValidateRow(row);
             if (valid.IsErr()) {
                 return valid;
+            }
+            const EditorUiKey key = std::visit(
+                [](const auto& typed) -> EditorUiKey {
+                    if constexpr (requires { typed.key; }) {
+                        return typed.key;
+                    } else {
+                        return {};
+                    }
+                },
+                row);
+            if (key.IsValid() && !keys.insert(key).second) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Editor Inspector property keys must be unique",
+                                         ErrorSubsystem::Editor);
             }
         }
     }
@@ -821,6 +1153,19 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const EditorInspectorDesc& de
         return Result<EditorInspectorResult>::Err(std::move(chrome).TakeError());
     }
     float y = panel.y + Scaled(context, kHeaderHeight);
+    if (desc.model.sections.empty()) {
+        auto empty = TextVerticalCenter(
+            context, desc.fonts.body,
+            {.x = panel.x,
+             .y = y,
+             .width = panel.width,
+             .height = std::max(Scaled(context, 42.0F), panel.height - (y - panel.y))},
+            desc.model.emptyMessage, desc.style.textMuted, 16.0F, kFontBody);
+        if (empty.IsErr()) {
+            return Result<EditorInspectorResult>::Err(std::move(empty).TakeError());
+        }
+        return Result<EditorInspectorResult>::Ok(std::move(context.result));
+    }
     auto identity = DrawIdentity(context, panel, y);
     if (identity.IsErr()) {
         return Result<EditorInspectorResult>::Err(std::move(identity).TakeError());
@@ -863,8 +1208,10 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const EditorInspectorDesc& de
                           .y = y,
                           .width = sectionWidth,
                           .height = Scaled(context, kSectionHeaderHeight)};
+        const std::string sectionId =
+            "editor.inspector.section." + std::to_string(section.key.Value());
         auto headerDrawn = editor_widgets::DrawDuctInspectorSectionHeader(
-            canvas, {.id = {.value = section.stableId},
+            canvas, {.id = {.value = sectionId},
                      .rect = ToDguiRect(header),
                      .interactionClip = ToDguiRect(contentViewport),
                      .label = section.title,
@@ -886,7 +1233,7 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const EditorInspectorDesc& de
         if (headerDrawn.Unwrap().toggleRequested) {
             expanded[index] = !expanded[index];
             context.result.intents.emplace_back(EditorSetInspectorSectionExpandedIntent{
-                .stableId = std::string(section.stableId), .expanded = expanded[index]});
+                .key = section.key, .expanded = expanded[index]});
         }
         y += Scaled(context, kSectionHeaderHeight);
         if (!expanded[index]) {

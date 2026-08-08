@@ -80,13 +80,14 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     }
     for (std::size_t index = 0; index < kSceneToolShortcutKeys.size(); ++index) {
         DUCT_TRY_ASSIGN(auto key, dgui::KeyPressed(context, kSceneToolShortcutKeys[index], false));
-        if (key.pressed) {
+        if (key.pressed && desc.model.toolEnabled[index]) {
             return Result<std::optional<EditorSceneTool>>::Ok(EditorSceneToolFromIndex(index));
         }
     }
     if (desc.input.shiftDown) {
         DUCT_TRY_ASSIGN(auto createKey, dgui::KeyPressed(context, dgui::DguiKey::A, false));
-        if (createKey.pressed) {
+        if (createKey.pressed &&
+            desc.model.toolEnabled[EditorSceneToolIndex(EditorSceneTool::Create)]) {
             return Result<std::optional<EditorSceneTool>>::Ok(EditorSceneTool::Create);
         }
     }
@@ -139,6 +140,7 @@ auto EditorToolboxPaneToolLabel(EditorSceneTool tool) -> Result<std::string_view
 
 auto ValidateEditorToolboxPane(const EditorToolboxPaneDesc& desc) -> Result<void> {
     if (!IsValidRect(desc.contentRect) || !IsValidEditorSceneTool(desc.model.selectedTool) ||
+        !desc.model.toolEnabled[EditorSceneToolIndex(desc.model.selectedTool)] ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
         !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
@@ -185,23 +187,24 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
         result.intents.emplace_back(EditorSelectToolboxToolIntent{effectiveTool});
     }
 
-    DUCT_TRY_ASSIGN(
-        auto rail,
-        editor_widgets::DuctToolRail(
-            dguiContext, canvas, foregroundCanvas,
-            {.id = {.value = "scene-tool-rail"},
-             .rect = ToolRailRect(desc),
-             .items = kSceneTools,
-             .selectedIndex = EditorSceneToolIndex(effectiveTool),
-             .auxiliary =
-                 editor_widgets::DuctToolRailAuxiliaryDesc{
-                     .id = {.value = "toggle-context-deck"},
-                     .inactiveIconRole = ui_theme::EditorIconRole::EditorContextDeckCollapsed,
-                     .activeIconRole = ui_theme::EditorIconRole::EditorContextDeck,
-                     .active = desc.model.contextDeckOpen},
-             .interactionEnabled = desc.interactionEnabled,
-             .scale = desc.uiScale,
-             .style = BuildToolRailStyle(desc)}));
+    const editor_widgets::DuctToolRailDesc railDesc{
+        .id = {.value = "scene-tool-rail"},
+        .rect = ToolRailRect(desc),
+        .items = kSceneTools,
+        .itemEnabled = desc.model.toolEnabled,
+        .selectedIndex = EditorSceneToolIndex(effectiveTool),
+        .auxiliary =
+            editor_widgets::DuctToolRailAuxiliaryDesc{
+                .id = {.value = "toggle-context-deck"},
+                .inactiveIconRole = ui_theme::EditorIconRole::EditorContextDeckCollapsed,
+                .activeIconRole = ui_theme::EditorIconRole::EditorContextDeck,
+                .active = desc.model.contextDeckOpen},
+        .interactionEnabled = desc.interactionEnabled,
+        .scale = desc.uiScale,
+        .style = BuildToolRailStyle(desc),
+    };
+    DUCT_TRY_ASSIGN(auto rail,
+                    editor_widgets::DuctToolRail(dguiContext, canvas, foregroundCanvas, railDesc));
     if (rail.activatedIndex.has_value()) {
         const auto activated = EditorSceneToolFromIndex(*rail.activatedIndex);
         if (!activated.has_value()) {
@@ -209,7 +212,7 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
                 ErrorCode::InvalidState, "Toolbox tool rail returned an invalid index",
                 ErrorSubsystem::Editor);
         }
-        if (*activated != effectiveTool) {
+        if (desc.model.toolEnabled[*rail.activatedIndex] && *activated != effectiveTool) {
             effectiveTool = *activated;
             result.intents.emplace_back(EditorSelectToolboxToolIntent{effectiveTool});
         }
@@ -238,7 +241,8 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
                  .style = desc.style.contextDeck,
                  .input = desc.input,
                  .uiScale = desc.uiScale,
-                 .interactionEnabled = desc.interactionEnabled}));
+                 .interactionEnabled =
+                     desc.interactionEnabled && desc.model.contextDeckControlsEnabled}));
         for (auto& intent : deck.intents) {
             result.intents.emplace_back(std::move(intent));
         }

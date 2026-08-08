@@ -158,15 +158,82 @@ TEST(EditorInspectorContract, RejectsDuplicateSectionIds) {
     };
     const std::array sections{
         EditorInspectorSectionModel{
-            .stableId = "duplicate", .title = "FIRST", .bodySurfaceHeight = 27.0F, .rows = rows},
+            .key = EditorUiKey{1}, .title = "FIRST", .bodySurfaceHeight = 27.0F, .rows = rows},
         EditorInspectorSectionModel{
-            .stableId = "duplicate", .title = "SECOND", .bodySurfaceHeight = 27.0F, .rows = rows},
+            .key = EditorUiKey{1}, .title = "SECOND", .bodySurfaceHeight = 27.0F, .rows = rows},
     };
 
     EXPECT_TRUE(ValidateEditorInspectorModel(
                     {.identity = {.name = "Entity", .typeLabel = "Actor", .status = "Static"},
                      .sections = sections})
                     .IsErr());
+}
+
+TEST(EditorInspectorContract, AcceptsTypedEditableReadOnlyAndUnsupportedRows) {
+    constexpr std::array enumOptions{
+        EditorInspectorEnumOptionModel{.label = "Perspective", .rawValue = 0},
+        EditorInspectorEnumOptionModel{.label = "Orthographic", .rawValue = 1},
+    };
+    const std::array rows{
+        EditorInspectorRowModel{EditorInspectorBoolRowModel{
+            .key = EditorUiKey{21},
+            .label = "Active",
+            .checked = true,
+            .access = EditorInspectorPropertyAccess::Editable,
+        }},
+        EditorInspectorRowModel{EditorInspectorIntegerRowModel{
+            .key = EditorUiKey{22}, .label = "Priority", .value = 2}},
+        EditorInspectorRowModel{
+            EditorInspectorFloatRowModel{.key = EditorUiKey{23}, .label = "Fov Y", .value = 1.2F}},
+        EditorInspectorRowModel{EditorInspectorFloat3RowModel{
+            .key = EditorUiKey{24}, .label = "Position", .value = {1.0F, 2.0F, 3.0F}}},
+        EditorInspectorRowModel{EditorInspectorEnumRowModel{
+            .key = EditorUiKey{25},
+            .label = "Projection",
+            .options = enumOptions,
+            .rawValue = 0,
+        }},
+        EditorInspectorRowModel{EditorInspectorTextRowModel{
+            .key = EditorUiKey{26},
+            .label = "Name",
+            .value = "Camera Rig",
+            .access = EditorInspectorPropertyAccess::ReadOnly,
+        }},
+        EditorInspectorRowModel{EditorInspectorUnsupportedRowModel{
+            .key = EditorUiKey{27}, .label = "Rotation", .typeLabel = "Quaternion"}},
+    };
+    const std::array sections{EditorInspectorSectionModel{
+        .key = EditorUiKey{20},
+        .title = "CAMERA",
+        .bodySurfaceHeight = 165.0F,
+        .rows = rows,
+    }};
+
+    const auto valid = ValidateEditorInspectorModel(
+        {.identity = {.name = "Camera Rig", .typeLabel = "Scene Entity", .status = "Editable"},
+         .sections = sections});
+
+    EXPECT_TRUE(valid.IsOk()) << valid.GetError().Message();
+}
+
+TEST(EditorInspectorContract, StoresExplicitPropertyEditPhases) {
+    const EditorUiKey key{31};
+    EditorInspectorResult result{
+        .intents = {
+            EditorEditInspectorPropertyIntent{.key = key, .phase = EditorPropertyEditPhase::Begin},
+            EditorEditInspectorPropertyIntent{
+                .key = key, .phase = EditorPropertyEditPhase::Update, .value = 4.0F},
+            EditorEditInspectorPropertyIntent{.key = key, .phase = EditorPropertyEditPhase::Commit},
+            EditorEditInspectorPropertyIntent{.key = key, .phase = EditorPropertyEditPhase::Cancel},
+        }};
+
+    ASSERT_EQ(result.intents.size(), 4U);
+    for (std::size_t index = 0; index < result.intents.size(); ++index) {
+        const auto* edit = std::get_if<EditorEditInspectorPropertyIntent>(&result.intents[index]);
+        ASSERT_NE(edit, nullptr);
+        EXPECT_EQ(edit->key, key);
+        EXPECT_EQ(edit->phase, static_cast<EditorPropertyEditPhase>(index));
+    }
 }
 
 TEST(EditorInspectorInteraction, ReturnsOwningSectionIntentWithoutMutatingModel) {
@@ -177,10 +244,8 @@ TEST(EditorInspectorInteraction, ReturnsOwningSectionIntentWithoutMutatingModel)
         EditorInspectorRowModel{EditorInspectorTextRowModel{.label = "Value", .value = "1"}},
     };
     const std::array sections{
-        EditorInspectorSectionModel{.stableId = "inspector.section.transform",
-                                    .title = "TRANSFORM",
-                                    .bodySurfaceHeight = 27.0F,
-                                    .rows = rows},
+        EditorInspectorSectionModel{
+            .key = EditorUiKey{10}, .title = "TRANSFORM", .bodySurfaceHeight = 27.0F, .rows = rows},
     };
     const EditorInspectorModel model{
         .identity = {.name = "Entity", .typeLabel = "Actor", .status = "Static"},
@@ -200,7 +265,7 @@ TEST(EditorInspectorInteraction, ReturnsOwningSectionIntentWithoutMutatingModel)
     const auto* expanded =
         std::get_if<EditorSetInspectorSectionExpandedIntent>(&released.Unwrap().intents[0]);
     ASSERT_NE(expanded, nullptr);
-    EXPECT_EQ(expanded->stableId, "inspector.section.transform");
+    EXPECT_EQ(expanded->key, EditorUiKey{10});
     EXPECT_FALSE(expanded->expanded);
     EXPECT_TRUE(model.sections[0].expanded);
 }
@@ -218,7 +283,7 @@ TEST(EditorInspectorInteraction, ReturnsClampedScrollIntentWithoutMutatingModel)
         EditorInspectorRowModel{EditorInspectorBoolRowModel{.label = "Six"}},
     };
     const std::array sections{
-        EditorInspectorSectionModel{.stableId = "inspector.section.rendering",
+        EditorInspectorSectionModel{.key = EditorUiKey{11},
                                     .title = "RENDERING",
                                     .bodySurfaceHeight = 138.0F,
                                     .rows = rows},

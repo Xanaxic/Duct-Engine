@@ -774,7 +774,7 @@ constexpr std::array kPreviewSetRows{
     for (std::size_t index = 0; index < catalog.Unwrap().size(); ++index) {
         const auto& source = catalog.Unwrap()[index];
         rows.push_back({
-            .stableId = source.stableId,
+            .key = EditorUiKey{1000U + state.sceneTab * 100U + index + 1U},
             .label = source.label,
             .depth = source.depth,
             .kind = source.kind,
@@ -792,9 +792,8 @@ constexpr std::array kPreviewSetRows{
 ApplyPreviewHierarchyResult(EditorUiPreviewWorkspaceState& state, std::size_t renderedTab,
                             std::span<const EditorSceneHierarchyRowModel> renderedRows,
                             const EditorSceneHierarchyResult& result) -> Result<void> {
-    const auto rowIndexForStableId = [&](std::string_view stableId) -> std::optional<std::size_t> {
-        const auto row =
-            std::ranges::find(renderedRows, stableId, &EditorSceneHierarchyRowModel::stableId);
+    const auto rowIndexForKey = [&](EditorUiKey key) -> std::optional<std::size_t> {
+        const auto row = std::ranges::find(renderedRows, key, &EditorSceneHierarchyRowModel::key);
         if (row == renderedRows.end()) {
             return std::nullopt;
         }
@@ -814,7 +813,7 @@ ApplyPreviewHierarchyResult(EditorUiPreviewWorkspaceState& state, std::size_t re
             state.sceneTreeScrollOffsets[renderedTab] = 0.0F;
         } else if (const auto* selected =
                        std::get_if<EditorSelectSceneHierarchyRowIntent>(&intent)) {
-            const auto rowIndex = rowIndexForStableId(selected->stableId);
+            const auto rowIndex = rowIndexForKey(selected->key);
             if (!rowIndex.has_value()) {
                 return Result<void>::Err(ErrorCode::InvalidState,
                                          "Scene hierarchy returned an invalid selection intent",
@@ -823,7 +822,7 @@ ApplyPreviewHierarchyResult(EditorUiPreviewWorkspaceState& state, std::size_t re
             state.sceneTreeSelection[renderedTab] = *rowIndex;
         } else if (const auto* expanded =
                        std::get_if<EditorSetSceneHierarchyRowExpandedIntent>(&intent)) {
-            const auto rowIndex = rowIndexForStableId(expanded->stableId);
+            const auto rowIndex = rowIndexForKey(expanded->key);
             if (renderedTab != 0 || !rowIndex.has_value() || !renderedRows[*rowIndex].expandable) {
                 return Result<void>::Err(ErrorCode::InvalidState,
                                          "Scene hierarchy returned an invalid expansion intent",
@@ -832,7 +831,7 @@ ApplyPreviewHierarchyResult(EditorUiPreviewWorkspaceState& state, std::size_t re
             state.sceneTreeExpanded[*rowIndex] = expanded->expanded;
         } else if (const auto* visible =
                        std::get_if<EditorSetSceneHierarchyRowVisibleIntent>(&intent)) {
-            const auto rowIndex = rowIndexForStableId(visible->stableId);
+            const auto rowIndex = rowIndexForKey(visible->key);
             if (!rowIndex.has_value()) {
                 return Result<void>::Err(ErrorCode::InvalidState,
                                          "Scene hierarchy returned an invalid visibility intent",
@@ -841,7 +840,7 @@ ApplyPreviewHierarchyResult(EditorUiPreviewWorkspaceState& state, std::size_t re
             state.sceneTreeVisible[renderedTab][*rowIndex] = visible->visible;
         } else if (const auto* locked =
                        std::get_if<EditorSetSceneHierarchyRowLockedIntent>(&intent)) {
-            const auto rowIndex = rowIndexForStableId(locked->stableId);
+            const auto rowIndex = rowIndexForKey(locked->key);
             if (!rowIndex.has_value()) {
                 return Result<void>::Err(ErrorCode::InvalidState,
                                          "Scene hierarchy returned an invalid lock intent",
@@ -860,28 +859,35 @@ ApplyPreviewHierarchyResult(EditorUiPreviewWorkspaceState& state, std::size_t re
     return Result<void>::Ok();
 }
 
-constexpr std::array<std::string_view, kEditorUiPreviewInspectorSectionCount> kInspectorSectionIds{
-    "inspector-transform", "inspector-static-mesh", "inspector-materials",
-    "inspector-lighting",  "inspector-rendering",   "inspector-tags"};
+constexpr std::array<EditorUiKey, kEditorUiPreviewInspectorSectionCount> kInspectorSectionKeys{
+    EditorUiKey{2001}, EditorUiKey{2002}, EditorUiKey{2003},
+    EditorUiKey{2004}, EditorUiKey{2005}, EditorUiKey{2006}};
 
 [[nodiscard]] auto ApplyPreviewInspectorResult(EditorUiPreviewWorkspaceState& state,
                                                const EditorInspectorResult& result)
     -> Result<void> {
     for (const EditorInspectorIntent& intent : result.intents) {
         if (const auto* expanded = std::get_if<EditorSetInspectorSectionExpandedIntent>(&intent)) {
-            const auto found = std::find(kInspectorSectionIds.begin(), kInspectorSectionIds.end(),
-                                         expanded->stableId);
-            if (found == kInspectorSectionIds.end()) {
+            const auto found = std::find(kInspectorSectionKeys.begin(), kInspectorSectionKeys.end(),
+                                         expanded->key);
+            if (found == kInspectorSectionKeys.end()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "Editor Inspector returned an unknown section expansion intent",
                     ErrorSubsystem::Editor);
             }
             state.inspectorSections[static_cast<std::size_t>(
-                std::distance(kInspectorSectionIds.begin(), found))] = expanded->expanded;
+                std::distance(kInspectorSectionKeys.begin(), found))] = expanded->expanded;
             continue;
         }
-        state.inspectorScroll = std::get<EditorSetInspectorScrollIntent>(intent).offset;
+        if (const auto* scroll = std::get_if<EditorSetInspectorScrollIntent>(&intent)) {
+            state.inspectorScroll = scroll->offset;
+            continue;
+        }
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Presentation-only Preview Inspector returned a property edit intent",
+            ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -933,32 +939,32 @@ const std::array<EditorInspectorRowModel, 1> kTagRows{
 [[nodiscard]] auto BuildPreviewInspectorSections(const EditorUiPreviewWorkspaceState& state)
     -> std::array<EditorInspectorSectionModel, kEditorUiPreviewInspectorSectionCount> {
     return {
-        EditorInspectorSectionModel{.stableId = kInspectorSectionIds[0],
+        EditorInspectorSectionModel{.key = kInspectorSectionKeys[0],
                                     .title = "TRANSFORM",
                                     .expanded = state.inspectorSections[0],
                                     .bodySurfaceHeight = 83.0F,
                                     .rows = kTransformRows},
-        EditorInspectorSectionModel{.stableId = kInspectorSectionIds[1],
+        EditorInspectorSectionModel{.key = kInspectorSectionKeys[1],
                                     .title = "STATIC MESH",
                                     .expanded = state.inspectorSections[1],
                                     .bodySurfaceHeight = 82.0F,
                                     .rows = kStaticMeshRows},
-        EditorInspectorSectionModel{.stableId = kInspectorSectionIds[2],
+        EditorInspectorSectionModel{.key = kInspectorSectionKeys[2],
                                     .title = "MATERIALS",
                                     .expanded = state.inspectorSections[2],
                                     .bodySurfaceHeight = 82.0F,
                                     .rows = kMaterialRows},
-        EditorInspectorSectionModel{.stableId = kInspectorSectionIds[3],
+        EditorInspectorSectionModel{.key = kInspectorSectionKeys[3],
                                     .title = "LIGHTING",
                                     .expanded = state.inspectorSections[3],
                                     .bodySurfaceHeight = 119.0F,
                                     .rows = kLightingRows},
-        EditorInspectorSectionModel{.stableId = kInspectorSectionIds[4],
+        EditorInspectorSectionModel{.key = kInspectorSectionKeys[4],
                                     .title = "RENDERING",
                                     .expanded = state.inspectorSections[4],
                                     .bodySurfaceHeight = 96.0F,
                                     .rows = kRenderingRows},
-        EditorInspectorSectionModel{.stableId = kInspectorSectionIds[5],
+        EditorInspectorSectionModel{.key = kInspectorSectionKeys[5],
                                     .title = "TAGS",
                                     .expanded = state.inspectorSections[5],
                                     .bodySurfaceHeight = 52.0F,

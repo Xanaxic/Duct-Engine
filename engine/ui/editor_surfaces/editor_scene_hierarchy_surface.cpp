@@ -210,9 +210,9 @@ constexpr std::array<std::string_view, 3> kTabIds{
                 text, color, size);
 }
 
-[[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect)
-    -> Result<Interaction> {
-    if (!context.desc.interactionEnabled) {
+[[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
+                       bool enabled = true) -> Result<Interaction> {
+    if (!context.desc.interactionEnabled || !enabled) {
         return Result<Interaction>::Ok({});
     }
     auto hit = context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)});
@@ -253,7 +253,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
     float x = panel.x;
     for (std::size_t index = 0; index < kTabLabels.size(); ++index) {
         const Rect tab{x, panel.y, Scaled(context, kTabWidth), Scaled(context, kHeaderHeight)};
-        auto interaction = Hit(context, kTabIds[index], tab);
+        auto interaction = Hit(context, kTabIds[index], tab, context.desc.model.tabEnabled[index]);
         if (interaction.IsErr()) {
             return Result<void>::Err(std::move(interaction).TakeError());
         }
@@ -272,9 +272,12 @@ constexpr std::array<std::string_view, 3> kTabIds{
                 return surface;
             }
         }
-        auto label = TextCentered(
-            context, context.desc.fonts.annotation, tab, kTabLabels[index],
-            active ? context.desc.style.text : context.desc.style.textSecondary, kFontAnnotation);
+        auto label = TextCentered(context, context.desc.fonts.annotation, tab, kTabLabels[index],
+                                  active ? context.desc.style.text
+                                         : (context.desc.model.tabEnabled[index]
+                                                ? context.desc.style.textSecondary
+                                                : context.desc.style.textMuted),
+                                  kFontAnnotation);
         if (label.IsErr()) {
             return label;
         }
@@ -366,19 +369,20 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const float indent = Scaled(context, 8.0F + static_cast<float>(row.depth) * 14.0F);
     const Rect chevronRect{rowRect.x + indent, rowRect.y + Scaled(context, 6.0F),
                            Scaled(context, 11.0F), Scaled(context, 11.0F)};
-    const std::string rowId = "editor.scene.hierarchy.row." + std::string(row.stableId);
-    const std::string eyeId = "editor.scene.hierarchy.visible." + std::string(row.stableId);
-    const std::string lockId = "editor.scene.hierarchy.locked." + std::string(row.stableId);
+    const std::string key = std::to_string(row.key.Value());
+    const std::string rowId = "editor.scene.hierarchy.row." + key;
+    const std::string eyeId = "editor.scene.hierarchy.visible." + key;
+    const std::string lockId = "editor.scene.hierarchy.locked." + key;
 
-    auto rowInteraction = Hit(context, rowId, rowContent);
+    auto rowInteraction = Hit(context, rowId, rowContent, row.selectable || row.expandable);
     if (rowInteraction.IsErr()) {
         return Result<void>::Err(std::move(rowInteraction).TakeError());
     }
-    auto eyeInteraction = Hit(context, eyeId, eyeRect);
+    auto eyeInteraction = Hit(context, eyeId, eyeRect, row.visibilityActionEnabled);
     if (eyeInteraction.IsErr()) {
         return Result<void>::Err(std::move(eyeInteraction).TakeError());
     }
-    auto lockInteraction = Hit(context, lockId, lockRect);
+    auto lockInteraction = Hit(context, lockId, lockRect, row.lockActionEnabled);
     if (lockInteraction.IsErr()) {
         return Result<void>::Err(std::move(lockInteraction).TakeError());
     }
@@ -387,23 +391,23 @@ constexpr std::array<std::string_view, 3> kTabIds{
                                 Contains(chevronRect, context.desc.input.pointerPosition);
     if (chevronClicked || (row.expandable && rowInteraction.Unwrap().doubleClicked)) {
         context.result.intents.emplace_back(EditorSetSceneHierarchyRowExpandedIntent{
-            .stableId = std::string(row.stableId),
+            .key = row.key,
             .expanded = !row.expanded,
         });
-    } else if (rowInteraction.Unwrap().clicked) {
+    } else if (row.selectable && rowInteraction.Unwrap().clicked) {
         context.result.intents.emplace_back(EditorSelectSceneHierarchyRowIntent{
-            .stableId = std::string(row.stableId),
+            .key = row.key,
         });
     }
     if (eyeInteraction.Unwrap().clicked) {
         context.result.intents.emplace_back(EditorSetSceneHierarchyRowVisibleIntent{
-            .stableId = std::string(row.stableId),
+            .key = row.key,
             .visible = !row.visible,
         });
     }
     if (lockInteraction.Unwrap().clicked) {
         context.result.intents.emplace_back(EditorSetSceneHierarchyRowLockedIntent{
-            .stableId = std::string(row.stableId),
+            .key = row.key,
             .locked = !row.locked,
         });
     }
@@ -454,7 +458,8 @@ constexpr std::array<std::string_view, 3> kTabIds{
         row.visible ? ui_theme::EditorIconRole::EditorVisibility
                     : ui_theme::EditorIconRole::EditorVisibilityOff,
         Min(eyeRect), Max(eyeRect),
-        row.visible
+        !row.visibilityActionEnabled ? WithAlpha(context.desc.style.textMuted, 48)
+        : row.visible
             ? (eyeInteraction.Unwrap().hovered ? context.desc.style.text
                                                : context.desc.style.textMuted)
             : (eyeInteraction.Unwrap().hovered ? context.desc.style.textSecondary
@@ -465,7 +470,8 @@ constexpr std::array<std::string_view, 3> kTabIds{
     return context.canvas.AddIcon(
         row.locked ? ui_theme::EditorIconRole::EditorLock : ui_theme::EditorIconRole::EditorUnlock,
         Min(lockRect), Max(lockRect),
-        row.locked
+        !row.lockActionEnabled ? WithAlpha(context.desc.style.textMuted, 48)
+        : row.locked
             ? (lockInteraction.Unwrap().hovered ? context.desc.style.text
                                                 : context.desc.style.textSecondary)
             : (lockInteraction.Unwrap().hovered ? context.desc.style.textSecondary
@@ -596,15 +602,20 @@ auto ValidateEditorSceneHierarchyModel(const EditorSceneHierarchyModel& model) -
                                  ErrorSubsystem::Editor);
     }
 
-    std::unordered_set<std::string_view> stableIds;
-    stableIds.reserve(model.rows.size());
+    if (!model.tabEnabled[TabIndex(model.activeTab)]) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene hierarchy active tab must be enabled",
+                                 ErrorSubsystem::Editor);
+    }
+    std::unordered_set<EditorUiKey> keys;
+    keys.reserve(model.rows.size());
     std::vector<std::size_t> ancestors;
     ancestors.reserve(model.rows.size());
     for (std::size_t index = 0; index < model.rows.size(); ++index) {
         const auto& row = model.rows[index];
-        if (row.stableId.empty() || row.label.empty()) {
+        if (!row.key.IsValid() || row.label.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Scene hierarchy rows require stable ids and labels",
+                                     "Scene hierarchy rows require UI keys and labels",
                                      ErrorSubsystem::Editor);
         }
         if (!IsValidKind(row.kind) || !KindAllowedForTab(model.activeTab, row.kind)) {
@@ -612,9 +623,14 @@ auto ValidateEditorSceneHierarchyModel(const EditorSceneHierarchyModel& model) -
                                      "Scene hierarchy row kind does not belong to the active tab",
                                      ErrorSubsystem::Editor);
         }
-        if (!stableIds.emplace(row.stableId).second) {
+        if (!keys.emplace(row.key).second) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Scene hierarchy row ids must be unique",
+                                     "Scene hierarchy row keys must be unique",
+                                     ErrorSubsystem::Editor);
+        }
+        if (row.selected && !row.selectable) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Scene hierarchy cannot select a non-selectable row",
                                      ErrorSubsystem::Editor);
         }
 
