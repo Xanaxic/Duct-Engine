@@ -87,10 +87,10 @@ struct EditorPaneDefinition {
 namespace scene_preset_nodes {
 
 inline constexpr dgui::DguiDockSemanticNodeId Root{100};
-inline constexpr dgui::DguiDockSemanticNodeId Main{110};
+inline constexpr dgui::DguiDockSemanticNodeId WorkArea{110};
 inline constexpr dgui::DguiDockSemanticNodeId Bottom{120};
 inline constexpr dgui::DguiDockSemanticNodeId Toolbox{130};
-inline constexpr dgui::DguiDockSemanticNodeId CenterRight{140};
+inline constexpr dgui::DguiDockSemanticNodeId Main{140};
 inline constexpr dgui::DguiDockSemanticNodeId Documents{150};
 inline constexpr dgui::DguiDockSemanticNodeId RightStack{160};
 inline constexpr dgui::DguiDockSemanticNodeId Hierarchy{170};

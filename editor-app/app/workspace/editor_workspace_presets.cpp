@@ -180,7 +180,6 @@ auto BuildEditorSceneWorkspacePreset(const EditorPaneCatalog& catalog,
         topology.panes.push_back(PaneTopology(*pane, scene_preset_nodes::Documents));
     }
     topology.nodes.push_back(Leaf(scene_preset_nodes::Documents, std::move(documentTabs), true));
-    dgui::DguiDockSemanticNodeId contentRoot = scene_preset_nodes::Documents;
 
     std::optional<dgui::DguiDockSemanticNodeId> rightRoot;
     if (!hierarchy.empty()) {
@@ -202,22 +201,24 @@ auto BuildEditorSceneWorkspacePreset(const EditorPaneCatalog& catalog,
             rightRoot = scene_preset_nodes::Inspector;
         }
     }
+
+    float workAreaWidth = request.hostExtent.x;
     if (rightRoot.has_value()) {
         auto documentMinimum = MinimumExtent(catalog, EditorPaneKind::SceneViewport);
         if (documentMinimum.IsErr()) {
             return Result<dgui::DguiDockTopologySnapshot>::Err(
                 std::move(documentMinimum).TakeError());
         }
-        float availableWidth = request.hostExtent.x;
+        float toolboxWidth = 0.0F;
         if (!toolbox.empty()) {
             auto toolboxDefinition = catalog.Definition(EditorPaneKind::Toolbox);
             if (toolboxDefinition.IsErr()) {
                 return Result<dgui::DguiDockTopologySnapshot>::Err(
                     std::move(toolboxDefinition).TakeError());
             }
-            availableWidth -= toolbox.front()->toolboxContextDeckExpanded
-                                  ? toolboxDefinition.Unwrap().get().preferredExtent.width
-                                  : toolboxDefinition.Unwrap().get().minimumExtent.width;
+            toolboxWidth = toolbox.front()->toolboxContextDeckExpanded
+                               ? toolboxDefinition.Unwrap().get().preferredExtent.width
+                               : toolboxDefinition.Unwrap().get().minimumExtent.width;
         }
         float rightWidth = 0.0F;
         for (const auto kind : {EditorPaneKind::Hierarchy, EditorPaneKind::Inspector}) {
@@ -232,18 +233,14 @@ auto BuildEditorSceneWorkspacePreset(const EditorPaneCatalog& catalog,
             }
             rightWidth = std::max(rightWidth, preferredWidth.Unwrap());
         }
-        if (availableWidth <= rightWidth + documentMinimum.Unwrap().width) {
+        if (request.hostExtent.x <= rightWidth + toolboxWidth + documentMinimum.Unwrap().width) {
             return InvalidData<dgui::DguiDockTopologySnapshot>(
                 "Scene workspace is too narrow for its document and right-stack minimums");
         }
-        topology.nodes.push_back(Split(scene_preset_nodes::CenterRight,
-                                       dgui::DguiDockSplitAxis::Horizontal,
-                                       scene_preset_nodes::Documents, *rightRoot,
-                                       (availableWidth - rightWidth) / availableWidth));
-        contentRoot = scene_preset_nodes::CenterRight;
+        workAreaWidth = request.hostExtent.x - rightWidth;
     }
 
-    dgui::DguiDockSemanticNodeId mainRoot = contentRoot;
+    dgui::DguiDockSemanticNodeId mainRoot = scene_preset_nodes::Documents;
     if (!toolbox.empty()) {
         auto definition = catalog.Definition(EditorPaneKind::Toolbox);
         auto documentMinimum = MinimumExtent(catalog, EditorPaneKind::SceneViewport);
@@ -257,18 +254,20 @@ auto BuildEditorSceneWorkspacePreset(const EditorPaneCatalog& catalog,
         const float toolboxWidth = toolbox.front()->toolboxContextDeckExpanded
                                        ? definition.Unwrap().get().preferredExtent.width
                                        : definition.Unwrap().get().minimumExtent.width;
-        if (request.hostExtent.x <= toolboxWidth + documentMinimum.Unwrap().width) {
+        if (workAreaWidth <= toolboxWidth + documentMinimum.Unwrap().width) {
             return InvalidData<dgui::DguiDockTopologySnapshot>(
                 "Scene workspace is too narrow for Toolbox and Documents");
         }
         topology.nodes.push_back(Leaf(scene_preset_nodes::Toolbox, {toolbox.front()->dockPane}));
         topology.panes.push_back(PaneTopology(*toolbox.front(), scene_preset_nodes::Toolbox));
-        topology.nodes.push_back(
-            Split(scene_preset_nodes::Main, dgui::DguiDockSplitAxis::Horizontal,
-                  scene_preset_nodes::Toolbox, contentRoot, toolboxWidth / request.hostExtent.x));
+        topology.nodes.push_back(Split(scene_preset_nodes::Main,
+                                       dgui::DguiDockSplitAxis::Horizontal,
+                                       scene_preset_nodes::Toolbox, scene_preset_nodes::Documents,
+                                       toolboxWidth / workAreaWidth));
         mainRoot = scene_preset_nodes::Main;
     }
 
+    dgui::DguiDockSemanticNodeId workAreaRoot = mainRoot;
     std::vector<const EditorPaneInstanceState*> bottomPanes;
     bottomPanes.insert(bottomPanes.end(), assets.begin(), assets.end());
     bottomPanes.insert(bottomPanes.end(), console.begin(), console.end());
@@ -300,12 +299,19 @@ auto BuildEditorSceneWorkspacePreset(const EditorPaneCatalog& catalog,
         }
         topology.nodes.push_back(Leaf(scene_preset_nodes::Bottom, std::move(tabs)));
         topology.nodes.push_back(
-            Split(scene_preset_nodes::Root, dgui::DguiDockSplitAxis::Vertical, mainRoot,
+            Split(scene_preset_nodes::WorkArea, dgui::DguiDockSplitAxis::Vertical, mainRoot,
                   scene_preset_nodes::Bottom,
                   (request.hostExtent.y - preferredBottomHeight) / request.hostExtent.y));
+        workAreaRoot = scene_preset_nodes::WorkArea;
+    }
+
+    if (rightRoot.has_value()) {
+        topology.nodes.push_back(Split(scene_preset_nodes::Root,
+                                       dgui::DguiDockSplitAxis::Horizontal, workAreaRoot,
+                                       *rightRoot, workAreaWidth / request.hostExtent.x));
         topology.root = scene_preset_nodes::Root;
     } else {
-        topology.root = mainRoot;
+        topology.root = workAreaRoot;
     }
 
     auto valid = dgui::ValidateDguiDockTopology(topology);

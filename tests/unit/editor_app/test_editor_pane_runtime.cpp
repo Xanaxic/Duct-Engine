@@ -166,11 +166,11 @@ TEST(EditorPaneRuntime, ClosingHierarchyCollapsesRightStackAndUsesPresetWhenAnch
         return node.id == scene_preset_nodes::RightStack;
     });
     EXPECT_EQ(rightStack, applied->topology.nodes.end());
-    const auto center = std::ranges::find_if(applied->topology.nodes, [](const auto& node) {
-        return node.id == scene_preset_nodes::CenterRight;
+    const auto root = std::ranges::find_if(applied->topology.nodes, [](const auto& node) {
+        return node.id == scene_preset_nodes::Root;
     });
-    ASSERT_NE(center, applied->topology.nodes.end());
-    const auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&center->content);
+    ASSERT_NE(root, applied->topology.nodes.end());
+    const auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&root->content);
     ASSERT_NE(split, nullptr);
     EXPECT_EQ(split->secondChild, scene_preset_nodes::Inspector);
     EXPECT_FALSE(runtime.State().panes[2].open);
