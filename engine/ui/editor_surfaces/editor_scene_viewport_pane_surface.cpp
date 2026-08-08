@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <string_view>
 #include <utility>
 
 namespace duct::editor {
@@ -47,11 +48,24 @@ namespace {
 } // namespace
 
 auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc) -> Result<void> {
+    const bool product = desc.mode == EditorSceneViewportPaneMode::Product;
+    const bool harness = desc.mode == EditorSceneViewportPaneMode::VisualHarness;
+    const bool textureValid = desc.texture.state == EditorSceneViewportTextureState::Valid;
+    const bool textureUnavailable =
+        desc.texture.state == EditorSceneViewportTextureState::Unavailable;
     if (!IsValidRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !std::isfinite(desc.metrics.quadCellGap) || desc.metrics.quadCellGap < 0.0F ||
-        (desc.texture.has_value() && !desc.texture->texture.IsValid())) {
+        (!product && !harness) || (!textureValid && !textureUnavailable) ||
+        (textureValid && (!desc.texture.texture.IsValid() || !desc.imageId.IsValid() ||
+                          !desc.texture.unavailableReason.empty())) ||
+        (textureUnavailable && desc.texture.texture.IsValid()) ||
+        (product && textureUnavailable && desc.texture.unavailableReason.empty()) ||
+        (product && (!desc.host.has_value() || !desc.host->dockHost.IsValid() ||
+                     !desc.host->dockPane.IsValid() || !desc.host->platformViewport.IsValid() ||
+                     !std::isfinite(desc.host->dpiScale) || desc.host->dpiScale <= 0.0F))) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene Viewport pane requires valid geometry, scale, and texture",
+                                 "Scene Viewport pane requires valid mode, geometry, host, and "
+                                 "explicit texture state",
                                  ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateEditorSceneViewportModel(desc.model));
@@ -59,16 +73,53 @@ auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc) ->
     return ValidateEditorSceneViewportLayout(layout);
 }
 
+auto BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& desc,
+                                          const dgui::DguiViewportImageResult& imageInteraction)
+    -> Result<EditorSceneViewportPaneGeometry> {
+    DUCT_TRY(ValidateEditorSceneViewportPane(desc));
+    EditorSceneViewportPaneGeometry geometry{
+        .paneRect = desc.contentRect,
+        .imageRect = IsValidRect(imageInteraction.rect) ? imageInteraction.rect : desc.contentRect,
+        .imageFocused = imageInteraction.focused,
+        .imageHovered = imageInteraction.hovered,
+        .imageActive = imageInteraction.active,
+    };
+    if (desc.host.has_value()) {
+        geometry.dockHost = desc.host->dockHost;
+        geometry.dockPane = desc.host->dockPane;
+        geometry.platformViewport = desc.host->platformViewport;
+        geometry.dpiScale = desc.host->dpiScale;
+        geometry.visible = desc.host->visible;
+        geometry.paneFocused = desc.host->focused;
+        geometry.paneHovered = desc.host->hovered;
+    }
+    return Result<EditorSceneViewportPaneGeometry>::Ok(geometry);
+}
+
 auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneViewportPaneDesc& desc)
     -> Result<EditorSceneViewportPaneResult> {
     DUCT_TRY(ValidateEditorSceneViewportPane(desc));
     DUCT_TRY_ASSIGN(auto layout, BuildLayout(desc));
-    if (desc.texture.has_value()) {
-        DUCT_TRY(canvas.AddImage(desc.texture->texture, desc.contentRect.min, desc.contentRect.max,
-                                 desc.texture->uv, desc.texture->tint));
+    dgui::DguiViewportImageResult imageInteraction{};
+    if (desc.texture.state == EditorSceneViewportTextureState::Valid) {
+        DUCT_TRY_ASSIGN(imageInteraction, canvas.ViewportImage({.id = desc.imageId,
+                                                                .texture = desc.texture.texture,
+                                                                .rect = desc.contentRect,
+                                                                .uv = desc.texture.uv,
+                                                                .tint = desc.texture.tint}));
+    } else if (desc.mode == EditorSceneViewportPaneMode::Product) {
+        DUCT_TRY(
+            canvas.AddRectFilled(desc.contentRect.min, desc.contentRect.max, desc.style.canvas));
+        DUCT_TRY(canvas.AddText(desc.fonts.body,
+                                {.x = desc.contentRect.min.x + 12.0F * desc.uiScale,
+                                 .y = desc.contentRect.min.y + 12.0F * desc.uiScale},
+                                desc.style.textMuted, desc.texture.unavailableReason));
+        DUCT_TRY_ASSIGN(auto geometry,
+                        BuildEditorSceneViewportPaneGeometry(desc, imageInteraction));
+        return Result<EditorSceneViewportPaneResult>::Ok({.geometry = geometry, .intents = {}});
     }
     auto style = desc.style;
-    if (desc.texture.has_value()) {
+    if (desc.texture.state == EditorSceneViewportTextureState::Valid) {
         style.canvas &= 0x00FFFFFFU;
     }
     DUCT_TRY_ASSIGN(auto drawn, DrawEditorSceneViewport(
@@ -78,9 +129,9 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
                                              .style = style,
                                              .uiScale = desc.uiScale,
                                              .interactionEnabled = desc.interactionEnabled}));
+    DUCT_TRY_ASSIGN(auto geometry, BuildEditorSceneViewportPaneGeometry(desc, imageInteraction));
     return Result<EditorSceneViewportPaneResult>::Ok(
-        {.geometry = {.paneRect = desc.contentRect, .imageRect = desc.contentRect},
-         .intents = std::move(drawn.intents)});
+        {.geometry = geometry, .intents = std::move(drawn.intents)});
 }
 
 } // namespace duct::editor

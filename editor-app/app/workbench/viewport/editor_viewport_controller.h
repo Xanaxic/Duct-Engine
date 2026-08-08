@@ -1,11 +1,14 @@
 #pragma once
 
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
+#include "editor-app/app/workspace/editor_ids.h"
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_id.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/rendering/rhi/rhi_types.h"
+#include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstdint>
@@ -35,6 +38,13 @@ struct EditorViewportPreviewDiagnostic {
     bool rebuildDeferred = false;
 };
 
+struct EditorViewportPaneObservation {
+    EditorPaneInstanceId pane;
+    platform::WindowId window;
+    EditorSceneViewportPaneGeometry geometry{};
+    EditorViewportSize renderSize{};
+};
+
 class EditorViewportController {
   public:
     [[nodiscard]] static auto BuildScenePreviewCreateOptions() noexcept
@@ -50,11 +60,17 @@ class EditorViewportController {
 
     [[nodiscard]] auto LastValidCameraSize() const noexcept
         -> const std::optional<EditorViewportSize>&;
+    [[nodiscard]] auto CurrentPane() const noexcept
+        -> const std::optional<EditorViewportPaneObservation>&;
 
     [[nodiscard]] auto SubmitSceneCameraView(render_runtime::RenderRuntimeInstance& scenePreview)
         -> Result<void>;
 
+    void BeginViewportLayoutFrame() noexcept;
     void ObserveViewportPanelSize(const editor_framework::ViewportPanel* viewportPanel) noexcept;
+    [[nodiscard]] auto ObserveViewportPane(EditorPaneInstanceId pane, platform::WindowId window,
+                                           const EditorSceneViewportPaneGeometry& geometry)
+        -> Result<void>;
 
     [[nodiscard]] auto ApplyViewportRenderSize(render_runtime::RenderRuntimeInstance& scenePreview,
                                                std::uint32_t fallbackWidth,
@@ -74,7 +90,9 @@ class EditorViewportController {
   private:
     EditorViewportCameraState camera_{};
     std::optional<EditorViewportSize> lastValidCameraSize_;
+    std::optional<EditorViewportSize> currentFrameRenderSize_;
     std::optional<EditorViewportSize> lastAppliedRenderSize_;
+    std::optional<EditorViewportPaneObservation> currentPane_;
     render_overlays::AnalyticGridOverlayConfig gridConfig_{};
     EditorViewportPreviewDiagnostic previewDiagnostic_{};
 };

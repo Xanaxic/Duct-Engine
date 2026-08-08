@@ -225,6 +225,14 @@ duct_add_gtest(duct_test_editor_product_style_sheet
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_scene_viewport_integration
+    SOURCES test_editor_scene_viewport_integration.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_workspace_host_reducer
     SOURCES test_editor_workspace_host_reducer.cpp
     LIBS

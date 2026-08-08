@@ -109,6 +109,8 @@ class EditorWorkbench {
                                                 std::uint32_t fallbackViewportWidth,
                                                 std::uint32_t fallbackViewportHeight)
         -> Result<EditorViewportSize>;
+    [[nodiscard]] auto SubmitScenePreviewCamera(render_runtime::RenderRuntimeInstance& scenePreview)
+        -> Result<void>;
 
     [[nodiscard]] auto BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
         -> Result<void>;

@@ -124,6 +124,7 @@ struct EditorWorkbench::Impl {
 
     dgui::DguiFrame* dguiFrame = nullptr;
     ui_theme::UiThemeRuntimeStore* theme = nullptr;
+    const platform::Input* frameInput = nullptr;
     std::optional<editor_framework::EditorServices> frameServices;
     std::optional<EditorProductFrameSnapshot> frameSnapshot;
     EditorProductStyleSheet styleSheet{};
@@ -470,6 +471,15 @@ auto EditorWorkbench::PrepareScenePreviewFrame(render_runtime::RenderRuntimeInst
         scenePreview, fallbackViewportWidth, fallbackViewportHeight);
 }
 
+auto EditorWorkbench::SubmitScenePreviewCamera(render_runtime::RenderRuntimeInstance& scenePreview)
+    -> Result<void> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    return impl_->domainSession.Viewport().SubmitSceneCameraView(scenePreview);
+}
+
 auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
     -> Result<void> {
     if (!impl_ || !impl_->initialized) {
@@ -504,6 +514,8 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     }
     impl_->dguiFrame = frame.dguiFrame;
     impl_->theme = frame.theme;
+    impl_->frameInput = frame.input;
+    impl_->domainSession.Viewport().BeginViewportLayoutFrame();
 
     const auto abortFrame = [&]() -> Result<void> {
         Result<void> domainAbort = Result<void>::Ok();
@@ -514,6 +526,7 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         impl_->frameServices.reset();
         impl_->dguiFrame = nullptr;
         impl_->theme = nullptr;
+        impl_->frameInput = nullptr;
         return domainAbort;
     };
 
@@ -569,30 +582,6 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
                                     "EditorWorkbench domain frame");
     }
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
-    if (frame.input != nullptr) {
-        if (auto navResult = impl_->domainSession.TickViewportNavigation(
-                *frame.input, impl_->frameDeltaSeconds,
-                impl_->viewportPanel != nullptr &&
-                    impl_->viewportPanel->ViewportImageInteraction().hovered,
-                impl_->inputCapture.wantCaptureKeyboard);
-            navResult.IsErr()) {
-            auto aborted = abortFrame();
-            if (aborted.IsErr()) {
-                return Result<void>::Err(std::move(aborted).TakeError());
-            }
-            return navResult;
-        }
-    }
-
-    auto submitted = impl_->domainSession.Viewport().SubmitSceneCameraView(*frame.scenePreview);
-    if (submitted.IsErr()) {
-        auto aborted = abortFrame();
-        if (aborted.IsErr()) {
-            return Result<void>::Err(std::move(aborted).TakeError());
-        }
-        return submitted;
-    }
-
     auto snapshot = CaptureEditorProductFrameSnapshot(impl_->domainSession);
     if (snapshot.IsErr()) {
         auto aborted = abortFrame();
@@ -715,6 +704,14 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
 
     impl_->domainSession.Viewport().ObserveViewportPanelSize(impl_->viewportPanel);
 
+    if (impl_->frameInput != nullptr) {
+        DUCT_TRY(impl_->domainSession.TickViewportNavigation(
+            *impl_->frameInput, impl_->frameDeltaSeconds,
+            impl_->viewportPanel != nullptr &&
+                impl_->viewportPanel->ViewportImageInteraction().hovered,
+            impl_->inputCapture.wantCaptureKeyboard));
+    }
+
     auto toolsResult = impl_->TickViewportTools(impl_->frameDeltaSeconds);
     if (toolsResult.IsErr()) {
         return toolsResult;
@@ -737,6 +734,7 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<v
     impl_->frameServices.reset();
     impl_->dguiFrame = nullptr;
     impl_->theme = nullptr;
+    impl_->frameInput = nullptr;
     return Result<void>::Ok();
 }
 
@@ -754,6 +752,7 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result
     impl_->frameServices.reset();
     impl_->dguiFrame = nullptr;
     impl_->theme = nullptr;
+    impl_->frameInput = nullptr;
     return Result<void>::Ok();
 }
 

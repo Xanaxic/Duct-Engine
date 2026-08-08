@@ -44,6 +44,8 @@ struct EditorSceneViewportModel {
     std::string_view coordinateSummary;
     EditorSceneViewportLayoutMode layoutMode = EditorSceneViewportLayoutMode::Single;
     EditorSceneViewportTransportState transport = EditorSceneViewportTransportState::Stopped;
+    bool layoutControlEnabled = true;
+    bool transportControlsEnabled = true;
 };
 
 struct EditorSceneViewportLayout {

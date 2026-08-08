@@ -5,6 +5,8 @@
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/ui/editor_framework/viewport_panel.h"
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace duct::editor {
@@ -59,6 +61,11 @@ auto EditorViewportController::LastValidCameraSize() const noexcept
     return lastValidCameraSize_;
 }
 
+auto EditorViewportController::CurrentPane() const noexcept
+    -> const std::optional<EditorViewportPaneObservation>& {
+    return currentPane_;
+}
+
 auto EditorViewportController::SubmitSceneCameraView(
     render_runtime::RenderRuntimeInstance& scenePreview) -> Result<void> {
     if (!lastValidCameraSize_.has_value()) {
@@ -73,6 +80,11 @@ auto EditorViewportController::SubmitSceneCameraView(
     return scenePreview.SetExternalCameraView(view.Unwrap());
 }
 
+void EditorViewportController::BeginViewportLayoutFrame() noexcept {
+    currentFrameRenderSize_.reset();
+    currentPane_.reset();
+}
+
 void EditorViewportController::ObserveViewportPanelSize(
     const editor_framework::ViewportPanel* viewportPanel) noexcept {
     if (viewportPanel == nullptr) {
@@ -84,15 +96,56 @@ void EditorViewportController::ObserveViewportPanelSize(
         return;
     }
 
-    lastValidCameraSize_ = EditorViewportSize{.width = panelW, .height = panelH};
+    currentFrameRenderSize_ = EditorViewportSize{.width = panelW, .height = panelH};
+    lastValidCameraSize_ = currentFrameRenderSize_;
+}
+
+auto EditorViewportController::ObserveViewportPane(EditorPaneInstanceId pane,
+                                                   platform::WindowId window,
+                                                   const EditorSceneViewportPaneGeometry& geometry)
+    -> Result<void> {
+    if (!pane.IsValid() || !window.IsValid() || !geometry.dockHost.IsValid() ||
+        !geometry.dockPane.IsValid() || !geometry.platformViewport.IsValid() || !geometry.visible ||
+        !std::isfinite(geometry.imageRect.min.x) || !std::isfinite(geometry.imageRect.min.y) ||
+        !std::isfinite(geometry.imageRect.max.x) || !std::isfinite(geometry.imageRect.max.y) ||
+        geometry.imageRect.Width() <= 0.0F || geometry.imageRect.Height() <= 0.0F ||
+        !std::isfinite(geometry.dpiScale) || geometry.dpiScale <= 0.0F) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Editor viewport pane observation requires visible host and image geometry",
+            duct::ErrorSubsystem::Editor);
+    }
+    const auto physicalWidth = static_cast<std::uint32_t>(
+        std::max(1.0F, std::round(geometry.imageRect.Width() * geometry.dpiScale)));
+    const auto physicalHeight = static_cast<std::uint32_t>(
+        std::max(1.0F, std::round(geometry.imageRect.Height() * geometry.dpiScale)));
+    const EditorViewportSize renderSize{.width = physicalWidth, .height = physicalHeight};
+    const bool candidateActive = geometry.imageFocused || geometry.imageHovered ||
+                                 geometry.paneFocused || geometry.paneHovered;
+    const bool currentActive =
+        currentPane_.has_value() &&
+        (currentPane_->geometry.imageFocused || currentPane_->geometry.imageHovered ||
+         currentPane_->geometry.paneFocused || currentPane_->geometry.paneHovered);
+    if (!currentPane_.has_value() || currentPane_->pane == pane ||
+        (candidateActive && !currentActive)) {
+        currentPane_ = EditorViewportPaneObservation{
+            .pane = pane,
+            .window = window,
+            .geometry = geometry,
+            .renderSize = renderSize,
+        };
+        currentFrameRenderSize_ = renderSize;
+        lastValidCameraSize_ = renderSize;
+    }
+    return Result<void>::Ok();
 }
 
 auto EditorViewportController::ApplyViewportRenderSize(
     render_runtime::RenderRuntimeInstance& scenePreview, std::uint32_t fallbackWidth,
     std::uint32_t fallbackHeight) -> Result<EditorViewportSize> {
     EditorViewportSize target{.width = fallbackWidth, .height = fallbackHeight};
-    if (lastValidCameraSize_.has_value()) {
-        target = *lastValidCameraSize_;
+    if (currentFrameRenderSize_.has_value()) {
+        target = *currentFrameRenderSize_;
     }
     if (target.width == 0 || target.height == 0) {
         return Result<EditorViewportSize>::Err(

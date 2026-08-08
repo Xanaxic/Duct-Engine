@@ -12,6 +12,7 @@ duct_add_gtest(duct_test_editor_surfaces
         test_editor_scene_hierarchy_contract.cpp
         test_editor_scene_context_deck_contract.cpp
         test_editor_scene_viewport_surface_contract.cpp
+        test_editor_scene_viewport_pane_surface.cpp
         test_editor_scene_workspace_surface_contract.cpp
         test_editor_status_bar_surface_contract.cpp
         test_editor_workspace_layout.cpp

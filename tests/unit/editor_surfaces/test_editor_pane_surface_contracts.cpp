@@ -70,7 +70,9 @@ TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect)
     desc.model.layoutMode = EditorSceneViewportLayoutMode::Quad;
     EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
 
-    desc.texture = EditorSceneViewportTextureSlot{};
+    desc.texture = EditorSceneViewportTextureSlot{
+        .state = EditorSceneViewportTextureState::Valid,
+    };
     EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsErr());
 }
 

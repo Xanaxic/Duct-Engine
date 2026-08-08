@@ -200,7 +200,8 @@ struct DrawContext {
         .height = Scaled(context, 18.0F),
     };
     DUCT_TRY_ASSIGN(auto layoutInteraction,
-                    Hit(context, "editor.scene_viewport.layout", layoutButton));
+                    Hit(context, "editor.scene_viewport.layout", layoutButton,
+                        !context.desc.model.layoutControlEnabled));
     if (layoutInteraction.pressed) {
         context.result.intents.emplace_back(
             EditorSetSceneViewportLayoutIntent{.mode = quad ? EditorSceneViewportLayoutMode::Single
@@ -211,16 +212,18 @@ struct DrawContext {
                           .y = layoutButton.y + Scaled(context, 3.0F),
                           .width = Scaled(context, 12.0F),
                           .height = Scaled(context, 12.0F)},
-                         layoutInteraction.hovered ? context.desc.style.text
-                                                   : context.desc.style.textSecondary));
+                         !context.desc.model.layoutControlEnabled ? context.desc.style.textMuted
+                         : layoutInteraction.hovered              ? context.desc.style.text
+                                                     : context.desc.style.textSecondary));
     const std::string_view label = quad ? "Quad" : "Single";
     DUCT_TRY_ASSIGN(auto labelSize, Measure(context, label));
     DUCT_TRY(OverlayText(context,
                          {.x = layoutButton.x + Scaled(context, 16.0F),
                           .y = layoutButton.y + (Scaled(context, 18.0F) - labelSize.y) * 0.5F},
                          label,
-                         layoutInteraction.hovered ? context.desc.style.text
-                                                   : context.desc.style.textSecondary));
+                         !context.desc.model.layoutControlEnabled ? context.desc.style.textMuted
+                         : layoutInteraction.hovered              ? context.desc.style.text
+                                                     : context.desc.style.textSecondary));
 
     const Rect panelButton{
         .x = viewport.x + viewport.width - Scaled(context, 30.0F),
@@ -258,7 +261,8 @@ struct DrawContext {
                           .height = Scaled(context, 21.0F)};
         const bool disabledPause = index == 1 && context.desc.model.transport ==
                                                      EditorSceneViewportTransportState::Stopped;
-        DUCT_TRY_ASSIGN(auto interaction, Hit(context, ids[index], button, disabledPause));
+        const bool disabled = disabledPause || !context.desc.model.transportControlsEnabled;
+        DUCT_TRY_ASSIGN(auto interaction, Hit(context, ids[index], button, disabled));
         if (interaction.pressed) {
             context.result.intents.emplace_back(
                 EditorRequestSceneViewportTransportIntent{.action = actions[index]});
@@ -268,7 +272,7 @@ struct DrawContext {
                             (index == 1 && context.desc.model.transport ==
                                                EditorSceneViewportTransportState::Paused);
         dgui::DguiColor tint = tints[index];
-        if (disabledPause) {
+        if (disabled) {
             tint = context.desc.style.textMuted;
         } else if (!active && !interaction.hovered) {
             tint = WithAlpha(tint, 205);
@@ -396,7 +400,8 @@ auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewport
                                                       {.x = cell.x,
                                                        .y = cell.y,
                                                        .width = cell.width,
-                                                       .height = hitBottom - cell.y}));
+                                                       .height = hitBottom - cell.y},
+                                                      !desc.model.layoutControlEnabled));
                 if (interaction.pressed) {
                     context.result.intents.emplace_back(EditorSelectSceneViewportCellIntent{
                         .stableId = std::string(desc.model.cells[index].stableId)});
