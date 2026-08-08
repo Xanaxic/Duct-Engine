@@ -38,9 +38,13 @@ class UiThemeRuntimeStore {
     [[nodiscard]] auto Apply(const UiThemeRuntimeTokens& tokens) -> Result<void>;
     void Reset() noexcept;
     [[nodiscard]] auto Current() const noexcept -> const UiThemeRuntimeTokens*;
+    // Monotonic process-local revision of successfully applied runtime tokens.
+    // Consumers use it only to invalidate derived caches; it is not persisted.
+    [[nodiscard]] auto Revision() const noexcept -> std::uint64_t;
 
   private:
     bool hasValue_ = false;
+    std::uint64_t revision_ = 0;
     UiThemeRuntimeTokens tokens_{};
 };
 

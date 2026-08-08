@@ -298,8 +298,14 @@ auto UiThemeRuntimeStore::Apply(const UiThemeRuntimeTokens& tokens) -> Result<vo
                                  "UiThemeRuntimeStore::Apply: invalid opacity",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "UiThemeRuntimeStore::Apply: revision space exhausted",
+                                 duct::ErrorSubsystem::Editor);
+    }
     tokens_ = tokens;
     hasValue_ = true;
+    ++revision_;
     return Result<void>::Ok();
 }
 
@@ -310,6 +316,10 @@ void UiThemeRuntimeStore::Reset() noexcept {
 
 auto UiThemeRuntimeStore::Current() const noexcept -> const UiThemeRuntimeTokens* {
     return hasValue_ ? &tokens_ : nullptr;
+}
+
+auto UiThemeRuntimeStore::Revision() const noexcept -> std::uint64_t {
+    return revision_;
 }
 
 auto TryColor(const UiThemeRuntimeStore& store, UiColorRole role) -> Result<duct::math::float4> {

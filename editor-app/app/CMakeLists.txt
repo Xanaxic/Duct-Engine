@@ -50,6 +50,12 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_ui_runtime_assets.cpp
     render/editor_render_path.h
     render/editor_render_path.cpp
+    product/editor_domain_session.h
+    product/editor_domain_session.cpp
+    product/editor_product_frame_snapshot.h
+    product/editor_product_frame_snapshot.cpp
+    product/editor_product_style_sheet.h
+    product/editor_product_style_sheet.cpp
     workspace/editor_ids.h
     workspace/editor_workspace_model.h
     workspace/editor_workspace_host_reducer.h

@@ -1,86 +1,55 @@
 #include "editor_workbench.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
-#include "editor-app/app/bootstrap/editor_startup_gates.h"
+#include "editor-app/app/product/editor_domain_session.h"
+#include "editor-app/app/product/editor_product_frame_snapshot.h"
+#include "editor-app/app/product/editor_product_style_sheet.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/command/editor_shortcuts.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_pending_close_surface.h"
-#include "editor-app/app/workbench/document/editor_scene_binding.h"
-#include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/settings/editor_settings_controller.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 
 #include "engine/application/engine_context.h"
-#include "engine/application/startup_transaction.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
-#include "engine/core/math/angle.h"
-#include "engine/core/math/epsilon.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
-#include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_dock_layout_service.h"
 #include "engine/ui/dgui/dgui_frame.h"
-#include "engine/ui/editor_framework/editor_action_registry.h"
-#include "engine/ui/editor_framework/editor_binding_registry.h"
-#include "engine/ui/editor_framework/editor_builtin_actions.h"
-#include "engine/ui/editor_framework/editor_document_registry.h"
-#include "engine/ui/editor_framework/editor_input_system.h"
 #include "engine/ui/editor_framework/editor_layout_manager.h"
-#include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
-#include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_settings.h"
 #include "engine/ui/editor_framework/editor_shell.h"
-#include "engine/ui/editor_framework/viewport_navigation_tool.h"
 #include "engine/ui/editor_framework/viewport_panel.h"
 #include "engine/ui/editor_panels/hierarchy_panel.h"
 #include "engine/ui/editor_panels/inspector_panel.h"
 #include "engine/ui/editor_panels/project_panel.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
-#include "engine/ui/editor_tools/rotate_tool.h"
-#include "engine/ui/editor_tools/scale_tool.h"
-#include "engine/ui/editor_tools/select_tool.h"
-#include "engine/ui/editor_tools/translate_tool.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
-#include <algorithm>
-#include <array>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
 
 namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorWorkbench"};
-
-[[nodiscard]] auto BeginStartupGate(app::StartupGateWriter* writer,
-                                    const app::StartupGateSpec& gate) -> Result<void> {
-    if (writer == nullptr) {
-        return Result<void>::Ok();
-    }
-    return writer->BeginGate(gate.id);
-}
-
-[[nodiscard]] auto CompleteStartupGate(app::StartupGateWriter* writer) -> Result<void> {
-    if (writer == nullptr) {
-        return Result<void>::Ok();
-    }
-    return writer->CompleteGate();
-}
 
 [[nodiscard]] auto ValidateRequiredServices(const editor_framework::EditorServices& services)
     -> Result<void> {
@@ -97,52 +66,6 @@ constexpr log::Category kLogCategory{"EditorWorkbench"};
                                  duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
-}
-
-[[nodiscard]] auto ResolveToolActionIds(const editor_framework::EditorActionRegistry& registry)
-    -> Result<EditorToolActionIds> {
-    EditorToolActionIds ids{};
-
-    const auto assign = [&](editor_framework::EditorActionId& slot,
-                            const char* stableName) -> Result<void> {
-        auto found = registry.Find(stableName);
-        if (found.IsErr()) {
-            return duct::PropagateError(std::move(found).TakeError(), "ResolveToolActionIds");
-        }
-        slot = found.Unwrap();
-        return Result<void>::Ok();
-    };
-
-    if (auto result = assign(ids.selectTool, "duct.action.tool.select"); result.IsErr()) {
-        return Result<EditorToolActionIds>::Err(std::move(result).TakeError());
-    }
-    if (auto result = assign(ids.translateTool, "duct.action.tool.translate"); result.IsErr()) {
-        return Result<EditorToolActionIds>::Err(std::move(result).TakeError());
-    }
-    if (auto result = assign(ids.rotateTool, "duct.action.tool.rotate"); result.IsErr()) {
-        return Result<EditorToolActionIds>::Err(std::move(result).TakeError());
-    }
-    if (auto result = assign(ids.scaleTool, "duct.action.tool.scale"); result.IsErr()) {
-        return Result<EditorToolActionIds>::Err(std::move(result).TakeError());
-    }
-
-    return Result<EditorToolActionIds>::Ok(ids);
-}
-
-[[nodiscard]] auto RegisterDefaultTools(EditorToolManager& manager) -> Result<void> {
-    if (auto result = manager.Register(std::make_unique<SelectTool>()); result.IsErr()) {
-        return result;
-    }
-    if (auto result = manager.Register(std::make_unique<TranslateTool>()); result.IsErr()) {
-        return result;
-    }
-    if (auto result = manager.Register(std::make_unique<RotateTool>()); result.IsErr()) {
-        return result;
-    }
-    if (auto result = manager.Register(std::make_unique<ScaleTool>()); result.IsErr()) {
-        return result;
-    }
-    return manager.Activate("select");
 }
 
 [[nodiscard]] auto
@@ -184,43 +107,15 @@ class ScopedSceneWorldBorrow {
 struct EditorWorkbench::Impl {
     EditorWorkbenchDesc desc{};
     bool initialized = false;
-    std::uint64_t frameSerial = 0;
-
-    std::optional<editor_framework::EditorReflectionContext> reflection;
-    editor_framework::EditContext editContext{};
+    EditorDomainSession domainSession{};
     editor_framework::EditorPanelRegistry panelRegistry{};
     editor_framework::EditorLayoutManager layoutManager{};
     dgui::DguiDockLayoutService dockLayoutService{};
     editor_framework::EditorShell shell{};
     editor_framework::ViewportPanel* viewportPanel = nullptr;
 
-    std::optional<scene::SceneSerializer> sceneSerializer;
-    EditorSceneBinding binding{};
-    EditorViewportController viewportController{};
     EditorInputCaptureState inputCapture{};
     float frameDeltaSeconds = 1.0F / 60.0F;
-
-    // Project session and document registry.
-    EditorProjectSession projectSession{};
-    editor_framework::EditorDocumentRegistry documentRegistry{};
-    EditorDocumentController documentController{};
-    std::uint64_t nextTransientDocumentHandle = 1;
-
-    // Viewport fly-camera input and tuning persistence.
-    // The action/binding registries and input system borrow each other by
-    // pointer, so they live in this heap-allocated Impl (never relocated after
-    // construction) and are built once in Initialize.
-    editor_framework::EditorActionRegistry actionRegistry{};
-    std::optional<editor_framework::EditorBindingRegistry> bindingRegistry;
-    std::optional<editor_framework::EditorInputSystem> inputSystem;
-    std::vector<editor_framework::EditorActionState> frameActionStates;
-    editor_framework::EditorCommandRegistry commandRegistry{};
-    editor_framework::EditorMenuRegistry menuRegistry{};
-    EditorCommandRouter commandRouter{};
-    editor_framework::ViewportNavIds navIds{};
-    editor_framework::ViewportNavigationTool navTool{};
-    EditorToolManager toolManager{};
-    EditorViewportCameraTuning cameraTuning{};
     EditorSettingsController settingsController{};
     EditorChromeController chromeController{};
     std::filesystem::path globalLayoutPath;
@@ -230,64 +125,19 @@ struct EditorWorkbench::Impl {
     dgui::DguiFrame* dguiFrame = nullptr;
     ui_theme::UiThemeRuntimeStore* theme = nullptr;
     std::optional<editor_framework::EditorServices> frameServices;
+    std::optional<EditorProductFrameSnapshot> frameSnapshot;
+    EditorProductStyleSheet styleSheet{};
 
     /// Persist editor_settings.toml (atomic). No-op when no settings path was
     /// resolved. Errors are logged, not fatal — a transient write failure must
     /// not abort the editor frame.
     void PersistEditorSettings(platform::Window* window) {
-        auto saved = settingsController.Persist(window, cameraTuning, chromeController);
+        auto saved =
+            settingsController.Persist(window, domainSession.CameraTuning(), chromeController);
         if (saved.IsErr()) {
             DUCT_LOG_WARN(kLogCategory, "Failed to persist editor_settings.toml: %s",
                           std::string(saved.GetError().Message()).c_str());
         }
-    }
-
-    /// Drive the RMB fly camera from this frame's input snapshot.
-    /// Gated on: input present, ImGui not capturing keyboard text, and the
-    /// viewport panel hovered (so navigation only starts over the 3D view).
-    /// Tuning remains in memory until shutdown. Centralizing the only settings commit point lets
-    /// StartupFailed teardown discard all state produced by a partial workspace lifetime.
-    [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds)
-        -> Result<void> {
-        if (!inputSystem.has_value()) {
-            return Result<void>::Ok();
-        }
-
-        const bool viewportHovered =
-            viewportPanel != nullptr && viewportPanel->ViewportImageInteraction().hovered;
-
-        std::array<editor_framework::EditorInputContext, 3> contexts{
-            editor_framework::EditorInputContext::Viewport,
-            editor_framework::EditorInputContext::Panel,
-            editor_framework::EditorInputContext::Global,
-        };
-        editor_framework::EditorInputFrameDesc inputDesc{
-            .input = input,
-            .activeContexts = contexts,
-            .viewportHovered = viewportHovered,
-            .imguiWantsTextInput = inputCapture.wantCaptureKeyboard,
-        };
-
-        auto resolved = inputSystem->ResolveFrame(inputDesc);
-        if (resolved.IsErr()) {
-            return duct::PropagateError(std::move(resolved).TakeError(),
-                                        "Editor input resolve failed");
-        }
-        frameActionStates = std::move(resolved).Unwrap();
-
-        // Mouse-look delta only counts while the viewport is the active surface.
-        const auto [mouseDx, mouseDy] = input.GetMouseDelta();
-
-        editor_framework::ViewportNavFrameDesc navDesc{};
-        navDesc.ids = &navIds;
-        navDesc.actionStates = frameActionStates;
-        navDesc.mouseDeltaX = mouseDx;
-        navDesc.mouseDeltaY = mouseDy;
-        navDesc.deltaTimeSeconds = deltaSeconds;
-
-        navTool.Tick(navDesc, viewportController.Camera(), cameraTuning);
-
-        return Result<void>::Ok();
     }
 
     [[nodiscard]] auto TickViewportTools(float deltaSeconds) -> Result<void> {
@@ -296,34 +146,11 @@ struct EditorWorkbench::Impl {
                                      "EditorWorkbench viewport tools require an active DGUI frame",
                                      duct::ErrorSubsystem::Editor);
         }
-        if (!viewportController.LastValidCameraSize().has_value()) {
-            return Result<void>::Ok();
-        }
-
         if (viewportPanel == nullptr) {
             return Result<void>::Ok();
         }
         const auto viewportRect = viewportPanel->ViewportRect();
-        if (viewportRect.width <= 0.0F || viewportRect.height <= 0.0F) {
-            return Result<void>::Ok();
-        }
-
-        auto cameraView = viewportController.BuildCurrentCameraView();
-        if (cameraView.IsErr()) {
-            return Result<void>::Err(std::move(cameraView).TakeError());
-        }
-
-        const auto view = std::move(cameraView).Unwrap();
-        EditorToolFrameDesc toolDesc{};
-        toolDesc.actionStates = frameActionStates;
-        toolDesc.editContext = &editContext;
-        toolDesc.activeDocument = documentRegistry.GetActiveDocument();
-        toolDesc.viewportRect = &viewportRect;
-        toolDesc.viewMatrix = &view.viewMatrix.m[0][0];
-        toolDesc.projMatrix = &view.projectionMatrix.m[0][0];
-        toolDesc.dguiContext = &dguiFrame->Context();
-        toolDesc.deltaTimeSeconds = deltaSeconds;
-        return toolManager.Tick(toolDesc);
+        return domainSession.TickViewportTools(viewportRect, dguiFrame->Context(), deltaSeconds);
     }
 
     [[nodiscard]] auto BuildServices(platform::Window* ownerWindow = nullptr)
@@ -336,18 +163,18 @@ struct EditorWorkbench::Impl {
         return Result<editor_framework::EditorServices>::Ok(editor_framework::EditorServices{
             .dguiFrame = dguiFrame,
             .theme = theme,
-            .reflection = reflection.has_value() ? &*reflection : nullptr,
-            .editContext = &editContext,
+            .reflection = domainSession.Reflection(),
+            .editContext = &domainSession.EditContext(),
             .panels = &panelRegistry,
-            .menus = &menuRegistry,
-            .commands = &commandRegistry,
+            .menus = &domainSession.Menus(),
+            .commands = &domainSession.Commands(),
             .layout = &layoutManager,
             .dockLayout = &dockLayoutService,
-            .input = inputSystem.has_value() ? &*inputSystem : nullptr,
-            .tools = &toolManager,
-            .activeToolName = toolManager.ActiveToolName(),
-            .documents = &documentRegistry,
-            .projectSession = &projectSession,
+            .input = domainSession.InputSystem(),
+            .tools = &domainSession.Tools(),
+            .activeToolName = domainSession.Tools().ActiveToolName(),
+            .documents = &domainSession.Documents(),
+            .projectSession = &domainSession.ProjectSession(),
             .ownerWindow = ownerWindow,
             .chromeTopInset =
                 chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome
@@ -360,13 +187,13 @@ struct EditorWorkbench::Impl {
         editor_framework::EditorLayoutLoadDesc loadDesc{};
         loadDesc.globalUserLayoutPath = globalLayoutPath;
 
-        if (projectSession.HasProject()) {
-            const auto& project = *projectSession.project;
+        if (domainSession.ProjectSession().HasProject()) {
+            const auto& project = *domainSession.ProjectSession().project;
             loadDesc.projectScope = editor_framework::EditorLayoutProjectScope{
                 .projectId = project.id,
                 .projectRoot = project.projectRoot,
                 .projectRecommendedLayoutPath = projectRecommendedLayoutPath,
-                .userProjectLayoutPath = projectSession.userLayoutPath,
+                .userProjectLayoutPath = domainSession.ProjectSession().userLayoutPath,
             };
         }
 
@@ -437,16 +264,17 @@ struct EditorWorkbench::Impl {
     }
 
     [[nodiscard]] auto CanSaveSceneNow() const noexcept -> bool {
-        return documentController.CanSaveSceneNow();
+        return domainSession.DocumentController().CanSaveSceneNow();
     }
 
     [[nodiscard]] auto HasPendingDirtyDecision() const noexcept -> bool {
-        return documentController.PendingClose().has_value() ||
-               documentController.PendingDocumentAction().has_value();
+        return domainSession.DocumentController().PendingClose().has_value() ||
+               domainSession.DocumentController().PendingDocumentAction().has_value();
     }
 
     [[nodiscard]] auto HasPendingInteraction() const noexcept -> bool {
-        return HasPendingDirtyDecision() || documentController.HasPendingNativeDialog();
+        return HasPendingDirtyDecision() ||
+               domainSession.DocumentController().HasPendingNativeDialog();
     }
 
     [[nodiscard]] auto HandlePendingInteractionEvent(app::EngineContext& engine,
@@ -455,14 +283,14 @@ struct EditorWorkbench::Impl {
         using ER = app::EventRouteResult;
         using ET = platform::EventType;
 
-        if (documentController.HasPendingNativeDialog()) {
+        if (domainSession.DocumentController().HasPendingNativeDialog()) {
             return Result<ER>::Ok(ER::Consumed);
         }
 
         if (event.type == ET::KeyDown) {
             const auto key = static_cast<platform::KeyCode>(event.data.key.key);
             if (key == platform::KeyCode::Return) {
-                auto completed = documentController.CompletePendingDirtyDecision(
+                auto completed = domainSession.DocumentController().CompletePendingDirtyDecision(
                     engine, EditorDirtyDecisionAction::SaveAndContinue);
                 if (completed.IsErr()) {
                     return Result<ER>::Err(std::move(completed).TakeError());
@@ -470,7 +298,7 @@ struct EditorWorkbench::Impl {
                 return Result<ER>::Ok(ER::Consumed);
             }
             if (key == platform::KeyCode::Escape) {
-                auto completed = documentController.CompletePendingDirtyDecision(
+                auto completed = domainSession.DocumentController().CompletePendingDirtyDecision(
                     engine, EditorDirtyDecisionAction::Cancel);
                 if (completed.IsErr()) {
                     return Result<ER>::Err(std::move(completed).TakeError());
@@ -500,7 +328,7 @@ struct EditorWorkbench::Impl {
             return Result<void>::Err(std::move(servicesResult).TakeError());
         }
         auto services = servicesResult.Unwrap();
-        return commandRouter.ExecuteByName(stableName, services);
+        return domainSession.CommandRouter().ExecuteByName(stableName, services);
     }
 };
 
@@ -524,83 +352,19 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
     auto next = std::make_unique<Impl>();
     next->desc = desc;
 
-    auto documentGate = BeginStartupGate(startupGates, EditorInitializeDocumentServicesGate());
-    if (documentGate.IsErr()) {
-        return duct::PropagateError(std::move(documentGate).TakeError(),
-                                    "EditorWorkbench document-services startup gate");
-    }
-    auto reflectionResult = editor_framework::EditorReflectionContext::Create();
-    if (reflectionResult.IsErr()) {
-        return duct::PropagateError(std::move(reflectionResult).TakeError(),
-                                    "EditorWorkbench reflection");
-    }
-    next->reflection.emplace(std::move(reflectionResult).Unwrap());
-    next->sceneSerializer.emplace(next->reflection->Types());
-
-    auto documentComplete = CompleteStartupGate(startupGates);
-    if (documentComplete.IsErr()) {
-        return duct::PropagateError(std::move(documentComplete).TakeError(),
-                                    "EditorWorkbench document-services startup completion");
+    auto domain = next->domainSession.Initialize(engine, next->layoutManager, startupGates);
+    if (domain.IsErr()) {
+        return duct::PropagateError(std::move(domain).TakeError(),
+                                    "EditorWorkbench domain session");
     }
 
-    auto sceneGate = BeginStartupGate(startupGates, EditorOpenStartupSceneGate());
-    if (sceneGate.IsErr()) {
-        return duct::PropagateError(std::move(sceneGate).TakeError(),
-                                    "EditorWorkbench startup-scene gate");
-    }
-    auto openResult = OpenEditorStartupScene(engine, *next->sceneSerializer, next->binding);
-    if (openResult.IsErr()) {
-        return duct::PropagateError(std::move(openResult).TakeError(),
-                                    "EditorWorkbench open scene");
-    }
-
-    if (startupGates != nullptr && engine.project != nullptr && next->binding.requiresInitialSave) {
-        const Error diagnostic(ErrorCode::FileNotFound,
-                               "Configured startup scene is missing; created an unsaved scene",
-                               ErrorSubsystem::Editor);
-        auto recovered = startupGates->RecoverGate(diagnostic);
-        if (recovered.IsErr()) {
-            return duct::PropagateError(std::move(recovered).TakeError(),
-                                        "EditorWorkbench startup-scene recovery");
-        }
-    } else {
-        auto sceneComplete = CompleteStartupGate(startupGates);
-        if (sceneComplete.IsErr()) {
-            return duct::PropagateError(std::move(sceneComplete).TakeError(),
-                                        "EditorWorkbench startup-scene completion");
-        }
-    }
-
-    auto workspaceGate = BeginStartupGate(startupGates, EditorInitializeWorkspaceModelGate());
-    if (workspaceGate.IsErr()) {
-        return duct::PropagateError(std::move(workspaceGate).TakeError(),
-                                    "EditorWorkbench workspace-model startup gate");
-    }
-
-    // Build project session from the engine context project.
     if (engine.project != nullptr) {
-        next->projectSession.project = *engine.project; // copy the Project value
-
         auto recommendedLayout = ResolveEditorProjectRecommendedLayoutPath(*engine.project);
         if (recommendedLayout.IsErr()) {
             return duct::PropagateError(std::move(recommendedLayout).TakeError(),
                                         "EditorWorkbench layout project path");
         }
         next->projectRecommendedLayoutPath = std::move(recommendedLayout).Unwrap();
-
-        if (auto userProjectConfig = ResolveEditorUserProjectConfigDir(engine.project->id);
-            userProjectConfig.IsOk()) {
-            next->projectSession.userProjectConfigDir = std::move(userProjectConfig).Unwrap();
-            next->projectSession.userLayoutPath =
-                next->projectSession.userProjectConfigDir / "layout.ini";
-            next->projectSession.userKeymapPath =
-                next->projectSession.userProjectConfigDir / "keymap.json";
-        } else {
-            DUCT_LOG_INFO(kLogCategory,
-                          "No user-config path for project editor layout/keymap (%s) - "
-                          "using project/global/default layout sources only",
-                          std::string(userProjectConfig.GetError().Message()).c_str());
-        }
     }
 
     if (auto globalLayout = ResolveEditorGlobalLayoutPath(); globalLayout.IsOk()) {
@@ -612,97 +376,6 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                       std::string(globalLayout.GetError().Message()).c_str());
     }
 
-    EditorSceneDocumentSource sceneSource =
-        EditorSceneDocumentSource::Unsaved("Untitled.ductscene");
-    std::optional<std::filesystem::path> projectContentRoot;
-    bool requiresInitialSave = true;
-    if (engine.project != nullptr) {
-        if (next->binding.scenePath.empty()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorWorkbench scene document: project scene path is empty",
-                                     duct::ErrorSubsystem::Editor);
-        }
-        sceneSource = EditorSceneDocumentSource::ProjectSceneFile(next->binding.scenePath,
-                                                                  engine.project->defaultScene);
-        projectContentRoot = engine.project->contentRoot;
-        requiresInitialSave = next->binding.requiresInitialSave;
-    }
-
-    const std::uint64_t transientHandle = sceneSource.kind == EditorSceneDocumentSourceKind::Unsaved
-                                              ? next->nextTransientDocumentHandle++
-                                              : 0;
-    auto docResult = EditorSceneDocument::Create(
-        std::move(sceneSource), *engine.sceneWorld, *next->sceneSerializer,
-        next->editContext.commandStack, std::move(projectContentRoot), transientHandle,
-        requiresInitialSave);
-    if (docResult.IsErr()) {
-        return duct::PropagateError(std::move(docResult).TakeError(),
-                                    "EditorWorkbench scene document");
-    }
-
-    auto regResult = next->documentRegistry.Register(std::move(docResult).Unwrap());
-    if (regResult.IsErr()) {
-        return duct::PropagateError(std::move(regResult).TakeError(),
-                                    "EditorWorkbench register document");
-    }
-    next->documentRegistry.SetActiveDocument(regResult.Unwrap());
-
-    auto documentController = next->documentController.Initialize(EditorDocumentControllerDesc{
-        .documents = &next->documentRegistry,
-        .editContext = &next->editContext,
-        .serializer = next->sceneSerializer.has_value() ? &*next->sceneSerializer : nullptr,
-        .binding = &next->binding,
-        .projectSession = &next->projectSession,
-    });
-    if (documentController.IsErr()) {
-        return duct::PropagateError(std::move(documentController).TakeError(),
-                                    "EditorWorkbench document controller");
-    }
-
-    // Build input action/binding registries, register built-ins, and pre-resolve
-    // the action IDs consumed by navigation and tools.
-    next->bindingRegistry.emplace(next->actionRegistry);
-    auto builtinResult = editor_framework::RegisterBuiltinActionsAndBindings(
-        next->actionRegistry, *next->bindingRegistry);
-    if (builtinResult.IsErr()) {
-        return duct::PropagateError(std::move(builtinResult).TakeError(),
-                                    "EditorWorkbench builtin actions");
-    }
-    next->inputSystem.emplace(next->actionRegistry, *next->bindingRegistry);
-
-    auto navIdsResult = editor_framework::ResolveViewportNavIds(next->actionRegistry);
-    if (navIdsResult.IsErr()) {
-        return duct::PropagateError(std::move(navIdsResult).TakeError(),
-                                    "EditorWorkbench viewport nav ids");
-    }
-    next->navIds = navIdsResult.Unwrap();
-
-    auto toolIdsResult = ResolveToolActionIds(next->actionRegistry);
-    if (toolIdsResult.IsErr()) {
-        return duct::PropagateError(std::move(toolIdsResult).TakeError(),
-                                    "EditorWorkbench tool action ids");
-    }
-    next->toolManager.SetToolActionIds(toolIdsResult.Unwrap());
-    if (auto toolsResult = RegisterDefaultTools(next->toolManager); toolsResult.IsErr()) {
-        return duct::PropagateError(std::move(toolsResult).TakeError(), "EditorWorkbench tools");
-    }
-    auto commandRouter = next->commandRouter.Initialize(EditorCommandRouterDesc{
-        .commands = &next->commandRegistry,
-        .menus = &next->menuRegistry,
-        .editContext = &next->editContext,
-        .documents = &next->documentController,
-        .layout = &next->layoutManager,
-        .tools = &next->toolManager,
-    });
-    if (commandRouter.IsErr()) {
-        return duct::PropagateError(std::move(commandRouter).TakeError(),
-                                    "EditorWorkbench command router");
-    }
-    if (auto commandsResult = next->commandRouter.RegisterBuiltinCommandsAndMenus();
-        commandsResult.IsErr()) {
-        return duct::PropagateError(std::move(commandsResult).TakeError(),
-                                    "EditorWorkbench commands");
-    }
     if (auto panelResult = next->RegisterPanels(); panelResult.IsErr()) {
         return panelResult;
     }
@@ -717,7 +390,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
     auto settingsReport = settingsLoad.Unwrap();
     switch (settingsReport.status) {
     case EditorSettingsLoadStatus::Loaded:
-        next->cameraTuning = next->settingsController.Settings().viewportCamera;
+        next->domainSession.CameraTuning() = next->settingsController.Settings().viewportCamera;
         break;
     case EditorSettingsLoadStatus::DefaultsNoPath:
         DUCT_LOG_INFO(kLogCategory,
@@ -730,7 +403,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                       settingsReport.message.c_str());
         break;
     }
-    editor::ClampCameraTuning(next->cameraTuning);
+    editor::ClampCameraTuning(next->domainSession.CameraTuning());
 
     if (engine.window != nullptr) {
         auto chrome = next->chromeController.Initialize(*engine.window,
@@ -742,12 +415,6 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         DUCT_LOG_INFO(kLogCategory,
                       "EditorWorkbench initialized without platform window; chrome controller is "
                       "disabled for this harness");
-    }
-
-    auto workspaceComplete = CompleteStartupGate(startupGates);
-    if (workspaceComplete.IsErr()) {
-        return duct::PropagateError(std::move(workspaceComplete).TakeError(),
-                                    "EditorWorkbench workspace-model startup completion");
     }
 
     next->initialized = true;
@@ -799,8 +466,8 @@ auto EditorWorkbench::PrepareScenePreviewFrame(render_runtime::RenderRuntimeInst
                                                "EditorWorkbench is not initialized",
                                                duct::ErrorSubsystem::Editor);
     }
-    return impl_->viewportController.ApplyViewportRenderSize(scenePreview, fallbackViewportWidth,
-                                                             fallbackViewportHeight);
+    return impl_->domainSession.Viewport().ApplyViewportRenderSize(
+        scenePreview, fallbackViewportWidth, fallbackViewportHeight);
 }
 
 auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
@@ -839,10 +506,15 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     impl_->theme = frame.theme;
 
     const auto abortFrame = [&]() -> Result<void> {
+        Result<void> domainAbort = Result<void>::Ok();
+        if (impl_->domainSession.IsFrameActive()) {
+            domainAbort = impl_->domainSession.AbortFrame();
+        }
+        impl_->frameSnapshot.reset();
         impl_->frameServices.reset();
         impl_->dguiFrame = nullptr;
         impl_->theme = nullptr;
-        return Result<void>::Ok();
+        return domainAbort;
     };
 
     auto services = impl_->BuildServices(engine.window);
@@ -863,12 +535,46 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         return servicesResult;
     }
 
-    ++impl_->frameSerial;
-    impl_->documentController.SetFrameSerial(impl_->frameSerial);
-    impl_->frameActionStates.clear();
+    const auto* ui = frame.dguiFrame->Context().Ui();
+    if (ui == nullptr || ui->theme != frame.theme) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorWorkbench requires one consistent DGUI theme context",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto style = impl_->styleSheet.Resolve(EditorProductStyleSheetDesc{
+        .theme = frame.theme,
+        .fontResolver = ui->fontResolver,
+        .dpiScale = ui->dpiScale,
+        .dpiGeneration = frame.dguiFrame->Context().RuntimeGeneration(),
+    });
+    if (style.IsErr()) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return duct::PropagateError(std::move(style).TakeError(), "EditorWorkbench product style");
+    }
+
+    auto domainFrame = impl_->domainSession.BeginFrame(*engine.sceneWorld);
+    if (domainFrame.IsErr()) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return duct::PropagateError(std::move(domainFrame).TakeError(),
+                                    "EditorWorkbench domain frame");
+    }
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
     if (frame.input != nullptr) {
-        if (auto navResult = impl_->TickViewportNavigation(*frame.input, impl_->frameDeltaSeconds);
+        if (auto navResult = impl_->domainSession.TickViewportNavigation(
+                *frame.input, impl_->frameDeltaSeconds,
+                impl_->viewportPanel != nullptr &&
+                    impl_->viewportPanel->ViewportImageInteraction().hovered,
+                impl_->inputCapture.wantCaptureKeyboard);
             navResult.IsErr()) {
             auto aborted = abortFrame();
             if (aborted.IsErr()) {
@@ -878,16 +584,25 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         }
     }
 
-    impl_->editContext.sceneWorld = engine.sceneWorld;
-    auto submitted = impl_->viewportController.SubmitSceneCameraView(*frame.scenePreview);
+    auto submitted = impl_->domainSession.Viewport().SubmitSceneCameraView(*frame.scenePreview);
     if (submitted.IsErr()) {
-        impl_->editContext.sceneWorld = nullptr;
         auto aborted = abortFrame();
         if (aborted.IsErr()) {
             return Result<void>::Err(std::move(aborted).TakeError());
         }
         return submitted;
     }
+
+    auto snapshot = CaptureEditorProductFrameSnapshot(impl_->domainSession);
+    if (snapshot.IsErr()) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return duct::PropagateError(std::move(snapshot).TakeError(),
+                                    "EditorWorkbench product frame snapshot");
+    }
+    impl_->frameSnapshot.emplace(std::move(snapshot).Unwrap());
     return Result<void>::Ok();
 }
 
@@ -915,7 +630,8 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
     }
     auto& servicesValue = *impl_->frameServices;
 
-    auto pendingNativeDialog = impl_->documentController.AdvancePendingNativeDialog(engine);
+    auto pendingNativeDialog =
+        impl_->domainSession.DocumentController().AdvancePendingNativeDialog(engine);
     if (pendingNativeDialog.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Pending native dialog failed: %s",
                       std::string(pendingNativeDialog.GetError().Message()).c_str());
@@ -931,9 +647,10 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         return drawResult;
     }
 
-    const auto& pendingClose = impl_->documentController.PendingClose();
-    const auto& pendingDocumentAction = impl_->documentController.PendingDocumentAction();
-    if (!impl_->documentController.HasPendingNativeDialog() &&
+    const auto& pendingClose = impl_->domainSession.DocumentController().PendingClose();
+    const auto& pendingDocumentAction =
+        impl_->domainSession.DocumentController().PendingDocumentAction();
+    if (!impl_->domainSession.DocumentController().HasPendingNativeDialog() &&
         (pendingClose.has_value() || pendingDocumentAction.has_value())) {
         if (servicesValue.dguiFrame == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -971,7 +688,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         }
         const auto surfaceResult = pendingSurface.Unwrap();
         if (surfaceResult.action.has_value()) {
-            auto completed = impl_->documentController.CompletePendingDirtyDecision(
+            auto completed = impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
                 engine, *surfaceResult.action);
             if (completed.IsErr()) {
                 DUCT_LOG_WARN(kLogCategory, "Pending dirty decision failed: %s",
@@ -996,7 +713,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         return chromeResult;
     }
 
-    impl_->viewportController.ObserveViewportPanelSize(impl_->viewportPanel);
+    impl_->domainSession.Viewport().ObserveViewportPanelSize(impl_->viewportPanel);
 
     auto toolsResult = impl_->TickViewportTools(impl_->frameDeltaSeconds);
     if (toolsResult.IsErr()) {
@@ -1011,11 +728,12 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<v
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
     }
-    impl_->editContext.sceneWorld = nullptr;
     if (impl_->dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench has no active DGUI frame",
                                  duct::ErrorSubsystem::Editor);
     }
+    DUCT_TRY(impl_->domainSession.EndFrame());
+    impl_->frameSnapshot.reset();
     impl_->frameServices.reset();
     impl_->dguiFrame = nullptr;
     impl_->theme = nullptr;
@@ -1027,11 +745,12 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
     }
-    impl_->editContext.sceneWorld = nullptr;
     if (impl_->dguiFrame == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench has no active DGUI frame",
                                  duct::ErrorSubsystem::Editor);
     }
+    DUCT_TRY(impl_->domainSession.AbortFrame());
+    impl_->frameSnapshot.reset();
     impl_->frameServices.reset();
     impl_->dguiFrame = nullptr;
     impl_->theme = nullptr;
@@ -1046,7 +765,7 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     if (!impl_ || !impl_->initialized || !impl_->inputCapture.imguiInitialized) {
         return Result<ER>::Ok(ER::PassThrough);
     }
-    ScopedSceneWorldBorrow sceneWorldBorrow{impl_->editContext, engine.sceneWorld};
+    ScopedSceneWorldBorrow sceneWorldBorrow{impl_->domainSession.EditContext(), engine.sceneWorld};
 
     switch (event.type) {
     case ET::Quit:
@@ -1083,8 +802,8 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     case ET::TextInput:
         switch (const auto shortcut = ResolveEditorShortcut(
                     event, impl_->inputCapture.wantCaptureKeyboard, impl_->CanSaveSceneNow(),
-                    impl_->editContext.commandStack.CanUndo(),
-                    impl_->editContext.commandStack.CanRedo());
+                    impl_->domainSession.EditContext().commandStack.CanUndo(),
+                    impl_->domainSession.EditContext().commandStack.CanRedo());
                 shortcut.action) {
         case EditorShortcutAction::Save:
             if (auto saved = impl_->ExecuteCommandByName("duct.command.file.save", engine);
@@ -1121,7 +840,8 @@ auto EditorWorkbench::OnCloseRequested(app::EngineContext& /*engine*/)
                                                "EditorWorkbench is not initialized",
                                                duct::ErrorSubsystem::Editor);
     }
-    return impl_->documentController.RequestClose(EditorCloseRequestSource::PlatformClose);
+    return impl_->domainSession.DocumentController().RequestClose(
+        EditorCloseRequestSource::PlatformClose);
 }
 
 auto EditorWorkbench::CompletePendingClose(app::EngineContext& engine,
@@ -1130,7 +850,7 @@ auto EditorWorkbench::CompletePendingClose(app::EngineContext& engine,
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
     }
-    return impl_->documentController.CompletePendingClose(engine, action);
+    return impl_->domainSession.DocumentController().CompletePendingClose(engine, action);
 }
 
 auto EditorWorkbench::PendingClose() const noexcept
@@ -1139,7 +859,7 @@ auto EditorWorkbench::PendingClose() const noexcept
     if (!impl_) {
         return kNoPendingClose;
     }
-    return impl_->documentController.PendingClose();
+    return impl_->domainSession.DocumentController().PendingClose();
 }
 
 auto EditorWorkbench::PendingDocumentAction() const noexcept
@@ -1148,7 +868,7 @@ auto EditorWorkbench::PendingDocumentAction() const noexcept
     if (!impl_) {
         return kNoPendingDocumentAction;
     }
-    return impl_->documentController.PendingDocumentAction();
+    return impl_->domainSession.DocumentController().PendingDocumentAction();
 }
 
 void EditorWorkbench::Shutdown(app::EngineContext& engine,
@@ -1172,19 +892,10 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine,
         impl_->dguiFrame = nullptr;
         std::terminate();
     }
-    if (impl_->toolManager.Transaction().IsActive()) {
-        if (auto cancel = impl_->toolManager.Transaction().Cancel(); cancel.IsErr()) {
-            DUCT_LOG_ERROR(kLogCategory, "Failed to cancel active editor transaction: %s",
-                           std::string(cancel.GetError().Message()).c_str());
-        }
-    }
-    impl_->editContext.sceneWorld = nullptr;
+    impl_->frameSnapshot.reset();
+    impl_->styleSheet.Reset();
     impl_->theme = nullptr;
-    // Tear down input borrowers before the registries they point at.
-    impl_->inputSystem.reset();
-    impl_->bindingRegistry.reset();
-    impl_->reflection.reset();
-    impl_->sceneSerializer.reset();
+    impl_->domainSession.Shutdown();
     impl_->initialized = false;
     impl_.reset();
     DUCT_LOG_INFO(kLogCategory, "editor workbench shut down");
@@ -1222,14 +933,14 @@ auto EditorWorkbench::BuildAnalyticGridOverlayConfig() const
             ErrorCode::InvalidData, "EditorWorkbench grid config requires an active UI theme",
             duct::ErrorSubsystem::Editor);
     }
-    return impl_->viewportController.BuildAnalyticGridOverlayConfig(*impl_->theme);
+    return impl_->domainSession.Viewport().BuildAnalyticGridOverlayConfig(*impl_->theme);
 }
 
 void EditorWorkbench::RecordPreviewDeviceLost(std::string_view message) noexcept {
     if (!impl_) {
         return;
     }
-    impl_->viewportController.RecordPreviewDeviceLost(message);
+    impl_->domainSession.Viewport().RecordPreviewDeviceLost(message);
 }
 
 } // namespace duct::editor

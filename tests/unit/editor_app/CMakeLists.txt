@@ -209,6 +209,22 @@ duct_add_gtest(duct_test_editor_product_ui_host
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_product_projection
+    SOURCES test_editor_product_projection.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_product_style_sheet
+    SOURCES test_editor_product_style_sheet.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_workspace_host_reducer
     SOURCES test_editor_workspace_host_reducer.cpp
     LIBS

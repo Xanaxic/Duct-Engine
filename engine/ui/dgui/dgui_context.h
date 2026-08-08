@@ -61,6 +61,11 @@ class DguiContext final {
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;
     }
+    // Stable for one initialized DGUI runtime generation. DPI rebuilds create a
+    // new generation, allowing product caches to invalidate without native IDs.
+    [[nodiscard]] auto RuntimeGeneration() const noexcept -> std::uint64_t {
+        return runtimeGeneration_;
+    }
     [[nodiscard]] auto RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
                                              std::uint8_t variant = 0) const
         -> Result<std::uint64_t>;
