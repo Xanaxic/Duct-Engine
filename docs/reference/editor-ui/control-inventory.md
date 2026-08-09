@@ -39,7 +39,6 @@ Project Manager palette 映射见
 | 定义 | Editor Asset Browser | [DrawLabeledControl](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L252) | 低矮矩形，圆角 2px，文字 + 可选 chevron | token + 内联透明度 | 仅返回整块点击 | popup 由外围函数另行绘制 |
 | 调用 | Editor Asset Browser | [Filter menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L972) | canvas 手绘浮层与选中/hover 行 | token + 内联透明度 | trigger 后在 surface 内绘制菜单并提交 filter | 不走 DguiPopupScope |
 | 调用 | Editor Asset Browser | [Sort menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L1014) | 同 Asset Browser filter 画法 | token | 切换排序键 | surface 内联菜单 |
-| 调用 | Editor Asset Browser | [Add menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L1055) | 同区域 canvas 手绘命令菜单 | token + 内联透明度 | 选择创建命令 | surface 内联菜单 |
 | 调用 | Editor Console | [Context 组合](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L290) | 130×26 级别 inset 矩形、文字、chevron | token + 内联透明度 | 单击直接循环到下一个 context | 不打开浮层 |
 | 调用 | Editor Output Log | [Channel 组合](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L389) | 148×26 级别 inset 矩形、文字、chevron | token + 内联透明度 | 单击直接循环到下一个 channel | 不打开浮层 |
 | 定义 | Editor Inspector | [DrawDropdownField](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L245) | inset field、线绘 chevron | token + 内联透明度 | 只绘制，无命中 | surface 局部 helper |
@@ -80,7 +79,8 @@ Project Manager palette 映射见
 | 调用 | Project Manager | [通用 Select popup](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L446) | DguiPopupScope + SelectOption | token | 选择并关闭 | Settings 使用 |
 | 调用 | Project Manager | [Sort popup](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L265) | DguiPopupScope + SelectOption | token | 选择排序项 | 项目页工具栏 |
 | 调用 | Workspace tabs | [tab context popup](../../../engine/ui/editor_widgets/duct_workspace_tab_strip.cpp#L422) | DguiPopupScope + MenuItem | token | Move / Return / Close 等 context action | 生产调用在 workspace host |
-| 调用 | Asset Browser | [内联 menus 总入口](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L1093) | canvas 直接在 pane 内绘制 popup-like surface | token + 内联透明度 | 由 surface 自己命中、切换、关闭 | 不使用 DguiPopupScope |
+| 调用 | Asset Browser | [Add menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L1055) | toolbar action trigger + canvas 手绘命令菜单 | token + 内联透明度 | 选择 Create Folder / Material / Prefab 命令 | 无当前选中值；不是 select |
+| 调用 | Asset Browser | [内联 menus 总入口](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L1093) | canvas 直接在 pane 内绘制 popup-like surface | token + 内联透明度 | 统一绘制 Filter / Sort 选择菜单与 Add 命令菜单，并由 surface 自己命中、切换、关闭 | 不使用 DguiPopupScope |
 
 ### 2.3 模态对话框
 
