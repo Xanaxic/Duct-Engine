@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -388,31 +389,28 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
 
     const auto active = std::find_if(
         desc.model.channels.begin(), desc.model.channels.end(),
-        [&](const auto& channel) { return channel.stableId == desc.model.activeChannelId; });
+        [&](const auto& candidate) { return candidate.stableId == desc.model.activeChannelId; });
     float x = toolbar.x + Scaled(context, 7.0F);
     const Rect channel{x, toolbar.y + Scaled(context, 6.0F), Scaled(context, 118.0F),
                        Scaled(context, 26.0F)};
-    DUCT_TRY(DrawInset(context, channel));
-    DUCT_TRY_ASSIGN(auto channelInteraction, Hit(context, "editor.output_log.channel", channel));
-    if (channelInteraction.hovered) {
-        DUCT_TRY(
-            Fill(context, channel, WithAlpha(desc.style.raisedHover, 90), Scaled(context, 2.0F)));
+    std::vector<editor_widgets::DuctSelectOptionDesc> channelOptions;
+    channelOptions.reserve(desc.model.channels.size());
+    for (const auto& option : desc.model.channels) {
+        channelOptions.push_back({.id = {.value = option.stableId}, .label = option.label});
     }
-    if (channelInteraction.pressed) {
-        const auto index =
-            static_cast<std::size_t>(std::distance(desc.model.channels.begin(), active));
-        const auto& next = desc.model.channels[(index + 1) % desc.model.channels.size()];
-        context.result.intents.emplace_back(
-            EditorSetOutputLogChannelIntent{.stableId = std::string(next.stableId)});
+    DUCT_TRY_ASSIGN(
+        auto channelSelection,
+        editor_widgets::DuctSelect(dguiContext, canvas,
+                                   {.id = {.value = "editor.output_log.channel"},
+                                    .rect = ToDguiRect(channel),
+                                    .options = channelOptions,
+                                    .selectedOption = {.value = desc.model.activeChannelId},
+                                    .fontRole = ui_theme::UiFontRole::Body,
+                                    .disabled = !desc.interactionEnabled}));
+    if (channelSelection.committedOption.has_value()) {
+        context.result.intents.emplace_back(EditorSetOutputLogChannelIntent{
+            .stableId = std::string(channelSelection.committedOption->value)});
     }
-    DUCT_TRY(TextVerticalCenter(context, desc.fonts.body, channel, active->label,
-                                desc.style.textSecondary, 8.0F));
-    DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown,
-                            {.x = channel.x + channel.width - Scaled(context, 17.0F),
-                             .y = channel.y + Scaled(context, 7.0F)},
-                            {.x = channel.x + channel.width - Scaled(context, 6.0F),
-                             .y = channel.y + Scaled(context, 18.0F)},
-                            desc.style.textMuted));
     x += channel.width + Scaled(context, 7.0F);
 
     for (std::size_t index = 0; index < kSeverityControls.size(); ++index) {

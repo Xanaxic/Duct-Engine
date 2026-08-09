@@ -99,6 +99,12 @@ TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPause
     EXPECT_EQ(projection.Model().channels.size(), 3U);
     EXPECT_EQ(projection.Model().entries.front().action, EditorOutputLogEntryAction::None);
 
+    const std::string selectedChannel{projection.Model().channels[1].stableId};
+    const std::array<EditorOutputLogIntent, 1> selectChannel{
+        EditorSetOutputLogChannelIntent{.stableId = selectedChannel}};
+    ASSERT_TRUE(DispatchEditorOutputLogIntents(state, projection, selectChannel).IsOk());
+    EXPECT_EQ(state.activeChannelId, selectedChannel);
+
     const std::array<EditorOutputLogIntent, 1> pause{
         EditorSetOutputLogPausedIntent{.paused = true}};
     ASSERT_TRUE(DispatchEditorOutputLogIntents(state, projection, pause).IsOk());
